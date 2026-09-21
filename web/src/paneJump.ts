@@ -78,8 +78,8 @@ export function paneCanClose(
 /**
  * Panes on the connections that are not displayed, listed after every
  * displayed pane so a browser's own work always leads, in catalog order. Each
- * connection is the same kind of entry as a displayed pane (a real pane with
- * its workspace, tab, cwd, and agent), labelled with its connection. The
+ * connection is the same kind of entry as a displayed pane — a real pane with
+ * its workspace, tab, cwd, and agent — labelled with its connection. The
  * recent switcher takes one pane per workspace (the one most recently used
  * there, else the focused one) so a connection reads as its workspaces
  * instead of flooding the list; search takes every pane.
