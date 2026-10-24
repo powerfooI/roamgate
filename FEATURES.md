@@ -262,22 +262,13 @@ Inspector state is scoped to each checkout; see
   seconds later, stays marked **Not delivered** with **Send again** and
   **Discard**, also after switching the pane to its terminal and back; it is
   still replaced if its entry shows up later. Answers typed into a question,
-  `/commands` and `!` lines are sent as before.
-- In agent chats, GitLab merge requests and GitHub pull requests become live
-  chips: `!123` and `#123` (read against the workspace's repository: its
-  `upstream` remote, else `origin`, or the parent of a fork),
-  `group/project!123`, `owner/repo#123`, and their web URLs, in your messages
-  and the agent's, never inside code. A chip shows the number, state (open,
-  draft, merged, closed), pipeline or checks, approvals and unresolved
-  threads; hovering it shows the title, author, branches, failed jobs and when
-  it last changed. A click opens its page. The chat's header shows the request
-  of the workspace's branch, found as the sidebar's PR/MR badge finds it. The
-  request button next to it lists every request of the conversation by
-  repository: the branch's, those the agent created (`glab mr create`,
-  `gh pr create`) and those it named. Statuses are read through glab and gh
-  on the checkout's host, only while shown, and a running pipeline is
-  followed until it ends. A host glab or gh is not signed in to shows "not
-  signed in".
+  `/commands` and `!` lines are sent as before. With Roamgate's permission hook (see
+  [Deployment](docs/DEPLOYMENT.md#permission-prompts)), what an agent asks
+  leave to do shows in its chat, or as a card over its terminal, with
+  **Allow**, **Always** (the terminal's don't-ask-again rules) and **Deny**,
+  and its multiple-choice questions as a form (one choice, several, or one's
+  own words), a sheet of its own on a phone; **In the terminal** hands either
+  back, and the terminal asks anyway once the hook stops waiting.
 - **Menu > Configuration > Integrations** installs, updates, or removes Herdr's
   bundled agent integrations (not the agents themselves). See
   [version lookup](docs/ARCHITECTURE.md#agent-integrations).

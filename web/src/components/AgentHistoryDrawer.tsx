@@ -52,6 +52,8 @@ import { type ForgeChat, ForgeChatProvider } from "./ForgeChip";
 import { ForgeHeaderChips, ForgeRequestsMenu } from "./ForgeRequests";
 import { useAgentArtifacts } from "../agentArtifacts";
 import { useAgentCommands } from "../claudeCommands";
+import type { AgentPermissionPrompt } from "../../../shared/review";
+import { AgentPermissionCard } from "./AgentPermissionCard";
 import type { Pane } from "../types";
 import {
   DEFAULT_INSPECTOR_NAVIGATION_RATIO,
@@ -161,6 +163,8 @@ export function AgentHistoryDrawer({
     prompt?: AgentPrompt | null;
     /** What the working agent says it is doing, from its screen. */
     activity?: AgentActivity | null;
+    /** What its permission hook waits on, answered here. */
+    permission?: AgentPermissionPrompt;
     onShowTerminal: () => void;
     /**
      * The pane is the active one: only its question takes keys typed with
@@ -1266,7 +1270,19 @@ export function AgentHistoryDrawer({
   };
   // The message box is hidden while a question only takes a choice; an
   // answer of one's own ("Type something.") is written in it.
-  const boxHidden = promptShown && !promptTyping;
+  // A permission or the hook's questions have their own fields.
+  const boxHidden = (promptShown && !promptTyping) || !!paneChat?.permission;
+  // The box gets the keys back when the agent's permission prompt goes.
+  const permissionId = paneChat?.permission?.id;
+  const permissionWas = useRef(permissionId);
+  useEffect(() => {
+    const was = permissionWas.current;
+    permissionWas.current = permissionId;
+    if (!was || permissionId) return;
+    const active = document.activeElement;
+    if (!active || active === document.body)
+      requestAnimationFrame(focusChatBox);
+  }, [permissionId, focusChatBox]);
   // A question takes the keys when it comes, unless the user is writing; the
   // box gets them for an answer of one's own, and back when it goes.
   const promptWas = useRef<"none" | "choice" | "typing">("none");
@@ -1561,29 +1577,11 @@ export function AgentHistoryDrawer({
           {historyMinimap("auto")}
         </div>
       )}
-      {paneChat &&
-      pane.agent === "claude" &&
-      messages.some((entry) => entry.role === "user" && entry.queued) ? (
-        <div className="agent-chat-activity">
-          <button
-            type="button"
-            className="secondary-btn"
-            onClick={() => {
-              paneChat.onShowTerminal();
-              store.notify({
-                kind: "info",
-                message: "Manage Claude's queue",
-                detail:
-                  "Press Up from the first line of Claude's input to take back queued messages for editing or removal.",
-              });
-            }}
-          >
-            <SquareTerminal size={13} aria-hidden="true" />
-            Manage queue in terminal
-          </button>
-        </div>
-      ) : null}
-      {chatStatus}
+      {paneChat?.permission ? (
+        <AgentPermissionCard prompt={paneChat.permission} />
+      ) : (
+        chatStatus
+      )}
       {paneComposer}
     </div>
   );

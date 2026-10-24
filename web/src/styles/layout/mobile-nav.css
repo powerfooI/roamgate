@@ -406,6 +406,12 @@
     border-radius: 22px;
   }
 
+  .mobile-bottom-input > .agent-history-composer .cm-placeholder {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .mobile-bottom-input > .agent-history-composer textarea::placeholder {
     overflow: hidden;
     text-overflow: ellipsis;
