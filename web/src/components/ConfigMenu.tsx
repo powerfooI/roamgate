@@ -257,7 +257,7 @@ export function ConfigMenu({
                     <span>
                       {zenMode ? "Enabled" : "Disabled"}
                       {layout.mobile
-                        ? " · hides the top bar"
+                        ? " · only the pane and its message box"
                         : ` · ${shortcutLabel("zen.toggle")}`}
                     </span>
                   </div>
