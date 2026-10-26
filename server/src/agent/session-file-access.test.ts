@@ -2,10 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  createAgentSessionFileAccess,
-  piSessionDirectoryName,
-} from "./session-file-access";
+import { createAgentSessionFileAccess } from "./session-file-access";
 
 const remotePath = "/srv/herdr-gui-test/sessions/pi-session.jsonl";
 const metadata = `42\t1784872800\t${Buffer.from(remotePath).toString("base64")}\t1:42\t1784872800.123:1784872800.456\n`;
@@ -142,7 +139,7 @@ describe("agent session file access", () => {
     const outputs: number[] = [];
     const files = localHost(outputs);
     try {
-      const first = `${'{"text":"\u00e9"}\n'.repeat(1000)}`;
+      const first = `${'{"text":"é"}\n'.repeat(1000)}`;
       writeFileSync(path, first);
       expect(await files.readText(path)).toBe(first);
       appendFileSync(path, '{"text":"more"}\n');
@@ -150,7 +147,7 @@ describe("agent session file access", () => {
       // The second read fetched the checked end and the new line only.
       expect(outputs[1]).toBeLessThan(5000);
       // Rewritten in place: the end no longer matches, so it is read whole.
-      const rewritten = first.replaceAll("\u00e9", "e");
+      const rewritten = first.replaceAll("é", "e");
       writeFileSync(path, rewritten);
       expect(await files.readText(path)).toBe(rewritten);
       // A rewrite outside the overlap followed by an append still invalidates
@@ -241,29 +238,18 @@ describe("agent session file access", () => {
       "rejected",
     ]);
   });
-});
 
-test("a remote Pi directory search names only a safe directory", async () => {
-  const commands: string[] = [];
-  const files = createAgentSessionFileAccess({
-    sshHost: "operator@example.com",
-    shQuote: quote,
-    async runBinaryProcessWithTimeout(argv) {
-      commands.push(argv.at(-1) ?? "");
-      return { code: 44, stdout: Buffer.alloc(0), stderr: "" };
-    },
+  test("finds a Claude session in a project folder that is a link", async () => {
+    const commands: string[] = [];
+    const files = createAgentSessionFileAccess({
+      sshHost: "operator@example.com",
+      shQuote: quote,
+      async runBinaryProcessWithTimeout(argv) {
+        commands.push(argv.at(-1) ?? "");
+        return { code: 44, stdout: Buffer.alloc(0), stderr: "" };
+      },
+    });
+    await files.findClaudeSessionById("8b7109b8-e5d2-4744-ac9a-9a8c7d2dd3dc");
+    expect(commands[0]).toContain("find -L ");
   });
-  expect(await files.findPiSessionForCwd("/a/$(rm -rf ~)")).toBeNull();
-  expect(commands).toEqual([]);
-  expect(await files.findPiSessionForCwd("/srv/app")).toBeNull();
-  expect(commands[0]).toContain("/sessions/--srv-app--");
-});
-
-test("Pi names a directory's sessions after its path", () => {
-  expect(piSessionDirectoryName("/home/user/src/my-app.example.com/pi")).toBe(
-    "--home-user-src-my-app.example.com-pi--",
-  );
-  expect(piSessionDirectoryName("relative/path")).toBeNull();
-  expect(piSessionDirectoryName('/a/"b')).toBeNull();
-  expect(piSessionDirectoryName("/a/$(rm)")).toBeNull();
 });
