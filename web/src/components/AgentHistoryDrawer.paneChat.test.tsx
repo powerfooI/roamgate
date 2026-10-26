@@ -122,7 +122,7 @@ if (process.env.ROAMGATE_PANE_CHAT_DOM_TEST !== "1") {
     terminalCalls.length = 0;
     const onKeys = mock<(text: string) => void>(() => {});
     const onShowTerminal = mock(() => {});
-    const render = (agent_status: string, key = "normal") =>
+    const render = (agent_status: string) =>
       React.act(async () => {
         root.render(
           <AgentHistoryDrawer
@@ -142,7 +142,6 @@ if (process.env.ROAMGATE_PANE_CHAT_DOM_TEST !== "1") {
       });
     try {
       await render("working");
-      expect(manageQueue()).toBeUndefined();
       expect(container.textContent).toContain("Run the tests");
       expect(container.querySelector(".is-pane-chat")).not.toBeNull();
       // The History drawer's own controls stay in the History drawer.
@@ -172,20 +171,6 @@ if (process.env.ROAMGATE_PANE_CHAT_DOM_TEST !== "1") {
       await render("idle");
       expect(container.querySelector(".agent-chat-prompt")).toBeNull();
       expect(container.querySelector(".agent-chat-activity")).toBeNull();
-
-      hasQueue = true;
-      await render("working", "queued");
-      expect(container.textContent).toContain("Queued");
-      onKeys.mockClear();
-      onShowTerminal.mockClear();
-      terminalCalls.length = 0;
-      await click(manageQueue()!);
-      expect(onShowTerminal).toHaveBeenCalledTimes(1);
-      expect(onKeys).not.toHaveBeenCalled();
-      expect(terminalCalls).toEqual([]);
-      hasQueue = false;
-      await render("working", "queue-empty");
-      expect(manageQueue()).toBeUndefined();
 
       // Two blocked agents side by side: their questions show as buttons,
       // and a key typed with nothing focused answers the active pane only.
