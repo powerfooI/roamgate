@@ -2615,31 +2615,17 @@ function handlePopupPush(push: PopupStatePush) {
 
 let popupMoveTimer: ReturnType<typeof setTimeout> | undefined;
 
-/**
- * Runs a popup action, showing its move at once; Herdr's popup push, the
- * action failing or not running, or 5 s ends it.
- */
-async function movePopup(
-  move: "opening" | "closing",
-  fn: (lease: StoreConnectionLease) => Promise<void>,
-) {
-  const settle = () => {
-    if (state.popupMoving === move) set({ popupMoving: null });
-  };
+/** Shows a popup's move at once; Herdr's answer (or 5 s) ends it. */
+function movePopup(move: "opening" | "closing", call: () => Promise<unknown>) {
   clearTimeout(popupMoveTimer);
   set({ popupMoving: move });
-  popupMoveTimer = setTimeout(settle, 5000);
-  let ran = false;
-  await action(async (lease) => {
-    ran = true;
-    try {
-      await fn(lease);
-    } catch (error) {
-      settle();
-      throw error;
-    }
+  popupMoveTimer = setTimeout(() => {
+    if (state.popupMoving === move) set({ popupMoving: null });
+  }, 5000);
+  return call().catch((error: unknown) => {
+    if (state.popupMoving === move) set({ popupMoving: null });
+    throw error;
   });
-  if (!ran) settle();
 }
 
 function handleHerdrEvent(event: HerdrEventMsg) {
@@ -4863,9 +4849,9 @@ export const store = {
 
   /** Close the open popup, if any (Herdr's generic popup.close method). */
   closePopup() {
-    return movePopup("closing", async (lease) => {
-      await lease.client.call("popup.close", {});
-    });
+    return movePopup("closing", () =>
+      action((lease) => lease.client.call("popup.close", {})),
+    );
   },
 
   /**
@@ -4883,37 +4869,40 @@ export const store = {
     actionId: string,
     context: Record<string, unknown> = {},
   ) {
-    return movePopup(state.popup ? "closing" : "opening", async (lease) => {
-      try {
-        await lease.client.call("popup.close", {});
-        return;
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        if (!message.includes("popup_not_open")) throw error;
-      }
-      if (!leaseIsCurrent(lease)) return;
-      // Herdr opens a popup in whichever Space it has focused, and the
-      // observer that reports popup state watches that same Space, so a
-      // mismatch opens a popup nobody sees and the key looks dead. Always
-      // align Herdr with the Space the action is invoked for: browser-local
-      // navigation keeps its selection in this browser, and Herdr's own
-      // focus can sit on another Space entirely. This cannot be skipped by
-      // comparing against `workspaces[].focused`, which browser-local
-      // navigation projects to this browser's selection (see
-      // projectBrowserNavigation), making the comparison always agree.
-      const workspaceId = context.workspace_id;
-      if (typeof workspaceId === "string" && workspaceId) {
-        await lease.client.call("workspace.focus", {
-          workspace_id: workspaceId,
-        });
+    return movePopup(state.popup ? "closing" : "opening", () =>
+      action(async (lease) => {
+        try {
+          await lease.client.call("popup.close", {});
+          return;
+        } catch (error) {
+          const message =
+            error instanceof Error ? error.message : String(error);
+          if (!message.includes("popup_not_open")) throw error;
+        }
         if (!leaseIsCurrent(lease)) return;
-      }
-      await lease.client.call("plugin.action.invoke", {
-        plugin_id: pluginId,
-        action_id: actionId,
-        context,
-      });
-    });
+        // Herdr opens a popup in whichever Space it has focused, and the
+        // observer that reports popup state watches that same Space, so a
+        // mismatch opens a popup nobody sees and the key looks dead. Always
+        // align Herdr with the Space the action is invoked for: browser-local
+        // navigation keeps its selection in this browser, and Herdr's own
+        // focus can sit on another Space entirely. This cannot be skipped by
+        // comparing against `workspaces[].focused`, which browser-local
+        // navigation projects to this browser's selection (see
+        // projectBrowserNavigation), making the comparison always agree.
+        const workspaceId = context.workspace_id;
+        if (typeof workspaceId === "string" && workspaceId) {
+          await lease.client.call("workspace.focus", {
+            workspace_id: workspaceId,
+          });
+          if (!leaseIsCurrent(lease)) return;
+        }
+        await lease.client.call("plugin.action.invoke", {
+          plugin_id: pluginId,
+          action_id: actionId,
+          context,
+        });
+      }),
+    );
   },
 
   closePane(paneId: string) {

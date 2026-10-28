@@ -290,7 +290,7 @@ export function PopupOverlay({
         // After the frame the overlay leaves: an agent chat's message box
         // gets the keys back, whatever had them before the popup.
         requestAnimationFrame(() => {
-          if (store.get().popup) return;
+          if (!gone()) return;
           const input = activeTerminalInput(document);
           const target = input?.closest(".agent-history-composer")
             ? input

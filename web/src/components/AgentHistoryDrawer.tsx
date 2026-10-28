@@ -1892,6 +1892,14 @@ export function AgentHistoryDrawer({
       }}
     >
       {!paneChat || searchOpen || query ? historySearch : null}
+      {paneChat && open && !caughtUp && messages.length > 0 ? (
+        <div
+          className="agent-chat-catching-up"
+          role="status"
+          aria-label="Updating the conversation"
+          title="Updating the conversation"
+        />
+      ) : null}
       {(paneOutbox.length ? null : historyEmptyState) ??
         (paneChat && chatThreadsKey && activeConnectionId ? (
           // The chat's threads: comments on parts of the agent's messages.
