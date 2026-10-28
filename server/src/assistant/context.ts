@@ -20,6 +20,7 @@ import { assertUnixHost } from "../connections/unix-only";
 import { sanitizeExplorerPath } from "../workspace/file-paths";
 import {
   prepareAssistantAction,
+  type AssistantPromptListener,
   readAssistantPaneOccupant,
   type AssistantWorktreeCreator,
 } from "./actions";
@@ -169,6 +170,8 @@ export function createAssistantContext(args: {
   /** Calls the listener on each connection state change until unsubscribed. */
   watchConnections?(listener: () => void): () => void;
   createWorktree?: AssistantWorktreeCreator;
+  /** Ranger prompted an agent (actions.ts). */
+  onAgentPrompted?: AssistantPromptListener;
 }) {
   // Keep each turn's original leases, including runtime identity, out of model data.
   const scopes = new WeakMap<AssistantWorkspace[], Map<string, RuntimeLease>>();
@@ -1214,6 +1217,7 @@ export function createAssistantContext(args: {
       params,
       signal,
       createWorktree: args.createWorktree,
+      onAgentPrompted: args.onAgentPrompted,
     });
     if (paneId) await assertMentionAgent(captured, target, paneId, signal);
     if (
