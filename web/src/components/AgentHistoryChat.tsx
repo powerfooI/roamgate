@@ -52,6 +52,7 @@ import { formatBytes } from "./agentSession";
 import { MarkdownPreview } from "./markdown";
 import { reviewDelivery, useChatParts } from "./ChatThreads";
 import { NoteBody } from "./ReviewNoteBody";
+import { looksLikeMarkdown } from "../userMarkdown";
 import {
   attachedImagePieces,
   type MessagePiece,
@@ -391,7 +392,7 @@ export function UserText({
       {pieces.map((piece, index) =>
         "image" in piece ? (
           <a
-            // The pieces of a message never move.
+            // biome-ignore lint/suspicious/noArrayIndexKey: pieces do not move
             key={index}
             className="agent-history-chat-image"
             href={urlOf(piece)}
@@ -421,6 +422,7 @@ export function UserText({
             <img src={urlOf(piece)} alt={nameOf(piece.image)} loading="lazy" />
           </a>
         ) : (
+          // biome-ignore lint/suspicious/noArrayIndexKey: pieces do not move
           <UserMessageText key={index} text={piece.text} />
         ),
       )}
@@ -435,6 +437,9 @@ export function UserText({
   );
 }
 
+// A message sent from the chat that the transcript does not show yet: on its
+// way (dashed and dimmed, like a queued one) until its entry replaces it, or
+// not delivered, with the ways out.
 /**
  * What the user typed: as typed, unless written in Markdown (a code fence,
  * inline code, a list, a link), which renders as the agent's replies do,
@@ -446,15 +451,12 @@ export function UserMessageText({ text }: { text: string }) {
   return (
     <MarkdownPreview
       text={text}
-      className="agent-history-chat-markdown"
+      className="agent-history-chat-markdown is-user-markdown"
       breaks
     />
   );
 }
 
-// A message sent from the chat that the transcript does not show yet: on its
-// way (dashed and dimmed, like a queued one) until its entry replaces it, or
-// not delivered, with the ways out.
 function OutboxBubble({
   message,
   onRetry,
@@ -909,13 +911,13 @@ export const AgentHistoryChat = memo(function AgentHistoryChat({
   outbox = NO_OUTBOX,
   onRetrySend,
   onDiscardSend,
-  imageUrl,
   attachedImages,
   tasks,
   onOpenTask,
   onRemoveQueued,
   onEditQueued,
   onRewind,
+  imageUrl,
 }: {
   items: HistoryChatItem[];
   listRef: RefObject<HTMLDivElement | null>;
@@ -933,8 +935,6 @@ export const AgentHistoryChat = memo(function AgentHistoryChat({
   outbox?: readonly OutboxMessage[];
   onRetrySend?: (message: OutboxMessage) => void;
   onDiscardSend?: (message: OutboxMessage) => void;
-  /** Where an image the user uploaded loads from; none shows the path. */
-  imageUrl?: (path: string) => string;
   /** The images messages carried, loaded, by entry id. */
   attachedImages?: ReadonlyMap<string, readonly string[]>;
   /** The session's background tasks, by the tool call that started each. */
@@ -946,6 +946,8 @@ export const AgentHistoryChat = memo(function AgentHistoryChat({
   onEditQueued?: (entry: HistoryEntry) => void;
   /** Rewinds the session to before a message of the user's. */
   onRewind?: (entry: HistoryEntry, mode: RewindMode) => void;
+  /** Where an image the user uploaded loads from; none shows the path. */
+  imageUrl?: (path: string) => string;
 }) {
   const speech = useChatSpeech(speechActive, speechScopeKey);
   useRenderTrace("AgentHistoryChat");
