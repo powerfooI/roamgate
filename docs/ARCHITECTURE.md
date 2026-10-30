@@ -458,22 +458,354 @@ tried again up to 10 times, 15 s apart at first and doubling up to 10
 minutes. `watch`, a long poll on the service, is for agents without a pane.
 
 Comments follow the agent's session, not a pane. When a review binds an agent
-pane, the service records the session Herdr reports there (`agent.sessionId`);
-a chat's threads (target `chat`) follow the chat's own session. Each delivery
-looks the session up (`agent.list`): the pane reporting it, else the pane
-reporting the session a Claude session went on in after a resume or /clear
-(its successor transcript, see `session-resolver.ts`). That pane becomes the
-review's pane. A review whose session is not found tries the pane it was bound
-to, and forgets a pane with no agent left, so the overlay attaches the
-workspace's agent pane in its place; a chat's threads never go to a pane
-running another session. When the session runs in no pane, the review says so
-in plain words ("Claude for this chat is not running in any pane") and the
-comments wait: the service looks for the session every 20 s (and again after a
-restart, for a review that still has an error and comments waiting) and sends
-them once it runs again, as does the next comment or **Retry** in a chat's
-threads (`review.retry`). A user comment answered in its thread counts as
-delivered, however it got there (`unheardComments` in `shared/review.ts`): only
-newer ones and edits made after the answer are sent.
+pane, the service records the session Herdr (or conversation mode) reports there
+(`agent.sessionId`); a chat's threads (target `chat`) follow the chat's own
+session. Each delivery looks the session up (`agent.list`, with the panes
+conversation mode holds): the pane reporting it, else the pane reporting the
+session a Claude session went on in after a resume or /clear (its successor
+transcript, see `session-resolver.ts`). That pane becomes the review's pane. A
+review whose session is not found tries the pane it was bound to, and forgets a
+pane with no agent left, so the overlay attaches the workspace's agent pane in
+its place; a chat's threads never go to a pane running another session. When the
+session runs in no pane, the review says so in plain words ("Claude for this
+chat is not running in any pane") and the comments wait: the service looks for
+the session every 20 s (and again after a restart, for a review that still has
+an error and comments waiting) and sends them once it runs again, as does the
+next comment or **Retry** in a chat's threads (`review.retry`). A user comment
+answered in its thread counts as delivered, however it got there
+(`unheardComments` in `shared/review.ts`): only newer ones and edits made after
+the answer are sent.
+
+## Conversation mode
+
+A Claude session can be driven by a long-lived headless `claude -p
+--resume <id>` (stream-json both ways, partial messages, replayed user
+messages, permissions over stdio, `--prompt-suggestions true`) instead of
+the TUI in its pane. Claude Code sends a `prompt_suggestion` after a turn
+only when the user's own setting allows it (`promptSuggestionEnabled`, or
+`CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION`); the bridge keeps the last one while
+nothing runs and drops it when a turn starts (`next_prompt` in the state and
+events), and the browser only ever puts it in the box. The pane's
+holder (below) runs that process as its own child, on the pane's host, so an
+SSH link that drops, a runtime that is replaced or a Roamgate restart does
+not end it; only closing the pane does. The holder appends each line the
+child prints to a log on its host
+(`~/.cache/roamgate/headless/<holder id>/out.jsonl`, one directory per
+holder so two panes on one session never share a log, framed by start and
+exit lines with the child's pid and exit status, and noting each line
+written to its stdin, or dropped when its stdin was closed already) and
+sends it over the review socket (`hold_output`) from the byte
+offset the bridge asks for; the bridge takes a chunk only when it starts
+where the last one ended, so each line is read once. A chunk holds whole
+lines, or a piece of a line longer than a chunk (a tool result with
+screenshots), cut between characters; the bridge puts the pieces back
+together, so no line is too long to send. The review socket takes up to
+1 MiB from an agent and 64 MiB for `hold_output`. The bridge's commands
+(`start`, `input`, `end`, `kill`) ride the `hold` long poll's answers,
+numbered: the holder applies each once, in order, and reports the last one
+applied with every poll; unconfirmed ones are sent again. A user message the child never got (the
+holder dropped it, or it was still unconfirmed when the child exited) goes
+back to the front of the queue for the next child instead of counting as a
+turn cut short. Like the terminal's claude, the child is never closed for
+being idle: it runs until the session is handed back, the user stops it,
+or the pane closes. The child's environment is the
+pane's minus outer Claude Code and Herdr variables, plus
+`ROAMGATE_HEADLESS=1`, so the user's hooks run and Roamgate's own
+permission hooks step aside. The pane id and Herdr socket stay available
+as `ROAMGATE_PANE_ID` and `ROAMGATE_HERDR_SOCKET_PATH`, which Herdr's hook
+does not read: the review client reports them, so comments in a review
+the agent opens reach its pane, as conversation messages. `ANTHROPIC_API_KEY` is kept only as Claude
+Code's TUI would: `claude -p` uses the key without asking, while the TUI
+asks once and files the answer in `customApiKeyResponses` of its global
+config (`~/.claude.json`, or in `$CLAUDE_CONFIG_DIR`), by the key's last 20
+characters. The holder reads that answer on the pane's host and reports
+only its state with each poll (`api_key`: none, approved, rejected, new);
+the key never leaves the host. With no answer, the bridge holds the start,
+the chat asks (`agent_chat.api_key_question`, answered with
+`agent_chat.api_key.answer`) while messages queue, and the next `start`
+command carries the answer: the holder adds it to that list under Claude
+Code's own lock (`<config>.lock`), rewriting the config atomically and
+leaving the rest of it as it was, then keeps or drops the key. An answer
+given in a terminal meanwhile shows in the holder's next poll and settles
+the question. `ANTHROPIC_AUTH_TOKEN` is kept: Claude Code uses it without
+asking in both modes. It stays in the
+pane's foreground process group (the holder turns off the terminal's signal
+keys), so Herdr's process listing for the pane includes it; a small guard
+process beside it kills it should the holder die without ending it (killed
+outright, crashed); Roamgate's own
+checks do not count a stream-json claude as a TUI, and the bridge still
+lays the session's agent over Herdr's answers (below).
+
+The TUI and the headless process never run on one session together. A lease
+per pane (`conversation-leases.json` in the data directory) says who writes:
+`terminal` (no entry), `to_conversation`, `conversation`, `to_terminal`.
+Taking over needs an idle Claude with an empty prompt box (and vim insert
+mode, if any), idle by its Claude mod's exact status when one runs, else by
+Herdr's; both are checked again a moment later, just before `/exit` is
+typed, so a paste or a turn starting then refuses instead. An `/exit` the
+TUI takes as a message anyway (its transcript has it as a user message, or
+the mod sees a turn start) refuses at once and leaves nothing pending; an
+`/exit` with no effect by the deadline is watched a while longer, during
+which a new switch is refused unless the user cancels it
+(`agent_chat.handover.cancel`) or the exit turns out swallowed. Once it
+exits, it waits for Claude's pid to end and the shell
+to be in the foreground, then types `roamgate-hold <id>` into the pane (on a
+local connection with the holder's and the socket's full paths, so the
+pane's `$HOME` does not matter). The holder (installed beside
+`roamgate-review`) keeps the pane, long-polls the review socket (`hold`),
+and, told to resume, ends its child (stdin closed, then waited for) before
+it `exec`s `claude --resume` with the flags the TUI ran with (model,
+permission mode, directories, MCP configs): one process sequences both
+writers. Handing back needs no running turn (a message the CLI
+queued as a turn of its own counts as one) and an empty queue; Enter alone
+in the holder asks for it (`handback`), other text does not. When the bridge
+cannot answer for the pane, the holder resumes only if its own child has
+ended and no headless process on the session shows up on the host; while
+its child runs, a second Enter within ten seconds ends it (stdin closed,
+killed after five seconds) first, since a child waiting on a permission
+never goes idle. Any failed check refuses and leaves the
+session with its current writer; a TUI that exited when the holder could not
+start, or after the exit deadline, gets `claude --resume` typed into the
+shell it left. A runtime tells a polling holder to resume only for a pane
+it knows: a lease it holds, or one it dropped in the last ten minutes (the
+holder missed that reply). Any other holder (another Roamgate bound to the
+same host socket, say) is held, so a bridge with other leases never ends
+another's process.
+
+A headless process starts only while the lease says `conversation`, a holder
+that holds the session polls from the pane, no claude runs in the pane, no
+earlier headless process runs on the session, and no other writer does:
+neither a pane Herdr maps to the session nor an interactive
+`claude --resume <id>` on the host. A pane where claude runs again (the
+holder resumed it while Roamgate was away) gives the session back to the
+terminal. So does a pane whose holder is gone (the host restarted and
+Herdr restored the pane with claude or a shell) once no headless process
+runs on the session; this is checked when a runtime reads its sessions
+again, when a start finds no holder, when the terminal takes it back, on
+each sweep, and every thirty seconds for a holder that stopped polling: the
+turn its process showed (a question waiting, say) ended with it. Messages sent
+meanwhile wait aside, never typed into the terminal, until the user switches
+the session to conversation mode again (the usual handover); the new
+process sends them. Nothing takes the session over by itself. A pane that
+closes takes its lease and process with it; leases are also swept when a
+tab or workspace closes and when the event subscription comes back. In a
+held pane Herdr sees the holder and, at most,
+its child as a claude it detects itself: always `idle` (its fallback, since
+the holder's screen matches no rule), sometimes without the session, which
+it also drops for a few seconds while the pane changes hands. Roamgate's own
+`pane.report_agent` reports do not override that detection. So the bridge
+lays the session's agent (status from the stream, source
+`roamgate:headless`) over `pane.list`, `pane.get`, `agent.list` and
+`agent.get` for a held pane, and tools that ask Herdr directly rather than
+the bridge see Herdr's view, not the conversation's state.
+
+A runtime that goes away (an SSH drop, a Herdr reconnect, a restart) stops
+reading its holders' children and leaves them running, keeps the leases,
+stores in them the queued messages, how far each holder's log was read and
+its unconfirmed commands (the offset is also saved about once a second
+while reading, and unconfirmed commands as soon as they are added), and
+changes nothing more: a handover still running there
+stops, and its holders poll the next runtime. That runtime turns a cut
+`to_terminal` back into `conversation`, drops a cut `to_conversation`, and,
+once it is up (or when a holder that was slow to come back first polls),
+reads on from where the runtime before had handled its latest child's lines:
+saved with that position on the lease (about once a second, and when the
+runtime goes) is the state those lines left (the turn, its tools and tasks,
+the reply so far, the prompts not answered, the stream parser's place), so
+only the lines after it are read, and they are live. Without such a save
+(another child since, another holder, a log shorter than the position, a
+state too large to keep) it reads the log again from the latest child's
+start: the lines the runtime before had read rebuild the turn's state
+without reaching the browsers again. At most eight conversations are read
+again at once. Either way, nothing acts on the
+session (a hand-back, the queue) before every line that was in the log at
+that point is handled; then the permission prompts and questions still open
+are asked again, once, and the rest is live. A note of a write this runtime
+did not make (a message an earlier one sent, an answer it gave) marks the
+turn as running or withdraws the prompt asked again. A read that times out
+retries on the holder's next poll; reading a long log only times out when
+it stalls. A child that ended while nobody read is read to
+its end; only one that died in the middle of a turn (or a holder that no
+longer runs one) marks the turn as cut short. Then the carried queue is
+sent. A holder that runs but whose child cannot be read (its log does not
+come through) marks the session lost (`lost` in the state and events): the
+chat says so, with Recover (`agent_chat.recover`), instead of an idle chat
+whose queue never goes. Recover asks the holder to end its child, reads the
+log on from its end, and resumes the session in a new child with the queue;
+a holder that is gone hands the session to the terminal, as above. With several local connections, a
+holder is served only by the connection whose Herdr socket it names.
+
+Browsers call connection-scoped `agent_chat.*` methods (`state`,
+`subscribe`, `unsubscribe`, `send`, `voice`, `interrupt`, `rewind`,
+`rewind.check`, `queue.edit`, `queue.remove`, `handover`, `shell`,
+`shell.stop`, `interrupted.dismiss`, `recover`) and receive `agent_chat.<type>` events for the
+panes they subscribed to (`shared/agentChat.ts`). Text deltas are coalesced
+to about a frame and keyed by API message id and block index, which history
+entries carry as `message_id` and `block_index`. Messages typed during a
+turn wait in the bridge's queue; speech interrupts a turn that is only
+writing text, steers one that runs a tool, and "stop" interrupts.
+Permissions and questions use the review prompts, marked as having no
+terminal to fall back on; unanswered, they are denied. A message sent twice
+with one id is taken once.
+
+`shell` runs a `!` line (`shared/bashMode.ts`) as Claude Code's bash mode
+does, as the user's own command: `conversation/shell.ts` starts the user's
+login shell (`-l -c`) in the lease's cwd, locally or over SSH in the
+interactive lane, under a POSIX wrapper that ends the command's job when
+its stdin closes (Stop, or a dropped connection). `shell` events stream its
+output (each stream kept to a bound) and end state, and `shells` in the
+state lists those Claude has not read. The next message written to the
+child starts with them, in Claude Code's format: a `<bash-input>` text
+block, then `<bash-stdout>`/`<bash-stderr>` (HTML-escaped, each cut at
+30,000 characters with `... [N lines truncated] ...`), so running one
+starts no turn. The history projection shows these blocks, and the
+terminal's own bash-mode records, as command entries (`shell`), not as the
+user's words.
+
+`rewind` asks the running headless child itself, between turns, over its
+control protocol: `rewind_files` (a dry run first, then for real) restores
+the code from Claude Code's file checkpoints, which the child keeps
+(`CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING`, off by default in print mode;
+a child started without it is ended and another started before the code is
+restored, only when there is code to restore), and `rewind_conversation` cuts the conversation before the
+message, with the latest user message the browser shows as
+`last_seen_user_message_uuid`, so a later turn it has not shown is never
+cut. Claude Code records the cut at once (a `last-prompt` record marked
+`rewound`, naming the message cut): the next message hangs from before it,
+a later `--resume`, in a new child or the terminal, goes on from there, and
+the history projection drops the cut message and all that came of it. The
+history shows only the current branch: the user's own messages among what
+was cut stay as one `injected` notice of kind `rewound` where they were,
+with their texts in `rewound` (`server/src/agent/session-rewind.ts`
+`keptRecords`), and a cut prompt still answers its queue dequeue, so no
+message of the abandoned branch shows as queued (a rewind record also
+empties the projection's queue: Claude Code rewinds with nothing queued).
+The session emits `agent_chat.rewound` on success: every browser drops
+the live turn it streamed and the messages it still showed on their way
+out of the queue. Live items otherwise wait for the transcript from the
+end of their own turn, whatever turns follow. The
+child, lease and holder stay. A rewind is refused while a turn runs (unless
+the browser asked to interrupt it first), while a prompt waits or messages
+are queued; while it runs, what is sent waits in the queue and no hand-back
+starts.
+
+What the code of a rewind comes to is read from the transcript
+(`server/src/conversation/rewind-scan.ts`): the files edited after the
+message with Claude's file tools (Edit, Write, MultiEdit, NotebookEdit),
+and whether Claude Code took a checkpoint for it (a `file-history-snapshot`
+record naming it). Commands' side effects are not known. `rewind.check`
+answers from that alone, for any Claude pane, so the browser can turn the
+code choices off before the user picks: `none` when nothing was edited,
+`no_checkpoint` (with the files) when edits predate checkpoints. A rewind
+asked with the code anyway, together with the dry run, cuts the
+conversation alone and answers `code: "none"` when nothing was edited, and
+is refused with `no_checkpoint` (nothing rewound) when edits have no
+checkpoint; the browser then offers to rewind the conversation only.
+
+In the browser, the mode decides the view, never the other way round: one
+view per mode. A Claude pane in terminal mode shows its terminal only, and
+in conversation mode its chat only (from `to_conversation` on, and the
+terminal again from `to_terminal`); the last mode seen is kept per pane and
+shown until the bridge answers. Only the user moves a session:
+**Switch to conversation mode** (the terminal's toolbar, the History
+inspector, the pane's shortcut, or a phone's Chat) asks for `handover` to
+conversation mode at once when Claude is not busy, and otherwise waits for
+the turn to end, then for background work the bridge reports
+(`waiting: "background_tasks"`, asked again 5 s later, then each time twice
+as late, up to a minute), until cancelled; **Open in terminal** in the
+chat's header (on a phone, **Terminal** in More options) asks for it back.
+A refusal is shown on the terminal or, as text until put away, in the
+chat's header, which has no mode label while conversation mode simply holds
+the session. A takeover refused for another writer in a pane of the same
+Herdr carries `writer`: the pane, its workspace and tab (ids, and names as
+the sidebar gives them), the agent's name, and its status (`idle` when
+Herdr says idle or done, else `working`, `blocked` or `unknown`). The
+terminal's strip names that pane as the sidebar does (the browser's own
+names first, then the bridge's, plus the connection when it is not local),
+offers to show it, and for an idle one asks `handover` again with
+`quit_writer: <pane>`. Only when the other writer found is that pane and
+idle, and once this pane passed its own checks, the bridge exits that
+Claude as a takeover would (idle, nothing typed, no background work, the
+same session; `/exit`, its shell back in the foreground), leaves its pane
+and shell, never types a resume there should it exit late, and checks this
+pane again from the start. A pane Herdr still maps to the session with no
+agent and its shell at its prompt is not a writer. The bridge refuses a
+request marked `auto` (an older page
+following its view). Agents without conversation mode, and a Claude where
+the bridge has none (an older bridge, a Windows host), keep the view chosen
+for the pane, the chat over the terminal included. Keys typed in a
+browser's terminal are refused while a handover runs, as pane input is.
+While conversation mode
+holds the session, the browser neither types into nor reads the pane's
+terminal. The streamed blocks render after the transcript's entries and
+leave once an entry with the same message id and block index (tools: tool
+use id; user messages: uuid) arrives.
+
+`agent_history.subscribe` pushes `agent_history.changed` when a pane's
+session file changes, for every agent kind; the browser then fetches its
+delta with `agent_history.get`, and polls every 30 seconds in case a push
+is lost (every 4 seconds from a bridge that cannot push). Local files are
+watched; an SSH connection runs one stat loop for all its watched files.
+
+Conversation mode's core (`server/src/conversation`: session, service,
+handover, holder) is the same for every agent; it reaches the agent only
+through a driver pair in `server/src/conversation/drivers` (`types.ts`). The
+protocol driver says what the holder runs (`startCommand`), turns each line
+of the process into normalized events and encodes messages, interrupts,
+prompt answers and the agent's own requests (`createCodec`, its state saved
+with the lease), says what the holder notes of a written line (`inputKind`)
+and reads a dropped message back (`parseWrittenMessage`), and may rewind.
+The terminal driver recognizes the TUI, keeps its flags, reads its screen
+before an exit (`readiness`, the exit dialog, background work), exits it
+and resumes it (`resumeArgv`), and probes the host for the headless process
+and for other interactive writers. Claude Code is the only driver
+(`claude.ts`, `claude-stream.ts`, `claude-env.ts`, `claude-rewind.ts`,
+`claude-tui.ts`); a lease without `agent` is Claude's. `agent_chat` state
+carries the lease's `agent` and its `capabilities` (steer, questions,
+"always", rewind, prompt suggestions, `!` lines, background tasks, images
+inline or by path, slash commands); the browser gates conversation mode on
+`isConversationAgent` and hides what the capabilities leave out, reading a
+state without them (an older bridge) as Claude's. The holder's resume reply
+carries the TUI's whole `argv`, and `args` (Claude's arguments alone) for a
+holder from before drivers, which always runs `claude`.
+
+### Idle stop
+
+`conversation.idle_stop_minutes` (default 30, 0 off) stops idle headless
+processes (server/src/conversation/idle-stop.ts). The service checks its
+sessions once a minute against the rules in `idleStopRefusal`: a process
+runs, the lease is in the conversation phase with no handover, the status
+is idle with nothing busy (no turn, prompt, rewind or delivery), no queue,
+no background task, no `!` line, no API key question, nothing keeping it
+awake (an open voice socket or one used in the last 10 minutes, a voice
+companion job on the pane: `conversationKeepAwake` in index.ts), no peer
+message in the last 10 minutes, and nothing from the process for the
+setting's minutes (`ConversationSession.idleSince`: the last output or the
+last turn written). `ConversationSession.sleep` then closes the process's
+stdin as a stop does, without the hand-back flag: the holder stays, and the
+lease records `asleep_at` (state `asleep`, event `agent_chat.asleep`). The
+next delivery (any path: `send`, `prompt`, `voice`) starts a process again
+through the usual guarded spawn; while it starts the status is `starting`
+with activity `waking` ("Waking Claude..."), and a message written while
+the stop runs waits for that process to exit, then starts the next. Peer
+messages are Roamgate's own (`prompt(..., { peer: true })`, the agent
+messages API) and Claude Code's: a stream line of a user message carrying
+`<cross-session-message`, `<teammate-message` or a peer origin.
+
+Claude Code's own `SendMessage` cannot reach a stopped session, and
+Roamgate does not stand in for it. Each Claude Code process registers
+`~/.claude/sessions/<pid>.json` (pid, process start time, session id,
+`peerProtocol`, `messagingSocketPath`) with a key file, and listens on
+`$TMPDIR/cc-socks/<pid>.sock` (or `/tmp/cc-socks-<uid>/`); peers find it
+there, address it as `uds:<socket path>`, check the pid and its start time
+against the registry, and verify the connecting pid on the socket
+(`LOCAL_PEERPID`/`SO_PEERCRED`). The process removes its entry on exit, so
+a stopped session leaves `ListAgents`, and a send to its old address fails
+at the sender. A stand-in would have to hold a socket and a registry entry
+for a pid it does not own, speak an undocumented, authenticated protocol
+(frames, receipts, idle subscriptions, hop chains) and keep an address that
+changes anyway when the woken process gets a new pid: not safe. Sessions
+that got such a message in the last 10 minutes are left running instead.
 
 ## Voice helper
 

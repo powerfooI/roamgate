@@ -1,4 +1,5 @@
 import { useRenderTrace } from "../renderTrace";
+import { ShellCommandBlock } from "./AgentChatShell";
 import {
   memo,
   useCallback,
@@ -8,11 +9,13 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactNode,
   type RefObject,
 } from "react";
 import {
   Check,
   ChevronRight,
+  CircleSlash,
   Copy,
   ExternalLink,
   RotateCw,
@@ -27,9 +30,17 @@ import {
 import { useChatSpeech } from "../useChatSpeech";
 import { copyTextWithFeedback } from "../copyText";
 import { heardAs, parseVoiceMessage } from "../voiceChat";
-import { REWIND_MODES, type RewindMode } from "../claudeRewind";
+import {
+  REWIND_CODE_HELP,
+  REWIND_MODES,
+  type RewindMode,
+  rewindModeStates,
+} from "../claudeRewind";
+import type { AgentChatRewindCheck } from "../../../shared/agentChat";
+import { useRewindCheck } from "./AgentRewindSheet";
 import { type AgentTask, taskStatusLabel } from "../agentTasks";
 import { formatUiDateTime } from "../uiLocale";
+import { ChatRewoundNotice } from "./ChatRewoundNotice";
 import { HISTORY_PREVIEW_CHARS } from "./AgentHistoryCard";
 import type { OutboxMessage } from "./chatOutbox";
 import {
@@ -52,13 +63,10 @@ import { formatBytes } from "./agentSession";
 import { MarkdownPreview } from "./markdown";
 import { reviewDelivery, useChatParts } from "./ChatThreads";
 import { NoteBody } from "./ReviewNoteBody";
+import { messageImagePieces } from "../chatImages";
 import { looksLikeMarkdown } from "../userMarkdown";
-import {
-  attachedImagePieces,
-  type MessagePiece,
-  messageImagePieces,
-} from "../chatImages";
 import { ImageLightbox } from "./ImageLightbox";
+import { isSentImageGone } from "../sentImages";
 import "./AgentHistoryChat.css";
 
 // Treat the list as pinned while the reader is within this distance of the
@@ -79,10 +87,16 @@ type BubbleProps = {
   onOpen: (entry: HistoryEntry) => void;
   onRemoveQueued?: (entry: HistoryEntry) => void;
   onEditQueued?: (entry: HistoryEntry) => void;
+  /** Queued in the agent itself, past taking back. */
+  queuedHandedOver?: boolean;
   onRewind?: (entry: HistoryEntry, mode: RewindMode) => void;
+  onRewindCheck?: (entry: HistoryEntry) => Promise<AgentChatRewindCheck>;
+  /** Sends one of the messages a rewind cut again (ChatRewoundNotice). */
+  onSendAgain?: (text: string) => Promise<unknown> | void;
+  /** Puts one of them back in the message box. */
+  onEditAgain?: (text: string) => void;
   imageUrl?: (path: string) => string;
-  /** The images the message carried, loaded. */
-  images?: readonly string[];
+  sentImageUrl?: SentImageUrl;
 };
 function sameBubble(a: BubbleProps, b: BubbleProps): boolean {
   const x = a.entry;
@@ -92,11 +106,15 @@ function sameBubble(a: BubbleProps, b: BubbleProps): boolean {
     a.highlighted === b.highlighted &&
     a.speech === b.speech &&
     a.onOpen === b.onOpen &&
+    a.imageUrl === b.imageUrl &&
+    a.sentImageUrl === b.sentImageUrl &&
     a.onRemoveQueued === b.onRemoveQueued &&
     a.onEditQueued === b.onEditQueued &&
+    a.queuedHandedOver === b.queuedHandedOver &&
     a.onRewind === b.onRewind &&
-    a.imageUrl === b.imageUrl &&
-    a.images === b.images &&
+    a.onRewindCheck === b.onRewindCheck &&
+    a.onSendAgain === b.onSendAgain &&
+    a.onEditAgain === b.onEditAgain &&
     (x === y ||
       (x.id === y.id &&
         x.text === y.text &&
@@ -105,9 +123,18 @@ function sameBubble(a: BubbleProps, b: BubbleProps): boolean {
         x.sent_at === y.sent_at &&
         x.queued === y.queued &&
         x.compact_summary === y.compact_summary &&
+        x.injected?.label === y.injected?.label &&
+        x.rewound === y.rewound &&
+        x.command?.name === y.command?.name &&
+        x.command?.args === y.command?.args &&
         x.text_bytes === y.text_bytes &&
         x.text_hash === y.text_hash &&
-        x.artifact?.url === y.artifact?.url))
+        x.images === y.images &&
+        x.uuid === y.uuid &&
+        x.artifact?.url === y.artifact?.url &&
+        x.shell?.status === y.shell?.status &&
+        x.shell?.exit_code === y.shell?.exit_code &&
+        x.shell?.host === y.shell?.host))
   );
 }
 
@@ -119,15 +146,23 @@ const ChatBubble = memo(function ChatBubble({
   onOpen,
   onRemoveQueued,
   onEditQueued,
+  queuedHandedOver = false,
   onRewind,
+  onRewindCheck,
+  onSendAgain,
+  onEditAgain,
   imageUrl,
-  images,
+  sentImageUrl,
 }: BubbleProps) {
   useRenderTrace("ChatBubble");
   // In a chat with threads, Claude's messages are in parts one comments on.
   const parts = useChatParts(entry);
   const [showHeard, setShowHeard] = useState(false);
   const [rewinding, setRewinding] = useState(false);
+  const rewindStates = rewindModeStates(
+    useRewindCheck(rewinding ? entry : null, onRewindCheck),
+  );
+  const [expanded, setExpanded] = useState(false);
   // A compaction summary is long and written by Claude Code, not the user:
   // one line, with the summary a tap away.
   if (entry.compact_summary)
@@ -139,6 +174,81 @@ const ChatBubble = memo(function ChatBubble({
         </button>
       </div>
     );
+  // A `!` line the user ran (bash mode), as the transcript has it.
+  if (entry.shell)
+    return (
+      <ShellCommandBlock
+        command={entry.shell.command}
+        stdout={entry.shell.stdout}
+        stderr={entry.shell.stderr}
+        truncated={entry.shell.truncated}
+        status={entry.shell.status}
+        exitCode={entry.shell.exit_code}
+        startedAt={entry.shell.started_at}
+        finishedAt={entry.shell.finished_at}
+        host={entry.shell.host}
+        cwd={entry.shell.cwd}
+        sent
+        sequence={sequence}
+      />
+    );
+  // What Claude Code put in the user's turn (a subagent's report, another
+  // session's message, a task ending): not the user's words, one line in
+  // its place, what it says a tap away.
+  // Where a rewind cut the conversation: the user's messages it cut,
+  // offered back.
+  if (entry.injected?.kind === "rewound")
+    return (
+      <ChatRewoundNotice
+        entry={entry}
+        sequence={sequence}
+        onSendAgain={onSendAgain}
+        onEditAgain={onEditAgain}
+      />
+    );
+  if (entry.injected) {
+    const body = entry.text.trim();
+    const more = !!body && body !== entry.injected.label;
+    const shown = body.slice(0, HISTORY_PREVIEW_CHARS);
+    return (
+      <div
+        className="agent-history-chat-injected"
+        data-sequence={sequence}
+        data-entry-id={entry.id}
+      >
+        <div className="agent-history-chat-compacted">
+          <span title={entry.injected.label}>{entry.injected.label}</span>
+          {more ? (
+            <button
+              type="button"
+              aria-expanded={expanded}
+              onClick={() => setExpanded((open) => !open)}
+            >
+              {expanded ? "Hide it" : "Show it"}
+            </button>
+          ) : null}
+        </div>
+        {more && expanded ? (
+          <div className="agent-history-chat-injected-body">
+            <MarkdownPreview
+              text={shown}
+              className="agent-history-chat-markdown"
+              breaks
+            />
+            {shown.length < body.length ? (
+              <button
+                type="button"
+                className="agent-history-chat-more"
+                onClick={() => onOpen(entry)}
+              >
+                View full message
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+    );
+  }
   // Review comments Roamgate handed to the agent: one line, the threads
   // being where they are read.
   const delivery =
@@ -185,6 +295,13 @@ const ChatBubble = memo(function ChatBubble({
       className={`agent-history-chat-message ${tone} ${highlighted ? "is-minimap-target" : ""}${entry.queued ? " is-queued" : ""}`}
       data-sequence={sequence}
       data-entry-id={entry.id}
+      // The same reply block, streamed then saved: what voice reads is
+      // found in either.
+      data-block-key={
+        entry.message_id
+          ? `${entry.message_id}:${entry.block_index ?? 0}`
+          : undefined
+      }
     >
       <div className="agent-history-chat-bubble">
         {spoken?.voice ? (
@@ -217,12 +334,31 @@ const ChatBubble = memo(function ChatBubble({
         {raw && showHeard ? (
           <p className="agent-history-chat-heard">{raw}</p>
         ) : null}
-        {entry.role === "user" ? (
-          imageUrl || images?.length ? (
-            <UserText text={preview} imageUrl={imageUrl} images={images} />
-          ) : (
-            <UserMessageText text={preview} />
-          )
+        {entry.role === "user" && entry.command ? (
+          // A slash command typed in the terminal: the command, as a chip.
+          <span className="agent-history-chat-command">
+            <code>{entry.command.name}</code>
+            {entry.command.args ? (
+              <span className="agent-history-chat-command-args">
+                {entry.command.args}
+              </span>
+            ) : null}
+          </span>
+        ) : entry.role === "user" ? (
+          <>
+            {!preview && entry.images ? null : imageUrl ? (
+              <UserText text={preview} imageUrl={imageUrl} />
+            ) : (
+              <UserMessageText text={preview} />
+            )}
+            {entry.images && entry.uuid && sentImageUrl ? (
+              <SentImages
+                uuid={entry.uuid}
+                count={entry.images}
+                sentImageUrl={sentImageUrl}
+              />
+            ) : null}
+          </>
         ) : parts && entry.kind === "message" ? (
           <div className="agent-history-chat-markdown chat-review">
             <NoteBody text={preview} parts={parts} />
@@ -248,12 +384,16 @@ const ChatBubble = memo(function ChatBubble({
         {entry.queued ? (
           <span
             className="agent-history-chat-queued"
-            title="Waiting in the agent's queue: it reads it when it can"
+            title={
+              queuedHandedOver
+                ? "Handed to the agent already: it reads it at its next step"
+                : "Waiting in the agent's queue: it reads it when it can"
+            }
           >
             Queued
           </span>
         ) : null}
-        {entry.queued && onEditQueued ? (
+        {entry.queued && onEditQueued && !queuedHandedOver ? (
           <button
             type="button"
             className="agent-history-copy agent-history-chat-edit-queued"
@@ -264,7 +404,7 @@ const ChatBubble = memo(function ChatBubble({
             <Pencil size={14} aria-hidden="true" />
           </button>
         ) : null}
-        {entry.queued && onRemoveQueued ? (
+        {entry.queued && onRemoveQueued && !queuedHandedOver ? (
           <button
             type="button"
             className="agent-history-copy agent-history-chat-unqueue"
@@ -343,6 +483,14 @@ const ChatBubble = memo(function ChatBubble({
             <button
               key={mode}
               type="button"
+              disabled={rewindStates.disabled.has(mode)}
+              title={
+                rewindStates.disabled.has(mode)
+                  ? (rewindStates.note ?? undefined)
+                  : mode === "conversation"
+                    ? undefined
+                    : REWIND_CODE_HELP
+              }
               onClick={() => {
                 setRewinding(false);
                 onRewind(entry, mode);
@@ -354,39 +502,49 @@ const ChatBubble = memo(function ChatBubble({
           <button type="button" onClick={() => setRewinding(false)}>
             Cancel
           </button>
+          {rewindStates.note ? (
+            <p className="agent-history-chat-rewind-note" role="note">
+              {rewindStates.note}
+            </p>
+          ) : null}
         </div>
       ) : null}
     </article>
   );
 }, sameBubble);
 
-type MessageImage = Extract<MessagePiece, { image: string }>;
+// A message sent from the chat that the transcript does not show yet: on its
+// way (dashed and dimmed, like a queued one) until its entry replaces it, or
+// not delivered, with the ways out.
+/**
+ * What the user typed: as typed, unless written in Markdown (a code fence,
+ * inline code, a list, a link), which renders as the agent's replies do,
+ * sanitised the same way.
+ */
+export function UserMessageText({ text }: { text: string }) {
+  if (!looksLikeMarkdown(text)) return <p>{text}</p>;
+  return (
+    <MarkdownPreview
+      text={text}
+      className="agent-history-chat-markdown is-user-markdown"
+      breaks
+    />
+  );
+}
 
-/** A message of the user's, with the images it sent shown, not their paths. */
-export function UserText({
+/** A message of the user's, with the images it sent shown. */
+function UserText({
   text,
   imageUrl,
-  images,
 }: {
   text: string;
-  imageUrl?: (path: string) => string;
-  images?: readonly string[];
+  imageUrl: (path: string) => string;
 }) {
-  const [shown, setShown] = useState<MessageImage | null>(null);
-  const pieces = (
-    images?.length
-      ? attachedImagePieces(text, images)
-      : messageImagePieces(text)
-  ).flatMap((piece): MessagePiece[] =>
-    // A path with nowhere to load it from stays text.
-    "image" in piece && !piece.url && !imageUrl
-      ? [{ text: piece.image }]
-      : [piece],
-  );
+  const [shown, setShown] = useState<string | null>(null);
+  const pieces = messageImagePieces(text);
   if (!pieces.some((piece) => "image" in piece))
     return <UserMessageText text={text} />;
   const nameOf = (path: string) => path.split(/[\\/]/).pop() ?? path;
-  const urlOf = (piece: MessageImage) => piece.url ?? imageUrl!(piece.image);
   return (
     <>
       {pieces.map((piece, index) =>
@@ -395,7 +553,7 @@ export function UserText({
             // biome-ignore lint/suspicious/noArrayIndexKey: pieces do not move
             key={index}
             className="agent-history-chat-image"
-            href={urlOf(piece)}
+            href={imageUrl(piece.image)}
             target="_blank"
             rel="noreferrer"
             title={piece.image}
@@ -416,10 +574,14 @@ export function UserText({
               )
                 return;
               event.preventDefault();
-              setShown(piece);
+              setShown(piece.image);
             }}
           >
-            <img src={urlOf(piece)} alt={nameOf(piece.image)} loading="lazy" />
+            <img
+              src={imageUrl(piece.image)}
+              alt={nameOf(piece.image)}
+              loading="lazy"
+            />
           </a>
         ) : (
           // biome-ignore lint/suspicious/noArrayIndexKey: pieces do not move
@@ -428,8 +590,8 @@ export function UserText({
       )}
       {shown ? (
         <ImageLightbox
-          src={urlOf(shown)}
-          name={nameOf(shown.image)}
+          src={imageUrl(shown)}
+          name={nameOf(shown)}
           onClose={() => setShown(null)}
         />
       ) : null}
@@ -437,23 +599,201 @@ export function UserText({
   );
 }
 
-// A message sent from the chat that the transcript does not show yet: on its
-// way (dashed and dimmed, like a queued one) until its entry replaces it, or
-// not delivered, with the ways out.
+/** Loads an image sent inline in a message: its uuid, then its place. */
+export type SentImageUrl = (uuid: string, index: number) => Promise<string>;
+
 /**
- * What the user typed: as typed, unless written in Markdown (a code fence,
- * inline code, a list, a link), which renders as the agent's replies do,
- * sanitised the same way.
+ * The images a message carried inline (conversation mode sends them so, and
+ * a pasted image is kept so): the transcript has no path for them, so they
+ * load from the session itself.
  */
-export function UserMessageText({ text }: { text: string }) {
-  const forge = useForgeSlotsContext();
-  if (!looksLikeMarkdown(text)) return <p>{forge?.renderText(text) ?? text}</p>;
+/** Waits between tries to load a sent image; the last repeats. */
+export const SENT_IMAGE_RETRY_MS = [1000, 2000, 5000, 10_000, 30_000];
+/** How long a sent image loads before the chat says it still is. */
+export const SENT_IMAGE_SLOW_MS = 8000;
+/**
+ * How near the chat's visible part a sent image starts loading: images on
+ * screen, or about to be, go before the ones far up the conversation.
+ */
+const SENT_IMAGE_NEAR_MARGIN = "800px 0px";
+
+export function SentImages({
+  uuid,
+  count,
+  sentImageUrl,
+}: {
+  uuid: string;
+  count: number;
+  sentImageUrl: SentImageUrl;
+}) {
+  // An image: undefined while it loads, its URL, or null once it is known
+  // not to be there.
+  const [urls, setUrls] = useState<(string | null)[]>([]);
+  const [slow, setSlow] = useState(false);
+  const [shown, setShown] = useState<string | null>(null);
+  // Images load once they near the chat's visible part (all at once where
+  // that cannot be told), so those on screen are asked for first.
+  const [near, setNear] = useState(
+    () => typeof IntersectionObserver === "undefined",
+  );
+  const boxRef = useRef<HTMLSpanElement | null>(null);
+  useEffect(() => {
+    if (near) return;
+    const box = boxRef.current;
+    if (!box) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) setNear(true);
+      },
+      {
+        root: box.closest(".agent-history-chat"),
+        rootMargin: SENT_IMAGE_NEAR_MARGIN,
+      },
+    );
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [near]);
+  useEffect(() => {
+    if (!near) return;
+    let cancelled = false;
+    // A load that fails (the socket away while a phone sleeps, a request
+    // lost or slow behind other work) is tried again while the chat shows
+    // the message, and at once when the page or the network comes back. An
+    // image is only said to be missing when the bridge says it is not there:
+    // until then it shows as loading, and as still loading after a while.
+    const failures: number[] = [];
+    const loading: boolean[] = [];
+    const done: boolean[] = [];
+    const timers: (ReturnType<typeof setTimeout> | undefined)[] = [];
+    const set = (index: number, url: string | null) =>
+      setUrls((current) => {
+        const next = [...current];
+        next[index] = url;
+        return next;
+      });
+    const load = (index: number) => {
+      if (cancelled || loading[index] || done[index]) return;
+      clearTimeout(timers[index]);
+      loading[index] = true;
+      sentImageUrl(uuid, index).then(
+        (url) => {
+          loading[index] = false;
+          done[index] = true;
+          if (!cancelled) set(index, url);
+        },
+        (error: unknown) => {
+          loading[index] = false;
+          if (cancelled) return;
+          if (isSentImageGone(error)) {
+            done[index] = true;
+            set(index, null);
+            return;
+          }
+          const failed = (failures[index] ?? 0) + 1;
+          failures[index] = failed;
+          timers[index] = setTimeout(
+            () => load(index),
+            SENT_IMAGE_RETRY_MS[
+              Math.min(failed, SENT_IMAGE_RETRY_MS.length) - 1
+            ],
+          );
+        },
+      );
+    };
+    const again = () => {
+      if (document.visibilityState === "hidden") return;
+      for (let index = 0; index < count; index += 1)
+        if (failures[index]) load(index);
+    };
+    setUrls([]);
+    setSlow(false);
+    const slowTimer = setTimeout(() => {
+      if (!cancelled) setSlow(true);
+    }, SENT_IMAGE_SLOW_MS);
+    for (let index = 0; index < count; index += 1) load(index);
+    document.addEventListener("visibilitychange", again);
+    window.addEventListener("online", again);
+    window.addEventListener("focus", again);
+    return () => {
+      cancelled = true;
+      clearTimeout(slowTimer);
+      for (const timer of timers) clearTimeout(timer);
+      document.removeEventListener("visibilitychange", again);
+      window.removeEventListener("online", again);
+      window.removeEventListener("focus", again);
+    };
+  }, [uuid, count, sentImageUrl, near]);
+  const name = (index: number) =>
+    count === 1 ? "Image sent" : `Image ${index + 1} sent`;
   return (
-    <MarkdownPreview
-      text={text}
-      className="agent-history-chat-markdown is-user-markdown"
-      breaks
-    />
+    <>
+      {Array.from({ length: count }, (_, index) => {
+        const url = urls[index];
+        if (url === null)
+          return (
+            // biome-ignore lint/suspicious/noArrayIndexKey: images do not move
+            <p key={index} className="agent-history-chat-image-missing">
+              [an image that could not be loaded]
+            </p>
+          );
+        if (url === undefined)
+          return (
+            <span
+              // biome-ignore lint/suspicious/noArrayIndexKey: images do not move
+              key={index}
+              ref={index === 0 ? boxRef : undefined}
+              className="agent-history-chat-image is-loading"
+              role="img"
+              aria-label={`${name(index)}, ${slow ? "still loading" : "loading"}`}
+            >
+              {slow ? (
+                <span className="agent-history-chat-image-slow">
+                  Still loading
+                </span>
+              ) : null}
+            </span>
+          );
+        return (
+          <a
+            // biome-ignore lint/suspicious/noArrayIndexKey: images do not move
+            key={index}
+            className="agent-history-chat-image"
+            href={url}
+            target="_blank"
+            rel="noreferrer"
+            title={name(index)}
+            // A click leaves the focus where it was (the message box), for
+            // the image to give it back there: in the list, it would stop
+            // the chat following new messages.
+            onMouseDown={(event) => {
+              if (event.button === 0) event.preventDefault();
+            }}
+            onClick={(event) => {
+              // Cmd / Ctrl / Shift / middle click still open a tab.
+              if (
+                event.button !== 0 ||
+                event.metaKey ||
+                event.ctrlKey ||
+                event.shiftKey ||
+                event.altKey
+              )
+                return;
+              event.preventDefault();
+              setShown(url);
+            }}
+          >
+            <img src={url} alt={name(index)} />
+          </a>
+        );
+      })}
+      {shown ? (
+        <ImageLightbox
+          src={shown}
+          name="Image sent"
+          onClose={() => setShown(null)}
+        />
+      ) : null}
+    </>
   );
 }
 
@@ -535,6 +875,150 @@ function OutboxBubble({
         </button>
       </div>
     </article>
+  );
+}
+
+/** A turn cut short, after the conversation's last entry. */
+export type ChatCutOff = {
+  text: string;
+  onContinue: () => void;
+  onDismiss: () => void;
+};
+
+function CutOffNotice({ cutOff }: { cutOff: ChatCutOff }) {
+  return (
+    <div className="agent-history-chat-cut-off" role="status">
+      <span>{cutOff.text}</span>
+      <button
+        type="button"
+        className="agent-history-chat-cut-off-continue"
+        onClick={cutOff.onContinue}
+        title="Ask Claude to go on with the answer"
+      >
+        Continue
+      </button>
+      <button
+        type="button"
+        className="agent-history-copy"
+        onClick={cutOff.onDismiss}
+        aria-label="Dismiss this notice"
+        title="Dismiss"
+      >
+        <X size={12} />
+      </button>
+    </div>
+  );
+}
+
+/**
+ * Nothing sent goes out: the conversation process is lost, or the queue
+ * has waited too long. Recover starts a new process with the queue. A turn
+ * that seems to hang (`stuck`) offers Interrupt (while Stop may still
+ * work) and Restart Claude, the same recover.
+ */
+export type ChatDelivery = {
+  text: string;
+  detail: string | null;
+  recovering: boolean;
+  onRecover: () => void;
+  stuck?: "silent" | "stop_unanswered";
+  onInterrupt?: () => void;
+};
+
+function DeliveryNotice({ delivery }: { delivery: ChatDelivery }) {
+  const restart = !!delivery.stuck;
+  return (
+    <div
+      className="agent-history-chat-cut-off agent-history-chat-lost"
+      role="alert"
+    >
+      <span>
+        <strong>{delivery.text}</strong>
+        {delivery.detail ? (
+          <span className="agent-history-chat-lost-detail">
+            {delivery.detail}
+          </span>
+        ) : null}
+      </span>
+      {delivery.stuck === "silent" && delivery.onInterrupt ? (
+        <button
+          type="button"
+          className="agent-history-chat-cut-off-continue"
+          onClick={delivery.onInterrupt}
+          disabled={delivery.recovering}
+          title="Stop the turn; Claude keeps what it wrote"
+        >
+          Interrupt
+        </button>
+      ) : null}
+      <button
+        type="button"
+        className="agent-history-chat-cut-off-continue"
+        onClick={delivery.onRecover}
+        disabled={delivery.recovering}
+        title={
+          restart
+            ? "End this Claude process and resume the session in a new one, with the queued messages; what the turn was doing stops"
+            : "End the conversation process Roamgate cannot reach and resume the session in a new one, with the queued messages"
+        }
+      >
+        {delivery.recovering
+          ? restart
+            ? "Restarting..."
+            : "Recovering..."
+          : restart
+            ? "Restart Claude"
+            : "Recover"}
+      </button>
+    </div>
+  );
+}
+
+/**
+ * The pane's environment has an Anthropic API key Claude Code has no
+ * answer for: Claude starts in conversation mode once the user says which
+ * pays, as the TUI asks. What was typed meanwhile waits in the queue.
+ */
+export type ChatApiKeyQuestion = {
+  /** How many messages wait for the answer. */
+  queued: number;
+  answering: boolean;
+  onAnswer: (use: "api_key" | "login") => void;
+};
+
+function ApiKeyQuestionNotice({ question }: { question: ChatApiKeyQuestion }) {
+  return (
+    <div className="agent-history-chat-cut-off" role="alert">
+      <span>
+        <strong>This session's environment has an Anthropic API key.</strong>
+        <span className="agent-history-chat-lost-detail">
+          Use it (billed to the API), or use your subscription login? Claude
+          starts once you answer, and Claude Code keeps the answer, so the
+          terminal will not ask again.
+          {question.queued
+            ? ` ${question.queued === 1 ? "A queued message waits" : `${question.queued} queued messages wait`} for it.`
+            : ""}
+        </span>
+      </span>
+      <button
+        type="button"
+        className="agent-history-chat-cut-off-continue"
+        onClick={() => question.onAnswer("api_key")}
+        disabled={question.answering}
+        title="Claude uses the API key from this session's environment; usage is billed to the API"
+      >
+        Use the API key
+      </button>
+      <button
+        type="button"
+        className="agent-history-chat-cut-off-continue"
+        onClick={() => question.onAnswer("login")}
+        disabled={question.answering}
+        title="Claude leaves the API key out and uses your Claude subscription login (recommended)"
+      >
+        Use my subscription login
+      </button>
+    </div>
   );
 }
 
@@ -684,7 +1168,14 @@ function ToolStepRow({
   onOpen: (entry: HistoryEntry) => void;
 }) {
   const { call, result } = step;
-  const status = !result ? "pending" : result.is_error ? "error" : "done";
+  // Dismissed from Roamgate, unanswered: said so, not as a failure.
+  const status = !result
+    ? "pending"
+    : result.dismissed
+      ? "dismissed"
+      : result.is_error
+        ? "error"
+        : "done";
   const headline =
     call && !isToolContentPending(call)
       ? toolArgumentHeadline(call.text)
@@ -707,10 +1198,15 @@ function ToolStepRow({
           <Check size={12} aria-label="Succeeded" />
         ) : status === "error" ? (
           <X size={12} aria-label="Failed" />
+        ) : status === "dismissed" ? (
+          <CircleSlash size={12} aria-label="Dismissed" />
         ) : (
           <Wrench size={12} aria-label="No output yet" />
         )}
         <span className="agent-history-chat-step-name">{step.name}</span>
+        {status === "dismissed" ? (
+          <span className="agent-history-chat-step-dismissed">Dismissed</span>
+        ) : null}
         <span className="agent-history-chat-step-headline">{headline}</span>
       </button>
       {expanded ? (
@@ -829,6 +1325,13 @@ function ToolBlock({
               {summary.errors} {summary.errors === 1 ? "error" : "errors"}
             </span>
           ) : null}
+          {summary.dismissed > 0 ? (
+            <span className="agent-history-chat-step-dismissed">
+              {summary.dismissed === 1
+                ? "Dismissed"
+                : `${summary.dismissed} dismissed`}
+            </span>
+          ) : null}
         </span>
       </button>
       {artifacts.length ? (
@@ -897,6 +1400,15 @@ function ToolBlock({
 // activity), several times a second while the agent works, and a long
 // conversation is too costly to render each time; its props only change
 // with the history.
+/**
+ * What the chat lists: its messages and tool blocks, and what a surface
+ * draws between them itself (Ranger's action and task cards, its reasoning
+ * and the workspaces it read), keyed by `id`.
+ */
+export type ChatItem =
+  | HistoryChatItem
+  | { type: "custom"; id: string; node: ReactNode };
+
 export const AgentHistoryChat = memo(function AgentHistoryChat({
   items,
   listRef,
@@ -911,15 +1423,22 @@ export const AgentHistoryChat = memo(function AgentHistoryChat({
   outbox = NO_OUTBOX,
   onRetrySend,
   onDiscardSend,
-  attachedImages,
   tasks,
   onOpenTask,
   onRemoveQueued,
   onEditQueued,
+  queuedHandedOver,
   onRewind,
+  onRewindCheck,
+  onSendAgain,
+  onEditAgain,
   imageUrl,
+  sentImageUrl,
+  cutOff = null,
+  delivery = null,
+  apiKeyQuestion = null,
 }: {
-  items: HistoryChatItem[];
+  items: ChatItem[];
   listRef: RefObject<HTMLDivElement | null>;
   contentRef: RefObject<HTMLDivElement | null>;
   highlightedSequence?: number | null;
@@ -935,8 +1454,6 @@ export const AgentHistoryChat = memo(function AgentHistoryChat({
   outbox?: readonly OutboxMessage[];
   onRetrySend?: (message: OutboxMessage) => void;
   onDiscardSend?: (message: OutboxMessage) => void;
-  /** The images messages carried, loaded, by entry id. */
-  attachedImages?: ReadonlyMap<string, readonly string[]>;
   /** The session's background tasks, by the tool call that started each. */
   tasks?: ReadonlyMap<string, AgentTask>;
   onOpenTask?: (id: string) => void;
@@ -944,10 +1461,26 @@ export const AgentHistoryChat = memo(function AgentHistoryChat({
   onRemoveQueued?: (entry: HistoryEntry) => void;
   /** Takes a queued message back into the box to edit. */
   onEditQueued?: (entry: HistoryEntry) => void;
+  /** A queued message the agent holds already, which cannot be taken back. */
+  queuedHandedOver?: (entry: HistoryEntry) => boolean;
   /** Rewinds the session to before a message of the user's. */
   onRewind?: (entry: HistoryEntry, mode: RewindMode) => void;
+  /** What a rewind to before a message could do to the code. */
+  onRewindCheck?: (entry: HistoryEntry) => Promise<AgentChatRewindCheck>;
+  /** Sends again a message of the user's a rewind cut. */
+  onSendAgain?: (text: string) => Promise<unknown> | void;
+  /** Puts a message of the user's a rewind cut back in the box. */
+  onEditAgain?: (text: string) => void;
   /** Where an image the user uploaded loads from; none shows the path. */
   imageUrl?: (path: string) => string;
+  /** Where an image sent inline in a message loads from. */
+  sentImageUrl?: SentImageUrl;
+  /** The last turn was cut short: said after the last entry. */
+  cutOff?: ChatCutOff | null;
+  /** Nothing sent goes out (a lost process, a stalled queue): Recover. */
+  delivery?: ChatDelivery | null;
+  /** Claude waits to start until the user says which account pays. */
+  apiKeyQuestion?: ChatApiKeyQuestion | null;
 }) {
   const speech = useChatSpeech(speechActive, speechScopeKey);
   useRenderTrace("AgentHistoryChat");
@@ -1049,7 +1582,11 @@ export const AgentHistoryChat = memo(function AgentHistoryChat({
     >
       <div ref={contentRef} className="agent-history-chat-content">
         {items.map((item) =>
-          item.type === "message" ? (
+          item.type === "custom" ? (
+            <div key={item.id} className="agent-history-chat-custom">
+              {item.node}
+            </div>
+          ) : item.type === "message" ? (
             <ChatBubble
               key={item.entry.id}
               entry={item.entry}
@@ -1059,9 +1596,16 @@ export const AgentHistoryChat = memo(function AgentHistoryChat({
               onOpen={onOpen}
               onRemoveQueued={onRemoveQueued}
               onEditQueued={onEditQueued}
+              queuedHandedOver={
+                item.entry.queued === true &&
+                queuedHandedOver?.(item.entry) === true
+              }
               onRewind={onRewind}
+              onRewindCheck={onRewindCheck}
+              onSendAgain={onSendAgain}
+              onEditAgain={onEditAgain}
               imageUrl={imageUrl}
-              images={attachedImages?.get(item.entry.id)}
+              sentImageUrl={sentImageUrl}
             />
           ) : (
             <ToolBlock
@@ -1083,6 +1627,11 @@ export const AgentHistoryChat = memo(function AgentHistoryChat({
             onDiscard={onDiscardSend}
           />
         ))}
+        {cutOff ? <CutOffNotice cutOff={cutOff} /> : null}
+        {delivery ? <DeliveryNotice delivery={delivery} /> : null}
+        {apiKeyQuestion ? (
+          <ApiKeyQuestionNotice question={apiKeyQuestion} />
+        ) : null}
       </div>
     </div>
   );
