@@ -1511,7 +1511,7 @@ async function handleRpc(ws: ServerWebSocket<unknown>, raw: string) {
   const connection = route.runtime;
   if (
     connection.remotePlatform === "windows" &&
-    /^(?:file\.|git\.|forge\.|worktree\.|agent_history\.|agent_session\.|agent_commands\.|agent_artifacts\.|settings\.(?:workspace_auto_sync|worktree_hooks)\.)/.test(
+    /^(?:file\.|git\.|worktree\.|agent_history\.|agent_session\.|agent_commands\.|agent_artifacts\.|agent_tasks?\.|settings\.(?:workspace_auto_sync|worktree_hooks)\.)/.test(
       method,
     )
   ) {
@@ -1565,6 +1565,8 @@ async function handleRpc(ws: ServerWebSocket<unknown>, raw: string) {
     readEntry: readAgentHistoryEntry,
     readCommands: readAgentCommands,
     readArtifacts: readAgentArtifacts,
+    readTasks: readAgentTasks,
+    readTask: readAgentTask,
   } = connection.agentSessions;
 
   if (
@@ -1696,6 +1698,18 @@ async function handleRpc(ws: ServerWebSocket<unknown>, raw: string) {
   if (method === "agent_commands.get") {
     try {
       sendReply({ id, result: await readAgentCommands(params ?? {}) }, method);
+    } catch (e) {
+      sendError(`${method}-error`, e);
+    }
+    return;
+  }
+  if (method === "agent_tasks.get" || method === "agent_task.get") {
+    try {
+      const result =
+        method === "agent_tasks.get"
+          ? await readAgentTasks(params ?? {})
+          : await readAgentTask(params ?? {});
+      sendReply({ id, result }, method);
     } catch (e) {
       sendError(`${method}-error`, e);
     }
