@@ -632,6 +632,17 @@ a multiple of the voice's own pace; the voice card's speed button and
 rate it was made at (`X-Voice-Native-Rate`, 1 for the voice's own pace) and
 the browser plays it faster by the rest, keeping its pitch.
 
+With `"route_model"` (a Claude model, such as `"haiku"`), each thing said
+goes first to one background Claude Code session that decides who it is for:
+the agent on screen, another agent session (to show it, or to send it the
+words), or nobody. The page gives it the agent sessions of every connection
+it reads (title, workspace, folder, machine). Haiku decides in about a
+second; a router that fails or takes over 8 seconds leaves the words to the
+agent on screen.
+`"errand_folder"` names the folder of the agent session (a tasks repository,
+say) that questions and errands about none of the sessions go to; its answer
+is read aloud once it settles.
+
 ## Worktree location
 
 By default Herdr chooses where a new worktree is created. Set a repository's
