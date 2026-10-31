@@ -144,6 +144,7 @@ import { noteRewind, voiceTrace } from "../voiceChat";
 import { agentStateKind } from "./agentSession";
 import { useVoiceChat, type VoiceStream } from "./useVoiceChat";
 import { VoiceChatOverlay } from "./VoiceChatOverlay";
+import { subscribeVoiceRecording } from "../voiceLibrary";
 import { AgentHistoryFilters } from "./AgentHistoryFilters";
 import { ConversationMinimap } from "./ConversationMinimap";
 import {
@@ -1827,6 +1828,23 @@ export function AgentHistoryDrawer({
     () => voiceTrace(`chat on pane ${pane.pane_id}, ${activeConnectionId}`),
     [pane.pane_id, activeConnectionId],
   );
+  // While a voice is recorded (Configuration's Speech section), the voice
+  // conversation is muted, so what is read aloud is not sent to the agent.
+  const voiceToggleMute = voice.toggleMute;
+  const voiceMutedRef = useRef(voice.muted);
+  voiceMutedRef.current = voice.muted;
+  useEffect(() => {
+    let mutedForRecording = false;
+    return subscribeVoiceRecording((recording) => {
+      if (recording && !voiceMutedRef.current) {
+        mutedForRecording = true;
+        voiceToggleMute();
+      } else if (!recording && mutedForRecording) {
+        mutedForRecording = false;
+        if (voiceMutedRef.current) voiceToggleMute();
+      }
+    });
+  }, [voiceToggleMute]);
   // A running voice conversation floats over the chat, not in its box.
   const voiceOverlay =
     paneChat && voice.available && voice.state !== "off" ? (
@@ -1842,6 +1860,7 @@ export function AgentHistoryDrawer({
         onToggleMute={voice.toggleMute}
         onEnd={voice.stop}
         onCycleSpeechRate={voice.cycleSpeechRate}
+        reader={voice.reader}
         moveQuestion={voice.moveQuestion?.text ?? null}
         onAnswerMove={voice.answerMove}
         notSent={voice.notSent}
