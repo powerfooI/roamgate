@@ -743,6 +743,19 @@ const assistantContext = createAssistantContext({
     if (!profile) throw new Error("Ranger connection is no longer configured");
     return connectionRecoveryFingerprint(profile);
   },
+  connectionStatus: (id) => {
+    if (!connectionManager.has(id)) return undefined;
+    const status = connectionManager.status(id);
+    return {
+      label: status.label,
+      state: status.state,
+      ...(status.error ? { error: status.error.message } : {}),
+    };
+  },
+  watchConnections: (listener) => {
+    connectionStatusListeners.add(listener);
+    return () => connectionStatusListeners.delete(listener);
+  },
   createWorktree: async (runtime, params, isCurrent, beforeDispatch) => {
     const result = await createWorkspaceWorktree(
       runtime,
