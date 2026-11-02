@@ -63,6 +63,8 @@ export type ForgeStatus = {
     | "not_signed_in"
     /** glab or gh is not installed where the checkout is. */
     | "unavailable"
+    /** Confidential security work: never shown outside the forge. */
+    | "security"
     | "not_found"
     | "error";
   message?: string;

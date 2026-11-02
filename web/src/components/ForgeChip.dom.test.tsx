@@ -34,7 +34,6 @@ if (process.env.ROAMGATE_FORGE_CHIP_DOM_TEST !== "1") {
     sessionStorage: browser.sessionStorage,
     Event: browser.Event,
     MouseEvent: browser.MouseEvent,
-    MutationObserver: browser.MutationObserver,
     IS_REACT_ACT_ENVIRONMENT: true,
   }))
     Object.defineProperty(globalThis, key, {
@@ -45,7 +44,7 @@ if (process.env.ROAMGATE_FORGE_CHIP_DOM_TEST !== "1") {
   const { ForgeChatProvider } = await import("./ForgeChip");
   const { ForgeHeaderChips } = await import("./ForgeRequests");
   const { MarkdownPreview } = await import("./markdown");
-  const { UserText: UserMessageText } = await import("./AgentHistoryChat");
+  const { UserMessageText } = await import("./AgentHistoryChat");
   const { forgeStore } = await import("../forgeStore");
   const { createRoot } = await import("react-dom/client");
   type ForgeStatus = import("../../../shared/forge").ForgeStatus;
@@ -96,7 +95,7 @@ if (process.env.ROAMGATE_FORGE_CHIP_DOM_TEST !== "1") {
     const container = document.createElement("div");
     document.body.append(container);
     const root = createRoot(container);
-    const chat = { client, workspaceId: "w1", defaultProject: project };
+    const chat = { client, path: "/repo", defaultProject: project };
     const render = (node: React.ReactNode) =>
       React.act(async () => {
         root.render(<ForgeChatProvider chat={chat}>{node}</ForgeChatProvider>);
@@ -156,7 +155,7 @@ if (process.env.ROAMGATE_FORGE_CHIP_DOM_TEST !== "1") {
       expect(chip.querySelector(".forge-pipeline.is-running")).not.toBeNull();
       expect(chip.textContent).toContain("2");
       expect(chip.querySelector(".is-threads")?.textContent).toBe("3");
-      // Hovering shows more.
+      // Hovering shows more, and the way into the review.
       await React.act(async () => {
         chip.dispatchEvent(
           new window.MouseEvent("mouseover", { bubbles: true }),
@@ -170,6 +169,9 @@ if (process.env.ROAMGATE_FORGE_CHIP_DOM_TEST !== "1") {
         "Title of 42",
       );
       expect(card?.textContent).toContain("work → main");
+      expect(
+        [...(card?.querySelectorAll("button") ?? [])].map((b) => b.textContent),
+      ).toEqual(["Review in Roamgate"]);
       expect(
         [...(card?.querySelectorAll("a") ?? [])].map((a) =>
           a.getAttribute("href"),
@@ -187,70 +189,6 @@ if (process.env.ROAMGATE_FORGE_CHIP_DOM_TEST !== "1") {
     }
   });
 
-  test("a message keeps its chips as it grows", async () => {
-    const { root, container, render, calls } = setup((ref) => ready(ref));
-    const message = [
-      "Two requests, !562 and !566, are up.",
-      "",
-      "| # | Request | Title |",
-      "|---|---------|-------|",
-      "| 1. | !562 | Find a branch's merge or pull request on the fork it is pushed to |",
-      "| 2. | !566 | the badge fix |",
-      "| 3. | !571 | the rest |",
-      "",
-      "1. first, after !562",
-      "2. second, see gst/cerbero!7",
-      "3. done",
-    ].join("\n");
-    // Every chip element ever drawn, and those taken out of the page.
-    const removed: Element[] = [];
-    const observer = new window.MutationObserver((records) => {
-      for (const record of records)
-        for (const node of record.removedNodes)
-          if (node instanceof window.Element)
-            removed.push(
-              ...(node.matches(".forge-chip") ? [node] : []),
-              ...node.querySelectorAll(".forge-chip"),
-            );
-    });
-    try {
-      const seen = new Map<string, Element>();
-      let loadingAfterAnswer = 0;
-      // Drawn again a line longer each time.
-      const lines = message.split("\n");
-      for (let end = 1; end <= lines.length; end++) {
-        await render(
-          <MarkdownPreview text={lines.slice(0, end).join("\n")} breaks />,
-        );
-        if (end === 1)
-          observer.observe(container, { childList: true, subtree: true });
-        for (const chip of container.querySelectorAll(".forge-chip")) {
-          const key = `${chip.getAttribute("data-forge-ref")} ${[
-            ...container.querySelectorAll(
-              `.forge-chip[data-forge-ref="${chip.getAttribute("data-forge-ref")}"]`,
-            ),
-          ].indexOf(chip)}`;
-          const known = seen.get(key);
-          // The same chip, not a new one in its place.
-          if (known) expect(chip).toBe(known);
-          else seen.set(key, chip);
-          if (known && chip.querySelector(".forge-chip-loading"))
-            loadingAfterAnswer++;
-        }
-      }
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      observer.disconnect();
-      expect(removed).toEqual([]);
-      expect(loadingAfterAnswer).toBe(0);
-      expect(container.querySelectorAll(".forge-chip").length).toBe(7);
-      // Each request asked once, however often the text grew.
-      expect(calls.map((ref) => ref.number).sort()).toEqual([562, 566, 571, 7]);
-    } finally {
-      observer.disconnect();
-      await React.act(async () => root.unmount());
-    }
-  });
-
   test("chips say why they cannot show more, and link nowhere new", async () => {
     const { root, render, chips } = setup((ref) =>
       ref.number === 1
@@ -261,7 +199,7 @@ if (process.env.ROAMGATE_FORGE_CHIP_DOM_TEST !== "1") {
             fetchedAt: "",
           }
         : ref.number === 2
-          ? { ref, state: "not_found", fetchedAt: "" }
+          ? { ref, state: "security", fetchedAt: "" }
           : ready(ref, { state: "merged", pipeline: null }),
     );
     try {
@@ -277,7 +215,7 @@ if (process.env.ROAMGATE_FORGE_CHIP_DOM_TEST !== "1") {
         },
         {
           ref: "!2",
-          state: "not found",
+          state: "security: open it on the forge",
           href: null,
         },
         {

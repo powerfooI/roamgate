@@ -18,10 +18,11 @@
   -webkit-box-decoration-break: clone;
 }
 
-/* Message links are underlined (Markdown): a chip is not. */
+/* Message links are underlined (Markdown, and the chat's review parts). */
 .forge-chip-main,
 .forge-chip-main:visited,
-.file-preview-markdown a.forge-chip-main {
+.file-preview-markdown a.forge-chip-main,
+.rc-text.rich a.forge-chip-main {
   color: var(--text);
   text-decoration: none;
 }
@@ -326,6 +327,22 @@ a.forge-chip-main:hover .forge-chip-ref {
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.forge-row-review {
+  flex: none;
+  padding: 4px 8px;
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.forge-row-review:hover {
+  background: var(--accent-soft);
 }
 
 /* The hover card. */

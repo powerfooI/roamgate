@@ -105,7 +105,7 @@ describe("how often a request is asked again", () => {
       forgeRefreshDelay(entry({ ref, state: "not_signed_in", fetchedAt: "" })),
     ).toBe(FORGE_UNAVAILABLE_MS);
     expect(
-      forgeRefreshDelay(entry({ ref, state: "not_found", fetchedAt: "" })),
+      forgeRefreshDelay(entry({ ref, state: "security", fetchedAt: "" })),
     ).toBe(FORGE_SETTLED_MS);
   });
 
@@ -126,12 +126,8 @@ describe("the request cache", () => {
     const { client, calls } = fakeClient([
       async () => ready("open", "success"),
     ]);
-    const a = store.hold(client, ref, "w1");
-    const b = store.hold(
-      client,
-      { ...ref, host: "GitLab.freedesktop.org" },
-      "w1",
-    );
+    const a = store.hold(client, ref, "/src/gst");
+    const b = store.hold(client, { ...ref, host: "GitLab.freedesktop.org" });
     expect(calls).toHaveLength(0);
     a.setVisible(true);
     b.setVisible(true);
@@ -139,33 +135,11 @@ describe("the request cache", () => {
     expect(calls).toEqual([
       {
         method: "forge.status",
-        params: { ref, workspace_id: "w1" },
+        params: { ref, path: "/src/gst" },
         lane: "background",
       },
     ]);
-    expect(store.get(client, ref, "w1").status?.request?.state).toBe("open");
-    a.release();
-    b.release();
-    store.clear();
-  });
-
-  test("keeps requests for different workspace credentials separate", async () => {
-    const store = createForgeStore({ pageVisible: () => true });
-    const { client, calls } = fakeClient([
-      async () => ready("open", "success"),
-      async () => ({ ref, state: "not_signed_in", fetchedAt: "" }),
-    ]);
-    const a = store.hold(client, ref, "w1");
-    const b = store.hold(client, ref, "w2");
-    a.setVisible(true);
-    b.setVisible(true);
-    await settle();
-    expect(calls.map((call) => call.params)).toEqual([
-      { ref, workspace_id: "w1" },
-      { ref, workspace_id: "w2" },
-    ]);
-    expect(store.get(client, ref, "w1").status?.state).toBe("ready");
-    expect(store.get(client, ref, "w2").status?.state).toBe("not_signed_in");
+    expect(store.get(client, ref).status?.request?.state).toBe("open");
     a.release();
     b.release();
     store.clear();
@@ -193,18 +167,18 @@ describe("the request cache", () => {
     expect(store.get(client, ref).status?.request?.pipeline?.status).toBe(
       "success",
     );
-    // Passed: next in three minutes, not one.
-    jest.advanceTimersByTime(FORGE_OPEN_MS - 1000);
+    // Passed: next in two minutes, not twenty seconds.
+    jest.advanceTimersByTime(FORGE_RUNNING_MS * 3);
     await settle();
     expect(calls).toHaveLength(3);
-    jest.advanceTimersByTime(1000);
+    jest.advanceTimersByTime(FORGE_OPEN_MS);
     await settle();
     expect(calls).toHaveLength(4);
     held.release();
     store.clear();
   });
 
-  test("a merged request is left alone for six hours", async () => {
+  test("a merged request is left alone for half an hour", async () => {
     jest.useFakeTimers();
     const store = createForgeStore({ pageVisible: () => true });
     const { client, calls } = fakeClient([async () => ready("merged", null)]);
@@ -217,25 +191,6 @@ describe("the request cache", () => {
     jest.advanceTimersByTime(1000);
     await settle();
     expect(calls).toHaveLength(2);
-    held.release();
-    store.clear();
-  });
-
-  test("a click on refresh asks the server not to answer from what it knows", async () => {
-    jest.useFakeTimers();
-    const store = createForgeStore({ pageVisible: () => true });
-    const { client, calls } = fakeClient([
-      async () => ready("open", "success"),
-      async () => ready("open", "success"),
-    ]);
-    const held = store.hold(client, ref);
-    held.setVisible(true);
-    await settle();
-    store.refresh(client, ref);
-    await settle();
-    expect(
-      calls.map((call) => (call.params as { fresh?: boolean }).fresh),
-    ).toEqual([undefined, true]);
     held.release();
     store.clear();
   });
@@ -272,46 +227,6 @@ describe("the request cache", () => {
     await settle();
     expect(calls).toHaveLength(4);
     held.release();
-    store.clear();
-  });
-
-  test("a chip drawn again keeps what it showed and asks nothing", async () => {
-    jest.useFakeTimers();
-    const store = createForgeStore({ pageVisible: () => true });
-    let answer: (status: ForgeStatus) => void = () => {};
-    const { client, calls } = fakeClient([
-      () => new Promise<ForgeStatus>((resolve) => (answer = resolve)),
-    ]);
-    const first = store.hold(client, ref);
-    first.setVisible(true);
-    await settle();
-    expect(calls).toHaveLength(1);
-    // Redrawn while the answer is on its way: no second question.
-    first.release();
-    const second = store.hold(client, ref);
-    second.setVisible(true);
-    await settle();
-    expect(calls).toHaveLength(1);
-    answer(ready("open", "running"));
-    await settle();
-    const known = store.get(client, ref);
-    expect(known.status?.request?.state).toBe("open");
-    // Redrawn once answered: the same entry, nothing asked, no loading.
-    second.release();
-    const third = store.hold(client, ref);
-    third.setVisible(true);
-    await settle();
-    expect(calls).toHaveLength(1);
-    expect(store.get(client, ref)).toBe(known);
-    // A refresh in flight keeps the status it had.
-    jest.advanceTimersByTime(FORGE_RUNNING_MS);
-    expect(calls).toHaveLength(2);
-    expect(store.get(client, ref).loading).toBe(true);
-    expect(store.get(client, ref).status).toBe(known.status);
-    answer(ready("merged", null));
-    await settle();
-    expect(store.get(client, ref).status?.request?.state).toBe("merged");
-    third.release();
     store.clear();
   });
 

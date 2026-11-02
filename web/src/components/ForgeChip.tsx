@@ -1,15 +1,23 @@
 import {
+  CircleCheck,
+  CircleMinus,
+  CirclePause,
+  CircleSlash,
+  CircleX,
+  Clock,
   GitMerge,
   GitPullRequest,
   GitPullRequestClosed,
   GitPullRequestDraft,
   LoaderCircle,
+  Lock,
   MessageSquare,
   ThumbsUp,
 } from "lucide-react";
 import {
   createContext,
   type ReactNode,
+  Suspense,
   useContext,
   useEffect,
   useMemo,
@@ -18,30 +26,41 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import {
+  type ForgePipelineStatus,
   type ForgeProject,
   type ForgeRef,
   type ForgeStatus,
   forgeKind,
-  forgeRefKey,
   forgeRefLabel,
   parseForgeUrl,
 } from "../../../shared/forge";
+import type { ReviewSnapshot } from "../../../shared/review";
 import type { ConnectionClient } from "../api";
 import { findForgeMentions, resolveForgeMention } from "../forgeRefs";
-import {
-  type ForgeSlots,
-  ForgeSlotsContext,
-  type ForgeSlotTarget,
-} from "../forgeSlots";
+import { type ForgeSlots, ForgeSlotsContext } from "../forgeSlots";
 import { type ForgeEntry, useForgeStatus } from "../forgeStore";
-import { ForgeHoverCard, PipelineIcon } from "./ForgeHoverCard";
+import { lazyWithReload } from "../lazyWithReload";
+import {
+  rememberReviewSnapshot,
+  requestReviewShown,
+  reviewCall,
+} from "../review";
+import { store } from "../store";
 import "./ForgeChip.css";
+
+const ForgeHoverCard = lazyWithReload("forge-hover-card", () =>
+  import("./ForgeHoverCard").then((module) => ({
+    default: module.ForgeHoverCard,
+  })),
+);
 
 /** What a chat's chips need: where to ask, and what `!12` means there. */
 export type ForgeChat = {
   client: ConnectionClient;
-  /** The chat's workspace. */
+  /** The chat's workspace, where "Review in Roamgate" opens. */
   workspaceId?: string;
+  /** The pane's directory: glab and gh run there. */
+  path?: string;
   defaultProject: ForgeProject | null;
 };
 
@@ -65,29 +84,17 @@ export function markForgeReferences(
   root: HTMLElement,
   defaultProject: ForgeProject | null,
   chip: (ref: ForgeRef, written: string, url?: string) => ReactNode,
-  options: Parameters<ForgeSlots["mark"]>[1] = {},
 ): ReturnType<ForgeSlots["mark"]> {
   const scopes = root.hasAttribute("data-forge-scan")
     ? [root]
     : [...root.querySelectorAll<HTMLElement>("[data-forge-scan]")];
   const doc = root.ownerDocument;
   const changes: { original: Node; inserted: Node[] }[] = [];
-  const targets: ForgeSlotTarget[] = [];
-  // The slots drawn before, by reference: a redraw reuses them in order.
-  const reusable = new Map<string, HTMLElement[]>();
-  for (const target of options.reuse ?? []) {
-    const known = reusable.get(target.key);
-    if (known) known.push(target.element);
-    else reusable.set(target.key, [target.element]);
-  }
+  const targets: { element: HTMLElement; node: ReactNode }[] = [];
   const slot = (ref: ForgeRef, written: string, url?: string) => {
-    const key = `${forgeRefKey(ref)}\u0000${written}\u0000${url ?? ""}`;
-    let element = reusable.get(key)?.shift();
-    if (!element) {
-      element = doc.createElement("span");
-      element.className = "forge-slot";
-    }
-    targets.push({ element, node: chip(ref, written, url), key });
+    const element = doc.createElement("span");
+    element.className = "forge-slot";
+    targets.push({ element, node: chip(ref, written, url) });
     return element;
   };
   for (const scope of scopes) {
@@ -203,22 +210,17 @@ export function ForgeChatProvider({
     () =>
       chat
         ? {
-            mark: (root, options) =>
-              markForgeReferences(
-                root,
-                defaultProject,
-                (ref, written, url) => (
-                  // The slot sits in a chat message: the chat's context.
-                  <ForgeChatContext.Provider value={chat}>
-                    <ForgeChip
-                      forgeRef={ref}
-                      written={written}
-                      writtenUrl={url}
-                    />
-                  </ForgeChatContext.Provider>
-                ),
-                options,
-              ),
+            mark: (root) =>
+              markForgeReferences(root, defaultProject, (ref, written, url) => (
+                // The slot sits in a chat message: the chat's context.
+                <ForgeChatContext.Provider value={chat}>
+                  <ForgeChip
+                    forgeRef={ref}
+                    written={written}
+                    writtenUrl={url}
+                  />
+                </ForgeChatContext.Provider>
+              )),
             renderText: (text) => forgeText(text, defaultProject),
           }
         : null,
@@ -256,6 +258,48 @@ export function useOnScreen(
   return visible;
 }
 
+export function pipelineLabel(status: ForgePipelineStatus): string {
+  return {
+    running: "Pipeline running",
+    pending: "Pipeline pending",
+    success: "Pipeline passed",
+    failed: "Pipeline failed",
+    canceled: "Pipeline canceled",
+    skipped: "Pipeline skipped",
+    manual: "Pipeline waiting for a manual job",
+  }[status];
+}
+
+export function PipelineIcon({
+  status,
+  size = 13,
+}: {
+  status: ForgePipelineStatus;
+  size?: number;
+}) {
+  const props = {
+    size,
+    "aria-label": pipelineLabel(status),
+    className: `forge-pipeline is-${status}`,
+  };
+  switch (status) {
+    case "running":
+      return <LoaderCircle {...props} />;
+    case "pending":
+      return <Clock {...props} />;
+    case "success":
+      return <CircleCheck {...props} />;
+    case "failed":
+      return <CircleX {...props} />;
+    case "canceled":
+      return <CircleSlash {...props} />;
+    case "skipped":
+      return <CircleMinus {...props} />;
+    default:
+      return <CirclePause {...props} />;
+  }
+}
+
 /** The state a chip shows, as words: what it is in, or why it cannot say. */
 export function forgeChipState(entry: ForgeEntry): {
   tone: string;
@@ -276,6 +320,12 @@ export function forgeChipState(entry: ForgeEntry): {
       };
     case "unavailable":
       return { tone: "muted", label: "unavailable", detail: status.message };
+    case "security":
+      return {
+        tone: "muted",
+        label: "security: open it on the forge",
+        detail: "Confidential security work is never shown outside the forge.",
+      };
     case "not_found":
       return { tone: "muted", label: "not found", detail: status.message };
     case "error":
@@ -293,6 +343,7 @@ export function forgeChipState(entry: ForgeEntry): {
 
 function StateIcon({ status }: { status: ForgeStatus | null }) {
   const request = status?.request;
+  if (status?.state === "security") return <Lock size={13} aria-hidden />;
   if (!request) return <GitPullRequest size={13} aria-hidden />;
   if (request.state === "merged") return <GitMerge size={13} aria-hidden />;
   if (request.state !== "open")
@@ -301,18 +352,62 @@ function StateIcon({ status }: { status: ForgeStatus | null }) {
   return <GitPullRequest size={13} aria-hidden />;
 }
 
+/** Opens the review overlay on a GitLab merge request (its GitLab mode). */
+export async function openForgeReview(
+  chat: ForgeChat | null,
+  url: string,
+  root?: string,
+): Promise<void> {
+  const state = store.get();
+  const connectionId = chat?.client.connectionId ?? state.activeConnectionId;
+  const workspaceId =
+    chat?.workspaceId ??
+    state.workspaces.find((workspace) => workspace.focused)?.workspace_id;
+  if (!connectionId || !workspaceId) {
+    store.notify({
+      kind: "error",
+      message: "Cannot open the review",
+      detail: "No workspace to open it in.",
+    });
+    return;
+  }
+  try {
+    // No agent attached: what the review shows stays out of its context
+    // until the user sends it a comment.
+    const opened = await reviewCall<ReviewSnapshot>(
+      connectionId,
+      "review.open",
+      {
+        workspace_id: workspaceId,
+        ...((root ?? chat?.path) ? { path: root ?? chat?.path } : {}),
+        target: { kind: "mr", url },
+      },
+    );
+    rememberReviewSnapshot(opened);
+    requestReviewShown(connectionId, opened.session.id);
+  } catch (error) {
+    store.notify({
+      kind: "error",
+      message: "Cannot open the review",
+      detail: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
 const HOVER_DELAY_MS = 300;
 const LEAVE_DELAY_MS = 200;
 
 /**
  * A merge or pull request named in a message: its number, state, pipeline,
  * approvals and open threads; its title and more on hover. A click opens
- * its page.
+ * its page; the hover card's "Review in Roamgate" opens it in the review
+ * overlay (GitLab).
  */
 export function ForgeChip({
   forgeRef,
   written,
   writtenUrl,
+  root,
   variant = "inline",
 }: {
   forgeRef: ForgeRef;
@@ -320,6 +415,8 @@ export function ForgeChip({
   written?: string;
   /** The URL the message wrote, linked until the forge answers. */
   writtenUrl?: string;
+  /** The checkout the review opens in (a session's repository). */
+  root?: string;
   variant?: "inline" | "header";
 }) {
   const chat = useForgeChat();
@@ -329,7 +426,7 @@ export function ForgeChip({
     chat?.client ?? null,
     forgeRef,
     onScreen,
-    chat?.workspaceId ?? "",
+    root ?? chat?.path ?? "",
   );
   const [card, setCard] = useState<DOMRect | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -356,6 +453,8 @@ export function ForgeChip({
     clearTimeout(timer.current);
     timer.current = setTimeout(() => setCard(null), LEAVE_DELAY_MS);
   };
+  const canReview =
+    forgeRef.provider === "gitlab" && !!request && status?.state === "ready";
   const title = request?.title;
   const body = (
     <>
@@ -427,12 +526,19 @@ export function ForgeChip({
       )}
       {card && status
         ? createPortal(
-            <ForgeHoverCard
-              status={status}
-              anchor={card}
-              onEnter={() => clearTimeout(timer.current)}
-              onLeave={hide}
-            />,
+            <Suspense fallback={null}>
+              <ForgeHoverCard
+                status={status}
+                anchor={card}
+                onEnter={() => clearTimeout(timer.current)}
+                onLeave={hide}
+                onReview={
+                  canReview
+                    ? () => void openForgeReview(chat, request.url, root)
+                    : undefined
+                }
+              />
+            </Suspense>,
             document.body,
           )
         : null}

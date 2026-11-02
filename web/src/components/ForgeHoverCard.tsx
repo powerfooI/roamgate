@@ -1,62 +1,12 @@
-import {
-  ExternalLink,
-  CircleCheck,
-  CircleMinus,
-  CirclePause,
-  CircleSlash,
-  CircleX,
-  Clock,
-  LoaderCircle,
-} from "lucide-react";
+import { ExternalLink } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import {
   type ForgeStatus,
-  type ForgePipelineStatus,
   forgeKind,
   forgeRefLabel,
 } from "../../../shared/forge";
 import { formatUiDateTime } from "../uiLocale";
-export function pipelineLabel(status: ForgePipelineStatus): string {
-  return {
-    running: "Pipeline running",
-    pending: "Pipeline pending",
-    success: "Pipeline passed",
-    failed: "Pipeline failed",
-    canceled: "Pipeline canceled",
-    skipped: "Pipeline skipped",
-    manual: "Pipeline waiting for a manual job",
-  }[status];
-}
-
-export function PipelineIcon({
-  status,
-  size = 13,
-}: {
-  status: ForgePipelineStatus;
-  size?: number;
-}) {
-  const props = {
-    size,
-    "aria-label": pipelineLabel(status),
-    className: `forge-pipeline is-${status}`,
-  };
-  switch (status) {
-    case "running":
-      return <LoaderCircle {...props} />;
-    case "pending":
-      return <Clock {...props} />;
-    case "success":
-      return <CircleCheck {...props} />;
-    case "failed":
-      return <CircleX {...props} />;
-    case "canceled":
-      return <CircleSlash {...props} />;
-    case "skipped":
-      return <CircleMinus {...props} />;
-    default:
-      return <CirclePause {...props} />;
-  }
-}
+import { PipelineIcon, pipelineLabel } from "./ForgeChip";
 
 const WIDTH = 340;
 const EDGE = 12;
@@ -71,11 +21,13 @@ export function ForgeHoverCard({
   anchor,
   onEnter,
   onLeave,
+  onReview,
 }: {
   status: ForgeStatus;
   anchor: DOMRect;
   onEnter: () => void;
   onLeave: () => void;
+  onReview?: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [top, setTop] = useState(anchor.bottom + 6);
@@ -205,11 +157,19 @@ export function ForgeHoverCard({
                 Pipelines
               </a>
             ) : null}
+            {onReview ? (
+              <button type="button" onClick={onReview}>
+                Review in Roamgate
+              </button>
+            ) : null}
           </div>
         </>
       ) : (
         <p className="forge-card-note">
-          {status.message ?? "Nothing to show."}
+          {status.message ??
+            (status.state === "security"
+              ? "Confidential security work is never shown outside the forge."
+              : "Nothing to show.")}
         </p>
       )}
     </div>

@@ -27,6 +27,10 @@ export type HistoryEntry = {
   // On an Artifact tool result: the page it published. Kept when the
   // payload is redacted, so the chat can link to it.
   artifact?: PublishedArtifact;
+  // On the result of a command that opened a merge or pull request (`glab
+  // mr create`, `gh pr create`): its URL as the command printed it. Kept
+  // when the payload is redacted, so the chat can list it.
+  created_request?: string;
   // On a tool result: the user dismissed the question or permission it
   // waited on, unanswered, from Roamgate. Kept when the payload is
   // redacted, so the chat can say so.
@@ -165,6 +169,7 @@ export function historyEntriesFromTrajectory(
           ? { command_output: true as const }
           : {}),
         ...shellField(step.extra?.shell),
+        ...shellCreatedRequest(step.extra?.shell),
       });
     }
     for (const call of step.tool_calls ?? []) {
@@ -192,6 +197,12 @@ export function historyEntriesFromTrajectory(
         ...artifactField(
           artifactCalls.get(result.source_call_id ?? ""),
           result.extra?.is_error === true ? "" : (result.content ?? ""),
+        ),
+        ...createdRequestField(
+          createCalls.has(result.source_call_id ?? "") &&
+            result.extra?.is_error !== true
+            ? (result.content ?? "")
+            : "",
         ),
         ...(result.extra?.is_error === true &&
         isDismissedResult(result.content ?? step.message)
@@ -245,6 +256,35 @@ function rewoundField(value: unknown): Pick<HistoryEntry, "rewound"> {
       : [],
   );
   return messages.length ? { rewound: messages } : {};
+}
+
+/** A shell command that opens a merge or pull request. */
+export function createsRequest(command: unknown): boolean {
+  return (
+    typeof command === "string" &&
+    /\b(?:glab\s+mr\s+create|gh\s+pr\s+create)\b/.test(command)
+  );
+}
+
+const REQUEST_URL =
+  /https:\/\/[^\s"'<>()]+?\/(?:-\/merge_requests|pull)\/\d{1,9}\b/;
+
+/** The request URL `glab mr create` or `gh pr create` printed. */
+export function createdRequestField(
+  output: string,
+): Pick<HistoryEntry, "created_request"> {
+  const url = output ? REQUEST_URL.exec(output.slice(0, 200_000))?.[0] : null;
+  return url ? { created_request: url } : {};
+}
+
+function shellCreatedRequest(
+  value: unknown,
+): Pick<HistoryEntry, "created_request"> {
+  if (!value || typeof value !== "object") return {};
+  const { command, stdout } = value as Record<string, unknown>;
+  return createsRequest(command) && typeof stdout === "string"
+    ? createdRequestField(stdout)
+    : {};
 }
 
 function injectedField(value: unknown): Pick<HistoryEntry, "injected"> {

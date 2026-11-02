@@ -339,36 +339,6 @@ or stylesheet, 5 MiB per image/font, 64 resources and 10 MiB per preview
 1.5-second budget; missing data never hides an agent.
 [History synchronization](./HISTORY.md) covers transcript projection and caching.
 
-## Merge and pull requests in chats
-
-Agent chats show merge and pull requests through two connection-scoped,
-read-only methods, called in the background lane against the workspace's
-checkout. `forge.status` reads one request (`{provider, host, project,
-number}`, checked before anything runs). GitLab goes through `glab api` on
-the checkout's host: a token goes only to glab's default host or to a host
-glab has a login of its own for (with the environment's tokens removed); any
-other host is refused before glab runs and answered `not_signed_in`. GitHub
-goes through gh's own login for each host (`gh auth status --hostname`, then
-one GraphQL query). Only the request's own https page is linked: a `web_url`
-on another host, without https, or naming another request shows nothing.
-`forge.session` gives the workspace's branch's request (the PR/MR badge's
-lookup) and what `!N` and `#N` mean there. The server shares answers across
-browsers (one request in flight per checkout host and request, kept 15 s;
-sessions 5 minutes) and reads the requests of one forge host asked within
-100 ms of each other, with those asked in the last 5 minutes, in one GraphQL
-query (aliases per project and request; GitLab's REST reads when it answers
-no data), keeping each answer 45 s while a pipeline runs, 2.5 minutes while
-open and 30 minutes once merged or closed; a refresh click (`fresh`) asks
-anyway. Browsers keep one cache entry per request and connection, ask only
-while a chip, row or header showing it is on screen and the page is visible,
-and refresh every 60 s while a pipeline runs, three minutes while open, six
-hours once merged or closed, ten minutes when not signed in, with errors
-backing off from 30 s to ten minutes. Chips are drawn into slots
-put in the sanitized Markdown after it renders (never in code); what the
-forge says is not selectable message text and never goes to an agent. The
-history marks a `glab mr create` or `gh pr create` result with the URL it
-printed (`created_request`), kept when the payload is redacted.
-
 ## Agent integrations
 
 `integration.list` uses Herdr's RPC as the source of truth. Missing versions are
@@ -525,6 +495,31 @@ request review polls `review.gitlab.refresh` every minute while the page is
 visible (not again within 30 s when shown again); a poll reads the merge
 request alone and keeps its threads while its `updated_at` and head are
 unchanged, reading them again at least every 5 minutes.
+
+Agent chats show merge and pull requests through two connection-scoped,
+read-only methods, called in the background lane. `forge.status` reads one
+request (`{provider, host, project, number}`, checked before anything runs)
+with the review's GitLab plumbing: the same host rule (tokens only to glab's
+default host or a host with its own login, any other host refused before
+glab runs and answered `not_signed_in`), and the same fail-closed security
+guard (a security project, a `web_url` not on the asked host, without https,
+or naming another request shows nothing). GitHub goes through gh's own login
+for each host (`gh auth status --hostname`, then one GraphQL query). Only the
+request's own https page is linked. `forge.session` finds the repositories a
+pane's session works in with the review pane's repository scan (its checkout,
+`subprojects/` on a branch, repositories its agent's record shows it worked
+in), each branch's request (`findBranchMergeRequest` for GitLab, the PR
+card's lookup for GitHub) and what `!N` and `#N` mean there. The server
+shares answers across browsers (one request in flight per checkout host and
+request, kept 15 s; sessions 60 s). Browsers keep one cache entry per request
+and connection, ask only while a chip, row or header showing it is on screen
+and the page is visible, and refresh every 20 s while a pipeline runs, two
+minutes while open, thirty minutes once merged or closed, five minutes when
+not signed in, with errors backing off from 30 s to ten minutes. Chips are
+drawn into slots put in the sanitized Markdown after it renders (never in
+code); what the forge says is not selectable message text and never goes to
+an agent. The history marks a `glab mr create` or `gh pr create` result with
+the URL it printed (`created_request`), kept when the payload is redacted.
 
 Review diffs run git with the settings that change a patch's shape pinned
 (`core.quotePath`, `diff.noprefix`, `diff.mnemonicPrefix`,

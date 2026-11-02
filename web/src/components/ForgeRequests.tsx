@@ -1,4 +1,3 @@
-import { PipelineIcon } from "./ForgeHoverCard";
 import { ChevronDown, GitPullRequest } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
@@ -19,6 +18,8 @@ import {
 import {
   ForgeChip,
   forgeChipState,
+  openForgeReview,
+  PipelineIcon,
   useForgeChat,
   useOnScreen,
 } from "./ForgeChip";
@@ -88,10 +89,12 @@ const SOURCE_LABEL: Record<ConversationRequest["sources"][number], string> = {
 /** One request in a list: repo · !N · state · pipeline, and its actions. */
 function ForgeRow({
   forgeRef,
+  root,
   tags,
   repoLabel,
 }: {
   forgeRef: ForgeRef;
+  root?: string;
   tags?: string[];
   repoLabel?: string;
 }) {
@@ -102,7 +105,7 @@ function ForgeRow({
     chat?.client ?? null,
     forgeRef,
     onScreen,
-    chat?.workspaceId ?? "",
+    root ?? chat?.path ?? "",
   );
   const status = entry.status;
   const request = status?.state === "ready" ? status.request : undefined;
@@ -138,6 +141,16 @@ function ForgeRow({
           <span className="forge-row-title">{request.title}</span>
         ) : null}
       </a>
+      {request && forgeRef.provider === "gitlab" ? (
+        <button
+          type="button"
+          className="forge-row-review"
+          title="Review in Roamgate"
+          onClick={() => void openForgeReview(chat, request.url, root)}
+        >
+          Review
+        </button>
+      ) : null}
     </li>
   );
 }
@@ -159,11 +172,7 @@ const PIPELINE_RANK: ForgePipelineStatus[] = [
 /** The pipeline to show for several requests: the worst of them. */
 function WorstPipeline({ refs }: { refs: ForgeRef[] }) {
   const chat = useForgeChat();
-  const statuses = useForgePipelines(
-    chat?.client ?? null,
-    refs,
-    chat?.workspaceId,
-  );
+  const statuses = useForgePipelines(chat?.client ?? null, refs);
   const worst = PIPELINE_RANK.find((status) => statuses.includes(status));
   return worst ? <PipelineIcon status={worst} /> : null;
 }
@@ -184,7 +193,7 @@ export function ForgeHeaderChips({
   useForgeHolds(
     chat?.client ?? null,
     branches.length > 1
-      ? branches.map(({ ref }) => ({ ref, workspaceId: chat?.workspaceId }))
+      ? branches.map(({ ref, root }) => ({ ref, path: root }))
       : [],
     true,
   );
@@ -193,7 +202,7 @@ export function ForgeHeaderChips({
     const [only] = branches;
     return (
       <span className="forge-header" title={`Branch ${only!.branch}`}>
-        <ForgeChip forgeRef={only!.ref} variant="header" />
+        <ForgeChip forgeRef={only!.ref} root={only!.root} variant="header" />
       </span>
     );
   }
@@ -225,10 +234,11 @@ export function ForgeHeaderChips({
         >
           <h3>This session's branches</h3>
           <ul>
-            {branches.map(({ ref, branch }) => (
+            {branches.map(({ ref, root, branch }) => (
               <ForgeRow
                 key={`${ref.host}/${ref.project}#${ref.number}`}
                 forgeRef={ref}
+                root={root}
                 repoLabel={repoName(ref.project)}
                 tags={[branch]}
               />
@@ -242,7 +252,7 @@ export function ForgeHeaderChips({
 
 /**
  * Every request of the conversation, by repository: its branches', those
- * it created and those it named. Each opens its page.
+ * it created and those it named. Each opens its page, or its review.
  */
 export function ForgeRequestsMenu({
   groups,
@@ -276,6 +286,7 @@ export function ForgeRequestsMenu({
                 <ForgeRow
                   key={request.key}
                   forgeRef={request.ref}
+                  root={request.root ?? group.root}
                   tags={request.sources.map((source) =>
                     source === "branch" && request.branch
                       ? request.branch
