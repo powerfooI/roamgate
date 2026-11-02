@@ -7,7 +7,6 @@ import type {
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { sshCommandArgv } from "../bridge/ssh-command";
-import { githubCliEnvironment, githubCliTokenGuard } from "./github-auth";
 import type { GitActionContext } from "./git-actions";
 
 // Remote URLs and CLI diagnostics can contain credentials. Only project identity
@@ -143,40 +142,23 @@ export async function readPullRequestStatus(
     refreshedAt: new Date().toISOString(),
   };
   const deadline = Date.now() + 55_000;
-  async function run(
-    argv: string[],
-    authHost?: string,
-    includeGlabToken = false,
-  ) {
+  async function run(argv: string[]) {
     const remaining = deadline - Date.now();
     if (remaining <= 0)
       throw new StatusError(`timed out before ${describeStep(argv)}`);
     const timeout = Math.min(15_000, remaining);
-    const stripGlabToken = argv[0] === "glab" && !includeGlabToken;
-    const glabTokens = ["GITLAB_TOKEN", "GITLAB_ACCESS_TOKEN", "OAUTH_TOKEN"];
     try {
       if (context.host) {
-        const guard =
-          argv[0] === "gh"
-            ? githubCliTokenGuard(authHost, context.shQuote)
-            : stripGlabToken
-              ? "unset " + glabTokens.join(" ") + ";"
-              : "";
-        const command = `cd ${context.shQuote(context.root)} && { ${guard} GH_PROMPT_DISABLED=1 GIT_TERMINAL_PROMPT=0 NO_COLOR=1 ${argv.map(context.shQuote).join(" ")}; }`;
+        const command = `cd ${context.shQuote(context.root)} && GH_PROMPT_DISABLED=1 GIT_TERMINAL_PROMPT=0 NO_COLOR=1 ${argv.map(context.shQuote).join(" ")}`;
         return await context.runProcessWithCodeTimeout(
           sshCommandArgv(context.host, command),
           timeout,
         );
       }
-      const env =
-        argv[0] === "gh" ? githubCliEnvironment(authHost) : { ...process.env };
-      if (stripGlabToken)
-        for (const key of Object.keys(env))
-          if (glabTokens.includes(key.toUpperCase())) delete env[key];
       return await context.runProcessWithCodeTimeout(argv, timeout, {
         cwd: context.root,
         env: {
-          ...env,
+          ...process.env,
           GH_PROMPT_DISABLED: "1",
           GIT_TERMINAL_PROMPT: "0",
           NO_COLOR: "1",
@@ -193,9 +175,9 @@ export async function readPullRequestStatus(
       );
     }
   }
-  async function json(argv: string[], host: string, includeGlabToken = false) {
+  async function json(argv: string[]) {
     const step = describeStep(argv);
-    const output = await run(argv, host, includeGlabToken);
+    const output = await run(argv);
     if (output.code !== 0) {
       // Only the HTTP status is taken from the CLI's diagnostics.
       const status = /\(HTTP (\d{3})\)/.exec(output.stderr)?.[1];
@@ -313,23 +295,10 @@ export async function readPullRequestStatus(
       );
     const remotes = await run(["git", "remote", "-v"]);
     if (remotes.code !== 0) throw new StatusError("git remote -v failed");
-    const fetchRemotes = new Map<string, ReviewRemote | null>();
-    const pushRemotes = new Map<string, ReviewRemote | null>();
     for (const line of remotes.stdout.split(/\r?\n/)) {
-      const match = line.match(/^(\S+)\s+(.+)\s+\((fetch|push)\)$/);
+      const match = line.match(/^(\S+)\s+(.+)\s+\(fetch\)$/);
       if (!match) continue;
-      const [, name, url, direction] = match;
-      const destinations = direction === "push" ? pushRemotes : fetchRemotes;
-      if (!destinations.has(name))
-        destinations.set(name, parseReviewRemote(name, url));
-    }
-    for (const name of new Set([
-      ...fetchRemotes.keys(),
-      ...pushRemotes.keys(),
-    ])) {
-      const remote = pushRemotes.has(name)
-        ? pushRemotes.get(name)
-        : fetchRemotes.get(name);
+      const remote = parseReviewRemote(match[1], match[2]);
       if (remote) result.remotes.push(remote);
     }
     if (!result.remotes.length)
@@ -385,19 +354,6 @@ export async function readPullRequestStatus(
       }
       return login;
     };
-    let defaultGlabHost: Promise<string | undefined> | undefined;
-    const glabDefault = () =>
-      (defaultGlabHost ??= run(["glab", "config", "get", "host"])
-        .then((output) =>
-          output.code === 0
-            ? output.stdout
-                .trim()
-                .toLowerCase()
-                .replace(/^https?:\/\//, "")
-                .replace(/\/$/, "") || "gitlab.com"
-            : undefined,
-        )
-        .catch(() => undefined));
     const glabHosts = listing(async () => {
       let output = await run(["glab", "auth", "status", "--all"]);
       // Older glab (1.67, for one) has no --all and lists every host
@@ -431,10 +387,7 @@ export async function readPullRequestStatus(
         }
         return null;
       };
-      const configured = await find(
-        async (apiHost) =>
-          apiHost === (await glabDefault()) || (await glabLogin(apiHost)),
-      );
+      const configured = await find(glabLogin);
       if (configured) return configured;
       const glab = await glabHosts();
       const listed = await find((apiHost) => glab.hosts?.has(apiHost) ?? false);
@@ -491,7 +444,6 @@ export async function readPullRequestStatus(
       if (space > 0) settings.set(line.slice(0, space), line.slice(space + 1));
     }
     const tracked = remoteNamed(upstream?.remote);
-    const trackedFetch = upstream ? fetchRemotes.get(upstream.remote) : null;
 
     // The source is where the branch is pushed, chosen as `git push` does:
     // its push remote, then the default push remote, then a remote that has
@@ -537,9 +489,7 @@ export async function readPullRequestStatus(
     // remote's upstream names the provider-side branch, and not when it is
     // the default branch the local one was started from.
     const upstreamBranch =
-      trackedFetch?.host === selected.host &&
-      trackedFetch.repository === selected.repository &&
-      upstream?.ref.startsWith("refs/heads/")
+      tracked === selected && upstream?.ref.startsWith("refs/heads/")
         ? upstream.ref.slice("refs/heads/".length)
         : undefined;
     const sourceBranch =
@@ -569,19 +519,15 @@ export async function readPullRequestStatus(
     // The tracked remote's project is a target too, when it is on the same
     // instance: a fork's requests usually go there.
     let trackedTarget: string | undefined;
-    if (
-      trackedFetch &&
-      (trackedFetch.host !== selected.host ||
-        trackedFetch.repository !== selected.repository)
-    ) {
-      const target = await forgeFor(trackedFetch.host).catch(() => null);
+    if (tracked && tracked !== selected) {
+      const target = await forgeFor(tracked.host).catch(() => null);
       if (
         target &&
         target !== "ambiguous" &&
         target.provider === provider &&
         target.apiHost === apiHost
       )
-        trackedTarget = trackedFetch.repository;
+        trackedTarget = tracked.repository;
     }
     const cli = provider === "github" ? "gh" : "glab";
     const version = await run([cli, "--version"]);
@@ -591,20 +537,14 @@ export async function readPullRequestStatus(
       throw new StatusError(
         `${cli} --version failed with exit code ${version.code}`,
       );
-    const includeGlabToken =
-      provider === "gitlab" && apiHost === (await glabDefault());
-    const auth = await run(
-      [
-        cli,
-        "auth",
-        "status",
-        "--hostname",
-        apiHost,
-        ...(provider === "github" ? ["--active"] : []),
-      ],
+    const auth = await run([
+      cli,
+      "auth",
+      "status",
+      "--hostname",
       apiHost,
-      includeGlabToken,
-    );
+      ...(provider === "github" ? ["--active"] : []),
+    ]);
     if (auth.code !== 0)
       return finish(
         "unauthenticated",
@@ -619,8 +559,7 @@ export async function readPullRequestStatus(
       "GET",
       path,
     ];
-    const api = (path: string) =>
-      json(apiArgv(path), apiHost, includeGlabToken);
+    const api = (path: string) => json(apiArgv(path));
     const apiList = async (path: string) =>
       list(await api(path), describeStep(apiArgv(path)));
     const matches: PullRequest[] = [];
@@ -760,19 +699,16 @@ export async function readPullRequestStatus(
     const [repository, id] = request.id.split("#");
     if (params.summary !== true && provider === "github") {
       const readField = (field: string) =>
-        json(
-          [
-            "gh",
-            "pr",
-            "view",
-            id,
-            "--repo",
-            `${apiHost}/${repository}`,
-            "--json",
-            field,
-          ],
-          apiHost,
-        );
+        json([
+          "gh",
+          "pr",
+          "view",
+          id,
+          "--repo",
+          `${apiHost}/${repository}`,
+          "--json",
+          field,
+        ]);
       const [ci, review] = await Promise.allSettled([
         readField("statusCheckRollup").then((data) =>
           githubChecks(object(data).statusCheckRollup),
