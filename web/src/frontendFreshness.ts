@@ -1,36 +1,31 @@
 import { bridge } from "./api";
+import { isCompanionVoice } from "./companionCall";
+import { callCompanion } from "./companionCallOpen";
+import { terminalComposerBusy } from "./terminalComposer";
 import {
-  hasUnsavedTerminalComposerDraft,
-  terminalComposerBusy,
-} from "./terminalComposer";
+  rememberCallForReload,
+  takeCallAfterReload,
+  voiceCallReloadState,
+} from "./voiceCallReload";
+import { voiceTrace } from "./voiceChat";
+import { handOffVoice } from "./voiceRoute";
 
 /** The hashed entry script an index page loads, e.g. `/assets/index-Ab12.js`. */
 export function entryScript(html: string): string | null {
   return /\/assets\/index-[\w-]+\.js/.exec(html)?.[0] ?? null;
 }
 
-/** Checked this often too, whatever else happens. */
-export const POLL_MS = 5 * 60_000;
-/** A keystroke this recent: the user is typing, the reload waits. */
-export const TYPING_QUIET_MS = 5_000;
-/** An open dialog is closed by the reload once the user left it this long. */
-export const IDLE_RELOAD_MS = 2 * 60_000;
-/** A short wait says nothing; past this, the notice shows. */
-export const NOTICE_AFTER_MS = 15_000;
-
-/**
- * What the page holds when a newer build is served: whether a reload now
- * loses something, and what.
- */
-export type ReloadSituation = {
-  /** A message or upload on its way. */
-  sending: boolean;
-  /** Text typed in a field that does not keep it across a reload. */
-  unsaved: boolean;
-  /** A key pressed within TYPING_QUIET_MS. */
-  typing: boolean;
-  /** A dialog shows: the reload closes it. */
-  dialog: boolean;
+type FreshnessOptions = {
+  /** Calls back each time the bridge connects; returns an unsubscribe. */
+  onConnected?: (callback: () => void) => () => void;
+  /** The index page the server serves now. */
+  fetchIndex?: () => Promise<string | null>;
+  reload?: () => void;
+  /** The page's voice call: a reload waits for a moment between turns. */
+  voiceCall?: () => "none" | "safe" | "busy";
+  trace?: (line: string) => void;
+  /** Starts a call with the companion again (companionCallOpen.ts). */
+  resumeCompanion?: () => void;
 };
 
 /**
@@ -93,29 +88,15 @@ async function fetchServedIndex() {
   return response.ok ? response.text() : null;
 }
 
-const NOT_TEXT = /^(button|submit|reset|checkbox|radio|range|color|hidden)$/;
-
 /**
- * The text a contenteditable holds, without what the editor shows in it but
- * the user did not write: CodeMirror's placeholder ("Message claude...")
- * made every empty chat box count as holding text, which held every reload
- * back for good.
+ * Why a reload would lose something now, or null. Blurring a field does
+ * not save its contents.
  */
-export function editableText(field: Element): string {
-  const copy = field.cloneNode(true) as Element;
-  for (const child of copy.querySelectorAll(
-    '[contenteditable="false"], [aria-hidden="true"], .cm-placeholder',
-  ))
-    child.remove();
-  return copy.textContent?.trim() ?? "";
-}
-
-/**
- * Whether a field the user typed in holds text a reload would lose. Composer drafts are checked separately, including when their UI is closed.
- * Fields filled in by the page need no guard until the user edits them.
- */
-function unsavedText(typed: WeakSet<Element>): boolean {
-  return [
+function writing(): string | null {
+  if (terminalComposerBusy()) return "the composer is sending";
+  if (document.querySelector('[role="dialog"], [role="alertdialog"]'))
+    return "a dialog is open";
+  const field = [
     ...document.querySelectorAll("input, textarea, [contenteditable]"),
   ].some((field) => {
     if (!typed.has(field) || field.closest("[data-composer-draft]"))
@@ -133,6 +114,7 @@ function unsavedText(typed: WeakSet<Element>): boolean {
       field.getAttribute("contenteditable") !== "false" && !!editableText(field)
     );
   });
+  return field ? "a field holds text" : null;
 }
 
 /** The field an event is about: the editor around its target. */
@@ -159,15 +141,10 @@ type FreshnessOptions = {
  * development deploy that keeps the version). Checked when the bridge
  * reconnects (a restart drops it), when the page comes back to the
  * foreground (a phone reopening its installed app restores the page without
- * reloading it), and every POLL_MS.
- *
- * The reload happens at once unless it would lose something (reloadHold):
- * it waits for sending and uploads to finish, and for a pause in typing. The composers' drafts are kept in the browser and come
- * back. An open dialog is closed by it once the user leaves the page alone
- * IDLE_RELOAD_MS or hides it. Text typed in a field that does not keep it
- * holds the reload until the field is emptied. A reload held back longer
- * than NOTICE_AFTER_MS (or for the user) shows a notice with a button to
- * reload now: a page never stays on an old build without saying so.
+ * reloading it). A field holding unsent text delays the reload until it is
+ * emptied or saved. Uploads and submissions must also finish first. A page
+ * in a voice call reloads between turns only, and the call goes on in the
+ * reloaded page (voiceCallReload.ts).
  */
 export function startFrontendFreshness({
   onConnected = (callback) =>
@@ -176,8 +153,20 @@ export function startFrontendFreshness({
     }),
   fetchIndex = fetchServedIndex,
   reload = () => window.location.reload(),
-  now = () => Date.now(),
+  voiceCall = voiceCallReloadState,
+  trace = voiceTrace,
+  resumeCompanion = callCompanion,
 }: FreshnessOptions = {}): () => void {
+  // A call cut by the last reload goes on, once its pane shows.
+  const back = takeCallAfterReload();
+  if (back && isCompanionVoice(back)) {
+    // A call with the companion belongs to no pane: it starts again.
+    trace("a newer build: the call with the companion goes on");
+    resumeCompanion();
+  } else if (back) {
+    trace(`a newer build: the voice call goes on in ${back.paneId}`);
+    handOffVoice({ ...back, message: null });
+  }
   const running = entryScript(
     document.querySelector<HTMLScriptElement>(
       'script[type="module"][src*="/assets/index-"]',
@@ -190,22 +179,25 @@ export function startFrontendFreshness({
   let reloading = false;
   let disposed = false;
   let retry: ReturnType<typeof setInterval> | undefined;
-  let lastKey = Number.NEGATIVE_INFINITY;
-  let lastActive = now();
-  let snoozedUntil = 0;
-  const typed = new WeakSet<Element>();
-
-  const situation = (): ReloadSituation => ({
-    sending: terminalComposerBusy(),
-    unsaved: hasUnsavedTerminalComposerDraft() || unsavedText(typed),
-    typing: now() - lastKey < TYPING_QUIET_MS,
-    dialog: !!document.querySelector('[role="dialog"], [role="alertdialog"]'),
-  });
-
-  const doReload = () => {
+  let waitingFor: string | null = null;
+  const reloadWhenFree = () => {
     if (disposed || reloading) return;
+    const call = voiceCall();
+    const reason = call === "busy" ? "a pause in the voice call" : writing();
+    if (reason) {
+      if (reason !== waitingFor)
+        trace(`a newer build is available: the reload waits for ${reason}`);
+      waitingFor = reason;
+      stale = true;
+      retry ??= setInterval(reloadWhenFree, 1000);
+      return;
+    }
     clearInterval(retry);
     reloading = true;
+    if (call === "safe") {
+      rememberCallForReload();
+      trace("a newer build is available: reloading between turns");
+    } else trace("a newer build is available: reloading");
     reload();
   };
 
