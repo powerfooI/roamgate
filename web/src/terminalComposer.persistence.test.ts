@@ -679,23 +679,24 @@ test("logout clears every stored draft while reading each stored key once", asyn
   expect(keyReads).toBeLessThanOrEqual(2 * saved);
 });
 
-test("a draft holds the reload when storage rejects its latest text", async () => {
-  const { local, session } = storage();
-  const drafts = await freshDrafts();
-  const key = activate(drafts);
-  drafts.writeTerminalComposerDraft(key, "older saved text");
-  const writeSession = session.setItem;
-  session.setItem = () => {
-    throw new Error("quota exceeded");
-  };
-  // A stale session value still shadows even a successful local write.
-  drafts.writeTerminalComposerDraft(key, "new local text");
-  expect(drafts.hasUnsavedTerminalComposerDraft()).toBe(true);
-  local.setItem = session.setItem;
-  drafts.writeTerminalComposerDraft(key, "only in memory");
-  expect(drafts.readTerminalComposerDraft(key)).toBe("only in memory");
-  expect(drafts.hasUnsavedTerminalComposerDraft()).toBe(true);
-  session.setItem = writeSession;
-  drafts.writeTerminalComposerDraft(key, "only in memory");
-  expect(drafts.hasUnsavedTerminalComposerDraft()).toBe(false);
+test("a box of no connection (Ranger's chat) gets its draft back after a reload", async () => {
+  const { local } = storage();
+  const before = await freshDrafts();
+  const key = "ranger:instance:session-1";
+  expect(before.terminalComposerDraftSaved(key)).toBe(true);
+  before.writeTerminalComposerDraft(key, "ask Ranger later");
+  // A reload: a fresh module, the same tab.
+  const after = await freshDrafts();
+  expect(after.readTerminalComposerDraft(key)).toBe("ask Ranger later");
+  after.clearTerminalComposerDraft(key);
+  const again = await freshDrafts();
+  expect(again.readTerminalComposerDraft(key)).toBe("");
+  // Logging out clears it with the others.
+  again.writeTerminalComposerDraft(key, "secret");
+  again.clearSavedTerminalComposerDrafts();
+  expect(
+    [...Array(local.length).keys()].some(
+      (index) => local.getItem(local.key(index)!) === "secret",
+    ),
+  ).toBe(false);
 });

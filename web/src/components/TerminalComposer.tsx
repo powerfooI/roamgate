@@ -45,6 +45,7 @@ import {
   terminalComposerUploadCount,
   writeTerminalComposerDraft,
   writeTerminalComposerSelection,
+  terminalComposerDraftSaved,
 } from "../terminalComposer";
 import {
   type ComposerCommand,
@@ -832,7 +833,7 @@ export function TerminalComposer({
         ref={composerRef}
         className="terminal-composer"
         // Its draft outlives a reload: a newer build need not wait for it.
-        data-composer-draft=""
+        data-draft-saved={terminalComposerDraftSaved(draftKey) || undefined}
         data-expanded={
           (expanded &&
             (editorFocused || toolPointerPending) &&

@@ -58,10 +58,7 @@ function forget(path: string) {
   }
 }
 
-export function rememberComposerAttachment(
-  path: string,
-  file: File,
-): ComposerAttachment {
+export function rememberComposerAttachment(path: string, file: File) {
   let url: string | undefined;
   try {
     url = URL.createObjectURL(file);
@@ -69,12 +66,10 @@ export function rememberComposerAttachment(
     url = undefined;
   }
   forget(path);
-  const attachment = { path, name: file.name || "image", url };
-  known.set(path, attachment);
+  known.set(path, { path, name: file.name || "image", url });
   while (known.size > REMEMBERED_ATTACHMENTS)
     forget(known.keys().next().value!);
   keep();
-  return attachment;
 }
 
 const PLACEHOLDER = /\[Image #(\d+)\]/g;
