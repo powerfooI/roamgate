@@ -53,7 +53,9 @@ import {
   terminalComposerDraftSaved,
 } from "../terminalComposer";
 import { terminalUploadedPathsText } from "../terminalFileDrop";
+import { messageImagePieces } from "../chatImages";
 import {
+  tooManyImagesMessage,
   uploadedPaths,
   uploadFailureMessage,
   uploadInOrder,
@@ -371,22 +373,56 @@ export function AgentHistoryComposer({
     if (
       files.length === 0 ||
       composingRef.current ||
-      terminalComposerSubmissionPending(draftKey) ||
-      !beginTerminalComposerUpload(draftKey)
+      terminalComposerSubmissionPending(draftKey)
     )
       return;
+    // Said now rather than by the bridge refusing the message once sent.
+    const tooMany = tooManyImagesMessage(
+      files.length,
+      messageImagePieces(readTerminalComposerDraft(draftKey)).filter(
+        (piece) => "image" in piece,
+      ).length,
+    );
+    if (tooMany) {
+      onError(tooMany);
+      return;
+    }
+    if (!beginTerminalComposerUpload(draftKey)) return;
     let paths: string[] = [];
     let failed = false;
     const progress = startUploadProgress(files.length);
     const batch = ++uploadBatches;
     try {
-      for (const file of files) {
-        if (file.type && !file.type.startsWith("image/"))
-          throw new Error("Choose an image to attach.");
-        if (!onUploadImage) throw new Error("This chat takes no images.");
-        const path = await onUploadImage(file);
-        rememberComposerAttachment(path, file);
-        paths.push(path);
+      // A few at a time; the paths keep the order the images were picked in.
+      const results = await uploadInOrder(
+        files,
+        async (file) => {
+          if (file.type && !file.type.startsWith("image/"))
+            throw new Error("it is not an image");
+          if (!onUploadImage) throw new Error("This chat takes no images.");
+          return onUploadImage(file);
+        },
+        {
+          onSettled: ({ done }, result, index) => {
+            progress.settled(done);
+            if (!("path" in result)) return;
+            const attachment = rememberComposerAttachment(
+              result.path,
+              result.file,
+            );
+            setUploadedEarly((current) =>
+              [...current, { ...attachment, batch, index }].sort(
+                (a, b) => a.batch - b.batch || a.index - b.index,
+              ),
+            );
+          },
+        },
+      );
+      paths = uploadedPaths(results);
+      const failure = uploadFailureMessage(results, "Image upload failed");
+      if (failure) {
+        failed = true;
+        onError(failure);
       }
     } finally {
       try {

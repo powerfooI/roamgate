@@ -430,6 +430,33 @@ if (process.env.ROAMGATE_HISTORY_COMPOSER_DOM_TEST !== "1") {
       expect(container.querySelector(".is-uploading")).toBeNull();
       expect(terminalComposerUploadCount(draftKey)).toBe(0);
 
+      // More images than a message takes: said at once, nothing uploaded.
+      const before = upload.mock.calls.length;
+      const many = (count: number) =>
+        Array.from(
+          { length: count },
+          (_, index) =>
+            new File(["image"], `many-${index}.png`, { type: "image/png" }),
+        );
+      await paste(many(21));
+      expect(upload.mock.calls.length).toBe(before);
+      expect(error.mock.calls[error.mock.calls.length - 1]?.[0]).toBe(
+        "A message takes at most 20 images; 21 were picked.",
+      );
+      // The images the message holds already count.
+      await fill(
+        Array.from(
+          { length: 18 },
+          (_, index) => `/tmp/roamgate-uploads-a/${index}.png`,
+        ).join(" "),
+      );
+      await paste(many(3));
+      expect(upload.mock.calls.length).toBe(before);
+      expect(error.mock.calls[error.mock.calls.length - 1]?.[0]).toBe(
+        "A message takes at most 20 images: it has 18, so 2 more fit, and 3 were picked.",
+      );
+      expect(terminalComposerUploadCount(draftKey)).toBe(0);
+
       // A successful upload or a partial failure must leave IME preedit text
       // and its caret untouched until the final native input event commits it.
       const composition = (type: string) =>
