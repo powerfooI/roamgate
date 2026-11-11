@@ -12,7 +12,6 @@ import {
   runInSshLane,
   SSH_BACKGROUND_SESSION_LIMIT,
   SSH_BACKGROUND_WAITER_LIMIT,
-  SSH_MASTER_RECYCLE_AFTER_MS,
   registerSshMaster,
   runSshCommand,
   SSH_SESSION_DEFAULT_WAIT_MS,
@@ -21,6 +20,7 @@ import {
   SSH_REFUSED_RETRY_DELAYS_MS,
   SSH_REMOTE_GRACE_S,
   SSH_SESSION_WAITER_LIMIT,
+  SSH_STREAM_SESSION_LIMIT,
   unregisterSshMaster,
   withoutMuxNoise,
   withRemoteDeadline,
@@ -220,7 +220,7 @@ describe("SSH command execution", () => {
 
   test("runs over the master without OpenSSH's own fallback login", async () => {
     fakeMaster("muxonly-box");
-    const argv = sshReadCommandArgv("muxonly-box", "true");
+    const argv = sshCommandArgv("muxonly-box", "true");
     const runs: string[][] = [];
     await runSshCommand(argv, async (attempt) => {
       runs.push(attempt);
@@ -235,30 +235,30 @@ describe("SSH command execution", () => {
     expect(argv).not.toContain("ProxyCommand=false");
   });
 
-  test("never replays a write that exits 255 with mux diagnostics", async () => {
-    fakeMaster("write-box");
-    const argv = sshCommandArgv("write-box", "git worktree add ../next");
-    for (const stderr of [
-      REFUSED,
-      "Control socket connect(/tmp/x/m.ctl): No such file or directory",
-    ]) {
-      const runs: string[][] = [];
-      const result = await runSshCommand(argv, async (attempt) => {
-        runs.push(attempt);
-        return { code: 255, stderr };
-      });
-      expect(runs).toEqual([argv]);
-      expect(argv).toContain("-S");
-      expect(argv).not.toContain("ProxyCommand=false");
-      expect(result).toEqual({ code: 255, stderr });
-    }
+  test("runs a command whose master socket is gone on its own connection", async () => {
+    fakeMaster("gone-box");
+    const argv = sshCommandArgv("gone-box", "git worktree add ../next");
+    const runs: string[][] = [];
+    const result = await runSshCommand(argv, async (attempt) => {
+      runs.push(attempt);
+      return runs.length === 1
+        ? {
+            code: 255,
+            stderr:
+              "Control socket connect(/tmp/x/m.ctl): No such file or directory\nkex_exchange_identification: Connection closed by remote host\nConnection closed by UNKNOWN port 65535",
+          }
+        : { code: 0, stderr: "" };
+    });
+    expect(result).toEqual({ code: 0, stderr: "" });
+    expect(runs).toHaveLength(2);
+    expect(runs[1]).not.toContain("-S");
   });
 
   test("retries a refused session over the master after a short wait", async () => {
     jest.useFakeTimers();
     try {
       fakeMaster("refuse-box");
-      const argv = sshReadCommandArgv("refuse-box", "true");
+      const argv = sshCommandArgv("refuse-box", "touch made");
       const runs: string[][] = [];
       const done = runSshCommand(argv, async (attempt) => {
         runs.push(attempt);
@@ -285,7 +285,7 @@ describe("SSH command execution", () => {
     jest.useFakeTimers();
     try {
       fakeMaster("always-refused-box");
-      const argv = sshReadCommandArgv("always-refused-box", "true");
+      const argv = sshCommandArgv("always-refused-box", "true");
       const runs: string[][] = [];
       const done = runSshCommand(argv, async (attempt) => {
         runs.push(attempt);
@@ -316,7 +316,7 @@ describe("SSH command execution", () => {
       );
       let refusals = 0;
       const refused = runSshCommand(
-        sshReadCommandArgv("cooldown-box", "true"),
+        sshCommandArgv("cooldown-box", "true"),
         async () => {
           refusals += 1;
           return refusals === 1
@@ -351,62 +351,6 @@ describe("SSH command execution", () => {
         ),
       );
       for (const release of all) release();
-    } finally {
-      jest.useRealTimers();
-    }
-  });
-
-  test("recycles a master only while its host serves no session at all", async () => {
-    jest.useFakeTimers();
-    try {
-      const { controlPath, owner } = fakeMaster("streak-box");
-      let recycles = 0;
-      registerSshMaster(owner, {
-        destination: "streak-box",
-        controlPath,
-        isListening: () => existsSync(controlPath),
-        isAlive: async () => true,
-        recycle: () => {
-          recycles += 1;
-        },
-      });
-      let serve = false;
-      const run = async (attempt: string[]) =>
-        attempt.includes("-S") && !serve
-          ? { code: 255, stderr: REFUSED }
-          : { code: 0, stderr: "" };
-      async function command() {
-        let settled = false;
-        const done = runSshCommand(
-          sshReadCommandArgv("streak-box", "true"),
-          run,
-        ).finally(() => {
-          settled = true;
-        });
-        while (!settled) {
-          await flush();
-          jest.advanceTimersByTime(100);
-        }
-        return done;
-      }
-      // Refused, then a session served: the host is busy, not broken.
-      await command();
-      jest.advanceTimersByTime(SSH_MASTER_RECYCLE_AFTER_MS);
-      serve = true;
-      await command();
-      serve = false;
-      await command();
-      expect(recycles).toBe(0);
-      // Refused again past the threshold, with nothing served between.
-      jest.advanceTimersByTime(SSH_MASTER_RECYCLE_AFTER_MS);
-      await command();
-      expect(recycles).toBe(1);
-      // Not again right away, even while the host keeps refusing.
-      jest.advanceTimersByTime(SSH_MASTER_RECYCLE_AFTER_MS);
-      await command();
-      await command();
-      expect(recycles).toBe(1);
-      jest.advanceTimersByTime(SSH_REFUSED_COOLDOWN_MS);
     } finally {
       jest.useRealTimers();
     }
@@ -750,6 +694,53 @@ describe("SSH session lanes", () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+});
+
+describe("Long-lived SSH sessions", () => {
+  test("take a few of the master's slots, then connections of their own", async () => {
+    fakeMaster("stream-box");
+    const holds = [];
+    for (let i = 0; i < SSH_STREAM_SESSION_LIMIT + 1; i += 1) {
+      const argv = sshReadCommandArgv("stream-box", `watch ${i}`);
+      holds.push({
+        argv,
+        hold: await holdSshSession(argv, {}, { longLived: true }),
+      });
+    }
+    for (const { argv, hold } of holds.slice(0, SSH_STREAM_SESSION_LIMIT))
+      expect(hold.argv).toBe(argv);
+    const extra = holds.at(-1)!;
+    expect(extra.hold.argv).not.toContain("-S");
+    expect(extra.hold.argv.slice(-3)).toEqual(extra.argv.slice(-3));
+    // Short commands still get every slot the streams left.
+    const short = await Promise.all(
+      Array.from({ length: SSH_SESSION_LIMIT - SSH_STREAM_SESSION_LIMIT }, () =>
+        acquireSshSession("stream-box", { timeoutMs: 50 }),
+      ),
+    );
+    await expect(
+      acquireSshSession("stream-box", { timeoutMs: 1 }),
+    ).rejects.toThrow("timed out");
+    holds[0]!.hold.release();
+    holds[0]!.hold.release();
+    const freed = await acquireSshSession("stream-box", { timeoutMs: 50 });
+    for (const release of [...short, freed]) release();
+    for (const { hold } of holds) hold.release();
+  });
+
+  test("never wait behind short commands", async () => {
+    fakeMaster("busy-box");
+    const short = await Promise.all(
+      Array.from({ length: SSH_SESSION_LIMIT }, () =>
+        acquireSshSession("busy-box"),
+      ),
+    );
+    const argv = sshReadCommandArgv("busy-box", "watch");
+    const hold = await holdSshSession(argv, {}, { longLived: true });
+    expect(hold.argv).not.toContain("-S");
+    hold.release();
+    for (const release of short) release();
   });
 });
 

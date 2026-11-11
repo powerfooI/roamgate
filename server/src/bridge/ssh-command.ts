@@ -139,9 +139,10 @@ function buildSshCommandArgv(
     destination: validated,
     controlPath,
     cold,
-    // Only retry-safe commands disable OpenSSH's pre-execution fallback.
-    // Windows' OpenSSH runs no POSIX `false`.
-    ...(retrySafe && controlPath && process.platform !== "win32"
+    // The process helpers run this one: a session the master cannot open
+    // fails instead of logging in on its own, so they wait and retry it
+    // over the master. Windows' OpenSSH runs no POSIX `false`.
+    ...(controlPath && process.platform !== "win32"
       ? {
           muxOnly: [
             "ssh",

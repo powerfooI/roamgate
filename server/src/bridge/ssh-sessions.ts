@@ -24,6 +24,12 @@ export const SSH_BACKGROUND_SESSION_LIMIT = 5;
 /** Background commands queued behind a full destination before more are shed. */
 export const SSH_BACKGROUND_WAITER_LIMIT = 64;
 /**
+ * Long-lived sessions (a history watch, a chat's shell command) that may
+ * hold slots of a master at once, and only while a slot is free: the others
+ * run on connections of their own, so they never starve short commands.
+ */
+export const SSH_STREAM_SESSION_LIMIT = 2;
+/**
  * A multiplexed command whose session the host refused (sshd's MaxSessions,
  * 10 by default) is run again over the master after these waits, then on a
  * connection of its own.
@@ -41,18 +47,6 @@ export const SSH_REFUSED_COOLDOWN_MS = 5_000;
  * after it, even when nothing there notices its client is gone.
  */
 export const SSH_REMOTE_GRACE_S = 2;
-/**
- * A master whose host refused this many sessions in a row, over at least
- * SSH_MASTER_RECYCLE_AFTER_MS with none served in between, is closed and
- * opened again: its sessions stay taken on the host (an sshd that stopped
- * reaping its session processes keeps them counted), and only a new
- * connection gets fresh ones. Until it is back, commands go straight to a
- * connection of their own instead of retrying over it.
- */
-export const SSH_MASTER_RECYCLE_REFUSALS = 8;
-export const SSH_MASTER_RECYCLE_AFTER_MS = 15_000;
-/** The least time between two recycles of one master. */
-export const SSH_MASTER_RECYCLE_INTERVAL_MS = 60_000;
 
 /**
  * Who a command is for. Interactive work (the default) is what the user is
@@ -103,6 +97,11 @@ export type SshSessionHold = {
   release: () => void;
   /** What is left of `timeoutMs` after the wait; unset without a timeout. */
   remainingMs: number | undefined;
+  /**
+   * What to spawn: the argv given, or for a long-lived session past its
+   * share of the master, the same command on a connection of its own.
+   */
+  argv: string[];
 };
 
 export type SshMasterRegistration = {
@@ -112,11 +111,6 @@ export type SshMasterRegistration = {
   isListening: () => boolean;
   /** Confirms the master still serves sessions (process alive, `-O check`). */
   isAlive: () => Promise<boolean>;
-  /**
-   * Closes the master and opens a new one, for a host that keeps refusing
-   * its sessions; commands meanwhile log in on their own.
-   */
-  recycle?: () => void;
 };
 
 type SshCommandRoute = {
@@ -144,6 +138,8 @@ type SessionSlots = {
   active: number;
   /** Of `active`, those held by background commands. */
   background: number;
+  /** Of `active`, those held by long-lived sessions. */
+  streams: number;
   /**
    * Sessions whose client was killed here and that may still run on the
    * host until their deadline: the host counts them, so no slot goes to
@@ -195,47 +191,6 @@ export function muxSessionsIdle(controlPath: string): Promise<void> {
   return new Promise((resolve) => entry.idle.push(resolve));
 }
 
-// Refusals in a row over each master's control socket, since the first.
-const refusalStreaks = new Map<string, { since: number; count: number }>();
-const lastRecycles = new Map<string, number>();
-
-/** A session over `controlPath` ran: its host serves sessions again. */
-function noteMasterServed(controlPath: string) {
-  refusalStreaks.delete(controlPath);
-}
-
-/**
- * The host refused a session over `controlPath`. Past
- * SSH_MASTER_RECYCLE_REFUSALS in a row over SSH_MASTER_RECYCLE_AFTER_MS,
- * the master is recycled (at most every SSH_MASTER_RECYCLE_INTERVAL_MS) and
- * true is returned: the master is not worth retrying.
- */
-function noteMasterRefusal(controlPath: string): boolean {
-  const now = Date.now();
-  let streak = refusalStreaks.get(controlPath);
-  if (!streak) {
-    streak = { since: now, count: 0 };
-    refusalStreaks.set(controlPath, streak);
-  }
-  streak.count += 1;
-  if (
-    streak.count < SSH_MASTER_RECYCLE_REFUSALS ||
-    now - streak.since < SSH_MASTER_RECYCLE_AFTER_MS
-  )
-    return false;
-  const last = lastRecycles.get(controlPath);
-  if (last === undefined || now - last >= SSH_MASTER_RECYCLE_INTERVAL_MS) {
-    for (const master of masters.values()) {
-      if (master.controlPath !== controlPath || !master.recycle) continue;
-      lastRecycles.set(controlPath, now);
-      refusalStreaks.delete(controlPath);
-      master.recycle();
-      break;
-    }
-  }
-  return true;
-}
-
 export function registerSshMaster(
   owner: object,
   registration: SshMasterRegistration,
@@ -281,6 +236,7 @@ function newSlots(): SessionSlots {
   return {
     active: 0,
     background: 0,
+    streams: 0,
     lingering: 0,
     ceiling: SSH_SESSION_LIMIT,
     cooldownUntil: 0,
@@ -354,11 +310,11 @@ function noteLingering(destination: string, until: number) {
 
 /**
  * The remote command line that runs `command` under /bin/sh, as the
- * commands sent to hosts are written for, but kills it and everything it
- * started `seconds` from now: sshd gives each session its own process
- * group, and a command that waits on nothing it reads (a keychain prompt
- * nobody sees, a stalled network call) would otherwise hold its session,
- * one of sshd's MaxSessions, long after its client here was killed. The watchdog goes when the command ends.
+ * commands sent to hosts are written for, but kills it and everything it started `seconds` from now: sshd
+ * gives each session its own process group, and a command that waits on
+ * nothing it reads (a keychain prompt nobody sees, a stalled network call)
+ * would otherwise hold its session, one of sshd's MaxSessions, long after
+ * its client here was killed. The watchdog goes when the command ends.
  * The outer line parses alike in sh, bash, zsh and fish; PowerShell
  * commands (Windows hosts) are left as they are.
  */
@@ -468,15 +424,69 @@ export async function acquireSshSession(
   };
 }
 
-/** Holds a session slot for argv built by sshCommandArgv; others pass through. */
+/**
+ * A long-lived session's slot: one of the SSH_STREAM_SESSION_LIMIT, taken
+ * only when free now with nobody waiting; null otherwise.
+ */
+function takeStreamSlot(destination: string): (() => void) | null {
+  const slot = slotsOf(destination);
+  if (
+    slot.streams >= SSH_STREAM_SESSION_LIMIT ||
+    slot.active >= slotLimit(slot) ||
+    slot.waiters.length ||
+    slot.backgroundWaiters.length
+  ) {
+    forgetIfIdle(destination, slot);
+    return null;
+  }
+  slot.active += 1;
+  slot.streams += 1;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    slot.active -= 1;
+    slot.streams -= 1;
+    grantWaiters(slot);
+    forgetIfIdle(destination, slot);
+  };
+}
+
+/**
+ * Holds a session slot for argv built by sshCommandArgv; others pass through.
+ * A long-lived session (`longLived`: it runs until stopped) never waits: it
+ * takes one of SSH_STREAM_SESSION_LIMIT slots when one is free, and else
+ * runs on a connection of its own (`argv` of the hold), which holds none of
+ * the master's sessions.
+ */
 export async function holdSshSession(
-  argv: readonly string[],
+  argv: string[],
   wait: SshSessionWait = {},
+  options: { longLived?: boolean } = {},
 ): Promise<SshSessionHold> {
   const route = routes.get(argv);
   if (!route) {
     wait.signal?.throwIfAborted();
-    return { release: noop, remainingMs: wait.timeoutMs };
+    return { release: noop, remainingMs: wait.timeoutMs, argv };
+  }
+  if (options.longLived) {
+    wait.signal?.throwIfAborted();
+    const releaseSlot = route.controlPath
+      ? takeStreamSlot(route.destination)
+      : null;
+    if (!releaseSlot) {
+      if (route.cold !== argv) copySshAnnotation(argv, route.cold);
+      return { release: noop, remainingMs: wait.timeoutMs, argv: route.cold };
+    }
+    const releaseMux = holdMuxSession(route.controlPath);
+    return {
+      release: () => {
+        releaseMux();
+        releaseSlot();
+      },
+      remainingMs: wait.timeoutMs,
+      argv,
+    };
   }
   const startedAt = Date.now();
   const releaseSlot = await acquireSshSession(route.destination, wait);
@@ -490,6 +500,7 @@ export async function holdSshSession(
       wait.timeoutMs === undefined
         ? undefined
         : wait.timeoutMs - (Date.now() - startedAt),
+    argv,
   };
 }
 
@@ -544,8 +555,8 @@ async function masterDied(controlPath: string): Promise<boolean> {
 /**
  * Runs argv from sshCommandArgv inside the destination's session limit.
  *
- * Over a master it runs the mux-only form for retry-safe commands. When
- * the host refuses the session (sshd's MaxSessions), it waits
+ * Over a master it runs the command's mux-only form: when the host refuses
+ * the session (sshd's MaxSessions) the command has not run, so it waits
  * SSH_REFUSED_RETRY_DELAYS_MS and runs again over the master, holding its
  * slot, while the destination gives no new slot (SSH_REFUSED_COOLDOWN_MS);
  * past the last wait, and when the master's socket is gone, it runs on a
@@ -608,11 +619,6 @@ export async function runSshCommand<T extends { code: number; stderr: string }>(
     }
   };
   try {
-    wait.signal?.throwIfAborted();
-    // A command can exit 255 after running and print the same stderr as
-    // OpenSSH itself. Let OpenSSH handle connection setup for writes and
-    // return its result verbatim without any application-level replay.
-    if (!route.retrySafe) return await attempt(argv);
     const muxOnly = route.muxOnly;
     if (muxOnly) copySshAnnotation(argv, muxOnly);
     for (let tries = 0; ; tries += 1) {
@@ -624,10 +630,7 @@ export async function runSshCommand<T extends { code: number; stderr: string }>(
         MUX_REFUSED_STDERR.test(result.stderr)
       ) {
         noteRefusal(route.destination);
-        const broken =
-          route.controlPath !== undefined &&
-          noteMasterRefusal(route.controlPath);
-        const delay = broken ? undefined : SSH_REFUSED_RETRY_DELAYS_MS[tries];
+        const delay = SSH_REFUSED_RETRY_DELAYS_MS[tries];
         if (delay !== undefined) {
           const left = remaining();
           if (left === undefined || left > delay) {
@@ -645,13 +648,13 @@ export async function runSshCommand<T extends { code: number; stderr: string }>(
         result.code === 255 &&
         MUX_FALLBACK_STDERR.test(result.stderr)
       ) {
-        // Read-only command: retry without depending on the control socket.
+        // The socket is gone: the command never started.
         releaseMux();
         wait.signal?.throwIfAborted();
         return clean(await attempt(route.cold));
       }
-      if (muxOnly && route.controlPath) noteMasterServed(route.controlPath);
       if (
+        route.retrySafe &&
         route.controlPath &&
         result.code === 255 &&
         !MUX_FALLBACK_STDERR.test(result.stderr) &&
