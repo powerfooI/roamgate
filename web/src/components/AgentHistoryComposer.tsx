@@ -17,7 +17,6 @@ import {
   CornerDownRight,
   ImagePlus,
   ListPlus,
-  Mic,
   PhoneCall,
   Route,
   Send,
@@ -69,8 +68,8 @@ import {
 import { type AgentCommand, matchCommands } from "../claudeCommands";
 import { agentPromptWarning, agentStateKind } from "./agentSession";
 import { useTouchReleaseSubmit } from "./useTouchReleaseSubmit";
+import { DictationButton, DictationStatus, useDictation } from "./Dictation";
 import type { Heard } from "../voiceChat";
-import { type Dictating, insertDictation, startDictation } from "../dictation";
 import {
   type RouterNoteTarget,
   showRouterNote,
@@ -270,70 +269,28 @@ export function AgentHistoryComposer({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   // Shell mode: the box starts with `!`, and Send runs it.
   const shellMode = !!shell && /^\s*!/.test(text);
-  // Dictation into the box (dictation.ts): the words as heard while they
+  // Dictation into the box (Dictation.tsx): the words as heard while they
   // are said, the cleaned text put at the cursor when the user stops.
-  const [dictation, setDictation] = useState<{
-    state: "starting" | "listening" | "cleaning";
-    heard: string;
-    error?: string;
-  } | null>(null);
-  const dictatingRef = useRef<Dictating | null>(null);
-  useEffect(
-    () => () => {
-      dictatingRef.current?.cancel();
-      dictatingRef.current = null;
-    },
-    [],
-  );
-  const toggleDictation = async () => {
-    if (dictation?.state === "listening" && dictatingRef.current) {
-      const dictating = dictatingRef.current;
-      dictatingRef.current = null;
-      setDictation((now) => (now ? { ...now, state: "cleaning" } : now));
-      const result = await dictating.finish();
-      // The box as it is now: the user may have typed meanwhile.
-      const draft = readTerminalComposerDraft(draftKey);
-      const selection = readTerminalComposerSelection(draftKey) ?? {
-        start: draft.length,
-        end: draft.length,
+  const dictation = useDictation({
+    kind: shellMode ? "code" : "chat",
+    read: () => {
+      const value = readTerminalComposerDraft(draftKey);
+      const selection = readTerminalComposerSelection(draftKey);
+      return {
+        value,
+        start: selection?.start ?? value.length,
+        end: selection?.end ?? value.length,
       };
-      const next = insertDictation(
-        draft,
-        selection.start,
-        selection.end,
-        result.text,
+    },
+    replace: (start, end, inserted, caret) => {
+      const value = readTerminalComposerDraft(draftKey);
+      writeTerminalComposerDraft(
+        draftKey,
+        `${value.slice(0, start)}${inserted}${value.slice(end)}`,
       );
-      writeTerminalComposerDraft(draftKey, next.value);
-      writeTerminalComposerSelection(draftKey, next.caret, next.caret);
-      setDictation(null);
-      return;
-    }
-    if (dictation) return;
-    const draft = readTerminalComposerDraft(draftKey);
-    const selection = readTerminalComposerSelection(draftKey) ?? {
-      start: draft.length,
-      end: draft.length,
-    };
-    setDictation({ state: "starting", heard: "" });
-    try {
-      dictatingRef.current = await startDictation(
-        {
-          kind: shellMode ? "code" : "chat",
-          before: draft.slice(0, selection.start),
-          after: draft.slice(selection.end),
-        },
-        (heard) => setDictation((now) => (now ? { ...now, heard } : now)),
-      );
-      setDictation((now) => (now ? { ...now, state: "listening" } : now));
-    } catch (error) {
-      setDictation({
-        state: "starting",
-        heard: "",
-        error: (error as Error).message || "Dictation failed",
-      });
-      setTimeout(() => setDictation(null), 3000);
-    }
-  };
+      writeTerminalComposerSelection(draftKey, caret, caret);
+    },
+  });
   const shellCommand = shellMode ? shellLine(text) : null;
   const shellHost = shell?.host?.trim() || "this host";
   const shellCwd = shell?.cwd ? shortCwd(shell.cwd) : null;
@@ -751,21 +708,10 @@ export function AgentHistoryComposer({
           </button>
         </div>
       ) : null}
-      {dictation ? (
-        <div
-          className={`agent-history-composer-dictation${dictation.error ? " is-error" : ""}`}
-          role="status"
-        >
-          {dictation.error ??
-            (dictation.heard ||
-              (dictation.state === "starting"
-                ? "Opening the microphone..."
-                : dictation.state === "cleaning"
-                  ? "Cleaning..."
-                  : "Listening: speak, then press the button again"))}
-          {dictation.heard && dictation.state === "cleaning" ? " ..." : null}
-        </div>
-      ) : null}
+      <DictationStatus
+        dictation={dictation}
+        className="agent-history-composer-dictation"
+      />
       {voice?.held.length ? (
         <ul className="agent-history-composer-held" aria-label="Not sent">
           {voice.held.map((said, index) => (
@@ -963,6 +909,8 @@ export function AgentHistoryComposer({
         ) : null}
         {/* The box, with Dictate's microphone on it, at its right edge. */}
         <div
+          // Its own Dictate: the page's (FieldDictation) stays off it.
+          data-dictation={voice ? "own" : undefined}
           className={`agent-history-composer-field${mentions ? " has-mention" : ""}${dictateHere ? " has-voice" : ""}${voice?.state === "off" ? " has-call" : ""}${ghost ? " has-next-prompt" : ""}`}
           style={
             {
@@ -1280,29 +1228,11 @@ export function AgentHistoryComposer({
             ) : null}
             {dictateHere ? (
               // Never during a voice call: the helper listens to one at a time.
-              <button
-                type="button"
-                className={`agent-history-composer-voice agent-history-composer-dictate${dictation?.state === "listening" ? " is-listening" : ""}`}
-                aria-label={
-                  dictation?.state === "listening"
-                    ? "Stop dictating and put the text in the box"
-                    : "Dictate"
-                }
-                aria-pressed={dictation?.state === "listening"}
-                title={
-                  dictation?.state === "listening"
-                    ? "Stop: the cleaned text goes in the box"
-                    : "Dictate"
-                }
-                disabled={
-                  dictation?.state === "starting" ||
-                  dictation?.state === "cleaning"
-                }
+              <DictationButton
+                dictation={dictation}
+                className="agent-history-composer-voice agent-history-composer-dictate"
                 onMouseDown={keepTextareaFocus}
-                onClick={() => void toggleDictation()}
-              >
-                <Mic size={17} aria-hidden="true" />
-              </button>
+              />
             ) : null}
           </div>
         </div>
