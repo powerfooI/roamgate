@@ -52,6 +52,8 @@
     "release:prepare": "bun scripts/prepare-release.ts",
     "label:pr": "bun scripts/classify-pr-label.ts",
     "contract:record": "bun scripts/contract-record.ts",
+    "contract:check": "bun test scripts/contract",
+    "contract:scaffold": "bun scripts/contract/scaffold.ts",
     "format": "biome format --write",
     "format:check": "biome format",
     "lint": "oxlint .",
@@ -75,9 +77,11 @@
     "@types/web-push": "^3.6.4",
     "bun-types": "1.4.4",
     "happy-dom": "^21.0.4",
-    "jsdom": "^31.0.1",
-    "oxlint": "1.94.0",
-    "typescript": "^7.0.2"
+    "jsdom": "^30.1.3",
+    "oxlint": "1.90.0",
+    "ts-json-schema-generator": "2.10.0",
+    "typescript": "^7.0.2",
+    "typescript-api": "npm:typescript@6.0.3"
   },
   "overrides": {
     "cross-spawn": "7.1.1",
