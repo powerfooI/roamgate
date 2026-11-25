@@ -251,8 +251,11 @@ jobs:
           gh release create "$RELEASE_TAG"
           dist/roamgate-*.tar.xz
           dist/roamgate-*.tar.xz.sha256
+          dist/roamgate-*.zip
+          dist/roamgate-*.zip.sha256
           dist/roamgate-*.update.json
           scripts/install-roamgate.sh
+          scripts/install-roamgate.ps1
           --verify-tag
           --latest
           --generate-notes
