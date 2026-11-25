@@ -886,9 +886,9 @@ gst-plugins-rs branch as the Parakeet element) lets only the speech through
 to the transcriber, ending each utterance when the speaker is done; the
 speaker and turn models below are its properties.
 `cargo build --release` in `voice/helper` makes one binary
-(`target/release/roamgate-voice` at the repository root: the helper is a
-member of the repository's Cargo workspace, built only when asked, and from
-its directory, whose `.cargo/config.toml` adds the C++ runtime to the link)
+(`voice/helper/target/release/roamgate-voice`: the helper is a Cargo
+workspace of its own, with its own lockfile, outside the repository's, and
+its `.cargo/config.toml` adds the C++ runtime to the link)
 with GStreamer, those plugins and ONNX Runtime linked in: it downloads a prebuilt GStreamer
 package once through gstreamer-rs's `binary` feature, GStreamer's official
 one on macOS (about 720 MB), and on Linux (x86-64) the bundle
