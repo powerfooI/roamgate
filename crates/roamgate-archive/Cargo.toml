@@ -26,4 +26,5 @@ uuid = { version = "1", features = ["v4"] }
 zstd = "0.13"
 
 [dev-dependencies]
+roamgate-accounts = { path = "../roamgate-accounts" }
 tempfile = "3"
