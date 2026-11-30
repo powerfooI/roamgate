@@ -465,6 +465,7 @@ impl Front {
             if method == "GET" && accept.contains("text/html") {
                 return into_axum(unauthenticated_login_redirect());
             }
+            drain_refused_body(body).await;
             return plain(401, "unauthorized");
         }
         if path == node_origins::PREFERENCES_PATH
@@ -721,6 +722,19 @@ pub fn static_dirs(public_dir: PathBuf, built: Option<PathBuf>) -> StaticFiles {
         built_public_dir: built,
         embedded: None,
     }
+}
+
+/// Reads a refused request's body (at most 64 KiB, for at most a second)
+/// before the refusal is sent: a connection closed with a body still
+/// coming is reset, and on Windows a reset drops the answer the client
+/// has not read yet, so the client would see its connection aborted
+/// instead of the 401.
+async fn drain_refused_body(body: Body) {
+    let _ = tokio::time::timeout(
+        std::time::Duration::from_secs(1),
+        axum::body::to_bytes(body, 64 * 1024),
+    )
+    .await;
 }
 
 #[cfg(test)]

@@ -69,6 +69,10 @@ steps:
     headers: { x-roamgate-voice: "1" }
     body: { pane: legacy-default/p9, words: fix the bug }
     expect: { status: 502, json: { error: "{{contains:p9}}" } }
+    # Until the core has the connection's session readers (its error
+    # names the connection, not the pane, before): the connection gets
+    # ready on its own I/O, after the login.
+    retry: 10000
   - http: POST /api/voice/forward
     headers: { x-roamgate-voice: "1" }
     body:

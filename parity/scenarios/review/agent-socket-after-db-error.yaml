@@ -13,10 +13,12 @@ server:
     workspaces: [{ workspace_id: w1 }]
     panes: [{ pane_id: "w1:p1", workspace_id: w1, cwd: / }]
 steps:
-  - sh: mkdir -p "${HOME}/.config/roamgate/reviews/reviews.sqlite"
+  # ${DATA}, not ${HOME}/.config/roamgate: the data root is
+  # %APPDATA%\roamgate on Windows.
+  - sh: mkdir -p "${DATA}/reviews/reviews.sqlite"
   - start: {}
   - expect_log: { contains: "reviews.sqlite not opened", within_ms: 10000 }
-  - sh: rmdir "${HOME}/.config/roamgate/reviews/reviews.sqlite"
+  - sh: rmdir "${DATA}/reviews/reviews.sqlite"
   - advance: 1000
   - expect_log: { contains: "reviews.sqlite opened", within_ms: 10000 }
   - expect_log:
