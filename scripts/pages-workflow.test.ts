@@ -3,7 +3,13 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-type Step = { name?: string; run?: string; uses?: string };
+type Step = {
+  name?: string;
+  id?: string;
+  run?: string;
+  uses?: string;
+  env?: Record<string, string>;
+};
 const workflow = Bun.YAML.parse(
   await Bun.file(
     new URL("../.github/workflows/pages.yml", import.meta.url),
@@ -75,6 +81,19 @@ test("Pages deploys on main pushes or manual dispatch and checks installer avail
         : text.includes(url!),
     ).toBe(true);
   }
+});
+
+test("Pages builds the site for the address it is served at", () => {
+  const configure = steps.find((step) =>
+    step.uses?.startsWith("actions/configure-pages@"),
+  );
+  const build = steps.find((step) => step.run === "bun run build:site");
+  expect(configure?.id).toBe("pages");
+  // A fork's Pages (github.io/<repo>/) gets its own canonical and social
+  // URLs; roamgate.dev's base URL leaves them as written.
+  expect(build?.env).toEqual({
+    ROAMGATE_SITE_URL: "${{ steps.pages.outputs.base_url }}",
+  });
 });
 
 test("Pages installer probe requires HTTP 200 over HTTPS and fails closed on curl errors", () => {

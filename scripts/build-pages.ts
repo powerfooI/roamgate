@@ -36,6 +36,15 @@ const assets = [
   ],
 ] as const;
 
+function siteUrlFrom(value: string | undefined): string {
+  if (!value?.trim()) return "https://roamgate.dev/";
+  const url = new URL(value.trim());
+  if (url.protocol !== "https:") {
+    throw new Error(`ROAMGATE_SITE_URL must be an https URL: ${value}`);
+  }
+  return url.href.endsWith("/") ? url.href : `${url.href}/`;
+}
+
 async function ensureFile(path: string): Promise<void> {
   const file = await stat(path);
   if (!file.isFile()) throw new Error(`Expected a file at ${path}`);
@@ -81,6 +90,24 @@ const build = await Bun.build({
 });
 if (!build.success) {
   throw new AggregateError(build.logs, "Failed to optimize the Pages site");
+}
+
+// The canonical and social URLs name roamgate.dev; a deployment served
+// elsewhere (a fork's github.io Pages) passes its own address as
+// ROAMGATE_SITE_URL, the Pages base URL, so they point at the site served.
+const productionUrl = "https://roamgate.dev/";
+const siteUrl = siteUrlFrom(process.env.ROAMGATE_SITE_URL);
+if (siteUrl !== productionUrl) {
+  for (const path of [
+    "index.html",
+    "tutorial/index.html",
+    "robots.txt",
+    "sitemap.xml",
+  ]) {
+    const file = join(outputDirectory, path);
+    const text = await Bun.file(file).text();
+    await writeFile(file, text.replaceAll(productionUrl, siteUrl));
+  }
 }
 
 await writeFile(join(outputDirectory, ".nojekyll"), "");

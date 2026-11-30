@@ -1249,20 +1249,6 @@
     line-height: 1.7;
   }
 
-  .shot-placeholder {
-    display: grid;
-    min-height: 220px;
-    margin: 0 0 40px;
-    padding: 32px;
-    place-content: center;
-    gap: 8px;
-    border: 1px dashed var(--line-strong);
-    border-radius: 18px;
-    color: var(--text-soft);
-    background: rgba(11, 13, 18, 0.6);
-    text-align: center;
-  }
-
   .native-note {
     max-width: 72ch;
     margin-top: 32px;
@@ -1278,8 +1264,204 @@
     font-size: 0.9em;
   }
 
-  .shot-placeholder small {
+  .chat-mock {
+    display: grid;
+    gap: 14px;
+    max-width: 760px;
+    margin: 0 auto 40px;
+    padding: 22px;
+    border: 1px solid var(--line-strong);
+    border-radius: 18px;
+    background: #090c12;
+    font-size: 0.86rem;
+    box-shadow: var(--shadow-soft);
+  }
+
+  .chat-mock-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .chat-mock-head small {
+    margin-left: auto;
+    color: var(--green);
+    font-size: 0.72rem;
+  }
+
+  .chat-mock-agent {
+    padding: 3px 8px;
+    border: 1px solid rgba(122, 162, 247, 0.32);
+    border-radius: 999px;
+    color: var(--blue-bright);
+    background: rgba(122, 162, 247, 0.1);
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+  }
+
+  .chat-mock-user {
+    justify-self: end;
+    max-width: 80%;
+    padding: 9px 13px;
+    border-radius: 14px 14px 4px 14px;
+    color: var(--text);
+    background: var(--panel-bright);
+  }
+
+  .chat-mock-reply {
+    display: grid;
+    gap: 6px;
+    color: var(--text-soft);
+    line-height: 1.6;
+  }
+
+  .chat-mock-reply .annotation-chip {
+    margin-top: 2px;
+  }
+
+  .chat-mock-reply code,
+  .chat-mock-permission code {
+    font-family: var(--font-mono);
+    font-size: 0.9em;
+  }
+
+  .chat-mock-part {
+    margin-left: -10px;
+    padding-left: 8px;
+    border-left: 2px solid var(--purple);
+  }
+
+  .chat-mock-handoff {
+    display: flex;
+    align-items: center;
+    gap: 12px;
     color: var(--muted);
+    font-size: 0.74rem;
+  }
+
+  .chat-mock-handoff::before,
+  .chat-mock-handoff::after {
+    content: "";
+    flex: 1;
+    border-top: 1px solid var(--line);
+  }
+
+  .chat-mock-permission {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px;
+    border: 1px solid rgba(240, 196, 83, 0.3);
+    border-radius: 10px;
+    color: var(--text-soft);
+    background: rgba(240, 196, 83, 0.07);
+  }
+
+  .chat-mock-permission span {
+    color: var(--amber);
+    font-weight: 700;
+  }
+
+  .chat-mock-permission em {
+    padding: 2px 9px;
+    border: 1px solid var(--line-strong);
+    border-radius: 7px;
+    font-size: 0.74rem;
+    font-style: normal;
+  }
+
+  .chat-mock-permission em:first-of-type {
+    margin-left: auto;
+  }
+
+  .node-map {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr) minmax(0, 1fr);
+    align-items: center;
+    gap: 16px;
+  }
+
+  .node-box {
+    display: grid;
+    gap: 4px;
+    padding: 18px 20px;
+    border: 1px solid var(--line-strong);
+    border-radius: 14px;
+    background: #090c12;
+  }
+
+  .node-home {
+    border-color: rgba(122, 162, 247, 0.4);
+    box-shadow: 0 0 60px rgba(122, 162, 247, 0.12);
+  }
+
+  .node-box small {
+    color: var(--blue-bright);
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .node-box strong {
+    font-family: var(--font-mono);
+  }
+
+  .node-box span {
+    color: var(--muted);
+    font-size: 0.8rem;
+  }
+
+  .node-links,
+  .node-targets {
+    display: grid;
+    gap: 16px;
+  }
+
+  .node-links {
+    gap: 70px;
+  }
+
+  .node-link {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    white-space: nowrap;
+  }
+
+  .node-link i {
+    flex: 1;
+    border-top: 1px dashed rgba(84, 209, 122, 0.5);
+  }
+
+  .agent-support,
+  .install-platforms {
+    color: var(--muted);
+    font-size: 0.9rem;
+    line-height: 1.7;
+  }
+
+  .agent-support {
+    max-width: 72ch;
+    margin: 0 auto 40px;
+    text-align: center;
+  }
+
+  .install-platforms {
+    margin-top: 12px;
+  }
+
+  .install-platforms code,
+  .agent-support code {
+    font-family: var(--font-mono);
+    font-size: 0.9em;
   }
 
   .workflow-section {
@@ -1990,6 +2172,14 @@
   .split-feature,
   .feature-list-row {
     grid-template-columns: 1fr;
+  }
+
+  .node-map {
+    grid-template-columns: 1fr;
+  }
+
+  .node-links {
+    display: none;
   }
 
   .workflow-step + .workflow-step {

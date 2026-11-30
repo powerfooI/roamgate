@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#080b12" />
     <meta
       name="description"
-      content="Roamgate is an open-source browser client for Herdr. One native binary to control terminals, chat with agent sessions, review branches and rendered files with them, track work on a board, and manage worktrees from desktop or mobile."
+      content="Roamgate is an open-source browser client for Herdr. One native binary for Linux, macOS, and Windows to control terminals, chat with Claude, AGY, and other agents, review branches, merge requests, and rendered files with them, track work on a board, and reach every machine from desktop or mobile."
     />
     <meta property="og:type" content="website" />
     <meta
@@ -91,9 +91,10 @@
 
         <nav class="primary-nav" id="primary-nav" aria-label="Primary" data-nav>
           <a href="#product">Product</a>
+          <a href="#review">Review</a>
           <a href="#work">Work</a>
           <a href="#agents">Agents</a>
-          <a href="#workflow">How it works</a>
+          <a href="#nodes">Nodes</a>
           <a href="#mobile">Mobile</a>
           <a href="./tutorial/">Tutorial</a>
           <a
@@ -223,6 +224,11 @@
               Roamgate needs a running
               <a href="https://herdr.dev" target="_blank" rel="noopener noreferrer">Herdr</a>;
               <code>roamgate herdr setup</code> installs and starts it.
+            </p>
+            <p class="install-platforms">
+              Native builds for Linux (x86-64, ARM64, and musl), macOS (Intel
+              and Apple Silicon), and Windows (x86-64 and ARM64, no WSL
+              needed). <code>roamgate update</code> updates in place.
             </p>
             <div class="install-actions">
               <a
@@ -631,6 +637,84 @@
         </div>
       </section>
 
+      <section class="section shell" id="review" aria-labelledby="review-title">
+        <div class="section-heading reveal">
+          <div>
+            <p class="kicker">The review pane</p>
+            <h2 id="review-title">Review like a maintainer, with the agent.</h2>
+          </div>
+          <p>
+            Option+R opens a review of the workspace's branch. Comment on a
+            line and the agent that wrote it answers in the thread; mark
+            chunks reviewed, step through commits, and keep your hands on the
+            keyboard the whole way.
+          </p>
+        </div>
+        <div class="split-feature reveal">
+          <a href="./assets/roamgate-desktop-review.png">
+            <img
+              src="./assets/roamgate-desktop-review.png"
+              alt="A review of the Northstar status-filter branch with the agent's question on a line"
+              width="3200"
+              height="2000"
+              loading="lazy"
+              decoding="async"
+            />
+          </a>
+          <ul class="feature-list">
+            <li>
+              <h3>Local and GitLab reviews</h3>
+              <p>
+                Review the checkout's diff locally, or a merge request with its
+                discussions on their lines. Your comments wait as GitLab draft
+                notes that you submit yourself: Roamgate publishes nothing.
+              </p>
+            </li>
+            <li>
+              <h3>Vim keys throughout</h3>
+              <p>
+                Counts, motions, search, <code>:</code> commands, hunk and file
+                jumps, <code>r</code> to resolve or mark a chunk reviewed, and
+                comments written in a Vim editor.
+              </p>
+            </li>
+            <li>
+              <h3>Commits and repositories</h3>
+              <p>
+                Step through the branch's commits with <code>&lt;</code> and
+                <code>&gt;</code>, and cover every repository a workspace
+                touches in one review, subprojects included.
+              </p>
+            </li>
+          </ul>
+        </div>
+        <ul class="feature-list feature-list-row reveal">
+          <li>
+            <h3>Agent review</h3>
+            <p>
+              Ask the workspace's agent for review comments, with an optional
+              focus, then hand it the open discussions to fix.
+            </p>
+          </li>
+          <li>
+            <h3>Rendered files and live sites</h3>
+            <p>
+              Comment on rendered Markdown, HTML, SVG, images, or any site's
+              page: select words or point at a region, and the agent gets the
+              source lines and a snapshot.
+            </p>
+          </li>
+          <li>
+            <h3>Threads that follow the code</h3>
+            <p>
+              Comments follow their code through rebases, show as outdated
+              once it is gone, and a Conversations panel lists every thread of
+              the review.
+            </p>
+          </li>
+        </ul>
+      </section>
+
       <section class="section shell" id="work" aria-labelledby="work-title">
         <div class="section-heading reveal">
           <div>
@@ -752,57 +836,110 @@
           <p>
             Any agent pane can show its conversation as a chat while its
             terminal keeps running underneath. Questions become buttons,
-            permission prompts become cards, and sessions on every connection
-            can message each other.
+            permission prompts become cards with Allow, Always, or Deny, and
+            every reply can be commented on, part by part.
           </p>
         </div>
-        <figure class="shot-placeholder reveal" data-screenshot-placeholder="roamgate-desktop-agent-chat">
-          <p>Screenshot pending: an agent pane shown as a chat in conversation mode.</p>
-          <small>Needs a real agent run in the capture environment (docs/SCREENSHOTS.md).</small>
-        </figure>
+        <div class="chat-mock reveal" aria-hidden="true">
+          <div class="chat-mock-head">
+            <span class="chat-mock-agent">AGY</span>
+            <strong>Status filter</strong>
+            <small>Working</small>
+          </div>
+          <div class="chat-mock-user">Add a status filter to the board.</div>
+          <div class="chat-mock-reply">
+            <p>Added <code>status</code> to the board's query string.</p>
+            <p class="chat-mock-part">Tasks are filtered before the list renders.</p>
+            <div class="annotation-chip">
+              <span>1</span> Keep the unfiltered count in the header
+            </div>
+            <div class="annotation-chip annotation-reply">
+              <span>C</span> Kept it, and added a test for it
+            </div>
+          </div>
+          <div class="chat-mock-handoff">Continued from Claude</div>
+          <div class="chat-mock-reply">
+            <p>Picked up where Claude stopped. Running the tests now.</p>
+          </div>
+          <div class="chat-mock-permission">
+            <span>Bash</span> <code>bun test</code>
+            <em>Allow</em><em>Always</em><em>Deny</em>
+          </div>
+        </div>
+        <p class="agent-support reveal">
+          Sessions of Claude Code, Codex, Pi, Kimi Code, Grok Build, and the
+          Antigravity CLI are inspected and tracked: status, transcripts,
+          search, and slash commands.
+        </p>
         <div class="details-grid">
           <article class="detail-card reveal">
             <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M4 5h16v11H9l-5 4zM8 9h8M8 12h5" />
+              <path d="M5 4h14v16H5zM9 9l3 3-3 3M13 15h3" />
             </svg>
-            <h3>Chat or terminal, per pane</h3>
+            <h3>Conversation mode for Claude and AGY</h3>
             <p>
-              Read and answer an agent as a chat, with its questions as
-              buttons, Allow, Always, or Deny on its permission prompts, and a
-              message that tells you when it was delivered.
+              Hand a Claude Code or Antigravity CLI session to a headless agent
+              that the chat drives, and back to its terminal at any time.
+              Replies and tool calls stream in, messages queue while it works,
+              and Stop keeps what was written.
             </p>
           </article>
           <article class="detail-card reveal reveal-delay">
             <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M5 4h14v16H5zM9 9l3 3-3 3M13 15h3" />
+              <path d="M4 7h12M12 3l4 4-4 4M20 17H8M12 13l-4 4 4 4" />
             </svg>
-            <h3>Conversation mode for Claude Code</h3>
+            <h3>Switch agent, keep the context</h3>
             <p>
-              Hand a Claude Code session to a headless Claude that the chat
-              drives, and back to its terminal at any time. Works on local and
-              SSH hosts running Linux or macOS.
+              Move a conversation from Claude to AGY and back in the same
+              chat. The incoming agent is given what it missed, shown as one
+              "Continued from Claude" line, and resumes its own session.
             </p>
           </article>
           <article class="detail-card reveal">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 3a9 9 0 1 0 9 9M12 7v5l3 2" />
+            </svg>
+            <h3>Past a usage limit</h3>
+            <p>
+              A conversation that hits its usage limit can go on with the
+              other agent instead of waiting. Otherwise Roamgate wakes the
+              session a minute after the limit resets, once, and agent
+              profiles run Claude Code against another backend.
+            </p>
+          </article>
+          <article class="detail-card reveal reveal-delay">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6zM9 12l2 2 4-4" />
+            </svg>
+            <h3>Permissions that time out</h3>
+            <p>
+              A permission nobody answers in time (15 minutes by default) is
+              denied, and the agent is told to do the work another way, or to
+              say what it needs and go on with the rest. Unattended runs never
+              sit blocked.
+            </p>
+          </article>
+          <article class="detail-card reveal">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 5h16v11H9l-5 4zM8 9h8M8 12h5" />
+            </svg>
+            <h3>Comment on any part of a reply</h3>
+            <p>
+              Comment on a paragraph, a list item, a code line, or words you
+              select in an agent's message, or on the lines of a file it
+              changed. The agent answers in that thread, and the Threads panel
+              gathers every comment of the workspace.
+            </p>
+          </article>
+          <article class="detail-card reveal reveal-delay">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M4 7h10M10 3l4 4-4 4M20 17H10M14 13l-4 4 4 4" />
             </svg>
             <h3>Agents messaging agents</h3>
             <p>
               Sessions list each other and send messages across every
-              connection. The receiver knows it comes from another agent, not
-              from you, and a rate limit keeps them from looping.
-            </p>
-          </article>
-          <article class="detail-card reveal reveal-delay">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M12 3a9 9 0 1 0 9 9M12 7v5l3 2" />
-            </svg>
-            <h3>Resume after a usage limit</h3>
-            <p>
-              A Claude session stopped by its usage limit shows when it
-              resumes, and Roamgate wakes it once the limit resets. Agent
-              profiles start sessions with other accounts or settings.
+              connection and machine. The receiver knows it comes from another
+              agent, not from you, and a rate limit keeps them from looping.
             </p>
           </article>
         </div>
@@ -822,10 +959,6 @@
             with the browser's voices needs no setup.
           </p>
         </div>
-        <figure class="shot-placeholder reveal" data-screenshot-placeholder="roamgate-mobile-voice-call">
-          <p>Screenshot pending: a voice call's bar over an agent chat on a phone.</p>
-          <small>Needs the voice helper in the capture environment (docs/SCREENSHOTS.md).</small>
-        </figure>
         <ul class="feature-list feature-list-row reveal">
           <li>
             <h3>Hands-free calls</h3>
@@ -907,6 +1040,71 @@
         </ol>
       </section>
 
+      <section class="section shell" id="nodes" aria-labelledby="nodes-title">
+        <div class="section-heading reveal">
+          <div>
+            <p class="kicker">Roamgate nodes</p>
+            <h2 id="nodes-title">One home. Every machine.</h2>
+          </div>
+          <p>
+            Drive agents on several machines from one Roamgate. A home server
+            keeps your state: connections, the Work board, reviews, and
+            settings. Every other Linux or macOS machine that runs agents runs
+            a small <code>roamgate node</code>.
+          </p>
+        </div>
+        <div class="node-map reveal" aria-hidden="true">
+          <div class="node-box node-home">
+            <small>Home</small>
+            <strong>roamgate</strong>
+            <span>Connections &middot; Work &middot; Reviews &middot; Settings</span>
+          </div>
+          <div class="node-links">
+            <div class="node-link"><i></i><span>one SSH link</span><i></i></div>
+            <div class="node-link"><i></i><span>one SSH link</span><i></i></div>
+          </div>
+          <div class="node-targets">
+            <div class="node-box">
+              <small>Node &middot; macOS</small>
+              <strong>laptop</strong>
+              <span>Herdr &middot; terminals &middot; Git &middot; files</span>
+            </div>
+            <div class="node-box">
+              <small>Node &middot; Linux</small>
+              <strong>build-box</strong>
+              <span>Herdr &middot; terminals &middot; Git &middot; files</span>
+            </div>
+          </div>
+        </div>
+        <ul class="feature-list feature-list-row reveal">
+          <li>
+            <h3>One SSH link</h3>
+            <p>
+              The home reaches a node over a single link
+              (<code>roamgate node --stdio</code>). Herdr calls, terminals,
+              Git, and file reads run there as local calls, not one SSH command
+              each.
+            </p>
+          </li>
+          <li>
+            <h3>A page of its own</h3>
+            <p>
+              <code>roamgate node --listen</code> serves that machine's page:
+              its terminals, files, and Git come straight from the node, while
+              everything shared still comes from the home.
+            </p>
+          </li>
+          <li>
+            <h3>Fast on far links</h3>
+            <p>
+              Without a round trip per command, files and Git stay quick on far
+              or slow networks. A missing node falls back to plain SSH, and a
+              node page keeps its own sessions while the home is down.
+            </p>
+          </li>
+        </ul>
+      </section>
+
       <section class="section shell" id="native" aria-labelledby="native-title">
         <div class="section-heading reveal">
           <div>
@@ -924,9 +1122,9 @@
             <h3>One binary, no runtime</h3>
             <p>
               The server, its core, and the web app ship in a single
-              executable, with the Ranger model helper bundled beside it.
-              There is no Bun or Node runtime to install; the
-              installer and <code>roamgate update</code> work as before.
+              executable for Linux, macOS, and Windows, x86-64 and ARM64, with
+              the Ranger model helper bundled beside it. There is no Bun or
+              Node runtime to install.
             </p>
           </li>
           <li>
@@ -938,10 +1136,11 @@
             </p>
           </li>
           <li>
-            <h3>A faster terminal</h3>
+            <h3>Lighter and faster</h3>
             <p>
-              Terminal output reaches the browser with lower latency than the
-              previous server at the same frame rate.
+              Terminal output reaches the browser with lower latency, and the
+              server needs far less CPU and memory than the previous one. A
+              parity suite holds its behaviour.
             </p>
           </li>
         </ul>
@@ -1076,8 +1275,8 @@
             </svg>
             <h3>Remote-ready</h3>
             <p>
-              Use SSH profiles for remote Herdr servers while keeping files and
-              Git operations aligned.
+              Use SSH profiles for remote Herdr servers, or a Roamgate node on
+              the host, while keeping files and Git operations aligned.
             </p>
           </article>
           <article class="detail-card reveal">
@@ -1154,8 +1353,10 @@
           <div>
             <strong>Product</strong>
             <a href="#product">Features</a>
+            <a href="#review">Review</a>
             <a href="#work">Work board</a>
             <a href="#agents">Agents &amp; voice</a>
+            <a href="#nodes">Nodes</a>
             <a href="#mobile">Mobile &amp; PWA</a>
             <a href="https://github.com/powerfooI/roamgate/releases/latest"
               >Releases</a
