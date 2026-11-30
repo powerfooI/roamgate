@@ -1104,8 +1104,13 @@ Inspector state is scoped to each checkout; see
   block (Ctrl+B in the chat moves all of them, as in the terminal): it
   goes on running, the turn goes on without it, and its block then links
   to it in the background tasks, where a running one shows **Stop**;
-  `/compact`, `/clear`, `/cost`, `/context` and `/rewind` work, and other
-  terminal-only commands are refused. `/model` opens a picker of the models
+  `/compact`, `/clear`, `/cost`, `/usage`, `/context`, `/init`, `/config`
+  and `/rewind` work, and other terminal-only commands are refused.
+  `/advisor` (the stronger model Claude consults at key moments, or `off`),
+  `/effort`, `/output-style` and `/autocompact` go to Claude Code, which
+  applies and keeps them as it does in the terminal and says what it set
+  (alone, the current one); typing a space after the name offers its
+  values. `/model` opens a picker of the models
   the session's Claude offers, with the other models of its profile's
   endpoint (a gateway's whole list), the current one marked; typing filters
   it or names a model it lacks. `/model <name>` switches at once, a turn

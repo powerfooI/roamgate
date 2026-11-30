@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import {
+  CLAUDE_BUILTIN_COMMANDS,
   conversationCommands,
   conversationRefusal,
   isMcpCommand,
@@ -32,10 +33,31 @@ test("anything but a command being typed lists nothing", () => {
   expect(matchCommands("", commands)).toEqual([]);
 });
 
+test("a command's values are offered once its name and a space are typed", () => {
+  const names = (draft: string) =>
+    matchCommands(draft, CLAUDE_BUILTIN_COMMANDS).map((c) => c.name);
+  expect(names("/advisor ")).toEqual([
+    "advisor fable",
+    "advisor opus",
+    "advisor sonnet",
+    "advisor off",
+  ]);
+  expect(names("/advisor o")).toEqual(["advisor opus", "advisor off"]);
+  expect(names("/advisor OP")).toEqual(["advisor opus"]);
+  expect(names("/effort x")).toEqual(["effort xhigh"]);
+  // The name alone is still the command (sent bare, it says the advisor).
+  expect(names("/advisor")).toEqual(["advisor"]);
+  // A value typed whole, then a space, is done; nor do others take values.
+  expect(names("/advisor opus ")).toEqual([]);
+  expect(names("/compact now")).toEqual([]);
+  expect(names("/nothing o")).toEqual([]);
+});
+
 test("conversation mode offers no TUI-only commands", () => {
   const offered = conversationCommands([
     { name: "clear", description: "" },
-    { name: "config", description: "" },
+    { name: "vim", description: "" },
+    { name: "advisor", description: "" },
     { name: "compact", description: "" },
     { name: "rewind", description: "" },
     { name: "model", description: "" },
@@ -44,6 +66,7 @@ test("conversation mode offers no TUI-only commands", () => {
   ]).map((c) => c.name);
   expect(offered).toEqual([
     "clear",
+    "advisor",
     "compact",
     "rewind",
     "model",
@@ -55,8 +78,21 @@ test("conversation mode offers no TUI-only commands", () => {
 test("conversation mode refuses TUI-only commands, not shell lines", () => {
   // A `!` line runs, as Claude Code's bash mode does (shellLine).
   expect(conversationRefusal("!ls")).toBeNull();
-  expect(conversationRefusal("/config")).toContain("/config");
+  expect(conversationRefusal("/vim")).toContain("/vim");
   expect(conversationRefusal("/compact now")).toBeNull();
+  // Claude Code runs these headless as the terminal does, its setting kept.
+  for (const line of [
+    "/advisor",
+    "/advisor opus",
+    "/advisor off",
+    "/effort high",
+    "/output-style",
+    "/autocompact auto",
+    "/usage",
+    "/config autoCompact=true",
+    "/init",
+  ])
+    expect(conversationRefusal(line)).toBeNull();
   // The chat's own picker, or a switch the bridge makes.
   expect(conversationRefusal("/model")).toBeNull();
   expect(conversationRefusal("/model sonnet")).toBeNull();

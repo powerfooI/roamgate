@@ -9,13 +9,41 @@ import { isPartialRead, PARTIAL_RETRY_MS } from "./partialRead";
 
 export type { AgentCommand };
 
+/** One of the values a command takes. */
+export type AgentCommandArgument = { name: string; description: string };
+
+/**
+ * A command and what it takes, offered once `/name ` is typed
+ * (`/advisor opus`): the browser's own list, not the session's.
+ */
+export type AgentCommandWithArgs = AgentCommand & {
+  args?: readonly AgentCommandArgument[];
+};
+
 /**
  * Claude Code's own commands. Its transcript records a session's skills and
  * custom commands, not these.
  */
-export const CLAUDE_BUILTIN_COMMANDS: AgentCommand[] = [
+export const CLAUDE_BUILTIN_COMMANDS: AgentCommandWithArgs[] = [
   { name: "add-dir", description: "Add a working directory" },
+  {
+    name: "advisor",
+    description: "Let Claude consult a stronger model at key moments",
+    // Claude Code's own list (`/advisor <fable|opus|sonnet|off>`); it says
+    // which ones the account cannot use.
+    args: [
+      { name: "fable", description: "Fable as the advisor" },
+      { name: "opus", description: "Opus as the advisor" },
+      { name: "sonnet", description: "Sonnet as the advisor" },
+      { name: "off", description: "No advisor" },
+    ],
+  },
   { name: "agents", description: "Manage subagents" },
+  {
+    name: "autocompact",
+    description: "Set when the conversation is compacted",
+    args: [{ name: "auto", description: "The model's own window" }],
+  },
   { name: "clear", description: "Start a new conversation" },
   {
     name: "compact",
@@ -25,6 +53,18 @@ export const CLAUDE_BUILTIN_COMMANDS: AgentCommand[] = [
   { name: "context", description: "Show what fills the context" },
   { name: "cost", description: "Show this session's cost and duration" },
   { name: "doctor", description: "Check the installation" },
+  {
+    name: "effort",
+    description: "Set the reasoning effort",
+    args: [
+      { name: "low", description: "Low effort" },
+      { name: "medium", description: "Medium effort" },
+      { name: "high", description: "High effort" },
+      { name: "xhigh", description: "Extra high effort" },
+      { name: "max", description: "Maximum effort" },
+      { name: "auto", description: "The model's default" },
+    ],
+  },
   { name: "exit", description: "Quit Claude Code" },
   { name: "export", description: "Export the conversation" },
   { name: "fast", description: "Toggle fast mode" },
@@ -34,6 +74,7 @@ export const CLAUDE_BUILTIN_COMMANDS: AgentCommand[] = [
   { name: "mcp", description: "Manage MCP servers" },
   { name: "memory", description: "Edit memory files" },
   { name: "model", description: "Choose the model" },
+  { name: "output-style", description: "Choose the output style" },
   { name: "permissions", description: "Manage permission rules" },
   { name: "plugin", description: "Manage plugins" },
   { name: "resume", description: "Resume another conversation" },
@@ -101,7 +142,10 @@ export const AGY_BUILTIN_COMMANDS: AgentCommand[] = [
 const REFRESH_MS = 60_000;
 
 /** The /commands a Claude or AGY pane offers: its own, then the session's. */
-export function useAgentCommands(pane: Pane, enabled: boolean): AgentCommand[] {
+export function useAgentCommands(
+  pane: Pane,
+  enabled: boolean,
+): AgentCommandWithArgs[] {
   const client = useConnectionClient();
   const scope = connectionClientScopeKey(
     client,
@@ -180,9 +224,23 @@ export function useAgentCommands(pane: Pane, enabled: boolean): AgentCommand[] {
  */
 export function matchCommands(
   draft: string,
-  commands: AgentCommand[],
+  commands: readonly AgentCommandWithArgs[],
   limit = 8,
 ): AgentCommand[] {
+  // A command's value being typed ("/advisor o"): the values it takes
+  // that start with it, each as the whole line ("advisor opus").
+  const valued = /^\/([\w:.-]+)[ \t]+([\w.:[\]-]*)$/.exec(draft);
+  if (valued) {
+    const command = commands.find((each) => each.name === valued[1]);
+    const query = valued[2]!.toLowerCase();
+    return (command?.args ?? [])
+      .filter((arg) => arg.name.toLowerCase().startsWith(query))
+      .slice(0, limit)
+      .map((arg) => ({
+        name: `${command!.name} ${arg.name}`,
+        description: arg.description,
+      }));
+  }
   const typed = /^\/([\w:.-]*)$/.exec(draft);
   if (!typed || !commands.length) return [];
   const query = typed[1]!.toLowerCase();
@@ -201,17 +259,27 @@ export function matchCommands(
 
 /**
  * Claude Code's own commands that work in conversation mode (a headless
- * Claude Code): sent as text, or, for /rewind, /model and /mcp, the chat's
- * own sheet (`/model <name>` switches at once, kept for the next starts).
+ * Claude Code): sent as text, which Claude Code runs as the terminal does
+ * and answers in the chat (/advisor, /effort, /output-style and
+ * /autocompact keep their setting as the terminal's do), or, for /rewind,
+ * /model and /mcp, the chat's own sheet (`/model <name>` switches at once,
+ * kept for the next starts).
  */
 const CONVERSATION_BUILTINS = new Set([
+  "advisor",
+  "autocompact",
   "clear",
   "compact",
+  "config",
   "context",
   "cost",
+  "effort",
+  "init",
   "mcp",
   "model",
+  "output-style",
   "rewind",
+  "usage",
 ]);
 
 /** AGY commands that work in ACP conversation mode. */
@@ -239,9 +307,9 @@ export function isMcpCommand(text: string): boolean {
 
 /** The commands offered in conversation mode: no TUI-only ones. */
 export function conversationCommands(
-  commands: readonly AgentCommand[],
+  commands: readonly AgentCommandWithArgs[],
   kind: "claude" | "agy" = "claude",
-): AgentCommand[] {
+): AgentCommandWithArgs[] {
   if (kind === "agy") {
     const builtin = new Set(AGY_BUILTIN_COMMANDS.map((each) => each.name));
     return commands.filter(

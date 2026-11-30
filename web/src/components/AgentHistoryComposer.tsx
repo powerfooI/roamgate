@@ -71,7 +71,7 @@ import {
   rememberComposerAttachment,
   withoutAttachment,
 } from "../composerAttachments";
-import { type AgentCommand, matchCommands } from "../claudeCommands";
+import { type AgentCommandWithArgs, matchCommands } from "../claudeCommands";
 import { agentPromptWarning, agentStateKind } from "./agentSession";
 import { useTouchReleaseSubmit } from "./useTouchReleaseSubmit";
 import { DictationButton, DictationStatus, useDictation } from "./Dictation";
@@ -197,7 +197,7 @@ export function AgentHistoryComposer({
    */
   onUploadFile?: (file: File) => Promise<string>;
   /** The agent's /commands, offered while one is being typed. */
-  commands?: AgentCommand[];
+  commands?: AgentCommandWithArgs[];
   /** Vim keys in the box; the one Vim keys setting by default. */
   vimKeys?: boolean;
   onError: (message: string) => void;
@@ -588,7 +588,7 @@ export function AgentHistoryComposer({
     focused && commandsDismissed !== text ? matchCommands(text, commands) : [];
   const commandSelected =
     commandMatches[Math.min(commandIndex, commandMatches.length - 1)];
-  const completeCommand = (command: AgentCommand) => {
+  const completeCommand = (command: AgentCommandWithArgs) => {
     const draft = `/${command.name} `;
     writeTerminalComposerDraft(draftKey, draft);
     writeTerminalComposerSelection(draftKey, draft.length, draft.length);
