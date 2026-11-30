@@ -1874,7 +1874,11 @@ async fn an_item_nobody_owns_is_the_project_s_coordinator_s_told_of_it_as_a_revi
         .unwrap();
     assert!(mine.owner.is_none() && mine.review.is_none());
     assert_eq!(kit.reviews.added.lock().unwrap().len(), 2);
-    assert_eq!(service.owner_pane(&mine.id, "desktop").await, None);
+    // Nobody's, For you: its comments still go to the coordinator.
+    assert_eq!(
+        service.owner_pane(&mine.id, "desktop").await.as_deref(),
+        Some("w35:p1")
+    );
     let given = service
         .add(
             &p(json!({"title": "For the coordinator", "text": "Please do this."})),
@@ -1960,9 +1964,9 @@ async fn an_item_nobody_owns_is_the_project_s_coordinator_s_told_of_it_as_a_revi
 async fn the_real_review_service_tells_the_coordinator_of_the_user_s_new_item_and_sends_it_the_comments_of_an_item_whose_owner_is_gone()
  {
     // The board's part: the new item is the coordinator's and its text a
-    // thread by the user; an orphan's comments go to the coordinator; the
-    // user's own For you item's go nowhere (the review service then says
-    // WORK_NO_OWNER).
+    // thread by the user; an orphan's comments, and those of a For you item
+    // nobody owns, go to the coordinator; with no coordinator in a pane
+    // they go nowhere (the review service then says WORK_NO_OWNER).
     let kit = setup_with(|fake| fake.panes = Some(Mutex::new(vec![pane("w35:p1", None, None)])));
     let service = &kit.service;
     service
@@ -1998,6 +2002,17 @@ async fn the_real_review_service_tells_the_coordinator_of_the_user_s_new_item_an
         .await
         .unwrap();
     assert_eq!(service.owner_pane(&mine.id, "desktop").await, None);
+    kit.fake
+        .panes
+        .as_ref()
+        .unwrap()
+        .lock()
+        .unwrap()
+        .push(pane("w35:p1", None, None));
+    assert_eq!(
+        service.owner_pane(&mine.id, "desktop").await.as_deref(),
+        Some("w35:p1")
+    );
 }
 
 #[tokio::test(start_paused = true)]

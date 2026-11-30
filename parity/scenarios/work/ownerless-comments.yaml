@@ -1,0 +1,82 @@
+name: the comments on an item nobody owns go to the project's coordinator, and wait for one when none runs
+family: work
+description: >
+  A For you item nobody owns, in a project with no coordinator: the user's
+  comment waits, and the review says to give the item an owner. Once the
+  project has a coordinator running in a pane, the waiting comment is
+  typed into that pane by itself, naming the item.
+# On Windows the server leaves comments to the review client (typed in
+# the pane there), never its agent socket.
+platforms: [linux, macos]
+server:
+  herdr:
+    workspaces: [{ workspace_id: w1, label: Roamgate work }]
+    panes: [{ pane_id: p1, workspace_id: w1, cwd: /work, agent: claude }]
+    agents:
+      - {
+          pane_id: p1,
+          agent: claude,
+          agent_status: idle,
+          agent_session:
+            {
+              source: claude,
+              agent: claude,
+              kind: id,
+              value: 11111111-2222-4333-8444-555555555555,
+            },
+        }
+steps:
+  - expect_log:
+      { contains: "the Claude mod hub runs in the Rust core", within_ms: 10000 }
+  - login: {}
+  - connect: {}
+  - call: bridge.work.add
+    params: { title: Look at the site, state: you }
+    save: { item: /result/item/id }
+  - call: bridge.work.threads
+    params: { item: "${item}", open: true }
+    save: { review: /result/snapshot/session/id }
+  - call: review.thread.add
+    params:
+      {
+        session_id: "${review}",
+        text: Give me the link,
+        anchor: { work: { item: "${item}" } },
+        kind: discussion,
+      }
+  # Comments go out 2.5 s after the last one, on the server's clock.
+  - advance: 1000
+    repeat: 5
+  - call: review.get
+    params: { session_id: "${review}" }
+    reply:
+      {
+        session:
+          { deliveryError: "{{contains:give the item an owner that runs}}" },
+      }
+    retry: 10000
+  - herdr_calls:
+      {
+        method: agent.prompt,
+        where: { params: { text: "{{contains:Give me the link}}" } },
+        count: 0,
+      }
+  # A coordinator now runs: the waiting comment goes to it by itself.
+  - call: bridge.work.project.set
+    params: { name: roamgate, coordinator: { session: legacy-default/p1 } }
+    reply: { project: { coordinator: { session: legacy-default/p1 } } }
+  - advance: 5000
+    repeat: 6
+  - herdr_calls:
+      method: agent.prompt
+      where:
+        {
+          valid: true,
+          params:
+            {
+              target: p1,
+              text: "{{re:^\\[Roamgate work item [0-9a-f]{8} \"Look at the site\"(?s).*Give me the link}}",
+            },
+        }
+      count: 1
+    retry: 10000

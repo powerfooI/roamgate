@@ -343,7 +343,7 @@ export function workThreadsScope(
       ? {
           ids: api.undelivered,
           text: api.waiting.noOwner
-            ? "Waiting for the owner session"
+            ? "Waiting: no owner or coordinator runs; give the item an owner"
             : `Not delivered: ${api.waiting.reason}`,
         }
       : null,
@@ -569,7 +569,7 @@ export function WorkItemThreads({
           {api.waiting ? (
             <span className="work-threads-waiting" role="status">
               {api.waiting.noOwner
-                ? `${api.waiting.count} waiting: no owner session runs`
+                ? `${api.waiting.count} waiting: no owner or coordinator runs`
                 : `${api.waiting.count} not delivered`}
             </span>
           ) : null}

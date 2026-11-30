@@ -2278,9 +2278,11 @@ adoption, anchor `work: {item, from?: {review, thread}, quote?,
 description?}`). Its agent session is `work:<item id>`, resolved by
 `sessionPane` (`ownerPane`, async) to the owner's pane when the owner is
 on the review's connection and its pane is still listed, else to the
-project's coordinator's pane on that connection (not for the user's own
-For you item with no owner), else the comments wait with `WORK_NO_OWNER`
-and go once an owner runs (the review service's retries). The delivered
+project's coordinator's pane on that connection (an item nobody owns,
+For you ones too, and one whose owner's pane is gone), else the comments
+wait with `WORK_NO_OWNER`, which says to give the item an owner that runs,
+and go once an owner or the coordinator runs (the review service's search
+and its Retry). The delivered
 prompt names the item and the `work_*` tools. A thread on a comment of
 another thread (an answer to that comment, or to words of it) adds
 `message: {thread, comment, quote?}` to the item's anchor (`quote` is

@@ -262,7 +262,7 @@ export const WORK_SESSION_PREFIX = "work:";
 
 /** Why a work item's comments wait: its owner does not run. */
 export const WORK_NO_OWNER =
-  "no owner session runs for this work item: the comments wait for one";
+  "neither this work item's owner nor its project's coordinator runs in a pane: the comments wait; give the item an owner that runs (or the project a coordinator) and they go to it";
 
 /** A thread's place in an effort's view, in words. */
 export function describeEffortPart(part: ReviewEffortPart): string {

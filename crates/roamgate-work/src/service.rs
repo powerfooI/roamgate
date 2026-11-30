@@ -2023,10 +2023,8 @@ impl WorkService {
         if let Some(own) = here(owner) {
             return Some(own);
         }
-        // The user's own For you item (nobody's): its comments are notes.
-        if item.state == "you" && item.owner.is_none() {
-            return None;
-        }
+        // Nobody's item, or one whose owner runs in no pane here: the
+        // project's coordinator takes its comments, For you items too.
         let coordinator = self.read(|store| {
             store
                 .project(&item.project)
