@@ -147,3 +147,47 @@ export async function verifySiteReferences(directory: string): Promise<void> {
     }
   }
 }
+
+/** The getting-started lines of site/install.json. */
+export interface InstallLines {
+  base: string;
+  unix: string;
+  windows: string;
+  start: string;
+  url: string;
+  site: string;
+  agent: string;
+}
+
+/** The line to paste into a coding agent, naming the site's steps. */
+export function agentLine(install: InstallLines): string {
+  return install.agent.replaceAll("{site}", install.site);
+}
+
+/**
+ * site/install-agent.md with install.json's lines in its slots, so the steps
+ * an agent follows run the same official installers the site shows.
+ */
+export function renderInstallAgent(
+  template: string,
+  install: InstallLines,
+): string {
+  const slots: Record<string, string> = {
+    unix: install.unix.replaceAll("{base}", install.base),
+    windows: install.windows.replaceAll("{base}", install.base),
+    start: install.start,
+    url: install.url,
+    site: install.site,
+  };
+  const rendered = template.replace(/\{([a-z]+)\}/g, (slot, name: string) => {
+    const line = slots[name];
+    if (line === undefined) throw new Error(`Unknown install slot: ${slot}`);
+    return line;
+  });
+  for (const name of ["unix", "windows", "url"]) {
+    if (!template.includes(`{${name}}`)) {
+      throw new Error(`Missing install slot: {${name}}`);
+    }
+  }
+  return rendered;
+}

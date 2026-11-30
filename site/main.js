@@ -222,6 +222,29 @@ copyButton?.addEventListener("click", async () => {
   }, 1800);
 });
 
+// The line for a coding agent: its own box and button.
+const agentButton = document.querySelector("[data-copy-agent]");
+const agentLabel = agentButton?.querySelector("span");
+const agentLine = document.querySelector("[data-agent-line]");
+
+agentButton?.addEventListener("click", async () => {
+  if (!(agentLine instanceof HTMLElement)) return;
+  try {
+    await copyText(agentLine.textContent?.trim() ?? "");
+    if (agentLabel) agentLabel.textContent = "Copied";
+  } catch {
+    const range = document.createRange();
+    range.selectNodeContents(agentLine);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    if (agentLabel) agentLabel.textContent = "Select text";
+  }
+  window.setTimeout(() => {
+    if (agentLabel) agentLabel.textContent = "Copy";
+  }, 1800);
+});
+
 if (!reducedMotion.matches && window.matchMedia("(pointer: fine)").matches) {
   for (const element of document.querySelectorAll("[data-spotlight]")) {
     element.addEventListener("pointermove", (event) => {

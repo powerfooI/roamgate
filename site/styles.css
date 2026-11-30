@@ -1824,6 +1824,71 @@
     color: var(--green);
   }
 
+  .install-agent {
+    display: grid;
+    gap: 8px;
+    margin: 0 16px 12px;
+    padding: 14px;
+    border: 1px solid rgba(122, 162, 247, 0.28);
+    border-radius: 12px;
+    background: rgba(122, 162, 247, 0.06);
+  }
+
+  .install-agent-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .install-agent-head strong {
+    color: var(--blue-bright);
+    font-size: 0.72rem;
+    font-weight: 650;
+  }
+
+  .install-agent-head button {
+    display: inline-flex;
+    min-height: 30px;
+    align-items: center;
+    gap: 6px;
+    padding: 0 9px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    color: var(--text-soft);
+    background: rgba(255, 255, 255, 0.03);
+    font-size: 0.64rem;
+    cursor: pointer;
+  }
+
+  .install-agent-head button:hover {
+    background: rgba(255, 255, 255, 0.07);
+  }
+
+  .install-agent-head svg {
+    width: 13px;
+    height: 13px;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.6;
+  }
+
+  .install-agent p {
+    color: #d6d9e2;
+    font-family: var(--font-mono);
+    font-size: 0.74rem;
+    line-height: 1.7;
+    overflow-wrap: anywhere;
+  }
+
+  .install-agent small {
+    color: var(--muted);
+    font-size: 0.72rem;
+    line-height: 1.5;
+  }
+
   .install-tabs {
     display: flex;
     justify-content: center;

@@ -1,7 +1,12 @@
 import { cp, copyFile, mkdir, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { renderTutorial, verifySiteReferences } from "./pages-content";
+import {
+  type InstallLines,
+  renderInstallAgent,
+  renderTutorial,
+  verifySiteReferences,
+} from "./pages-content";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const sourceDirectory = join(root, "site");
@@ -91,6 +96,17 @@ const build = await Bun.build({
 if (!build.success) {
   throw new AggregateError(build.logs, "Failed to optimize the Pages site");
 }
+
+const install = (await Bun.file(
+  join(sourceDirectory, "install.json"),
+).json()) as InstallLines;
+await writeFile(
+  join(outputDirectory, "install-agent.md"),
+  renderInstallAgent(
+    await Bun.file(join(sourceDirectory, "install-agent.md")).text(),
+    install,
+  ),
+);
 
 // The canonical and social URLs name roamgate.dev; a deployment served
 // elsewhere (a fork's github.io Pages) passes its own address as

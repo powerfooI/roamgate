@@ -155,7 +155,9 @@ describe("Pages references", () => {
       const html = await Bun.file(
         new URL(`../site/${page}`, import.meta.url),
       ).text();
-      expect(html).not.toContain("github.io/");
+      // The social and canonical tags; the line for a coding agent names
+      // the site that serves install-agent.md (site/install.json).
+      expect(html).not.toMatch(/(?:content|href)="https:\/\/[^"]*github\.io\//);
       expect(html).toMatch(
         /property="og:image"\s+content="https:\/\/roamgate\.dev\/roamgate-og\.png"/,
       );

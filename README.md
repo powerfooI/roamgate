@@ -42,6 +42,15 @@ code for your phone, and `roamgate doctor` diagnoses problems.
 [Deployment](./docs/DEPLOYMENT.md#install-a-release) covers pinned versions,
 mirrors, services, and updates.
 
+Or let your coding agent (Claude Code, Codex, AGY, Pi...) do it: paste this
+line into it, and it runs the official installer, sets up Herdr, starts
+Roamgate and gives you the login link, asking before sudo, a service or
+listening beyond localhost.
+
+```text
+Install Roamgate on this machine by following https://thiblahute.github.io/roamgate/install-agent.md
+```
+
 ## Step away. Stay in flow.
 
 Start on any computer. Leave Herdr running, then continue in the same workspace

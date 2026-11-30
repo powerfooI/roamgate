@@ -322,6 +322,28 @@
             >
               <pre><code data-install-command="irm https://github.com/powerfooI/roamgate/releases/latest/download/install-roamgate.ps1 | iex"><span aria-hidden="true">PS&gt; </span>irm https://github.com/powerfooI/roamgate/releases/latest/download/install-roamgate.ps1 | iex</code></pre>
             </div>
+            <div class="install-agent">
+              <div class="install-agent-head">
+                <strong id="install-agent-title">Or paste this into your agent</strong>
+                <button
+                  type="button"
+                  data-copy-agent
+                  aria-label="Copy the line for your agent"
+                >
+                  <svg viewBox="0 0 20 20" aria-hidden="true">
+                    <path d="M7 6V4h9v9h-2M4 7h9v9H4z" />
+                  </svg>
+                  <span aria-live="polite">Copy</span>
+                </button>
+              </div>
+              <p aria-labelledby="install-agent-title" data-agent-line>Install Roamgate on this machine by following https://thiblahute.github.io/roamgate/install-agent.md</p>
+              <small>
+                Claude Code, Codex, AGY, Pi, or any coding agent runs the
+                official installer, sets up Herdr, and gives you the login
+                link. It asks before sudo, a service, or listening beyond
+                localhost.
+              </small>
+            </div>
             <div class="install-result" aria-hidden="true">
               <span></span>
               <p>
