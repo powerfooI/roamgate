@@ -19,6 +19,11 @@ export interface NodeAdvertisement {
   /** The id the node's own connection has on the home and on the node. */
   connection_id: string;
   version: string;
+  /**
+   * The node's own origin on the home's site (its tailnet name), when the
+   * node was given one: where a page opened at another address belongs.
+   */
+  public_origin?: string;
 }
 
 /** Method prefixes the node answers for its own connection. */
@@ -112,7 +117,10 @@ export function parseNodeAdvertisement(
   if (!hello || typeof hello !== "object") return null;
   const node = (hello as { node?: unknown }).node;
   if (!node || typeof node !== "object" || Array.isArray(node)) return null;
-  const { home, connection_id, version } = node as Record<string, unknown>;
+  const { home, connection_id, version, public_origin } = node as Record<
+    string,
+    unknown
+  >;
   if (
     typeof home !== "string" ||
     typeof connection_id !== "string" ||
@@ -132,7 +140,58 @@ export function parseNodeAdvertisement(
     url.origin === pageOrigin
   )
     return null;
-  return { home: url.origin, connection_id, version };
+  const advertisement: NodeAdvertisement = {
+    home: url.origin,
+    connection_id,
+    version,
+  };
+  const ownOrigin = originOf(public_origin);
+  if (ownOrigin) advertisement.public_origin = ownOrigin;
+  return advertisement;
+}
+
+function originOf(value: unknown): string | null {
+  if (typeof value !== "string" || value.length === 0) return null;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    return url.origin === value ? url.origin : null;
+  } catch {
+    return null;
+  }
+}
+
+/** An address or localhost itself: a site of its own. */
+function isAddressOrLocal(host: string): boolean {
+  return (
+    host === "localhost" || host.startsWith("[") || /^\d+(\.\d+){3}$/.test(host)
+  );
+}
+
+/**
+ * Whether a page at `pageOrigin` is on the home's site, so the browser sends
+ * it the home's cookie (SameSite) on the home's socket and requests. A page
+ * at an address (`http://127.0.0.1:8787`, a LAN IP) or at localhost never
+ * is; two names are when they share their parent domain
+ * (`mac-roamgate.x.ts.net` and `roamgate.x.ts.net`). Browsers expose no
+ * public suffix list: this is the shape a node and its home have.
+ */
+export function sharesSiteWithHome(pageOrigin: string, home: string): boolean {
+  let page: URL;
+  let target: URL;
+  try {
+    page = new URL(pageOrigin);
+    target = new URL(home);
+  } catch {
+    return false;
+  }
+  if (page.protocol !== target.protocol) return false;
+  if (page.hostname === target.hostname) return true;
+  if (isAddressOrLocal(page.hostname) || isAddressOrLocal(target.hostname))
+    return false;
+  const parent = (host: string) => host.slice(host.indexOf(".") + 1);
+  const shared = parent(page.hostname);
+  return shared.includes(".") && shared === parent(target.hostname);
 }
 
 /** The home's socket URL. */

@@ -56,7 +56,11 @@
           "type": "string",
           "description": "the node's one connection, `local`"
         },
-        "version": { "type": "string" }
+        "version": { "type": "string" },
+        "public_origin": {
+          "type": "string",
+          "description": "the node's own origin on the home's site (`roamgate node --public-origin`), when given: where a page opened at another address (http://127.0.0.1) gets the home's sign-in"
+        }
       },
       "additionalProperties": false
     }

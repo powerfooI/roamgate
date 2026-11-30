@@ -1,8 +1,17 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Bridge, type ConnectionStatus, type TerminalPush } from "./api";
 import { routeHttpUrl, setHttpRouter } from "./httpRoute";
-import { nodeServesEvent, nodeServesMethod } from "./nodeRouting";
-import { type HomeProbe, RoutedBridge } from "./routedBridge";
+import {
+  nodeServesEvent,
+  nodeServesMethod,
+  parseNodeAdvertisement,
+  sharesSiteWithHome,
+} from "./nodeRouting";
+import {
+  HOME_UNREACHABLE_MESSAGE,
+  type HomeProbe,
+  RoutedBridge,
+} from "./routedBridge";
 
 const HOME = "https://home.example.ts.net";
 const PAGE = "https://mac.example.ts.net";
@@ -113,11 +122,14 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
 });
 
-function routed(probe: HomeProbe = async () => "unreachable") {
+function routed(
+  probe: HomeProbe = async () => "unreachable",
+  pageOrigin = PAGE,
+) {
   const bridge = new RoutedBridge(
     (options) => new Bridge(60_000, 60_000, options),
     probe,
-    () => PAGE,
+    () => pageOrigin,
   );
   created.push(bridge);
   return bridge;
@@ -404,9 +416,14 @@ describe("a node page", () => {
     await expect(bridge.call("bridge.work.list", {})).rejects.toMatchObject({
       code: "home_unreachable",
     });
+    // Its connection's calls the home serves say the home is away, not
+    // that a generation is missing.
     await expect(
       bridge.connection("local", generation).call("git.commit", {}),
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({
+      code: "home_unreachable",
+      message: HOME_UNREACHABLE_MESSAGE,
+    });
     expect(node.last("bridge.work.list")).toBeUndefined();
     expect(node.last("git.commit")).toBeUndefined();
   });
@@ -422,6 +439,31 @@ describe("a node page", () => {
     await flush();
     expect(reaches).toEqual(["connecting", "signin"]);
     expect(bridge.nodeHome?.reach).toBe("signin");
+  });
+
+  test("opened at an address off the home's site, says so without probing and offers the node's own", async () => {
+    let probed = false;
+    const bridge = routed(async () => {
+      probed = true;
+      return "unreachable";
+    }, "http://127.0.0.1:8787");
+    bridge.connect();
+    FakeSocket.all[0]!.hello({
+      home: HOME,
+      connection_id: "local",
+      version: "1.0.0",
+      public_origin: PAGE,
+    });
+    FakeSocket.all[1]!.close(1006);
+    await flush();
+    expect(probed).toBe(false);
+    expect(bridge.nodeHome).toEqual({
+      home: HOME,
+      connectionId: "local",
+      reach: "elsewhere",
+      publicOrigin: PAGE,
+    });
+    expect(bridge.homeForPreferences()).toBeNull();
   });
 
   test("a logout on the home asks to sign in there, and leaves the node page", async () => {
@@ -508,6 +550,48 @@ describe("a node page's catalogs and first requests", () => {
       if (original) Object.defineProperty(globalThis, "document", original);
       else Reflect.deleteProperty(globalThis, "document");
     }
+  });
+});
+
+describe("a node page's site", () => {
+  test("is the home's when both names share their parent domain", () => {
+    expect(sharesSiteWithHome(PAGE, HOME)).toBe(true);
+    expect(
+      sharesSiteWithHome(
+        "https://mac-roamgate.sailfish-powan.ts.net",
+        "https://roamgate.sailfish-powan.ts.net",
+      ),
+    ).toBe(true);
+    expect(sharesSiteWithHome(HOME, HOME)).toBe(true);
+    expect(
+      sharesSiteWithHome(
+        "http://mac.rg.localhost:1",
+        "http://home.rg.localhost:2",
+      ),
+    ).toBe(true);
+  });
+
+  test("is never the home's at an address, at localhost or over another scheme", () => {
+    expect(sharesSiteWithHome("http://127.0.0.1:8787", HOME)).toBe(false);
+    expect(sharesSiteWithHome("http://localhost:8787", HOME)).toBe(false);
+    expect(sharesSiteWithHome("http://[::1]:8787", HOME)).toBe(false);
+    expect(sharesSiteWithHome("http://mac.example.ts.net", HOME)).toBe(false);
+    expect(sharesSiteWithHome("https://mac.other.net", HOME)).toBe(false);
+    expect(sharesSiteWithHome("https://mac", "https://home")).toBe(false);
+  });
+
+  test("a node's advertisement keeps only a well-formed public origin", () => {
+    const hello = (public_origin: unknown) => ({
+      node: { home: HOME, connection_id: "local", version: "1", public_origin },
+    });
+    expect(
+      parseNodeAdvertisement(hello(PAGE), "http://127.0.0.1:8787")
+        ?.public_origin,
+    ).toBe(PAGE);
+    for (const bad of [`${PAGE}/x`, "javascript:alert(1)", 3, ""])
+      expect(
+        parseNodeAdvertisement(hello(bad), "http://127.0.0.1:8787"),
+      ).not.toHaveProperty("public_origin");
   });
 });
 

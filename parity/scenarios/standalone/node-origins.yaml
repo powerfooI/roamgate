@@ -4,7 +4,9 @@ description: >
   ROAMGATE_NODE_ORIGINS names the Roamgate nodes whose pages fetch the
   home's /api/ routes from their own origin (Mac node phase 3): their
   requests get the origin back with credentials allowed, before a login
-  too. Another origin, and a path outside /api/, get no CORS headers. (The
+  too. Another origin, and a path outside /api/, get no CORS headers. A
+  session gets the preferences frame those pages open on the home, framed by
+  them only. (The
   preflight, an OPTIONS the contract's HTTP surface does not list, is
   roamgate-http's front tests'.)
 covers:
@@ -34,6 +36,13 @@ steps:
     expect:
       status: 200
       headers: { access-control-allow-origin: "http://127.0.0.1:8787" }
+  - http: GET /node-preferences
+    expect:
+      status: 200
+      headers:
+        {
+          content-security-policy: "default-src 'none'; script-src 'unsafe-inline'; frame-ancestors https://mac.example.ts.net http://127.0.0.1:8787",
+        }
   - http: GET /manifest.json
     headers: { origin: "https://mac.example.ts.net" }
     expect:

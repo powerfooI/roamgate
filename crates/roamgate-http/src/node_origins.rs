@@ -12,6 +12,66 @@ pub struct NodeOrigins(Vec<String>);
 
 const ALLOWED_METHODS: &str = "GET, HEAD, POST, PUT, PATCH, DELETE";
 
+/// The frame a node's page opens on the home to share the home page's
+/// browser preferences (`web/src/homePreferences.ts`).
+pub const PREFERENCES_PATH: &str = "/node-preferences";
+
+/// The frame's script: it answers the node origins' reads and writes of
+/// the `roamgate:` keys of the home's storage (as `browserStorage.ts`
+/// keeps them) and forwards the keys they read when another tab changes
+/// them. `__ORIGINS__` is the JSON list of the node origins.
+const PREFERENCES_SCRIPT: &str = r#"(() => {
+  const allowed = new Set(__ORIGINS__);
+  const PREFIX = "roamgate:";
+  const DELETED = "roamgate:deleted:";
+  const watched = new Map();
+  const read = (key) => {
+    const current = localStorage.getItem(PREFIX + key);
+    if (current !== null) return current;
+    if (localStorage.getItem(DELETED + encodeURIComponent(key)) !== null) return null;
+    return localStorage.getItem(key);
+  };
+  const write = (key, value) => {
+    if (value === null) {
+      localStorage.setItem(DELETED + encodeURIComponent(key), "1");
+      localStorage.removeItem(PREFIX + key);
+    } else {
+      localStorage.removeItem(DELETED + encodeURIComponent(key));
+      localStorage.setItem(PREFIX + key, value);
+    }
+  };
+  const valid = (key) => typeof key === "string" && key.length > 0 && key.length < 200;
+  addEventListener("message", (event) => {
+    if (!allowed.has(event.origin) || event.source !== parent) return;
+    const message = event.data;
+    if (!message || message.roamgate !== "node-preferences") return;
+    try {
+      if (message.type === "read" && Array.isArray(message.keys)) {
+        const keys = message.keys.filter(valid).slice(0, 200);
+        watched.set(event.origin, new Set(keys));
+        const values = {};
+        for (const key of keys) values[key] = read(key);
+        parent.postMessage({ roamgate: "node-preferences", type: "values", values }, event.origin);
+      } else if (message.type === "write" && message.values && typeof message.values === "object") {
+        const keys = watched.get(event.origin);
+        for (const [key, value] of Object.entries(message.values)) {
+          if (keys && keys.has(key) && (value === null || typeof value === "string")) write(key, value);
+        }
+      }
+    } catch {}
+  });
+  addEventListener("storage", (event) => {
+    if (event.storageArea !== localStorage || !event.key) return;
+    let key = event.key;
+    if (key.startsWith(DELETED)) key = decodeURIComponent(key.slice(DELETED.length));
+    else if (key.startsWith(PREFIX)) key = key.slice(PREFIX.length);
+    for (const [origin, keys] of watched) {
+      if (!keys.has(key)) continue;
+      parent.postMessage({ roamgate: "node-preferences", type: "values", values: { [key]: read(key) } }, origin);
+    }
+  });
+})();"#;
+
 impl NodeOrigins {
     /// The origins of `raw`, each `http(s)://host[:port]` without a path;
     /// anything else is ignored.
@@ -41,6 +101,27 @@ impl NodeOrigins {
 
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
+    }
+
+    /// The preferences frame (`PREFERENCES_PATH`): its headers and page.
+    /// Only the node origins may frame it, and only they are answered.
+    pub fn preferences_page(&self) -> (Vec<(&'static str, String)>, String) {
+        let origins = serde_json::to_string(&self.0).unwrap_or_else(|_| "[]".into());
+        let script = PREFERENCES_SCRIPT.replace("__ORIGINS__", &origins);
+        let headers = vec![
+            ("content-type", "text/html; charset=utf-8".to_owned()),
+            ("cache-control", "no-store".to_owned()),
+            (
+                "content-security-policy",
+                format!(
+                    "default-src 'none'; script-src 'unsafe-inline'; frame-ancestors {}",
+                    self.0.join(" ")
+                ),
+            ),
+            ("referrer-policy", "no-referrer".to_owned()),
+        ];
+        let page = format!("<!doctype html><meta charset=\"utf-8\"><script>{script}</script>");
+        (headers, page)
     }
 
     /// The origin a request came from, when it is a node's and the request
@@ -113,6 +194,20 @@ mod tests {
             None
         );
         assert_eq!(origins.matching(None, "/api/history"), None);
+    }
+
+    #[test]
+    fn the_preferences_frame_answers_and_is_framed_by_its_origins_only() {
+        let origins = NodeOrigins::parse(Some("https://mac.example.ts.net"));
+        let (headers, page) = origins.preferences_page();
+        let csp = headers
+            .iter()
+            .find(|(name, _)| *name == "content-security-policy")
+            .map(|(_, value)| value.as_str())
+            .unwrap();
+        assert!(csp.ends_with("frame-ancestors https://mac.example.ts.net"));
+        assert!(page.contains(r#"new Set(["https://mac.example.ts.net"])"#));
+        assert!(!page.contains("__ORIGINS__"));
     }
 
     #[test]

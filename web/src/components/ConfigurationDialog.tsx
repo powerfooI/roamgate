@@ -58,6 +58,7 @@ import { ClaudeModSettings } from "./ClaudeModSettings";
 import { AgentAutoRenameSettings } from "./AgentAutoRenameSettings";
 import { ClaudeStartSettings } from "./ClaudeStartSettings";
 import { ConversationIdleSettings } from "./ConversationIdleSettings";
+import { useNodeHome } from "./NodeHomeStatus";
 import { LimitResumeSettings } from "./LimitResumeSettings";
 import { AgentProfilesSettings } from "./AgentProfilesSettings";
 import { AutoSyncRepositoriesDialog } from "./AutoSyncRepositoriesDialog";
@@ -168,6 +169,8 @@ export function ConfigurationDialog({
   const optionAsMeta = useTerminalOptionAsMeta();
   const applePlatform = detectShortcutPlatform() === "mac";
   const connectionClient = useConnectionClient();
+  const nodeHome = useNodeHome();
+  const homeSettingsAway = nodeHome !== null && nodeHome.reach !== "ok";
   const [tab, setTab] = useState<ConfigurationTab>(initialTab);
   // Asked again on another tab while open.
   useEffect(() => setTab(initialTab), [initialTab]);
@@ -833,7 +836,13 @@ export function ConfigurationDialog({
               aria-labelledby="configuration-tab-Integrations"
               hidden={tab !== "Integrations"}
             >
-              {tab === "Integrations" ? (
+              {tab === "Integrations" && homeSettingsAway ? (
+                <p className="muted" role="status">
+                  {nodeHome?.reach === "connecting"
+                    ? "These settings live on the desktop: they show once this page reaches it."
+                    : "These settings live on the desktop, which this page cannot reach right now."}
+                </p>
+              ) : tab === "Integrations" ? (
                 <>
                   <AgentAutoRenameSettings
                     key={`auto-rename-${connectionClientScopeKey(

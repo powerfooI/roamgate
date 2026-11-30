@@ -166,7 +166,12 @@ fn serve_bytes(bytes: Bytes, pathname: &str, title_suffix: &str) -> Response {
     let named =
         name_entry_document(&bytes, &instance_display_name(title_suffix)).and_then(|named| {
             match roamgate_base::node::process_home() {
-                Some(home) => mark_node_page(&named, home, roamgate_base::node::NODE_CONNECTION_ID),
+                Some(home) => mark_node_page(
+                    &named,
+                    home,
+                    roamgate_base::node::NODE_CONNECTION_ID,
+                    roamgate_base::node::process_public_origin(),
+                ),
                 None => Ok(named),
             }
         });
@@ -178,8 +183,14 @@ fn serve_bytes(bytes: Bytes, pathname: &str, title_suffix: &str) -> Response {
 
 /// A node's entry document says so before any script runs
 /// (`<meta name="roamgate-node">`, the home's origin and the node's
-/// connection), so the page's first requests already go to the home.
-pub fn mark_node_page(html: &[u8], home: &str, connection_id: &str) -> Result<Vec<u8>, String> {
+/// connection, and its own origin on the home's site when it has one), so
+/// the page's first requests already go to the home.
+pub fn mark_node_page(
+    html: &[u8],
+    home: &str,
+    connection_id: &str,
+    public_origin: Option<&str>,
+) -> Result<Vec<u8>, String> {
     use lol_html::html_content::ContentType;
     use lol_html::{RewriteStrSettings, element, rewrite_str};
     let escape = |value: &str| {
@@ -188,8 +199,11 @@ pub fn mark_node_page(html: &[u8], home: &str, connection_id: &str) -> Result<Ve
             .replace('"', "&quot;")
             .replace('<', "&lt;")
     };
+    let public = public_origin
+        .map(|origin| format!(r#" data-public-origin="{}""#, escape(origin)))
+        .unwrap_or_default();
     let meta = format!(
-        r#"<meta name="roamgate-node" content="{}" data-connection-id="{}">"#,
+        r#"<meta name="roamgate-node" content="{}" data-connection-id="{}"{public}>"#,
         escape(home),
         escape(connection_id)
     );

@@ -502,3 +502,41 @@ async fn a_node_page_reads_the_api_with_its_cookie_and_nothing_else_does() {
         .await;
     assert!(!page.headers().contains_key("access-control-allow-origin"));
 }
+
+#[tokio::test]
+async fn the_preferences_frame_is_served_to_a_session_only_with_node_origins() {
+    const MAC: &str = "https://mac.example.ts.net";
+    let setup = setup_with(false, NodeOrigins::parse(Some(MAC))).await;
+    let front = &setup.front;
+    let anonymous = front
+        .handle(
+            request("GET", "/node-preferences", &[], ""),
+            "127.0.0.1".into(),
+        )
+        .await;
+    assert_eq!(anonymous.status(), 401);
+    let cookie = login(front).await;
+    let page = front
+        .handle(
+            request("GET", "/node-preferences", &[("cookie", &cookie)], ""),
+            "127.0.0.1".into(),
+        )
+        .await;
+    assert_eq!(page.status(), 200);
+    assert_eq!(
+        page.headers()["content-security-policy"],
+        format!("default-src 'none'; script-src 'unsafe-inline'; frame-ancestors {MAC}")
+    );
+    assert!(text(page).await.contains(MAC));
+    // No node origins: no frame, the route is the page's like any other.
+    let plain = setup_with(false, NodeOrigins::default()).await;
+    let cookie = login(&plain.front).await;
+    let page = plain
+        .front
+        .handle(
+            request("GET", "/node-preferences", &[("cookie", &cookie)], ""),
+            "127.0.0.1".into(),
+        )
+        .await;
+    assert!(page.headers().get("content-security-policy").is_none());
+}

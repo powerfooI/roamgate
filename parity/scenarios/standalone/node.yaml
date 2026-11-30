@@ -11,12 +11,14 @@ description: >
   `served_by_home`; no shared job runs (no activity recorder, Claude mod
   hub, review agent socket, Claude start hook, tab renamer or auto-sync) and
   nothing is written under ~/.config/roamgate, ~/.claude or ~/.local/bin.
-  Its page is named with its --title-suffix.
+  Its page is named with its --title-suffix, and its --public-origin (its
+  own address on the home's site) is in its hello and GET /api/node.
 platforms: [linux, macos]
 covers:
   - env:ROAMGATE_NODE_HOME
   - env:ROAMGATE_DATA_ROOT
   - env:ROAMGATE_NODE_TITLE_SUFFIX
+  - env:ROAMGATE_NODE_PUBLIC_ORIGIN
 server:
   command: node
   args:
@@ -27,6 +29,8 @@ server:
       "https://home.example/",
       --title-suffix,
       Laptop,
+      --public-origin,
+      "https://laptop.example/",
     ]
   clock: false
   herdr:
@@ -52,6 +56,7 @@ steps:
             home: "https://home.example",
             connection_id: local,
             version: "{{string}}",
+            public_origin: "https://laptop.example",
           }
   - http: GET /manifest.json
     expect:
@@ -64,7 +69,12 @@ steps:
         {
           hello: true,
           default_connection_id: local,
-          node: { home: "https://home.example", connection_id: local },
+          node:
+            {
+              home: "https://home.example",
+              connection_id: local,
+              public_origin: "https://laptop.example",
+            },
         }
   - call: connections.list
     reply:

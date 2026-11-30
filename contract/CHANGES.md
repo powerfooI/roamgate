@@ -6,6 +6,26 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.51
+
+inventory: c119dd39a2b58b005c46f107ef82a616ddff98d092f9f19ce450b1d006a7aa87
+
+A node's page reaches its home only on the home's site, and takes the home
+page's browser preferences.
+
+- cli: `roamgate node --public-origin <https://origin>` names the node's own
+  address on the home's site. Family: standalone.
+- env: `ROAMGATE_NODE_PUBLIC_ORIGIN`, set by `roamgate node --listen` from
+  it. Family: standalone.
+- push: the hello's `node.public_origin` (and `GET /api/node`'s) carries it
+  when given; the entry document's `<meta name="roamgate-node">` has it as
+  `data-public-origin`. Family: front.
+- http: `GET /node-preferences` on a home with `ROAMGATE_NODE_ORIGINS`: the
+  frame a node's page opens to read, follow and write the home page's
+  browser preferences over postMessage; framed by those origins only
+  (`frame-ancestors`), answering only them, 401 without a session. Family:
+  front.
+
 ## 1.50
 
 inventory: 70d4b01c5087708a8b0d7a51e7a2eb30bc9dfbafdaae7c453fe4d35ee964af91

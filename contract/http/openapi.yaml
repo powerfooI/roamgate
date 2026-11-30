@@ -3044,6 +3044,18 @@ paths:
       responses:
         default:
           description: See the handler.
+  /node-preferences:
+    get:
+      summary: >-
+        A home's preferences frame for its node pages (ROAMGATE_NODE_ORIGINS):
+        an HTML page, framed by those origins only, that answers their
+        postMessage reads and writes of the home page's browser preferences
+        (web/src/homePreferences.ts); 401 without a session, the page's
+        static route without node origins
+      x-status: inventoried
+      responses:
+        default:
+          description: See the handler.
   "/rendered/{token}/{path}":
     get:
       summary: "/rendered/{token}/{path}"

@@ -26,7 +26,7 @@ use serde_json::Value;
 use tokio::sync::{mpsc, watch};
 
 use crate::auth::{Auth, unauthenticated_login_redirect};
-use crate::node_origins::NodeOrigins;
+use crate::node_origins::{self, NodeOrigins};
 use crate::response::{self, header};
 use crate::static_files::{StaticFiles, StaticRequest};
 
@@ -466,6 +466,19 @@ impl Front {
                 return into_axum(unauthenticated_login_redirect());
             }
             return plain(401, "unauthorized");
+        }
+        if path == node_origins::PREFERENCES_PATH
+            && method == "GET"
+            && !self.node_origins.is_empty()
+        {
+            let (headers, page) = self.node_origins.preferences_page();
+            let mut builder = http::Response::builder().status(200);
+            for (name, value) in headers {
+                builder = builder.header(name, value);
+            }
+            return builder
+                .body(Body::from(page))
+                .unwrap_or_else(|_| plain(500, "bad preferences page"));
         }
         if is_upgrade(&parts) {
             return self.upgrade(parts, body, client_ip).await;

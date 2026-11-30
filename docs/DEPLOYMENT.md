@@ -288,6 +288,12 @@ environment file. `roamgate --help` lists everything.
 | `ROAMGATE_NOTIFICATIONS_PATH`                          | [Notification feed](#android-notification-feed) (default `notifications.json`)                  |
 | `ROAMGATE_NODE_ORIGINS`                                | Node page origins (comma separated) allowed to fetch `/api/` with CORS                          |
 
+A node page reaches its home with the home's cookie, so open it on the home's
+site (`https://mac-roamgate.<tailnet>.ts.net` beside
+`https://roamgate.<tailnet>.ts.net`), not at `http://127.0.0.1:8787`; start
+the node with `--public-origin https://mac-roamgate.<tailnet>.ts.net` and a
+page opened at its loopback address offers that one.
+
 Legacy `HERDR_GUI_*` names still work; the `ROAMGATE_*` name wins, even when
 empty.
 

@@ -21,13 +21,18 @@ pub async fn run(args: &[String]) -> u8 {
 }
 
 /// What a node's page is told of it (its hello's `node`, `GET
-/// /api/node`): the home's origin, its connection and its version; None
-/// outside a node.
+/// /api/node`): the home's origin, its connection, its version and, when
+/// it was given one, its own origin on the home's site; None outside a
+/// node.
 pub fn advertisement() -> Option<serde_json::Value> {
     let home = roamgate_base::node::process_home()?;
-    Some(serde_json::json!({
+    let mut node = serde_json::json!({
         "home": home,
         "connection_id": roamgate_base::node::NODE_CONNECTION_ID,
         "version": crate::VERSION,
-    }))
+    });
+    if let Some(public) = roamgate_base::node::process_public_origin() {
+        node["public_origin"] = public.into();
+    }
+    Some(node)
 }

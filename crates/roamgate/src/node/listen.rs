@@ -9,7 +9,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use roamgate_base::env::Env;
-use roamgate_base::node::{DATA_ROOT_ENV, NODE_CONNECTION_ID, NODE_HOME_ENV};
+use roamgate_base::node::{
+    DATA_ROOT_ENV, NODE_CONNECTION_ID, NODE_HOME_ENV, NODE_PUBLIC_ORIGIN_ENV,
+};
 use serde_json::json;
 
 /// The title suffix a node's page gets (`Roamgate · Mac`), so its PWA is
@@ -20,7 +22,7 @@ const USAGE: &str = "usage: roamgate node --listen <host:port> --home <https://o
        [--config-dir <dir>] [--data-dir <dir>] [--label <name>]
        [--title-suffix <text>] [--socket-path <herdr.sock>]
        [--client-socket-path <herdr-client.sock>] [--log-level <level>]
-       [--public-dir <dir>]
+       [--public-dir <dir>] [--public-origin <https://origin>]
        roamgate node --stdio
 
 Serves this machine's own connection (id `local`) to the browser beside
@@ -31,7 +33,9 @@ and connection (connections.json); the data directory
 (default ~/.local/share/roamgate-node, or ROAMGATE_NODE_DATA_DIR) its
 temporary files. Herdr's sockets default to HERDR_SOCKET_PATH and
 HERDR_CLIENT_SOCKET_PATH, else ~/.config/herdr/herdr.sock and
-herdr-client.sock.
+herdr-client.sock. --public-origin names the node's own address on the
+home's site (its tailnet name): a page opened at another address, such as
+http://127.0.0.1, gets none of the home's sign-in and offers that one.
 ";
 
 /// What `--listen` was asked.
@@ -41,6 +45,8 @@ pub struct ListenOptions {
     pub port: u16,
     /// The home's origin: scheme, host and port, no path.
     pub home: String,
+    /// The node's own origin on the home's site, when given.
+    pub public_origin: Option<String>,
     pub config_dir: PathBuf,
     pub data_dir: PathBuf,
     pub label: String,
@@ -98,7 +104,8 @@ pub fn parse(args: &[String], env: &dyn Env) -> Result<ListenOptions, String> {
             | "--socket-path"
             | "--client-socket-path"
             | "--log-level"
-            | "--public-dir" => &name[2..],
+            | "--public-dir"
+            | "--public-origin" => &name[2..],
             _ => return Err(format!("unknown argument {word}")),
         };
         let value = match inline {
@@ -121,6 +128,12 @@ pub fn parse(args: &[String], env: &dyn Env) -> Result<ListenOptions, String> {
             .ok_or("--listen <host:port> is needed")?,
     )?;
     let home = home_origin(values.get("home").ok_or("--home <origin> is needed")?)?;
+    let public_origin = values
+        .get("public-origin")
+        .map(|origin| {
+            home_origin(origin).map_err(|error| error.replacen("--home", "--public-origin", 1))
+        })
+        .transpose()?;
     let dir = |flag: &str, variable: &str, default: PathBuf| -> PathBuf {
         values
             .get(flag)
@@ -148,6 +161,7 @@ pub fn parse(args: &[String], env: &dyn Env) -> Result<ListenOptions, String> {
         host,
         port,
         home,
+        public_origin,
         config_dir,
         data_dir,
         label: values.get("label").cloned().unwrap_or_else(|| {
@@ -211,6 +225,10 @@ pub fn environment(options: &ListenOptions) -> Vec<(String, String)> {
             path(&options.config_dir.join("connections.json")),
         ),
         ("ROAMGATE_DISABLE_UPDATE_CHECK".into(), "1".into()),
+        (
+            NODE_PUBLIC_ORIGIN_ENV.into(),
+            options.public_origin.clone().unwrap_or_default(),
+        ),
         ("TMPDIR".into(), path(&options.data_dir.join("tmp"))),
     ];
     // The home-style variables of a shell the node was started from
@@ -412,6 +430,40 @@ mod tests {
         assert_eq!(custom.port, 8790);
         assert_eq!(custom.config_dir, PathBuf::from(abs("/n/c")));
         assert_eq!(custom.data_dir, PathBuf::from(abs("/n/d")));
+        assert_eq!(custom.public_origin, None);
+        assert_eq!(options.public_origin, None);
+        let public = parse(
+            &words(&[
+                "--listen=8790",
+                "--home=https://h",
+                "--public-origin",
+                "https://mac.example.ts.net/",
+            ]),
+            &env_of(&[("HOME", &abs("/h"))]),
+        )
+        .unwrap();
+        assert_eq!(
+            public.public_origin.as_deref(),
+            Some("https://mac.example.ts.net")
+        );
+        let public_env = environment(&public);
+        assert!(
+            public_env
+                .iter()
+                .any(|(key, value)| key == NODE_PUBLIC_ORIGIN_ENV
+                    && value == "https://mac.example.ts.net")
+        );
+        assert!(
+            parse(
+                &words(&[
+                    "--listen=1",
+                    "--home=https://h",
+                    "--public-origin=https://m/x"
+                ]),
+                &env_of(&[("HOME", "/h")])
+            )
+            .is_err()
+        );
         assert!(parse(&words(&["--home", "https://h"]), &env_of(&[("HOME", "/h")])).is_err());
         assert!(
             parse(

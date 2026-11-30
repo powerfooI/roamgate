@@ -89,7 +89,8 @@ menus only navigate; workspace and pane mutations use the active scoped client.
 ## Node pages
 
 A page a Roamgate node served (the Mac's, on its own origin) learns it from
-the node's hello, `node: { home, connection_id, version }`, and then holds two
+the node's hello, `node: { home, connection_id, version, public_origin? }`,
+and then holds two
 sockets (`web/src/routedBridge.ts`, each an ordinary `Bridge`):
 
 - The home's `/ws` serves everything as on the home's own page: the catalog,
@@ -107,9 +108,25 @@ sockets (`web/src/routedBridge.ts`, each an ordinary `Bridge`):
   connection goes wholly to the home, and back when the node returns, each
   time re-read and re-attached as after a reconnect.
 - While the home is down the page shows the node's connection alone and fails
-  the home's calls without sending them. When the home refuses the page's
-  socket for lack of a session, the page offers the home's sign-in in a new
-  tab and its socket retries by itself.
+  the home's calls without sending them, saying the home is away (a
+  section of settings the home keeps says so once instead of each setting
+  failing). When the home refuses the page's socket for lack of a session,
+  the page offers the home's sign-in in a new tab and its socket retries by
+  itself.
+- The home's cookie only comes to a page on the home's site. A page opened
+  at an address (`http://127.0.0.1:8787`, a LAN IP) or at localhost never
+  gets it: it shows the node's connection alone and offers the node's own
+  address on the home's site, `roamgate node --public-origin` (its
+  `public_origin`), when it has one.
+- The page looks and behaves like the home's page in the same browser: the
+  appearance and behaviour preferences a page keeps in its browser storage
+  (`HOME_PREFERENCE_KEYS` in `web/src/homePreferences.ts`: theme, accent,
+  scales, fonts, terminal themes, panel modes, terminal keys, review and
+  speech preferences...) are the home origin's, read, followed and written
+  through a hidden frame of the home, `/node-preferences`, which only the
+  `ROAMGATE_NODE_ORIGINS` may frame and which answers only them. The
+  preferences the server keeps (shortcuts, Vim keys, wide diffs, overlay
+  tabs) come from the home over its socket.
 - HTTP routes follow the same split (`web/src/httpRoute.ts`): the node's
   connection's scoped routes go to the node, every other `/api/` route to the
   home, which answers the origins in `ROAMGATE_NODE_ORIGINS` with CORS.

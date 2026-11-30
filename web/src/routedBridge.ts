@@ -26,6 +26,7 @@ import type {
 import { setHttpRouter } from "./httpRoute";
 import {
   homeSocketUrl,
+  sharesSiteWithHome,
   type NodeAdvertisement,
   nodeServesEvent,
   nodeServesGlobalMethod,
@@ -56,19 +57,30 @@ type Role = "page" | "home";
 type Mode = "none" | "home" | "node";
 type Factory = (options: BridgeSocketOptions) => Bridge;
 
-/** How the page reaches its home, on a node page. */
-export type HomeReach = "connecting" | "ok" | "signin" | "unreachable";
+/**
+ * How the page reaches its home, on a node page. `elsewhere`: the page is
+ * not on the home's site (opened at `http://127.0.0.1:8787`, say), so the
+ * browser never sends it the home's sign-in.
+ */
+export type HomeReach =
+  | "connecting"
+  | "ok"
+  | "signin"
+  | "unreachable"
+  | "elsewhere";
 
 export interface NodeHomeState {
   home: string;
   connectionId: string;
   reach: HomeReach;
+  /** The node's own address on the home's site, when it has one. */
+  publicOrigin?: string;
 }
 
 /** Whether the page has a session on the home, and can reach it. */
 export type HomeProbe = (
   home: string,
-) => Promise<Exclude<HomeReach, "connecting">>;
+) => Promise<"ok" | "signin" | "unreachable">;
 
 const RPC_TIMEOUT_MS = 30000;
 
@@ -76,9 +88,13 @@ function isGlobalMethod(method: string): boolean {
   return method.startsWith("bridge.") || method.startsWith("connections.");
 }
 
-class HomeUnreachableError extends Error {
+export class HomeUnreachableError extends Error {
   readonly code = "home_unreachable";
 }
+
+/** What a call the home serves says while the page cannot reach it. */
+export const HOME_UNREACHABLE_MESSAGE =
+  "This lives on the desktop, which this page cannot reach right now";
 
 /**
  * Loads an image only an authenticated session can read, then one the home
@@ -181,13 +197,25 @@ export class RoutedBridge {
     installHomeFetch(node.home, (path) => this.routeHttp(path));
   }
 
+  /**
+   * The home whose preferences this page takes (homePreferences.ts): a
+   * node's, when the page is on the home's site; else null.
+   */
+  homeForPreferences(): string | null {
+    const home = this.announced?.home;
+    return home && sharesSiteWithHome(this.pageOrigin(), home) ? home : null;
+  }
+
   /** The node this page was served by, and how its home is reached. */
   get nodeHome(): NodeHomeState | null {
     if (!this.node) return null;
+    const publicOrigin =
+      this.node.public_origin ?? this.announced?.public_origin;
     return {
       home: this.node.home,
       connectionId: this.node.connection_id,
       reach: this.homeReach,
+      ...(publicOrigin ? { publicOrigin } : {}),
     };
   }
 
@@ -299,11 +327,17 @@ export class RoutedBridge {
           return Promise.reject(new Error("bridge hello is unavailable"));
         if (!leaseHeld())
           return Promise.reject(new Error("connection changed during request"));
+        const target = this.socketFor(connectionId, method);
+        // The home serves it and the page only has the node: say so, not
+        // that a generation is missing.
+        if (this._mode === "node" && target !== this.page)
+          return Promise.reject(
+            new HomeUnreachableError(HOME_UNREACHABLE_MESSAGE),
+          );
         if (!runtimeHeld())
           return Promise.reject(
             new Error("connection runtime generation is unavailable"),
           );
-        const target = this.socketFor(connectionId, method);
         const real = this.realGeneration(target, connectionId);
         if (real === null)
           return Promise.reject(
@@ -379,9 +413,7 @@ export class RoutedBridge {
     if (!target)
       return Promise.reject(
         this._mode === "node"
-          ? new HomeUnreachableError(
-              `${method} is served by the home, which is unreachable`,
-            )
+          ? new HomeUnreachableError(HOME_UNREACHABLE_MESSAGE)
           : new Error("not connected to bridge"),
       );
     // Both answer the catalog, which the page applies.
@@ -819,8 +851,13 @@ export class RoutedBridge {
   /** Why the home's socket does not open: no session there, or no home. */
   private checkHome(): void {
     if (!this.node || this.homeProbing) return;
-    this.homeProbing = true;
     const home = this.node.home;
+    if (!sharesSiteWithHome(this.pageOrigin(), home)) {
+      // No probe can tell more: the home's cookie never comes here.
+      this.setHomeReach("elsewhere");
+      return;
+    }
+    this.homeProbing = true;
     void this.probeHome(home)
       .catch(() => "unreachable" as const)
       .then((reach) => {
@@ -938,6 +975,7 @@ function announcedNode(pageOrigin: string): NodeAdvertisement | null {
         home: meta.getAttribute("content"),
         connection_id: meta.getAttribute("data-connection-id"),
         version: "",
+        public_origin: meta.getAttribute("data-public-origin") ?? undefined,
       },
     },
     pageOrigin,
