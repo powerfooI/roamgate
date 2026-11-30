@@ -1958,6 +1958,37 @@ async fn an_item_nobody_owns_is_the_project_s_coordinator_s_told_of_it_as_a_revi
             .message
             .contains("an image is")
     );
+    // An agent's For you item, or one it works on, given no owner, is its
+    // own: the comments go to the agent that asked, not the coordinator.
+    kit.fake
+        .panes
+        .as_ref()
+        .unwrap()
+        .lock()
+        .unwrap()
+        .push(pane("w4E:p1", Some("w4E"), None));
+    for state in ["you", "verify", "doing"] {
+        let asked = service
+            .add(
+                &p(json!({"title": format!("Decide {state}"), "state": state, "ask": "Choose."})),
+                &agent(Some("Claude in gym"), Some("desktop/w4E:p1")),
+            )
+            .await
+            .unwrap();
+        assert_eq!(asked.owner.unwrap().session, "desktop/w4E:p1", "{state}");
+        assert_eq!(
+            service.owner_pane(&asked.id, "desktop").await.as_deref(),
+            Some("w4E:p1")
+        );
+    }
+    let filed = service
+        .add(
+            &p(json!({"title": "For someone"})),
+            &agent(Some("Claude in gym"), Some("desktop/w4E:p1")),
+        )
+        .await
+        .unwrap();
+    assert_eq!(filed.owner.unwrap().session, "desktop/w35:p1");
 }
 
 #[tokio::test(start_paused = true)]

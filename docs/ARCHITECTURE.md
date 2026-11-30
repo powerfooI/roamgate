@@ -2314,9 +2314,11 @@ list and takes through its fallback s, t, o, dd, and c / r off a stop). `work_li
 that thread (on a part of one, with the quote); its owner answers it
 with `review_reply` on its own id.
 
-Owner and announcement: `add` gives an item added with no owner the
-project's coordinator (`ownerFor`; not a For you item, the user's own, nor
-a done one, history), and `reopen` does the same for a done item nobody
+Owner and announcement: an agent's item added with no owner For you, to
+verify or doing is that agent's (`adder_owns`, by `WorkMeta.address`): it
+asked the user or works on it, and answers its comments. Else `add` gives
+an item added with no owner the project's coordinator (`ownerFor`; not a
+For you item, the user's own, nor a done one, history), and `reopen` does the same for a done item nobody
 owns. An item added with `text` gets a thread by its author (the user,
 `you`; an agent, by its caller name) anchored `work: {item, description:
 true}`: its first comment is the item's description, which the detail

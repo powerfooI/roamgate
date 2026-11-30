@@ -1051,6 +1051,21 @@ impl WorkService {
         self.read(|store| work_place_tag_for(&place, store.projects(), &project.id))
     }
 
+    /// An agent's item For you, to verify or doing, added with no owner, is
+    /// that agent's: it asked the user, or works on it, and answers its
+    /// comments.
+    fn adder_owns(state: &str, meta: &WorkMeta) -> Option<WorkOwner> {
+        if !meta.is_agent() || !matches!(state, "you" | "verify" | "doing") {
+            return None;
+        }
+        let address = meta.address.as_deref()?;
+        parse_agent_address(address)?;
+        Some(WorkOwner {
+            session: address.to_owned(),
+            task: None,
+        })
+    }
+
     /// The owner an item gets when given none: the project's coordinator,
     /// unless the item is For you or done.
     fn owner_for(
@@ -1246,6 +1261,7 @@ impl WorkService {
         };
         let given_owner = parse_work_owner(params.get("owner"))?;
         self.assert_owner_known(given_owner.as_ref()).await?;
+        let given_owner = given_owner.or_else(|| Self::adder_owns(&state, meta));
         let owner = Self::owner_for(&project, &state, given_owner);
         let (text, images) = Self::parse_add_text(params)?;
         let untitled = match params.get("title") {
