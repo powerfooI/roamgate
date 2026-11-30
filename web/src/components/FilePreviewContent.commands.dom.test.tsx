@@ -89,6 +89,21 @@ if (
   const { inspectorCompletions } = await import("../inspectorCommands");
 
   const settle = settlePreview;
+  /**
+   * Waits until `check` holds, settling between looks, at most `ms`: what
+   * renders a moment later (a lazily loaded editor, the prompt) on a busy
+   * machine, well within the test's own 5 s.
+   */
+  async function until(check: () => boolean, what: string, ms = 2_000) {
+    const deadline = Date.now() + ms;
+    while (!check()) {
+      if (Date.now() > deadline)
+        throw new Error(`Timed out waiting for ${what}`);
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      });
+    }
+  }
   const markdown = "# Plan\n\nFirst para.\n\nSecond para.\n\nThird para.\n";
   const preview = previewFile;
   const entry = previewEntry;
@@ -147,7 +162,9 @@ if (
     const command = async (text: string) => {
       content.focus();
       await press(content, ":");
-      if (!prompt()) throw new Error("no command prompt");
+      await until(() => !!prompt(), "the command prompt").catch(() => {
+        throw new Error("no command prompt");
+      });
       await type(text);
       await press(prompt()!, "Enter");
     };
@@ -305,6 +322,13 @@ if (
         ?.dataset.line,
     ).toBe("5");
     await view.command("comment");
+    // Its editor loads lazily and takes the focus once there: waited for,
+    // so that it does not take it from the next command's prompt.
+    await until(
+      () =>
+        !!view.host.querySelector('.md-thread-slot[data-line="5"] .rc-editor'),
+      "the comment's editor",
+    );
     // The box is drawn under the block, not floating over the text.
     expect(document.querySelector(".annotation-composer-popover")).toBeNull();
     expect(
