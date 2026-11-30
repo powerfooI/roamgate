@@ -89,7 +89,10 @@ test("CI keeps the complete non-browser validation gate", () => {
     "bun run typecheck",
     "bun run typecheck:bun",
     "bun run build:site",
+    // The tests in an empty temporary directory, left empty.
+    'mkdir -p "$RUNNER_TEMP/tests-tmp"\necho "TMPDIR=$RUNNER_TEMP/tests-tmp" >> "$GITHUB_ENV"\n',
     "bun run test:quick",
+    'bash scripts/check-temp-clean.sh "$TMPDIR"',
   ]);
 });
 

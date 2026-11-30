@@ -59,6 +59,24 @@ jobs:
       # does not hide the others; none runs without the tools.
       - name: clippy
         run: cargo clippy --locked --all-targets -- -D warnings
+      # The tests in an empty temporary directory of their own (TMP and
+      # TEMP on Windows), which they must leave empty
+      # (scripts/check-temp-clean.sh). A short one on Linux and macOS: SSH
+      # refuses long socket paths (parity runs on macOS use /tmp anyway).
+      - name: Temporary directory
+        run: |
+          if command -v cygpath >/dev/null; then
+            # D:/a/...: a path Windows programs and Git Bash both take.
+            tests_tmp=$(cygpath -m "$RUNNER_TEMP/tests-tmp")
+          else
+            tests_tmp=/tmp/tests-tmp
+          fi
+          mkdir -p "$tests_tmp"
+          {
+            echo "TMPDIR=$tests_tmp"
+            echo "TMP=$tests_tmp"
+            echo "TEMP=$tests_tmp"
+          } >> "$GITHUB_ENV"
       - name: nextest
         if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
         run: cargo nextest run --locked --no-fail-fast -E 'not package(roamgate-parity)'
@@ -67,3 +85,6 @@ jobs:
         env:
           PARITY_GATE_STRICT: "1"
         run: cargo nextest run --locked --no-fail-fast -p roamgate-parity
+      - name: Nothing left in the temporary directory
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        run: bash scripts/check-temp-clean.sh "$TMPDIR"

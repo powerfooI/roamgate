@@ -40,7 +40,9 @@ async fn activity_reads_each_checkout_on_its_own_a_slow_one_told_unreadable() {
         })),
         ..Host::default()
     };
-    let Kit { service, .. } = kit(host, Options::default());
+    let Kit {
+        dir: _dir, service, ..
+    } = kit(host, Options::default());
     let open = |root: &str, head: &str| {
         service
             .open(&json!({"connectionId": "local", "root": root,
@@ -105,7 +107,9 @@ async fn the_commit_the_overlay_showed_gone_brings_the_patch_ids_along() {
         })),
         ..Host::default()
     };
-    let Kit { service, .. } = kit(host, Options::default());
+    let Kit {
+        dir: _dir, service, ..
+    } = kit(host, Options::default());
     let id = open_range(&service).id;
     for follow in [json!(sha("a")), Value::Null, json!("HEAD; rm")] {
         let mut params = json!({"sessionId": id});
@@ -168,7 +172,9 @@ async fn the_view_a_review_opens_on_loads_with_its_commits_from_one_listing() {
         })),
         ..Host::default()
     };
-    let Kit { service, .. } = kit(host, Options::default());
+    let Kit {
+        dir: _dir, service, ..
+    } = kit(host, Options::default());
     let id = open_range(&service).id;
     let (listed_params, first_params) = (
         json!({"sessionId": id, "recheck": true}),
@@ -215,7 +221,9 @@ async fn a_merge_requests_review_is_never_given_up_for_its_checkout() {
         })),
         ..Host::default()
     };
-    let Kit { service, .. } = kit(host, Options::default());
+    let Kit {
+        dir: _dir, service, ..
+    } = kit(host, Options::default());
     let session = service
         .open(&json!({"connectionId": "local", "root": "/gone",
             "target": {"kind": "mr", "url": "https://gitlab.example/gst/gstreamer/-/merge_requests/42"}}))
@@ -257,7 +265,12 @@ async fn a_merge_requests_review_sends_your_discussions_to_the_agent_as_written(
     });
     gitlab.state.lock().unwrap().api = true;
     gitlab.state.lock().unwrap().next_draft = 11;
-    let Kit { service, host, .. } = gitlab_kit(gitlab, Some(10));
+    let Kit {
+        dir: _dir,
+        service,
+        host,
+        ..
+    } = gitlab_kit(gitlab, Some(10));
     let local = service
         .open(
             &json!({"connectionId": "local", "root": "/repo", "workspaceId": "w1",
@@ -318,7 +331,12 @@ async fn a_merge_requests_review_drafts_are_draft_notes_agents_write_only_here()
             "title": "Fix", "number": 3, "state": "opened", "branch": "fix"})))
     })
     .with_api(11);
-    let Kit { service, clock, .. } = gitlab_kit(gitlab.clone(), None);
+    let Kit {
+        dir: _dir,
+        service,
+        clock,
+        ..
+    } = gitlab_kit(gitlab.clone(), None);
     let local = service
         .open(
             &json!({"connectionId": "local", "root": "/repo", "workspaceId": "w1",
@@ -471,7 +489,12 @@ async fn a_merge_requests_review_drafts_are_draft_notes_agents_write_only_here()
 
 #[tokio::test]
 async fn agent_review_the_previous_pass_goes_the_prompt_reaches_the_pane() {
-    let Kit { service, host, .. } = plain();
+    let Kit {
+        dir: _dir,
+        service,
+        host,
+        ..
+    } = plain();
     let session = open_range(&service);
     service
         .add_thread(&json!({"sessionId": session.id, "kind": "draft", "author": "Claude", "text": "old pass"}))
@@ -557,7 +580,12 @@ async fn agent_review_the_previous_pass_goes_the_prompt_reaches_the_pane() {
 
 #[tokio::test]
 async fn the_overall_comment_goes_to_the_agent_with_a_handoff_once() {
-    let Kit { service, host, .. } = plain();
+    let Kit {
+        dir: _dir,
+        service,
+        host,
+        ..
+    } = plain();
     let session = open_range(&service);
     let id = session.id.clone();
     service
@@ -604,7 +632,12 @@ async fn the_overall_comment_goes_to_the_agent_with_a_handoff_once() {
 #[tokio::test]
 async fn a_comment_on_a_commit_message_reaches_the_agent_as_such() {
     let (host, options) = prompting(10);
-    let Kit { service, host, .. } = kit(host, options);
+    let Kit {
+        dir: _dir,
+        service,
+        host,
+        ..
+    } = kit(host, options);
     let session = open_range(&service);
     service
         .add_thread(
@@ -621,7 +654,12 @@ async fn a_comment_on_a_commit_message_reaches_the_agent_as_such() {
 #[tokio::test]
 async fn a_comment_on_a_part_of_a_message_reaches_the_agent_with_its_quote() {
     let (host, options) = prompting(10);
-    let Kit { service, host, .. } = kit(host, options);
+    let Kit {
+        dir: _dir,
+        service,
+        host,
+        ..
+    } = kit(host, options);
     let session = open_range(&service);
     let anchor = json!({"path": "plan.md", "line": 3, "side": "new"});
     let plan = service
@@ -693,7 +731,12 @@ fn delay(ms: u64) -> Options {
 
 #[tokio::test]
 async fn a_chats_threads_no_diff_kept_out_of_the_reviews_sent_with_context() {
-    let Kit { service, host, .. } = kit(chat_host(), delay(10));
+    let Kit {
+        dir: _dir,
+        service,
+        host,
+        ..
+    } = kit(chat_host(), delay(10));
     let review = open_range(&service);
     let chat = service
         .open(&json!({"connectionId": "local", "root": "/repo",
@@ -770,7 +813,12 @@ async fn a_chats_threads_no_diff_kept_out_of_the_reviews_sent_with_context() {
 
 #[tokio::test]
 async fn a_comment_on_a_file_a_chats_tool_call_changed_says_the_file_and_lines() {
-    let Kit { service, host, .. } = kit(chat_host(), delay(10));
+    let Kit {
+        dir: _dir,
+        service,
+        host,
+        ..
+    } = kit(chat_host(), delay(10));
     let chat = service
         .open(&json!({"connectionId": "local", "root": "/repo",
             "target": {"kind": "chat", "chat": "claude-session-1"}, "agent": "Claude", "paneId": "w1:p2"}))
@@ -838,7 +886,12 @@ async fn a_ranger_chats_threads_go_to_ranger_answered_with_its_own_tool() {
         })),
         ..Host::default()
     };
-    let Kit { service, host, .. } = kit(
+    let Kit {
+        dir: _dir,
+        service,
+        host,
+        ..
+    } = kit(
         host,
         Options {
             delivery_delay_ms: Some(10),
@@ -902,7 +955,12 @@ async fn a_ranger_chats_threads_go_to_ranger_answered_with_its_own_tool() {
 
 #[tokio::test]
 async fn an_edit_to_an_answered_comment_reaches_the_agent_again() {
-    let Kit { service, host, .. } = kit(Host::default(), delay(10));
+    let Kit {
+        dir: _dir,
+        service,
+        host,
+        ..
+    } = kit(Host::default(), delay(10));
     let session = open_range(&service);
     let thread = service
         .add_thread(&json!({"sessionId": session.id, "text": "Do you see me?"}))
@@ -939,7 +997,12 @@ async fn an_edit_to_an_answered_comment_reaches_the_agent_again() {
 
 #[tokio::test]
 async fn in_a_local_review_a_suggested_change_goes_to_the_agent() {
-    let Kit { service, host, .. } = kit(Host::default(), delay(20));
+    let Kit {
+        dir: _dir,
+        service,
+        host,
+        ..
+    } = kit(Host::default(), delay(20));
     let session = open_range(&service);
     service
         .add_thread(&json!({"sessionId": session.id, "kind": "draft",
@@ -993,7 +1056,12 @@ async fn find(service: &ReviewService, id: &str) -> Value {
 #[tokio::test]
 async fn a_local_review_finds_its_branchs_merge_request_cached_until_the_head_moves() {
     let gitlab = Gitlab::new(|_| Ok(Some(fix_request())));
-    let Kit { service, clock, .. } = find_setup(gitlab.clone());
+    let Kit {
+        dir: _dir,
+        service,
+        clock,
+        ..
+    } = find_setup(gitlab.clone());
     let session = open_range(&service);
     assert_eq!(
         find(&service, &session.id).await,
@@ -1021,7 +1089,12 @@ async fn no_merge_request_another_branch_or_a_failure_none_quietly() {
     let answer: Arc<Mutex<Result<Option<Value>, String>>> = Arc::new(Mutex::new(Ok(None)));
     let given = answer.clone();
     let gitlab = Gitlab::new(move |_| given.lock().unwrap().clone());
-    let Kit { service, clock, .. } = find_setup(gitlab.clone());
+    let Kit {
+        dir: _dir,
+        service,
+        clock,
+        ..
+    } = find_setup(gitlab.clone());
     let session = open_range(&service);
     assert_eq!(
         find(&service, &session.id).await["mergeRequest"],
@@ -1046,7 +1119,11 @@ async fn no_merge_request_another_branch_or_a_failure_none_quietly() {
         .unwrap()
         .session;
     assert_eq!(find(&service, &other.id).await["mergeRequest"], Value::Null);
-    let Kit { service: plain, .. } = plain();
+    let Kit {
+        dir: _dir,
+        service: plain,
+        ..
+    } = plain();
     let alone = open_range(&plain);
     assert_eq!(find(&plain, &alone.id).await["mergeRequest"], Value::Null);
 }
@@ -1054,7 +1131,9 @@ async fn no_merge_request_another_branch_or_a_failure_none_quietly() {
 #[tokio::test]
 async fn a_merge_request_review_is_offered_locally_only_on_its_own_branch() {
     let gitlab = Gitlab::new(|_| Ok(Some(fix_request())));
-    let Kit { service, .. } = find_setup(gitlab);
+    let Kit {
+        dir: _dir, service, ..
+    } = find_setup(gitlab);
     let mr = service
         .open(&json!({"connectionId": "local", "root": "/repo",
             "target": {"kind": "mr", "url": format!("{FIX_URL}/diffs")}, "raise": false}))
@@ -1080,7 +1159,9 @@ async fn another_branch_at_the_same_commit_is_looked_up_again() {
         request["branch"] = json!(state.branch.clone().unwrap_or_default());
         Ok(Some(request))
     });
-    let Kit { service, .. } = find_setup(gitlab.clone());
+    let Kit {
+        dir: _dir, service, ..
+    } = find_setup(gitlab.clone());
     let session = open_range(&service);
     find(&service, &session.id).await;
     find(&service, &session.id).await;
@@ -1093,7 +1174,9 @@ async fn another_branch_at_the_same_commit_is_looked_up_again() {
 #[tokio::test]
 async fn gitlab_is_the_merge_requests_review_the_local_review_stays_local() {
     let gitlab = Gitlab::new(|_| Ok(Some(fix_request())));
-    let Kit { service, .. } = find_setup(gitlab.clone());
+    let Kit {
+        dir: _dir, service, ..
+    } = find_setup(gitlab.clone());
     let session = open_range(&service);
     find(&service, &session.id).await;
     let error = service
@@ -1145,7 +1228,12 @@ async fn only_an_open_merge_request_is_found_for_the_chip_and_gitlab() {
         request["state"] = json!(*read.lock().unwrap());
         Ok(Some(request))
     });
-    let Kit { service, clock, .. } = find_setup(gitlab);
+    let Kit {
+        dir: _dir,
+        service,
+        clock,
+        ..
+    } = find_setup(gitlab);
     let session = open_range(&service);
     assert_eq!(
         find(&service, &session.id).await["mergeRequest"],
@@ -1182,7 +1270,12 @@ async fn a_failed_lookup_no_chip_gitlab_says_why_and_waits_to_retry() {
             Ok(Some(fix_request()))
         }
     });
-    let Kit { service, clock, .. } = find_setup(gitlab.clone());
+    let Kit {
+        dir: _dir,
+        service,
+        clock,
+        ..
+    } = find_setup(gitlab.clone());
     let session = open_range(&service);
     assert_eq!(
         find(&service, &session.id).await["mergeRequest"],
@@ -1209,7 +1302,12 @@ async fn a_failed_lookup_no_chip_gitlab_says_why_and_waits_to_retry() {
 #[tokio::test]
 async fn an_unreadable_checkout_is_not_asked_again_before_the_retry_delay() {
     let gitlab = Gitlab::new(|_| Ok(Some(fix_request())));
-    let Kit { service, clock, .. } = find_setup(gitlab.clone());
+    let Kit {
+        dir: _dir,
+        service,
+        clock,
+        ..
+    } = find_setup(gitlab.clone());
     let session = open_range(&service);
     gitlab.state.lock().unwrap().unreadable = true;
     assert_eq!(
@@ -1246,6 +1344,7 @@ async fn the_local_reviews_review_comments_wait_in_the_merge_requests_review() {
     let gitlab = Gitlab::new(|_| Ok(Some(fix_request()))).with_api(21);
     let kit = find_setup(gitlab.clone());
     let Kit {
+        dir: _dir,
         service,
         clock,
         pushes,
@@ -1374,7 +1473,12 @@ async fn a_review_comment_waits_for_the_merge_request_of_the_branch_it_was_writt
     let answer: Arc<Mutex<Option<Value>>> = Arc::new(Mutex::new(Some(fix_request())));
     let given = answer.clone();
     let gitlab = Gitlab::new(move |_| Ok(given.lock().unwrap().clone())).with_api(21);
-    let Kit { service, clock, .. } = find_setup(gitlab.clone());
+    let Kit {
+        dir: _dir,
+        service,
+        clock,
+        ..
+    } = find_setup(gitlab.clone());
     let local = open_range(&service);
     let draft = |path: &str, text: &str| json!({"sessionId": local.id, "kind": "draft", "anchor": {"path": path, "line": 1, "side": "new"}, "text": text});
     let on_fix = service.add_thread(&draft("a.c", "On fix")).await.unwrap();
@@ -1429,7 +1533,9 @@ async fn a_review_comment_waits_for_the_merge_request_of_the_branch_it_was_writt
 #[tokio::test]
 async fn a_pending_review_comment_is_reached_by_an_id_prefix_from_the_merge_requests_review() {
     let gitlab = Gitlab::new(|_| Ok(Some(fix_request()))).with_api(21);
-    let Kit { service, .. } = find_setup(gitlab);
+    let Kit {
+        dir: _dir, service, ..
+    } = find_setup(gitlab);
     let local = open_range(&service);
     let draft = service
         .add_thread(&json!({"sessionId": local.id, "kind": "draft",
@@ -1462,7 +1568,9 @@ async fn a_pending_review_comment_is_reached_by_an_id_prefix_from_the_merge_requ
 async fn a_refresh_that_works_again_forgets_the_earlier_failure() {
     let gitlab = Gitlab::new(|_| Ok(Some(fix_request()))).with_api(21);
     gitlab.state.lock().unwrap().down = true;
-    let Kit { service, .. } = find_setup(gitlab.clone());
+    let Kit {
+        dir: _dir, service, ..
+    } = find_setup(gitlab.clone());
     let local = open_range(&service);
     let mr = open_mr(&service, &local.id).await;
     let failed = service
@@ -1482,7 +1590,9 @@ async fn a_refresh_that_works_again_forgets_the_earlier_failure() {
 #[tokio::test]
 async fn local_from_a_merge_requests_review_is_a_local_review_of_its_branch() {
     let gitlab = Gitlab::new(|_| Ok(Some(fix_request())));
-    let Kit { service, .. } = find_setup(gitlab);
+    let Kit {
+        dir: _dir, service, ..
+    } = find_setup(gitlab);
     let local = open_range(&service);
     let mr = open_mr(&service, &local.id).await;
     service

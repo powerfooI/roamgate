@@ -51,6 +51,18 @@ store a test did not point elsewhere, or work a timed-out test left running
 after its file restored the environment, never reaches your own Roamgate
 data. Run tests from the repository root, where `bunfig.toml` is.
 
+A test removes what it makes in the temporary directory, also when it fails:
+CI runs the tests with `TMPDIR` pointed at an empty directory and fails when
+they leave anything there (`scripts/check-temp-clean.sh`). Bind a `TempDir`
+for as long as anything may write under it (a store's write behind, a task
+still running), and put other paths inside a `TempDir`, not beside it. A
+test whose runtime's tasks keep a database open past its end takes
+`roamgate_base::stale_temp::tempdir_until_thread_exit()` (Windows cannot
+remove an open file). A run killed before it could clean up leaves its
+directory; the run directories named by their process (`scripts/stale-temp.ts`
+for the Bun test home, `roamgate_base::stale_temp` for parity runs) are
+removed by the next run once that process is gone.
+
 PR CI runs format, lint, types, the site build, and the full `test:quick` suite,
 and the Rust workflow the Rust checks, the parity suite and every release
 target's package. Releases run `bun run precommit` and must package and
@@ -99,7 +111,7 @@ run into `<target>/parity-pi/` and names it in `ROAMGATE_PI_SIDECAR`, and as
 the Rust side; `PARITY_GATE_STRICT=1 cargo test -p roamgate-parity --test
 gate` makes the ledger and the contract coverage gates fail on gaps, and
 checks `contract/env.md` against what the crates read. `PARITY_KEEP=1` keeps
-a run's directory, `PARITY_JOBS` bounds the servers run at once. A run names
+a run's directory (a later run removes it a few hours on), `PARITY_JOBS` bounds the servers run at once. A run names
 its server and CLI commands on stderr, in each failure and in `run.json` of
 each run's directory.
 

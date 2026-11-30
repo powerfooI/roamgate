@@ -241,18 +241,21 @@ pub(crate) struct Options {
 }
 
 pub(crate) struct Kit {
-    pub dir: Arc<tempfile::TempDir>,
     pub service: ReviewService,
     pub host: Arc<Host>,
     pub pushes: Arc<Mutex<Vec<Value>>>,
     pub clock: Moved,
+    // Last: dropped after what still has files open in it (Windows
+    // cannot remove an open file).
+    pub dir: Arc<tempfile::TempDir>,
 }
 
 pub(crate) const EPOCH: i64 = 1_767_182_400_000;
 
 /// A service on its own reviews.sqlite (`dir`, else a new one).
 pub(crate) fn kit_in(dir: Option<Arc<tempfile::TempDir>>, host: Host, options: Options) -> Kit {
-    let dir = dir.unwrap_or_else(|| Arc::new(tempfile::tempdir().unwrap()));
+    let dir =
+        dir.unwrap_or_else(|| Arc::new(roamgate_base::stale_temp::tempdir_until_thread_exit()));
     let host = Arc::new(host);
     let clock = options.clock.clone().unwrap_or_else(|| Moved::at(EPOCH));
     let pushes: Arc<Mutex<Vec<Value>>> = Arc::default();
@@ -269,6 +272,19 @@ pub(crate) fn kit_in(dir: Option<Arc<tempfile::TempDir>>, host: Host, options: O
         host,
         pushes,
         clock,
+    }
+}
+
+/// Lets the tasks the service started finish, until `service` is its only
+/// holder (ten seconds at most): one left pending when the test ends keeps
+/// the service (a rewrite's task, kept in the service, holds it), and its
+/// reviews.sqlite open, for good, which Windows cannot remove.
+pub(crate) async fn quiesce(service: &ReviewService) {
+    for _ in 0..1000 {
+        if Arc::strong_count(&service.0) == 1 {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
     }
 }
 

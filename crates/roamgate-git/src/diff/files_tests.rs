@@ -259,7 +259,9 @@ async fn a_batch_cut_short_gives_the_unanswered_scripts_the_failure() {
         &local(),
         &[
             "printf ok".into(),
-            "kill -9 $$".into(),
+            // Its error file goes first: a shell killed so cannot remove it,
+            // and the test leaves nothing in the temporary directory.
+            "rm -f \"$batch_err\"; kill -9 $$".into(),
             "printf never".into(),
         ],
         GIT_DIFF_TIMEOUT,

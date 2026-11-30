@@ -15,10 +15,16 @@
 // without an env gives a child the environment the run started with). The
 // Roamgate and Herdr paths, sockets and pane the run inherits are dropped
 // from process.env.
-import { mock } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+//
+// The home is removed when the run ends (when each file ends under
+// --parallel, which loads this once per file): Bun does not emit
+// process "exit" under `bun test`, so a global afterAll does it. A killed
+// run's home is removed by the next run (stale-temp.ts).
+import { afterAll, mock } from "bun:test";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import { join } from "node:path";
+import { makeRunTemp } from "./stale-temp";
 
 // What the shell that runs the tests points at (an agent's pane names its
 // Herdr socket and pane): a test that wants one sets it itself.
@@ -30,7 +36,7 @@ for (const name of Object.keys(process.env)) {
     delete process.env[name];
 }
 
-const home = mkdtempSync(join(os.tmpdir(), "roamgate-test-home-"));
+const home = makeRunTemp("roamgate-test-home-");
 process.env.HOME = home;
 if (process.platform === "win32") {
   process.env.USERPROFILE = home;
@@ -49,6 +55,6 @@ const real = { ...os };
 const isolated = { ...real, homedir: () => home };
 mock.module("node:os", () => ({ ...isolated, default: isolated }));
 
-process.on("exit", () => {
-  rmSync(home, { recursive: true, force: true });
-});
+const removeHome = () => rmSync(home, { recursive: true, force: true });
+afterAll(removeHome);
+process.on("exit", removeHome);

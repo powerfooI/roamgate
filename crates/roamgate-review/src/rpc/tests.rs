@@ -176,7 +176,7 @@ async fn call(
 
 #[tokio::test]
 async fn a_relative_path_is_refused_an_empty_one_is_the_workspace_s_own() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = roamgate_base::stale_temp::tempdir_until_thread_exit();
     let service = service(dir.path(), false);
     let asked: Arc<Mutex<Vec<String>>> = Arc::default();
     let mut reading = Connection::new("local", "/repo");
@@ -204,7 +204,7 @@ async fn a_relative_path_is_refused_an_empty_one_is_the_workspace_s_own() {
 
 #[tokio::test]
 async fn a_review_is_invisible_from_another_connection() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = roamgate_base::stale_temp::tempdir_until_thread_exit();
     let service = service(dir.path(), false);
     let local = Connection::new("local", "/repo");
     let remote = Connection::new("remote", "/srv/repo");
@@ -233,7 +233,7 @@ async fn a_review_is_invisible_from_another_connection() {
 
 #[tokio::test]
 async fn the_page_s_list_has_the_chats_so_their_threads_survive_a_reload() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = roamgate_base::stale_temp::tempdir_until_thread_exit();
     let service = service(dir.path(), false);
     let local = Connection::new("local", "/repo");
     call(
@@ -274,7 +274,7 @@ async fn the_page_s_list_has_the_chats_so_their_threads_survive_a_reload() {
 
 #[tokio::test]
 async fn the_merge_request_the_user_picked_opens_as_is_whatever_the_branch_s_lookup_finds() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = roamgate_base::stale_temp::tempdir_until_thread_exit();
     let service = service(dir.path(), true);
     let local = Connection::new("local", "/repo");
     let opened = call(
@@ -319,7 +319,7 @@ async fn the_merge_request_the_user_picked_opens_as_is_whatever_the_branch_s_loo
 
 #[tokio::test]
 async fn a_rendered_review_s_page_comes_from_the_connection_only_for_its_own_reviews() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = roamgate_base::stale_temp::tempdir_until_thread_exit();
     let service = service(dir.path(), false);
     let pages: Pages = Arc::default();
     let mut with_pages = Connection::new("local", "/repo");

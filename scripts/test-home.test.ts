@@ -8,11 +8,15 @@ const inside = (path: string, dir: string) => {
   const rest = relative(dir, path);
   return rest === "" || (!rest.startsWith("..") && !isAbsolute(rest));
 };
+// In the user's home, outside the run's (CI's temporary directory, where
+// the run's home is, may be in the user's home).
+const usersOwn = (path: string) =>
+  inside(path, userHome) && !inside(path, homedir());
 
 test("a test run has a home of its own, for itself and the processes it starts", () => {
   expect(homedir()).not.toBe(userHome);
   expect(process.env.HOME).toBe(homedir());
-  expect(inside(dataRoot(), userHome)).toBe(false);
+  expect(usersOwn(dataRoot())).toBe(false);
 });
 
 test("a store whose variable a test restored falls back into that home, not the user's", () => {
@@ -24,7 +28,7 @@ test("a store whose variable a test restored falls back into that home, not the 
   try {
     const path = join(dataRoot(), "settings.json");
     expect(path).toBe(join(homedir(), ".config", "roamgate", "settings.json"));
-    expect(inside(path, userHome)).toBe(false);
+    expect(usersOwn(path)).toBe(false);
   } finally {
     if (previous !== undefined) process.env.ROAMGATE_SETTINGS_PATH = previous;
   }

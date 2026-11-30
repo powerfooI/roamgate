@@ -1477,6 +1477,15 @@ struct TasteKit {
     _dir: tempfile::TempDir,
 }
 
+/// What the taste kept but has not written yet, written while its directory
+/// is there: the copies the tools' tasks hold would write it when the
+/// runtime drops them, after the directory is gone, and make it again.
+impl Drop for TasteKit {
+    fn drop(&mut self) {
+        let _ = self.taste.flush();
+    }
+}
+
 fn taste_tools() -> TasteKit {
     let dir = tempfile::tempdir().unwrap();
     let clock = clock_at("2026-11-21T09:30:00Z");

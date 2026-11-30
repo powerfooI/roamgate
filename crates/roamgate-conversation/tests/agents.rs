@@ -15,7 +15,7 @@ use roamgate_conversation::continuity::{QueuedHandoffMessage, default_continuity
 use roamgate_conversation::driver::{BoxFuture, Drivers, HeadlessProcess};
 use roamgate_conversation::headless::{HeadlessSpawnOptions, SpawnHeadless};
 use roamgate_conversation::images::ConversationImage;
-use roamgate_conversation::lease::{LeaseOptions, LeaseStore};
+use roamgate_conversation::lease::{LeaseOptions, LeaseStore, flush_lease_files};
 use roamgate_conversation::rpc::handle_agent_chat_rpc;
 use roamgate_conversation::service::{ConversationService, HolderSideInput, ServiceOptions};
 use roamgate_conversation::shared::Obj;
@@ -554,6 +554,9 @@ async fn claude_to_agy_gives_the_history_once_and_a_restart_mid_switch_leaves_on
     let recovered = restarted.continuity().get(&work_session).unwrap();
     assert_eq!(recovered.active_agent, "claude");
     assert!(!recovered.handoff.phase.is_switching());
+    // The leases written behind land before `tmp` goes: a write still
+    // under way would make it again.
+    flush_lease_files().await;
 }
 
 #[tokio::test]

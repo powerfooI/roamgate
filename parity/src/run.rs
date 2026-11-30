@@ -378,14 +378,14 @@ impl Run {
         // Short paths: Unix socket paths are limited to about 100 bytes,
         // and macOS' TMPDIR alone takes half of them (the SSH runtime
         // directory refuses it): /tmp there. Linux keeps TMPDIR (it binds
-        // longer paths).
-        let mut builder = tempfile::Builder::new();
-        builder.prefix("rgp-");
-        let dir = if cfg!(target_os = "macos") {
-            builder.tempdir_in(roamgate_base::paths::short_temp_root())?
+        // longer paths). Named by this process: a killed run's is removed
+        // by the next run once no process names it (an SSH master).
+        let temp_root = if cfg!(target_os = "macos") {
+            roamgate_base::paths::short_temp_root()
         } else {
-            builder.tempdir()?
+            std::env::temp_dir()
         };
+        let dir = roamgate_base::stale_temp::run_tempdir("rgp-", &temp_root)?;
         // Real, and on Windows without `\\?\`: Git Bash and socket
         // addresses take drive paths only.
         let root = roamgate_base::paths::realpath(dir.path())?;
@@ -632,6 +632,8 @@ impl Run {
         }
         Ok(Run {
             _dir: if keep {
+                // Swept a few hours on, not by the next run.
+                let _ = std::fs::write(root.join(roamgate_base::stale_temp::KEPT_MARKER), "");
                 let _ = dir.keep();
                 None
             } else {

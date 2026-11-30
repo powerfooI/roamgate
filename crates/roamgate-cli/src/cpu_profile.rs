@@ -287,10 +287,47 @@ mod tests {
             .collect()
     }
 
+    const CHILD: &str = "ROAMGATE_CPU_PROFILE_TEST_CHILD";
+
     /// The modes of utils/cpu-profile.test.ts: the timer ends it, stop
     /// ends it (twice), and a directory gone before the write is reported.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn cpu_profile_timer_stop_and_write_error() {
+    ///
+    /// pprof keeps its samples in a named temporary file for the life of
+    /// the process: the captures run in a child process of this test,
+    /// whose temporary directory is one the test removes.
+    #[test]
+    fn cpu_profile_timer_stop_and_write_error() {
+        if std::env::var_os(CHILD).is_some() {
+            tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()
+                .unwrap()
+                .block_on(capture_modes());
+            return;
+        }
+        let temp = tempfile::tempdir().unwrap();
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "cpu_profile::tests::cpu_profile_timer_stop_and_write_error",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .env("TMPDIR", temp.path())
+            .env("TMP", temp.path())
+            .env("TEMP", temp.path())
+            .output()
+            .unwrap();
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(output.status.success(), "{text}");
+        assert!(text.contains("1 passed"), "{text}");
+    }
+
+    async fn capture_modes() {
         for mode in ["timer", "stop", "write-error"] {
             let scratch = tempfile::tempdir().unwrap();
             let directory = scratch.path().join("profiles");

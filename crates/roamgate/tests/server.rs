@@ -120,6 +120,23 @@ async fn serves_healthz_and_the_web_app_it_carries() {
         assert_eq!(status, 404);
         assert_eq!(get(&address, "/manifest.json").await.0, 200);
     }
+    // Stopped as a supervisor stops it, so that it ends its core too: a
+    // core killed with it would carry on starting up (writing its files in
+    // `home`) after the test removed it.
+    #[cfg(unix)]
+    {
+        let pid = server.id().unwrap().to_string();
+        let _ = std::process::Command::new("kill")
+            .args(["-TERM", &pid])
+            .status();
+        if tokio::time::timeout(Duration::from_secs(30), server.wait())
+            .await
+            .is_err()
+        {
+            server.start_kill().unwrap();
+        }
+    }
+    #[cfg(not(unix))]
     server.start_kill().unwrap();
     let _ = server.wait().await;
 }

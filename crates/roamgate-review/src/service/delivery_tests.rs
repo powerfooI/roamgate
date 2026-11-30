@@ -100,14 +100,16 @@ impl ReviewHost for Panes {
 }
 
 struct Delivery {
-    dir: tempfile::TempDir,
     service: ReviewService,
     host: Arc<Panes>,
+    // Last: dropped after what still has files open in it (Windows
+    // cannot remove an open file).
+    dir: tempfile::TempDir,
 }
 
 impl Delivery {
     fn new(options: Options) -> Self {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = roamgate_base::stale_temp::tempdir_until_thread_exit();
         let host = Arc::new(Panes {
             options,
             prompts: Arc::default(),

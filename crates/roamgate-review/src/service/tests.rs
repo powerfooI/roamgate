@@ -123,10 +123,12 @@ impl ReviewHost for FakeHost {
 }
 
 pub(crate) struct Setup {
-    pub dir: tempfile::TempDir,
     pub service: ReviewService,
     pub pushes: Arc<Mutex<Vec<Value>>>,
     pub host: Arc<FakeHost>,
+    // Last: dropped after what still has files open in it (Windows
+    // cannot remove an open file).
+    pub dir: tempfile::TempDir,
 }
 
 pub(crate) fn service_in(
@@ -151,7 +153,7 @@ pub(crate) fn service_in(
 }
 
 pub(crate) fn setup() -> Setup {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = roamgate_base::stale_temp::tempdir_until_thread_exit();
     let host = Arc::new(FakeHost::default());
     let (service, pushes) = service_in(dir.path(), host.clone(), 2500);
     Setup {
@@ -185,7 +187,10 @@ fn push_types(pushes: &Arc<Mutex<Vec<Value>>>) -> Vec<String> {
 #[tokio::test]
 async fn open_finds_the_existing_session_for_the_same_checkout_and_target() {
     let Setup {
-        service, pushes, ..
+        dir: _dir,
+        service,
+        pushes,
+        ..
     } = setup();
     let first = open_session(&service);
     let second = open_session(&service);
@@ -205,7 +210,9 @@ async fn open_finds_the_existing_session_for_the_same_checkout_and_target() {
 
 #[tokio::test]
 async fn targets_refuse_option_like_or_multi_word_refs_and_non_mr_urls() {
-    let Setup { service, .. } = setup();
+    let Setup {
+        dir: _dir, service, ..
+    } = setup();
     let open = |target: Value| {
         service.open(&json!({"connectionId": "local", "root": "/repo", "target": target}))
     };
@@ -224,7 +231,9 @@ async fn targets_refuse_option_like_or_multi_word_refs_and_non_mr_urls() {
 
 #[tokio::test]
 async fn threads_replies_and_the_needs_an_answer_rule() {
-    let Setup { service, .. } = setup();
+    let Setup {
+        dir: _dir, service, ..
+    } = setup();
     let session = open_session(&service);
     let thread = service
         .add_thread(&json!({"sessionId": session.id, "anchor": {"path": "src/a.ts", "line": 3, "side": "new", "text": "let x = 1;"}, "text": "Why a let?"}))
@@ -276,7 +285,9 @@ async fn threads_replies_and_the_needs_an_answer_rule() {
 
 #[tokio::test]
 async fn a_handoff_wakes_the_agent_even_with_nothing_to_answer() {
-    let Setup { service, .. } = setup();
+    let Setup {
+        dir: _dir, service, ..
+    } = setup();
     let session = open_session(&service);
     let watcher = service.clone();
     let id = session.id.clone();
@@ -298,7 +309,9 @@ async fn a_handoff_wakes_the_agent_even_with_nothing_to_answer() {
 
 #[tokio::test]
 async fn watch_times_out_and_reports_a_removed_review_as_gone() {
-    let Setup { service, .. } = setup();
+    let Setup {
+        dir: _dir, service, ..
+    } = setup();
     let session = open_session(&service);
     let timed = service
         .watch(
@@ -325,7 +338,9 @@ async fn watch_times_out_and_reports_a_removed_review_as_gone() {
 
 #[tokio::test]
 async fn agents_edit_and_delete_only_their_own_comments_the_user_takes_over_drafts() {
-    let Setup { service, .. } = setup();
+    let Setup {
+        dir: _dir, service, ..
+    } = setup();
     let session = open_session(&service);
     let draft = service
         .add_thread(&json!({"sessionId": session.id, "kind": "draft", "anchor": {"path": "a.c", "line": 1}, "author": "Claude", "text": "Leaks on error"}))
@@ -369,7 +384,9 @@ async fn agents_edit_and_delete_only_their_own_comments_the_user_takes_over_draf
 
 #[tokio::test]
 async fn an_agent_reply_keeps_a_resolved_thread_resolved_the_users_reopens_it() {
-    let Setup { service, .. } = setup();
+    let Setup {
+        dir: _dir, service, ..
+    } = setup();
     let session = open_session(&service);
     let thread = service
         .add_thread(&json!({"sessionId": session.id, "text": "Overall?"}))
@@ -427,7 +444,9 @@ async fn reviews_survive_a_restart_and_a_deleted_thread_can_be_restored() {
 
 #[tokio::test]
 async fn agent_status_working_update_and_done() {
-    let Setup { service, .. } = setup();
+    let Setup {
+        dir: _dir, service, ..
+    } = setup();
     let session = open_session(&service);
     service
         .agent_status(
@@ -457,7 +476,9 @@ async fn agent_status_working_update_and_done() {
 
 #[tokio::test]
 async fn agent_status_on_one_thread_lasts_until_the_agent_answers_it() {
-    let Setup { service, .. } = setup();
+    let Setup {
+        dir: _dir, service, ..
+    } = setup();
     let session = open_session(&service);
     let thread = service
         .add_thread(&json!({"sessionId": session.id, "anchor": {"path": "src/a.ts", "line": 3, "side": "new"}, "text": "Free it on error"}))
@@ -508,7 +529,12 @@ async fn agent_status_on_one_thread_lasts_until_the_agent_answers_it() {
 
 #[tokio::test]
 async fn activity_tells_which_branches_moved_since_their_diff_was_seen() {
-    let Setup { service, host, .. } = setup();
+    let Setup {
+        dir: _dir,
+        service,
+        host,
+        ..
+    } = setup();
     let session = open_session(&service);
     *host.diff.lock().unwrap() = json!({"files": [], "truncated": false, "headSha": "aaa"});
     *host.heads.lock().unwrap() = Some(vec![Some("aaa".into())]);
@@ -534,7 +560,12 @@ async fn activity_tells_which_branches_moved_since_their_diff_was_seen() {
 
 #[tokio::test]
 async fn a_removed_checkout_is_remembered_not_asked_of_the_host_each_poll() {
-    let Setup { service, host, .. } = setup();
+    let Setup {
+        dir: _dir,
+        service,
+        host,
+        ..
+    } = setup();
     let session = open_session(&service);
     *host.gone.lock().unwrap() = Some(LoadError::Gone {
         code: "checkout-gone".into(),
@@ -576,7 +607,9 @@ async fn a_removed_checkout_is_remembered_not_asked_of_the_host_each_poll() {
 
 #[tokio::test]
 async fn a_range_whose_base_is_gone_can_compare_against_another() {
-    let Setup { service, .. } = setup();
+    let Setup {
+        dir: _dir, service, ..
+    } = setup();
     let session = open_session(&service);
     let moved = service
         .update(&json!({"sessionId": session.id, "base": "origin/main"}))
@@ -596,7 +629,9 @@ async fn a_range_whose_base_is_gone_can_compare_against_another() {
 
 #[tokio::test]
 async fn a_discarded_review_comes_back_with_its_threads() {
-    let Setup { service, .. } = setup();
+    let Setup {
+        dir: _dir, service, ..
+    } = setup();
     let session = open_session(&service);
     service
         .add_thread(&json!({"sessionId": session.id, "text": "Keep me"}))
@@ -616,7 +651,12 @@ async fn a_discarded_review_comes_back_with_its_threads() {
 
 #[tokio::test(start_paused = true)]
 async fn the_users_comments_reach_the_agent_by_themselves_batched() {
-    let Setup { service, host, .. } = setup();
+    let Setup {
+        dir: _dir,
+        service,
+        host,
+        ..
+    } = setup();
     let session = open_session(&service);
     for text in ["One", "Two"] {
         service
@@ -662,7 +702,12 @@ async fn the_users_comments_reach_the_agent_by_themselves_batched() {
 
 #[tokio::test(start_paused = true)]
 async fn held_comments_wait_for_the_users_handoff() {
-    let Setup { service, host, .. } = setup();
+    let Setup {
+        dir: _dir,
+        service,
+        host,
+        ..
+    } = setup();
     let session = open_session(&service);
     service
         .update(&json!({"sessionId": session.id, "holdComments": true}))
@@ -694,6 +739,7 @@ async fn held_comments_wait_for_the_users_handoff() {
 #[tokio::test(start_paused = true)]
 async fn attaching_an_agent_delivers_what_was_written_failures_are_reported() {
     let Setup {
+        dir: _dir,
         service,
         host,
         pushes,
@@ -750,7 +796,9 @@ async fn attaching_an_agent_delivers_what_was_written_failures_are_reported() {
 
 #[tokio::test]
 async fn an_agent_watching_one_repository_hears_about_the_workspaces_others() {
-    let Setup { service, .. } = setup();
+    let Setup {
+        dir: _dir, service, ..
+    } = setup();
     let open = |root: &str| {
         service
             .open(&json!({"connectionId": "local", "root": root, "workspaceId": "w1", "target": {"kind": "worktree"}, "agent": "Claude"}))
@@ -789,7 +837,12 @@ async fn a_comment_on_a_commit_message_reaches_the_agent_as_such() {
 
 #[tokio::test]
 async fn the_threads_of_a_rendered_file_follow_its_lines_once_the_file_changes() {
-    let Setup { service, host, .. } = setup();
+    let Setup {
+        dir: _dir,
+        service,
+        host,
+        ..
+    } = setup();
     *host.files.lock().unwrap() =
         Some([("doc.md".to_owned(), "# Title\n\nOne line\nTwo\n".to_owned())].into());
     let session = service
@@ -817,7 +870,7 @@ async fn the_threads_of_a_rendered_file_follow_its_lines_once_the_file_changes()
 
 #[tokio::test]
 async fn too_many_reviews_are_refused_but_a_work_item_is_not() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = roamgate_base::stale_temp::tempdir_until_thread_exit();
     let storage = ReviewStorage::open(
         &DataContext::new(dir.path(), Platform::Unix, None),
         dir.path(),
@@ -849,7 +902,9 @@ async fn too_many_reviews_are_refused_but_a_work_item_is_not() {
 
 #[tokio::test]
 async fn ids_from_the_browser_make_writes_idempotent() {
-    let Setup { service, .. } = setup();
+    let Setup {
+        dir: _dir, service, ..
+    } = setup();
     let session = open_session(&service);
     let params =
         json!({"sessionId": session.id, "text": "Once", "newThreadId": "0123456789abcdef"});
@@ -888,7 +943,12 @@ async fn ids_from_the_browser_make_writes_idempotent() {
 
 #[tokio::test(start_paused = true)]
 async fn the_turn_a_review_comment_starts_is_noted_as_the_users() {
-    let Setup { service, host, .. } = setup();
+    let Setup {
+        dir: _dir,
+        service,
+        host,
+        ..
+    } = setup();
     let session = open_session(&service);
     service
         .add_thread(&json!({"sessionId": session.id, "text": "Go"}))
@@ -918,7 +978,7 @@ fn raw_session(target: Value, gitlab: bool) -> Value {
 #[tokio::test]
 async fn a_merge_requests_review_stored_with_sending_off_as_they_once_started_sends_your_discussions_again()
  {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = roamgate_base::stale_temp::tempdir_until_thread_exit();
     let mut stored = raw_session(
         json!({"kind": "mr", "url": "https://gitlab.example/g/p/-/merge_requests/1"}),
         true,
@@ -935,7 +995,7 @@ async fn a_merge_requests_review_stored_with_sending_off_as_they_once_started_se
 
 #[tokio::test]
 async fn a_local_review_left_in_the_old_gitlab_mode_is_local_again_threads_kept() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = roamgate_base::stale_temp::tempdir_until_thread_exit();
     let mut stored = raw_session(json!({"kind": "worktree"}), true);
     stored["autoSend"] = json!(false);
     stored["summaryUnsent"] = json!(true);
@@ -952,7 +1012,9 @@ async fn a_local_review_left_in_the_old_gitlab_mode_is_local_again_threads_kept(
 
 #[tokio::test]
 async fn an_agent_answers_the_user_not_itself() {
-    let Setup { service, .. } = setup();
+    let Setup {
+        dir: _dir, service, ..
+    } = setup();
     let session = open_session(&service);
     let thread = service
         .add_thread(&json!({"sessionId": session.id, "text": "Q"}))
@@ -976,7 +1038,9 @@ async fn an_agent_answers_the_user_not_itself() {
 
 #[tokio::test]
 async fn listing_many_reviews_looks_through_each_ones_checkout_alone() {
-    let Setup { service, .. } = setup();
+    let Setup {
+        dir: _dir, service, ..
+    } = setup();
     for index in 0..50 {
         service
             .open(&json!({"connectionId": "local", "root": format!("/repo{index}"), "target": {"kind": "worktree"}, "raise": false}))
@@ -992,7 +1056,9 @@ async fn listing_many_reviews_looks_through_each_ones_checkout_alone() {
 
 #[tokio::test]
 async fn a_snapshot_written_as_text_is_the_snapshot_serialised() {
-    let Setup { service, .. } = setup();
+    let Setup {
+        dir: _dir, service, ..
+    } = setup();
     let session = open_session(&service);
     for (line, text) in [(3, "Why a let?"), (9, "Quote \"this\" \u{2028} 1.5e3")] {
         let thread = service

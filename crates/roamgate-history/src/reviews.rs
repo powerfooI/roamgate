@@ -511,7 +511,7 @@ mod tests {
 
     #[test]
     fn the_reviews_area_writes_each_review_by_year_its_threads_and_its_images() {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = roamgate_base::stale_temp::tempdir_until_thread_exit();
         let dir = temp.path();
         let png = |fill: u8, size: usize| {
             let mut data = vec![fill; size];

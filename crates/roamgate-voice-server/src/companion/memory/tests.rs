@@ -14,11 +14,21 @@ fn answering(text: &'static str) -> Compact {
     Arc::new(move |_, _| async move { Ok(text.to_owned()) }.boxed())
 }
 
+/// Dropped, it writes what the memory has not written yet while its
+/// directory is there: the copies the memory's tasks hold would write it
+/// when the runtime drops them, after the directory is gone, and make it
+/// again (left in the temporary directory).
 struct Setup {
     _root: tempfile::TempDir,
     path: PathBuf,
     memory: CompanionMemory,
     options: MemoryOptions,
+}
+
+impl Drop for Setup {
+    fn drop(&mut self) {
+        let _ = self.memory.flush();
+    }
 }
 
 impl Setup {
@@ -69,7 +79,8 @@ async fn settle() {
 
 #[tokio::test]
 async fn keeps_nothing_at_first_no_memory_block() {
-    let Setup { memory, .. } = setup(answering("A summary."));
+    let kit = setup(answering("A summary."));
+    let memory = &kit.memory;
     assert_eq!(memory.block(), "");
     assert_eq!(memory.epoch(), 0);
 }
@@ -93,7 +104,8 @@ async fn a_calls_words_come_back_after_a_restart() {
 
 #[tokio::test]
 async fn the_block_is_bounded_whatever_is_kept() {
-    let Setup { memory, .. } = setup(Arc::new(|_, _| std::future::pending().boxed()));
+    let kit = setup(Arc::new(|_, _| std::future::pending().boxed()));
+    let memory = &kit.memory;
     for at in 0..MAX_ENTRIES * 3 {
         memory.record(said(&format!("mot {at} {}", "x".repeat(2000))));
     }
@@ -135,7 +147,8 @@ async fn the_end_of_a_call_folds_the_log_into_the_summary() {
 #[tokio::test]
 async fn what_is_said_during_a_summary_stays_after_it() {
     let (compact, finish) = held();
-    let Setup { memory, .. } = setup(compact);
+    let kit = setup(compact);
+    let memory = &kit.memory;
     memory.record(said("premier"));
     memory.call_ended();
     memory.record(said("deuxième"));
@@ -160,9 +173,10 @@ async fn what_is_said_during_a_summary_stays_after_it() {
 
 #[tokio::test]
 async fn a_failed_summary_keeps_the_log() {
-    let Setup { memory, .. } = setup(Arc::new(|_, _| {
+    let kit = setup(Arc::new(|_, _| {
         async { Err("no model".to_owned()) }.boxed()
     }));
+    let memory = &kit.memory;
     memory.record(said("garde ça"));
     memory.call_ended();
     settle().await;
@@ -172,9 +186,10 @@ async fn a_failed_summary_keeps_the_log() {
 
 #[tokio::test]
 async fn a_summary_is_capped() {
-    let Setup { memory, .. } = setup(Arc::new(|_, _| {
+    let kit = setup(Arc::new(|_, _| {
         async { Ok("y".repeat(MAX_SUMMARY_CHARS * 2)) }.boxed()
     }));
+    let memory = &kit.memory;
     memory.record(said("parle"));
     memory.call_ended();
     settle().await;
@@ -263,7 +278,8 @@ async fn reset_forgets_all_keeps_counting_drops_a_summary_in_progress() {
 
 #[tokio::test]
 async fn the_same_answer_heard_twice_is_one_entry_and_gets_its_author() {
-    let Setup { memory, .. } = setup(answering("A summary."));
+    let kit = setup(answering("A summary."));
+    let memory = &kit.memory;
     memory.record(Note::new(MemoryKind::Answer, "Les tests passent."));
     memory.record(Note::new(MemoryKind::Answer, "Les tests passent.").by("roamgate"));
     let entries = memory.entries();
@@ -275,9 +291,10 @@ async fn the_same_answer_heard_twice_is_one_entry_and_gets_its_author() {
 async fn on_compacted_tells_why_and_a_long_log_compacts_on_its_own() {
     let reasons: Arc<Mutex<Vec<CompactReason>>> = Arc::default();
     let kept = reasons.clone();
-    let Setup { memory, .. } = setup_with(answering("résumé"), move |options| {
+    let kit = setup_with(answering("résumé"), move |options| {
         options.on_compacted = Some(Arc::new(move |reason| kept.lock().unwrap().push(reason)));
     });
+    let memory = &kit.memory;
     for at in 0..60 {
         memory.record(said(&format!("phrase {at}")));
     }
@@ -400,7 +417,8 @@ fn recording() -> (Compact, Calls) {
 #[tokio::test]
 async fn forget_asks_a_writing_compaction_with_what_to_forget() {
     let (compact, calls) = recording();
-    let Setup { memory, .. } = setup(compact);
+    let kit = setup(compact);
+    let memory = &kit.memory;
     memory.forget("que je préfère le thé");
     settle().await;
     let calls = calls.lock().unwrap();
@@ -412,7 +430,8 @@ async fn forget_asks_a_writing_compaction_with_what_to_forget() {
 
 #[tokio::test]
 async fn the_block_stays_short_however_long_the_summary() {
-    let Setup { memory, .. } = setup(answering("x"));
+    let kit = setup(answering("x"));
+    let memory = &kit.memory;
     memory.set_summary(&"ligne\n".repeat(2000));
     assert!(js::len16(&memory.block()) < 2000);
 }
@@ -420,7 +439,8 @@ async fn the_block_stays_short_however_long_the_summary() {
 #[tokio::test]
 async fn a_compaction_of_size_alone_does_not_write() {
     let (compact, calls) = recording();
-    let Setup { memory, .. } = setup(compact);
+    let kit = setup(compact);
+    let memory = &kit.memory;
     for i in 0..60 {
         memory.record(Note::new(MemoryKind::Heard, format!("line {i}")));
     }

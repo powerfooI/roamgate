@@ -341,6 +341,11 @@ impl Drop for WriteBehindFile {
             .is_some();
         if pending {
             self.write_now();
+        } else {
+            // A write behind running now ends before this goes: what owns
+            // the directory may remove it right after (a test's TempDir),
+            // and the write would make it again.
+            drop(self.behind.writing.lock());
         }
     }
 }

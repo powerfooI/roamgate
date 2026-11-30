@@ -6,7 +6,8 @@
  * `$ref`s across files, which the checker's validator does not follow. This
  * bundles each RPC and push entry, and the two OpenAPI documents, into a
  * copy whose references are all local (the definitions copied under
- * `$defs`), and hands the copy to the checker's own ContractSchemas.
+ * `$defs`), and hands the copy to the checker's own ContractSchemas, which
+ * reads it whole: the copy is removed once it has.
  */
 import {
   existsSync,
@@ -14,6 +15,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -98,41 +100,46 @@ export function bundle(
 
 export function createRecordCheck(contractDir: string): RecordCheck {
   const copy = mkdtempSync(join(tmpdir(), "roamgate-contract-"));
-  for (const file of [
-    ...filesUnder(join(contractDir, "rpc"), /\.json$/),
-    ...filesUnder(join(contractDir, "push"), /\.json$/),
-  ]) {
-    const defs: Json = {};
-    const document = bundle(
-      read(file),
-      file,
-      defs,
-      (name) => `#/$defs/${name}`,
-    );
-    if (Object.keys(defs).length)
-      document.$defs = { ...((document.$defs as Json) ?? {}), ...defs };
-    const out = join(copy, relative(contractDir, file));
-    mkdirSync(dirname(out), { recursive: true });
-    writeFileSync(out, JSON.stringify(document));
+  let checker: ContractSchemas;
+  try {
+    for (const file of [
+      ...filesUnder(join(contractDir, "rpc"), /\.json$/),
+      ...filesUnder(join(contractDir, "push"), /\.json$/),
+    ]) {
+      const defs: Json = {};
+      const document = bundle(
+        read(file),
+        file,
+        defs,
+        (name) => `#/$defs/${name}`,
+      );
+      if (Object.keys(defs).length)
+        document.$defs = { ...((document.$defs as Json) ?? {}), ...defs };
+      const out = join(copy, relative(contractDir, file));
+      mkdirSync(dirname(out), { recursive: true });
+      writeFileSync(out, JSON.stringify(document));
+    }
+    for (const dir of ["http", "agent-socket"]) {
+      const file = join(contractDir, dir, "openapi.yaml");
+      if (!existsSync(file)) continue;
+      const schemas: Json = {};
+      const document = bundle(
+        read(file),
+        file,
+        schemas,
+        (name) => `#/components/schemas/${name}`,
+      );
+      const components = (document.components ??= {}) as Json;
+      components.schemas = {
+        ...((components.schemas as Json) ?? {}),
+        ...schemas,
+      };
+      mkdirSync(join(copy, dir), { recursive: true });
+      writeFileSync(join(copy, dir, "openapi.json"), JSON.stringify(document));
+    }
+    checker = new ContractSchemas(copy);
+  } finally {
+    rmSync(copy, { recursive: true, force: true });
   }
-  for (const dir of ["http", "agent-socket"]) {
-    const file = join(contractDir, dir, "openapi.yaml");
-    if (!existsSync(file)) continue;
-    const schemas: Json = {};
-    const document = bundle(
-      read(file),
-      file,
-      schemas,
-      (name) => `#/components/schemas/${name}`,
-    );
-    const components = (document.components ??= {}) as Json;
-    components.schemas = {
-      ...((components.schemas as Json) ?? {}),
-      ...schemas,
-    };
-    mkdirSync(join(copy, dir), { recursive: true });
-    writeFileSync(join(copy, dir, "openapi.json"), JSON.stringify(document));
-  }
-  const schemas = new ContractSchemas(copy);
-  return { check: (message) => schemas.check(message) };
+  return { check: (message) => checker.check(message) };
 }

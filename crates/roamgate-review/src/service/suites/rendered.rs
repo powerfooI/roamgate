@@ -56,7 +56,9 @@ fn a_rendered_review_shows_a_relative_path_or_an_http_url() {
 
 #[tokio::test]
 async fn the_same_file_is_one_review_another_file_is_another() {
-    let Kit { service, .. } = setup();
+    let Kit {
+        dir: _dir, service, ..
+    } = setup();
     let open = |path: &str| {
         service
             .open(&json!({"connectionId": "local", "root": "/repo",
@@ -93,7 +95,12 @@ fn a_rendered_part_is_checked_fractions_a_saved_snapshot() {
 
 #[tokio::test]
 async fn the_agent_gets_the_source_lines_the_region_the_moment_and_the_snapshot() {
-    let Kit { service, host, .. } = setup();
+    let Kit {
+        dir: _dir,
+        service,
+        host,
+        ..
+    } = setup();
     let session = service
         .open(&json!({"connectionId": "local", "root": "/repo",
             "target": {"kind": "rendered", "path": "docs/design.md"}, "agent": "Claude", "paneId": "w1:p2"}))

@@ -245,12 +245,14 @@ impl RecorderHost for FakeHerdr {
 // --- The harness ---------------------------------------------------------
 
 struct Harness {
-    _dir: tempfile::TempDir,
     root: PathBuf,
     context: DataContext,
     clock: Arc<ManualClock>,
     herdr: FakeHerdr,
     recorder: ActivityRecorder,
+    // Last: dropped after what still has files open in it (Windows
+    // cannot remove an open file).
+    _dir: tempfile::TempDir,
 }
 
 fn settings(change: impl FnOnce(&mut ActivitySettings)) -> ActivitySettings {
@@ -264,7 +266,7 @@ fn settings(change: impl FnOnce(&mut ActivitySettings)) -> ActivitySettings {
 
 impl Harness {
     fn new(settings: ActivitySettings) -> Self {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = roamgate_base::stale_temp::tempdir_until_thread_exit();
         let context = DataContext::new(dir.path(), Platform::Unix, None);
         let root = dir.path().join("roamgate");
         let clock = ManualClock::at(T0);

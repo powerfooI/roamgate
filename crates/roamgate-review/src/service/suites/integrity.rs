@@ -83,7 +83,9 @@ async fn removing_a_review_keeps_its_images_for_the_lists_undo() {
 
 #[tokio::test]
 async fn an_import_is_rebuilt_field_by_field_ids_that_are_not_ours_are_refused() {
-    let Kit { service, .. } = plain();
+    let Kit {
+        dir: _dir, service, ..
+    } = plain();
     for id in [
         json!("../.."),
         json!(""),
@@ -130,7 +132,9 @@ async fn an_import_is_rebuilt_field_by_field_ids_that_are_not_ours_are_refused()
 
 #[tokio::test]
 async fn an_import_never_takes_over_another_connections_review() {
-    let Kit { service, .. } = plain();
+    let Kit {
+        dir: _dir, service, ..
+    } = plain();
     let theirs = open_plain(&service);
     let error = service
         .import_session(&json!({"connectionId": "other", "snapshot": {"session": {
@@ -147,7 +151,9 @@ fn import_with(id: &str, threads: Vec<Value>) -> Value {
 
 #[tokio::test]
 async fn an_import_with_too_many_threads_is_refused_before_anything_is_kept() {
-    let Kit { service, .. } = plain();
+    let Kit {
+        dir: _dir, service, ..
+    } = plain();
     let id = "0123456789abcdef";
     let thread = json!({"sessionId": id, "comments": [{"author": "you", "body": "x"}]});
     let error = service
@@ -178,7 +184,9 @@ async fn an_import_with_an_invalid_thread_keeps_nothing() {
 
 #[tokio::test]
 async fn an_import_keeps_only_the_reviews_own_threads() {
-    let Kit { service, .. } = plain();
+    let Kit {
+        dir: _dir, service, ..
+    } = plain();
     let id = "0123456789abcdef";
     let back = service
         .import_session(&import_with(
@@ -198,7 +206,9 @@ async fn an_import_keeps_only_the_reviews_own_threads() {
 
 #[tokio::test]
 async fn a_review_past_the_limit_is_not_imported() {
-    let Kit { service, .. } = limited(3);
+    let Kit {
+        dir: _dir, service, ..
+    } = limited(3);
     for index in 0..3 {
         worktree(&service, &format!("/repo/{index}")).unwrap();
     }
@@ -214,7 +224,9 @@ async fn a_review_past_the_limit_is_not_imported() {
 
 #[tokio::test]
 async fn a_new_review_past_the_limit_is_refused_saying_how_to_make_room() {
-    let Kit { service, .. } = limited(2);
+    let Kit {
+        dir: _dir, service, ..
+    } = limited(2);
     for index in 0..2 {
         worktree(&service, &format!("/repo/{index}")).unwrap();
     }
@@ -227,7 +239,9 @@ async fn a_new_review_past_the_limit_is_refused_saying_how_to_make_room() {
 
 #[tokio::test]
 async fn a_work_items_review_is_opened_past_the_limit() {
-    let Kit { service, .. } = limited(1);
+    let Kit {
+        dir: _dir, service, ..
+    } = limited(1);
     worktree(&service, "/repo").unwrap();
     let work = service
         .open(&json!({"connectionId": "local", "root": "/repo", "target": {"kind": "work", "item": "0123abcd"}, "raise": false}))
@@ -246,7 +260,12 @@ async fn a_work_items_review_is_opened_past_the_limit() {
 
 #[tokio::test]
 async fn a_work_items_review_is_found_without_listing_every_review() {
-    let Kit { service, clock, .. } = plain();
+    let Kit {
+        dir: _dir,
+        service,
+        clock,
+        ..
+    } = plain();
     let work_on = |connection: &str, item: &str| {
         clock.advance(1_000);
         service
@@ -317,7 +336,9 @@ async fn a_restored_thread_cannot_overwrite_another_reviews_thread() {
 
 #[tokio::test]
 async fn restoring_threads_past_the_limit_is_refused() {
-    let Kit { service, .. } = plain();
+    let Kit {
+        dir: _dir, service, ..
+    } = plain();
     let session = open_plain(&service);
     let params =
         json!({"sessionId": session.id, "thread": {"comments": [{"author": "you", "body": "x"}]}});
@@ -392,7 +413,9 @@ async fn a_review_removed_while_its_diff_loads_stays_removed() {
 #[tokio::test]
 async fn an_older_diff_answering_late_does_not_overwrite_the_head_last_seen() {
     let (host, waiting) = deferred();
-    let Kit { service, .. } = kit(host, Options::default());
+    let Kit {
+        dir: _dir, service, ..
+    } = kit(host, Options::default());
     let session = open_plain(&service);
     let diff = |service: &ReviewService| {
         let service = service.clone();
@@ -471,7 +494,9 @@ async fn a_refused_update_changes_nothing() {
 /// Windows path is the review's root as written.
 #[tokio::test]
 async fn the_browser_opens_a_review_of_a_windows_path_it_picked() {
-    let Kit { service, .. } = plain();
+    let Kit {
+        dir: _dir, service, ..
+    } = plain();
     let opened = service
         .open(
             &json!({"connectionId": "local", "workspaceId": "w1", "root": "C:/work/repo",
@@ -532,7 +557,9 @@ async fn a_reviews_diff_asked_as_a_summary_reads_its_files_list_and_its_files_a_
         })),
         ..Host::default()
     };
-    let Kit { service, .. } = kit(host, Options::default());
+    let Kit {
+        dir: _dir, service, ..
+    } = kit(host, Options::default());
     let session = open_plain(&service);
     let id = session.id.clone();
     let summary = service

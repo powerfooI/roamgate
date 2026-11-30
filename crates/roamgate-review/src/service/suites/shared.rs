@@ -63,7 +63,9 @@ fn told(pushes: &std::sync::Mutex<Vec<Value>>) -> Vec<String> {
 
 #[tokio::test]
 async fn a_thread_made_in_either_view_shows_in_the_other() {
-    let Kit { service, .. } = setup();
+    let Kit {
+        dir: _dir, service, ..
+    } = setup();
     let rendered = open(&service, json!({"kind": "rendered", "path": "plan.md"}));
     let code = open(
         &service,
@@ -114,7 +116,10 @@ async fn a_thread_made_in_either_view_shows_in_the_other() {
 #[tokio::test]
 async fn a_change_in_one_review_is_pushed_to_the_reviews_showing_its_threads() {
     let Kit {
-        service, pushes, ..
+        dir: _dir,
+        service,
+        pushes,
+        ..
     } = setup();
     let rendered = open(&service, json!({"kind": "rendered", "path": "plan.md"}));
     let code = open(&service, json!({"kind": "worktree"}));
@@ -145,7 +150,12 @@ async fn a_change_in_one_review_is_pushed_to_the_reviews_showing_its_threads() {
 
 #[tokio::test]
 async fn replies_resolve_and_reopen_from_the_other_view_go_to_the_threads_review_delivered_once() {
-    let Kit { service, host, .. } = setup();
+    let Kit {
+        dir: _dir,
+        service,
+        host,
+        ..
+    } = setup();
     let rendered = open(&service, json!({"kind": "rendered", "path": "plan.md"}));
     let code = open(
         &service,
@@ -223,7 +233,9 @@ async fn replies_resolve_and_reopen_from_the_other_view_go_to_the_threads_review
 
 #[tokio::test]
 async fn a_sub_thread_on_a_part_of_a_shared_threads_comment_lives_in_that_threads_review() {
-    let Kit { service, .. } = setup();
+    let Kit {
+        dir: _dir, service, ..
+    } = setup();
     let rendered = open(&service, json!({"kind": "rendered", "path": "plan.md"}));
     let code = open(&service, json!({"kind": "worktree"}));
     let thread = service
@@ -246,7 +258,10 @@ async fn a_sub_thread_on_a_part_of_a_shared_threads_comment_lives_in_that_thread
 #[tokio::test]
 async fn a_checkouts_code_reviews_show_each_others_threads_whatever_they_compare() {
     let Kit {
-        service, pushes, ..
+        dir: _dir,
+        service,
+        pushes,
+        ..
     } = setup();
     let worktree = open(&service, json!({"kind": "worktree"}));
     let branch = open(
@@ -347,7 +362,9 @@ async fn a_checkouts_code_reviews_show_each_others_threads_whatever_they_compare
 
 #[tokio::test]
 async fn a_merge_requests_review_of_the_checkout_lists_only_its_own_threads() {
-    let Kit { service, .. } = setup();
+    let Kit {
+        dir: _dir, service, ..
+    } = setup();
     let worktree = open(&service, json!({"kind": "worktree"}));
     let branch = open(
         &service,
@@ -379,7 +396,12 @@ async fn a_merge_requests_review_of_the_checkout_lists_only_its_own_threads() {
 
 #[tokio::test]
 async fn a_draft_the_agent_answered_in_is_talked_through_the_users_next_reply_reaches_the_agent() {
-    let Kit { service, host, .. } = setup();
+    let Kit {
+        dir: _dir,
+        service,
+        host,
+        ..
+    } = setup();
     let branch = open(
         &service,
         json!({"kind": "range", "base": "origin/main", "head": "HEAD"}),

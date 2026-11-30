@@ -157,7 +157,9 @@ fn held(service: &ReviewService) -> Vec<(i64, String, String)> {
 
 #[tokio::test]
 async fn each_note_goes_to_the_review_of_what_it_is_on() {
-    let Kit { service, .. } = setup();
+    let Kit {
+        dir: _dir, service, ..
+    } = setup();
     let worktree = write(&service, &diff_note(), None, 1, false)
         .await
         .unwrap()
@@ -195,7 +197,9 @@ async fn each_note_goes_to_the_review_of_what_it_is_on() {
 
 #[tokio::test]
 async fn thread_ids_are_16_hexadecimal_digits_the_same_for_the_same_note() {
-    let Kit { service, .. } = setup();
+    let Kit {
+        dir: _dir, service, ..
+    } = setup();
     let id = thread_id("a");
     assert_eq!(id.len(), 16);
     assert!(
@@ -213,7 +217,12 @@ async fn thread_ids_are_16_hexadecimal_digits_the_same_for_the_same_note() {
 
 #[tokio::test]
 async fn a_note_read_back_compiles_word_for_word_as_it_did() {
-    let Kit { service, clock, .. } = setup();
+    let Kit {
+        dir: _dir,
+        service,
+        clock,
+        ..
+    } = setup();
     let notes = [
         file_note("f1", "On the file"),
         diff_note(),
@@ -243,11 +252,17 @@ async fn a_note_read_back_compiles_word_for_word_as_it_did() {
         order.into_iter().map(|(_, body)| body).collect::<Vec<_>>(),
         vec!["On the file", "Why int?", "Fix this"]
     );
+    quiesce(&service).await;
 }
 
 #[tokio::test]
 async fn a_comment_is_its_reviews_thread_and_goes_to_the_workspaces_agent() {
-    let Kit { service, host, .. } = setup();
+    let Kit {
+        dir: _dir,
+        service,
+        host,
+        ..
+    } = setup();
     let (opened, thread) = write(&service, &diff_note(), AGENT, 1, false)
         .await
         .unwrap();
@@ -275,7 +290,12 @@ fn worktree_with_agent(service: &ReviewService, agent: bool) -> String {
 
 #[tokio::test]
 async fn a_review_held_until_send_holds_the_comments_written_in_the_views_too() {
-    let Kit { service, host, .. } = setup();
+    let Kit {
+        dir: _dir,
+        service,
+        host,
+        ..
+    } = setup();
     let id = worktree_with_agent(&service, true);
     service
         .update(&json!({"sessionId": id, "holdComments": true}))
@@ -296,7 +316,12 @@ async fn a_review_held_until_send_holds_the_comments_written_in_the_views_too() 
 
 #[tokio::test]
 async fn a_review_that_does_not_send_to_the_agent_takes_a_review_comment() {
-    let Kit { service, host, .. } = setup();
+    let Kit {
+        dir: _dir,
+        service,
+        host,
+        ..
+    } = setup();
     let id = worktree_with_agent(&service, false);
     service
         .update(&json!({"sessionId": id, "autoSend": false}))
@@ -312,7 +337,12 @@ async fn a_review_that_does_not_send_to_the_agent_takes_a_review_comment() {
 
 #[tokio::test]
 async fn a_terminal_comment_still_waits_in_review_feedback() {
-    let Kit { service, host, .. } = setup();
+    let Kit {
+        dir: _dir,
+        service,
+        host,
+        ..
+    } = setup();
     let (_, thread) = write(&service, &terminal_note(false), AGENT, 1, false)
         .await
         .unwrap();
@@ -331,7 +361,12 @@ async fn a_terminal_comment_still_waits_in_review_feedback() {
 #[tokio::test]
 async fn comments_held_before_wait_for_send_with_a_terminals_and_the_hand_off_delivers_nothing_twice()
  {
-    let Kit { service, host, .. } = setup();
+    let Kit {
+        dir: _dir,
+        service,
+        host,
+        ..
+    } = setup();
     let id = worktree_with_agent(&service, false);
     service
         .add_thread(&json!({"sessionId": id, "kind": "discussion", "anchor": {"path": "src/a.c", "line": 7,
@@ -370,7 +405,12 @@ async fn comments_held_before_wait_for_send_with_a_terminals_and_the_hand_off_de
 
 #[tokio::test]
 async fn a_terminal_comment_on_an_agents_pane_is_held_in_that_agents_chat_review() {
-    let Kit { service, host, .. } = setup();
+    let Kit {
+        dir: _dir,
+        service,
+        host,
+        ..
+    } = setup();
     let chat = service
         .open(
             &json!({"connectionId": "local", "workspaceId": "w1", "root": "/repo",
@@ -391,7 +431,9 @@ async fn a_terminal_comment_on_an_agents_pane_is_held_in_that_agents_chat_review
     sleep(30).await;
     assert!(host.texts().is_empty());
     let Kit {
-        service: second, ..
+        dir: _dir,
+        service: second,
+        ..
     } = setup();
     let (first, _) = write(&second, &terminal_note(true), AGENT, 1, false)
         .await
@@ -414,7 +456,12 @@ async fn a_terminal_comment_on_an_agents_pane_is_held_in_that_agents_chat_review
 
 #[tokio::test]
 async fn a_file_an_agent_opened_hears_comments_at_once() {
-    let Kit { service, host, .. } = setup();
+    let Kit {
+        dir: _dir,
+        service,
+        host,
+        ..
+    } = setup();
     service
         .open(&json!({"connectionId": "local", "root": "/repo", "workspaceId": "w1",
             "target": {"kind": "rendered", "path": "docs/plan.md"}, "agent": "Claude", "paneId": "w1:p1"}))
@@ -430,7 +477,9 @@ async fn a_file_an_agent_opened_hears_comments_at_once() {
 
 #[tokio::test]
 async fn migration_a_note_the_server_refuses_stays() {
-    let Kit { service, .. } = setup();
+    let Kit {
+        dir: _dir, service, ..
+    } = setup();
     let mut moved = Vec::new();
     let mut kept = Vec::new();
     for (at, note) in [
@@ -456,7 +505,9 @@ async fn migration_a_note_the_server_refuses_stays() {
 
 #[tokio::test]
 async fn migration_a_note_with_no_words_stays_the_users_draft() {
-    let Kit { service, .. } = setup();
+    let Kit {
+        dir: _dir, service, ..
+    } = setup();
     let error = write(&service, &file_note("n1", "   "), None, 1, false)
         .await
         .unwrap_err();
@@ -466,7 +517,9 @@ async fn migration_a_note_with_no_words_stays_the_users_draft() {
 
 #[tokio::test]
 async fn migration_a_page_closed_mid_way_loses_nothing_and_writes_nothing_twice() {
-    let Kit { service, .. } = setup();
+    let Kit {
+        dir: _dir, service, ..
+    } = setup();
     let notes = [
         file_note("n1", "first"),
         file_note("n2", "second"),
@@ -485,7 +538,12 @@ async fn migration_a_page_closed_mid_way_loses_nothing_and_writes_nothing_twice(
 #[tokio::test]
 async fn migration_each_note_becomes_a_held_thread_of_its_review_a_terminals_in_its_agents_chat_review()
  {
-    let Kit { service, host, .. } = setup();
+    let Kit {
+        dir: _dir,
+        service,
+        host,
+        ..
+    } = setup();
     let notes = [file_note("n1", "first"), diff_note(), terminal_note(true)];
     for (at, note) in notes.iter().enumerate() {
         write(&service, note, AGENT, 10 + at as i64, true)

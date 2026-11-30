@@ -135,6 +135,26 @@ struct Env {
     _dir: tempfile::TempDir,
 }
 
+/// The derives effort.set started in tasks of their own, finished before
+/// the directory goes: one still running on another worker writes its
+/// derived.json there after, and leaves it in the temporary directory.
+/// (A current-thread runtime drops them unpolled with the test.)
+impl Drop for Env {
+    fn drop(&mut self) {
+        let running: Vec<_> = self.service.state().running.values().cloned().collect();
+        if running.is_empty() {
+            return;
+        }
+        if let Ok(handle) = tokio::runtime::Handle::try_current()
+            && handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread
+        {
+            tokio::task::block_in_place(|| {
+                handle.block_on(futures_util::future::join_all(running))
+            });
+        }
+    }
+}
+
 fn group_tree(workspace: Value) -> Value {
     json!({"version": 1, "nodes": [
         {"id": "g1", "kind": "group", "parent": null, "label": "Big"},

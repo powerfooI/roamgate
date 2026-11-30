@@ -305,7 +305,7 @@ mod tests {
 
     #[test]
     fn sessions_and_threads_come_back_after_reopening() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = roamgate_base::stale_temp::tempdir_until_thread_exit();
         let storage = open(dir.path());
         storage.save_session_value(&session("s1", AT)).unwrap();
         storage
@@ -341,7 +341,7 @@ mod tests {
 
     #[test]
     fn a_copy_is_read_while_the_owner_keeps_its_file_open() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = roamgate_base::stale_temp::tempdir_until_thread_exit();
         let owner = open(dir.path());
         owner.save_session_value(&session("s1", AT)).unwrap();
         owner.save_thread_value(&thread("t1", "s1", "a")).unwrap();
@@ -362,7 +362,7 @@ mod tests {
 
     #[test]
     fn deleting_a_session_deletes_its_threads() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = roamgate_base::stale_temp::tempdir_until_thread_exit();
         let storage = open(dir.path());
         storage.save_session_value(&session("s1", AT)).unwrap();
         storage.save_thread_value(&thread("t1", "s1", "a")).unwrap();
@@ -384,7 +384,7 @@ mod tests {
 
     #[test]
     fn a_thread_id_of_another_review_is_refused_and_that_thread_kept() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = roamgate_base::stale_temp::tempdir_until_thread_exit();
         let storage = open(dir.path());
         storage.save_session_value(&session("s1", AT)).unwrap();
         storage.save_session_value(&session("s2", AT)).unwrap();
@@ -406,7 +406,7 @@ mod tests {
 
     #[test]
     fn a_reviews_threads_are_only_those_that_name_it() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = roamgate_base::stale_temp::tempdir_until_thread_exit();
         let storage = open(dir.path());
         storage.save_session_value(&session("s1", AT)).unwrap();
         storage.save_session_value(&session("s2", AT)).unwrap();
@@ -438,7 +438,7 @@ mod tests {
 
     #[test]
     fn a_row_that_does_not_parse_is_skipped() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = roamgate_base::stale_temp::tempdir_until_thread_exit();
         let storage = open(dir.path());
         storage.save_session_value(&session("s1", AT)).unwrap();
         storage
@@ -464,7 +464,7 @@ mod tests {
 
     #[test]
     fn a_database_from_an_unknown_version_is_refused() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = roamgate_base::stale_temp::tempdir_until_thread_exit();
         drop(open(dir.path()));
         raw(dir.path(), |db| {
             db.execute_batch("PRAGMA user_version = 99").unwrap();
@@ -476,7 +476,7 @@ mod tests {
 
     #[test]
     fn typed_records_round_trip_through_the_rows() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = roamgate_base::stale_temp::tempdir_until_thread_exit();
         let storage = open(dir.path());
         let stored = json!({
             "id": "0123456789abcdef", "connectionId": "local", "workspaceId": "w1",

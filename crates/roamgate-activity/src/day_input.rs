@@ -285,7 +285,7 @@ mod tests {
 
     #[test]
     fn excluded_connections_and_subjects_leave_as_anonymous_excluded_gaps() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = roamgate_base::stale_temp::tempdir_until_thread_exit();
         let context = DataContext::new(dir.path(), Platform::Unix, None);
         let directory = dir.path().join("roamgate");
         let start = day_bounds("2026-11-02", "00:00").0;

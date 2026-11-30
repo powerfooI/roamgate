@@ -8,6 +8,7 @@
 //! | [`node`] | node mode: the home's origin, the node's own data root | (none) |
 //! | [`private`] | 0700 directories, 0600 files, no symlinks, single links | the private-file checks |
 //! | [`process`] | whether a pid is alive | `process.kill(pid, 0)` |
+//! | [`stale_temp`] | run temp directories named by their process; a dead run's swept | scripts/stale-temp.ts |
 //! | [`json_store`] | `AtomicJsonStore`: versioned JSON files, tmp, fsync, rename | the tmp-and-rename writers |
 //! | [`sqlite`] | `SqliteDb::open`: PRAGMAs, user_version, safe path | the SQLite open paths |
 //! | [`lock`] | the mkdir lock proper-lockfile takes, shared with the Bun server | proper-lockfile |
@@ -50,5 +51,6 @@ pub mod secrets;
 pub mod session_secret;
 pub mod settings;
 pub mod sqlite;
+pub mod stale_temp;
 pub mod swr;
 pub mod unix_socket;

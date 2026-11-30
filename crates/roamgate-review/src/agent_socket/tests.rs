@@ -265,10 +265,12 @@ impl Drop for Setup {
 fn temp(prefix: &str) -> tempfile::TempDir {
     // Short paths: unix sockets are limited to about 100 bytes. Its real
     // path: macOS's /tmp is a link, and data paths refuse links.
-    tempfile::Builder::new()
-        .prefix(prefix)
-        .tempdir_in(roamgate_base::paths::short_temp_root())
-        .unwrap()
+    roamgate_base::stale_temp::until_thread_exit(
+        tempfile::Builder::new()
+            .prefix(prefix)
+            .tempdir_in(roamgate_base::paths::short_temp_root())
+            .unwrap(),
+    )
 }
 
 fn service_in(dir: &Path, panes: Arc<Panes>) -> ReviewService {
@@ -2462,7 +2464,7 @@ fn run_setup(home: &Path) -> std::process::Output {
 #[test]
 fn the_host_setup_installs_the_client_once_and_names_the_socket() {
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
-    let home = tempfile::tempdir().unwrap();
+    let home = roamgate_base::stale_temp::tempdir_until_thread_exit();
     let first = run_setup(home.path());
     assert_eq!(String::from_utf8_lossy(&first.stderr), "");
     assert_eq!(
@@ -2499,7 +2501,7 @@ fn the_host_setup_installs_the_client_once_and_names_the_socket() {
 #[cfg(unix)]
 #[test]
 fn the_host_setup_links_the_skill_and_client_not_over_the_users() {
-    let home = tempfile::tempdir().unwrap();
+    let home = roamgate_base::stale_temp::tempdir_until_thread_exit();
     let h = home.path();
     for dir in [".claude/skills", ".codex/skills", ".local/bin"] {
         std::fs::create_dir_all(h.join(dir)).unwrap();
@@ -2590,7 +2592,7 @@ async fn a_staged_socket_moves_over_the_path_another_server_listens_on() {
 #[test]
 fn without_symbolic_links_the_skill_is_a_junction_and_the_client_a_copy() {
     use super::server::place_link;
-    let home = tempfile::tempdir().unwrap();
+    let home = roamgate_base::stale_temp::tempdir_until_thread_exit();
     let ours = home.path().join(".cache").join("roamgate");
     let skill = ours.join("skills").join("roamgate-review");
     std::fs::create_dir_all(&skill).unwrap();

@@ -1537,7 +1537,13 @@ async fn does_not_let_an_older_failed_capture_erase_a_newer_same_root_baseline()
 async fn preserves_the_real_index_in_a_linked_worktree() {
     let repo = init_repository();
     let cx = local();
-    let linked = PathBuf::from(format!("{}-linked", repo.path()));
+    // Beside the repository, in a directory of its own: removed with it
+    // whatever the test's outcome.
+    let beside = tempfile::Builder::new()
+        .prefix("herdr-last-step-linked-")
+        .tempdir()
+        .unwrap();
+    let linked = beside.path().join("linked");
     let linked_path = linked.to_str().unwrap().to_owned();
     write(&repo.root, "tracked.txt", "base\n");
     git(&repo.root, &["add", "tracked.txt"]);
@@ -1564,7 +1570,6 @@ async fn preserves_the_real_index_in_a_linked_worktree() {
         e["path"] == "staged.txt" && e["kind"] == "last-step" && e["status"] == "modified"
     }));
     git(&repo.root, &["worktree", "remove", "--force", &linked_path]);
-    let _ = fs::remove_dir_all(&linked);
 }
 
 #[tokio::test]

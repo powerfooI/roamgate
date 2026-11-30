@@ -16,7 +16,7 @@ fn at(hours: i64, minutes: i64) -> i64 {
 }
 
 fn directory() -> (tempfile::TempDir, DataContext, PathBuf) {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = roamgate_base::stale_temp::tempdir_until_thread_exit();
     let context = DataContext::new(dir.path(), Platform::Unix, None);
     let path = dir.path().join("roamgate");
     (dir, context, path)

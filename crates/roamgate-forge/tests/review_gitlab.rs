@@ -264,7 +264,8 @@ struct Setup {
 }
 
 fn make_in(options: Options, dir: Option<Arc<tempfile::TempDir>>) -> Setup {
-    let dir = dir.unwrap_or_else(|| Arc::new(tempfile::tempdir().unwrap()));
+    let dir =
+        dir.unwrap_or_else(|| Arc::new(roamgate_base::stale_temp::tempdir_until_thread_exit()));
     let glab = Arc::new(Glab::default());
     let clock = Arc::new(TokioClock::starting_at(1_767_182_400_000));
     let runner: Arc<dyn ForgeRunner> = Arc::new(Runner {
@@ -336,7 +337,9 @@ fn gate() -> (watch::Sender<bool>, watch::Receiver<bool>) {
 #[tokio::test]
 async fn the_security_guard_holds_before_gitlab_answered() {
     let down = Arc::new(Mutex::new(true));
-    let Setup { service, .. } = make(Options {
+    let Setup {
+        dir: _dir, service, ..
+    } = make(Options {
         fail: Some(down.clone()),
         ..Options::default()
     });
@@ -438,7 +441,9 @@ async fn a_numeric_project_id_is_judged_by_the_project_gitlab_names() {
 #[tokio::test]
 async fn watch_and_handoff_never_carry_a_security_merge_requests_review() {
     let prompts: Arc<Mutex<Vec<String>>> = Arc::default();
-    let Setup { service, .. } = make(Options {
+    let Setup {
+        dir: _dir, service, ..
+    } = make(Options {
         prompts: Some(prompts.clone()),
         ..Options::default()
     });
@@ -554,7 +559,12 @@ fn notes(glab: &Glab) -> Vec<String> {
 #[tokio::test]
 async fn two_pushes_at_once_send_each_draft_once() {
     let (open, gate) = gate();
-    let Setup { service, glab, .. } = make(Options {
+    let Setup {
+        dir: _dir,
+        service,
+        glab,
+        ..
+    } = make(Options {
         web_project: Some("g/p"),
         hold: Some(holding(gate, None)),
         ..Options::default()
@@ -593,7 +603,12 @@ async fn a_draft_edited_or_deleted_while_it_is_sent_stays_as_the_user_left_it() 
     let held = current.clone();
     let hold: Hold =
         Arc::new(move |method| (method == "POST").then(|| held.lock().unwrap().clone()));
-    let Setup { service, glab, .. } = make(Options {
+    let Setup {
+        dir: _dir,
+        service,
+        glab,
+        ..
+    } = make(Options {
         web_project: Some("g/p"),
         hold: Some(hold),
         ..Options::default()
@@ -742,7 +757,12 @@ async fn an_overall_comment_gitlab_refused_is_kept_and_sent_with_the_drafts() {
 #[tokio::test]
 async fn overall_comments_saved_at_once_make_one_draft() {
     let (open, gate) = gate();
-    let Setup { service, glab, .. } = make(Options {
+    let Setup {
+        dir: _dir,
+        service,
+        glab,
+        ..
+    } = make(Options {
         web_project: Some("g/p"),
         hold: Some(holding(gate, None)),
         ..Options::default()
@@ -798,7 +818,12 @@ fn range_diff() -> Value {
 
 #[tokio::test]
 async fn a_range_comment_goes_to_gitlab_as_a_line_range_from_the_diff() {
-    let Setup { service, glab, .. } = make(Options {
+    let Setup {
+        dir: _dir,
+        service,
+        glab,
+        ..
+    } = make(Options {
         web_project: Some("g/p"),
         diff: Some(range_diff()),
         ..Options::default()
@@ -856,7 +881,12 @@ async fn a_range_comment_goes_to_gitlab_as_a_line_range_from_the_diff() {
 
 #[tokio::test]
 async fn a_range_comments_diff_is_its_files_alone_read_whole_no_patch_cap() {
-    let Setup { service, host, .. } = make(Options {
+    let Setup {
+        dir: _dir,
+        service,
+        host,
+        ..
+    } = make(Options {
         web_project: Some("g/p"),
         diff: Some(range_diff()),
         ..Options::default()
@@ -883,7 +913,12 @@ async fn a_range_comments_diff_is_its_files_alone_read_whole_no_patch_cap() {
 #[tokio::test]
 async fn a_poll_of_an_unchanged_merge_request_reads_only_the_merge_request() {
     let updated = Arc::new(Mutex::new("2026-11-02T10:00:00Z".to_owned()));
-    let Setup { service, glab, .. } = make(Options {
+    let Setup {
+        dir: _dir,
+        service,
+        glab,
+        ..
+    } = make(Options {
         web_project: Some("g/p"),
         updated_at: Some(updated.clone()),
         ..Options::default()
@@ -922,7 +957,12 @@ async fn a_poll_of_an_unchanged_merge_request_reads_only_the_merge_request() {
 
 #[tokio::test]
 async fn make_it_mine_an_agents_thread_becomes_the_users_draft_on_the_users_word_only() {
-    let Setup { service, glab, .. } = make(Options {
+    let Setup {
+        dir: _dir,
+        service,
+        glab,
+        ..
+    } = make(Options {
         web_project: Some("g/p"),
         ..Options::default()
     });
@@ -990,7 +1030,12 @@ async fn make_it_mine_an_agents_thread_becomes_the_users_draft_on_the_users_word
 async fn make_it_mine_takes_an_agents_draft_of_a_local_review_shown_in_the_merge_requests_review() {
     // The local review's branch is the merge request's source: its agent's
     // drafts learn they are pending for that merge request.
-    let Setup { service, glab, .. } = make(Options {
+    let Setup {
+        dir: _dir,
+        service,
+        glab,
+        ..
+    } = make(Options {
         web_project: Some("g/p"),
         checkout: true,
         ..Options::default()
@@ -1039,7 +1084,12 @@ async fn make_it_mine_takes_an_agents_draft_of_a_local_review_shown_in_the_merge
 #[tokio::test]
 async fn a_rendered_file_and_its_merge_requests_review_share_their_threads_only_the_users_drafts_go_to_gitlab()
  {
-    let Setup { service, glab, .. } = make(Options::default());
+    let Setup {
+        dir: _dir,
+        service,
+        glab,
+        ..
+    } = make(Options::default());
     let mr = open_mr(&service, "gnome/glib", json!({}));
     let rendered = service
         .open(&json!({

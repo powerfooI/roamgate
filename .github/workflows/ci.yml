@@ -34,7 +34,16 @@ jobs:
       - run: bun run typecheck
       - run: bun run typecheck:bun
       - run: bun run build:site
+      # The tests in an empty temporary directory of their own, which they
+      # must leave empty (scripts/check-temp-clean.sh).
+      - name: Temporary directory
+        run: |
+          mkdir -p "$RUNNER_TEMP/tests-tmp"
+          echo "TMPDIR=$RUNNER_TEMP/tests-tmp" >> "$GITHUB_ENV"
       - run: bun run test:quick
+      - name: Nothing left in the temporary directory
+        if: ${{ !cancelled() }}
+        run: bash scripts/check-temp-clean.sh "$TMPDIR"
 
   # The PowerShell installers run only here: Windows' own PowerShell and
   # System32 tar.exe, with the zip packages Windows gets.

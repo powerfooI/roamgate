@@ -12,9 +12,11 @@ use super::*;
 const NOW: f64 = 1_794_830_400_000.0;
 
 struct Seeded {
-    home: tempfile::TempDir,
     runtime: CliRuntime,
     data: PathBuf,
+    // Last: dropped after what still has files open in it (Windows
+    // cannot remove an open file).
+    home: tempfile::TempDir,
 }
 
 impl Seeded {
@@ -51,7 +53,7 @@ impl Seeded {
 /// A home with settings.json and one effort's files, as the server leaves
 /// them.
 fn seeded() -> Seeded {
-    let home = tempfile::tempdir().unwrap();
+    let home = roamgate_base::stale_temp::tempdir_until_thread_exit();
     let data = home.path().join(".config").join("roamgate");
     let effort = data.join("mr-reviews").join("efforts").join("e1");
     std::fs::create_dir_all(&effort).unwrap();
