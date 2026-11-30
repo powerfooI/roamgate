@@ -29,7 +29,7 @@ import { FilesystemBrowser } from "./FilesystemBrowser";
 import { createFileSearchMatcher } from "../fileSearch";
 import { connectionHttpPath } from "../connectionHttp";
 import { connectionStorageKey } from "../connectionStorage";
-import { downloadFileFromUrl } from "../downloadFile";
+import { downloadFileFromUrl, fileDownloadNotice } from "../downloadFile";
 import {
   lastStepCompletionKey,
   subscribeLastStepCompletion,
@@ -1209,23 +1209,25 @@ function FileExplorerContent({
     );
     url.searchParams.set("workspace_id", workspace.workspace_id);
     url.searchParams.set("path", entry.path);
-    if (/^(?:\/|[a-z]:[\\/])/i.test(entry.path))
+    if (!isWorkspaceRelativePath(entry.path))
       url.searchParams.set("scope", "filesystem");
     const filename =
       entry.type === "directory"
         ? `${entry.name || "download"}.tar.gz`
         : entry.name || "download";
-    void downloadFileFromUrl({ url: url.toString(), filename }).then(
-      (result) => {
-        if (result === "shared" || !connectionClient.isCurrent()) return;
-        store.notify({
-          kind: "info",
-          message: "Download started",
-          detail: entry.path,
-          autoDismissMs: 5000,
-        });
-      },
-    );
+    void downloadFileFromUrl({
+      url: url.toString(),
+      filename,
+      ...(entry.type === "directory" ? {} : { size: entry.size }),
+    }).then((result) => {
+      const notice = fileDownloadNotice(result);
+      if (!notice || !connectionClient.isCurrent()) return;
+      store.notify({
+        detail: entry.path,
+        ...notice,
+        ...(notice.kind === "info" ? { autoDismissMs: 5000 } : {}),
+      });
+    });
   };
 
   const markDeletePath = (path: string, deleting: boolean) => {

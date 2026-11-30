@@ -23,7 +23,8 @@ if (process.env.ROAMGATE_DOWNLOAD_DOM_TEST !== "1") {
 async function registerDownloadTests() {
   const browser = new Window({ url: "http://localhost" });
   let standalone = false;
-  const opened = mock(() => null);
+  // A window the browser opened; null when it blocked it.
+  const opened = mock((): { opener: unknown } | null => ({ opener: {} }));
   const shared = mock<Navigator["share"]>(async () => {});
   const canShare = mock(() => true);
   const fetched = mock(
@@ -36,7 +37,7 @@ async function registerDownloadTests() {
       }),
   );
   const anchored = mock((link: { href: string; download: string }) => link);
-  browser.open = opened;
+  browser.open = opened as unknown as typeof browser.open;
   browser.matchMedia = (() => ({
     matches: standalone,
   })) as unknown as typeof browser.matchMedia;
@@ -70,10 +71,11 @@ async function registerDownloadTests() {
     "./layoutPreferences"
   );
   initializeLayoutPreferences();
-  const download = () =>
+  const download = (size?: number) =>
     downloadFileFromUrl({
       url: "http://localhost/api/file",
       filename: "fallback.txt",
+      ...(size === undefined ? {} : { size }),
     });
   beforeEach(() => {
     browser.location.href = "http://localhost";
@@ -86,7 +88,8 @@ async function registerDownloadTests() {
       },
       maxTouchPoints: { value: 5, configurable: true },
     });
-    opened.mockClear();
+    opened.mockReset();
+    opened.mockImplementation(() => ({ opener: {} }));
     shared.mockReset();
     shared.mockImplementation(async () => {});
     canShare.mockClear();
@@ -173,12 +176,39 @@ async function registerDownloadTests() {
   test("mobile share failure keeps the new-context fallback", async () => {
     shared.mockRejectedValueOnce(new Error("Share unavailable"));
     expect(await download()).toBe("opened");
-    expect(opened).toHaveBeenCalledWith(
-      "http://localhost/api/file",
-      "_blank",
-      "noopener",
-    );
+    expect(opened).toHaveBeenCalledWith("http://localhost/api/file", "_blank");
     expect(anchored).not.toHaveBeenCalled();
+  });
+
+  test("a share failure whose new context is blocked says so, not started", async () => {
+    shared.mockRejectedValueOnce(new Error("Share unavailable"));
+    opened.mockImplementation(() => null);
+    expect(await download()).toBe("blocked");
+    expect(anchored).not.toHaveBeenCalled();
+  });
+
+  test("a known large file opens within the tap, before any fetch", () => {
+    // Not awaited: the new context must be opened synchronously, while
+    // the tap's user activation lasts.
+    const pending = download(27_500_000 + MAX_SHARE_FILE_BYTES);
+    expect(opened).toHaveBeenCalledTimes(1);
+    expect(fetched).not.toHaveBeenCalled();
+    expect(shared).not.toHaveBeenCalled();
+    return expect(pending).resolves.toBe("opened");
+  });
+
+  test("a blocked new context on iOS is reported, elsewhere it downloads in place", async () => {
+    opened.mockImplementation(() => null);
+    canShare.mockReturnValue(false);
+    expect(await download()).toBe("blocked");
+    expect(anchored).not.toHaveBeenCalled();
+    Object.defineProperty(browser.navigator, "userAgent", {
+      value: "Mozilla/5.0 (Linux; Android 14)",
+    });
+    standalone = true;
+    expect(await download()).toBe("anchored");
+    expect(anchored).toHaveBeenCalledTimes(1);
+    canShare.mockReturnValue(true);
   });
 
   test("large mobile downloads bypass the share sheet", async () => {

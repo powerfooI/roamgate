@@ -325,7 +325,9 @@ export function directoryPaths(path: string) {
 }
 
 export function isWorkspaceRelativePath(path: string) {
-  return Boolean(path) && !/^(?:\/|[a-z]:[\\/])/i.test(path);
+  // `~` and `~/...` are the host's home (the server expands them), not a
+  // `~` directory of the checkout.
+  return Boolean(path) && !/^(?:\/|~(?:\/|$)|[a-z]:[\\/])/i.test(path);
 }
 
 /**

@@ -7,7 +7,13 @@
     "type": "object",
     "properties": {
       "path": {
-        "type": "string"
+        "type": "string",
+        "description": "Relative to the checkout; with scope filesystem an absolute path. `~` or `~/...` is the connection host's home in either scope, listed as with scope filesystem."
+      },
+      "scope": {
+        "type": "string",
+        "enum": ["workspace", "filesystem"],
+        "description": "filesystem: an absolute directory of the host, outside the checkout too (read only)."
       },
       "show_hidden": {
         "type": "boolean"
@@ -61,6 +67,11 @@
       },
       "root": {
         "type": "string"
+      },
+      "scope": {
+        "type": "string",
+        "const": "filesystem",
+        "description": "Set when the directory was listed from the filesystem (scope filesystem or a `~` path): entries carry absolute paths."
       },
       "truncated": {
         "type": "boolean"

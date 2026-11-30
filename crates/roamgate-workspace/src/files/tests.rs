@@ -267,6 +267,28 @@ async fn a_home_path_is_read_from_the_host_s_home_and_a_missing_one_says_so() {
         )),
         "{missing}"
     );
+    // A typed `~/` directory lists the home's, in either scope, never a
+    // `~` directory of the checkout.
+    for scope in [json!(null), json!("filesystem")] {
+        let list = call(
+            &files,
+            &conn,
+            "file.list",
+            json!({ "workspace_id": "w1", "path": "~/out", "scope": scope }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(list["scope"], "filesystem");
+        assert_eq!(list["entries"][0]["name"], "notes.md");
+        assert_eq!(
+            list["entries"][0]["path"],
+            // The root as the host names it, entries with `/` on Windows too.
+            json!(format!(
+                "{}/notes.md",
+                list["root"].as_str().unwrap().replace('\\', "/")
+            ))
+        );
+    }
 }
 
 #[tokio::test]

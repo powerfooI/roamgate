@@ -69,6 +69,10 @@ test("copy paths do not prefix an absolute filesystem entry with the workspace",
   expect(isWorkspaceRelativePath("/references/r.md")).toBe(false);
   expect(isWorkspaceRelativePath("C:/references/r.md")).toBe(false);
   expect(isWorkspaceRelativePath("docs/r.md")).toBe(true);
+  // A typed `~` path is the host's home, not a `~` directory of the checkout.
+  expect(isWorkspaceRelativePath("~/.config/roamgate/runtime")).toBe(false);
+  expect(isWorkspaceRelativePath("~")).toBe(false);
+  expect(isWorkspaceRelativePath("~notes.md")).toBe(true);
   const entry = {
     name: "r.md",
     path: "/references/r.md",

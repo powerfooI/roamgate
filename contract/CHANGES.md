@@ -6,6 +6,18 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.52
+
+inventory: c119dd39a2b58b005c46f107ef82a616ddff98d092f9f19ce450b1d006a7aa87
+
+A typed `~` path in Files is the connection host's home.
+
+- rpc: `file.list` with a `path` of `~` or `~/...` lists that directory of
+  the host's home (an SSH host's own), in either scope, as with `scope:
+  filesystem` (the reply has `scope: "filesystem"` and absolute entry
+  paths); its `scope` param and reply field are now in the entry.
+  `file.reveal` reveals a `~` path in the host's home. Family: file.
+
 ## 1.51
 
 inventory: c119dd39a2b58b005c46f107ef82a616ddff98d092f9f19ce450b1d006a7aa87

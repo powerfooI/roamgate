@@ -684,9 +684,20 @@ impl Files {
         if checkout.is_empty() {
             return Err(no_directory());
         }
-        let filesystem = params.get("scope").and_then(Value::as_str) == Some("filesystem");
+        // A `~` path is the host's home, whatever the scope: listed as the
+        // filesystem browser lists it, never as a name in the checkout.
+        let home_path = match params.get("path").and_then(Value::as_str).map(str::trim) {
+            Some(path) if path == "~" || path.starts_with("~/") => {
+                Some(self.expand_home(conn, path.to_owned()).await?)
+            }
+            _ => None,
+        };
+        let filesystem = home_path.is_some()
+            || params.get("scope").and_then(Value::as_str) == Some("filesystem");
         let root_path = if filesystem {
-            let asked = params.get("path").filter(|p| truthy(Some(p))).cloned();
+            let asked = home_path
+                .map(Value::String)
+                .or_else(|| params.get("path").filter(|p| truthy(Some(p))).cloned());
             sanitize_filesystem_path(Some(&asked.unwrap_or_else(|| json!(checkout))))?
         } else {
             checkout.clone()
@@ -879,12 +890,17 @@ impl Files {
         if root.is_empty() {
             return Err(no_directory());
         }
+        // A `~` path is the host's home: revealed where it is on the host.
+        let (scope, path) = if !changes && (path == "~" || path.starts_with("~/")) {
+            ("filesystem", self.expand_home(conn, path.to_owned()).await?)
+        } else {
+            (scope, path.to_owned())
+        };
         let options = RevealOptions {
             scope: scope.into(),
             nearest_existing_ancestor: changes,
             ..self.reveal.clone()
         };
-        let path = path.to_owned();
         blocking(move || reveal_local_path(&root, &path, &options)).await
     }
 

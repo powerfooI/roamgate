@@ -84,3 +84,12 @@ steps:
   - call: file.mkdir
     params: { workspace_id: w1, directory: "", name: x, scope: filesystem }
     error: { message: "{{contains:only supports workspace scope}}" }
+  # A typed `~/` path is the host's home, in either scope: listed as the
+  # filesystem browser lists it, never a `~` directory of the checkout.
+  - sh: mkdir -p "${HOME}/typed" && printf 'x\n' > "${HOME}/typed/home.txt"
+  - call: file.list
+    params: { workspace_id: w1, path: "~/typed" }
+    reply: { scope: filesystem, entries: [{ name: home.txt }] }
+  - call: file.list
+    params: { workspace_id: w1, path: "~/typed", scope: filesystem }
+    reply: { scope: filesystem, entries: [{ name: home.txt }] }

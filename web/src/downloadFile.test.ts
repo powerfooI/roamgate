@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
   chooseFileDownloadStrategy,
+  fileDownloadNotice,
+  MAX_SHARE_FILE_BYTES,
   filenameFromContentDisposition,
   isIosDevice,
   isStandaloneDisplay,
@@ -128,5 +130,28 @@ describe("chooseFileDownloadStrategy", () => {
         ios: false,
       }),
     ).toBe("anchor");
+  });
+});
+
+describe("known sizes", () => {
+  const ios = { canShareFiles: true, standalone: true, ios: true };
+
+  test("a file too large for the share sheet opens a new context", () => {
+    expect(chooseFileDownloadStrategy(ios, MAX_SHARE_FILE_BYTES)).toBe("share");
+    expect(chooseFileDownloadStrategy(ios, MAX_SHARE_FILE_BYTES + 1)).toBe(
+      "new-context",
+    );
+  });
+});
+
+describe("fileDownloadNotice", () => {
+  test("says started only when a download started", () => {
+    expect(fileDownloadNotice("shared")).toBeNull();
+    expect(fileDownloadNotice("opened")?.message).toBe("Download started");
+    expect(fileDownloadNotice("anchored")?.message).toBe("Download started");
+    expect(fileDownloadNotice("blocked")).toMatchObject({
+      kind: "error",
+      message: "The download did not start",
+    });
   });
 });

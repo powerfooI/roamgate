@@ -115,7 +115,7 @@ import {
   zenKeyTarget,
 } from "../useZenMode";
 import { copyTextFromUserGesture } from "../terminalClipboard";
-import { downloadFileFromUrl } from "../downloadFile";
+import { downloadFileFromUrl, fileDownloadNotice } from "../downloadFile";
 import { formatBytes } from "./agentSession";
 import { useChangedOnDisk } from "../useChangedOnDisk";
 import {
@@ -2182,13 +2182,18 @@ export function FilePreviewContent({
       preview.workspace_id,
       previewPath,
     );
-    void downloadFileFromUrl({ url, filename: downloadName }).then((result) => {
-      if (result === "shared" || !connectionClient.isCurrent()) return;
+    // Started within the tap: a window opened after an await is blocked.
+    void downloadFileFromUrl({
+      url,
+      filename: downloadName,
+      size: preview.size,
+    }).then((result) => {
+      const notice = fileDownloadNotice(result);
+      if (!notice || !connectionClient.isCurrent()) return;
       store.notify({
-        kind: "info",
-        message: "Download started",
         detail: previewPath,
-        autoDismissMs: 5000,
+        ...notice,
+        ...(notice.kind === "info" ? { autoDismissMs: 5000 } : {}),
       });
     });
   };
