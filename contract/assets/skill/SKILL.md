@@ -154,6 +154,13 @@ correct or complete one of your answers, rewrite it with
 `edit --comment COMMENT_ID -- TEXT` rather than adding another. Resolve (`resolve --comment ID`) only what you
 fixed and the user agreed on; never to end a disagreement. `reopen --comment ID`
 reopens a resolved thread when the user asks.
+When you ask the user to choose between a few clear options (never for
+an open question), make your comment a question card: `--ask` the
+question, one or two sentences, and one `--answer` per option, short
+(6 at most, 80 characters each; no "Something else", Reply is there):
+`reply --comment ID --ask "Which one?" --answer "Drop the check" --answer "Keep it per call" -- TEXT`
+(`ask` and `answers` in `review_reply` and `review_add`). The user taps
+an answer or replies in their own words: it reaches you as their reply.
 A thread with `on_message` is the user's comment on a part of an earlier
 message (`quote`, usually yours, in thread `on_message.thread`), or on
 that whole message when it has no `quote`: answer it on its own, about

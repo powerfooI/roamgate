@@ -637,6 +637,8 @@ pub async fn read_merge_request_threads(
                     updated_at: updated,
                     gitlab_draft_id: None,
                     extra: Map::new(),
+                    ask: None,
+                    answers: None,
                 }
             })
             .collect();
@@ -712,6 +714,8 @@ pub fn draft_reply(draft: &GitLabDraft) -> ReviewComment {
         updated_at: EPOCH.into(),
         gitlab_draft_id: Some(draft.id),
         extra: Map::new(),
+        ask: None,
+        answers: None,
     }
 }
 

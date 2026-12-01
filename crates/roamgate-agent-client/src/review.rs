@@ -86,6 +86,21 @@ fn real_dir(value: &str) -> String {
     py::realpath(&py::expanduser(value))
 }
 
+const ASK_HELP: &str = "a question card: the decision to make, one or two sentences, answered with a tap on an --answer";
+const ANSWER_HELP: &str = "one of the card's answers, 80 characters at most (repeatable, 6 at most); the user's tap is their reply in the thread";
+
+/// `--ask` and its repeated `--answer`: a comment's question card.
+fn question_args(parser: &mut Parser) {
+    parser.add(opt("--ask").help(ASK_HELP));
+    parser.add(
+        opt("--answer")
+            .dest("answers")
+            .append()
+            .metavar(&["ANSWER"])
+            .help(ANSWER_HELP),
+    );
+}
+
 fn common(parser: &mut Parser, suppress: bool, agent: &str) {
     let session = opt("--session").help("review to use (default: latest here)");
     let agent_option = opt("--agent")
@@ -190,6 +205,7 @@ pub fn parser(env: &Env) -> Parser {
         a.add(opt("--on-comment").help(
             "a comment's id (a work item's description_comment): the thread goes on its part --quote reads",
         ));
+        question_args(a);
         a.add(opt("--description").help(DESCRIPTION_HELP));
         a.add(text_arg("text, or - for standard input"));
     });
@@ -203,6 +219,9 @@ pub fn parser(env: &Env) -> Parser {
                     .required()
                     .help("comment or thread id (prefix ok)"),
             );
+            if name == "reply" {
+                question_args(c);
+            }
             c.add(opt("--description").help(DESCRIPTION_HELP));
             c.add(text_arg("text, or - for standard input"));
         });
@@ -538,11 +557,16 @@ pub fn request(
             continue;
         }
         let value = match value {
+            // A question card's answers are words; other lists are paths.
             Val::List(items) => json!(
                 items
                     .iter()
                     .filter_map(Val::as_str)
-                    .map(real_repo)
+                    .map(|item| if key == "answers" {
+                        item.to_owned()
+                    } else {
+                        real_repo(item)
+                    })
                     .collect::<Vec<_>>()
                     .join("\n")
             ),

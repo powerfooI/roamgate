@@ -186,6 +186,7 @@ export function useDiffCursor({
   selectedKey,
   onComment,
   threadKey,
+  answerKey,
   threadMove,
   onMarkFile,
   onScrollTo,
@@ -224,6 +225,11 @@ export function useDiffCursor({
    * file's comments, given the line the cursor is on; true when taken.
    */
   threadKey?: (key: string, count: number | null) => boolean;
+  /**
+   * A digit (1 to 6) with no count being typed: taps that answer of the
+   * question card of the thread j / k are on; true when it did.
+   */
+  answerKey?: (key: string) => boolean;
   /**
    * j / k step into the messages drawn under a line (and the parts of a
    * message) before going to the next line: how many lines are left to
@@ -1223,6 +1229,12 @@ export function useDiffCursor({
         event.stopPropagation();
         machine.reset();
       }
+      return;
+    }
+    const typing = machine.state();
+    if (!typing.count && !typing.pending && answerKey?.(event.key)) {
+      event.preventDefault();
+      event.stopPropagation();
       return;
     }
     const result = machine.feed(event.key);

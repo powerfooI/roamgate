@@ -30,7 +30,7 @@ export const MOD_TOOLS: readonly {
   {
     "name": "review_reply",
     "command": "reply",
-    "description": "Answer a thread of a Roamgate review, of your chat with the user, or of the view of an upstreaming effort you lead, in that thread. Answer every thread Roamgate gives you once, saying what you did or changed; for a comment on your chat the thread is where the answer goes, so do not repeat it in the chat. A reply to your own last comment is refused: correct that one with review_edit. On a merge request's discussion (gl:...) the reply becomes the user's pending draft in their voice: it stays in Roamgate, and only the user sends it to GitLab.",
+    "description": "Answer a thread of a Roamgate review, of your chat with the user, or of the view of an upstreaming effort you lead, in that thread. Answer every thread Roamgate gives you once, saying what you did or changed; for a comment on your chat the thread is where the answer goes, so do not repeat it in the chat. When you ask the user to choose between a few clear options, give the question as ask and the options as answers: a question card they answer with one tap. A reply to your own last comment is refused: correct that one with review_edit. On a merge request's discussion (gl:...) the reply becomes the user's pending draft in their voice: it stays in Roamgate, and only the user sends it to GitLab.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -41,6 +41,18 @@ export const MOD_TOOLS: readonly {
         "text": {
           "type": "string",
           "description": "Markdown, sent exactly as written."
+        },
+        "ask": {
+          "type": "string",
+          "description": "A question card on your comment, for a decision with a few clear options (never an open question): the question, one or two sentences. The user answers with a tap on one of answers, or replies in their own words; either reaches you as their reply in the thread."
+        },
+        "answers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 6,
+          "description": "The card's one-tap answers, with ask: 6 at most, each 80 characters at most, short (\"Drop the check\", \"Keep it per call\"); no \"Something else\" answer, Reply is there for that."
         },
         "review": {
           "type": "string",
@@ -61,7 +73,7 @@ export const MOD_TOOLS: readonly {
   {
     "name": "review_add",
     "command": "add",
-    "description": "Start a thread in a Roamgate review. kind \"discussion\" (default): your note or question to the user, private. kind \"draft\": a review comment for the merge request, written in the user's voice, only where something needs to change; it stays in Roamgate as their pending comment until they send it. Anchor it with file and line (end_line for a range, side \"old\" for removed lines); without file it is on the whole review. In a review of a rendered file, file and line are its source lines, and quote the words you mean as they read rendered. On a part of a comment instead (a question on a part of a work item's description: work_list {item} gives its description_comment): on_comment, the comment's id, and quote, the words of that part as they read (a heading's, a paragraph's, one table cell's; no Markdown marks); the thread shows under that part, as the user's comments on parts do.",
+    "description": "Start a thread in a Roamgate review. A decision with a few clear options for the user: ask and answers make it a question card they answer with one tap. kind \"discussion\" (default): your note or question to the user, private. kind \"draft\": a review comment for the merge request, written in the user's voice, only where something needs to change; it stays in Roamgate as their pending comment until they send it. Anchor it with file and line (end_line for a range, side \"old\" for removed lines); without file it is on the whole review. In a review of a rendered file, file and line are its source lines, and quote the words you mean as they read rendered. On a part of a comment instead (a question on a part of a work item's description: work_list {item} gives its description_comment): on_comment, the comment's id, and quote, the words of that part as they read (a heading's, a paragraph's, one table cell's; no Markdown marks); the thread shows under that part, as the user's comments on parts do.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -103,6 +115,18 @@ export const MOD_TOOLS: readonly {
             "old"
           ],
           "description": "old: the line before the change. Default new."
+        },
+        "ask": {
+          "type": "string",
+          "description": "A question card on your comment, for a decision with a few clear options (never an open question): the question, one or two sentences. The user answers with a tap on one of answers, or replies in their own words; either reaches you as their reply in the thread."
+        },
+        "answers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 6,
+          "description": "The card's one-tap answers, with ask: 6 at most, each 80 characters at most, short (\"Drop the check\", \"Keep it per call\"); no \"Something else\" answer, Reply is there for that."
         },
         "review": {
           "type": "string",

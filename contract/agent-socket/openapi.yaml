@@ -110,6 +110,16 @@ paths:
                     - string
                     - number
                     - boolean
+                ask:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                answers:
+                  type:
+                    - string
+                    - number
+                    - boolean
               additionalProperties: false
       responses:
         "200":
@@ -2696,6 +2706,16 @@ paths:
                     - string
                     - number
                     - boolean
+                ask:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                answers:
+                  type:
+                    - string
+                    - number
+                    - boolean
               additionalProperties: false
       responses:
         "200":
@@ -4045,6 +4065,13 @@ components:
           type: string
         gitlab_draft:
           type: boolean
+        ask:
+          type: string
+          description: A question card's question; the user's tap on one of answers is their reply.
+        answers:
+          type: array
+          items:
+            type: string
       required:
         - id
         - author

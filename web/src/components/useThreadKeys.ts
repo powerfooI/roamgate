@@ -1,3 +1,4 @@
+import { askAnswerKey } from "./AskCard";
 import { useEffect, useRef } from "react";
 import { REVIEW_USER, type ReviewThread } from "../../../shared/review";
 import { createKeyMachine, runKeyCommand } from "../keyMachine";
@@ -16,7 +17,8 @@ import { useOpenAtTarget } from "../reviewOpenAt";
  * last (as in the review pane), gg / G and zz / zt / zb place, Ctrl+D /
  * Ctrl+U scroll half a page and Ctrl+F / Ctrl+B a page, the cursor moving
  * with the page, { / } go to the previous / next heading (a document's,
- * a work item's design doc). In a table, whose cells are stops, the keys
+ * a work item's design doc), 1 to 6 tap that answer of the thread's
+ * question card (askAnswerKey) when no count is being typed. In a table, whose cells are stops, the keys
  * move as in a grid: h / l to the cell on the left or right, j / k down
  * and up its column (through the threads on a row), out of the table
  * past its last or first row. Only while the list itself has the focus:
@@ -231,6 +233,18 @@ export function useThreadKeys(
         moved = undefined;
         page(pages);
         return;
+      }
+      // A digit in a thread with a question card open taps that answer,
+      // unless a count or a prefix is being typed.
+      const typing = machine.state();
+      if (!event.altKey && !typing.count && !typing.pending) {
+        const k = keys.current;
+        const here = k.stops(list).find((stop) => k.keyOf(stop) === k.cursor);
+        if (askAnswerKey(here ?? null, event.key)) {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
       }
       const result = machine.feed(event.key);
       if (result.type === "wait") {

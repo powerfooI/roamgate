@@ -393,6 +393,8 @@ pub async fn read_pull_threads(
             },
             gitlab_draft_id: None,
             extra: Map::new(),
+            ask: None,
+            answers: None,
         };
         if let Some(known) = threads.get_mut(&root) {
             known.comments.push(entry);
@@ -482,6 +484,8 @@ pub async fn read_pull_threads(
                     },
                     gitlab_draft_id: None,
                     extra: Map::new(),
+                    ask: None,
+                    answers: None,
                 }],
                 resolved: false,
                 created_at: created.clone(),

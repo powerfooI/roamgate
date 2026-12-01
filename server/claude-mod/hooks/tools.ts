@@ -102,6 +102,29 @@ function optionalFlag(input: ToolInput, key: string): boolean {
   return value;
 }
 
+/**
+ * A comment's question card, as the review client sends it: `ask`, and
+ * `answers` one per line (its repeated `--answer`). The server checks
+ * them as a work item's ask and answers.
+ */
+function question(input: ToolInput): ToolBody {
+  const answers = input.answers;
+  if (
+    answers !== undefined &&
+    answers !== null &&
+    (!Array.isArray(answers) ||
+      !answers.every((each) => typeof each === "string"))
+  )
+    throw new ToolInputError("answers must be a list of short answers");
+  const lines = (answers as string[] | null | undefined)?.map((each) =>
+    each.replace(/\s+/g, " "),
+  );
+  return fields({
+    ask: optionalString(input, "ask"),
+    answers: lines?.length ? lines.join("\n") : undefined,
+  });
+}
+
 /** Leaves out what was not given. */
 function fields(values: Record<string, string | number | undefined>): ToolBody {
   const out: ToolBody = {};
@@ -129,6 +152,7 @@ const HANDLERS: Record<string, Pick<RoamgateTool, "body" | "cwd">> = {
       ...reviewOf(input),
       comment: requiredString(input, "comment_id"),
       text: requiredString(input, "text"),
+      ...question(input),
     }),
   },
   review_add: {
@@ -159,6 +183,7 @@ const HANDLERS: Record<string, Pick<RoamgateTool, "body" | "cwd">> = {
           quote: optionalString(input, "quote"),
           on_comment: onComment,
         }),
+        ...question(input),
       };
     },
   },

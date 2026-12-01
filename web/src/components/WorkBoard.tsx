@@ -41,6 +41,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { createPortal } from "react-dom";
+import { AskCard } from "./AskCard";
 import { parseAgentAddress } from "../../../shared/agentMessage";
 import type { ReviewThread } from "../../../shared/review";
 import {
@@ -2147,60 +2148,33 @@ export function WorkAsk({
     setReplying(false);
   };
   return (
-    <div
-      className={`work-ask is-${item.state}${className ? ` ${className}` : ""}`}
-      data-work-ask={item.id}
+    <AskCard
+      ask={asked.ask}
+      answers={asked.answers}
+      label={item.state === "you" ? "For you: " : "To verify: "}
+      chosen={said?.text ?? null}
+      sending={sending}
+      answered={answered}
+      answerTitle={(text) => `Answer "${text}": a comment for the owner`}
+      onAnswer={answer}
+      reply={
+        replying
+          ? null
+          : {
+              label: asked.answers.length ? "Something else" : "Reply",
+              title: "Answer in your own words: a comment for the owner",
+              onClick: openReply,
+            }
+      }
+      className={`is-${item.state}${className ? ` ${className}` : ""}`}
+      attributes={{ "data-work-ask": item.id }}
     >
-      <p className="work-ask-text">
-        <Hand size={12} aria-hidden="true" />
-        <span>
-          <span className="sr-only">
-            {item.state === "you" ? "For you: " : "To verify: "}
-          </span>
-          {asked.ask}
-        </span>
-      </p>
-      <span className="work-ask-answers" aria-label="Answers">
-        {asked.answers.map((text) => (
-          <button
-            key={text}
-            type="button"
-            className={`work-ask-answer${answered && said.text === text ? " is-sent" : ""}`}
-            disabled={sending || answered}
-            aria-busy={(sending && said.text === text) || undefined}
-            title={`Answer "${text}": a comment for the owner`}
-            onClick={(event) => {
-              event.stopPropagation();
-              answer(text);
-            }}
-            onKeyDown={(event) => event.stopPropagation()}
-          >
-            {text}
-          </button>
-        ))}
-        {replying ? null : (
-          <button
-            type="button"
-            className="work-ask-answer is-reply"
-            disabled={sending}
-            title="Answer in your own words: a comment for the owner"
-            onClick={(event) => {
-              event.stopPropagation();
-              openReply();
-            }}
-            onKeyDown={(event) => event.stopPropagation()}
-          >
-            <MessageSquare size={11} aria-hidden="true" />
-            {asked.answers.length ? "Something else" : "Reply"}
-          </button>
-        )}
-      </span>
       {replying ? (
         // The box is the card's, not a way into it: clicks, keys and a
         // drag's press stay in it.
         // biome-ignore lint/a11y/noStaticElementInteractions: keeps its events
         <div
-          className="work-ask-reply chat-thread is-draft"
+          className="ask-card-reply chat-thread is-draft"
           onClick={(event) => event.stopPropagation()}
           onPointerDown={(event) => event.stopPropagation()}
           onKeyDown={(event) => event.stopPropagation()}
@@ -2223,7 +2197,7 @@ export function WorkAsk({
       ) : null}
       {said ? (
         <small
-          className={`work-ask-status${said.phase === "failed" ? " is-error" : ""}`}
+          className={`ask-card-status${said.phase === "failed" ? " is-error" : ""}`}
           role={said.phase === "failed" ? "alert" : "status"}
         >
           {said.phase === "failed"
@@ -2233,7 +2207,7 @@ export function WorkAsk({
               : `Sent: ${answerWords(said.text)}`}
         </small>
       ) : null}
-    </div>
+    </AskCard>
   );
 }
 

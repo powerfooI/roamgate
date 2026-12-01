@@ -122,6 +122,14 @@ pub fn thread_output(thread: &ReviewThread) -> Value {
             if comment.gitlab_draft_id.is_some() {
                 each.insert("gitlab_draft".into(), json!(true));
             }
+            // A question card: the user's tap on an answer is their reply.
+            if let Some(ask) = &comment.ask {
+                each.insert("ask".into(), json!(ask));
+                each.insert(
+                    "answers".into(),
+                    json!(comment.answers.clone().unwrap_or_default()),
+                );
+            }
             Value::Object(each)
         })
         .collect();

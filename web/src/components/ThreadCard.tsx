@@ -4,6 +4,7 @@ import {
   type ReviewComment,
   type ReviewThread,
 } from "../../../shared/review";
+import { CommentAsk } from "./AskCard";
 import "./ChatThreads.css";
 import { summaryLine } from "./reviewImageUpload";
 
@@ -33,6 +34,7 @@ export function MessageReplyButton({ onClick }: { onClick: () => void }) {
  * messages (each with Reply on it, when `onReplyMessage` says what that
  * does), then Reply, Resolve, Fold (and Delete for a lone comment of
  * yours); folded, one line that unfolds it. Resolved threads start folded.
+ * An agent's question card is drawn under its comment (CommentAsk).
  * j / k stop on its messages (`m:COMMENT`) or its folded line (`t:THREAD`).
  */
 export function ThreadCard({
@@ -50,6 +52,7 @@ export function ThreadCard({
   authorExtra,
   body,
   messageBar,
+  onAnswer,
 }: {
   thread: ReviewThread;
   folded: boolean;
@@ -71,6 +74,11 @@ export function ThreadCard({
   body: (message: ReviewComment) => ReactNode;
   /** Under a message: its marks and buttons (the review's, in Changes). */
   messageBar?: (message: ReviewComment, index: number) => ReactNode;
+  /**
+   * The user's answer to an agent's question card (a tap): their reply in
+   * the thread, with its id. Without it no card is drawn.
+   */
+  onAnswer?: (text: string, id: string) => Promise<unknown>;
 }) {
   const first = thread.comments[0];
   if (folded)
@@ -120,6 +128,9 @@ export function ThreadCard({
           <div className="chat-thread-body" data-message-id={message.id}>
             {body(message)}
           </div>
+          {onAnswer && message.ask ? (
+            <CommentAsk thread={thread} message={message} onAnswer={onAnswer} />
+          ) : null}
           {messageBar?.(message, index)}
         </div>
       ))}

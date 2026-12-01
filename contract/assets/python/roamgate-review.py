@@ -82,6 +82,21 @@ DESCRIPTION_HELP = (
     "what this call does, in a few plain words: the user's chat shows it "
     "as the call's row, so you do not say it there"
 )
+ASK_HELP = (
+    "a question card: the decision to make, one or two sentences, "
+    "answered with a tap on an --answer"
+)
+ANSWER_HELP = (
+    "one of the card's answers, 80 characters at most (repeatable, 6 at most); "
+    "the user's tap is their reply in the thread"
+)
+
+
+def add_question(parser):
+    parser.add_argument("--ask", help=ASK_HELP)
+    parser.add_argument(
+        "--answer", dest="answers", action="append", metavar="ANSWER", help=ANSWER_HELP
+    )
 
 
 def parser():
@@ -150,6 +165,7 @@ def parser():
         "--on-comment",
         help="a comment's id (a work item's description_comment): the thread goes on its part --quote reads",
     )
+    add_question(a)
     a.add_argument("--description", help=DESCRIPTION_HELP)
     a.add_argument("text", nargs="*", help="text, or - for standard input")
 
@@ -159,6 +175,8 @@ def parser():
     ):
         c = sub.add_parser(name, help=helptext)
         c.add_argument("--comment", required=True, help="comment or thread id (prefix ok)")
+        if name == "reply":
+            add_question(c)
         c.add_argument("--description", help=DESCRIPTION_HELP)
         c.add_argument("text", nargs="*", help="text, or - for standard input")
 
@@ -542,7 +560,7 @@ def main():
         if key in ("session", "agent", "command", "text") or value in (None, False):
             continue
         if isinstance(value, list):
-            value = "\n".join(real_repo(v) for v in value)
+            value = "\n".join(v if key == "answers" else real_repo(v) for v in value)
         body[key.replace("-", "_")] = "1" if value is True else value
     if args.command in ("reviews", "work") and args.params == "-":
         body["params"] = sys.stdin.read()

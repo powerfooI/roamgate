@@ -88,7 +88,7 @@
       "expect": {
         "requests": [],
         "exit": 0,
-        "stdout": "usage: roamgate-review add [-h] [--session SESSION] [--agent AGENT]\n                           [--file FILE] [--line LINE] [--end-line END_LINE]\n                           [--side {old,new}] [--draft] [--quote QUOTE]\n                           [--on-comment ON_COMMENT]\n                           [--description DESCRIPTION]\n                           [text ...]\n\npositional arguments:\n  text                  text, or - for standard input\n\noptions:\n  -h, --help            show this help message and exit\n  --session SESSION     review to use (default: latest here)\n  --agent AGENT         your name (default: $ROAMGATE_REVIEW_AGENT, Claude in\n                        Claude Code, else 'agent')\n  --file FILE\n  --line LINE\n  --end-line END_LINE\n  --side {old,new}\n  --draft               a review comment, not a discussion\n  --quote QUOTE         in a rendered file, or with --on-comment: the words\n                        meant, as they read\n  --on-comment ON_COMMENT\n                        a comment's id (a work item's description_comment):\n                        the thread goes on its part --quote reads\n  --description DESCRIPTION\n                        what this call does, in a few plain words: the user's\n                        chat shows it as the call's row, so you do not say it\n                        there\n",
+        "stdout": "usage: roamgate-review add [-h] [--session SESSION] [--agent AGENT]\n                           [--file FILE] [--line LINE] [--end-line END_LINE]\n                           [--side {old,new}] [--draft] [--quote QUOTE]\n                           [--on-comment ON_COMMENT] [--ask ASK]\n                           [--answer ANSWER] [--description DESCRIPTION]\n                           [text ...]\n\npositional arguments:\n  text                  text, or - for standard input\n\noptions:\n  -h, --help            show this help message and exit\n  --session SESSION     review to use (default: latest here)\n  --agent AGENT         your name (default: $ROAMGATE_REVIEW_AGENT, Claude in\n                        Claude Code, else 'agent')\n  --file FILE\n  --line LINE\n  --end-line END_LINE\n  --side {old,new}\n  --draft               a review comment, not a discussion\n  --quote QUOTE         in a rendered file, or with --on-comment: the words\n                        meant, as they read\n  --on-comment ON_COMMENT\n                        a comment's id (a work item's description_comment):\n                        the thread goes on its part --quote reads\n  --ask ASK             a question card: the decision to make, one or two\n                        sentences, answered with a tap on an --answer\n  --answer ANSWER       one of the card's answers, 80 characters at most\n                        (repeatable, 6 at most); the user's tap is their reply\n                        in the thread\n  --description DESCRIPTION\n                        what this call does, in a few plain words: the user's\n                        chat shows it as the call's row, so you do not say it\n                        there\n",
         "stderr": ""
       }
     },
@@ -98,7 +98,7 @@
       "expect": {
         "requests": [],
         "exit": 0,
-        "stdout": "usage: roamgate-review reply [-h] [--session SESSION] [--agent AGENT]\n                             --comment COMMENT [--description DESCRIPTION]\n                             [text ...]\n\npositional arguments:\n  text                  text, or - for standard input\n\noptions:\n  -h, --help            show this help message and exit\n  --session SESSION     review to use (default: latest here)\n  --agent AGENT         your name (default: $ROAMGATE_REVIEW_AGENT, Claude in\n                        Claude Code, else 'agent')\n  --comment COMMENT     comment or thread id (prefix ok)\n  --description DESCRIPTION\n                        what this call does, in a few plain words: the user's\n                        chat shows it as the call's row, so you do not say it\n                        there\n",
+        "stdout": "usage: roamgate-review reply [-h] [--session SESSION] [--agent AGENT]\n                             --comment COMMENT [--ask ASK] [--answer ANSWER]\n                             [--description DESCRIPTION]\n                             [text ...]\n\npositional arguments:\n  text                  text, or - for standard input\n\noptions:\n  -h, --help            show this help message and exit\n  --session SESSION     review to use (default: latest here)\n  --agent AGENT         your name (default: $ROAMGATE_REVIEW_AGENT, Claude in\n                        Claude Code, else 'agent')\n  --comment COMMENT     comment or thread id (prefix ok)\n  --ask ASK             a question card: the decision to make, one or two\n                        sentences, answered with a tap on an --answer\n  --answer ANSWER       one of the card's answers, 80 characters at most\n                        (repeatable, 6 at most); the user's tap is their reply\n                        in the thread\n  --description DESCRIPTION\n                        what this call does, in a few plain words: the user's\n                        chat shows it as the call's row, so you do not say it\n                        there\n",
         "stderr": ""
       }
     },
@@ -311,7 +311,7 @@
       "expect": {
         "requests": [],
         "exit": 0,
-        "stdout": "usage: roamgate-review add [-h]\n                           [--session SESSION]\n                           [--agent AGENT]\n                           [--file FILE]\n                           [--line LINE]\n                           [--end-line END_LINE]\n                           [--side {old,new}]\n                           [--draft]\n                           [--quote QUOTE]\n                           [--on-comment ON_COMMENT]\n                           [--description DESCRIPTION]\n                           [text ...]\n\npositional arguments:\n  text            text, or - for\n                  standard input\n\noptions:\n  -h, --help      show this help\n                  message and exit\n  --session SESSION\n                  review to use\n                  (default: latest\n                  here)\n  --agent AGENT   your name (default:\n                  $ROAMGATE_REVIEW_AGE\n                  NT, Claude in Claude\n                  Code, else 'agent')\n  --file FILE\n  --line LINE\n  --end-line END_LINE\n  --side {old,new}\n  --draft         a review comment,\n                  not a discussion\n  --quote QUOTE   in a rendered file,\n                  or with --on-\n                  comment: the words\n                  meant, as they read\n  --on-comment ON_COMMENT\n                  a comment's id (a\n                  work item's descript\n                  ion_comment): the\n                  thread goes on its\n                  part --quote reads\n  --description DESCRIPTION\n                  what this call does,\n                  in a few plain\n                  words: the user's\n                  chat shows it as the\n                  call's row, so you\n                  do not say it there\n",
+        "stdout": "usage: roamgate-review add [-h]\n                           [--session SESSION]\n                           [--agent AGENT]\n                           [--file FILE]\n                           [--line LINE]\n                           [--end-line END_LINE]\n                           [--side {old,new}]\n                           [--draft]\n                           [--quote QUOTE]\n                           [--on-comment ON_COMMENT]\n                           [--ask ASK]\n                           [--answer ANSWER]\n                           [--description DESCRIPTION]\n                           [text ...]\n\npositional arguments:\n  text            text, or - for\n                  standard input\n\noptions:\n  -h, --help      show this help\n                  message and exit\n  --session SESSION\n                  review to use\n                  (default: latest\n                  here)\n  --agent AGENT   your name (default:\n                  $ROAMGATE_REVIEW_AGE\n                  NT, Claude in Claude\n                  Code, else 'agent')\n  --file FILE\n  --line LINE\n  --end-line END_LINE\n  --side {old,new}\n  --draft         a review comment,\n                  not a discussion\n  --quote QUOTE   in a rendered file,\n                  or with --on-\n                  comment: the words\n                  meant, as they read\n  --on-comment ON_COMMENT\n                  a comment's id (a\n                  work item's descript\n                  ion_comment): the\n                  thread goes on its\n                  part --quote reads\n  --ask ASK       a question card: the\n                  decision to make,\n                  one or two\n                  sentences, answered\n                  with a tap on an\n                  --answer\n  --answer ANSWER\n                  one of the card's\n                  answers, 80\n                  characters at most\n                  (repeatable, 6 at\n                  most); the user's\n                  tap is their reply\n                  in the thread\n  --description DESCRIPTION\n                  what this call does,\n                  in a few plain\n                  words: the user's\n                  chat shows it as the\n                  call's row, so you\n                  do not say it there\n",
         "stderr": ""
       }
     },
@@ -337,7 +337,7 @@
       "expect": {
         "requests": [],
         "exit": 0,
-        "stdout": "usage: roamgate-review add [-h] [--session SESSION] [--agent AGENT] [--file FILE] [--line LINE] [--end-line END_LINE]\n                           [--side {old,new}] [--draft] [--quote QUOTE] [--on-comment ON_COMMENT]\n                           [--description DESCRIPTION]\n                           [text ...]\n\npositional arguments:\n  text                  text, or - for standard input\n\noptions:\n  -h, --help            show this help message and exit\n  --session SESSION     review to use (default: latest here)\n  --agent AGENT         your name (default: $ROAMGATE_REVIEW_AGENT, Claude in Claude Code, else 'agent')\n  --file FILE\n  --line LINE\n  --end-line END_LINE\n  --side {old,new}\n  --draft               a review comment, not a discussion\n  --quote QUOTE         in a rendered file, or with --on-comment: the words meant, as they read\n  --on-comment ON_COMMENT\n                        a comment's id (a work item's description_comment): the thread goes on its part --quote reads\n  --description DESCRIPTION\n                        what this call does, in a few plain words: the user's chat shows it as the call's row, so you\n                        do not say it there\n",
+        "stdout": "usage: roamgate-review add [-h] [--session SESSION] [--agent AGENT] [--file FILE] [--line LINE] [--end-line END_LINE]\n                           [--side {old,new}] [--draft] [--quote QUOTE] [--on-comment ON_COMMENT] [--ask ASK]\n                           [--answer ANSWER] [--description DESCRIPTION]\n                           [text ...]\n\npositional arguments:\n  text                  text, or - for standard input\n\noptions:\n  -h, --help            show this help message and exit\n  --session SESSION     review to use (default: latest here)\n  --agent AGENT         your name (default: $ROAMGATE_REVIEW_AGENT, Claude in Claude Code, else 'agent')\n  --file FILE\n  --line LINE\n  --end-line END_LINE\n  --side {old,new}\n  --draft               a review comment, not a discussion\n  --quote QUOTE         in a rendered file, or with --on-comment: the words meant, as they read\n  --on-comment ON_COMMENT\n                        a comment's id (a work item's description_comment): the thread goes on its part --quote reads\n  --ask ASK             a question card: the decision to make, one or two sentences, answered with a tap on an\n                        --answer\n  --answer ANSWER       one of the card's answers, 80 characters at most (repeatable, 6 at most); the user's tap is\n                        their reply in the thread\n  --description DESCRIPTION\n                        what this call does, in a few plain words: the user's chat shows it as the call's row, so you\n                        do not say it there\n",
         "stderr": ""
       }
     },
@@ -733,7 +733,7 @@
         "requests": [],
         "exit": 2,
         "stdout": "",
-        "stderr": "usage: roamgate-review add [-h] [--session SESSION] [--agent AGENT]\n                           [--file FILE] [--line LINE] [--end-line END_LINE]\n                           [--side {old,new}] [--draft] [--quote QUOTE]\n                           [--on-comment ON_COMMENT]\n                           [--description DESCRIPTION]\n                           [text ...]\nroamgate-review add: error: argument --line: invalid int value: 'x'\n"
+        "stderr": "usage: roamgate-review add [-h] [--session SESSION] [--agent AGENT]\n                           [--file FILE] [--line LINE] [--end-line END_LINE]\n                           [--side {old,new}] [--draft] [--quote QUOTE]\n                           [--on-comment ON_COMMENT] [--ask ASK]\n                           [--answer ANSWER] [--description DESCRIPTION]\n                           [text ...]\nroamgate-review add: error: argument --line: invalid int value: 'x'\n"
       }
     },
     {
@@ -759,7 +759,7 @@
         "requests": [],
         "exit": 2,
         "stdout": "",
-        "stderr": "usage: roamgate-review add [-h] [--session SESSION] [--agent AGENT]\n                           [--file FILE] [--line LINE] [--end-line END_LINE]\n                           [--side {old,new}] [--draft] [--quote QUOTE]\n                           [--on-comment ON_COMMENT]\n                           [--description DESCRIPTION]\n                           [text ...]\nroamgate-review add: error: argument --side: invalid choice: 'middle' (choose from old, new)\n"
+        "stderr": "usage: roamgate-review add [-h] [--session SESSION] [--agent AGENT]\n                           [--file FILE] [--line LINE] [--end-line END_LINE]\n                           [--side {old,new}] [--draft] [--quote QUOTE]\n                           [--on-comment ON_COMMENT] [--ask ASK]\n                           [--answer ANSWER] [--description DESCRIPTION]\n                           [text ...]\nroamgate-review add: error: argument --side: invalid choice: 'middle' (choose from old, new)\n"
       }
     },
     {
@@ -769,7 +769,7 @@
         "requests": [],
         "exit": 2,
         "stdout": "",
-        "stderr": "usage: roamgate-review add [-h] [--session SESSION] [--agent AGENT]\n                           [--file FILE] [--line LINE] [--end-line END_LINE]\n                           [--side {old,new}] [--draft] [--quote QUOTE]\n                           [--on-comment ON_COMMENT]\n                           [--description DESCRIPTION]\n                           [text ...]\nroamgate-review add: error: argument --file: expected one argument\n"
+        "stderr": "usage: roamgate-review add [-h] [--session SESSION] [--agent AGENT]\n                           [--file FILE] [--line LINE] [--end-line END_LINE]\n                           [--side {old,new}] [--draft] [--quote QUOTE]\n                           [--on-comment ON_COMMENT] [--ask ASK]\n                           [--answer ANSWER] [--description DESCRIPTION]\n                           [text ...]\nroamgate-review add: error: argument --file: expected one argument\n"
       }
     },
     {
@@ -848,7 +848,7 @@
         "requests": [],
         "exit": 2,
         "stdout": "",
-        "stderr": "usage: roamgate-review reply [-h] [--session SESSION] [--agent AGENT]\n                             --comment COMMENT [--description DESCRIPTION]\n                             [text ...]\nroamgate-review reply: error: the following arguments are required: --comment\n"
+        "stderr": "usage: roamgate-review reply [-h] [--session SESSION] [--agent AGENT]\n                             --comment COMMENT [--ask ASK] [--answer ANSWER]\n                             [--description DESCRIPTION]\n                             [text ...]\nroamgate-review reply: error: the following arguments are required: --comment\n"
       }
     },
     {
@@ -1785,6 +1785,64 @@
         "requests": [],
         "exit": 0,
         "stdout": "",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "add with a question card",
+      "argv": [
+        "add",
+        "--file",
+        "a.rs",
+        "--line",
+        "3",
+        "--ask",
+        "Which one?",
+        "--answer",
+        "Drop the check",
+        "--answer",
+        "Keep it per call",
+        "Two",
+        "ways"
+      ],
+      "expect": {
+        "requests": [
+          {
+            "command": "add",
+            "body": "{\"pane\": \"\", \"workspace\": \"\", \"herdr_socket\": \"\", \"cwd\": \"/\", \"agent\": \"agent\", \"file\": \"a.rs\", \"line\": 3, \"ask\": \"Which one?\", \"answers\": \"Drop the check\\nKeep it per call\", \"text\": \"Two ways\"}",
+            "timeout": 60
+          }
+        ],
+        "exit": 0,
+        "stdout": "{\"ok\": true}\n",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "reply with a question card",
+      "argv": [
+        "reply",
+        "--comment",
+        "abc",
+        "--ask",
+        "Which one?",
+        "--answer",
+        "1",
+        "--answer",
+        "2",
+        "--",
+        "Two ways"
+      ],
+      "expect": {
+        "requests": [
+          {
+            "command": "reply",
+            "body": "{\"pane\": \"\", \"workspace\": \"\", \"herdr_socket\": \"\", \"cwd\": \"/\", \"agent\": \"agent\", \"comment\": \"abc\", \"ask\": \"Which one?\", \"answers\": \"1\\n2\", \"text\": \"Two ways\"}",
+            "timeout": 60
+          }
+        ],
+        "exit": 0,
+        "stdout": "{\"ok\": true}\n",
         "stderr": ""
       }
     }

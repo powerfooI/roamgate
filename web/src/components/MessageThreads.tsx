@@ -426,6 +426,15 @@ export function MessageThread({
       body={(message) => (
         <ThreadMessageBody scope={scope} thread={thread} message={message} />
       )}
+      onAnswer={(text, id) =>
+        scope.send({
+          id,
+          replyTo: thread.id,
+          kind: thread.kind,
+          anchor: thread.anchor,
+          text,
+        })
+      }
       footer={
         scope.pendingById.has(thread.id) ? null : scope.replying ===
           thread.id ? (

@@ -904,6 +904,103 @@ async fn the_agent_loop_open_discuss_watch_reply_resolve() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn an_agent_asks_with_a_question_card_and_the_users_tap_is_their_reply() {
+    let s = setup();
+    let opened = s.run(&["open", "--worktree"], None, &[]).await;
+    let id = opened.json["session"]["id"].clone();
+    let asked = s
+        .run(
+            &[
+                "add",
+                "--ask",
+                "Which\n way?",
+                "--answer",
+                "Drop the check",
+                "--answer",
+                "Keep it per call",
+                "--answer",
+                "drop the check",
+                "Two",
+                "ways",
+            ],
+            None,
+            &[],
+        )
+        .await;
+    assert_eq!(asked.stderr, "");
+    // Stored as a work item's ask is: one line, answers without repeats.
+    let card = &asked.json["comments"][0];
+    assert_eq!(card["ask"], "Which way?");
+    assert_eq!(
+        card["answers"],
+        json!(["Drop the check", "Keep it per call"])
+    );
+    let thread = asked.json["id"].as_str().unwrap().to_owned();
+    let stored = s.service.get(&json!({"sessionId": id})).unwrap();
+    let comment = &stored.threads[0].comments[0];
+    assert_eq!(comment.ask.as_deref(), Some("Which way?"));
+    // The tap: the answer as the user's reply.
+    let answered = s
+        .service
+        .reply(&json!({"sessionId": id, "commentId": thread, "text": "Keep it per call"}))
+        .await
+        .unwrap();
+    assert_eq!(answered.comments[1].body, "Keep it per call");
+    assert_eq!(answered.comments[1].ask, None);
+    // A reply may ask again; the limits are a work item's.
+    let seven: Vec<String> = (1..=7).map(|n| n.to_string()).collect();
+    let mut args = vec!["reply", "--comment", &thread, "--ask", "Which?"];
+    for each in &seven {
+        args.extend(["--answer", each.as_str()]);
+    }
+    args.push("x");
+    let refused = s.run(&args, None, &[]).await;
+    assert_eq!(refused.code, 1);
+    assert!(
+        refused.stderr.contains("at most 6 answers"),
+        "{}",
+        refused.stderr
+    );
+    let alone = s
+        .run(
+            &["reply", "--comment", &thread, "--answer", "A", "x"],
+            None,
+            &[],
+        )
+        .await;
+    assert!(
+        alone.stderr.contains("answers need an ask"),
+        "{}",
+        alone.stderr
+    );
+    let again = s
+        .run(
+            &[
+                "reply",
+                "--comment",
+                &thread,
+                "--ask",
+                "Sure?",
+                "--answer",
+                "Yes",
+                "Then",
+                "that",
+            ],
+            None,
+            &[],
+        )
+        .await;
+    assert_eq!(again.json["comments"][2]["ask"], "Sure?");
+    assert_eq!(again.json["comments"][2]["answers"], json!(["Yes"]));
+    // The user's own comments carry none.
+    let users = s
+        .service
+        .reply(&json!({"sessionId": id, "commentId": thread, "text": "Yes", "ask": "Me?"}))
+        .await;
+    assert!(users.unwrap_err().to_string().contains("an agent's"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_agent_cannot_rewrite_the_users_comment_and_gets_a_clear_error() {
     let s = setup();
     let opened = s.run(&["open", "--worktree"], None, &[]).await;
@@ -1761,6 +1858,18 @@ async fn every_tool_runs_the_clients_command_on_the_review_socket() {
     .await;
     let working = m.s.session(&review).agent.working.unwrap();
     assert_eq!(working.message.as_deref(), Some("Freeing the buffer"));
+    // A question card: ask and its answers, the list one per line.
+    let card = m
+        .call(
+            "review_add",
+            json!({"file": "a.c", "line": 5, "text": "Two ways", "ask": "Which one?", "answers": ["Drop it", "Keep it"]}),
+        )
+        .await;
+    assert_eq!(card["comments"][0]["ask"], "Which one?");
+    assert_eq!(
+        card["comments"][0]["answers"],
+        json!(["Drop it", "Keep it"])
+    );
     m.call(
         "review_working",
         json!({"review": review, "done": true, "message": "Done"}),
@@ -1851,7 +1960,7 @@ async fn every_tool_runs_the_clients_command_on_the_review_socket() {
         json!({"kept": true})
     );
     let got = m.call("review_get", json!({"review": review})).await;
-    assert_eq!(got["threads"].as_array().unwrap().len(), 4);
+    assert_eq!(got["threads"].as_array().unwrap().len(), 5);
 }
 
 #[tokio::test(flavor = "multi_thread")]

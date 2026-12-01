@@ -6,6 +6,27 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.61
+
+inventory: f39eb98597398142beb73daebd227fb26fd9b173f2abdb1fbbd161ec35d76e63
+
+An agent's comment can carry a question card: a short question and up to
+six one-tap answers, as a work item's ask; the user's tap is their reply
+in the thread.
+
+- agent-socket: `add` and `reply` take `ask` (one or two sentences, 400
+  characters at most) and `answers` (one per line, 6 at most, each cut to
+  80 characters, repeats dropped), checked as a work item's; answers need
+  an ask, a review comment (`draft`) and the user take none. Each comment
+  of a thread's output carries `ask` and `answers` when it has a card.
+  Family: review.
+- cli: `roamgate-review add` and `reply` take `--ask ASK` and a repeated
+  `--answer ANSWER`. Family: review.
+- storage: a review comment keeps `ask` and `answers` (shared `ReviewComment`).
+  Family: review.
+- tools: the Claude mod's `review_add` and `review_reply` take `ask` and
+  `answers` (a list). Family: review.
+
 ## 1.60
 
 inventory: f39eb98597398142beb73daebd227fb26fd9b173f2abdb1fbbd161ec35d76e63

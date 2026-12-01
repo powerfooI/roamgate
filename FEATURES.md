@@ -304,7 +304,10 @@ Open **Files**, **Changes**, **Commits**, **Agent History**, **Work** or
   last message); `n` / `N` go message to message, `gl` to the thread's last
   message, `c` on a message answers it (on a part, comments on that part),
   **Reply** on a message (or `R` on it) answers that message in a thread on
-  the whole of it, drawn under it after the threads on its parts,
+  the whole of it, drawn under it after the threads on its parts, an
+  agent's question card under its comment (a question and up to six
+  answers) answers with a tap, or `1` to `6` while the cursor is in that
+  thread, as your reply there (the chosen answer stays highlighted),
   `u` brings back the comment `dd` deleted, and the `+` in a message's margin
   comments on its part. A comment on its way shows "Sending..." under its
   line, then "Not saved" with Retry and Discard if the server refused it

@@ -109,6 +109,22 @@ fn same_socket(configured: Option<&str>, named: &str) -> bool {
     }
 }
 
+/// A comment's question card as the form says it: `ask`, and `answers`
+/// one per line (the review client's repeated `--answer`, the mod's list).
+fn with_question(mut params: Value, form: &Form) -> Value {
+    if let Some(ask) = form.get("ask") {
+        params["ask"] = json!(ask);
+    }
+    if let Some(answers) = form.get("answers") {
+        let answers: Vec<&str> = answers
+            .split('\n')
+            .filter(|line| !line.trim().is_empty())
+            .collect();
+        params["answers"] = json!(answers);
+    }
+    params
+}
+
 fn int_param(value: Option<&str>, field: &str) -> ReviewResult<Option<i64>> {
     let Some(value) = value.filter(|v| !v.is_empty()) else {
         return Ok(None);
@@ -757,13 +773,16 @@ impl AgentSocket {
                         "quote": form.get("quote").unwrap_or(""),
                     }))?;
                     let thread = service
-                        .add_thread(&json!({
-                            "sessionId": session_id,
-                            "kind": kind,
-                            "author": agent,
-                            "text": text,
-                            "anchor": serde_json::to_value(&anchor).unwrap_or(Value::Null),
-                        }))
+                        .add_thread(&with_question(
+                            json!({
+                                "sessionId": session_id,
+                                "kind": kind,
+                                "author": agent,
+                                "text": text,
+                                "anchor": serde_json::to_value(&anchor).unwrap_or(Value::Null),
+                            }),
+                            &form,
+                        ))
                         .await?;
                     return Ok(thread_output(&thread));
                 }
@@ -784,19 +803,25 @@ impl AgentSocket {
                     anchor.insert("side".into(), json!(side));
                 }
                 let thread = service
-                    .add_thread(&json!({
-                        "sessionId": session_id,
-                        "kind": kind,
-                        "author": agent,
-                        "text": text,
-                        "anchor": anchor,
-                    }))
+                    .add_thread(&with_question(
+                        json!({
+                            "sessionId": session_id,
+                            "kind": kind,
+                            "author": agent,
+                            "text": text,
+                            "anchor": anchor,
+                        }),
+                        &form,
+                    ))
                     .await?;
                 Ok(thread_output(&thread))
             }
             "reply" => Ok(thread_output(
                 &service
-                    .reply(&json!({"sessionId": session_id, "commentId": comment, "author": agent, "text": text}))
+                    .reply(&with_question(
+                        json!({"sessionId": session_id, "commentId": comment, "author": agent, "text": text}),
+                        &form,
+                    ))
                     .await?,
             )),
             "edit" => Ok(thread_output(

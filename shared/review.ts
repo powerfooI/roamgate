@@ -349,6 +349,12 @@ export type ReviewComment = {
   updatedAt: string;
   /** A draft reply in a GitLab discussion: on GitLab, not published yet. */
   gitlabDraftId?: number;
+  /**
+   * An agent's question card, as a work item's ask: the question, answered
+   * with a tap on one of `answers` (the user's reply in the thread).
+   */
+  ask?: string;
+  answers?: string[];
 };
 
 export type ReviewThread = {

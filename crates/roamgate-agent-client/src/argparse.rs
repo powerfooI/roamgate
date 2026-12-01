@@ -138,6 +138,11 @@ impl Action {
         self.kind = Kind::Append;
         self
     }
+    /// `dest=`: where the value goes, by another name than the option's.
+    pub fn dest(mut self, dest: &str) -> Self {
+        self.dest = Some(dest.to_owned());
+        self
+    }
     pub fn required(mut self) -> Self {
         self.required = true;
         self

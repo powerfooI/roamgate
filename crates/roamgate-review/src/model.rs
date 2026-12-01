@@ -433,6 +433,13 @@ pub struct ReviewComment {
     pub updated_at: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gitlab_draft_id: Option<i64>,
+    /// An agent's question card: a short question the user answers with a
+    /// tap on one of `answers` (each a reply of theirs in the thread), as a
+    /// work item's ask.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ask: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub answers: Option<Vec<String>>,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -446,6 +453,8 @@ impl ReviewComment {
             created_at: at.to_owned(),
             updated_at: at.to_owned(),
             gitlab_draft_id: None,
+            ask: None,
+            answers: None,
             extra: Map::new(),
         }
     }

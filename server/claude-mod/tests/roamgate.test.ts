@@ -273,6 +273,26 @@ test("the tools are there in a claude -p run too, and answer over the socket", a
     claude_session: "session-1",
     via: "claude-mod",
   });
+  // A question card: its answers one per line, as the client's --answer.
+  await $.tool.call({
+    tool: "mcp__roamgate__review_reply",
+    comment_id: "1a2b3c4d",
+    text: "Two ways",
+    ask: "Which one?",
+    answers: ["Drop the check", "Keep it\nper call"],
+  });
+  const card = sent.filter((each) => each.command === "reply")[1];
+  expect(card?.body).toMatchObject({
+    ask: "Which one?",
+    answers: "Drop the check\nKeep it per call",
+  });
+  const bad = await $.tool.call({
+    tool: "mcp__roamgate__review_reply",
+    comment_id: "1a2b3c4d",
+    text: "x",
+    answers: "A",
+  });
+  expect(String(bad.deny ?? bad.text)).toContain("answers must be a list");
   // Neither the inbox nor the tools' hello: a script's run is not the pane's.
   expect(
     sent.some(

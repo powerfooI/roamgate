@@ -82,6 +82,7 @@ import { feedbackNote, HELD_FOR_SEND } from "../workspaceFeedback";
 import { useReviewSessionCall, writeReviewSession } from "../reviewSessionCall";
 import { usePendingWrites } from "../usePendingWrites";
 import { useReviewStatusLine } from "../reviewStatusLine";
+import { askAnswerKey } from "./AskCard";
 import { plural } from "./MrThreadCard";
 import { PendingStatus, ReviewMessageBar } from "./ReviewMessageBar";
 import type { ConnectionClient } from "../api";
@@ -2940,11 +2941,13 @@ function DiffContentViewInner({
       mode: CommentMode,
     ) => boolean;
     threadKey: (key: string, count: number | null) => boolean;
+    answerKey: (key: string) => boolean;
     move: (direction: 1 | -1, count: number) => number | null;
     markFile: () => void;
   }>({
     comment: () => false,
     threadKey: () => false,
+    answerKey: () => false,
     move: () => null,
     markFile: () => {},
   });
@@ -2984,6 +2987,7 @@ function DiffContentViewInner({
           ) => reviewHandlers.current.comment(key, range, mode),
           threadKey: (key: string, count: number | null) =>
             reviewHandlers.current.threadKey(key, count),
+          answerKey: (key: string) => reviewHandlers.current.answerKey(key),
           threadMove: (direction: 1 | -1, count: number) =>
             reviewHandlers.current.move(direction, count),
           onMarkFile: () => reviewHandlers.current.markFile(),
@@ -4558,6 +4562,10 @@ function DiffContentViewInner({
     for (const [key, changes] of byKey) expandGapsRef.current(key, changes);
   }, [filesByKey, placement]);
 
+  // 1 to 6: an answer of the question card of the thread j / k are on.
+  reviewHandlers.current.answerKey = (key) =>
+    !!threadView.cursor &&
+    askAnswerKey(stopOfKey(threadView.cursor) ?? null, key);
   reviewHandlers.current.threadKey = (key, count) => {
     const spot = spotAtCursor();
     const here = spot ? threadsAtCursor(readingOrder, spot) : [];

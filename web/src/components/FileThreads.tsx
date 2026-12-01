@@ -632,6 +632,11 @@ export function FileThread({
         : {})}
       onResolve={() => api.resolve(thread)}
       onDelete={() => api.remove(thread)}
+      {...(held || forgeDraft
+        ? {}
+        : {
+            onAnswer: (text: string, id: string) => api.reply(thread, text, id),
+          })}
       head={
         <>
           {onMessage ? <OnMessageHead /> : null}

@@ -14,6 +14,39 @@ use crate::parse::{
     message_quote, optional_text, parse_anchor, parse_merge_request_url, parse_review_target, text,
 };
 
+/// An agent comment's question card, `ask` and its one-tap `answers`,
+/// read as a work item's are (roamgate-work's `parse_work_ask` and
+/// `parse_work_answers`): one or two sentences, 6 answers of 80
+/// characters at most. The user answers it with a reply.
+pub(crate) fn question_of(
+    params: &Value,
+    writer: &str,
+    kind: &str,
+) -> ReviewResult<(Option<String>, Option<Vec<String>>)> {
+    let given = |key| field(params, key).is_some_and(|value| !value.is_null());
+    if !given("ask") && !given("answers") {
+        return Ok((None, None));
+    }
+    if writer == REVIEW_USER {
+        return Err(ReviewError::new("a question card is an agent's"));
+    }
+    if kind == "draft" {
+        return Err(ReviewError::new(
+            "a question card goes in a discussion, not a review comment",
+        ));
+    }
+    let invalid = |error: roamgate_work::WorkError| ReviewError::new(error.message);
+    let ask = roamgate_work::store::parse_work_ask(field(params, "ask")).map_err(invalid)?;
+    let answers =
+        roamgate_work::store::parse_work_answers(field(params, "answers")).map_err(invalid)?;
+    if ask.is_none() && !answers.is_empty() {
+        return Err(ReviewError::new(
+            "answers need an ask: the question they answer",
+        ));
+    }
+    Ok((ask, (!answers.is_empty()).then_some(answers)))
+}
+
 impl ReviewService {
     /// The thread that already has a client's id, when it is in `session_id`;
     /// an id taken anywhere else is refused.
@@ -74,17 +107,17 @@ impl ReviewService {
         let at = inner.now();
         let anchor = parse_anchor(field(params, "anchor"))?;
         let comment_body = body(field(params, "text"), body_limit(&anchor, true))?;
+        let (ask, answers) = question_of(params, &writer, kind)?;
         let thread = ReviewThread {
             id: thread_id.unwrap_or_else(parse::new_id),
             session_id: target.id.clone(),
             kind: kind.into(),
             anchor,
-            comments: vec![ReviewComment::new(
-                parse::new_id(),
-                writer.clone(),
-                comment_body,
-                &at,
-            )],
+            comments: vec![ReviewComment {
+                ask,
+                answers,
+                ..ReviewComment::new(parse::new_id(), writer.clone(), comment_body, &at)
+            }],
             resolved: false,
             created_at: at.clone(),
             updated_at: at,
@@ -175,13 +208,18 @@ impl ReviewService {
             ));
         }
         let text_body = body(field(params, "text"), limits::BODY_CHARS)?;
+        let (ask, answers) = question_of(params, &writer, &thread.kind)?;
         let at = inner.now();
-        thread.comments.push(ReviewComment::new(
-            comment_id.unwrap_or_else(parse::new_id),
-            writer.clone(),
-            text_body,
-            &at,
-        ));
+        thread.comments.push(ReviewComment {
+            ask,
+            answers,
+            ..ReviewComment::new(
+                comment_id.unwrap_or_else(parse::new_id),
+                writer.clone(),
+                text_body,
+                &at,
+            )
+        });
         if writer == REVIEW_USER {
             thread.resolved = false;
         }

@@ -1375,13 +1375,13 @@ if (
       const you = card("1900000000000000");
       // Under the title, before the tags.
       const head = you.querySelector(".mr-reviews-dense-head")!;
-      expect(head.children[1]?.classList.contains("work-ask")).toBe(true);
-      expect(you.querySelector(".work-ask-text")?.textContent).toBe(
+      expect(head.children[1]?.classList.contains("ask-card")).toBe(true);
+      expect(you.querySelector(".ask-card-text")?.textContent).toBe(
         "For you: Choose: media to the car with the phone mic, or no music on car links",
       );
       // The answers, and Something else: the user's own words (an
       // agent's "I will write it" answer is that box, not a tap).
-      const answers = [...you.querySelectorAll(".work-ask-answer")];
+      const answers = [...you.querySelectorAll(".ask-card-answer")];
       expect(answers.map((each) => each.textContent)).toEqual([
         "Media, phone mic",
         "No music",
@@ -1389,18 +1389,18 @@ if (
       ]);
       expect(
         card("1910000000000000").querySelector(
-          ".work-ask.is-verify .work-ask-text",
+          ".ask-card.is-verify .ask-card-text",
         )?.textContent,
       ).toBe(
         "To verify: Dictate once after 10 idle minutes; text should appear",
       );
       // An ask with no answers: Reply.
       expect(
-        [...card("1910000000000000").querySelectorAll(".work-ask-answer")].map(
+        [...card("1910000000000000").querySelectorAll(".ask-card-answer")].map(
           (each) => each.textContent,
         ),
       ).toEqual(["Reply"]);
-      expect(card("1920000000000000").querySelector(".work-ask")).toBeNull();
+      expect(card("1920000000000000").querySelector(".ask-card")).toBeNull();
 
       // A tap posts the answer, and does not open the card; a second tap
       // while it is sent, or after, sends nothing (it arrived twice once).
@@ -1415,7 +1415,7 @@ if (
       });
       expect(posted).toEqual([["1900000000000000", "No music"]]);
       expect(view.panel.querySelector(".work-detail")).toBeNull();
-      expect(you.querySelector(".work-ask-status")?.textContent).toBe(
+      expect(you.querySelector(".ask-card-status")?.textContent).toBe(
         "Sending: No music",
       );
       expect(
@@ -1428,7 +1428,7 @@ if (
         release();
         await new Promise((resolve) => setTimeout(resolve, 10));
       });
-      expect(you.querySelector(".work-ask-status")?.textContent).toBe(
+      expect(you.querySelector(".ask-card-status")?.textContent).toBe(
         "Sent: No music",
       );
       expect(
@@ -1443,7 +1443,7 @@ if (
       // Send posts the user's words as their comment.
       await view.click(answers[2]!);
       expect(view.panel.querySelector(".work-detail")).toBeNull();
-      const reply = you.querySelector(".work-ask-reply")!;
+      const reply = you.querySelector(".ask-card-reply")!;
       expect(reply).not.toBeNull();
       await view.type(
         reply.querySelector("textarea")!,
@@ -1458,22 +1458,22 @@ if (
         ["1900000000000000", "No music"],
         ["1900000000000000", "Media, but the car's own mic"],
       ]);
-      expect(you.querySelector(".work-ask-reply")).toBeNull();
-      expect(you.querySelector(".work-ask-status")?.textContent).toBe(
+      expect(you.querySelector(".ask-card-reply")).toBeNull();
+      expect(you.querySelector(".ask-card-status")?.textContent).toBe(
         "Sent: Media, but the car's own mic",
       );
 
       await view.click(you);
       const detail = view.panel.querySelector(".work-detail")!;
-      expect(detail.querySelector(".work-ask.is-detail")).toBeTruthy();
+      expect(detail.querySelector(".ask-card.is-detail")).toBeTruthy();
       expect(
         detail
           .querySelector(".assistant-task-heading")
-          ?.nextElementSibling?.classList.contains("work-ask"),
+          ?.nextElementSibling?.classList.contains("ask-card"),
       ).toBe(true);
       // The detail knows it was answered: no second answer from there.
       const again = detail.querySelectorAll<HTMLButtonElement>(
-        ".work-ask-answer:not(.is-reply)",
+        ".ask-card-answer:not(.is-reply)",
       );
       expect([...again].every((each) => each.disabled)).toBe(true);
       await view.click(again[0]!);
