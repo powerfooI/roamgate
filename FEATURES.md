@@ -62,7 +62,7 @@ sizes within a tab are always shared. See
 ### Overlay Tab
 
 Each Space (Herdr workspace) can float one of its tabs above the others: press
-`Option+F` (`Alt+F` on Windows/Linux) to show it, and again to hide it. The
+`Option+O` (`Alt+O` on Windows/Linux) to show it, and again to hide it. The
 first press in a Space without one creates a tab with a shell in the workspace
 root (the checkout Herdr reports, otherwise the focused pane's folder) and shows
 it. **Show as overlay** in a tab's menu or the command menu floats any other tab
@@ -76,13 +76,13 @@ terminals stay attached while it is hidden, so showing it is instant. Showing
 it puts the keyboard in its focused pane, even from an agent chat's message box,
 and hiding it gives the keyboard back to the pane underneath. Drag its title bar
 to move it and its edges or corners to resize it (double-click the title bar to
-recentre it). Its maximise button, or `Option+Shift+F` (`Alt+Shift+F`) while
+recentre it). Its maximise button, or `Option+Shift+O` (`Alt+Shift+O`) while
 it shows, fills the main area right of the sidebar and below the header, and
 restores its floating size and place the same way. Each browser remembers
 where it was, whether it was maximised, and whether it was shown in each Space:
 only hiding it (the shortcut, Hide, Back to tabs, or Stop) hides it, so
 switching Spaces shows each Space's overlay as it was left there, and a reload
-brings it back. Pressed in a review, `Option+F` shows the overlay above the
+brings it back. Pressed in a review, `Option+O` shows the overlay above the
 review, and hiding it gives the keyboard back to the review. On a phone it
 opens as a sheet over the terminal from **⋮ > Overlay tab**, and Back hides
 it; a switch or a reload leaves it closed there.
@@ -2791,7 +2791,7 @@ list itself) is listed, greyed.
 
 App shortcuts also work from a message box (an agent chat's composer or its
 Vim box, a terminal's composer, a review comment) whenever the key edits no
-text there: `Cmd+K`, `Option+A` or `Option+F` do, typing, moving, deleting,
+text there: `Cmd+K`, `Option+A` or `Option+O` do, typing, moving, deleting,
 copying and undoing keys stay the box's.
 
 Presets live on the Roamgate server, so every browser you open shares them and
@@ -2817,8 +2817,8 @@ and is skipped, with a note, on a browser that does not match.
 | Zen mode (desktop)                                                    | `Cmd+Shift+Z`           | `Ctrl+Alt+Z`                            |
 | Recent pane switcher                                                  | `Ctrl+Tab`              | `Ctrl+Alt+J`                            |
 | Search panes                                                          | `Alt+K`                 | `Alt+K`                                 |
-| Show / hide the Space's overlay tab                                   | `Option+F`              | `Alt+F`                                 |
-| Maximise / restore the overlay tab                                    | `Option+Shift+F`        | `Alt+Shift+F`                           |
+| Show / hide the Space's overlay tab                                   | `Option+O`              | `Alt+O`                                 |
+| Maximise / restore the overlay tab                                    | `Option+Shift+O`        | `Alt+Shift+O`                           |
 | Focus terminal input (desktop)                                        | ``Ctrl+` ``             | ``Ctrl+` ``                             |
 | Create / close tab or pane                                            | `Cmd+T` / `Cmd+W`       | `Ctrl+Alt+T` / `Ctrl+Alt+W`             |
 | Previous / next tab                                                   | `Cmd+Option+Left/Right` | `Alt+Shift+Left/Right`                  |
@@ -2832,7 +2832,7 @@ and is skipped, with a note, on a browser that does not match.
 | Numbered tab                                                          | `Ctrl+1…9`              | `Ctrl+Alt+1…9`                          |
 | Numbered command menu action                                          | `Option+1…9`            | `Alt+1…9`                               |
 | Workspaces                                                            | `Ctrl+Shift+W`          | `Ctrl+Alt+O`                            |
-| File Explorer                                                         | `Cmd+Shift+E`           | `Ctrl+Alt+E`                            |
+| File Explorer (Files panel)                                           | `Option+F`, `Cmd+Shift+E` | `Alt+F`, `Ctrl+Alt+E`                 |
 | Diff Viewer                                                           | `Ctrl+Shift+G`          | `Ctrl+Alt+G`                            |
 | Review of this branch (open / close)                                  | `Option+R`              | `Ctrl+Alt+R`                            |
 | Local reviews (the Reviews tab)                                       | `Option+Shift+R`        | `Ctrl+Alt+Shift+R`                      |

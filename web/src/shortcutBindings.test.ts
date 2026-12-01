@@ -494,23 +494,31 @@ test("older presets keep a key assigned before the overlay shortcut existed", ()
   }
 });
 
-test("the overlay tab shortcut defaults to Option-F or Alt-F everywhere", () => {
+test("the overlay tab shortcut defaults to Option-O or Alt-O everywhere", () => {
   for (const base of ["mac", "windows", "linux"] as const) {
     const bindings = defaultShortcutBindings(base);
-    expect(bindings["overlay.toggle"]).toEqual(["Alt+F"]);
-    expect(shortcutConflicts("overlay.toggle", ["Alt+F"], bindings)).toEqual(
+    expect(bindings["overlay.toggle"]).toEqual(["Alt+O"]);
+    expect(shortcutConflicts("overlay.toggle", ["Alt+O"], bindings)).toEqual(
       [],
     );
   }
 });
 
-test("overlay fullscreen defaults to Option-Shift-F or Alt-Shift-F everywhere", () => {
+test("overlay fullscreen defaults to Option-Shift-O or Alt-Shift-O everywhere", () => {
   for (const base of ["mac", "windows", "linux"] as const) {
     const bindings = defaultShortcutBindings(base);
-    expect(bindings["overlay.fullscreen"]).toEqual(["Alt+Shift+F"]);
+    expect(bindings["overlay.fullscreen"]).toEqual(["Alt+Shift+O"]);
     expect(
-      shortcutConflicts("overlay.fullscreen", ["Alt+Shift+F"], bindings),
+      shortcutConflicts("overlay.fullscreen", ["Alt+Shift+O"], bindings),
     ).toEqual([]);
+  }
+});
+
+test("Option-F or Alt-F shows the files panel everywhere", () => {
+  for (const base of ["mac", "windows", "linux"] as const) {
+    const bindings = defaultShortcutBindings(base);
+    expect(bindings["files.toggle"]?.[0]).toBe("Alt+F");
+    expect(shortcutConflicts("files.toggle", ["Alt+F"], bindings)).toEqual([]);
   }
 });
 
