@@ -6,6 +6,26 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.62
+
+inventory: f39eb98597398142beb73daebd227fb26fd9b173f2abdb1fbbd161ec35d76e63
+
+Accounts read clauth's usage, and never take a session that did not choose
+them.
+
+- push `account_usage` and rpc `agent_profile.account.usage`: each reading
+  says its `source` (`roamgate` or `clauth`). Family: agent_profile.
+- rpc: `agent_profile.import.apply` lists the imported accounts that cannot
+  start a session yet (`not_ready`: `name`, `reason`), and no longer
+  changes the default profile; `agent_profile.import.take_over` gives a
+  `warning` when the account cannot start yet. Family: agent_profile.
+- rpc: `agent_profile.launch` gives `text: null` for the plain Claude (as
+  it did; the schema now says so) and refuses an account on an SSH
+  connection or one not ready to start. Family: agent_profile.
+- push `agent_chat.notice` (`kind: error`): a session whose account cannot
+  be used starts with the normal configuration, and its chat says why.
+  Family: agent_chat.
+
 ## 1.61
 
 inventory: f39eb98597398142beb73daebd227fb26fd9b173f2abdb1fbbd161ec35d76e63
@@ -60,6 +80,7 @@ switch to one it does not have is refused before the running agent stops.
 - holder: a start that fails names the program it ran ("agy did not
   start: ...") instead of always claude. Family: agent_chat.
 
+||||||| parent of d07b47b40f (accounts: log the contract changes as 1.59, and check that a ready account launches locally)
 ## 1.58
 
 inventory: 03238ac03bba417704ef9f480b1a1dc3afd81d153f1c4c241ed7ed86f64b5255

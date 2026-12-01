@@ -120,3 +120,7 @@ steps:
             session_id: 11111111-2222-4333-8444-555555555555,
             ok: false,
           }
+  # On this machine's connection, a ready account starts: what to type.
+  - call: agent_profile.launch
+    params: { pane_id: p1, profile: Perso }
+    reply: { profile: Perso, text: "{{string}}" }

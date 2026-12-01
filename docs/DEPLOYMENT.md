@@ -988,7 +988,8 @@ starts there; the sign-in stays in that directory.
 
 An account runs only the sessions that chose it: a session started or
 moved on it (its profile menu, the command menu's Run with, a chain
-move), or started from Roamgate's launcher while it is the default. A
+move), or started from Roamgate's launcher while it is the default (until
+it restarts: choose the account in the session's menu to keep it). A
 session that never chose one keeps your own configuration, even when the
 default profile is an account, and so do Roamgate's helpers. An account's
 directory is this machine's: a session on an SSH connection always runs
