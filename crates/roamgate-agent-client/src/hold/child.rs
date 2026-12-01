@@ -106,6 +106,122 @@ fn truthy(value: Option<&Value>) -> bool {
     }
 }
 
+/// This process's environment.
+fn process_environ() -> Environ {
+    std::env::vars_os()
+        .map(|(k, v)| {
+            (
+                k.to_string_lossy().into_owned(),
+                v.to_string_lossy().into_owned(),
+            )
+        })
+        .collect()
+}
+
+/// A start command's `drop` list, before the API key policy.
+fn command_drop(command: &Map<String, Value>) -> Vec<String> {
+    command
+        .get("drop")
+        .and_then(Value::as_array)
+        .map(|items| items.iter().map(py_str).collect())
+        .unwrap_or_default()
+}
+
+/// A start command's API key policy, when it is Claude's config.
+fn api_key_policy(command: &Map<String, Value>) -> Option<&Map<String, Value>> {
+    command
+        .get("api_key")
+        .and_then(Value::as_object)
+        .filter(|policy| policy.get("policy").and_then(Value::as_str) == Some("claude_config"))
+}
+
+/// The pane's API key is kept only when the user approved it.
+fn apply_api_key_answer(drop: &mut Vec<String>, answer_state: &str) {
+    if answer_state == "approved" {
+        drop.retain(|name| name != API_KEY);
+    } else if !drop.iter().any(|name| name == API_KEY) {
+        drop.push(API_KEY.to_owned());
+    }
+}
+
+/// The environment a start command runs its agent with: `env` with the
+/// pane's names copied (`copy`), `drop` (the command's, after the API key
+/// policy) and `drop_prefixes` removed, then the profile's `unset` removed
+/// (after the API key policy, so a profile with its own token never sends
+/// the pane's key) and `set` set.
+fn start_env(command: &Map<String, Value>, mut env: Environ, drop: &[String]) -> Environ {
+    // The pane's names the headless claude keeps under other ones.
+    if let Some(copy) = command.get("copy").and_then(Value::as_object) {
+        for (name, alias) in copy {
+            if let Some(alias) = alias.as_str()
+                && let Some(value) = env.get(name).cloned()
+            {
+                env.insert(alias.to_owned(), value);
+            }
+        }
+    }
+    let prefixes: Vec<String> = command
+        .get("drop_prefixes")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default();
+    env.retain(|name, _| {
+        !(drop.iter().any(|dropped| dropped == name)
+            || prefixes.iter().any(|prefix| name.starts_with(prefix)))
+    });
+    if let Some(unset) = command.get("unset").and_then(Value::as_array) {
+        for name in unset {
+            env.remove(&py_str(name));
+        }
+    }
+    if let Some(set) = command.get("set").and_then(Value::as_object) {
+        for (name, value) in set {
+            env.insert(name.clone(), py_str(value));
+        }
+    }
+    env
+}
+
+/// The directory a start command runs its agent in: its `cwd`, else
+/// this process's.
+fn start_cwd(command: &Map<String, Value>) -> String {
+    command
+        .get("cwd")
+        .filter(|value| truthy(Some(value)))
+        .map(py_str)
+        .unwrap_or_else(|| {
+            std::env::current_dir()
+                .map(|dir| dir.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        })
+}
+
+/// The environment and directory this holder would start a conversation's
+/// agent with from `command` (a driver's holder start command), from this
+/// process's environment, and the pane's API key answer it went by ("" with
+/// no key). An unanswered key is dropped, as a refused one: a start waits
+/// for the user's answer instead. Writes nothing.
+pub fn conversation_start_env(command: &Map<String, Value>) -> (Environ, String, String) {
+    let env = process_environ();
+    let mut drop = command_drop(command);
+    let mut answer_state = String::new();
+    if api_key_policy(command).is_some() {
+        answer_state = ApiKeyAnswers::new(env.clone()).get();
+        apply_api_key_answer(&mut drop, &answer_state);
+    }
+    (
+        start_env(command, env, &drop),
+        start_cwd(command),
+        answer_state,
+    )
+}
+
 /// Whether the holder that wrote `directory` still runs.
 fn holder_alive(directory: &Path) -> bool {
     let Ok(text) = std::fs::read_to_string(directory.join("holder.pid")) else {
@@ -287,32 +403,9 @@ impl Child {
         let Some(argv) = argv.filter(|argv| !argv.is_empty()) else {
             return self.refuse(state, "no command");
         };
-        let mut env: Environ = std::env::vars_os()
-            .map(|(k, v)| {
-                (
-                    k.to_string_lossy().into_owned(),
-                    v.to_string_lossy().into_owned(),
-                )
-            })
-            .collect();
-        // The pane's names the headless claude keeps under other ones.
-        if let Some(copy) = command.get("copy").and_then(Value::as_object) {
-            for (name, alias) in copy {
-                if let Some(alias) = alias.as_str()
-                    && let Some(value) = env.get(name).cloned()
-                {
-                    env.insert(alias.to_owned(), value);
-                }
-            }
-        }
-        let mut drop: Vec<String> = command
-            .get("drop")
-            .and_then(Value::as_array)
-            .map(|items| items.iter().map(py_str).collect())
-            .unwrap_or_default();
-        if let Some(policy) = command.get("api_key").and_then(Value::as_object)
-            && policy.get("policy").and_then(Value::as_str) == Some("claude_config")
-        {
+        let env = process_environ();
+        let mut drop = command_drop(command);
+        if let Some(policy) = api_key_policy(command) {
             let answer = policy.get("answer").and_then(Value::as_str);
             let answer_state = match answer {
                 Some(answer @ ("approve" | "reject")) => {
@@ -338,47 +431,10 @@ impl Child {
             if answer_state == "new" {
                 return self.refuse(state, "the API key question is not answered yet");
             }
-            if answer_state == "approved" {
-                drop.retain(|name| name != API_KEY);
-            } else if !drop.iter().any(|name| name == API_KEY) {
-                drop.push(API_KEY.to_owned());
-            }
+            apply_api_key_answer(&mut drop, &answer_state);
         }
-        let prefixes: Vec<String> = command
-            .get("drop_prefixes")
-            .and_then(Value::as_array)
-            .map(|items| {
-                items
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_owned)
-                    .collect()
-            })
-            .unwrap_or_default();
-        env.retain(|name, _| {
-            !(drop.contains(name) || prefixes.iter().any(|prefix| name.starts_with(prefix)))
-        });
-        // A profile's removals: after the API key policy, so a profile with
-        // its own token never sends the pane's key.
-        if let Some(unset) = command.get("unset").and_then(Value::as_array) {
-            for name in unset {
-                env.remove(&py_str(name));
-            }
-        }
-        if let Some(set) = command.get("set").and_then(Value::as_object) {
-            for (name, value) in set {
-                env.insert(name.clone(), py_str(value));
-            }
-        }
-        let cwd = command
-            .get("cwd")
-            .filter(|value| truthy(Some(value)))
-            .map(py_str)
-            .unwrap_or_else(|| {
-                std::env::current_dir()
-                    .map(|dir| dir.to_string_lossy().into_owned())
-                    .unwrap_or_default()
-            });
+        let env = start_env(command, env, &drop);
+        let cwd = start_cwd(command);
         let argv = new_or_resumed(&argv, &env, &cwd);
         let err = std::fs::OpenOptions::new()
             .append(true)

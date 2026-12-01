@@ -400,7 +400,7 @@ impl ConversationHerdr for ReportingHerdr {
 }
 
 /// The settings, read afresh (a non-owner's read, writing nothing).
-fn read_settings() -> Option<Value> {
+pub(crate) fn read_settings() -> Option<Value> {
     let data = data();
     let path = roamgate_base::settings::settings_path(&ProcessEnv, &data).ok()?;
     let text = std::fs::read_to_string(path).ok()?;

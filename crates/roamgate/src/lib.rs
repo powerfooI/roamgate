@@ -4,6 +4,7 @@
 use rust_embed::RustEmbed;
 
 pub mod cli;
+pub mod debug_cmd;
 pub mod families;
 pub mod front;
 pub mod front_tls;
