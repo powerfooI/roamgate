@@ -106,3 +106,52 @@ export function stepNotice(step: UnresolvedStep, direction: 1 | -1): string {
   if (step.total === 1) return `${where}: the only one`;
   return `${where}, back at the ${direction === 1 ? "first" : "last"}`;
 }
+
+/**
+ * The thread a thread cursor is in: `t:THREAD` (a folded thread), a
+ * message `m:COMMENT` or a part of one `q:COMMENT:PART`; null when on none
+ * of `threads`.
+ */
+export function threadAtCursor(
+  cursor: string | null | undefined,
+  threads: readonly { id: string; comments: readonly { id: string }[] }[],
+): string | null {
+  if (!cursor) return null;
+  if (cursor.startsWith("t:")) return cursor.slice(2);
+  const comment = cursor.startsWith("m:")
+    ? cursor.slice(2)
+    : cursor.startsWith("q:")
+      ? cursor.slice(2, cursor.lastIndexOf(":"))
+      : null;
+  if (!comment) return null;
+  return (
+    threads.find((thread) =>
+      thread.comments.some((message) => message.id === comment),
+    )?.id ?? null
+  );
+}
+
+/**
+ * What to fold or unfold (by hand) for `thread` to be drawn open: the
+ * threads it is on a part of, folded (resolved, unless unfolded by hand),
+ * and itself when folded by hand while unresolved.
+ */
+export function foldsToReveal(
+  thread: NavThread & { anchor: { message?: { thread: string } } },
+  byId: ReadonlyMap<
+    string,
+    NavThread & { anchor: { message?: { thread: string } } }
+  >,
+  flipped: ReadonlySet<string>,
+): string[] {
+  const folds: string[] = [];
+  let holder = thread.anchor.message?.thread;
+  for (let seen = 0; holder && seen < 20; seen++) {
+    const parent = byId.get(holder);
+    if (!parent) break;
+    if (parent.resolved !== flipped.has(parent.id)) folds.push(parent.id);
+    holder = parent.anchor.message?.thread;
+  }
+  if (flipped.has(thread.id) && !thread.resolved) folds.push(thread.id);
+  return folds;
+}

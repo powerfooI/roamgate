@@ -288,6 +288,32 @@ export type BoxKey = { reply: string } | { part: ReviewMessagePart };
  * how a thread on a part is anchored and its box kept (the chat keeps
  * its boxes' words; a work item's anchor says the item).
  */
+/**
+ * The threads left out while only the unresolved ones are shown (`openOnly`):
+ * the resolved ones of `threads`, but those holding an unresolved one on a
+ * part of their messages (`byMessage`: the threads on a message's parts).
+ */
+export function resolvedHidden(
+  openOnly: boolean,
+  threads: readonly ReviewThread[],
+  byMessage: ReadonlyMap<string, readonly ReviewThread[]>,
+): Set<string> {
+  const left = new Set<string>();
+  if (!openOnly) return left;
+  const holdsOpen = (thread: ReviewThread, seen: Set<string>): boolean =>
+    thread.comments.some((comment) =>
+      (byMessage.get(comment.id) ?? []).some(
+        (note) =>
+          !seen.has(note.id) &&
+          (seen.add(note.id), !note.resolved || holdsOpen(note, seen)),
+      ),
+    );
+  for (const thread of threads)
+    if (thread.resolved && !holdsOpen(thread, new Set([thread.id])))
+      left.add(thread.id);
+  return left;
+}
+
 export type MessageThreadsScope = {
   /** The threads on parts of messages, by the message. */
   byMessage: ReadonlyMap<string, ReviewThread[]>;

@@ -51,9 +51,11 @@ import {
 } from "./ThreadsPanel";
 import {
   compareKeys,
+  foldsToReveal,
   type NavPlace,
   stepNotice,
   stepUnresolved,
+  threadAtCursor,
   unresolvedPosition,
 } from "../unresolvedThreads";
 import { formatUiDateTime } from "../uiLocale";
@@ -66,6 +68,7 @@ import {
   messageStopKey,
   messageStops,
   replyOnMessage,
+  resolvedHidden,
   SelectionOffer,
   useSelectedWords,
 } from "./MessageThreads";
@@ -650,22 +653,10 @@ function ChatThreadsScope({
    * all of them but those holding an unresolved one on a part of their
    * messages.
    */
-  const hidden = useMemo(() => {
-    const left = new Set<string>();
-    if (!openOnly) return left;
-    const holdsOpen = (thread: ReviewThread, seen: Set<string>): boolean =>
-      thread.comments.some((comment) =>
-        (byMessage.get(comment.id) ?? []).some(
-          (note) =>
-            !seen.has(note.id) &&
-            (seen.add(note.id), !note.resolved || holdsOpen(note, seen)),
-        ),
-      );
-    for (const thread of shownThreads)
-      if (thread.resolved && !holdsOpen(thread, new Set([thread.id])))
-        left.add(thread.id);
-    return left;
-  }, [openOnly, shownThreads, byMessage]);
+  const hidden = useMemo(
+    () => resolvedHidden(openOnly, shownThreads, byMessage),
+    [openOnly, shownThreads, byMessage],
+  );
   const replying = view.replying;
   const setReplying = useKeptField(keep, "replying");
   const [error, setError] = useState("");
@@ -1198,21 +1189,10 @@ function ChatThreadsScope({
       .map(({ thread }) => thread);
   }, [snapshot, byEntry, away, shownEntries]);
   /** The thread the cursor is in, if any. */
-  const cursorThread = useMemo(() => {
-    if (!cursor) return null;
-    if (cursor.startsWith("t:")) return cursor.slice(2);
-    const comment = cursor.startsWith("m:")
-      ? cursor.slice(2)
-      : cursor.startsWith("q:")
-        ? cursor.slice(2, cursor.lastIndexOf(":"))
-        : null;
-    if (!comment) return null;
-    return (
-      chatOrder.find((thread) =>
-        thread.comments.some((message) => message.id === comment),
-      )?.id ?? null
-    );
-  }, [cursor, chatOrder]);
+  const cursorThread = useMemo(
+    () => threadAtCursor(cursor, chatOrder),
+    [cursor, chatOrder],
+  );
   const unresolvedTotal = chatOrder.filter((t) => !t.resolved).length;
   const unresolvedAt = unresolvedPosition(chatOrder, cursorThread);
   /** Where the cursor is among the threads: on one, or before one. */
@@ -1249,16 +1229,11 @@ function ChatThreadsScope({
    * unfolded, older messages read if its message is not shown.
    */
   const goToUnresolved = (thread: ReviewThread) => {
-    const byId = new Map(chatOrder.map((t) => [t.id, t]));
-    const folds: string[] = [];
-    let holder = thread.anchor.message?.thread;
-    for (let seen = 0; holder && seen < 20; seen++) {
-      const parent = byId.get(holder);
-      if (!parent) break;
-      if (parent.resolved !== flipped.has(parent.id)) folds.push(parent.id);
-      holder = parent.anchor.message?.thread;
-    }
-    if (flipped.has(thread.id) && !thread.resolved) folds.push(thread.id);
+    const folds = foldsToReveal(
+      thread,
+      new Map(chatOrder.map((t) => [t.id, t])),
+      flipped,
+    );
     if (!folds.length) {
       goTo(thread.id);
       return;

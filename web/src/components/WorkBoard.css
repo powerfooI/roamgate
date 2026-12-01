@@ -839,3 +839,43 @@ button.work-link-open:focus-visible {
 .assistant-panel.is-mobile .work-description.is-document {
   padding: 6px 6px;
 }
+
+/* An item's comments' control (ThreadsStatus) beside Back, and in a
+   phone's head. */
+.work-detail-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.work-threads-status {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+}
+
+/* The item's comments listed (T): over the detail, where the board's body
+   is scrolled to, taking no room in it. */
+.work-threads-panel-anchor {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  height: 0;
+  margin-bottom: -14px;
+}
+
+.work-threads-panel {
+  position: absolute;
+  top: 0;
+  right: 0;
+  box-sizing: border-box;
+  max-width: 100%;
+  max-height: min(70vh, 560px);
+}
+
+.assistant-panel.is-mobile .work-threads-panel {
+  width: 100%;
+}

@@ -145,6 +145,8 @@ import {
   useWorkItemThreads,
   WorkDescription,
   WorkItemThreads,
+  WorkThreadsPanel,
+  WorkThreadsStatus,
 } from "./WorkItemThreads";
 import "./WorkBoard.css";
 
@@ -1624,7 +1626,7 @@ export function useWorkMode({
         </button>
       ) : null}
       {mobile && showsDetail ? (
-        // The item's threads: its detail draws their stepper here.
+        // The item's threads: its detail draws their control here.
         <span className="work-nav-slot" ref={setNavSlot} />
       ) : mobile && !inner && orderedKeys.length ? (
         <WorkNav
@@ -2676,8 +2678,8 @@ export function WorkSortStatus({
 }
 
 /**
- * A phone's previous and next in the board's head, and where it is: the
- * list's cards, or an item's threads ("3/12"; "-/12" before the first).
+ * A phone's previous and next card in the board's head, and where it is
+ * ("3/12"; "-/12" before the first).
  */
 function WorkNav({
   noun,
@@ -2787,8 +2789,9 @@ function WorkDetail({
   tagsRef: RefObject<HTMLInputElement | null>;
   listRef: RefObject<HTMLDivElement | null>;
   /**
-   * A phone's head: the previous and next thread buttons are drawn there
-   * (the threads' stepper), Back too (`headBack`: no Back row here).
+   * A phone's head: the comments' control (open count, previous / next
+   * unresolved, the list, unresolved only) is drawn there, Back too
+   * (`headBack`: no Back row here).
    */
   navSlot?: HTMLElement | null;
   headBack?: boolean;
@@ -2804,7 +2807,7 @@ function WorkDetail({
     () => listRef.current?.focus({ preventScroll: true }),
     [listRef],
   );
-  const { navCards, stepThread } = useWorkItemKeys({
+  const nav = useWorkItemKeys({
     api,
     description,
     getList: () => listRef.current,
@@ -2825,28 +2828,6 @@ function WorkDetail({
   useEffect(() => {
     listRef.current?.focus({ preventScroll: true });
   }, [listRef]);
-  /** The head's stepper: which thread the cursor is in, of how many. */
-  const [threadNav, setThreadNav] = useState({ at: 0, total: 0, open: false });
-  const navCardsRef = useRef(navCards);
-  navCardsRef.current = navCards;
-  // Read from the threads as drawn, each time the cursor or they change.
-  useLayoutEffect(() => {
-    if (!navSlot) return;
-    const nav = navCardsRef.current();
-    const next = {
-      at: nav ? nav.at + 1 : 0,
-      total: nav?.cards.length ?? 0,
-      open: !!nav?.open,
-    };
-    setThreadNav((current) =>
-      current.at === next.at &&
-      current.total === next.total &&
-      current.open === next.open
-        ? current
-        : next,
-    );
-  }, [navSlot, api.cursor, api.threads, api.flipped]);
-  const threadNoun = threadNav.open ? "open thread" : "comment";
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the keys' list
     <div
@@ -2856,24 +2837,24 @@ function WorkDetail({
       ref={listRef}
     >
       {navSlot
-        ? createPortal(
-            <WorkNav
-              noun={threadNoun}
-              at={threadNav.at}
-              total={threadNav.total}
-              title={`${threadNav.at ? `${threadNav.at} of ` : ""}${threadNav.total} ${threadNoun}s${threadNav.open ? " (the resolved ones skipped)" : ""}`}
-              onStep={stepThread}
-            />,
-            navSlot,
-          )
+        ? createPortal(<WorkThreadsStatus api={api} nav={nav} />, navSlot)
         : null}
       {headBack ? null : (
-        <div className="assistant-section-heading">
+        <div className="assistant-section-heading work-detail-head">
           <button type="button" className="ghost" onClick={onBack}>
             <ChevronLeft size={13} /> Back
           </button>
+          {navSlot ? null : <WorkThreadsStatus api={api} nav={nav} />}
         </div>
       )}
+      {api.panelOpen ? (
+        <WorkThreadsPanel
+          api={api}
+          nav={nav}
+          description={description}
+          onLeave={leave}
+        />
+      ) : null}
       <section
         className="assistant-task-overview mr-reviews-detail work-detail"
         data-work-detail={item.id}

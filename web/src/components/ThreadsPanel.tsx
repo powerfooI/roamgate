@@ -305,6 +305,7 @@ export function ThreadsPanel({
   replying,
   renderBody,
   place,
+  promote = true,
 }: {
   /** In the order shown: open ones first, then the latest. */
   threads: readonly PanelThread[];
@@ -319,6 +320,8 @@ export function ThreadsPanel({
   renderBody: (thread: PanelThread, body: string) => ReactNode;
   /** Where it was, kept as it changes. */
   place?: ThreadsPanelPlace;
+  /** Work item on each: off where the threads are already an item's. */
+  promote?: boolean;
 }) {
   const panelRef = useRef<HTMLDivElement | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
@@ -691,13 +694,15 @@ export function ThreadsPanel({
                 >
                   Go to it
                 </button>
-                <button
-                  type="button"
-                  title="Make it a work item: the thread moves to the Work board"
-                  onClick={() => void promoteToWork(thread.id)}
-                >
-                  Work item
-                </button>
+                {promote ? (
+                  <button
+                    type="button"
+                    title="Make it a work item: the thread moves to the Work board"
+                    onClick={() => void promoteToWork(thread.id)}
+                  >
+                    Work item
+                  </button>
+                ) : null}
               </div>
             </section>,
           ];

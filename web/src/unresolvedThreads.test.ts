@@ -1,8 +1,10 @@
 import { expect, test } from "bun:test";
 import {
   compareKeys,
+  foldsToReveal,
   stepNotice,
   stepUnresolved,
+  threadAtCursor,
   unresolvedPosition,
 } from "./unresolvedThreads";
 
@@ -86,4 +88,38 @@ test("keys sort part by part, numbers and strings", () => {
   ];
   const shuffled = [keys[3]!, keys[0]!, keys[4]!, keys[2]!, keys[1]!];
   expect(shuffled.sort(compareKeys)).toEqual(keys);
+});
+
+test("the thread a cursor is in: a folded thread, a message, a part of one", () => {
+  const threads = [
+    { id: "t1", comments: [{ id: "c1" }, { id: "c2" }] },
+    { id: "t2", comments: [{ id: "c3" }] },
+  ];
+  expect(threadAtCursor("t:t2", threads)).toBe("t2");
+  expect(threadAtCursor("m:c2", threads)).toBe("t1");
+  expect(threadAtCursor("q:c3:2", threads)).toBe("t2");
+  expect(threadAtCursor("q:c9:0", threads)).toBeNull();
+  expect(threadAtCursor(null, threads)).toBeNull();
+});
+
+test("a thread is revealed by unfolding the folded threads it is in, and itself folded by hand", () => {
+  const outer = { id: "o", resolved: true, anchor: {} };
+  const middle = {
+    id: "m",
+    resolved: false,
+    anchor: { message: { thread: "o" } },
+  };
+  const inner = {
+    id: "i",
+    resolved: false,
+    anchor: { message: { thread: "m" } },
+  };
+  const byId = new Map([outer, middle, inner].map((t) => [t.id, t]));
+  // The resolved one is folded; the open one is not.
+  expect(foldsToReveal(inner, byId, new Set())).toEqual(["o"]);
+  // Unfolded by hand already; the open one folded by hand, itself too.
+  expect(foldsToReveal(inner, byId, new Set(["o", "m", "i"]))).toEqual([
+    "m",
+    "i",
+  ]);
 });

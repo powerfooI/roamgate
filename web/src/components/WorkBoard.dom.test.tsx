@@ -2377,7 +2377,7 @@ if (
     }
   });
 
-  test("on a phone the head holds Back, previous / next with where it is (cards, an item's comments) and add; Read again and Keys go to the inspector's More", async () => {
+  test("on a phone the head holds Back, previous / next card with where it is, an item's comments control, and add; Read again and Keys go to the inspector's More", async () => {
     const { updateLayoutPreferences } = await import("../layoutPreferences");
     await act(async () => updateLayoutPreferences({ mode: "mobile" }));
     const view = await mount({ inHeader: true });
@@ -2411,14 +2411,14 @@ if (
       expect(view.selected()).not.toBe(first);
       await view.click(button("Previous card"));
       expect(view.selected()).toBe(first);
-      // An item: Back and its comments' previous / next in the head, no
-      // Back row in the detail.
+      // An item: Back and its comments' control in the head (as a chat's:
+      // the count, the list, unresolved only), no Back row in the detail.
       await view.key("Enter");
       expect(view.panel.querySelector(".work-detail")).not.toBeNull();
       expect(button("Back to the list")).not.toBeNull();
       expect(button("Next card")).toBeNull();
       expect(
-        button("Next comment") ?? button("Next open thread"),
+        view.header.querySelector(".work-threads-status .threads-chip"),
       ).not.toBeNull();
       expect(
         view.panel.querySelector(

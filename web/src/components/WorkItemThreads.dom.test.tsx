@@ -39,6 +39,8 @@ if (
     useWorkItemView,
     WorkDescription,
     WorkItemThreads,
+    WorkThreadsPanel,
+    WorkThreadsStatus,
     workWordsLocate,
   } = await import("./WorkItemThreads");
   type Api = Parameters<typeof WorkItemThreads>[0]["api"];
@@ -105,8 +107,10 @@ if (
   );
   const sends: Record<string, unknown>[] = [];
   const fallbacks: string[] = [];
-  /** The detail's thread stepper (a phone's header previous / next). */
+  /** The detail's comments control's keys (the chip's arrows, gn / gN). */
   let stepper: ReturnType<typeof useWorkItemKeys> | null = null;
+  /** The detail's threads and view, as last drawn. */
+  let shownApi: Api | null = null;
   const data = {
     snapshot: undefined,
     threads: [description, parent, nested, onDescription],
@@ -126,6 +130,7 @@ if (
   function Detail() {
     const view = useWorkItemView();
     const api = { ...data, ...view } as Api;
+    shownApi = api;
     const listRef = useRef<HTMLDivElement>(null);
     const leave = () => listRef.current?.focus();
     stepper = useWorkItemKeys({
@@ -139,6 +144,15 @@ if (
     });
     return (
       <div data-work-keys="" tabIndex={-1} ref={listRef}>
+        <WorkThreadsStatus api={api} nav={stepper} />
+        {api.panelOpen ? (
+          <WorkThreadsPanel
+            api={api}
+            nav={stepper}
+            description={description}
+            onLeave={leave}
+          />
+        ) : null}
         <WorkDescription
           api={api}
           item={item}
@@ -940,46 +954,114 @@ if (
     expect(pendingOpenAt()?.thread).toBe("f000000000000009");
   });
 
-  test("the header's previous / next walk the threads as drawn with the thread cursor, the open ones only while some are; navCards says where", async () => {
-    const order = [
+  const chip = () =>
+    host.querySelector<HTMLElement>(".work-threads-status .threads-chip")!;
+  const statusButton = (label: string) =>
+    host.querySelector<HTMLButtonElement>(
+      `.work-threads-status button[aria-label="${label}"]`,
+    )!;
+  const here = () =>
+    host
+      .querySelector("[data-chat-stop].is-focused, .rc-part.is-focused")
+      ?.closest<HTMLElement>(".chat-thread[data-thread-id]")?.dataset.threadId;
+  const drawnOrder = () =>
+    [
       ...host.querySelectorAll<HTMLElement>(
         ".chat-thread[data-thread-id]:not(.is-draft)",
       ),
     ].map((each) => each.dataset.threadId);
-    expect(order.length).toBeGreaterThan(1);
-    // Before any: next goes to the first, previous wraps to the last.
+  const noCursor = async () => {
     await act(async () => {
-      host
-        .querySelector<HTMLElement>(".is-focused")
-        ?.classList.remove("is-focused");
+      shownApi!.setCursor(null);
+      await wait(10);
     });
-    const here = () =>
-      host
-        .querySelector("[data-chat-stop].is-focused, .rc-part.is-focused")
-        ?.closest<HTMLElement>(".chat-thread[data-thread-id]")?.dataset
-        .threadId;
-    for (let step = 0; step < order.length; step++) {
-      await act(async () => {
-        stepper!.stepThread(1);
-        await wait(10);
-      });
+  };
+  const click = async (button: HTMLElement) => {
+    await act(async () => {
+      button.click();
+      await wait(10);
+    });
+  };
+
+  test("the comments control counts the open threads (not the description's own) and its arrows step through them as drawn, saying where; past the last, back at the first", async () => {
+    // Drawn: the one on the description, Claude's thread and the one in
+    // it, then those written by the tests above; the description itself is
+    // not one.
+    const order = drawnOrder();
+    expect(order.slice(0, 3)).toEqual([onDescription.id, parent.id, nested.id]);
+    expect(order).not.toContain(description.id);
+    const total = order.length;
+    await noCursor();
+    expect(chip().textContent).toBe(`${total} open`);
+    for (let step = 0; step < total; step++) {
+      await click(statusButton("Next unresolved thread"));
       expect(here()).toBe(order[step]);
-      const nav = stepper!.navCards()!;
-      expect(nav.open).toBe(true);
-      expect(nav.cards.length).toBe(order.length);
-      expect(nav.at).toBe(step);
+      expect(chip().textContent).toBe(`${step + 1}/${total} open`);
     }
-    // Past the last: back to the first; previous from there: the last.
-    await act(async () => {
-      stepper!.stepThread(1);
-      await wait(10);
-    });
+    await click(statusButton("Next unresolved thread"));
     expect(here()).toBe(order[0]);
-    await act(async () => {
-      stepper!.stepThread(-1);
-      await wait(10);
-    });
-    expect(here()).toBe(order[order.length - 1]);
+    expect(host.querySelector(".chat-unresolved-notice")?.textContent).toBe(
+      `1 of ${total} unresolved, back at the first`,
+    );
+    await click(statusButton("Previous unresolved thread"));
+    expect(here()).toBe(order[total - 1]);
+    // gn / gN, as in a chat and a review.
+    await press("g");
+    await press("n");
+    expect(here()).toBe(order[0]);
+    await press("g");
+    await press("N");
+    expect(here()).toBe(order[total - 1]);
     expect(document.activeElement).toBe(list());
+  });
+
+  test("a resolved thread is counted, folded, and hidden with Unresolved only (gH too), the choice the chats' and reviews' one; T lists the threads, open ones first", async () => {
+    const { roamgateLocalStorage } = await import("../browserStorage");
+    const { OPEN_ONLY_KEY } = await import("./ThreadsPanel");
+    const done = {
+      ...thread("e000000000000001", { work: { item } }, [
+        comment("c000000000000009", "you", "An old question."),
+      ]),
+      resolved: true,
+    };
+    const before = data.threads;
+    const open = drawnOrder().length;
+    data.threads = [...before, done];
+    try {
+      await act(async () => {
+        root.render(<Detail />);
+        await wait(20);
+      });
+      await noCursor();
+      expect(chip().textContent).toBe(`${open} open · ${open + 1}`);
+      expect(card(done.id)!.classList.contains("is-folded")).toBe(true);
+      // Unresolved only: gone, the open ones stay.
+      await click(statusButton("Unresolved only"));
+      expect(roamgateLocalStorage.getItem(OPEN_ONLY_KEY)).toBe("1");
+      expect(card(done.id)).toBeNull();
+      for (const id of [onDescription.id, parent.id, nested.id])
+        expect(card(id)).not.toBeNull();
+      // gH: shown again.
+      await press("g");
+      await press("H");
+      expect(roamgateLocalStorage.getItem(OPEN_ONLY_KEY)).toBe("0");
+      expect(card(done.id)).not.toBeNull();
+      // T: the list, the open ones; Esc back to the detail's keys.
+      await press("T");
+      const panel = host.querySelector<HTMLElement>(".work-threads-panel");
+      expect(panel).not.toBeNull();
+      expect(chip().getAttribute("aria-expanded")).toBe("true");
+      expect(panel!.textContent).toContain("The words go with it.");
+      expect(panel!.textContent).not.toContain("An old question.");
+      await click(chip());
+      expect(host.querySelector(".work-threads-panel")).toBeNull();
+    } finally {
+      data.threads = before;
+      roamgateLocalStorage.removeItem(OPEN_ONLY_KEY);
+      await act(async () => {
+        root.render(<Detail />);
+        await wait(20);
+      });
+    }
   });
 }

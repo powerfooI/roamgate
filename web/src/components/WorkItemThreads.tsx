@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   REVIEW_USER,
   type ReviewMessagePart,
@@ -35,11 +42,31 @@ import {
   messageStopKey,
   messageStops,
   replyOnMessage,
+  resolvedHidden,
   SelectionOffer,
   ThreadMessageBody,
   useSelectedWords,
 } from "./MessageThreads";
+import { NoteBody } from "./ReviewNoteBody";
+import {
+  conversationOrder,
+  type PanelThread,
+  ThreadsPanel,
+  type ThreadsPanelPlace,
+  ThreadsStatus,
+  useOpenOnly,
+} from "./ThreadsPanel";
 import { useThreadKeys } from "./useThreadKeys";
+import {
+  compareKeys,
+  foldsToReveal,
+  type NavPlace,
+  stepNotice,
+  stepUnresolved,
+  threadAtCursor,
+  unresolvedPosition,
+} from "../unresolvedThreads";
+import { formatUiDateTime } from "../uiLocale";
 import { reviewDraftKeys, peekReviewDraft } from "../reviewDrafts";
 import { workItemDraft, workItemDrafts } from "../workDrafts";
 
@@ -276,10 +303,21 @@ export type WorkItemView = {
   /** The thread whose answer is being written. */
   replying: string | null;
   setReplying: (id: string | null) => void;
+  /**
+   * Only the unresolved threads drawn (gH): the chats' and the reviews'
+   * choice too, remembered in the browser.
+   */
+  openOnly: boolean;
+  setOpenOnly: (on: boolean) => void;
+  /** The comments' list (T, the chip) is open. */
+  panelOpen: boolean;
+  setPanelOpen: (open: boolean) => void;
 };
 
 export function useWorkItemView(): WorkItemView {
   const [cursor, setCursor] = useState<string | null>(null);
+  const [openOnly, setOpenOnly] = useOpenOnly();
+  const [panelOpen, setPanelOpen] = useState(false);
   const [partDraft, setPartDraft] = useState<ReviewMessagePart | null>(null);
   const [flipped, setFlipped] = useState<ReadonlySet<string>>(new Set());
   const [replying, setReplying] = useState<string | null>(null);
@@ -302,6 +340,10 @@ export function useWorkItemView(): WorkItemView {
     toggleFold,
     replying,
     setReplying,
+    openOnly,
+    setOpenOnly,
+    panelOpen,
+    setPanelOpen,
   };
 }
 
@@ -326,8 +368,12 @@ export function workThreadsScope(
     if (comment)
       byMessage.set(comment, [...(byMessage.get(comment) ?? []), thread]);
   }
+  const hidden = resolvedHidden(api.openOnly, api.threads, byMessage);
+  // The description is drawn whatever becomes of its thread.
+  if (description) hidden.delete(description.id);
   return {
     byMessage,
+    hidden,
     cursor: api.cursor,
     setCursor: api.setCursor,
     flipped: api.flipped,
@@ -501,6 +547,7 @@ export function WorkItemThreads({
   // A thread on a comment is drawn in it; one on a comment not drawn (one
   // deleted), on its own.
   const roots = api.threads.filter((thread) => {
+    if (scope.hidden?.has(thread.id)) return false;
     const parent = thread.anchor.message?.comment;
     return !parent || !drawnIn(api, parent);
   });
@@ -668,59 +715,93 @@ export function useWorkItemKeys({
     (stop ?? element).scrollIntoView({ block: "center" });
     list.focus({ preventScroll: true });
   };
-  const jumpUnresolved = (direction: 1 | -1) => {
-    const list = getList();
-    if (!list) return;
-    const cards = Array.from(
-      list.querySelectorAll<HTMLElement>(
+  /** The ids of the threads drawn, in the order they are. */
+  const drawnIds = () =>
+    Array.from(
+      getList()?.querySelectorAll<HTMLElement>(
         ".chat-thread[data-thread-id]:not(.is-draft)",
-      ),
-    ).filter((card) => {
-      const thread = threadsById.get(card.dataset.threadId ?? "");
-      return !!thread && !thread.resolved;
-    });
-    if (!cards.length) return;
-    const here = list
-      .querySelector("[data-chat-stop].is-focused, .rc-part.is-focused")
-      ?.closest<HTMLElement>(".chat-thread[data-thread-id]");
-    const at = here ? cards.indexOf(here) : direction === 1 ? -1 : 0;
-    const next = cards[(at + direction + cards.length) % cards.length];
-    if (next?.dataset.threadId) goToThread(next.dataset.threadId);
-  };
-  /**
-   * The threads the header's previous and next walk, as drawn: the open
-   * ones while any is open, else every one; `at`, the one the cursor is
-   * in (-1: none).
-   */
-  const navCards = (): ThreadNavCards | null => {
-    const list = getList();
-    if (!list) return null;
-    const cards = Array.from(
-      list.querySelectorAll<HTMLElement>(
-        ".chat-thread[data-thread-id]:not(.is-draft)",
-      ),
-    ).filter((card) => threadsById.has(card.dataset.threadId ?? ""));
-    const open = cards.filter(
-      (card) => !threadsById.get(card.dataset.threadId ?? "")?.resolved,
+      ) ?? [],
+      (card) => card.dataset.threadId ?? "",
     );
-    const shown = open.length ? open : cards;
-    const here = list
-      .querySelector("[data-chat-stop].is-focused, .rc-part.is-focused")
-      ?.closest<HTMLElement>(".chat-thread[data-thread-id]");
-    return {
-      cards: shown,
-      open: open.length > 0,
-      at: here ? shown.indexOf(here) : -1,
-    };
+  // Read again as the threads are drawn: what the chip counts and steps.
+  const [drawn, setDrawn] = useState<readonly string[]>([]);
+  const drawnIdsRef = useRef(drawnIds);
+  drawnIdsRef.current = drawnIds;
+  useLayoutEffect(() => {
+    const next = drawnIdsRef.current();
+    setDrawn((current) =>
+      current.length === next.length &&
+      current.every((id, index) => id === next[index])
+        ? current
+        : next,
+    );
+  }, [api.threads, api.flipped, api.openOnly]);
+  const order = useMemo(
+    () => workThreadOrder(api.threads, description, drawn),
+    [api.threads, description, drawn],
+  );
+  const cursorThread = threadAtCursor(api.cursor, order);
+  /** A word on a step (wrapped around), gone after a moment. */
+  const [notice, setNotice] = useState("");
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(""), 1800);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+  /** To a thread: those it is in (and itself, folded by hand) unfolded. */
+  const reveal = (id: string) => {
+    const thread = threadsById.get(id);
+    if (!thread) return;
+    const folds = foldsToReveal(thread, threadsById, api.flipped);
+    if (!folds.length) {
+      goToThread(id);
+      return;
+    }
+    for (const fold of folds) {
+      const each = threadsById.get(fold);
+      if (each) api.toggleFold(each);
+    }
+    requestAnimationFrame(() => goToThread(id));
   };
-  /** The header's previous (-1) or next (1) thread: the cursor goes there. */
-  const stepThread = (direction: 1 | -1) => {
-    const nav = navCards();
-    if (!nav?.cards.length) return;
-    const count = nav.cards.length;
-    const at = nav.at >= 0 ? nav.at : direction === 1 ? -1 : 0;
-    const next = nav.cards[(at + direction + count) % count];
-    if (next?.dataset.threadId) goToThread(next.dataset.threadId);
+  /** Where the cursor is among the threads: on one, or before one. */
+  const place = (current: readonly ReviewThread[], direction: 1 | -1) => {
+    const index = cursorThread
+      ? current.findIndex((thread) => thread.id === cursorThread)
+      : -1;
+    if (index >= 0) return { index, on: true } satisfies NavPlace;
+    // On a part of a comment: before the first thread drawn after it.
+    const list = getList();
+    const here = list?.querySelector(
+      "[data-chat-stop].is-focused, .rc-part.is-focused",
+    );
+    if (list && here) {
+      const after = Array.from(
+        list.querySelectorAll<HTMLElement>(".chat-thread[data-thread-id]"),
+      ).find(
+        (element) =>
+          !!(
+            here.compareDocumentPosition(element) &
+            Node.DOCUMENT_POSITION_FOLLOWING
+          ),
+      );
+      const at = after
+        ? current.findIndex((t) => t.id === after.dataset.threadId)
+        : -1;
+      return { index: at < 0 ? current.length : at, on: false };
+    }
+    return { index: direction === 1 ? 0 : current.length, on: false };
+  };
+  /** gn / gN, the chip's arrows: the next or previous unresolved thread. */
+  const jumpUnresolved = (direction: 1 | -1) => {
+    // Read as drawn now: a step right after a change.
+    const current = workThreadOrder(api.threads, description, drawnIds());
+    const step = stepUnresolved(current, place(current, direction), direction);
+    if (!step) {
+      setNotice("No unresolved comment on this item.");
+      return;
+    }
+    if (step.wrapped) setNotice(stepNotice(step, direction));
+    reveal(step.id);
   };
   const draftOpen = () => {
     const draft = getList()?.querySelector<HTMLElement>(
@@ -740,13 +821,13 @@ export function useWorkItemKeys({
     setCursor: api.setCursor,
     threadsById,
     flipped: api.flipped,
-    openOnly: false,
+    openOnly: api.openOnly,
     toggleFold: api.toggleFold,
     goToThread,
     goToComment: (thread, comment) => goToThread(thread.id, comment),
-    openOverview: () => {},
+    openOverview: () => api.setPanelOpen(true),
     jumpUnresolved,
-    toggleOpenOnly: () => {},
+    toggleOpenOnly: () => api.setOpenOnly(!api.openOnly),
     resolve: (thread) =>
       void api.write("review.resolve", {
         comment_id: thread.id,
@@ -776,17 +857,183 @@ export function useWorkItemKeys({
       return fallback(key);
     },
   });
-  return { navCards, stepThread };
+  return {
+    jumpUnresolved,
+    goToThread: reveal,
+    order,
+    position: unresolvedPosition(order, cursorThread),
+    notice,
+  };
 }
 
-/** What the header's thread stepper walks (useWorkItemKeys' navCards). */
-export type ThreadNavCards = {
-  cards: HTMLElement[];
-  /** Only the open threads: some are. */
-  open: boolean;
-  /** The one the cursor is in, -1 for none. */
-  at: number;
-};
+/** What the detail's comments control needs (useWorkItemKeys). */
+export type WorkThreadsNav = ReturnType<typeof useWorkItemKeys>;
+
+/**
+ * The item's threads in the order they are read: those drawn as they are,
+ * one on a part of a thread's comment and not drawn (that thread folded)
+ * right after it, the others after all. The description's thread counts
+ * once it has answers.
+ */
+export function workThreadOrder(
+  threads: readonly ReviewThread[],
+  description: ReviewThread | null | undefined,
+  drawn: readonly string[],
+): ReviewThread[] {
+  const byId = new Map(threads.map((thread) => [thread.id, thread]));
+  const drawnAt = new Map(drawn.map((id, index) => [id, index]));
+  const keys = new Map<string, (number | string)[]>();
+  const keyOf = (
+    thread: ReviewThread,
+    seen: Set<string>,
+  ): (number | string)[] => {
+    const known = keys.get(thread.id);
+    if (known) return known;
+    const at = drawnAt.get(thread.id);
+    const holder = thread.anchor.message?.thread;
+    const parent = holder ? byId.get(holder) : undefined;
+    let key: (number | string)[];
+    if (at !== undefined) key = [at];
+    else if (parent && !seen.has(parent.id)) {
+      seen.add(parent.id);
+      key = [...keyOf(parent, seen), thread.createdAt];
+    } else key = [Number.MAX_SAFE_INTEGER, thread.createdAt];
+    keys.set(thread.id, key);
+    return key;
+  };
+  return threads
+    .filter(
+      (thread) =>
+        thread.comments.length > (thread.id === description?.id ? 1 : 0),
+    )
+    .map((thread) => ({ thread, key: keyOf(thread, new Set([thread.id])) }))
+    .sort((a, b) => compareKeys(a.key, b.key))
+    .map(({ thread }) => thread);
+}
+
+/**
+ * The item's comments' one control, as a chat's and a review's
+ * (ThreadsStatus): how many are open, where you are among them, the
+ * previous / next unresolved one (gN / gn), the list (T) and the choice to
+ * show only the unresolved ones (gH); a word after a step wraps around.
+ */
+export function WorkThreadsStatus({
+  api,
+  nav,
+}: {
+  api: WorkItemThreadsApi;
+  nav: WorkThreadsNav;
+}) {
+  return (
+    <span className="work-threads-status">
+      <ThreadsStatus
+        className="chat-threads-chip"
+        threads={nav.order}
+        open={api.panelOpen}
+        onToggle={() => api.setPanelOpen(!api.panelOpen)}
+        position={nav.position}
+        openOnly={api.openOnly}
+        onStep={nav.jumpUnresolved}
+        onOpenOnly={api.setOpenOnly}
+      />
+      {nav.notice ? (
+        <span className="chat-unresolved-notice" role="status">
+          {nav.notice}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+/**
+ * The item's comments as a chat's list them (ThreadsPanel), open ones
+ * first: Go to one closes it and goes there, Reply too and opens its box.
+ */
+export function WorkThreadsPanel({
+  api,
+  nav,
+  description,
+  onLeave,
+}: {
+  api: WorkItemThreadsApi;
+  nav: WorkThreadsNav;
+  description: ReviewThread | null | undefined;
+  onLeave: () => void;
+}) {
+  const place = useRef<ThreadsPanelPlace>({
+    query: "",
+    selectedId: null,
+    unfolded: [],
+    scrollTop: 0,
+  }).current;
+  const threads = useMemo<PanelThread[]>(() => {
+    const comments = new Map<string, string>();
+    for (const thread of api.threads)
+      for (const comment of thread.comments)
+        comments.set(comment.id, thread.id);
+    return conversationOrder(nav.order).map((thread) => {
+      const part = thread.anchor.message;
+      const onDescription =
+        thread.id === description?.id ||
+        (!!part && comments.get(part.comment) === description?.id);
+      const shown =
+        thread.id === description?.id
+          ? thread.comments.slice(1)
+          : thread.comments;
+      const last = shown[shown.length - 1];
+      return {
+        id: thread.id,
+        resolved: thread.resolved,
+        where:
+          (thread.anchor.work?.quote ?? part?.quote ?? "").split("\n")[0] ?? "",
+        meta: onDescription
+          ? part?.quote
+            ? "On the description's words"
+            : "On the description"
+          : part
+            ? "On a comment's words"
+            : "On the item",
+        when: last ? formatUiDateTime(last.updatedAt) : undefined,
+        comments: shown.map(({ id, author, body }) => ({ id, author, body })),
+        canReply: true,
+      };
+    });
+  }, [api.threads, nav.order, description]);
+  const close = () => {
+    api.setPanelOpen(false);
+    onLeave();
+  };
+  return (
+    // Over the detail, where its scroller is: it takes no room in it.
+    <div className="work-threads-panel-anchor">
+      <ThreadsPanel
+        className="work-threads-panel"
+        promote={false}
+        place={place}
+        threads={threads}
+        onClose={close}
+        onGo={(id) => {
+          close();
+          nav.goToThread(id);
+        }}
+        onResolve={(id) => {
+          const thread = api.threads.find((each) => each.id === id);
+          if (thread)
+            void api.write("review.resolve", {
+              comment_id: id,
+              resolved: !thread.resolved,
+            });
+        }}
+        onReply={(id) => {
+          close();
+          nav.goToThread(id);
+          api.setReplying(id);
+        }}
+        renderBody={(_, body) => <NoteBody text={body} />}
+      />
+    </div>
+  );
+}
 
 /** Whether a thread's last word is the user's (for the card's badge). */
 export function lastByUser(thread: ReviewThread): boolean {
