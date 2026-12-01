@@ -997,9 +997,10 @@ with that host's own configuration (starting or moving one there on an
 account is refused), and no account directory is made on a host.
 
 An account starts its agent only once its directory is complete: signed
-in (Claude's `.credentials.json`, but on macOS where the Keychain holds
-it; Codex's `auth.json`) and, for Claude, a `.claude.json` that names the
-account (`oauthAccount`, written by a sign-in from Roamgate). Otherwise
+in (Claude's `.credentials.json` holding a sign-in, but on macOS where the
+Keychain holds it; Codex's `auth.json`) and, for Claude, a `.claude.json`
+(seeded from yours, or empty when you have none; Claude Code fills in the
+account's identity on its first start). Otherwise
 starting or moving a session on it is refused with "account work is not
 ready: ...", and a session that chose it starts with your own
 configuration, its chat saying why.
@@ -1218,12 +1219,11 @@ own agy when `~/.gemini/antigravity-cli` is there. **Import**
   it is (make an account the default in the settings if you want it). An
   existing chain keeps its own settings and gains the new accounts at its
   end; a profile already named so is left as it is;
-- makes each imported account's directory complete at once. A Claude
-  account takes its identity (`oauthAccount`) from your `.claude.json`
-  while it is clauth's active account (its `accountUuid` is the profile's
-  `account_id.json`); one that cannot start yet is listed with the
-  reason (`not_ready`), and is completed when clauth makes it the active
-  account. **Take over** completes the directory the same way.
+- makes each imported account's directory complete at once (a Claude
+  account's `.claude.json` seeded; while it is clauth's active account it
+  also takes its identity, `oauthAccount`, from your `.claude.json`); one
+  that cannot start yet (not signed in) is listed with the reason
+  (`not_ready`). **Take over** completes the directory the same way.
 
 Two managers must never refresh one sign-in: an imported account's
 sign-in stays clauth's. Its `.credentials.json` (Codex: `auth.json`) is a

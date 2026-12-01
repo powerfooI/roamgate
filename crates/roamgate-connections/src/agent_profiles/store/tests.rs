@@ -495,14 +495,9 @@ fn an_account_not_ready_starts_its_session_on_the_normal_config_with_a_warning()
     let settings = account_settings("Claude");
     let store = store_at(Some(temp.path().join("s.json")), None);
     store.set("s-1", Some("Perso"), None, None);
-    // Signed in, but no .claude.json naming the account (an import's).
+    // Not signed in yet (an import of a profile clauth never signed in).
     let perso = data_root_for(home).join("accounts/claude/perso");
     std::fs::create_dir_all(&perso).unwrap();
-    std::fs::write(
-        perso.join(".credentials.json"),
-        r#"{"claudeAiOauth":{"accessToken":"a","refreshToken":"r","expiresAt":4102444800000}}"#,
-    )
-    .unwrap();
     let (command, warning) =
         command_for_session_on(Some("s-1"), Some(&settings), Some(&store), home, false).unwrap();
     assert!(command.plain);
@@ -513,4 +508,27 @@ fn an_account_not_ready_starts_its_session_on_the_normal_config_with_a_warning()
         "{warning}"
     );
     assert!(warning.ends_with("the session starts with the normal configuration"));
+}
+
+#[test]
+fn an_account_with_only_its_sign_in_is_ready_once_its_claude_json_is_seeded() {
+    if std::env::var_os("ROAMGATE_DATA_ROOT").is_some() {
+        return;
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path();
+    let perso = data_root_for(home).join("accounts/claude/perso");
+    std::fs::create_dir_all(&perso).unwrap();
+    // An import's: clauth's sign-in, no .claude.json, none of the user's.
+    std::fs::write(
+        perso.join(".credentials.json"),
+        r#"{"claudeAiOauth":{"accessToken":"a","refreshToken":"r"},"mcpOAuth":{}}"#,
+    )
+    .unwrap();
+    let profile = json!({"name": "Perso", "agent": "claude", "account": {"id": "perso"}});
+    prepare_account(&profile, home).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(perso.join(".claude.json")).unwrap(),
+        "{}"
+    );
 }

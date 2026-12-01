@@ -203,28 +203,32 @@ pub fn auth_state(agent: AccountAgent, dir: &Path) -> AuthState {
     }
 }
 
-/// Whether an account's directory can start its agent: signed in (its
-/// `.credentials.json`, but on macOS where the Keychain holds it; Codex's
-/// `auth.json`) and, for Claude, a `.claude.json` that names the account
-/// (`oauthAccount`). The links to the user's configuration are made by
-/// [`prepare`] just before. Err says what is missing, in words for the
-/// user.
+/// Whether an account's directory can start its agent: signed in (Claude's
+/// `.credentials.json` holding a refresh token, but on macOS where the
+/// Keychain holds it; Codex's `auth.json`) and, for Claude, a
+/// `.claude.json` (seeded by [`prepare`]; Claude Code fills in the
+/// account's identity itself). The links to the user's configuration are
+/// made by [`prepare`] just before. Err says what is missing, in words for
+/// the user.
 pub fn readiness(agent: AccountAgent, dir: &Path) -> Result<(), String> {
     if !dir.is_dir() {
         return Err("its directory is not made yet".into());
     }
     match agent {
         AccountAgent::Claude => {
-            if !cfg!(target_os = "macos") && !dir.join(".credentials.json").is_file() {
-                return Err("it is not signed in (no .credentials.json)".into());
+            // Only whether the key is there: the token itself is not used.
+            let signed_in =
+                files::read_object(&dir.join(".credentials.json")).is_some_and(|credentials| {
+                    credentials
+                        .get("claudeAiOauth")
+                        .and_then(|oauth| oauth.get("refreshToken"))
+                        .is_some()
+                });
+            if !cfg!(target_os = "macos") && !signed_in {
+                return Err("it is not signed in (no .credentials.json with a sign-in)".into());
             }
-            let named = files::read_object(&dir.join(".claude.json"))
-                .is_some_and(|config| config.get("oauthAccount").is_some_and(|a| a.is_object()));
-            if !named {
-                return Err(
-                    "its .claude.json does not name the account (no oauthAccount); sign it in again from Roamgate"
-                        .into(),
-                );
+            if !dir.join(".claude.json").is_file() {
+                return Err("it has no .claude.json yet".into());
             }
             Ok(())
         }

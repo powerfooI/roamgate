@@ -1,10 +1,10 @@
 name: a session on an account that is not ready starts with the user's own configuration and says why
 family: agent_profile
 description: >
-  The session chose the account Perso, whose directory is signed in but
-  has no .claude.json naming the account (an import's, before its first
-  sign-in): conversation mode starts its headless Claude with the user's
-  own configuration (no CLAUDE_CONFIG_DIR), and the chat is told "account
+  The session chose the account Perso, which is not signed in yet (no
+  .credentials.json with a sign-in: a clauth profile clauth never signed
+  in): conversation mode starts its headless Claude with the user's own
+  configuration (no CLAUDE_CONFIG_DIR), and the chat is told "account
   perso is not ready: ...".
 # Conversation mode's pane holder is typed into the pane's POSIX shell (sh,
 # bash, zsh or fish, with job control), which a Windows pane does not have.
@@ -71,13 +71,6 @@ server:
     .config/roamgate/accounts/claude/work/.claude.json:
       mode: "0600"
       json: { oauthAccount: { accountUuid: u-work } }
-    .config/roamgate/accounts/claude/perso/.credentials.json:
-      mode: "0600"
-      json:
-        {
-          claudeAiOauth:
-            { accessToken: b, refreshToken: s, expiresAt: 4102444800000 },
-        }
     .config/roamgate/session-profiles.json:
       mode: "0600"
       json:

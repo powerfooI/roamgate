@@ -251,8 +251,18 @@ fn nothing_of_the_user_is_needed() {
     let home = temp.path().join("empty-home");
     let dir = temp.path().join("acct");
     let prepared = prepare(AccountAgent::Claude, &dir, &user_dirs(&home)).unwrap();
-    assert_eq!(prepared, Prepared::default());
-    assert!(dir.is_dir());
+    // Only an empty .claude.json, which Claude Code fills in.
+    assert_eq!(
+        prepared,
+        Prepared {
+            copied: vec![".claude.json".into()],
+            ..Prepared::default()
+        }
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.join(".claude.json")).unwrap(),
+        "{}"
+    );
     assert!(!home.exists());
 }
 

@@ -310,6 +310,12 @@ fn share(user: &Path, dir: &Path, sharing: &Sharing) -> io::Result<Prepared> {
 /// True when it wrote.
 fn seed_claude_json(user: &Path, own: &Path) -> io::Result<bool> {
     let Some(mut seeded) = read_object(user) else {
+        // No config of the user's to start from: an empty one, which
+        // Claude Code fills in on its first start.
+        if std::fs::symlink_metadata(own).is_err() {
+            write_private(own, &serde_json::Map::new())?;
+            return Ok(true);
+        }
         return Ok(false);
     };
     if std::fs::symlink_metadata(own).is_err() {
