@@ -92,7 +92,31 @@ export type AgentChatSwitchResult =
       through_seq?: number;
       reused_session?: boolean;
     }
-  | { ok: false; reason: string };
+  | {
+      ok: false;
+      /** One sentence for the user; the conversation stays where it was. */
+      reason: string;
+      /** The pane's host does not have the agent's program. */
+      not_installed?: true;
+    };
+
+/**
+ * A conversation agent as the switcher offers it (`agent_chat.agents`):
+ * `installed` says whether the pane's host has its program, null when it
+ * cannot tell (the switch is then tried).
+ */
+export type AgentChatAgentChoice = {
+  agent: ConversationAgent;
+  name: string;
+  installed: boolean | null;
+  current: boolean;
+};
+
+/** `agent_chat.agents`: the agents and the host's name ("Mac"). */
+export type AgentChatAgents = {
+  agents: AgentChatAgentChoice[];
+  host: string;
+};
 
 /** What a conversation's agent can do; the chat hides what it cannot. */
 export type AgentChatCapabilities = {

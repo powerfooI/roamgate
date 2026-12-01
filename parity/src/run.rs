@@ -111,6 +111,8 @@ pub struct RunOptions {
     pub files: Vec<SeedFile>,
     /// Scripts of the command fakes, by program.
     pub fakes: BTreeMap<String, Value>,
+    /// Command fakes not installed (a host without those programs).
+    pub absent: Vec<String>,
     /// fake-openai's script.
     pub openai: Value,
     /// Files fake-models serves, by path under `/files/`.
@@ -134,6 +136,7 @@ impl Default for RunOptions {
             epoch_ms: DEFAULT_EPOCH_MS,
             files: Vec::new(),
             fakes: BTreeMap::new(),
+            absent: Vec::new(),
             openai: Value::Null,
             served: BTreeMap::new(),
             password: Some(PASSWORD.into()),
@@ -407,6 +410,9 @@ impl Run {
         private_dir(&root)?;
         private_dir(&root.join("runtime"))?;
         fakes::install(fake_bin, &bin)?;
+        for program in &options.absent {
+            std::fs::remove_file(bin.join(crate::fakes::exe(program)))?;
+        }
         for (program, script) in &options.fakes {
             std::fs::write(
                 fakes_dir.join(format!("{program}.json")),

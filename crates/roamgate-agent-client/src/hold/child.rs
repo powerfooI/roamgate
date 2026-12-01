@@ -407,7 +407,12 @@ impl Child {
                     Some(_) => format!("{}: {}", py::os_error_text(&error), py::repr_str(filename)),
                     None => error.to_string(),
                 };
-                return self.refuse(state, &format!("claude did not start: {text}"));
+                let program = Path::new(&argv[0])
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .filter(|name| !name.is_empty())
+                    .unwrap_or_else(|| "the agent".to_owned());
+                return self.refuse(state, &format!("{program} did not start: {text}"));
             }
         };
         state.number += 1;

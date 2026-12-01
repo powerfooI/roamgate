@@ -36,6 +36,7 @@ pub const AGENT_CHAT_METHODS: &[&str] = &[
     "agent_chat.handover.cancel",
     "agent_chat.fg",
     "agent_chat.switch_agent",
+    "agent_chat.agents",
 ];
 
 pub fn is_agent_chat_method(method: &str) -> bool {
@@ -273,6 +274,7 @@ pub async fn handle_agent_chat_rpc(
             let fresh = params.get("fresh_session") == Some(&Value::Bool(true));
             service.switch_agent(pane, &agent, reason, fresh).await
         }
+        "agent_chat.agents" => service.agents(pane).await,
         other => return Err(format!("unknown method: {other}")),
     })
 }

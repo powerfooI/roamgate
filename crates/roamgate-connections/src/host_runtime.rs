@@ -724,6 +724,11 @@ impl HostRuntime {
         &self.inner.config
     }
 
+    /// The connection's name for the user ("Mac").
+    pub fn label(&self) -> &str {
+        &self.inner.identity.label
+    }
+
     pub fn ssh_host(&self) -> Option<&str> {
         self.inner.config.ssh_host.as_deref()
     }

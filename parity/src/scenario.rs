@@ -12,6 +12,7 @@
 //!   epoch: 1767225600000       # the test clock's start
 //!   files: {".config/roamgate/settings.json": {json: {...}}}
 //!   fakes: {glab: {rules: [...]}}
+//!   absent: [agy]              # command fakes the run's PATH lacks
 //!   start: true                # false: start with a `start` step
 //! contract_exceptions: [{surface: rpc.request, name: x, reason: ...}]
 //! steps:
@@ -125,6 +126,9 @@ pub struct ServerSpec {
     pub files: BTreeMap<String, Value>,
     #[serde(default)]
     pub fakes: BTreeMap<String, Value>,
+    /// Command fakes left out of the run's PATH (a host without them).
+    #[serde(default)]
+    pub absent: Vec<String>,
     #[serde(default)]
     pub openai: Option<Value>,
     #[serde(default)]
@@ -162,6 +166,7 @@ impl Default for ServerSpec {
             epoch: None,
             files: BTreeMap::new(),
             fakes: BTreeMap::new(),
+            absent: Vec::new(),
             openai: None,
             served: BTreeMap::new(),
             password: default_password(),
@@ -278,6 +283,7 @@ pub fn options(scenario: &Scenario) -> Result<RunOptions> {
         options.files.push(seed_file(path, spec)?);
     }
     options.fakes = scenario.server.fakes.clone();
+    options.absent = scenario.server.absent.clone();
     options.openai = scenario.server.openai.clone().unwrap_or(Value::Null);
     options.served = scenario
         .server

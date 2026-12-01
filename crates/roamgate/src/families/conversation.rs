@@ -615,6 +615,11 @@ async fn build_connection(
         }),
     );
     options.data = Some(data.clone());
+    options.host_label = info
+        .get("label")
+        .and_then(Value::as_str)
+        .filter(|label| !label.is_empty())
+        .map(str::to_owned);
     options.continuity_dir = Some(roamgate_conversation::continuity::default_continuity_dir(
         &data,
     ));

@@ -6,6 +6,28 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.59
+
+inventory: 9183b30055dee35877a492c926632704654121f18548b76dc0d1fb4f453aa071
+
+The agent switcher offers only the agents the pane's host has, and a
+switch to one it does not have is refused before the running agent stops.
+
+- rpc: `agent_chat.agents` (`pane_id`): each conversation agent (`agent`,
+  `name`, `installed`, `current`) and the host's name (`host`); `installed`
+  is looked up on the pane's host (over SSH for a remote one) with the
+  login shell, kept five minutes per connection, null when it cannot tell.
+  Family: agent_chat.
+- rpc: `agent_chat.switch_agent`'s refusal says `not_installed: true` when
+  the host does not have the agent's program; its `reason` is one sentence
+  ("AGY isn't installed on Mac; staying on Claude"). limit_resume's
+  fallback skips such an agent at once instead of asking again. Family:
+  agent_chat.
+- core channel: `conversation.host`'s `connection` answer gives the
+  connection's `label`. Family: agent_chat.
+- holder: a start that fails names the program it ran ("agy did not
+  start: ...") instead of always claude. Family: agent_chat.
+
 ## 1.58
 
 inventory: 03238ac03bba417704ef9f480b1a1dc3afd81d153f1c4c241ed7ed86f64b5255

@@ -1,14 +1,18 @@
 import { useRenderTrace } from "../renderTrace";
 import { shellLine } from "../../../shared/bashMode";
 import {
+  type AgentChatAgents,
   type AgentChatMcpRequest,
-  CONVERSATION_AGENTS,
-  type ConversationAgent,
   agentDisplayName,
   chatCapabilities,
   isConversationAgent,
 } from "../../../shared/agentChat";
 import { ActionsMenu } from "./ActionsMenu";
+import {
+  agentSwitchItems,
+  loadAgentChoices,
+  runAgentSwitch,
+} from "../agentSwitch";
 import { ShellCommandBlock } from "./AgentChatShell";
 import {
   useCallback,
@@ -82,7 +86,6 @@ import {
   removeAgentChatQueued,
   sendAgentChat,
   sendAgentChatVoice,
-  switchAgentChat,
   historyUserUuids,
   settleAgentChatLive,
   useAgentChat,
@@ -2117,6 +2120,10 @@ export function AgentHistoryDrawer({
     x: number;
     y: number;
   } | null>(null);
+  // What the pane's host has, asked each time the switcher opens.
+  const [agentChoices, setAgentChoices] = useState<AgentChatAgents | null>(
+    null,
+  );
   const sendFromChatBox = useCallback(
     async (text: string) => {
       if (
@@ -3992,6 +3999,11 @@ export function AgentHistoryDrawer({
                       }
                       const rect = event.currentTarget.getBoundingClientRect();
                       setAgentMenuPos({ x: rect.left, y: rect.bottom + 4 });
+                      setAgentChoices(null);
+                      void loadAgentChoices(
+                        connectionClient,
+                        pane.pane_id,
+                      ).then(setAgentChoices);
                     }}
                   >
                     <AgentIcon agent={conversationState?.agent ?? pane.agent} />
@@ -4014,31 +4026,24 @@ export function AgentHistoryDrawer({
                         groups={[
                           {
                             label: "Conversation agents",
-                            items: CONVERSATION_AGENTS.map(
-                              (target: ConversationAgent) => {
-                                const current =
-                                  (conversationState?.agent ?? pane.agent) ===
-                                  target;
-                                return {
-                                  key: target,
-                                  label: agentDisplayName(target),
-                                  detail: current ? "Current" : undefined,
-                                  disabled: current,
-                                  action: () => {
-                                    setAgentMenuPos(null);
-                                    void switchAgentChat(
-                                      connectionClient,
-                                      pane.pane_id,
-                                      target,
-                                      { reason: "manual" },
-                                    ).then((res) => {
-                                      if (!res.ok)
-                                        notifyComposerError(res.reason);
-                                    });
-                                  },
-                                };
+                            items: agentSwitchItems(
+                              conversationState?.agent ?? pane.agent,
+                              agentChoices,
+                            ).map((item) => ({
+                              key: item.agent,
+                              label: item.label,
+                              detail: item.detail,
+                              disabled: item.disabled,
+                              action: () => {
+                                setAgentMenuPos(null);
+                                void runAgentSwitch(
+                                  connectionClient,
+                                  pane.pane_id,
+                                  item.agent,
+                                  (notice) => store.notify(notice),
+                                );
                               },
-                            ),
+                            })),
                           },
                         ]}
                         onClose={() => setAgentMenuPos(null)}

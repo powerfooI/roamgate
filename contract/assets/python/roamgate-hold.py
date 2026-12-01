@@ -600,7 +600,9 @@ class Child:
                 {
                     "type": "roamgate_child",
                     "event": "refused",
-                    "reason": "claude did not start: " + str(error),
+                    "reason": (os.path.basename(argv[0]) or "the agent")
+                    + " did not start: "
+                    + str(error),
                 }
             )
             return

@@ -405,8 +405,10 @@ impl Inner {
         let Some(lease) = self.lease(pane_id) else {
             return fail("Conversation mode does not own this pane");
         };
+        let from_agent = self.driver_of(pane_id).protocol.agent().to_owned();
         if lease_str(&lease, "phase") != Some("conversation") || self.handover.running(pane_id) {
-            return fail("This session is being handed over; try again shortly");
+            let text = "This session is being handed over; try again shortly".to_owned();
+            return self.switch_refused(pane_id, &from_agent, target_agent, reason, text, false);
         }
         if !self
             .options
@@ -415,9 +417,9 @@ impl Inner {
             .iter()
             .any(|d| d.protocol.agent() == target_agent)
         {
-            return fail(format!("Conversation mode cannot drive {target_agent}"));
+            let text = format!("Conversation mode cannot drive {target_agent}");
+            return self.switch_refused(pane_id, &from_agent, target_agent, reason, text, false);
         }
-        let from_agent = self.driver_of(pane_id).protocol.agent().to_owned();
         let Some(ws) = self.work_session_id(pane_id) else {
             return fail("Conversation mode does not own this pane");
         };
@@ -429,6 +431,12 @@ impl Inner {
                 "work_session_id": ws,
                 "session_id": lease_str(&lease, "session_id"),
             });
+        }
+        // An agent the host does not have is refused before the running
+        // one is stopped.
+        if self.agent_installed(pane_id, target_agent).await == Some(false) {
+            let text = self.not_installed_text(target_agent, &from_agent);
+            return self.switch_refused(pane_id, &from_agent, target_agent, reason, text, true);
         }
 
         // Running -> Quiescing: the outgoing agent stops.
@@ -587,7 +595,14 @@ impl Inner {
             self.sessions.lock().unwrap().remove(pane_id);
             replacement.dispose(false);
             self.roll_back_switch(pane_id, &ws, generation, previous);
-            return fail(format!("{target_agent} did not start: {error}"));
+            let missing = super::agents::refusal_says_missing(&error);
+            let text = if missing {
+                self.note_agent_missing(pane_id, target_agent);
+                self.not_installed_text(target_agent, &from_agent)
+            } else {
+                self.start_failure_text(target_agent, &from_agent, &error)
+            };
+            return self.switch_refused(pane_id, &from_agent, target_agent, reason, text, missing);
         }
         // What was sent so far goes now, behind the history.
         for queued in self.continuity.take_handoff_queue(&ws) {
@@ -671,5 +686,59 @@ impl Inner {
         }
         self.requeue(pane_id, None, &queued);
         self.emit_lease(pane_id);
+    }
+
+    /// A switch that did not happen: said once, plainly, and logged; the
+    /// conversation stays on `from_agent`. `not_installed`: the host does
+    /// not have the agent (the fallback does not ask again).
+    fn switch_refused(
+        &self,
+        pane_id: &str,
+        from_agent: &str,
+        target_agent: &str,
+        reason: &str,
+        text: String,
+        not_installed: bool,
+    ) -> Value {
+        self.log(
+            "the conversation did not move to another agent",
+            json!({
+                "pane": pane_id,
+                "from": from_agent,
+                "to": target_agent,
+                "reason": reason,
+                "why": text,
+            }),
+        );
+        let mut answer = fail(text);
+        if not_installed {
+            answer["not_installed"] = json!(true);
+        }
+        answer
+    }
+
+    /// What a switch whose agent did not start says: the start's own
+    /// words, without the holder's "<program> did not start: ".
+    fn start_failure_text(&self, target_agent: &str, from_agent: &str, error: &str) -> String {
+        let name = self
+            .options
+            .drivers
+            .of(Some(target_agent))
+            .protocol
+            .display_name();
+        let staying = self
+            .options
+            .drivers
+            .of(Some(from_agent))
+            .protocol
+            .display_name();
+        let why = error
+            .split_once(" did not start: ")
+            .map_or(error, |(_, why)| why)
+            .trim();
+        format!(
+            "{name} did not start on {} ({why}); staying on {staying}",
+            self.host_label()
+        )
     }
 }

@@ -3,6 +3,43 @@
   "$id": "https://roamgate.dev/contract/schemas/shared/agentChat.schema.json",
   "x-generated-from": "shared/agentChat.ts",
   "$defs": {
+    "AgentChatAgentChoice": {
+      "type": "object",
+      "properties": {
+        "agent": {
+          "$ref": "#/$defs/ConversationAgent"
+        },
+        "name": {
+          "type": "string"
+        },
+        "installed": {
+          "type": ["boolean", "null"]
+        },
+        "current": {
+          "type": "boolean"
+        }
+      },
+      "required": ["agent", "name", "installed", "current"],
+      "additionalProperties": false,
+      "description": "A conversation agent as the switcher offers it (`agent_chat.agents`): `installed` says whether the pane's host has its program, null when it cannot tell (the switch is then tried)."
+    },
+    "AgentChatAgents": {
+      "type": "object",
+      "properties": {
+        "agents": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AgentChatAgentChoice"
+          }
+        },
+        "host": {
+          "type": "string"
+        }
+      },
+      "required": ["agents", "host"],
+      "additionalProperties": false,
+      "description": "`agent_chat.agents`: the agents and the host's name (\"Mac\")."
+    },
     "AgentChatApiKeyChoice": {
       "type": "string",
       "enum": ["api_key", "login"],
@@ -2385,7 +2422,13 @@
               "const": false
             },
             "reason": {
-              "type": "string"
+              "type": "string",
+              "description": "One sentence for the user; the conversation stays where it was."
+            },
+            "not_installed": {
+              "type": "boolean",
+              "const": true,
+              "description": "The pane's host does not have the agent's program."
             }
           },
           "required": ["ok", "reason"],

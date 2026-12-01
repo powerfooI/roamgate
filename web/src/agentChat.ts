@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import {
+  type AgentChatAgents,
   type AgentChatApiKeyChoice,
   type AgentChatEvent,
   type AgentChatHandoverResult,
@@ -1049,6 +1050,21 @@ export function dismissAgentChatInterrupted(
   paneId: string,
 ): Promise<{ ok: boolean }> {
   return client.call("agent_chat.interrupted.dismiss", { pane_id: paneId });
+}
+
+/**
+ * The conversation agents and whether the pane's host has each
+ * (`agent_chat.agents`), for the switcher.
+ */
+export async function agentChatAgents(
+  client: ConnectionClient,
+  paneId: string,
+): Promise<AgentChatAgents> {
+  return (await client.call(
+    "agent_chat.agents",
+    { pane_id: paneId },
+    30_000,
+  )) as AgentChatAgents;
 }
 
 /**

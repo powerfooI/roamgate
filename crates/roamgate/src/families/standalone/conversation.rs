@@ -276,6 +276,7 @@ async fn host(layer: &Arc<Layer>, cx: &FamilyContext, args: &Value) -> Result<Va
                 "connection_id": id,
                 "generation": lease.generation,
                 "ssh": ssh,
+                "label": lease.runtime.label(),
                 "local_holder": if ssh { Value::Null } else { local_holder() },
             }))
         }

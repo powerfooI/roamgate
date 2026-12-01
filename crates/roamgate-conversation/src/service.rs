@@ -8,6 +8,7 @@
 //! Bun writes them (the same JSON text); events reach the browsers as
 //! `AgentChatEventEnvelope` values in Bun's order.
 
+mod agents;
 mod auxiliary;
 mod continuity;
 mod holders;
@@ -100,6 +101,9 @@ pub struct ServiceOptions {
     pub read_image: ReadImageFn,
     /// Runs a chat's `!` lines on the pane's host; none: refused.
     pub run_shell: Option<Arc<dyn ShellRunner>>,
+    /// The connection's name for the user ("Mac"), in what is said of
+    /// its host; None: "this host".
+    pub host_label: Option<String>,
     pub read_transcript: Option<PaneTranscript>,
     pub send: SendFn,
     pub holder_command: Arc<dyn Fn(&str) -> String + Send + Sync>,
@@ -171,6 +175,7 @@ impl ServiceOptions {
             ask,
             read_image,
             run_shell: None,
+            host_label: None,
             read_transcript: None,
             send,
             holder_command,
@@ -244,6 +249,7 @@ pub(crate) struct Inner {
     pub(crate) continuity_rt: continuity::ContinuityRuntime,
     pub(crate) holder_side: holders::HolderSideState,
     pub(crate) recovery: recover::RecoveryState,
+    pub(crate) agent_probes: agents::AgentProbes,
     timers: Mutex<Vec<JoinHandle<()>>>,
 }
 
@@ -531,12 +537,13 @@ impl Inner {
         }
     }
 
-    /// The session's profile, for a start (`profileOf`), restricted to `agent`.
-    pub(crate) fn profile_of_for(
+    /// The profile command a start of `agent` would use for the session,
+    /// None when it starts plain.
+    pub(crate) fn command_of_for(
         &self,
         session_id: &str,
         agent: &str,
-    ) -> Result<Option<StartProfile>, String> {
+    ) -> Result<Option<AgentCommand>, String> {
         let command = match (&self.options.command_for_agent, &self.options.command_for) {
             (Some(command_for_agent), _) => command_for_agent(session_id, agent)?,
             (None, Some(command_for)) => command_for(session_id)?,
@@ -545,6 +552,18 @@ impl Inner {
         if command.plain || (!command.agent.is_empty() && command.agent != agent) {
             return Ok(None);
         }
+        Ok(Some(command))
+    }
+
+    /// The session's profile, for a start (`profileOf`), restricted to `agent`.
+    pub(crate) fn profile_of_for(
+        &self,
+        session_id: &str,
+        agent: &str,
+    ) -> Result<Option<StartProfile>, String> {
+        let Some(command) = self.command_of_for(session_id, agent)? else {
+            return Ok(None);
+        };
         self.log(
             "the conversation process starts with a profile",
             json!({"session": session_id, "profile": command.profile, "program": command.program}),
@@ -1422,6 +1441,7 @@ impl ConversationService {
                 continuity_rt: continuity::ContinuityRuntime::default(),
                 holder_side: holders::HolderSideState::default(),
                 recovery: recover::RecoveryState::new(unread, options.reattach_limit),
+                agent_probes: agents::AgentProbes::default(),
                 timers: Mutex::new(Vec::new()),
                 options,
             }
@@ -1551,6 +1571,12 @@ impl ConversationService {
     }
 
     /// Puts another session in a conversation-mode pane (`switchSession`).
+    /// Each conversation agent and whether the pane's host has it
+    /// (`agent_chat.agents`).
+    pub async fn agents(&self, pane_id: &str) -> Value {
+        self.inner.agents(pane_id).await
+    }
+
     pub async fn switch_session(&self, pane_id: &str, session_id: &str) -> Value {
         let inner = &self.inner;
         let lease = inner.lease(pane_id);

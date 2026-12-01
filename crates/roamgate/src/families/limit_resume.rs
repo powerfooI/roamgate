@@ -406,6 +406,21 @@ async fn fall_back(
                 .and_then(Value::as_str)
                 .unwrap_or("refused")
                 .to_owned();
+            // The host does not have the fallback agent: asking again
+            // changes nothing.
+            if answer.get("not_installed") == Some(&Value::Bool(true)) {
+                let mut fields = LogFields::new();
+                fields.insert("connection".into(), json!(connection_id));
+                fields.insert("pane".into(), json!(pane_id));
+                fields.insert("agent".into(), json!(agent));
+                fields.insert("reason".into(), json!(refusal));
+                logger(&cx).log(
+                    LogLevel::Warn,
+                    "the fallback agent is not installed on the session's host; skipped",
+                    Some(&fields),
+                );
+                return;
+            }
             continue;
         }
         // Moved (not already on that agent): nothing is resumed at the reset.

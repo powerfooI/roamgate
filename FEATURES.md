@@ -1231,10 +1231,13 @@ Inspector state is scoped to each checkout; see
   from Claude** (or AGY) line: all of it the first time, and only what
   happened since when that agent had the conversation before, its own
   session resumed. Messages sent meanwhile go to it after; each agent keeps
-  its own terminal flags. **At a usage limit** (Configuration >
+  its own terminal flags. An agent the session's host does not have is
+  shown as **Not installed on** that host and cannot be picked; the
+  running agent is never stopped for it. **At a usage limit** (Configuration >
   Integrations, **Wait** by default): a conversation that hits its usage
   limit continues on the agent chosen there instead of waiting for the
-  reset, which is then not resumed. In an AGY conversation Roamgate answers
+  reset, which is then not resumed (an agent the host does not have is
+  skipped). In an AGY conversation Roamgate answers
   /usage (the account's quota, from `agy`), /context and /mode itself.
   A Claude chat rewinds as /rewind does: the arrow beside one of your
   messages restores the code and the conversation, or either, to before
@@ -2799,50 +2802,50 @@ a change reaches the others at once; each browser keeps a copy so bindings work
 before the connection is up. A preset records the platform it was written for
 and is skipped, with a note, on a browser that does not match.
 
-| Action                                                                | macOS / iOS             | Windows / Linux / Android               |
-| --------------------------------------------------------------------- | ----------------------- | --------------------------------------- |
-| Command menu                                                          | `Cmd+K`                 | `Ctrl+Alt+K`                            |
-| Shortcut cheat sheet (desktop)                                        | `Cmd+Shift+K`           | `Ctrl+Alt+Shift+K`                      |
-| Sidebar                                                               | `Cmd+B`                 | `Ctrl+Alt+B`                            |
-| Workspace Inspector                                                   | `Cmd+Shift+B`           | `Ctrl+Alt+Shift+B`                      |
-| Expand / restore Inspector (desktop)                                  | `Cmd+Option+Enter`      | `Ctrl+Alt+Shift+Enter`                  |
-| Workspace threads                                                     | `Cmd+Option+A`          | `Ctrl+Alt+A`                            |
-| Ranger                                                                | `Cmd+Option+Shift+A`    | `Ctrl+Alt+Shift+A`                      |
-| Call the voice companion                                              | `Cmd+Option+V`          | `Ctrl+Alt+V`                            |
-| Ask the companion in writing, without a call                          | `Cmd+Option+Shift+V`    | `Ctrl+Alt+Shift+V`                      |
-| Activity timeline                                                     | `Option+A`              | `Alt+A`                                 |
-| Usage (accounts)                                                      | `Option+U`              | `Alt+U`                                 |
-| Reviews inbox                                                         | `Option+M`              | `Alt+M`                                 |
-| Work board                                                            | `Option+W`              | `Alt+W`                                 |
-| Zen mode (desktop)                                                    | `Cmd+Shift+Z`           | `Ctrl+Alt+Z`                            |
-| Recent pane switcher                                                  | `Ctrl+Tab`              | `Ctrl+Alt+J`                            |
-| Search panes                                                          | `Alt+K`                 | `Alt+K`                                 |
-| Show / hide the Space's overlay tab                                   | `Option+O`              | `Alt+O`                                 |
-| Maximise / restore the overlay tab                                    | `Option+Shift+O`        | `Alt+Shift+O`                           |
-| Focus terminal input (desktop)                                        | ``Ctrl+` ``             | ``Ctrl+` ``                             |
-| Create / close tab or pane                                            | `Cmd+T` / `Cmd+W`       | `Ctrl+Alt+T` / `Ctrl+Alt+W`             |
-| Previous / next tab                                                   | `Cmd+Option+Left/Right` | `Alt+Shift+Left/Right`                  |
-| Focus neighboring pane                                                | `Cmd+Ctrl+Arrow`        | `Ctrl+Shift+Arrow`                      |
-| Move pane (swap with neighbor)                                        | `Cmd+Ctrl+Shift+Arrow`  | `Ctrl+Alt+Shift+Arrow`                  |
-| Split right / down                                                    | `Cmd+D` / `Cmd+Shift+D` | `Ctrl+Alt+D` / `Ctrl+Alt+Shift+D`       |
-| Zoom / restore pane                                                   | `Cmd+Shift+Enter`       | `Ctrl+Alt+Enter`                        |
-| Claude pane's background tasks                                        | `Cmd+Ctrl+T`            | `Ctrl+Alt+Shift+M`                      |
-| Move what a conversation's turn runs to the background (chat)         | `Ctrl+B`                | `Ctrl+B`                                |
-| Suspend a conversation to its shell (chat; `fg` resumes it)           | `Ctrl+Z`                | `Ctrl+Z` (box empty or Vim normal mode) |
-| Numbered tab                                                          | `Ctrl+1…9`              | `Ctrl+Alt+1…9`                          |
-| Numbered command menu action                                          | `Option+1…9`            | `Alt+1…9`                               |
-| Workspaces                                                            | `Ctrl+Shift+W`          | `Ctrl+Alt+O`                            |
-| File Explorer (Files panel)                                           | `Option+F`, `Cmd+Shift+E` | `Alt+F`, `Ctrl+Alt+E`                 |
-| Diff Viewer                                                           | `Ctrl+Shift+G`          | `Ctrl+Alt+G`                            |
-| Review of this branch (open / close)                                  | `Option+R`              | `Ctrl+Alt+R`                            |
-| Local reviews (the Reviews tab)                                       | `Option+Shift+R`        | `Ctrl+Alt+Shift+R`                      |
-| Agent history                                                         | `Cmd+Shift+H`           | `Ctrl+Alt+H`                            |
-| Search raw preview / diff                                             | `Cmd+F`                 | `Ctrl+F`                                |
-| Send composer / add review comment / pre-fill agent (focused surface) | `Cmd+Enter`             | `Ctrl+Enter`                            |
-| Copy the comments to send (in Threads)                                | `Cmd+Shift+C`           | `Ctrl+Shift+C`                          |
-| Copy terminal selection                                               | `Cmd+C`                 | `Ctrl+Shift+C` / `Ctrl+Insert`          |
-| Terminal paste                                                        | `Cmd+V`                 | `Ctrl+V` (also `Ctrl+Shift+V` on Linux) |
-| Open terminal links / file paths                                      | `Cmd+Click`             | `Ctrl+Click`                            |
+| Action                                                                | macOS / iOS               | Windows / Linux / Android               |
+| --------------------------------------------------------------------- | ------------------------- | --------------------------------------- |
+| Command menu                                                          | `Cmd+K`                   | `Ctrl+Alt+K`                            |
+| Shortcut cheat sheet (desktop)                                        | `Cmd+Shift+K`             | `Ctrl+Alt+Shift+K`                      |
+| Sidebar                                                               | `Cmd+B`                   | `Ctrl+Alt+B`                            |
+| Workspace Inspector                                                   | `Cmd+Shift+B`             | `Ctrl+Alt+Shift+B`                      |
+| Expand / restore Inspector (desktop)                                  | `Cmd+Option+Enter`        | `Ctrl+Alt+Shift+Enter`                  |
+| Workspace threads                                                     | `Cmd+Option+A`            | `Ctrl+Alt+A`                            |
+| Ranger                                                                | `Cmd+Option+Shift+A`      | `Ctrl+Alt+Shift+A`                      |
+| Call the voice companion                                              | `Cmd+Option+V`            | `Ctrl+Alt+V`                            |
+| Ask the companion in writing, without a call                          | `Cmd+Option+Shift+V`      | `Ctrl+Alt+Shift+V`                      |
+| Activity timeline                                                     | `Option+A`                | `Alt+A`                                 |
+| Usage (accounts)                                                      | `Option+U`                | `Alt+U`                                 |
+| Reviews inbox                                                         | `Option+M`                | `Alt+M`                                 |
+| Work board                                                            | `Option+W`                | `Alt+W`                                 |
+| Zen mode (desktop)                                                    | `Cmd+Shift+Z`             | `Ctrl+Alt+Z`                            |
+| Recent pane switcher                                                  | `Ctrl+Tab`                | `Ctrl+Alt+J`                            |
+| Search panes                                                          | `Alt+K`                   | `Alt+K`                                 |
+| Show / hide the Space's overlay tab                                   | `Option+O`                | `Alt+O`                                 |
+| Maximise / restore the overlay tab                                    | `Option+Shift+O`          | `Alt+Shift+O`                           |
+| Focus terminal input (desktop)                                        | ``Ctrl+` ``               | ``Ctrl+` ``                             |
+| Create / close tab or pane                                            | `Cmd+T` / `Cmd+W`         | `Ctrl+Alt+T` / `Ctrl+Alt+W`             |
+| Previous / next tab                                                   | `Cmd+Option+Left/Right`   | `Alt+Shift+Left/Right`                  |
+| Focus neighboring pane                                                | `Cmd+Ctrl+Arrow`          | `Ctrl+Shift+Arrow`                      |
+| Move pane (swap with neighbor)                                        | `Cmd+Ctrl+Shift+Arrow`    | `Ctrl+Alt+Shift+Arrow`                  |
+| Split right / down                                                    | `Cmd+D` / `Cmd+Shift+D`   | `Ctrl+Alt+D` / `Ctrl+Alt+Shift+D`       |
+| Zoom / restore pane                                                   | `Cmd+Shift+Enter`         | `Ctrl+Alt+Enter`                        |
+| Claude pane's background tasks                                        | `Cmd+Ctrl+T`              | `Ctrl+Alt+Shift+M`                      |
+| Move what a conversation's turn runs to the background (chat)         | `Ctrl+B`                  | `Ctrl+B`                                |
+| Suspend a conversation to its shell (chat; `fg` resumes it)           | `Ctrl+Z`                  | `Ctrl+Z` (box empty or Vim normal mode) |
+| Numbered tab                                                          | `Ctrl+1…9`                | `Ctrl+Alt+1…9`                          |
+| Numbered command menu action                                          | `Option+1…9`              | `Alt+1…9`                               |
+| Workspaces                                                            | `Ctrl+Shift+W`            | `Ctrl+Alt+O`                            |
+| File Explorer (Files panel)                                           | `Option+F`, `Cmd+Shift+E` | `Alt+F`, `Ctrl+Alt+E`                   |
+| Diff Viewer                                                           | `Ctrl+Shift+G`            | `Ctrl+Alt+G`                            |
+| Review of this branch (open / close)                                  | `Option+R`                | `Ctrl+Alt+R`                            |
+| Local reviews (the Reviews tab)                                       | `Option+Shift+R`          | `Ctrl+Alt+Shift+R`                      |
+| Agent history                                                         | `Cmd+Shift+H`             | `Ctrl+Alt+H`                            |
+| Search raw preview / diff                                             | `Cmd+F`                   | `Ctrl+F`                                |
+| Send composer / add review comment / pre-fill agent (focused surface) | `Cmd+Enter`               | `Ctrl+Enter`                            |
+| Copy the comments to send (in Threads)                                | `Cmd+Shift+C`             | `Ctrl+Shift+C`                          |
+| Copy terminal selection                                               | `Cmd+C`                   | `Ctrl+Shift+C` / `Ctrl+Insert`          |
+| Terminal paste                                                        | `Cmd+V`                   | `Ctrl+V` (also `Ctrl+Shift+V` on Linux) |
+| Open terminal links / file paths                                      | `Cmd+Click`               | `Ctrl+Click`                            |
 
 On Linux/Android, new tab is `Ctrl+Alt+Shift+T`, split right is
 `Ctrl+Alt+Shift+D`, and split down is `Ctrl+Alt+Shift+S`, avoiding
