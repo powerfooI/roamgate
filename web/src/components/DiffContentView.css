@@ -629,6 +629,13 @@
   border-bottom: 1px solid var(--border);
 }
 
+/* In Changes: its threads a column of their width, centred in the diff's,
+   their title over them. */
+.diff-content-view .diff-review-general-part {
+  width: min(640px, 100%);
+  margin-inline: auto;
+}
+
 .diff-review-general-part h3 {
   margin: 0 0 4px;
   font-size: 12px;

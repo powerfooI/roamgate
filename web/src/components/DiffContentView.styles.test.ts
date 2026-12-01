@@ -126,3 +126,16 @@ test("side by side, a gap's row drawn from the old side spans the diff's width; 
   expect(message).toContain("margin-inline: auto;");
   expect(message).toContain("max-width: min(100%, 88ch);");
 });
+
+test("the comments above the diff, off its lines, are one centered column of a thread's width", async () => {
+  const css = (
+    await Bun.file(new URL("./DiffContentView.css", import.meta.url)).text()
+  ).replace(/\/\*[\s\S]*?\*\//g, "");
+  const at = css.lastIndexOf(
+    "\n.diff-content-view .diff-review-general-part {",
+  );
+  expect(at).toBeGreaterThanOrEqual(0);
+  const rule = css.slice(at, css.indexOf("}", at));
+  expect(rule).toContain("width: min(640px, 100%);");
+  expect(rule).toContain("margin-inline: auto;");
+});

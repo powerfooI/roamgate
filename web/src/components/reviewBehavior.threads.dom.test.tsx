@@ -1303,6 +1303,58 @@ if (process.env.ROAMGATE_REVIEW_BEHAVIOR_DOM_TEST !== "1") {
         await review.unmount();
       });
 
+      test("a comment above the diff, its code gone, says where it was and folds by Fold, a click and za", async () => {
+        const gone = conversation("t9", 90, [
+          ["you", "About a gone line"],
+          ["Claude", "A long answer"],
+        ]);
+        const review = await mount({
+          files: [added("a.ts", 12)],
+          threads: [
+            {
+              ...gone,
+              anchor: { ...gone.anchor, outdated: true },
+            } as ReviewThread,
+          ],
+        });
+        expect(shown(review, "t9")).toMatchObject({
+          general: true,
+          folded: false,
+        });
+        // Where it was written, in its head.
+        expect(
+          document.querySelector(
+            ".diff-review-general .chat-thread[data-thread-id='t9'] > .chat-thread-count",
+          )?.textContent,
+        ).toBe("a.ts:90 · outdated");
+        // Off the diff's lines: Fold is its own button, open or not.
+        expect(shown(review, "t9")?.buttons).toEqual([
+          "Reply",
+          "Resolve",
+          "Fold",
+        ]);
+        await review.threadButton("t9", "Fold");
+        expect(shown(review, "t9")).toMatchObject({
+          folded: true,
+          resolved: false,
+          summary: "About a gone line",
+        });
+        await review.clickThread("t9");
+        expect(shown(review, "t9")?.folded).toBe(false);
+        // j / k onto it, za folds it and unfolds it, the cursor kept on it.
+        await review.press("gg");
+        await review.press("k");
+        expect(shown(review, "t9")?.messages[1]?.selected).toBe(true);
+        await review.press("za");
+        expect(shown(review, "t9")?.folded).toBe(true);
+        await review.press("za");
+        expect(shown(review, "t9")?.folded).toBe(false);
+        await review.press("za");
+        expect(shown(review, "t9")?.folded).toBe(true);
+        expect(review.calls("review.resolve")).toEqual([]);
+        await review.unmount();
+      });
+
       test("a thread written on a staged entry is drawn where its line reads now: under the working tree's, found by its text", async () => {
         // Written on the staged entry, where line 2 read "one"; the working
         // tree's diff has "one" on line 1, and no staged entry is shown.

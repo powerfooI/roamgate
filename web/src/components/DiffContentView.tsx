@@ -236,6 +236,7 @@ import { CHANGES_REVIEW_KEYS } from "../reviewShortcuts";
 import { readReviewPlace, writeReviewPlace } from "../reviewPlace";
 import { SPLIT_MIN_WIDTH } from "../reviewPrefs";
 import { setWideDiffs, useWideDiffs } from "../wideDiffs";
+import { renderedWhere } from "../renderedSource";
 import "./DiffContentView.css";
 import "./ReviewCard.css";
 
@@ -746,6 +747,16 @@ export function diffViewThreads(
         : undefined;
     return thread ? [thread] : [];
   });
+}
+
+/**
+ * Said in the head of a thread listed above the diff, off its lines:
+ * where it was written, and outdated when its code is gone.
+ */
+export function listedWhere(thread: ReviewThread): string | undefined {
+  if (!thread.anchor.path) return undefined;
+  const where = renderedWhere(thread.anchor);
+  return thread.anchor.outdated ? `${where} · outdated` : where;
 }
 
 /**
@@ -2486,7 +2497,7 @@ function DiffContentViewInner({
             />
           );
         },
-        threadBar: (thread) => {
+        threadBar: (thread, top) => {
           if (pendingWrites.pendingById.has(thread.id)) return null;
           if (thread.kind !== "discussion" && thread.comments.length < 2)
             return adoptBar(thread);
@@ -2511,7 +2522,7 @@ function DiffContentViewInner({
               >
                 {thread.resolved ? "Reopen" : "Resolve"}
               </button>
-              {thread.resolved ? (
+              {thread.resolved || top ? (
                 <button
                   type="button"
                   onClick={() => threadView.toggleFold(thread)}
@@ -4679,6 +4690,14 @@ function DiffContentViewInner({
           say("No comment to fold on this line.");
           return true;
         }
+        // On a thread j / k are on, the cursor stays on it, folded or
+        // open, as in a chat (above the diff it has no line to fall to).
+        if (focused)
+          threadView.setCursor(
+            threadView.folded(focused)
+              ? `m:${focused.comments[0]?.id}`
+              : `t:${focused.id}`,
+          );
         threadView.toggleFold(first.thread);
         return true;
       case "r":
@@ -5079,6 +5098,10 @@ function DiffContentViewInner({
                     view={diffThreads.view}
                     undelivered={diffThreads.undelivered}
                     nested={diffThreads.nested}
+                    top
+                    {...(listedWhere(thread)
+                      ? { placeNote: listedWhere(thread) }
+                      : {})}
                     {...(diffThreads.review
                       ? { review: diffThreads.review }
                       : {})}

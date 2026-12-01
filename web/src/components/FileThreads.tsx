@@ -399,8 +399,12 @@ export type ReviewThreadLook = {
     message: ReviewComment,
     index: number,
   ) => ReactNode;
-  /** In place of the thread's buttons: the review's, an editor, or none. */
-  threadBar: (thread: ReviewThread) => ReactNode;
+  /**
+   * In place of the thread's buttons: the review's, an editor, or none.
+   * `top`: listed above the diff, off its lines, where Fold is its only
+   * way to step aside.
+   */
+  threadBar: (thread: ReviewThread, top: boolean) => ReactNode;
   /** The agent saying it works on this thread (review_working), or null. */
   working?: (thread: ReviewThread) => ReactNode;
   /** A message being rewritten: its editor, in its place. */
@@ -732,7 +736,7 @@ export function FileThread({
         review ? (
           <>
             {review.working?.(thread) ?? null}
-            {review.threadBar(thread) ?? null}
+            {review.threadBar(thread, top) ?? null}
           </>
         ) : held ? null : forgeDraft && first ? (
           view.editing === first.id && api.edit ? (
