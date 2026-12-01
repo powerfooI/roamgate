@@ -100,12 +100,15 @@ steps:
   - await: to-agy
     advance_every: 200
     within_ms: 30000
+    # session_id is null until AGY names its session, which may come
+    # before or after the reply (it races the reply on base too): either
+    # null or AGY's id; agent_chat.state below pins the id.
     reply:
       {
         ok: true,
         from_agent: claude,
         agent: agy,
-        session_id: null,
+        session_id: "{{any}}",
         reused_session: false,
         from_seq: 1,
       }
