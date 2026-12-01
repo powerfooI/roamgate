@@ -62,12 +62,16 @@ import {
   workDescriptionThread,
   workDoneWhen,
   workProjectFamily,
-  workProjectTree,
   workQueryWithTag,
   workTagCompletions,
   workTagLabel,
 } from "../../../shared/work";
 import { openAgentTask } from "../agentTasksOpen";
+import {
+  stepWorkProject,
+  WorkProjectPicker,
+  workProjectChoices,
+} from "./WorkProjectPicker";
 import { nextColumn, nextRow } from "../boardNavigation";
 import { roamgateLocalStorage } from "../browserStorage";
 import { requestFileLinkOpen } from "../fileLinkOpen";
@@ -116,7 +120,6 @@ import {
   readWorkScopeMemory,
   rememberWorkScope,
   rememberWorkWide,
-  WORK_SCOPE_ALL,
   type WorkScope,
   type WorkWorkspace,
   workScopeFor,
@@ -576,9 +579,9 @@ export type WorkMode = {
   completionAt: number;
   complete: (index: number) => boolean;
   onSearchFocus: (focused: boolean) => void;
-  /** The content under the head: the filter row and the columns, the item's detail, the form. */
+  /** The content under the head: the columns, the item's detail, the form. */
   body: ReactNode;
-  /** The detail or the form shows: no search box, no filter row. */
+  /** The detail or the form shows: no search box, no workspace chip. */
   inner: boolean;
   /** One key in the panel; true when the mode took it. */
   onKey: (event: KeyboardEvent) => boolean;
@@ -767,6 +770,13 @@ export function useWorkMode({
     setQuery("");
     setSelected(null);
   };
+  /** The head's project picker shows (its button, p). */
+  const [picking, setPicking] = useState(false);
+  /** The scopes, in the picker's order: f and F walk them. */
+  const projectChoices = useMemo(
+    () => workProjectChoices(projects, boardItems),
+    [projects, boardItems],
+  );
   /** The project shown and its subprojects: their items show. */
   const family = useMemo(
     () => (scope ? workProjectFamily(projects, scope) : null),
@@ -1493,7 +1503,15 @@ export function useWorkMode({
     } else if (key === "za" || key === "zc" || key === "zo") {
       if (current) toggleFold(current.state);
     } else if (key === "a") openAdd();
-    else if (key === "/") {
+    else if (key === "p") {
+      if (projects.length < 2) return false;
+      setPicking(true);
+    } else if (key === "f" || key === "F") {
+      if (projects.length < 2) return false;
+      choose(
+        stepWorkProject(projectChoices, scope, key === "f" ? count : -count),
+      );
+    } else if (key === "/") {
       searchRef.current?.focus();
       searchRef.current?.select();
     } else if (key === "r") void reload();
@@ -1531,19 +1549,58 @@ export function useWorkMode({
 
   const deployed = data?.deployed;
   const inner = adding || !!detailItem;
+  const scopeTitle = scope
+    ? `${projectName(scope)}${workspace && ownProject?.id === scope ? `: the project of ${workspace.label}` : ""}`
+    : "Every project";
   const meta = (
     <>
-      {scopeName ? (
-        <span
-          className="work-scope-name"
-          title={
-            scope
-              ? `${projectName(scope)}${workspace && ownProject?.id === scope ? `: the project of ${workspace.label}` : ""}`
-              : "Every project"
-          }
-        >
+      {scopeName && projects.length > 1 ? (
+        <WorkProjectPicker
+          label={scopeName}
+          title={scopeTitle}
+          choices={projectChoices}
+          scope={scope}
+          open={picking}
+          onOpenChange={setPicking}
+          onChoose={(next) => {
+            choose(next);
+            setDetail(null);
+          }}
+          onDone={back}
+        />
+      ) : scopeName ? (
+        <span className="work-scope-name" title={scopeTitle}>
           {scopeName}
         </span>
+      ) : null}
+      {workspaceFilter && !inner ? (
+        workspaceFilter.on ? (
+          <button
+            type="button"
+            className="mr-reviews-chip is-label work-workspace-filter"
+            aria-label={`Remove the filter: only the items of ${workspaceFilter.label}`}
+            title={`Only the items added from ${workspaceFilter.label} (#${workspaceFilter.tag}): remove to see the whole project`}
+            onClick={() => {
+              widen(true);
+              back();
+            }}
+          >
+            <span>{workspaceFilter.label}</span>
+            <X size={11} aria-hidden="true" />
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="mr-reviews-chip work-workspace-filter is-off"
+            title={`Only the items added from ${workspaceFilter.label} (#${workspaceFilter.tag})`}
+            onClick={() => {
+              widen(false);
+              back();
+            }}
+          >
+            Only {workspaceFilter.label}
+          </button>
+        )
       ) : null}
       <span className="assistant-panel-status work-status" role="status">
         {status}
@@ -1759,70 +1816,6 @@ export function useWorkMode({
         />
       ) : (
         <>
-          {projects.length > 1 || workspaceFilter ? (
-            <div className="work-filter-row">
-              {projects.length > 1 ? (
-                <select
-                  className="work-scope-select"
-                  aria-label="Project"
-                  title="The project shown (with its subprojects): the workspace's, another, or all"
-                  value={scope ?? WORK_SCOPE_ALL}
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    choose(value === WORK_SCOPE_ALL ? null : value);
-                    back();
-                  }}
-                >
-                  <option value={WORK_SCOPE_ALL}>
-                    All projects (
-                    {boardItems.filter((item) => item.state !== "done").length})
-                  </option>
-                  {workProjectTree(projects).map(({ project: each, depth }) => {
-                    const ids = workProjectFamily(projects, each.id);
-                    const open = boardItems.filter(
-                      (item) =>
-                        ids.includes(item.project) && item.state !== "done",
-                    ).length;
-                    return (
-                      <option key={each.id} value={each.id}>
-                        {"\u00a0\u00a0".repeat(depth)}
-                        {each.name} ({open})
-                      </option>
-                    );
-                  })}
-                </select>
-              ) : null}
-              {workspaceFilter ? (
-                workspaceFilter.on ? (
-                  <button
-                    type="button"
-                    className="mr-reviews-chip is-label work-workspace-filter"
-                    aria-label={`Remove the filter: only the items of ${workspaceFilter.label}`}
-                    title={`Only the items added from ${workspaceFilter.label} (#${workspaceFilter.tag}): remove to see the whole project`}
-                    onClick={() => {
-                      widen(true);
-                      back();
-                    }}
-                  >
-                    <span>{workspaceFilter.label}</span>
-                    <X size={11} aria-hidden="true" />
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="mr-reviews-chip work-workspace-filter is-off"
-                    title={`Only the items added from ${workspaceFilter.label} (#${workspaceFilter.tag})`}
-                    onClick={() => {
-                      widen(false);
-                      back();
-                    }}
-                  >
-                    Only {workspaceFilter.label}
-                  </button>
-                )
-              ) : null}
-            </div>
-          ) : null}
           {data && !items.length ? (
             <p className="assistant-hint">
               {projectItems.length
@@ -1982,8 +1975,8 @@ export function useWorkMode({
             <p className="assistant-hint mr-reviews-keys">
               j/k move · h/l columns · Enter open · c comment · s state (or drag
               a card to a column) · t tags · o the agent's work · dd done · a
-              add · za fold · zf focus a column · / search (#tag) · [ ] Reviews
-              · ? all keys
+              add · za fold · zf focus a column · p project · f/F next/previous
+              project · / search (#tag) · [ ] Reviews · ? all keys
             </p>
           ) : null}
         </>

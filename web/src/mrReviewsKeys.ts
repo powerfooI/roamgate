@@ -136,7 +136,15 @@ export const WORK_KEYS: readonly ShortcutRow[] = [
     "zf",
     "on a wide pane: the column alone, full width (h l the next one, zf or Esc every column again)",
   ],
-  ["f", "every tag, to filter by several"],
+  [
+    "p",
+    "pick the project shown: its name in the head, searched as typed (Enter shows it)",
+  ],
+  [
+    "f",
+    "the next project (All projects, then each project with its subprojects under it; 3f: three on)",
+  ],
+  ["F", "the previous project"],
   ["/", "search the items: words, tags, owner"],
   ["r", "read the board again"],
   ...BOARD_KEYS,

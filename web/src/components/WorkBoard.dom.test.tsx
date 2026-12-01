@@ -363,6 +363,60 @@ if (
   type CommandSet = import("../useInspectorCommands").InspectorCommandSet;
   const { createRoot } = await import("react-dom/client");
 
+  /** The head's project picker: opened by its button, its rows. */
+  const settle = async (ms = 10) => {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, ms));
+    });
+  };
+  /**
+   * Past the panel's first moments: it takes the focus back then (from a
+   * box too), which would close a picker opened at once.
+   */
+  const pastOpening = () => settle(300);
+  const openProjects = async (panel: HTMLElement) => {
+    const trigger = panel.querySelector<HTMLElement>(".work-scope-trigger");
+    if (!trigger) throw new Error("no project picker");
+    await pastOpening();
+    await act(async () => {
+      trigger.dispatchEvent(
+        new PointerEvent("pointerdown", { bubbles: true, button: 0 }),
+      );
+      trigger.click();
+    });
+    await settle();
+  };
+  const projectRows = () =>
+    [...document.querySelectorAll(".work-project-picker [cmdk-item]")].map(
+      (row) =>
+        `${row.querySelector(".lucide-check") ? "* " : ""}${row.querySelector(".command-item-title")?.textContent}: ${row.querySelector(".command-item-detail")?.textContent ?? ""}`,
+    );
+  const projectInput = () =>
+    document.querySelector<HTMLInputElement>(".work-project-picker input");
+  /** Typed in the picker, Enter: the first project found is shown. */
+  const pickProject = async (panel: HTMLElement, words: string) => {
+    if (!projectInput()) await openProjects(panel);
+    const input = projectInput()!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )!.set!.call(input, words);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await settle();
+    await act(async () => {
+      input.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    await settle();
+  };
+
   async function mount(
     props: {
       initialWorkItem?: string;
@@ -539,8 +593,11 @@ if (
       // board, its lanes, its cards.
       const body = view.panel.querySelector(".mr-reviews-body.is-work")!;
       expect(body.querySelector(".mr-reviews-search")).not.toBeNull();
+      // No row of its own for the project: its name in the head picks it.
+      expect(body.querySelector(".work-filter-row")).toBeNull();
+      expect(body.querySelector("select")).toBeNull();
       expect(
-        body.querySelector(".work-filter-row")?.nextElementSibling?.className,
+        body.querySelector(".mr-reviews-search")?.nextElementSibling?.className,
       ).toBe("mr-reviews-board");
       const lanes = () =>
         [
@@ -1029,15 +1086,14 @@ if (
     board.items = board.items.filter((each) => each.id !== "3300000000000000");
     const first = await mount();
     try {
-      const select = first.panel.querySelector<HTMLSelectElement>(
-        ".work-filter-row .work-scope-select",
-      )!;
-      expect(select.value).toBe("gst2");
-      expect([...select.options].map((option) => option.textContent)).toEqual([
-        "All projects (8)",
-        "gst2 (6)",
-        "roamgate (2)",
+      await openProjects(first.panel);
+      expect(projectRows()).toEqual([
+        "All projects: 8 open · 2 for you",
+        "* gst2: 6 open · 1 for you",
+        "roamgate: 2 open · 1 for you",
       ]);
+      await first.key("Escape");
+      expect(projectInput()).toBeNull();
       // No tag row, no Filters: tags are chips on the cards, searched for.
       expect(first.panel.querySelector(".work-tags-strip")).toBeNull();
       expect(first.panel.querySelector(".work-filters-button")).toBeNull();
@@ -1079,10 +1135,7 @@ if (
       expect(first.selected()).toBe("1300000000000000");
       await first.type(search, "");
       // All projects: each card says its project.
-      await act(async () => {
-        select.value = "all";
-        select.dispatchEvent(new Event("change", { bubbles: true }));
-      });
+      await pickProject(first.panel, "all");
       expect(first.text(".work-scope-name")).toBe("All projects");
       expect(first.text(".work-status")).toBe("2 for you · 8 open");
       expect(
@@ -1117,7 +1170,9 @@ if (
       // Not its coordinator's: the items added from it, a chip to widen.
       expect(other.cards()).toEqual([]);
       await other.click(
-        other.panel.querySelector(".work-filter-row .work-workspace-filter"),
+        other.panel.querySelector(
+          ".assistant-panel-meta .work-workspace-filter",
+        ),
       );
       expect(other.cards()).toEqual(["2100000000000000", "2200000000000000"]);
     } finally {
@@ -1151,6 +1206,47 @@ if (
       },
       wide: ["desktop:/home/me/misc/roamgate.worktrees/work-view"],
     });
+  });
+
+  test("p opens the project picker from the keys, searched as typed, Enter shows one; f and F step through the projects, around the ends; Esc closes only the picker", async () => {
+    localStorage.clear();
+    sessionStorage.clear();
+    const before = workspace;
+    workspace = null;
+    const view = await mount();
+    try {
+      await pastOpening();
+      view.panel.focus();
+      await view.key("p");
+      expect(document.activeElement).toBe(projectInput());
+      // Letters in order find a project, its matched ones marked.
+      await pickProject(view.panel, "rmg");
+      expect(projectInput()).toBeNull();
+      expect(view.text(".work-scope-name")).toBe("roamgate");
+      expect(view.cards()).toHaveLength(2);
+      // The keys are the board's again.
+      expect(view.panel.contains(document.activeElement)).toBe(true);
+      await view.key("f");
+      expect(view.text(".work-scope-name")).toBe("All projects");
+      await view.key("f");
+      expect(view.text(".work-scope-name")).toBe("gst2");
+      await view.key("F");
+      await view.key("F");
+      expect(view.text(".work-scope-name")).toBe("roamgate");
+      await view.key("2");
+      await view.key("f");
+      expect(view.text(".work-scope-name")).toBe("gst2");
+      // Esc in the picker closes it, not the view.
+      await view.key("p");
+      expect(projectInput()).not.toBeNull();
+      await view.key("Escape");
+      expect(projectInput()).toBeNull();
+      expect(view.closed()).toBe(0);
+      expect(view.text(".work-scope-name")).toBe("gst2");
+    } finally {
+      await view.unmount();
+      workspace = before;
+    }
   });
 
   test("a worktree's board keeps its workspace's items (a chip widens it, remembered there); a parent shows its subprojects'; an item added there says where", async () => {
@@ -1188,17 +1284,15 @@ if (
     };
     const view = await mount();
     try {
-      const select = view.panel.querySelector<HTMLSelectElement>(
-        ".work-filter-row .work-scope-select",
-      )!;
-      expect(select.value).toBe("gst2");
       // The tree: a subproject under its parent, counted in it.
-      expect([...select.options].map((option) => option.textContent)).toEqual([
-        "All projects (10)",
-        "gstreamer (8)",
-        "\u00a0\u00a0gst2 (7)",
-        "roamgate (2)",
+      await openProjects(view.panel);
+      expect(projectRows()).toEqual([
+        "All projects: 10 open · 2 for you",
+        "gstreamer: 8 open · 1 for you",
+        "* gst2: in gstreamer · 7 open · 1 for you",
+        "roamgate: 2 open · 1 for you",
       ]);
+      await view.key("Escape");
       const chip = () =>
         view.panel.querySelector<HTMLElement>(".work-workspace-filter");
       expect(chip()?.textContent).toBe("gst2-video");
@@ -1213,10 +1307,7 @@ if (
       expect(chip()?.classList.contains("is-off")).toBe(true);
       // The parent: its own items and its subproject's, each card naming
       // its subproject; still this workspace's until widened.
-      await act(async () => {
-        select.value = "gstreamer";
-        select.dispatchEvent(new Event("change", { bubbles: true }));
-      });
+      await pickProject(view.panel, "gstreamer");
       expect(view.cards()).toHaveLength(8);
       expect(
         view.text(

@@ -2373,26 +2373,29 @@ ones, `gstreamer` for the other GStreamer checkouts), or the project whose
 coordinator runs in the workspace, the workspace's name in the head. A
 project can be made of several (**subprojects**: `gst2` is part of
 `gstreamer`): a parent's board shows its own items and its subprojects',
-each card naming its subproject, and the project menu lists the
-subprojects under their parent. Every workspace of a project has a tag,
+each card naming its subproject, and the project picker lists the
+subprojects under their parent ("in gstreamer"), each counting its
+subprojects' items. Every workspace of a project has a tag,
 `ws:` and its name (`ws:gst2-video`, shown on a card as the workspace's
 name with a workspace mark): an item added from the workspace, with the
 board's **+** or by an agent working there, gets it besides the tags read
 from its words. Opened from the project's coordinator's workspace, the
 board shows the whole project; opened from any other of its workspaces, it
-shows that workspace's items, with the workspace's name as a chip on the
-filter row: one tap on the chip widens the board to the whole project, and
+shows that workspace's items, with the workspace's name as a chip beside
+the project's name in the head: one tap on the chip widens the board to the whole project, and
 **Only** with the name narrows it again; each workspace remembers its
-choice. The project menu on the filter row switches to another project or
-to **All projects** (each card then says its project), and that choice is
-remembered for the workspace; a page with no workspace in a project shows
+choice. The project's name in the head (beside the counts) is the project
+picker: a tap, or `p`, opens the projects, **All projects** first (each
+card then says its project), with their open and For you counts; typing
+searches them fzf-style and Enter or a tap shows one. `f` and `F` show the
+next and previous project in the picker's order, around the ends (`3f`
+three on). The choice is remembered for the workspace; a page with no workspace in a project shows
 the last choice. The search box (`/`) takes words, an owner (`owner:desktop/w36:p2` keeps
 that session's items, its subagents' too), and tags as
 `#voice` or `tag:voice` (each one named, all of them): typing `#` offers
 the scope's tags, most used first, narrowed as you type (Tab, the arrows
 and Enter take one, Esc puts them away), and tapping a tag on a card puts
-it in the search. Under the search, the project menu when there are
-several; the columns come right under. A phone's Back closes the item's
+it in the search. The columns come right under the search. A phone's Back closes the item's
 detail, then the view.
 
 On a wide pane, the handle in the gap on a column's right resizes it (the

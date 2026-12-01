@@ -1,4 +1,4 @@
-/* The board view's Work mode: what its cards, filter row, detail and form
+/* The board view's Work mode: what its cards, head, detail and form
    add to the view's own styles (MrReviewsPanel.css draws the panel, the
    columns and the card frame for both modes). */
 
@@ -12,33 +12,67 @@
   white-space: nowrap;
 }
 
-/* The filter row: the project shown (tags are searched for, #tag). */
-.work-filter-row {
-  position: relative;
-  display: flex;
+/* The head's project name: a button opening the projects (p), searched. */
+.work-scope-trigger {
+  flex: 0 1 auto;
+  display: inline-flex;
   align-items: center;
-  gap: 4px;
-  min-width: 0;
-}
-
-.work-scope-select {
-  flex: 0 0 auto;
-  max-width: 45%;
-  border: 1px solid var(--viewer-border);
-  border-radius: 999px;
-  padding: 2px 8px;
-  background: var(--viewer-code-bg);
-  color: var(--text);
+  gap: 2px;
+  border: 0;
+  border-radius: 4px;
+  padding: 1px 4px;
+  margin-left: -4px;
+  background: transparent;
   font: inherit;
   font-size: 11px;
-  line-height: 1.5;
-  text-overflow: ellipsis;
   cursor: pointer;
 }
 
-.is-mobile .work-scope-select {
+.work-scope-trigger:hover,
+.work-scope-trigger[data-state="open"] {
+  background: var(--viewer-code-bg);
+}
+
+.work-scope-trigger > .work-scope-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.work-scope-trigger > svg {
+  flex: 0 0 auto;
+  color: var(--muted);
+}
+
+.is-mobile .work-scope-trigger,
+:where(html[data-layout="mobile"]) .work-scope-trigger {
   min-height: 32px;
   font-size: 12px;
+}
+
+/* The workspace's chip beside it: its items only, or the whole project. */
+.assistant-panel-meta > .work-workspace-filter {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.work-project-picker {
+  width: min(26em, calc(100vw / var(--ui-scale, 1) - 16px));
+}
+
+.work-project-picker .command-list {
+  max-height: min(
+    420px,
+    calc(
+      var(--radix-popover-content-available-height) /
+      var(--ui-scale, 1) -
+      54px
+    )
+  );
+}
+
+:where(html[data-layout="mobile"]) .work-project-picker {
+  width: calc(100vw / var(--ui-scale, 1) - 16px);
 }
 
 /* The columns' titles by state, as the inbox's lanes are coloured. */

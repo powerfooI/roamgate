@@ -562,16 +562,21 @@
   flex: 1 1 0;
 }
 
-/* A compact row's words go to the tooltips: the counts stay. */
+/* A compact row's words go to the tooltips: the counts stay, and the
+   Work board's project picker, its name shortened. */
 .workspace-inspector.is-compact
   .inspector-view-head
   :is(
     .diff-head-word,
     .changes-scope-facts,
     .changes-scope-hint,
-    .work-scope-name
+    .work-scope-name:not(.work-scope-trigger)
   ) {
   display: none;
+}
+
+.workspace-inspector.is-compact .inspector-view-head .work-scope-trigger {
+  max-width: 9em;
 }
 
 .workspace-inspector.is-compact
