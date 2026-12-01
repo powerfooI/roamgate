@@ -196,6 +196,22 @@ TinyPNG only with explicit permission, and do not call it lossless). Save
 approved PNGs to `docs/images/` with `width="3200" height="2000"` (desktop) or
 `width="780" height="1688"` (mobile) on `img` tags, then run `bun run build:site`.
 
+## Conversation Shots
+
+`roamgate-desktop-agent-chat`, `roamgate-mobile-agent-chat`,
+`roamgate-agents-sidebar` and `roamgate-terminal-tests` show conversation
+mode, which a demo account cannot drive without spending real agent runs.
+They are captured from the real UI and server against the parity suite's
+fakes instead: a scenario run with its own HOME and fake Herdr (four Northstar
+clones as workspaces, Codex and Kimi panes, a static `bun test` screen),
+whose fake Claude edits `tasks.ts`, is switched to the fake AGY with
+`agent_chat.switch_agent`, and stops on AGY's `run_command` permission. The
+agents' transcripts are written in their own formats beside the run, so the
+chat reads them as it reads a real session's. Set `TMPDIR` to a directory of
+its own (other parity runs remove `/tmp/rgp-*` directories they do not own),
+and keep it neutral: the workspace paths show in the UI. The sidebar and
+terminal shots are clips of the 1600 x 1000 capture at DPR 2.
+
 ## Computer-to-Phone Animation
 
 The README uses `docs/images/roamgate-handoff.gif`; the homepage uses

@@ -349,8 +349,8 @@
               <span class="feature-number">01</span>
               <h3>Every agent, one glance.</h3>
               <p>
-                Spot Pi, Codex, Kimi, and other recognized agents by their
-                icons. See who is working or waiting for you, then jump
+                Spot Claude, AGY, Codex, Kimi, and other recognized agents by
+                their icons. See who is working or waiting for you, then jump
                 straight into their terminal or conversation.
               </p>
               <a
@@ -359,30 +359,15 @@
                 Explore agent awareness <span aria-hidden="true">&rarr;</span>
               </a>
             </div>
-            <div class="agent-stack" aria-hidden="true">
-              <div class="mini-agent active">
-                <span class="mini-icon">
-                  <img class="agent-logo" src="./assets/codex.svg" width="28" height="28" alt="" />
-                </span>
-                <div>
-                  <strong>Codex</strong><small>Implementing auth flow</small>
-                </div>
-                <b>Working</b>
-              </div>
-              <div class="mini-agent blocked">
-                <span class="mini-icon">
-                  <img class="agent-logo agent-logo-pi" src="./assets/pi.svg" width="28" height="28" alt="" />
-                </span>
-                <div><strong>Pi</strong><small>Needs confirmation</small></div>
-                <b>Blocked</b>
-              </div>
-              <div class="mini-agent done">
-                <span class="mini-icon">
-                  <img class="agent-logo" src="./assets/kimi.svg" width="28" height="28" alt="" />
-                </span>
-                <div><strong>Kimi</strong><small>Research complete</small></div>
-                <b>Done</b>
-              </div>
+            <div class="agent-stack">
+              <img
+                src="./assets/roamgate-agents-sidebar.png"
+                alt="The workspace sidebar with AGY and Claude blocked, Codex and Kimi idle"
+                width="672"
+                height="432"
+                loading="lazy"
+                decoding="async"
+              />
             </div>
           </article>
 
@@ -390,15 +375,15 @@
             class="bento bento-terminal reveal reveal-delay"
             data-spotlight
           >
-            <div class="terminal-preview" aria-hidden="true">
-              <div><span class="prompt">$</span> bun run precommit</div>
-              <div class="terminal-muted">format <span>passed</span></div>
-              <div class="terminal-muted">lint <span>passed</span></div>
-              <div class="terminal-muted">typecheck <span>passed</span></div>
-              <div class="terminal-success">All checks passed in 8.4s</div>
-              <div class="terminal-cursor">
-                <span class="prompt">$</span> <i></i>
-              </div>
+            <div class="terminal-preview">
+              <img
+                src="./assets/roamgate-terminal-tests.png"
+                alt="Passing bun test output in a Roamgate terminal pane"
+                width="1040"
+                height="428"
+                loading="lazy"
+                decoding="async"
+              />
             </div>
             <div class="bento-copy">
               <span class="feature-number">02</span>
@@ -838,31 +823,27 @@
             every reply can be commented on, part by part.
           </p>
         </div>
-        <div class="chat-mock reveal" aria-hidden="true">
-          <div class="chat-mock-head">
-            <span class="chat-mock-agent">AGY</span>
-            <strong>Status filter</strong>
-            <small>Working</small>
-          </div>
-          <div class="chat-mock-user">Add a status filter to the board.</div>
-          <div class="chat-mock-reply">
-            <p>Added <code>status</code> to the board's query string.</p>
-            <p class="chat-mock-part">Tasks are filtered before the list renders.</p>
-            <div class="annotation-chip">
-              <span>1</span> Keep the unfiltered count in the header
-            </div>
-            <div class="annotation-chip annotation-reply">
-              <span>C</span> Kept it, and added a test for it
-            </div>
-          </div>
-          <div class="chat-mock-handoff">Continued from Claude</div>
-          <div class="chat-mock-reply">
-            <p>Picked up where Claude stopped. Running the tests now.</p>
-          </div>
-          <div class="chat-mock-permission">
-            <span>Bash</span> <code>bun test</code>
-            <em>Allow</em><em>Always</em><em>Deny</em>
-          </div>
+        <div class="ranger-gallery reveal">
+          <a href="./assets/roamgate-desktop-agent-chat.png">
+            <img
+              src="./assets/roamgate-desktop-agent-chat.png"
+              alt="An AGY conversation continued from Claude, waiting on a permission to run bun test"
+              width="3200"
+              height="2000"
+              loading="lazy"
+              decoding="async"
+            />
+          </a>
+          <a href="./assets/roamgate-mobile-agent-chat.png">
+            <img
+              src="./assets/roamgate-mobile-agent-chat.png"
+              alt="The same AGY conversation on a phone, with its Allow, Always, and Deny buttons"
+              width="780"
+              height="1688"
+              loading="lazy"
+              decoding="async"
+            />
+          </a>
         </div>
         <p class="agent-support reveal">
           Sessions of Claude Code, Codex, Pi, Kimi Code, Grok Build, and the

@@ -159,6 +159,31 @@ by line, in Roamgate's reviews.
   </tbody>
 </table>
 
+### Agents as conversations
+
+Drive a Claude Code or Antigravity CLI session as a chat, switch it from one
+agent to the other without losing the context, and answer its permissions
+and questions as cards.
+
+<table width="100%">
+  <thead>
+    <tr>
+      <th width="75%" align="center">Desktop</th>
+      <th width="25%" align="center">Mobile</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td width="75%" align="center" valign="top">
+        <a href="./docs/images/roamgate-desktop-agent-chat.png"><img src="./docs/images/roamgate-desktop-agent-chat.png" alt="An AGY conversation continued from Claude, waiting on a permission to run bun test" width="100%" /></a>
+      </td>
+      <td width="25%" align="center" valign="top">
+        <a href="./docs/images/roamgate-mobile-agent-chat.png"><img src="./docs/images/roamgate-mobile-agent-chat.png" alt="The same AGY conversation on a phone, with its Allow, Always, and Deny buttons" width="100%" /></a>
+      </td>
+    </tr>
+  </tbody>
+</table>
+
 ### Ranger
 
 An experimental workspace management assistant for desktop and mobile.

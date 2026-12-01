@@ -36,6 +36,16 @@ const assets = [
   ["docs/images/roamgate-mobile-work.png", "roamgate-mobile-work.png"],
   ["docs/images/roamgate-desktop-review.png", "roamgate-desktop-review.png"],
   [
+    "docs/images/roamgate-desktop-agent-chat.png",
+    "roamgate-desktop-agent-chat.png",
+  ],
+  [
+    "docs/images/roamgate-mobile-agent-chat.png",
+    "roamgate-mobile-agent-chat.png",
+  ],
+  ["docs/images/roamgate-agents-sidebar.png", "roamgate-agents-sidebar.png"],
+  ["docs/images/roamgate-terminal-tests.png", "roamgate-terminal-tests.png"],
+  [
     "docs/images/roamgate-desktop-rendered-comments.png",
     "roamgate-desktop-rendered-comments.png",
   ],

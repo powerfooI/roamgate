@@ -506,18 +506,6 @@
     line-height: 1.72;
   }
 
-  .agent-logo {
-    width: 28px;
-    height: 28px;
-    flex: 0 0 auto;
-    object-fit: contain;
-  }
-
-  .agent-logo-pi {
-    filter: brightness(0) invert(1);
-    transform: scale(1.35);
-  }
-
   .hero-actions {
     display: flex;
     justify-content: center;
@@ -699,77 +687,22 @@
   .agent-stack {
     display: grid;
     align-content: center;
-    gap: 11px;
+    justify-items: center;
     padding: 48px 52px 48px 16px;
   }
 
-  .mini-agent {
-    display: grid;
-    grid-template-columns: 44px minmax(0, 1fr) auto;
-    gap: 13px;
-    align-items: center;
-    padding: 15px;
-    border: 1px solid var(--line);
-    border-radius: 14px;
-    background: rgba(8, 11, 18, 0.58);
+  .agent-stack img,
+  .terminal-preview img {
+    display: block;
+    border: 1px solid var(--line-strong);
+    border-radius: 16px;
+    background: #0b0d12;
     box-shadow: 0 16px 34px rgba(0, 0, 0, 0.18);
   }
 
-  .mini-agent:nth-child(2) {
-    transform: translateX(20px);
-  }
-
-  .mini-agent:nth-child(3) {
-    transform: translateX(-10px);
-  }
-
-  .mini-icon {
-    display: grid;
-    width: 44px;
-    height: 44px;
-    place-items: center;
-    border-radius: 12px;
-    color: var(--blue-bright);
-    background: rgba(122, 162, 247, 0.12);
-    font-family: var(--font-mono);
-    font-weight: 800;
-  }
-
-  .mini-agent > div {
-    display: grid;
-  }
-
-  .mini-agent strong {
-    font-size: 0.86rem;
-  }
-
-  .mini-agent small {
-    color: var(--muted);
-    font-size: 0.71rem;
-  }
-
-  .mini-agent b {
-    padding: 5px 8px;
-    border-radius: 7px;
-    font-family: var(--font-mono);
-    font-size: 0.58rem;
-    font-weight: 650;
-    text-transform: uppercase;
-  }
-
-  .mini-agent.active b {
-    color: #93e8ae;
-    background: rgba(84, 209, 122, 0.12);
-  }
-
-  .mini-agent.blocked b {
-    color: #ffe0a3;
-    background: rgba(240, 196, 83, 0.12);
-  }
-
-  .mini-agent.done b {
-    color: var(--blue-bright);
-    background: rgba(122, 162, 247, 0.12);
+  .agent-stack img {
+    width: min(100%, 420px);
+    height: auto;
   }
 
   .bento-terminal {
@@ -778,48 +711,12 @@
   }
 
   .terminal-preview {
-    min-height: 245px;
     margin: 20px 20px 0;
-    padding: 26px;
-    border: 1px solid rgba(167, 181, 218, 0.13);
-    border-radius: 16px;
-    color: #d6d9e2;
-    background: #080a0f;
-    box-shadow: inset 0 0 42px rgba(0, 0, 0, 0.45);
-    font-family: var(--font-mono);
-    font-size: 0.75rem;
-    line-height: 1.9;
   }
 
-  .prompt {
-    color: var(--green);
-  }
-
-  .terminal-muted {
-    color: #7f879b;
-  }
-
-  .terminal-muted span {
-    color: var(--green);
-  }
-
-  .terminal-success {
-    margin-top: 12px;
-    color: #9ce9b6;
-  }
-
-  .terminal-cursor {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    margin-top: 8px;
-  }
-
-  .terminal-cursor i {
-    width: 7px;
-    height: 14px;
-    background: #cbd2e2;
-    animation: blink 1s steps(1) infinite;
+  .terminal-preview img {
+    width: 100%;
+    height: auto;
   }
 
   .bento-terminal .bento-copy {
@@ -1264,120 +1161,6 @@
     font-size: 0.9em;
   }
 
-  .chat-mock {
-    display: grid;
-    gap: 14px;
-    max-width: 760px;
-    margin: 0 auto 40px;
-    padding: 22px;
-    border: 1px solid var(--line-strong);
-    border-radius: 18px;
-    background: #090c12;
-    font-size: 0.86rem;
-    box-shadow: var(--shadow-soft);
-  }
-
-  .chat-mock-head {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding-bottom: 12px;
-    border-bottom: 1px solid var(--line);
-  }
-
-  .chat-mock-head small {
-    margin-left: auto;
-    color: var(--green);
-    font-size: 0.72rem;
-  }
-
-  .chat-mock-agent {
-    padding: 3px 8px;
-    border: 1px solid rgba(122, 162, 247, 0.32);
-    border-radius: 999px;
-    color: var(--blue-bright);
-    background: rgba(122, 162, 247, 0.1);
-    font-size: 0.68rem;
-    font-weight: 700;
-    letter-spacing: 0.06em;
-  }
-
-  .chat-mock-user {
-    justify-self: end;
-    max-width: 80%;
-    padding: 9px 13px;
-    border-radius: 14px 14px 4px 14px;
-    color: var(--text);
-    background: var(--panel-bright);
-  }
-
-  .chat-mock-reply {
-    display: grid;
-    gap: 6px;
-    color: var(--text-soft);
-    line-height: 1.6;
-  }
-
-  .chat-mock-reply .annotation-chip {
-    margin-top: 2px;
-  }
-
-  .chat-mock-reply code,
-  .chat-mock-permission code {
-    font-family: var(--font-mono);
-    font-size: 0.9em;
-  }
-
-  .chat-mock-part {
-    margin-left: -10px;
-    padding-left: 8px;
-    border-left: 2px solid var(--purple);
-  }
-
-  .chat-mock-handoff {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    color: var(--muted);
-    font-size: 0.74rem;
-  }
-
-  .chat-mock-handoff::before,
-  .chat-mock-handoff::after {
-    content: "";
-    flex: 1;
-    border-top: 1px solid var(--line);
-  }
-
-  .chat-mock-permission {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-    padding: 10px 12px;
-    border: 1px solid rgba(240, 196, 83, 0.3);
-    border-radius: 10px;
-    color: var(--text-soft);
-    background: rgba(240, 196, 83, 0.07);
-  }
-
-  .chat-mock-permission span {
-    color: var(--amber);
-    font-weight: 700;
-  }
-
-  .chat-mock-permission em {
-    padding: 2px 9px;
-    border: 1px solid var(--line-strong);
-    border-radius: 7px;
-    font-size: 0.74rem;
-    font-style: normal;
-  }
-
-  .chat-mock-permission em:first-of-type {
-    margin-left: auto;
-  }
-
   .node-map {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr) minmax(0, 1fr);
@@ -1450,7 +1233,7 @@
 
   .agent-support {
     max-width: 72ch;
-    margin: 0 auto 40px;
+    margin: 28px auto 40px;
     text-align: center;
   }
 
@@ -2078,12 +1861,6 @@
       box-shadow: 0 0 0 7px rgba(84, 209, 122, 0.03);
     }
   }
-
-  @keyframes blink {
-    50% {
-      opacity: 0;
-    }
-  }
 }
 
 @media (max-width: 1080px) {
@@ -2382,25 +2159,6 @@
     padding: 0 20px 28px;
   }
 
-  .mini-agent {
-    grid-template-columns: 38px minmax(0, 1fr);
-  }
-
-  .mini-agent:nth-child(2),
-  .mini-agent:nth-child(3) {
-    transform: none;
-  }
-
-  .mini-icon {
-    width: 38px;
-    height: 38px;
-  }
-
-  .mini-agent b {
-    grid-column: 2;
-    justify-self: start;
-  }
-
   .branch-map {
     margin-inline: 16px;
     padding: 16px;
@@ -2412,10 +2170,7 @@
   }
 
   .terminal-preview {
-    min-height: 220px;
     margin: 12px 12px 0;
-    padding: 20px;
-    font-size: 0.66rem;
   }
 
   .showcase-caption {
