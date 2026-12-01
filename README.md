@@ -36,9 +36,7 @@ irm https://github.com/powerfooI/roamgate/releases/latest/download/install-roamg
 Then run `roamgate` and keep it running. In another terminal, `roamgate url`
 prints the login link (`http://localhost:8787/?token=...`): open it, and the
 token in it logs you in. `roamgate url --qr` shows a QR code for your phone,
-and `roamgate doctor` diagnoses problems. The installer also sets up
-[Herdr](https://herdr.dev), the terminal multiplexer that keeps your sessions
-running, as a user service (`ROAMGATE_SKIP_HERDR=1` skips it).
+and `roamgate doctor` diagnoses problems.
 [Deployment](./docs/DEPLOYMENT.md#install-a-release) covers pinned versions,
 mirrors, services, and updates.
 
