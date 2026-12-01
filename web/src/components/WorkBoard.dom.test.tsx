@@ -235,7 +235,11 @@ if (
     store: new Proxy(realStore, {
       get: (target, key) =>
         key === "get"
-          ? () => ({ ...target.get(), workspaces: pageWorkspaces() })
+          ? () => ({
+              ...target.get(),
+              activeConnectionId: workspace?.connectionId ?? "desktop",
+              workspaces: pageWorkspaces(),
+            })
           : Reflect.get(target, key),
     }),
     useStoreSelector: (selector: (state: unknown) => unknown) =>
@@ -1642,7 +1646,9 @@ if (
     sessionStorage.clear();
     const { onFileLinkOpen } = await import("../fileLinkOpen");
     const asked: unknown[] = [];
-    const stop = onFileLinkOpen((request) => asked.push(request));
+    const stop = onFileLinkOpen((request) => {
+      asked.push(request);
+    });
     // Shown from the gst2 coordinator's workspace (focused).
     const savedWorkspace = workspace;
     workspace = {
@@ -1677,7 +1683,8 @@ if (
       item("1900000000000000", "gst2", "doing", [], { links: [links[0]!] }),
       item("1910000000000000", "gst2", "doing", [], { links }),
     ];
-    const view = await mount();
+    // Expanded: a session shown would step the board aside.
+    const view = await mount({ expanded: true });
     try {
       const card = view.panel.querySelector(
         "[data-work-item='1900000000000000']",
@@ -1735,12 +1742,15 @@ if (
         link: { root: "/src/gst2", path: "docs/a.md", line: 12 },
         newTab: false,
       });
-      // On another connection: said, nothing opened.
+      // Files opens in the inspector the board is in: the board stays,
+      // never stepping aside to the session behind it.
+      expect(view.closes).toEqual([]);
+      // On a connection this page does not know: said, nothing opened.
       await view.click(rows()[2]!.querySelector("button.work-link-open"));
       await settle();
       expect(asked.length).toBe(2);
       expect(view.text(".assistant-error span")).toBe(
-        "It is in /elsewhere on mac: switch to that connection to open it",
+        "The file is on mac, which this page is not connected to",
       );
     } finally {
       stop();

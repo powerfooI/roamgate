@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import type { WorkBoard, WorkLink, WorkPush } from "../../shared/work";
-import { bridge } from "./api";
+import {
+  isAbsoluteWorkPath,
+  type WorkBoard,
+  type WorkLink,
+  type WorkPush,
+} from "../../shared/work";
+import { bridge, type ConnectionSummary } from "./api";
+import type { FileLink } from "./reviewFileLinks";
 import { TASK_NOTIFICATION_ACTIVATE_EVENT } from "./taskNotifications";
 
 /**
@@ -288,4 +294,61 @@ export function workFileWorkspace(
   return (
     best?.id ?? focused?.workspace_id ?? workspaces[0]?.workspace_id ?? null
   );
+}
+
+/** What the page knows of where a file link may open. */
+export type WorkFilePlace = {
+  activeConnectionId: string | null;
+  /** The shown connection's workspaces. */
+  workspaces: readonly WorkFileWorkspace[];
+  /** The connections the page knows, and whether each is up. */
+  connections: readonly Pick<ConnectionSummary, "id" | "label" | "state">[];
+  /** Another connection's workspaces, as last listed (null: never). */
+  workspacesOf: (connectionId: string) => readonly WorkFileWorkspace[] | null;
+};
+
+/**
+ * Where a file link opens in Files: its connection (switched to when it
+ * is not the shown one), the workspace whose checkout holds it (null: the
+ * other connection's workspaces are not listed yet, chosen once they are)
+ * and the file. Answers why it cannot instead: no connection, one this
+ * page does not know, one that is down, no workspace to show it in.
+ */
+export function workFileOpen(
+  target: WorkFileTarget,
+  line: number | undefined,
+  place: WorkFilePlace,
+):
+  | {
+      connectionId: string;
+      switching: boolean;
+      workspaceId: string | null;
+      file: string;
+      link: FileLink;
+    }
+  | string {
+  const active = place.activeConnectionId;
+  const connectionId = target.connectionId ?? active;
+  if (!connectionId) return "Roamgate is not connected to Herdr";
+  const file = isAbsoluteWorkPath(target.path)
+    ? target.path
+    : `${target.root.replace(/[\\/]+$/, "")}/${target.path}`;
+  const link: FileLink = {
+    root: target.root,
+    path: target.path,
+    ...(line ? { line } : {}),
+  };
+  if (connectionId === active) {
+    const workspaceId = workFileWorkspace(place.workspaces, file);
+    if (!workspaceId) return "No workspace is open to show the file in";
+    return { connectionId, switching: false, workspaceId, file, link };
+  }
+  const connection = place.connections.find((each) => each.id === connectionId);
+  if (!connection)
+    return `The file is on ${connectionId}, which this page is not connected to`;
+  if (connection.state !== "ready")
+    return `The file is on ${connection.label}, which is not reachable right now`;
+  const listed = place.workspacesOf(connectionId);
+  const workspaceId = listed?.length ? workFileWorkspace(listed, file) : null;
+  return { connectionId, switching: true, workspaceId, file, link };
 }

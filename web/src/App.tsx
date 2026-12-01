@@ -4339,12 +4339,14 @@ export default function App() {
   useEffect(
     () =>
       onFileLinkOpen((request) => {
-        if (request.connectionId !== connectionClient.connectionId) return;
+        if (request.connectionId !== connectionClient.connectionId)
+          return false;
         openWorkspaceFile(
           request.workspaceId,
           request.link.path,
           fileLinkAt(request.link, request),
         );
+        return true;
       }),
     [connectionClient.connectionId, openWorkspaceFile],
   );

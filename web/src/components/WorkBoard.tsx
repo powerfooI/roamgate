@@ -46,7 +46,6 @@ import type { ReviewThread } from "../../../shared/review";
 import {
   describeWorkLink,
   filterWorkItems,
-  isAbsoluteWorkPath,
   isWorkWorkspaceTag,
   readableWorkLink,
   summarizeWorkLinks,
@@ -100,6 +99,7 @@ import {
   type WorkFileWorkspace,
   workAddParams,
   workCall,
+  workFileOpen,
   workFileWorkspace,
 } from "../work";
 import type { WorkAddDraft } from "../workOpen";
@@ -1161,13 +1161,11 @@ export function useWorkMode({
         case "file":
           if (!item) return;
           setFailure(null);
-          void openWorkFileLink(item, link, {
-            activeConnectionId,
-            workspaces: store.get().workspaces,
-          })
+          // Files shows in the inspector the board is in: the board does
+          // not step aside (that would close the inspector, Files too).
+          void openWorkFileLink(item, link)
             .then((why) => {
               if (why) setFailure(why);
-              else stepAside();
             })
             .catch((cause) =>
               setFailure(
@@ -2552,41 +2550,67 @@ export async function openWorkLinkReview(
 /**
  * A file link of an item, shown in a workspace's Files preview (rendered
  * when it renders, at its line when it names one), as a comment's file
- * link opens: the server says its checkout and connection. Answers why it
+ * link opens: the server says its checkout and connection; on another
+ * connection the page switches there first, when it is up. Answers why it
  * could not, or null.
  */
 export async function openWorkFileLink(
   item: string,
   link: Extract<WorkLink, { kind: "file" }>,
-  place: {
-    activeConnectionId: string | null;
-    workspaces: readonly WorkFileWorkspace[];
-  },
 ): Promise<string | null> {
   const { target } = await workCall<{ target: WorkFileTarget }>("link_target", {
     item,
     link,
   });
-  const connectionId = place.activeConnectionId;
-  if (!connectionId) return "Roamgate is not connected to Herdr";
-  if (target.connectionId && target.connectionId !== connectionId)
-    return `It is in ${target.root} on ${target.connectionId}: switch to that connection to open it`;
-  const absolute = isAbsoluteWorkPath(target.path)
-    ? target.path
-    : `${target.root.replace(/[\\/]+$/, "")}/${target.path}`;
-  const workspaceId = workFileWorkspace(place.workspaces, absolute);
-  if (!workspaceId) return "No workspace is open to show the file in";
+  const state = store.get();
+  const plan = workFileOpen(target, link.line, {
+    activeConnectionId: state.activeConnectionId,
+    workspaces: state.workspaces,
+    connections: state.connections,
+    workspacesOf: (id) => state.sessionsByConnectionId[id]?.workspaces ?? null,
+  });
+  if (typeof plan === "string") return plan;
+  let workspaceId = plan.workspaceId;
+  if (plan.switching) {
+    if (!store.selectConnection(plan.connectionId))
+      return `Could not switch to ${plan.connectionId} to open the file`;
+    workspaceId ??= await workspacesListed(plan.connectionId).then((listed) =>
+      listed ? workFileWorkspace(listed, plan.file) : null,
+    );
+  }
+  if (!workspaceId)
+    return `No workspace is open on ${plan.connectionId} to show the file in`;
   const opened = requestFileLinkOpen({
-    connectionId,
+    connectionId: plan.connectionId,
     workspaceId,
-    link: {
-      root: target.root,
-      path: target.path,
-      ...(link.line ? { line: link.line } : {}),
-    },
+    link: plan.link,
     newTab: false,
   });
   return opened ? null : "This page cannot show files";
+}
+
+/** A connection just switched to: its workspaces once listed (null: not soon). */
+function workspacesListed(
+  connectionId: string,
+  waitMs = 10_000,
+): Promise<readonly WorkFileWorkspace[] | null> {
+  return new Promise((resolve) => {
+    let stop = () => {};
+    const timer = setTimeout(() => {
+      stop();
+      resolve(null);
+    }, waitMs);
+    const check = () => {
+      const state = store.get();
+      if (state.activeConnectionId !== connectionId || !state.workspaces.length)
+        return false;
+      clearTimeout(timer);
+      stop();
+      resolve(state.workspaces);
+      return true;
+    };
+    if (!check()) stop = store.subscribe(() => void check());
+  });
 }
 
 /** How long an added item waits to be sorted before the detail says so. */
