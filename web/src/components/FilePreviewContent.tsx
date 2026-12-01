@@ -103,6 +103,7 @@ import {
   unresolvedPosition,
 } from "../unresolvedThreads";
 import { RenderedFrame } from "./RenderedFrame";
+import { UnsavedFileComments } from "./UnsavedFileComments";
 import { useGraphicPointing } from "./useGraphicPointing";
 import { useRenderedScripts } from "../useRenderedScripts";
 import { OverflowRow } from "./OverflowRow";
@@ -2854,6 +2855,9 @@ export function FilePreviewContent({
                 Select a text file to preview.
               </div>
             ) : null}
+            {canComment ? (
+              <UnsavedFileComments path={siteUrl ?? previewPath} />
+            ) : null}
             {loading ? (
               <div className="file-preview-state">
                 <span className="file-loading-spinner" />
@@ -3178,7 +3182,8 @@ export function FilePreviewContent({
               onClick={() => {
                 setPendingAnnotation({
                   kind: "quote",
-                  path: previewPath,
+                  // A site's page has no file: its URL is what it is on.
+                  path: siteUrl ?? previewPath,
                   quote: markdownSelection.quote,
                   section: markdownSelection.section,
                   x: markdownSelection.x,

@@ -353,6 +353,9 @@ export async function writeFeedback(
   capture?: FeedbackCapture,
   hold = false,
 ): Promise<{ threadId: string; held: boolean; snapshot: ReviewSnapshot }> {
+  // Never the folder Files is in: a comment on no file is refused, said.
+  if (note.source === "file" && !note.path.trim())
+    throw new Error("the comment names no file or page");
   let route = feedbackRoute(note, place);
   const open = (each: Route) =>
     call<ReviewSnapshot>("review.open", {

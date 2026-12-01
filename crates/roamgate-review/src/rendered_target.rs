@@ -1,5 +1,6 @@
 //! A file to show rendered (review/rendered-target.ts): its checkout's
-//! root (or, outside any, its directory) and its path relative to that.
+//! root (or, outside any, its directory) and its path relative to that. A
+//! folder named as a site's URL names it (ending in `/`) is its index.html.
 
 use std::future::Future;
 
@@ -96,9 +97,13 @@ where
     } else {
         format!("{cwd}/{file}")
     };
-    let path = posix_normalize(&joined);
+    let mut path = posix_normalize(&joined);
     if !is_absolute_path(&path) || path.contains('\0') {
         return Err(ReviewError::new("the file must be absolute"));
+    }
+    // A folder: its page, as a site serves it.
+    if path.ends_with('/') {
+        path.push_str("index.html");
     }
     let mut root = match read_root(posix_dirname(&path)).await {
         Ok(root) => drive_slashes(&root),
@@ -109,7 +114,7 @@ where
         root = posix_dirname(&path);
         relative = posix_basename(&path);
     }
-    if relative.is_empty() || relative == "." || path.ends_with('/') {
+    if relative.is_empty() || relative == "." {
         return Err(ReviewError::new("give a file, not a directory"));
     }
     Ok((
@@ -163,10 +168,22 @@ mod tests {
                 .await
                 .is_err()
         );
-        assert!(
-            rendered_file_target(|_| async { Ok("/repo".to_owned()) }, "/repo/", "")
+        // A folder: its index.html, in its checkout or outside any.
+        let (root, target) =
+            rendered_file_target(|_| async { Ok("/repo".to_owned()) }, "/repo/site/", "")
                 .await
-                .is_err()
+                .unwrap();
+        assert_eq!(
+            (root.as_str(), target.to_value()["path"].as_str()),
+            ("/repo", Some("site/index.html"))
+        );
+        let (root, target) =
+            rendered_file_target(|_| async { Err("no git".to_owned()) }, "/x/site/", "")
+                .await
+                .unwrap();
+        assert_eq!(
+            (root.as_str(), target.to_value()["path"].as_str()),
+            ("/x/site", Some("index.html"))
         );
     }
 }

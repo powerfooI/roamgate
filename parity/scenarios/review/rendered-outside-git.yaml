@@ -1,0 +1,74 @@
+name: a built site outside any checkout is commented rendered, a folder by its index.html
+family: review
+description: >
+  Files' comments go to the checkout's review first; a folder that is in no
+  Git repository refuses it (the browser then opens the file's rendered
+  review). A file there has its rendered review rooted at its folder, and a
+  folder named as a site's URL names it (ending in /) is its index.html:
+  both take comments and serve their page.
+server:
+  herdr:
+    workspaces: [{ workspace_id: w1, label: site }]
+    panes: [{ pane_id: "w1:p1", workspace_id: w1, cwd: "${ROOT}/site" }]
+steps:
+  - sh: |
+      mkdir -p site/docs
+      printf '<!doctype html><title>Home</title><p>Home page</p>\n' > site/index.html
+      printf '<!doctype html><title>Docs</title><p>Docs page</p>\n' > site/docs/index.html
+  - login: {}
+  - connect: {}
+  - call: review.open
+    params: { workspace_id: w1, path: "${ROOT}/site", target: { kind: worktree } }
+    error: { message: "{{contains:not a git repository}}" }
+  - call: review.open
+    params:
+      { workspace_id: w1, target: { kind: rendered }, file: "${ROOT}/site/" }
+    reply:
+      {
+        session:
+          { root: "${ROOT}/site", target: { kind: rendered, path: index.html } },
+      }
+    save: { home: /result/session/id }
+  - call: review.thread.add
+    params:
+      {
+        session_id: "${home}",
+        kind: discussion,
+        text: Shorter,
+        anchor:
+          {
+            path: index.html,
+            render: { url: "", selector: "p", quote: Home page },
+          },
+      }
+    reply: { anchor: { path: index.html, render: { selector: p } } }
+  - call: review.rendered.page
+    params: { session_id: "${home}" }
+    reply: { src: "{{re:^/rendered/}}" }
+    save: { src: /result/src }
+  - http: GET ${src}
+    cookie: false
+    expect: { status: 200, text_contains: Home page }
+  - call: review.open
+    params:
+      {
+        workspace_id: w1,
+        target: { kind: rendered },
+        file: "${ROOT}/site/docs/index.html",
+      }
+    reply:
+      {
+        session:
+          {
+            root: "${ROOT}/site/docs",
+            target: { kind: rendered, path: index.html },
+          },
+      }
+    save: { docs: /result/session/id }
+  - call: review.rendered.page
+    params: { session_id: "${docs}" }
+    reply: { src: "{{re:^/rendered/}}" }
+    save: { docs_src: /result/src }
+  - http: GET ${docs_src}
+    cookie: false
+    expect: { status: 200, text_contains: Docs page }

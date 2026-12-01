@@ -384,6 +384,22 @@ describe("one review across Files and Changes", () => {
     expect(calls[2]!.method).toBe("review.thread.add");
     expect(calls[2]!.params.anchor).toMatchObject({ path: "notes.md" });
   });
+  test("a comment on no file is refused, never the folder's review", async () => {
+    const calls: string[] = [];
+    const call = async <T>(method: string): Promise<T> => {
+      calls.push(method);
+      return {} as T;
+    };
+    await expect(
+      writeFeedback(
+        call,
+        { ...rendered, path: "" } as ReviewAnnotation,
+        { ...place, oneReview: true },
+        1,
+      ),
+    ).rejects.toThrow("names no file or page");
+    expect(calls).toEqual([]);
+  });
   test("any other refusal is the caller's to keep the comment", async () => {
     const call = async <T>(): Promise<T> => {
       throw new Error("review store is read-only");

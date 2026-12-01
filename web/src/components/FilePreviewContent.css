@@ -567,3 +567,25 @@ body:has(.file-preview.is-zen) .topbar {
 .file-preview-banner-link:hover:not(:disabled) {
   background: none;
 }
+
+/* Comments on their way to the review store, or refused by it. */
+.file-preview-unsaved {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel-2);
+  font-size: 12px;
+}
+
+.file-preview-unsaved-comment {
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-preview-unsaved .rc-failed {
+  color: var(--danger-text);
+}
