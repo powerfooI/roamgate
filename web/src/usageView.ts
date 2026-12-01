@@ -108,6 +108,35 @@ export function nextInChain(
     : null;
 }
 
+const STATUS_WORDS: Record<AccountUsage["status"], string> = {
+  fresh: "Fresh",
+  cached: "Last reading",
+  failed: "Reading failed",
+  rate_limited: "Rate limited",
+  auth_expired: "Not signed in",
+  unknown: "No usage to read",
+};
+
+/** How a reading is said: its status, and while there is none yet, why. */
+export function readingWords(usage: AccountUsage | undefined): string {
+  if (!usage) return "";
+  const has = !!usage.usage?.windows.length;
+  if (!has && usage.source === "clauth") return "Reading from clauth";
+  if (!has && usage.status === "rate_limited")
+    return "Rate limited, waiting for a first reading";
+  const words = STATUS_WORDS[usage.status];
+  return usage.error && usage.status === "cached"
+    ? `${words} (${usage.error})`
+    : words;
+}
+
+/** Where a reading comes from, in small words. */
+export function sourceWords(usage: AccountUsage | undefined): string {
+  if (usage?.source === "clauth") return "from clauth";
+  if (usage?.source === "roamgate") return "from Roamgate";
+  return "";
+}
+
 /** A session's run on an account (agent_profile.account.sessions). */
 export type SessionRun = {
   session_id: string;

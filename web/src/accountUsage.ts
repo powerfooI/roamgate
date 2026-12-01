@@ -27,6 +27,8 @@ export type AccountUsage = {
   };
   read_at?: number;
   error?: string;
+  /** Where the reading comes from: Roamgate's own poll, or clauth's. */
+  source?: "roamgate" | "clauth";
 };
 
 export type AccountUsageBoard = ReadonlyMap<string, AccountUsage>;

@@ -15,10 +15,12 @@ import {
   nameSession,
   nextInChain,
   periodStart,
+  readingWords,
   resetWords,
   type SessionRun,
   shortCount,
   sortSessions,
+  sourceWords,
   tightestWindow,
   type UsageProfile,
   usageOf,
@@ -45,15 +47,6 @@ export type SwitchEntry = {
 };
 
 export type Period = "today" | "week";
-
-const STATUS_WORDS: Record<AccountUsage["status"], string> = {
-  fresh: "Fresh",
-  cached: "Last reading",
-  failed: "Reading failed",
-  rate_limited: "Rate limited",
-  auth_expired: "Not signed in",
-  unknown: "No usage to read",
-};
 
 const AUTH_WORDS: Record<string, string> = {
   signed_in: "Signed in",
@@ -172,8 +165,13 @@ function AccountCard({
           </p>
           <p>
             {signIn}
-            {usage ? ` · ${STATUS_WORDS[usage.status]}` : ""}
-            {usage?.error ? ` (${usage.error})` : ""}
+            {usage ? ` · ${readingWords(usage)}` : ""}
+            {usage?.error && usage.status === "failed"
+              ? ` (${usage.error})`
+              : ""}
+            {sourceWords(usage) ? (
+              <small className="usage-source"> · {sourceWords(usage)}</small>
+            ) : null}
           </p>
         </div>
         {isDefault ? null : (

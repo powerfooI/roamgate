@@ -1090,15 +1090,25 @@ server's `Retry-After`).
   Gemini models and, with their own windows, Claude and GPT models); a
   window not used yet has no reset time. An agy that prints nothing it
   can read shows `unknown`.
+- **An account clauth manages** (imported from clauth, see below):
+  Roamgate never asks Anthropic or ChatGPT, since two pollers with one
+  token get rate limited. It reads clauth's own readings from
+  `~/.clauth/status.json` (only when that file changed), Claude and
+  Codex alike. When that file is missing, older than 10 minutes, or
+  `clauthd` is not running, Roamgate reads the usage itself, every 5
+  minutes instead of 90 seconds.
 
 Each reading has a status: `fresh`, `cached` (the last reading, from
-before a restart), `failed`, `rate_limited`, `auth_expired` (signed out,
-or the token refused) or `unknown`. The readings are kept in
+before a restart, or kept when the server rate limits Roamgate),
+`failed`, `rate_limited`, `auth_expired` (signed out, or the token
+refused) or `unknown`. The readings are kept in
 `accounts/usage.json` in the data directory, so a restart shows the last
 ones. Browsers read them with `agent_profile.account.usage` and are then
 told what changed, once for all of them (the `account_usage` push); the
 agent profiles settings show each account's windows as bars with their
-reset times.
+reset times, and where the reading comes from (clauth or Roamgate).
+An account with no reading yet says why: "Rate limited, waiting for a
+first reading" or "Reading from clauth".
 
 The **Usage** view (`Option+U` / `Alt+U`, the menu, or the header's usage
 chip) shows every account's reading, the chain, the sessions that spent
@@ -1191,9 +1201,9 @@ own agy when `~/.gemini/antigravity-cli` is there. **Import**
 
 Two managers must never refresh one sign-in: an imported account's
 sign-in stays clauth's. Its `.credentials.json` (Codex: `auth.json`) is a
-link to clauth's own file: Claude Code and Codex use it, Roamgate reads
-its usage with it, but never refreshes it, signs it out, shares MCP logins
-into it or rewrites it; the settings say "clauth manages this sign-in".
+link to clauth's own file: Claude Code and Codex use it, Roamgate takes
+its usage from clauth's `status.json` (see Usage), but never refreshes
+it, signs it out, shares MCP logins into it or rewrites it; the settings say "clauth manages this sign-in".
 Once clauth no longer manages that profile (remove it from clauth, or
 stop clauth), **Take over** (`agent_profile.import.take_over`) makes the
 sign-in Roamgate's own: the link becomes a copy of what clauth's file

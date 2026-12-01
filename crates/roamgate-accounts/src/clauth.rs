@@ -97,7 +97,7 @@ fn weekday(name: &str) -> Option<u8> {
 
 /// Whether the daemon named in `clauthd.pid` runs (Linux: its /proc entry;
 /// elsewhere the file being there counts).
-fn daemon_running(dir: &Path) -> bool {
+pub(crate) fn daemon_running(dir: &Path) -> bool {
     let Ok(text) = std::fs::read_to_string(dir.join("clauthd.pid")) else {
         return false;
     };

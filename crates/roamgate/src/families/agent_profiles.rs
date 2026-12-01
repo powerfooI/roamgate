@@ -682,11 +682,14 @@ pub(crate) static USAGE: std::sync::LazyLock<Arc<roamgate_accounts::UsagePoller>
         let home = std::env::var_os("HOME")
             .map(std::path::PathBuf::from)
             .unwrap_or_default();
-        Arc::new(roamgate_accounts::UsagePoller::new(
-            &roamgate_connections::agent_profiles::store::data_root_for(&home),
-            roamgate_accounts::Endpoints::from_env(&|name| std::env::var(name).ok()),
-            "agy",
-        ))
+        Arc::new(
+            roamgate_accounts::UsagePoller::new(
+                &roamgate_connections::agent_profiles::store::data_root_for(&home),
+                roamgate_accounts::Endpoints::from_env(&|name| std::env::var(name).ok()),
+                "agy",
+            )
+            .with_clauth(home.join(".clauth")),
+        )
     });
 
 /// The account sign-ins in progress, one set for the process.

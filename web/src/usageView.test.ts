@@ -5,8 +5,10 @@ import {
   nameSession,
   nextInChain,
   periodStart,
+  readingWords,
   shortCount,
   sortSessions,
+  sourceWords,
   tightestWindow,
   warnLevel,
   type LivePane,
@@ -162,5 +164,34 @@ describe("usage view", () => {
     const thursday = new Date(2026, 10, 26, 15, 0);
     expect(new Date(periodStart("week", thursday)).getDay()).toBe(1);
     expect(new Date(periodStart("today", thursday)).getDate()).toBe(26);
+  });
+});
+
+describe("readingWords", () => {
+  test("an account with no reading yet says why", () => {
+    const none: AccountUsage = {
+      agent: "claude",
+      id: "work",
+      status: "rate_limited",
+    };
+    expect(readingWords(none)).toBe(
+      "Rate limited, waiting for a first reading",
+    );
+    expect(readingWords({ ...none, status: "unknown", source: "clauth" })).toBe(
+      "Reading from clauth",
+    );
+  });
+
+  test("a kept reading says it was rate limited, and where it comes from", () => {
+    const kept: AccountUsage = {
+      ...reading("claude", "work", [["5h", 8]]),
+      status: "cached",
+      error: "rate limited",
+      source: "roamgate",
+    };
+    expect(readingWords(kept)).toBe("Last reading (rate limited)");
+    expect(sourceWords(kept)).toBe("from Roamgate");
+    expect(sourceWords({ ...kept, source: "clauth" })).toBe("from clauth");
+    expect(sourceWords(undefined)).toBe("");
   });
 });

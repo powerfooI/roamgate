@@ -35,6 +35,95 @@ pub const AGY_INTERVAL_MS: i64 = 5 * 60_000;
 const MAX_BACKOFF_MS: i64 = 15 * 60_000;
 /// How often the Claude profile (plan, email) is read again (ms).
 const PROFILE_TTL_MS: i64 = 60 * 60_000;
+/// clauth's status.json older than this (ms) is not taken: Roamgate polls.
+pub const CLAUTH_STALE_MS: i64 = 10 * 60_000;
+/// How often an account clauth manages is polled by Roamgate itself when
+/// clauth's reading cannot be taken (ms): rarely, clauth polls it too.
+pub const CLAUTH_FALLBACK_INTERVAL_MS: i64 = 5 * 60_000;
+
+/// clauth's fetch status as ours.
+fn clauth_status(status: &str) -> UsageStatus {
+    match status {
+        "Fresh" => UsageStatus::Fresh,
+        "Cached" => UsageStatus::Cached,
+        "RateLimited" => UsageStatus::RateLimited,
+        "AuthExpired" => UsageStatus::AuthExpired,
+        "Failed" => UsageStatus::Failed,
+        _ => UsageStatus::Unknown,
+    }
+}
+
+/// clauth's reading of its profile `name` in its status.json (schema 2):
+/// the status, the usage and when it was read; None when the file is
+/// stale (older than [`CLAUTH_STALE_MS`]) or does not have the profile.
+pub(crate) fn clauth_reading(
+    status: &Value,
+    name: &str,
+    now_ms: i64,
+) -> Option<(UsageStatus, Usage, Option<i64>)> {
+    if status.get("schema").and_then(Value::as_i64) != Some(2) {
+        return None;
+    }
+    let at = |value: Option<&Value>| {
+        value
+            .and_then(Value::as_str)
+            .and_then(roamgate_base::log::parse_iso_millis)
+    };
+    let generated = at(status.get("generated_at"))?;
+    if now_ms - generated > CLAUTH_STALE_MS {
+        return None;
+    }
+    let profile = status
+        .get("profiles")?
+        .as_array()?
+        .iter()
+        .find(|profile| profile.get("name").and_then(Value::as_str) == Some(name))?;
+    let windows = profile
+        .get("windows")
+        .and_then(Value::as_array)
+        .map(|windows| {
+            windows
+                .iter()
+                .filter_map(|window| {
+                    Some(UsageWindow {
+                        label: window.get("label")?.as_str()?.to_owned(),
+                        utilization: window.get("utilization_pct")?.as_f64()?,
+                        resets_at: window
+                            .get("resets_at")
+                            .and_then(Value::as_str)
+                            .map(str::to_owned),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let text = |key: &str| {
+        profile
+            .get(key)
+            .and_then(Value::as_str)
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned)
+    };
+    let mut state = clauth_status(
+        profile
+            .get("fetch_status")
+            .and_then(Value::as_str)
+            .unwrap_or(""),
+    );
+    if profile.get("stale").and_then(Value::as_bool) == Some(true) && state == UsageStatus::Fresh {
+        state = UsageStatus::Cached;
+    }
+    Some((
+        state,
+        Usage {
+            windows,
+            plan: text("tier"),
+            email: text("email"),
+            ..Usage::default()
+        },
+        at(profile.get("fetched_at")),
+    ))
+}
 
 /// A usage window: `5h`, `7d`, or a per-model week (`7d opus`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -106,6 +195,10 @@ pub struct AccountUsage {
     pub read_at: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// Where the reading comes from: `roamgate` (its own poll) or `clauth`
+    /// (clauth's status.json, for a sign-in clauth manages).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
 }
 
 impl AccountUsage {
@@ -500,6 +593,10 @@ pub struct UsagePoller {
     board: Mutex<BTreeMap<String, AccountUsage>>,
     timers: Mutex<BTreeMap<String, Timer>>,
     history: Mutex<BTreeMap<String, Vec<UsageSample>>>,
+    /// `~/.clauth`, where an account clauth manages is read from.
+    clauth_dir: Option<PathBuf>,
+    /// clauth's status.json as last read, and its mtime.
+    clauth_status: Mutex<Option<(std::time::SystemTime, Value)>>,
 }
 
 /// What a poll changed: the accounts read anew, and those gone.
@@ -552,7 +649,37 @@ impl UsagePoller {
             board: Mutex::new(board),
             timers: Mutex::new(BTreeMap::new()),
             history: Mutex::new(history),
+            clauth_dir: None,
+            clauth_status: Mutex::new(None),
         }
+    }
+
+    /// Reads the accounts clauth manages from `<dir>/status.json`.
+    pub fn with_clauth(mut self, dir: PathBuf) -> Self {
+        self.clauth_dir = Some(dir);
+        self
+    }
+
+    /// clauth's status.json, read again only when its mtime changed;
+    /// None when it is not there or clauth's daemon does not run.
+    fn clauth_status(&self) -> Option<Value> {
+        let dir = self.clauth_dir.as_ref()?;
+        if !crate::clauth::daemon_running(dir) {
+            return None;
+        }
+        let path = dir.join("status.json");
+        let modified = std::fs::metadata(&path)
+            .and_then(|meta| meta.modified())
+            .ok()?;
+        let mut cached = self.clauth_status.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((at, value)) = cached.as_ref()
+            && *at == modified
+        {
+            return Some(value.clone());
+        }
+        let value: Value = serde_json::from_str(&std::fs::read_to_string(&path).ok()?).ok()?;
+        *cached = Some((modified, value.clone()));
+        Some(value)
     }
 
     /// Every account's last reading.
@@ -651,8 +778,10 @@ impl UsagePoller {
                 continue;
             }
             let signed_in = crate::auth_state(account.agent, &account.dir) == AuthState::SignedIn;
+            let clauth = crate::clauth::managed_by_clauth(&account.dir);
             let interval = match account.agent {
                 AccountAgent::Agy => AGY_INTERVAL_MS,
+                _ if clauth.is_some() => CLAUTH_FALLBACK_INTERVAL_MS,
                 _ => INTERVAL_MS,
             };
             let previous = self
@@ -668,7 +797,38 @@ impl UsagePoller {
                 usage: None,
                 read_at: None,
                 error: None,
+                source: None,
             });
+            // A sign-in clauth manages: clauth polls it, so Roamgate reads
+            // clauth's reading (one poll per token, never two).
+            if let Some(profile) = &clauth
+                && let Some(status) = self.clauth_status()
+                && let Some((state, usage, read_at)) = clauth_reading(&status, profile, now_ms)
+            {
+                if !usage.windows.is_empty() {
+                    self.remember(key, &usage, now_ms);
+                    next.usage = Some(usage);
+                }
+                next.status = state;
+                next.read_at = read_at.or(next.read_at);
+                next.error = None;
+                next.source = Some("clauth".into());
+                timer.failures = 0;
+                timer.next_at = now_ms + jittered(INTERVAL_MS);
+                self.timers
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .insert(key.clone(), timer);
+                if previous.as_ref() != Some(&next) {
+                    self.board
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .insert(key.clone(), next.clone());
+                    delta.accounts.push(next);
+                }
+                continue;
+            }
+            next.source = Some("roamgate".into());
             let result = if !signed_in {
                 Err(ReadError::Auth)
             } else {
@@ -724,9 +884,14 @@ impl UsagePoller {
                             interval,
                         ),
                         ReadError::Auth => (UsageStatus::AuthExpired, None, interval),
+                        // The last good reading stays, as cached.
                         ReadError::RateLimited(after) => (
-                            UsageStatus::RateLimited,
-                            None,
+                            if next.usage.is_some() {
+                                UsageStatus::Cached
+                            } else {
+                                UsageStatus::RateLimited
+                            },
+                            Some("rate limited".to_owned()),
                             after.map_or(backoff, |seconds| {
                                 (seconds as i64 * 1000).clamp(interval, MAX_BACKOFF_MS * 4)
                             }),
@@ -896,9 +1061,11 @@ mod tests {
         // Not again before its time.
         assert!(poller.poll(&accounts, 2_000).await.is_empty());
         assert_eq!(server.requests().await.len(), 2);
-        // Rate limited: the reading stays, the server's wait is kept.
+        // Rate limited: the last good reading stays, as cached, and the
+        // server's wait is kept.
         let delta = poller.poll(&accounts, 1_000 + INTERVAL_MS * 2).await;
-        assert_eq!(delta.accounts[0].status, UsageStatus::RateLimited);
+        assert_eq!(delta.accounts[0].status, UsageStatus::Cached);
+        assert_eq!(delta.accounts[0].error.as_deref(), Some("rate limited"));
         assert!(delta.accounts[0].usage.is_some());
         assert!(
             poller
@@ -910,7 +1077,7 @@ mod tests {
         let restarted = UsagePoller::new(data, endpoints, "agy");
         assert_eq!(restarted.history("claude/work")[0].utilization, 10.0);
         let snapshot = restarted.snapshot();
-        assert_eq!(snapshot[0].status, UsageStatus::RateLimited);
+        assert_eq!(snapshot[0].status, UsageStatus::Cached);
         assert_eq!(
             snapshot[0].usage.as_ref().unwrap().windows[0].utilization,
             10.0
@@ -970,5 +1137,85 @@ mod tests {
         let delta = poller.poll(&accounts, 0).await;
         assert_eq!(delta.accounts[0].status, UsageStatus::Fresh);
         assert_eq!(server.requests().await[0].authorization, "Bearer at");
+    }
+
+    const CLAUTH_STATUS: &str = include_str!("../tests/fixtures/clauth-status.json");
+
+    #[test]
+    fn clauth_s_reading_is_taken_as_it_is() {
+        let status: Value = serde_json::from_str(CLAUTH_STATUS).unwrap();
+        let now = roamgate_base::log::parse_iso_millis("2026-12-01T10:33:00Z").unwrap();
+        let (state, usage, read_at) = clauth_reading(&status, "work", now).unwrap();
+        assert_eq!(state, UsageStatus::Fresh);
+        assert_eq!(usage.plan.as_deref(), Some("Team"));
+        let windows: Vec<_> = usage
+            .windows
+            .iter()
+            .map(|w| (w.label.as_str(), w.utilization))
+            .collect();
+        assert_eq!(windows, [("5h", 8.0), ("7d", 38.0), ("7d fable", 0.0)]);
+        assert_eq!(
+            read_at,
+            roamgate_base::log::parse_iso_millis("2026-12-01T10:30:46Z")
+        );
+        assert_eq!(
+            clauth_reading(&status, "perso", now).unwrap().0,
+            UsageStatus::Cached
+        );
+        assert_eq!(
+            clauth_reading(&status, "codex", now)
+                .unwrap()
+                .1
+                .windows
+                .len(),
+            2
+        );
+        assert!(clauth_reading(&status, "nobody", now).is_none());
+        // Stale: Roamgate polls.
+        assert!(clauth_reading(&status, "work", now + CLAUTH_STALE_MS + 60_000).is_none());
+    }
+
+    #[tokio::test]
+    async fn an_account_clauth_manages_is_read_from_clauth_never_from_anthropic() {
+        let server = FakeServer::start(vec![(200, json!({"limits": []}).to_string())]).await;
+        let temp = tempfile::tempdir().unwrap();
+        let data = temp.path().join("data");
+        let clauth = temp.path().join(".clauth");
+        std::fs::create_dir_all(&clauth).unwrap();
+        // A status.json clauth wrote just now, and its daemon running.
+        let now = 1_900_000_000_000_i64;
+        let mut status: Value = serde_json::from_str(CLAUTH_STATUS).unwrap();
+        status["generated_at"] = json!(roamgate_base::log::iso_millis(now - 30_000));
+        std::fs::write(clauth.join("status.json"), status.to_string()).unwrap();
+        std::fs::write(clauth.join("clauthd.pid"), std::process::id().to_string()).unwrap();
+        let account = claude_account(&data);
+        std::fs::create_dir_all(account.dir.join(".roamgate")).unwrap();
+        std::fs::write(
+            account.dir.join(".roamgate/clauth.json"),
+            r#"{"profile":"work","file":"x"}"#,
+        )
+        .unwrap();
+        let endpoints = Endpoints {
+            claude_usage: server.url("/u"),
+            claude_profile: server.url("/p"),
+            ..Endpoints::default()
+        };
+        let poller = UsagePoller::new(&data, endpoints, "agy").with_clauth(clauth.clone());
+        let delta = poller.poll(std::slice::from_ref(&account), now).await;
+        if cfg!(target_os = "linux") {
+            let read = &delta.accounts[0];
+            assert_eq!(read.status, UsageStatus::Fresh);
+            assert_eq!(read.source.as_deref(), Some("clauth"));
+            assert_eq!(read.usage.as_ref().unwrap().windows[1].utilization, 38.0);
+            assert!(server.requests().await.is_empty());
+        }
+        // clauth gone: Roamgate polls it itself, rarely.
+        std::fs::remove_file(clauth.join("clauthd.pid")).unwrap();
+        let later = now + CLAUTH_FALLBACK_INTERVAL_MS * 2;
+        let delta = poller.poll(std::slice::from_ref(&account), later).await;
+        if !cfg!(target_os = "macos") {
+            assert_eq!(delta.accounts[0].source.as_deref(), Some("roamgate"));
+            assert_eq!(server.requests().await[0].path, "/u");
+        }
     }
 }

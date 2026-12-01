@@ -21,6 +21,7 @@ import {
   useConnectionReady,
 } from "../useConnectionClient";
 import { type AccountUsage, useAccountUsage } from "../accountUsage";
+import { readingWords, sourceWords } from "../usageView";
 import "./AgentProfilesSettings.css";
 
 /** A profile as settings.profiles.get shows it: secret files by path. */
@@ -801,15 +802,6 @@ function ChainEditor({
   );
 }
 
-const USAGE_STATUS: Record<AccountUsage["status"], string> = {
-  fresh: "",
-  cached: "last reading",
-  failed: "reading failed",
-  rate_limited: "rate limited",
-  auth_expired: "not signed in",
-  unknown: "no usage to read",
-};
-
 function resetWords(at: string | undefined) {
   if (!at) return "";
   const when = new Date(at);
@@ -838,7 +830,9 @@ function AccountUsageRow({
   const client = useConnectionClient();
   const [runs, setRuns] = useState<SessionRun[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const status = usage ? USAGE_STATUS[usage.status] : "";
+  const status = [readingWords(usage), sourceWords(usage)]
+    .filter(Boolean)
+    .join(", ");
   const loadRuns = async () => {
     if (runs) {
       setRuns(null);

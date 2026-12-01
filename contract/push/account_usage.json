@@ -80,6 +80,10 @@
               },
               "error": {
                 "type": "string"
+              },
+              "source": {
+                "enum": ["roamgate", "clauth"],
+                "description": "where the reading comes from"
               }
             },
             "required": ["agent", "id", "status"]
