@@ -1333,8 +1333,10 @@ impl TerminalBridge {
         }
     }
 
+    /// The terminal's shared stream, with `viewer` among its viewers.
     fn get_shared(
         &self,
+        viewer: u64,
         terminal_id: &str,
         cols: u64,
         rows: u64,
@@ -1372,6 +1374,7 @@ impl TerminalBridge {
                     continue;
                 }
                 return this.make_shared(
+                    viewer,
                     &terminal_id,
                     cols,
                     rows,
@@ -1387,6 +1390,7 @@ impl TerminalBridge {
     #[allow(clippy::too_many_arguments)]
     fn make_shared(
         &self,
+        viewer: u64,
         terminal_id: &str,
         cols: u64,
         rows: u64,
@@ -1400,6 +1404,10 @@ impl TerminalBridge {
             let closed = state.streams[&existing].stream.is_closed();
             if !closed {
                 Self::wake_shared(&mut state, existing);
+                let viewers = &mut state.streams.get_mut(&existing).expect("found").viewers;
+                if !viewers.contains(&viewer) {
+                    viewers.push(viewer);
+                }
                 return Ok(existing);
             }
             Self::wake_shared(&mut state, existing);
@@ -1446,7 +1454,10 @@ impl TerminalBridge {
                 terminal_id: terminal_id.to_owned(),
                 cols,
                 rows,
-                viewers: Vec::new(),
+                // A viewer from the start: the first frame can come before
+                // the attach that made the stream runs again, and a frame
+                // with no viewer is lost.
+                viewers: vec![viewer],
                 frames: 0,
                 bytes: 0,
                 first_frame_logged: false,
@@ -2104,21 +2115,16 @@ impl TerminalBridge {
         let mut stream_id: Option<u64> = None;
         let outcome: Result<Value, String> = async {
             let id = self
-                .get_shared(&terminal_id, cols, rows, &attempt_current, surface)
+                .get_shared(socket, &terminal_id, cols, rows, &attempt_current, surface)
                 .await?;
             stream_id = Some(id);
-            let connecting = {
-                let current = attempt_current();
-                let mut state = self.state();
-                let shared = state
-                    .streams
-                    .get_mut(&id)
-                    .ok_or("terminal attachment changed")?;
-                if current && !shared.viewers.contains(&socket) {
-                    shared.viewers.push(socket);
-                }
-                shared.connecting.clone()
-            };
+            let connecting = self
+                .state()
+                .streams
+                .get(&id)
+                .ok_or("terminal attachment changed")?
+                .connecting
+                .clone();
             if let Some(connecting) = connecting {
                 connecting.await?;
             }
