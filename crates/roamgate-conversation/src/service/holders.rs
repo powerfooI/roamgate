@@ -313,7 +313,7 @@ impl Inner {
         let model = self
             .resume_profile_for(&spawn.session_id, agent)
             .and_then(|command| command.model.clone());
-        let profile = self.profile_of_for(&spawn.session_id, agent)?;
+        let profile = self.profile_of_for(&spawn.pane_id, &spawn.session_id, agent)?;
         let command = driver.protocol.start_command(&StartOptions {
             session_id: spawn.session_id.clone(),
             pane_id: Some(spawn.pane_id.clone()),
@@ -526,6 +526,7 @@ impl Inner {
             }
         });
         let profile = self.resume_profile(lease_str(&lease, "session_id").unwrap_or(""));
+        self.tell_profile_warning(pane_id, profile.as_ref());
         resume_reply(&lease, profile.as_ref(), &self.options.drivers)
     }
 }

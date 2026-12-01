@@ -4,10 +4,13 @@ description: >
   A ~/.clauth as clauth leaves it (two Claude profiles in a chain, an API
   key profile, a Codex profile) and the user's own agy. The scan lists
   them without a secret; the import makes account profiles of the same
-  names, their chain and default from clauth's, each sign-in a link to
-  clauth's own file (settings.profiles.get says clauth manages it), and
-  clauth's files are left as they were; taking one over makes its
-  sign-in Roamgate's own.
+  names and their chain from clauth's (never the default: clauth's active
+  profile does not become it), each sign-in a link to clauth's own file
+  (settings.profiles.get says clauth manages it), each directory made
+  complete at once (work, clauth's active account, takes the identity the
+  user's .claude.json gives it), the one that cannot start yet said, and
+  clauth's files are left as they were; taking one over makes its sign-in
+  Roamgate's own.
 server:
   files:
     .clauth/profiles.toml:
@@ -19,6 +22,14 @@ server:
     .clauth/profiles/work/credentials.json:
       mode: "0600"
       json: { claudeAiOauth: { accessToken: a, refreshToken: r, expiresAt: 1 } }
+    .clauth/profiles/work/account_id.json:
+      text: '"u-work"'
+    .claude.json:
+      json:
+        {
+          oauthAccount: { accountUuid: u-work, emailAddress: work@example.com },
+          numStartups: 3,
+        }
     .clauth/profiles/perso/config.toml:
       text: "weekly_threshold = 97\n"
     .clauth/profiles/glm/config.toml:
@@ -56,9 +67,13 @@ steps:
     reply:
       imported: [work, perso, codex, Agy]
       skipped: [{ name: glm, reason: "{{string}}" }]
+      not_ready: [{ name: perso, reason: "{{string}}" }]
+  - assert_file:
+      path: .config/roamgate/accounts/claude/work/.claude.json
+      json: { oauthAccount: { accountUuid: u-work }, numStartups: 3 }
   - call: settings.profiles.get
     reply:
-      default: work
+      default: Claude
       chain:
         {
           accounts: [perso, work, codex],

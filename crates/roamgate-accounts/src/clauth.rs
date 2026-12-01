@@ -298,6 +298,42 @@ pub fn managed_by_clauth(dir: &Path) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// Gives a Claude account clauth manages the identity Claude Code starts
+/// with (`oauthAccount` in its `.claude.json`), when it has none: the
+/// user's own `.claude.json` names it while that account is clauth's
+/// active one (its `accountUuid` is the profile's `account_id.json`).
+/// Nothing is written otherwise. True when the account has one now.
+pub fn seed_identity(dir: &Path, user_claude_json: &Path) -> bool {
+    let own_path = dir.join(".claude.json");
+    let Some(mut own) = read_object(&own_path) else {
+        return false;
+    };
+    if own.get("oauthAccount").is_some_and(Value::is_object) {
+        return true;
+    }
+    let Some(file) = read_object(&state_dir(dir).join("clauth.json"))
+        .and_then(|record| record.get("file")?.as_str().map(PathBuf::from))
+    else {
+        return false;
+    };
+    let Some(uuid) = file
+        .parent()
+        .and_then(|profile| std::fs::read_to_string(profile.join("account_id.json")).ok())
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .and_then(|value| value.as_str().map(str::to_owned))
+    else {
+        return false;
+    };
+    let Some(identity) = read_object(user_claude_json)
+        .and_then(|user| user.get("oauthAccount").cloned())
+        .filter(|identity| identity.get("accountUuid").and_then(Value::as_str) == Some(&uuid))
+    else {
+        return false;
+    };
+    own.insert("oauthAccount".into(), identity);
+    write_private(&own_path, &own).is_ok()
+}
+
 /// Takes an account's sign-in over from clauth: its link becomes a copy of
 /// what clauth's file holds now, Roamgate's own from then on (clauth must
 /// stop managing that profile). clauth's file is left as it is.
@@ -424,6 +460,48 @@ mod tests {
         assert_eq!(std::fs::read(&own).unwrap(), before);
         // clauth's own file is never touched.
         assert_eq!(std::fs::read(&work.credentials).unwrap(), before);
+    }
+
+    #[test]
+    fn an_imported_account_takes_the_identity_of_the_user_s_config_only_when_it_is_its_own() {
+        let temp = tempfile::tempdir().unwrap();
+        let clauth = fake_clauth(temp.path());
+        std::fs::write(
+            clauth.join("profiles/work/account_id.json"),
+            "\"11111111-aaaa\"",
+        )
+        .unwrap();
+        let found = scan(temp.path()).unwrap();
+        let data = temp.path().join("data");
+        let dir = link_sign_in(&data, &found.accounts[0], "work").unwrap();
+        let user = temp.path().join(".claude.json");
+        std::fs::write(dir.join(".claude.json"), r#"{"tips":1}"#).unwrap();
+        // The user's config names another account: nothing is written.
+        std::fs::write(
+            &user,
+            r#"{"oauthAccount":{"accountUuid":"22222222-bbbb","emailAddress":"other"}}"#,
+        )
+        .unwrap();
+        assert!(!seed_identity(&dir, &user));
+        assert_eq!(
+            crate::files::read_object(&dir.join(".claude.json")).unwrap(),
+            serde_json::from_str::<Map<String, Value>>(r#"{"tips":1}"#).unwrap()
+        );
+        // While it is clauth's active account, the user's names it.
+        std::fs::write(
+            &user,
+            r#"{"oauthAccount":{"accountUuid":"11111111-aaaa","emailAddress":"work"}}"#,
+        )
+        .unwrap();
+        assert!(seed_identity(&dir, &user));
+        let own = crate::files::read_object(&dir.join(".claude.json")).unwrap();
+        assert_eq!(own["oauthAccount"]["emailAddress"], "work");
+        assert_eq!(own["tips"], 1);
+        // clauth's directory is only read.
+        assert_eq!(
+            std::fs::read_to_string(clauth.join("profiles/work/account_id.json")).unwrap(),
+            "\"11111111-aaaa\""
+        );
     }
 
     #[test]

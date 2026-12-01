@@ -14,7 +14,7 @@ use serde_json::Value;
 
 use super::shared::{profile_account_id, profile_agent, profile_name, profile_named};
 use super::store::{
-    AgentCommand, SessionProfiles, account_dir_of, command_for_session, profile_command,
+    AgentCommand, SessionProfiles, account_dir_of, command_for_session_on, profile_command,
     profile_for_session, profiles_list, profiles_of,
 };
 
@@ -149,7 +149,10 @@ pub fn today(now_ms: i64) -> u8 {
 
 /// The command a session starts with for `agent`: its own profile when it
 /// is that agent's, else the chain's first account of that agent with
-/// headroom, else its own (which the caller then leaves aside).
+/// headroom (ready to start, on this machine's connections only), else its
+/// own (which the caller then leaves aside); with the warning the user is
+/// told when its account cannot be used.
+#[allow(clippy::too_many_arguments)]
 pub fn command_for_agent(
     session_id: &str,
     agent: &str,
@@ -158,9 +161,11 @@ pub fn command_for_agent(
     home: &Path,
     usage: Option<&UsagePoller>,
     now_ms: i64,
-) -> Result<AgentCommand, String> {
+    remote: bool,
+) -> Result<(AgentCommand, Option<String>), String> {
     let profile = profile_for_session(settings, Some(session_id), store);
-    if profile_agent(&profile) != agent
+    if !remote
+        && profile_agent(&profile) != agent
         && let Some(usage) = usage
         && let Some(chain) = chain_settings(settings)
     {
@@ -175,11 +180,13 @@ pub fn command_for_agent(
         )
         .first()
         .map(|member| member.name.clone());
-        if let Some(account) = first.as_deref().and_then(|name| chain.account(name)) {
-            return profile_command(account, home);
+        if let Some(account) = first.as_deref().and_then(|name| chain.account(name))
+            && let Ok(command) = profile_command(account, home)
+        {
+            return Ok((command, None));
         }
     }
-    command_for_session(Some(session_id), settings, store, home)
+    command_for_session_on(Some(session_id), settings, store, home, remote)
 }
 
 /// A session running now, as the chain sees it.
@@ -329,13 +336,36 @@ mod tests {
         let home = temp.path();
         let usage = UsagePoller::new(home, Endpoints::default(), "agy");
         let settings = settings();
-        let command =
-            command_for_agent("s", "agy", Some(&settings), None, home, Some(&usage), 0).unwrap();
+        let command = command_for_agent(
+            "s",
+            "agy",
+            Some(&settings),
+            None,
+            home,
+            Some(&usage),
+            0,
+            false,
+        )
+        .unwrap()
+        .0;
         assert_eq!(command.profile, "Agy 2");
         assert_eq!(command.agent, "agy");
-        let command =
-            command_for_agent("s", "claude", Some(&settings), None, home, Some(&usage), 0).unwrap();
-        assert_eq!(command.profile, "Work");
+        let command = command_for_agent(
+            "s",
+            "claude",
+            Some(&settings),
+            None,
+            home,
+            Some(&usage),
+            0,
+            false,
+        )
+        .unwrap()
+        .0;
+        // Its own agent's: its own profile, the normal configuration
+        // (a default account is never taken without its choice).
+        assert_eq!(command.profile, "Claude");
+        assert!(command.plain);
     }
 
     fn window(label: &str, utilization: f64) -> roamgate_accounts::UsageWindow {

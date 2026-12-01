@@ -35,7 +35,7 @@ use roamgate_channel::family::{CoreFamily, FamilyContext};
 use roamgate_channel::peer::{BoxFuture, IncomingCall};
 use roamgate_channel::protocol::{Push, RpcError};
 use roamgate_connections::agent_profiles::shared::latest_session_model;
-use roamgate_connections::agent_profiles::store::{SessionProfiles, command_for_session};
+use roamgate_connections::agent_profiles::store::{SessionProfiles, command_for_session_on};
 use roamgate_conversation::driver::{BoxFuture as ConvFuture, Drivers, Transcript};
 use roamgate_conversation::handover::SuspendedSpec;
 use roamgate_conversation::herdr::{
@@ -411,11 +411,20 @@ fn session_profiles() -> SessionProfiles {
     SessionProfiles::at_data_root(data(), None, None)
 }
 
-fn command_for(session_id: &str) -> Result<AgentCommand, String> {
-    let settings = read_settings();
-    let store = session_profiles();
-    let command = command_for_session(Some(session_id), settings.as_ref(), Some(&store), &home())?;
-    Ok(AgentCommand {
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+fn agent_command(
+    (command, warning): (
+        roamgate_connections::agent_profiles::store::AgentCommand,
+        Option<String>,
+    ),
+) -> AgentCommand {
+    AgentCommand {
         profile: command.profile,
         agent: command.agent,
         program: command.program,
@@ -423,36 +432,42 @@ fn command_for(session_id: &str) -> Result<AgentCommand, String> {
         unset: command.unset,
         plain: command.plain,
         model: command.model,
-    })
+        warning,
+    }
+}
+
+/// A session's command on a connection: this machine's accounts only for
+/// this machine's sessions (`remote`: an SSH connection's run with that
+/// host's own configuration).
+fn command_for(session_id: &str, remote: bool) -> Result<AgentCommand, String> {
+    let settings = read_settings();
+    let store = session_profiles();
+    command_for_session_on(
+        Some(session_id),
+        settings.as_ref(),
+        Some(&store),
+        &home(),
+        remote,
+    )
+    .map(agent_command)
 }
 
 /// A session's command for `agent`: its own profile, else the account
 /// chain's first account of that agent with headroom.
-fn command_for_agent(session_id: &str, agent: &str) -> Result<AgentCommand, String> {
+fn command_for_agent(session_id: &str, agent: &str, remote: bool) -> Result<AgentCommand, String> {
     let settings = read_settings();
     let store = session_profiles();
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|elapsed| elapsed.as_millis() as i64)
-        .unwrap_or(0);
-    let command = roamgate_connections::agent_profiles::chain::command_for_agent(
+    roamgate_connections::agent_profiles::chain::command_for_agent(
         session_id,
         agent,
         settings.as_ref(),
         Some(&store),
         &home(),
         Some(&super::agent_profiles::USAGE),
-        now,
-    )?;
-    Ok(AgentCommand {
-        profile: command.profile,
-        agent: command.agent,
-        program: command.program,
-        env: command.env.into_iter().collect(),
-        unset: command.unset,
-        plain: command.plain,
-        model: command.model,
-    })
+        now_ms(),
+        remote,
+    )
+    .map(agent_command)
 }
 
 async fn read_tail(
@@ -768,8 +783,12 @@ async fn build_connection(
             })
         }));
     }
-    options.command_for = Some(Arc::new(command_for));
-    options.command_for_agent = Some(Arc::new(command_for_agent));
+    options.command_for = Some(Arc::new(move |session_id: &str| {
+        command_for(session_id, ssh)
+    }));
+    options.command_for_agent = Some(Arc::new(move |session_id: &str, agent: &str| {
+        command_for_agent(session_id, agent, ssh)
+    }));
     {
         let teller = teller.clone();
         let launch_local = local_of(&info);

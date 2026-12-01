@@ -1174,7 +1174,10 @@ Inspector state is scoped to each checkout; see
   agent side by side (two Claude accounts, Codex accounts, Antigravity
   accounts): each starts its agent on a configuration directory of its
   own that keeps the sign-in, while settings, plugins, skills, MCP
-  servers, MCP logins and transcripts stay shared with yours. Sign each
+  servers, MCP logins and transcripts stay shared with yours. An account
+  runs only the sessions of this machine that chose it (a session that
+  never did keeps your own configuration, and an SSH connection's
+  sessions always do), and only once its directory is complete. Sign each
   in from the settings (**Sign in**: open the link in any browser, paste
   back the code or address it ends on; agy signs in inside itself), see
   whether it is signed in, sign it out; Roamgate refreshes the sign-ins

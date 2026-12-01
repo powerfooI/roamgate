@@ -440,6 +440,7 @@ impl Inner {
         self.emit_lease(pane_id);
         self.emit_parked(pane_id);
         let profile = self.resume_profile(lease_str(&lease, "session_id").unwrap_or(""));
+        self.tell_profile_warning(pane_id, profile.as_ref());
         self.holders.send(
             pane_id,
             &resume_reply(&lease, profile.as_ref(), &self.options.drivers),

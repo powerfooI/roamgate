@@ -94,6 +94,9 @@ pub struct AgentCommand {
     pub plain: bool,
     /// The model to start the session with this once.
     pub model: Option<String>,
+    /// What the user is told when the session's account cannot be used
+    /// (it starts with the normal configuration instead).
+    pub warning: Option<String>,
 }
 
 impl AgentCommand {

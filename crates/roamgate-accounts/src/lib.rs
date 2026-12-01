@@ -203,6 +203,48 @@ pub fn auth_state(agent: AccountAgent, dir: &Path) -> AuthState {
     }
 }
 
+/// Whether an account's directory can start its agent: signed in (its
+/// `.credentials.json`, but on macOS where the Keychain holds it; Codex's
+/// `auth.json`) and, for Claude, a `.claude.json` that names the account
+/// (`oauthAccount`). The links to the user's configuration are made by
+/// [`prepare`] just before. Err says what is missing, in words for the
+/// user.
+pub fn readiness(agent: AccountAgent, dir: &Path) -> Result<(), String> {
+    if !dir.is_dir() {
+        return Err("its directory is not made yet".into());
+    }
+    match agent {
+        AccountAgent::Claude => {
+            if !cfg!(target_os = "macos") && !dir.join(".credentials.json").is_file() {
+                return Err("it is not signed in (no .credentials.json)".into());
+            }
+            let named = files::read_object(&dir.join(".claude.json"))
+                .is_some_and(|config| config.get("oauthAccount").is_some_and(|a| a.is_object()));
+            if !named {
+                return Err(
+                    "its .claude.json does not name the account (no oauthAccount); sign it in again from Roamgate"
+                        .into(),
+                );
+            }
+            Ok(())
+        }
+        AccountAgent::Codex => {
+            if dir.join("auth.json").is_file() {
+                Ok(())
+            } else {
+                Err("it is not signed in (no auth.json)".into())
+            }
+        }
+        AccountAgent::Agy => {
+            if agy_home(dir).is_dir() {
+                Ok(())
+            } else {
+                Err("its home is not made yet".into())
+            }
+        }
+    }
+}
+
 /// `dir/name` when it is a directory of the account's own, not a link to
 /// the user's (whose files are found where the user's are).
 fn own_dir(dir: &Path, name: &str) -> Option<PathBuf> {

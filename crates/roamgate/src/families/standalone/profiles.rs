@@ -66,6 +66,12 @@ async fn host(layer: &Layer, cx: &FamilyContext, args: &Value) -> Result<Value, 
     if op == "panes" {
         return panes(layer, &lease).await;
     }
+    if op == "remote" {
+        // Another machine: this machine's accounts never start there.
+        return Ok(json!(
+            lease.runtime.ssh_host().is_some() || lease.runtime.remote_platform().is_some()
+        ));
+    }
     if op == "log" {
         let message = match args.get("message") {
             Some(Value::String(message)) => message.clone(),

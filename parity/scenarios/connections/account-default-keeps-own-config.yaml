@@ -1,0 +1,163 @@
+name: a session that never chose an account keeps the user's own configuration, even when the default is an account
+family: agent_profile
+description: >
+  The default profile is the account Work, ready to start, and a deploy
+  that ran every session on it left this session's run on Work on record
+  (accounts/sessions.json). The session never chose an account: when
+  conversation mode starts its headless Claude, and when it is handed
+  back and resumes in the terminal, it runs with the user's own
+  configuration (no CLAUDE_CONFIG_DIR), never on Work.
+# Conversation mode's pane holder is typed into the pane's POSIX shell (sh,
+# bash, zsh or fish, with job control), which a Windows pane does not have.
+platforms: [linux, macos]
+server:
+  env:
+    PARITY_FAKE_ENV_KEYS: ROAMGATE_HEADLESS,ROAMGATE_PANE_ID,ROAMGATE_HERDR_SOCKET_PATH,CLAUDE_CONFIG_DIR
+  herdr:
+    workspaces: [{ workspace_id: w1, label: work }]
+    panes: [{ pane_id: p1, workspace_id: w1, cwd: "${ROOT}/work" }]
+    agents:
+      - pane_id: p1
+        agent: claude
+        agent_status: idle
+        cwd: "${ROOT}/work"
+        agent_session:
+          {
+            source: claude,
+            agent: claude,
+            kind: id,
+            value: 11111111-2222-4333-8444-555555555555,
+          }
+    terminals:
+      p1: { args: [--model, opus] }
+  files:
+    "${ROOT}/work/.keep": ""
+    .claude/settings.json: { json: {} }
+    .claude/projects/-work/11111111-2222-4333-8444-555555555555.jsonl:
+      jsonl:
+        - {
+            type: user,
+            uuid: u1,
+            timestamp: "2025-12-31T23:59:00.000Z",
+            sessionId: 11111111-2222-4333-8444-555555555555,
+            cwd: /work,
+            message: { role: user, content: hello },
+          }
+        - type: assistant
+          uuid: a1
+          timestamp: "2025-12-31T23:59:01.000Z"
+          sessionId: 11111111-2222-4333-8444-555555555555
+          cwd: /work
+          message:
+            id: msg_0
+            role: assistant
+            model: claude-opus
+            content: [{ type: text, text: Hi there }]
+    .config/roamgate/settings.json:
+      mode: "0600"
+      json:
+        version: 1
+        profiles:
+          list:
+            - { name: Work, agent: claude, account: { id: work } }
+            - { name: Perso, agent: claude, account: { id: perso } }
+          default: Work
+    .config/roamgate/accounts/claude/work/.credentials.json:
+      mode: "0600"
+      json:
+        {
+          claudeAiOauth:
+            { accessToken: a, refreshToken: r, expiresAt: 4102444800000 },
+        }
+    .config/roamgate/accounts/claude/work/.claude.json:
+      mode: "0600"
+      json: { oauthAccount: { accountUuid: u-work } }
+    .config/roamgate/accounts/claude/perso/.credentials.json:
+      mode: "0600"
+      json:
+        {
+          claudeAiOauth:
+            { accessToken: b, refreshToken: s, expiresAt: 4102444800000 },
+        }
+    # What the bad deploy recorded: a run on Work it never chose.
+    .config/roamgate/accounts/sessions.json:
+      mode: "0600"
+      json:
+        version: 1
+        runs:
+          - {
+              session_id: 11111111-2222-4333-8444-555555555555,
+              agent: claude,
+              account: work,
+              profile: Work,
+              started_at: 1767225000000,
+            }
+  fakes:
+    claude:
+      default_turn:
+        - $echo_user: true
+        - type: system
+          subtype: init
+          session_id: "{{session_id}}"
+          cwd: /work
+          model: claude-opus
+        - type: assistant
+          message:
+            id: msg_n
+            role: assistant
+            model: claude-opus
+            content: [{ type: text, text: "Done: {{user_text}}" }]
+        - type: result
+          subtype: success
+          is_error: false
+          result: "Done: {{user_text}}"
+          session_id: "{{session_id}}"
+steps:
+  - login: {}
+  - connect: {}
+  - call: agent_chat.subscribe
+    params: { pane_id: p1 }
+  # The pane holder is typed as the installed client: installed once the
+  # local agent socket listens.
+  - expect_log:
+      { contains: "agent socket listening key=@local", within_ms: 10000 }
+  - call: agent_chat.handover
+    id: handover
+    no_wait: true
+    params: { pane_id: p1, to: conversation }
+  - await: handover
+    advance_every: 200
+    within_ms: 30000
+    reply: { ok: true, owner: conversation }
+  - call: agent_chat.send
+    id: send
+    no_wait: true
+    params: { pane_id: p1, text: hello again }
+  - await: send
+    advance_every: 200
+    within_ms: 30000
+  - expect_push: event:agent_chat.result
+    within_ms: 20000
+    message: { data: { text: "Done: hello again" } }
+  - fake_calls:
+      program: claude
+      argv_match: "-p "
+      count: 1
+      calls: [{ env: { CLAUDE_CONFIG_DIR: "{{absent}}" } }]
+  # Restarted after the bad deploy: handed back, the terminal resumes it on
+  # the user's own configuration too.
+  - call: agent_chat.handover
+    id: back
+    no_wait: true
+    params: { pane_id: p1, to: terminal }
+  - await: back
+    advance_every: 200
+    within_ms: 30000
+    reply: { ok: true }
+  - sh:
+      for i in $(seq 200); do grep -q 'Resuming 11111111-2222-4333-8444-555555555555' ${ROOT}/herdr/pane-p1.log
+      && exit 0; sleep 0.05; done; cat ${ROOT}/herdr/pane-p1.log; exit 1
+  - sh:
+      python3 -c "import json,sys; calls=[json.loads(l) for l in open(sys.argv[1]) if json.loads(l)['program']=='claude'];
+      last=calls[-1]; sys.exit(0 if '-p' not in last['argv'] and '--resume' in last['argv']
+      and 'CLAUDE_CONFIG_DIR' not in (last.get('env') or {}) else 1)" ${ROOT}/fakes/calls.jsonl

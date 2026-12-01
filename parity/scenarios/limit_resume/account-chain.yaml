@@ -2,7 +2,7 @@ name: a session a usage limit stopped goes on with the next account of the accou
 family: limit_resume
 description: >
   The terminal Claude of resume-after-reset, on the account profile Work
-  of an account chain [Work, Perso] that switches on its own. When the
+  (its own choice) of an account chain [Work, Perso] that switches on its own. When the
   limit pauses it, the chain moves the session to Perso instead of only
   waiting for the reset. The usage readings go to the fake HTTP server,
   never to the network.
@@ -54,6 +54,22 @@ server:
               role: assistant,
               content: [{ type: text, text: "5-hour limit reached" }],
             }
+    # The session runs on Work by its own choice: a default account never
+    # takes a session by itself.
+    .config/roamgate/session-profiles.json:
+      mode: "0600"
+      json:
+        version: 1
+        sessions:
+          11111111-2222-4333-8444-555555555555:
+            { profile: Work, at: "2025-12-31T23:00:00.000Z" }
+    # Both accounts can start: signed in, their .claude.json naming them.
+    .config/roamgate/accounts/claude/work/.claude.json:
+      mode: "0600"
+      json: { oauthAccount: { accountUuid: u-work } }
+    .config/roamgate/accounts/claude/perso/.claude.json:
+      mode: "0600"
+      json: { oauthAccount: { accountUuid: u-perso } }
     .config/roamgate/accounts/claude/work/.credentials.json:
       mode: "0600"
       json:

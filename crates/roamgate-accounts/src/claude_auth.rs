@@ -142,6 +142,28 @@ struct Minted {
     refresh: String,
     expires_in: i64,
     scope: Option<String>,
+    /// The account the token answer names (`account`, `organization`):
+    /// Claude Code's `oauthAccount`, in its own words.
+    identity: Option<Map<String, Value>>,
+}
+
+/// The `oauthAccount` of a token answer that names its account.
+fn identity_of(value: &Value) -> Option<Map<String, Value>> {
+    let account = value.get("account")?;
+    let mut identity = Map::new();
+    identity.insert("accountUuid".into(), account.get("uuid")?.as_str()?.into());
+    if let Some(email) = account.get("email_address").and_then(Value::as_str) {
+        identity.insert("emailAddress".into(), email.into());
+    }
+    if let Some(organization) = value.get("organization") {
+        if let Some(uuid) = organization.get("uuid").and_then(Value::as_str) {
+            identity.insert("organizationUuid".into(), uuid.into());
+        }
+        if let Some(name) = organization.get("name").and_then(Value::as_str) {
+            identity.insert("organizationName".into(), name.into());
+        }
+    }
+    Some(identity)
 }
 
 fn minted(status: u16, text: &str) -> Result<Minted, TokenError> {
@@ -166,6 +188,7 @@ fn minted(status: u16, text: &str) -> Result<Minted, TokenError> {
             .and_then(Value::as_i64)
             .unwrap_or(3600),
         scope: text("scope"),
+        identity: identity_of(&value),
     })
 }
 
@@ -234,16 +257,22 @@ pub async fn complete(
         TokenError::Dead => "The sign-in server refused the code; start again".to_owned(),
         TokenError::Other(message) => message,
     })?;
+    let identity = minted.identity.clone();
     store(dir, minted, now_ms)
         .map_err(|error| format!("The sign-in could not be saved: {error}"))?;
     clear_quarantine(dir);
-    // The previous account's identity goes: Claude Code reads the new one.
+    // The previous account's identity goes; the new one, when the answer
+    // names it, is what Claude Code starts with (it fills in the rest).
     let claude_json = dir.join(".claude.json");
-    if let Some(mut config) = read_object(&claude_json)
-        && config.shift_remove("oauthAccount").is_some()
-    {
-        let _ = write_private(&claude_json, &config);
+    let mut config = read_object(&claude_json).unwrap_or_default();
+    let had = config.shift_remove("oauthAccount").is_some();
+    if let Some(identity) = identity {
+        config.insert("oauthAccount".into(), Value::Object(identity));
+    } else if !had {
+        return Ok(());
     }
+    write_private(&claude_json, &config)
+        .map_err(|error| format!("The sign-in could not be saved: {error}"))?;
     Ok(())
 }
 
@@ -416,7 +445,7 @@ mod tests {
     async fn a_sign_in_stores_the_tokens_and_keeps_mcp_logins() {
         let server = FakeServer::start(vec![(
             200,
-            r#"{"access_token":"a1","refresh_token":"r1","expires_in":3600,"scope":"user:profile user:inference"}"#.into(),
+            r#"{"access_token":"a1","refresh_token":"r1","expires_in":3600,"scope":"user:profile user:inference","account":{"uuid":"u-1","email_address":"me@example.com"},"organization":{"uuid":"o-1","name":"Org"}}"#.into(),
         )])
         .await;
         let temp = tempfile::tempdir().unwrap();
@@ -461,12 +490,17 @@ mod tests {
             stored["claudeAiOauth"]["scopes"],
             json!(["user:profile", "user:inference"])
         );
-        assert!(
-            !std::fs::read_to_string(dir.join(".claude.json"))
-                .unwrap()
-                .contains("oauthAccount")
+        // The old identity is gone; the answer's is what Claude Code reads.
+        let config: Value =
+            serde_json::from_str(&std::fs::read_to_string(dir.join(".claude.json")).unwrap())
+                .unwrap();
+        assert_eq!(
+            config["oauthAccount"],
+            json!({"accountUuid": "u-1", "emailAddress": "me@example.com", "organizationUuid": "o-1", "organizationName": "Org"})
         );
+        assert_eq!(config["tips"], 1);
         assert_eq!(auth_state(dir), AuthState::SignedIn);
+        assert_eq!(crate::readiness(crate::AccountAgent::Claude, dir), Ok(()));
 
         logout(dir).unwrap();
         assert_eq!(auth_state(dir), AuthState::SignedOut);

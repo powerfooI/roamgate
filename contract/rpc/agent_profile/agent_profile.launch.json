@@ -22,7 +22,8 @@
         "type": "string"
       },
       "text": {
-        "type": "string"
+        "type": ["string", "null"],
+        "description": "what to type into the pane; null for the plain Claude (the pane types it as before profiles)"
       }
     },
     "required": ["profile", "text"]

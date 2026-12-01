@@ -986,6 +986,23 @@ Each account has a directory of its own in the data directory,
 `accounts/<agent>/<id>/`, made (0700) and prepared each time the agent
 starts there; the sign-in stays in that directory.
 
+An account runs only the sessions that chose it: a session started or
+moved on it (its profile menu, the command menu's Run with, a chain
+move), or started from Roamgate's launcher while it is the default. A
+session that never chose one keeps your own configuration, even when the
+default profile is an account, and so do Roamgate's helpers. An account's
+directory is this machine's: a session on an SSH connection always runs
+with that host's own configuration (starting or moving one there on an
+account is refused), and no account directory is made on a host.
+
+An account starts its agent only once its directory is complete: signed
+in (Claude's `.credentials.json`, but on macOS where the Keychain holds
+it; Codex's `auth.json`) and, for Claude, a `.claude.json` that names the
+account (`oauthAccount`, written by a sign-in from Roamgate). Otherwise
+starting or moving a session on it is refused with "account work is not
+ready: ...", and a session that chose it starts with your own
+configuration, its chat saying why.
+
 - **Claude Code** starts with `CLAUDE_CONFIG_DIR=<dir>`, without
   `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `CLAUDE_CODE_OAUTH_TOKEN`
   unless the profile sets them. `.credentials.json` and `.claude.json` are
@@ -1157,8 +1174,10 @@ Account profiles can form a chain under `profiles.chain`:
   `last_resort` only when no other account has headroom. Signed-out
   accounts are skipped.
 - The global default account is `profiles.default` (the default radio in
-  the settings): new sessions that do not pick a profile run on it.
-  With `auto_switch`, each minute it moves to the next account when its
+  the settings): the sessions you start from Roamgate's launcher run on
+  it; sessions that never chose an account are left on your own
+  configuration. With `auto_switch`, each minute it moves to the next
+  account when its
   account crosses a line (and back to the preferred account on its days),
   and the live sessions on the account it leaves move with it. A session
   pinned to its account (**Pin to** in its profile menu, or **Move to**
@@ -1194,10 +1213,16 @@ own agy when `~/.gemini/antigravity-cli` is there. **Import**
   as the account chain's order with auto-switch on, each profile's
   `fallback_threshold` and `weekly_threshold` as its 5-hour and weekly
   lines, the `preferred` profile and its `preferred_days`, the
-  `last_resort` profile and `walk_order`; clauth's `active_profile`
-  becomes the default profile. An existing chain keeps its own settings
-  and gains the new accounts at its end; a profile already named so is
-  left as it is.
+  `last_resort` profile and `walk_order`. The default profile is left as
+  it is (make an account the default in the settings if you want it). An
+  existing chain keeps its own settings and gains the new accounts at its
+  end; a profile already named so is left as it is;
+- makes each imported account's directory complete at once. A Claude
+  account takes its identity (`oauthAccount`) from your `.claude.json`
+  while it is clauth's active account (its `accountUuid` is the profile's
+  `account_id.json`); one that cannot start yet is listed with the
+  reason (`not_ready`), and is completed when clauth makes it the active
+  account. **Take over** completes the directory the same way.
 
 Two managers must never refresh one sign-in: an imported account's
 sign-in stays clauth's. Its `.credentials.json` (Codex: `auth.json`) is a

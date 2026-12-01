@@ -20,6 +20,10 @@
       },
       "auth": {
         "enum": ["unknown", "signed_in", "signed_out", "needs_relogin"]
+      },
+      "warning": {
+        "type": "string",
+        "description": "why the account cannot start a session yet"
       }
     },
     "required": ["profile", "auth"]

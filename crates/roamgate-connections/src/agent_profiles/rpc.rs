@@ -106,6 +106,11 @@ pub trait ProfileRpcHost: Send + Sync {
         Box::pin(async { None })
     }
     fn log(&self, _message: &str, _fields: Value) {}
+    /// Whether the connection is another machine (SSH): this machine's
+    /// accounts never start sessions there.
+    fn remote(&self) -> HostFuture<'_, bool> {
+        Box::pin(async { false })
+    }
 }
 
 /// What the RPCs keep: the session choices, the clock, the home secret
@@ -282,6 +287,9 @@ pub async fn handle_profile_rpc(
     let default_name = profile_named(&list, profiles.get("default").and_then(Value::as_str))
         .map(|profile| profile_name(&profile).to_owned())
         .unwrap_or_else(|| profile_name(&offered[0]).to_owned());
+    // What a session without a choice runs with: never an account.
+    let session_default =
+        profile_name(&profile_for_session(Some(&settings), None, None)).to_owned();
     if let Some(action) = method.strip_prefix("agent_profile.account.") {
         return account_rpc(action, params, &list, context).await;
     }
@@ -309,12 +317,21 @@ pub async fn handle_profile_rpc(
     };
 
     if method == "agent_profile.launch" {
-        let wanted = match params.get("profile") {
-            Some(Value::String(profile)) => profile.clone(),
-            _ => default_name.clone(),
+        let asked = match params.get("profile") {
+            Some(Value::String(profile)) => Some(profile.clone()),
+            _ => None,
         };
-        let profile = profile_named(&list, Some(&wanted))
+        let wanted = asked.clone().unwrap_or_else(|| default_name.clone());
+        let mut profile = profile_named(&list, Some(&wanted))
             .ok_or_else(|| err(format!("No profile is named {wanted}")))?;
+        if profile_account_id(&profile).is_some() && host.remote().await {
+            if asked.is_some() {
+                return Err(err(format!(
+                    "{wanted} is an account of the server's machine: it cannot start a session on another connection"
+                )));
+            }
+            profile = profile_for_session(Some(&settings), None, None);
+        }
         if is_plain_profile(&profile) {
             return Ok(json!({"text": null, "profile": profile_name(&profile)}));
         }
@@ -354,10 +371,16 @@ pub async fn handle_profile_rpc(
             return Ok(Value::Object(result));
         };
         let profile = profile_for_session(Some(&settings), Some(&pane.session_id), Some(store));
+        // An account runs only the sessions of this machine.
+        let ran = if profile_account_id(&profile).is_some() && host.remote().await {
+            json!({})
+        } else {
+            profile.clone()
+        };
         super::account_usage::record_session_in(
             &context.home,
             &pane.session_id,
-            &profile,
+            &ran,
             context
                 .connection_id
                 .as_deref()
@@ -514,7 +537,13 @@ pub async fn handle_profile_rpc(
         let profile = profile_named(&list, Some(&wanted))
             .ok_or_else(|| err(format!("No profile is named {wanted}")))?;
         let name = profile_name(&profile).to_owned();
-        // A secret that cannot be read refuses here, before Claude exits.
+        if profile_account_id(&profile).is_some() && host.remote().await {
+            return Err(err(format!(
+                "{name} is an account of the server's machine: a session on another connection cannot move to it"
+            )));
+        }
+        // A secret that cannot be read, or an account not ready to start,
+        // refuses here, before Claude exits.
         profile_command(&profile, &context.home).map_err(err)?;
         let previous = store.get(Some(&pane.session_id));
         let resets_at = params
@@ -523,15 +552,15 @@ pub async fn handle_profile_rpc(
             .filter(|at| *at > now() as f64)
             .map(|at| at as i64);
         let back = resets_at
-            .filter(|_| name != default_name)
-            .map(|at| (at, default_name.clone()));
+            .filter(|_| name != session_default)
+            .map(|at| (at, session_default.clone()));
         // Claude Code resumes a session on the model it last answered
         // with: one this profile's endpoint lacks is replaced.
         let tail = host.transcript_tail(&pane_id).await;
         let model = switch_model(tail.as_deref(), &profile);
         store.set(
             &pane.session_id,
-            (name != default_name).then_some(name.as_str()),
+            (name != session_default).then_some(name.as_str()),
             back.as_ref().map(|(at, to)| (*at, to.as_str())),
             model.as_deref(),
         );
@@ -636,8 +665,9 @@ async fn account_rpc(
         |auth: roamgate_accounts::AuthState| json!({"profile": name, "auth": auth.as_str()});
     match action {
         "login.start" => {
-            // The account's directory exists and is ready before it signs in.
-            profile_command(&profile, &context.home).map_err(err)?;
+            // The account's directory exists and is complete before it
+            // signs in.
+            super::store::prepare_account_dir(&profile, &context.home).map_err(err)?;
             Ok(match context.logins.start(agent, &dir) {
                 roamgate_accounts::Started::Link { login, url, paste } => json!({
                     "profile": name, "kind": "link", "login": login, "url": url, "paste": paste,

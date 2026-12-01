@@ -183,7 +183,8 @@ export function AgentProfilesSettings() {
           <span>
             How Roamgate starts Claude: the default runs new sessions,
             conversation mode and Roamgate's helpers; any session can run with
-            another (its menu, or the command menu's Run with).
+            another (its menu, or the command menu's Run with). An account runs
+            only the sessions of this machine you start or move on it.
           </span>
         </div>
         <button
@@ -261,10 +262,13 @@ export function AgentProfilesSettings() {
                     )
                       return;
                     try {
-                      await client.call("agent_profile.import.take_over", {
-                        profile: profile.name,
-                      });
+                      const taken = (await client.call(
+                        "agent_profile.import.take_over",
+                        { profile: profile.name },
+                      )) as { warning?: string };
                       await load();
+                      if (taken.warning && client.isCurrent())
+                        setError(taken.warning);
                     } catch (e) {
                       if (client.isCurrent()) setError((e as Error).message);
                     }
@@ -476,6 +480,7 @@ function ClauthImport({ onImported }: { onImported: () => void }) {
       })) as {
         imported: string[];
         skipped: { name: string; reason: string }[];
+        not_ready?: { name: string; reason: string }[];
       };
       if (!client.isCurrent()) return;
       setNote(
@@ -484,7 +489,15 @@ function ClauthImport({ onImported }: { onImported: () => void }) {
             ? `Imported ${result.imported.join(", ")}.`
             : "Nothing imported.",
           ...result.skipped.map((each) => `${each.name}: ${each.reason}.`),
-        ].join(" "),
+          ...(result.not_ready ?? []).map(
+            (each) => `${each.name}: ${each.reason}.`,
+          ),
+          result.imported.length
+            ? "Sessions keep their own configuration: choose an account for a session from its menu, or make it the default for the sessions you start from Roamgate."
+            : "",
+        ]
+          .filter(Boolean)
+          .join(" "),
       );
       setScan(null);
       onImported();

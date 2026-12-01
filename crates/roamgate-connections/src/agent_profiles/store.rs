@@ -179,21 +179,60 @@ pub fn account_dir_of(profile: &Value, home: &Path) -> Option<(AccountAgent, Pat
     ))
 }
 
-/// An account profile's directory made ready and the environment it
-/// starts with; None for any other profile.
-fn account_launch(profile: &Value, home: &Path) -> Result<Option<LaunchEnv>, String> {
+/// Makes an account profile's directory complete: created, the user's
+/// configuration linked in, a clauth account's identity given. Ok for any
+/// other profile.
+pub fn prepare_account_dir(profile: &Value, home: &Path) -> Result<(), String> {
     let Some((agent, dir)) = account_dir_of(profile, home) else {
-        return Ok(None);
+        return Ok(());
     };
     let user = UserDirs::of(home, &|name| std::env::var(name).ok());
-    roamgate_accounts::live::mark_launched(&dir, (system_now())());
     roamgate_accounts::prepare(agent, &dir, &user).map_err(|error| {
         format!(
             "The account directory {} cannot be prepared: {error}",
             dir.display()
         )
     })?;
+    if agent == AccountAgent::Claude {
+        roamgate_accounts::clauth::seed_identity(&dir, &user.claude_json);
+    }
+    Ok(())
+}
+
+/// [`prepare_account_dir`], then whether the account can start its agent:
+/// Err in words for the user ("account work is not ready: ..."). Ok for
+/// any other profile.
+pub fn prepare_account(profile: &Value, home: &Path) -> Result<(), String> {
+    let Some((agent, dir)) = account_dir_of(profile, home) else {
+        return Ok(());
+    };
+    let id = profile_account_id(profile).unwrap_or_default();
+    prepare_account_dir(profile, home)
+        .map_err(|error| format!("account {id} is not ready: {error}"))?;
+    roamgate_accounts::readiness(agent, &dir)
+        .map_err(|reason| format!("account {id} is not ready: {reason}"))
+}
+
+/// An account profile's directory made complete and the environment it
+/// starts with; None for any other profile. An account not ready to start
+/// is an error.
+fn account_launch(profile: &Value, home: &Path) -> Result<Option<LaunchEnv>, String> {
+    let Some((agent, dir)) = account_dir_of(profile, home) else {
+        return Ok(None);
+    };
+    prepare_account(profile, home)?;
+    roamgate_accounts::live::mark_launched(&dir, (system_now())());
     Ok(Some(roamgate_accounts::launch_env(agent, &dir)))
+}
+
+/// The profile itself without its account: the agent with the user's own
+/// configuration.
+fn without_account(profile: &Value) -> Value {
+    let mut normal = profile.clone();
+    if let Some(object) = normal.as_object_mut() {
+        object.remove("account");
+    }
+    normal
 }
 
 /// The command a profile starts; an error when a secret cannot be read.
@@ -599,7 +638,10 @@ impl SessionProfiles {
     }
 }
 
-/// The profile a session runs with: its choice, else the default.
+/// The profile a session runs with: its choice, else the default. An
+/// account profile is only ever a session's own choice: a default that is
+/// an account never moves a session onto it by itself (its sessions keep
+/// the user's own configuration), nor Roamgate's helpers.
 pub fn profile_for_session(
     settings: Option<&Value>,
     session_id: Option<&str>,
@@ -616,7 +658,10 @@ pub fn profile_for_session(
                 .map(str::to_owned)
         });
     profile_named(&list, chosen.as_deref())
-        .or_else(|| profile_named(&list, profiles.get("default").and_then(Value::as_str)))
+        .or_else(|| {
+            profile_named(&list, profiles.get("default").and_then(Value::as_str))
+                .filter(|default| profile_account_id(default).is_none())
+        })
         .unwrap_or_else(|| all_profiles(&list).remove(0))
 }
 
@@ -628,8 +673,44 @@ pub fn command_for_session(
     store: Option<&SessionProfiles>,
     home: &Path,
 ) -> Result<AgentCommand, String> {
-    let profile = profile_for_session(settings, session_id, store);
-    let mut command = profile_command(&profile, home)?;
+    command_for_session_on(session_id, settings, store, home, false).map(|(command, _)| command)
+}
+
+/// [`command_for_session`] for a session on a connection, with what the
+/// user is told when its account cannot be used. An account is this
+/// machine's: a session on another connection (`remote`) runs with that
+/// host's own configuration, and an account not ready to start leaves its
+/// session on the user's own configuration, said in the warning.
+pub fn command_for_session_on(
+    session_id: Option<&str>,
+    settings: Option<&Value>,
+    store: Option<&SessionProfiles>,
+    home: &Path,
+    remote: bool,
+) -> Result<(AgentCommand, Option<String>), String> {
+    let chosen = profile_for_session(settings, session_id, store);
+    let (profile, mut command, warning) = if profile_account_id(&chosen).is_none() {
+        let command = profile_command(&chosen, home)?;
+        (chosen, command, None)
+    } else if remote {
+        let normal = without_account(&chosen);
+        let command = profile_command(&normal, home)?;
+        let warning = format!(
+            "{} is an account of the server's machine: this session runs with its host's own configuration",
+            profile_name(&chosen)
+        );
+        (normal, command, Some(warning))
+    } else {
+        match profile_command(&chosen, home) {
+            Ok(command) => (chosen, command, None),
+            Err(error) => {
+                let normal = without_account(&chosen);
+                let command = profile_command(&normal, home)?;
+                let warning = format!("{error}; the session starts with the normal configuration");
+                (normal, command, Some(warning))
+            }
+        }
+    };
     if let Some(session_id) = session_id {
         super::account_usage::record_session(home, session_id, &profile, (system_now())());
     }
@@ -645,7 +726,7 @@ pub fn command_for_session(
     {
         command.model = Some(model);
     }
-    Ok(command)
+    Ok((command, warning))
 }
 
 /// Agent arguments without any `--model`.

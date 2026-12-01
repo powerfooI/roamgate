@@ -76,8 +76,8 @@ pub struct Imported {
 /// Imports the chosen clauth profiles (`names`), and the user's own agy
 /// as a plain agy profile when `agy_default`: each a new account profile
 /// of the same name whose sign-in is clauth's, its chain, lines,
-/// preferred, last resort, walk order and active profile carried over
-/// (merged into an existing chain). Profiles of that name already there
+/// preferred, last resort and walk order carried over (merged into an
+/// existing chain). The default profile is left as it is. Profiles of that name already there
 /// are left as they are.
 pub fn apply(
     scan: Option<&ClauthScan>,
@@ -237,11 +237,8 @@ pub fn apply(
             chain.entry("walk").or_insert(json!(walk));
         }
         profiles["chain"] = Value::Object(chain);
-        if let Some(active) = &scan.active
-            && done.imported.contains(active)
-        {
-            profiles["default"] = json!(active);
-        }
+        // The default is left as it is: making an account the default is
+        // the user's own choice (the settings' Default), never an import's.
     }
     done.profiles = normalize_profiles_settings(Some(&profiles));
     done
@@ -314,7 +311,7 @@ mod tests {
     }
 
     #[test]
-    fn an_import_writes_account_profiles_their_chain_and_the_default() {
+    fn an_import_writes_account_profiles_and_their_chain_never_the_default() {
         let temp = tempfile::tempdir().unwrap();
         fake_clauth(temp.path());
         let found = scan(temp.path());
@@ -323,12 +320,14 @@ mod tests {
             .iter()
             .map(|n| (*n).to_owned())
             .collect();
-        let done = apply(found.as_ref(), &names, true, &json!({}), &data);
+        let current = json!({"profiles": {"list": [], "default": "Claude"}});
+        let done = apply(found.as_ref(), &names, true, &current, &data);
         assert_eq!(done.imported, ["work", "perso", "codex", "Agy"]);
         let skipped: Vec<_> = done.skipped.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(skipped, ["nope", "glm"]);
         let profiles = &done.profiles;
-        assert_eq!(profiles["default"], "work");
+        // clauth's active profile is not made the default.
+        assert_eq!(profiles["default"], "Claude");
         assert_eq!(
             profiles["list"][0],
             json!({"name": "work", "agent": "claude", "account": {"id": "work"}})

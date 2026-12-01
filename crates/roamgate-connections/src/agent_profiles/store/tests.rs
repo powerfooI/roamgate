@@ -341,8 +341,15 @@ fn an_account_profile_starts_on_its_own_directory() {
         "env": {"CLAUDE_CONFIG_DIR": "/elsewhere", "ANTHROPIC_API_KEY": "k", "FOO": "1"},
         "account": {"id": "work"},
     });
-    let command = profile_command(&profile, home).unwrap();
     let dir = data_root_for(home).join("accounts/claude/work");
+    // Not signed in yet: it cannot start.
+    let refused = profile_command(&profile, home).unwrap_err();
+    assert!(
+        refused.starts_with("account work is not ready: "),
+        "{refused}"
+    );
+    ready_claude(&dir);
+    let command = profile_command(&profile, home).unwrap();
     assert!(!command.plain);
     assert_eq!(command.program, "claude");
     assert_eq!(command.env["CLAUDE_CONFIG_DIR"], dir.to_str().unwrap());
@@ -369,6 +376,12 @@ fn an_account_profile_starts_on_its_own_directory() {
     );
 
     let codex = json!({"name": "Codex", "agent": "codex", "account": {"id": "perso"}});
+    std::fs::create_dir_all(data_root_for(home).join("accounts/codex/perso")).unwrap();
+    std::fs::write(
+        data_root_for(home).join("accounts/codex/perso/auth.json"),
+        "{}",
+    )
+    .unwrap();
     let command = profile_command(&codex, home).unwrap();
     assert_eq!(command.program, "codex");
     assert_eq!(command.agent, "codex");
@@ -380,4 +393,124 @@ fn an_account_profile_starts_on_its_own_directory() {
     assert!(!command.plain);
     assert_eq!(command.program, "agy");
     assert!(command.env.is_empty());
+}
+
+/// An account directory a Claude account can start in: signed in, and its
+/// `.claude.json` naming the account.
+pub(crate) fn ready_claude(dir: &Path) {
+    std::fs::create_dir_all(dir).unwrap();
+    std::fs::write(
+        dir.join(".credentials.json"),
+        r#"{"claudeAiOauth":{"accessToken":"a","refreshToken":"r","expiresAt":4102444800000}}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join(".claude.json"),
+        r#"{"oauthAccount":{"accountUuid":"u-work","emailAddress":"work@example.com"}}"#,
+    )
+    .unwrap();
+}
+
+fn account_settings(default: &str) -> Value {
+    json!({
+        "version": 1,
+        "profiles": normalize_profiles_settings(Some(&json!({
+            "list": [
+                {"name": "Work", "agent": "claude", "account": {"id": "work"}},
+                {"name": "Perso", "agent": "claude", "account": {"id": "perso"}},
+            ],
+            "default": default,
+        }))),
+    })
+}
+
+#[test]
+fn a_session_without_a_choice_keeps_the_normal_config_when_the_default_is_an_account() {
+    if std::env::var_os("ROAMGATE_DATA_ROOT").is_some() {
+        return;
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path();
+    let data = data_root_for(home);
+    ready_claude(&data.join("accounts/claude/work"));
+    let settings = account_settings("Work");
+    let store = store_at(Some(temp.path().join("s.json")), None);
+    // The deploy that ran it on Work left its run on record: a restart
+    // does not follow it.
+    let runs = roamgate_accounts::sessions::SessionRuns::new(&data);
+    runs.record("s-1", Some(("claude", "work", "Work")), 1_000)
+        .unwrap();
+    let (command, warning) =
+        command_for_session_on(Some("s-1"), Some(&settings), Some(&store), home, false).unwrap();
+    assert!(command.plain, "{command:?}");
+    assert!(!command.env.contains_key("CLAUDE_CONFIG_DIR"));
+    assert_eq!(warning, None);
+    assert_eq!(
+        profile_name(&profile_for_session(
+            Some(&settings),
+            Some("s-1"),
+            Some(&store)
+        )),
+        "Claude"
+    );
+    // Roamgate's helpers too.
+    assert!(default_command(Some(&settings), home).unwrap().plain);
+    // Chosen for the session, the account is used.
+    store.set("s-1", Some("Work"), None, None);
+    let (command, warning) =
+        command_for_session_on(Some("s-1"), Some(&settings), Some(&store), home, false).unwrap();
+    assert_eq!(
+        command.env["CLAUDE_CONFIG_DIR"],
+        data.join("accounts/claude/work").to_str().unwrap()
+    );
+    assert_eq!(warning, None);
+}
+
+#[test]
+fn a_session_on_another_connection_never_runs_on_this_machine_s_account() {
+    if std::env::var_os("ROAMGATE_DATA_ROOT").is_some() {
+        return;
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path();
+    let settings = account_settings("Claude");
+    let store = store_at(Some(temp.path().join("s.json")), None);
+    store.set("s-1", Some("Work"), None, None);
+    let (command, warning) =
+        command_for_session_on(Some("s-1"), Some(&settings), Some(&store), home, true).unwrap();
+    assert!(command.plain);
+    assert!(!command.env.contains_key("CLAUDE_CONFIG_DIR"));
+    assert!(warning.unwrap().contains("server's machine"));
+    // Nothing is made for it here.
+    assert!(!data_root_for(home).join("accounts").exists());
+}
+
+#[test]
+fn an_account_not_ready_starts_its_session_on_the_normal_config_with_a_warning() {
+    if std::env::var_os("ROAMGATE_DATA_ROOT").is_some() {
+        return;
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path();
+    let settings = account_settings("Claude");
+    let store = store_at(Some(temp.path().join("s.json")), None);
+    store.set("s-1", Some("Perso"), None, None);
+    // Signed in, but no .claude.json naming the account (an import's).
+    let perso = data_root_for(home).join("accounts/claude/perso");
+    std::fs::create_dir_all(&perso).unwrap();
+    std::fs::write(
+        perso.join(".credentials.json"),
+        r#"{"claudeAiOauth":{"accessToken":"a","refreshToken":"r","expiresAt":4102444800000}}"#,
+    )
+    .unwrap();
+    let (command, warning) =
+        command_for_session_on(Some("s-1"), Some(&settings), Some(&store), home, false).unwrap();
+    assert!(command.plain);
+    assert!(!command.env.contains_key("CLAUDE_CONFIG_DIR"));
+    let warning = warning.unwrap();
+    assert!(
+        warning.starts_with("account perso is not ready: "),
+        "{warning}"
+    );
+    assert!(warning.ends_with("the session starts with the normal configuration"));
 }

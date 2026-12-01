@@ -41,6 +41,22 @@
           },
           "required": ["name", "reason"]
         }
+      },
+      "not_ready": {
+        "type": "array",
+        "description": "imported accounts that cannot start a session yet, and why",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": ["name", "reason"]
+        }
       }
     },
     "required": ["imported", "skipped"]

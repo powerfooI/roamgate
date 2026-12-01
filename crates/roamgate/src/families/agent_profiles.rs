@@ -186,6 +186,9 @@ async fn live_sessions(
         .and_then(|value| value.as_array().cloned())
         .unwrap_or_default()
         .into_iter()
+        // This machine's accounts run only this machine's sessions: an SSH
+        // connection's are left to that host's own configuration.
+        .filter(|status| status.get("type").and_then(Value::as_str) == Some("local"))
         .filter_map(|status| status.get("id")?.as_str().map(str::to_owned))
         .collect();
     let mut sessions = Vec::new();
@@ -433,6 +436,9 @@ async fn chain_switch(
     };
     let (connection_id, pane_id) = (text("connection_id"), text("pane_id"));
     let host = ReverseHost::new(cx, Some(connection_id.clone()), logger.clone());
+    if host.remote().await {
+        return json!({"applies": false});
+    }
     let Some((session_id, conversation)) = pane_session_of(&host, &pane_id).await else {
         return json!({"applies": false});
     };
@@ -512,7 +518,23 @@ async fn import_rpc(cx: &FamilyContext, action: &str, params: &Value) -> Result<
                 .iter()
                 .map(|(name, why)| json!({"name": name, "reason": why}))
                 .collect();
-            Ok(json!({"imported": done.imported, "skipped": skipped}))
+            // Each imported account is made complete now, not at its first
+            // start; one that cannot start yet is said.
+            let list = roamgate_connections::agent_profiles::store::profiles_list(&done.profiles);
+            let not_ready: Vec<Value> = done
+                .imported
+                .iter()
+                .filter_map(|name| {
+                    let profile = roamgate_connections::agent_profiles::shared::profile_named(
+                        &list,
+                        Some(name),
+                    )?;
+                    roamgate_connections::agent_profiles::store::prepare_account(&profile, &home)
+                        .err()
+                        .map(|reason| json!({"name": name, "reason": reason}))
+                })
+                .collect();
+            Ok(json!({"imported": done.imported, "skipped": skipped, "not_ready": not_ready}))
         }
         "take_over" => {
             use roamgate_connections::agent_profiles::shared::profile_named;
@@ -521,16 +543,23 @@ async fn import_rpc(cx: &FamilyContext, action: &str, params: &Value) -> Result<
             };
             let wanted = params.get("profile").and_then(Value::as_str).unwrap_or("");
             let list = profiles_list(&profiles_of(Some(&settings)));
-            let (agent, dir) = profile_named(&list, Some(wanted))
-                .and_then(|profile| account_dir_of(&profile, &home))
+            let profile = profile_named(&list, Some(wanted))
+                .ok_or_else(|| RpcError::new(format!("{wanted} is not an account profile")))?;
+            let (agent, dir) = account_dir_of(&profile, &home)
                 .ok_or_else(|| RpcError::new(format!("{wanted} is not an account profile")))?;
             roamgate_accounts::clauth::take_over(&dir, agent).map_err(|error| {
                 RpcError::new(format!("The sign-in could not be taken over: {error}"))
             })?;
-            Ok(json!({
+            let mut reply = json!({
                 "profile": wanted,
                 "auth": roamgate_accounts::auth_state(agent, &dir).as_str(),
-            }))
+            });
+            if let Err(reason) =
+                roamgate_connections::agent_profiles::store::prepare_account(&profile, &home)
+            {
+                reply["warning"] = json!(reason);
+            }
+            Ok(reply)
         }
         _ => Err(RpcError::new(format!(
             "unknown method agent_profile.import.{action}"
@@ -793,6 +822,16 @@ impl ProfileRpcHost for ReverseHost {
 
     fn transcript_tail<'a>(&'a self, pane_id: &'a str) -> HostFuture<'a, Option<String>> {
         Box::pin(async move { text_of(self.pane_op("transcript_tail", pane_id).await) })
+    }
+
+    fn remote(&self) -> HostFuture<'_, bool> {
+        // Unknown (an older host, no connection): taken as remote, so that
+        // an account never runs where it may not be.
+        Box::pin(async move {
+            self.op("remote", json!({}))
+                .await
+                .map_or(true, |remote| remote != Value::Bool(false))
+        })
     }
 
     fn typed_launch<'a>(

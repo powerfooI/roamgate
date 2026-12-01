@@ -537,6 +537,43 @@ impl Inner {
         }
     }
 
+    /// Tells the pane's chat (and the log) that the session's account
+    /// could not be used and it runs with the normal configuration.
+    pub(crate) fn tell_profile_warning(&self, pane_id: &str, command: Option<&AgentCommand>) {
+        let Some(warning) = command.and_then(|command| command.warning.as_deref()) else {
+            return;
+        };
+        self.log(
+            "the session's account cannot be used; it runs with the normal configuration",
+            json!({"pane": pane_id, "warning": warning}),
+        );
+        let mut event = Obj::new();
+        event.insert("type".into(), json!("notice"));
+        event.insert("kind".into(), json!("error"));
+        event.insert("text".into(), json!(warning));
+        self.emit(pane_id, event);
+    }
+
+    /// The command a start of `agent` resolves for the session, plain or
+    /// not (its warning included), None without profiles.
+    fn resolved_command_for(
+        &self,
+        session_id: &str,
+        agent: &str,
+    ) -> Result<Option<AgentCommand>, String> {
+        Ok(Some(
+            match (&self.options.command_for_agent, &self.options.command_for) {
+                (Some(command_for_agent), _) => command_for_agent(session_id, agent)?,
+                (None, Some(command_for)) => command_for(session_id)?,
+                (None, None) => return Ok(None),
+            },
+        ))
+    }
+
+    fn profile_command_of(command: AgentCommand, agent: &str) -> Option<AgentCommand> {
+        (!command.plain && (command.agent.is_empty() || command.agent == agent)).then_some(command)
+    }
+
     /// The profile command a start of `agent` would use for the session,
     /// None when it starts plain.
     pub(crate) fn command_of_for(
@@ -544,24 +581,23 @@ impl Inner {
         session_id: &str,
         agent: &str,
     ) -> Result<Option<AgentCommand>, String> {
-        let command = match (&self.options.command_for_agent, &self.options.command_for) {
-            (Some(command_for_agent), _) => command_for_agent(session_id, agent)?,
-            (None, Some(command_for)) => command_for(session_id)?,
-            (None, None) => return Ok(None),
-        };
-        if command.plain || (!command.agent.is_empty() && command.agent != agent) {
-            return Ok(None);
-        }
-        Ok(Some(command))
+        Ok(self
+            .resolved_command_for(session_id, agent)?
+            .and_then(|command| Self::profile_command_of(command, agent)))
     }
 
-    /// The session's profile, for a start (`profileOf`), restricted to `agent`.
+    /// The session's profile, for a start (`profileOf`), restricted to
+    /// `agent`; the pane's chat is told when its account cannot be used.
     pub(crate) fn profile_of_for(
         &self,
+        pane_id: &str,
         session_id: &str,
         agent: &str,
     ) -> Result<Option<StartProfile>, String> {
-        let Some(command) = self.command_of_for(session_id, agent)? else {
+        let resolved = self.resolved_command_for(session_id, agent)?;
+        self.tell_profile_warning(pane_id, resolved.as_ref());
+        let Some(command) = resolved.and_then(|command| Self::profile_command_of(command, agent))
+        else {
             return Ok(None);
         };
         self.log(

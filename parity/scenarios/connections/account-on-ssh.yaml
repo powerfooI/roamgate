@@ -1,0 +1,86 @@
+name: a session on an SSH connection never runs on this machine's accounts
+family: agent_profile
+description: >
+  This machine's default profile is the account Work, ready to start. On
+  an SSH connection, starting the default (agent_profile.launch without a
+  profile) starts the user's own Claude there, and asking for Work is
+  refused: an account's directory is this machine's. Nothing is prepared
+  for it, here or on the host.
+# Its SSH host is this machine playing a POSIX host (the fake ssh runs its
+# commands here, its paths are the run's), which Windows is not.
+platforms: [linux, macos]
+server:
+  herdr: false
+  herdrs:
+    remote:
+      workspaces: [{ workspace_id: w1, label: remote }]
+      panes: [{ pane_id: p1, workspace_id: w1, cwd: /work }]
+  env:
+    ROAMGATE_CONNECTIONS_PATH: "${ROOT}/connections.json"
+    ROAMGATE_ALLOW_SSH: "1"
+  files:
+    "${ROOT}/connections.json":
+      mode: "0600"
+      json:
+        version: 2
+        default_connection_id: remote
+        profiles:
+          - {
+              id: remote,
+              label: REMOTE,
+              type: ssh,
+              ssh_destination: remote-host,
+              remote_control_socket_path: "${HERDR_remote_CONTROL}",
+              remote_client_socket_path: "${HERDR_remote_CLIENT}",
+              auto_connect: true,
+            }
+    .claude/settings.json: { json: {} }
+    .config/roamgate/settings.json:
+      mode: "0600"
+      json:
+        version: 1
+        profiles:
+          list: [{ name: Work, agent: claude, account: { id: work } }]
+          default: Work
+    .config/roamgate/accounts/claude/work/.credentials.json:
+      mode: "0600"
+      json:
+        {
+          claudeAiOauth:
+            { accessToken: a, refreshToken: r, expiresAt: 4102444800000 },
+        }
+    .config/roamgate/accounts/claude/work/.claude.json:
+      mode: "0600"
+      json: { oauthAccount: { accountUuid: u-work } }
+steps:
+  - login: {}
+  - connect: {}
+  - call: connections.connect
+    id: up
+    no_wait: true
+    params: { id: remote }
+  - await: up
+    advance_every: 50
+    reply: { state: ready, type: ssh }
+  - call: agent_profile.launch
+    connection_id: remote
+    params: { pane_id: p1 }
+    reply: { $exact: true, text: null, profile: Claude }
+  - call: agent_profile.launch
+    connection_id: remote
+    params: { pane_id: p1, profile: Work }
+    error:
+      {
+        message: "Work is an account of the server's machine: it cannot start a session on another connection",
+      }
+  # Nothing was prepared for it: the account's directory has no link to
+  # the user's settings, and the host has no account directory.
+  - assert_absent: .config/roamgate/accounts/claude/work/settings.json
+  - assert_absent: "${ROOT}/remote-home/.config/roamgate/accounts"
+contract_exceptions:
+  - {
+      surface: rpc.request,
+      name: agent_profile.launch,
+      kind: mismatch,
+      reason: "a refused request sent on purpose",
+    }
