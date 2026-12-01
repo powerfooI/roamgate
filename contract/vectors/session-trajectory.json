@@ -2422,6 +2422,102 @@
           }
         }
       ]
+    },
+    {
+      "name": "shows the history an Antigravity session was given from another agent as one notice",
+      "group": ["agent session trajectory projection"],
+      "calls": [
+        {
+          "fn": "session-trajectory.projectAgentTrajectory",
+          "args": [
+            "agy",
+            {
+              "path": "/tmp/conversations/continued.db",
+              "mtimeMs": 1783382400000,
+              "sessionId": "continued",
+              "modelName": "gemini-3-pro"
+            },
+            [
+              {
+                "type": "user",
+                "timestamp": "2026-07-07T00:00:00.000Z",
+                "content": "<roamgate-continuation from=\"claude\" from-name=\"Claude\">\nThis conversation continues here from Claude.\n[#1] User: fix the parser\n[#2] Claude (claude-opus): Fixed it.\n</roamgate-continuation>"
+              },
+              {
+                "type": "user",
+                "timestamp": "2026-07-07T00:00:01.000Z",
+                "content": "<roamgate-continuation from=\"claude\" from-name=\"Claude\">\n[#3] User: add a test\n</roamgate-continuation>\nAnd run it"
+              },
+              {
+                "type": "assistant",
+                "timestamp": "2026-07-07T00:00:02.000Z",
+                "content": "Picked up where Claude stopped."
+              }
+            ]
+          ],
+          "result": {
+            "schema_version": "ATIF-v1.7",
+            "session_id": "continued",
+            "trajectory_id": "continued",
+            "agent": {
+              "name": "antigravity-cli",
+              "version": "antigravity-cli",
+              "model_name": "gemini-3-pro"
+            },
+            "steps": [
+              {
+                "timestamp": "2026-07-07T00:00:00.000Z",
+                "source": "user",
+                "message": "This conversation continues here from Claude.\n[#1] User: fix the parser\n[#2] Claude (claude-opus): Fixed it.",
+                "extra": {
+                  "record_type": "user",
+                  "injected": {
+                    "kind": "continuation",
+                    "label": "Continued from Claude"
+                  }
+                },
+                "step_id": 1
+              },
+              {
+                "timestamp": "2026-07-07T00:00:01.000Z",
+                "source": "user",
+                "message": "[#3] User: add a test",
+                "extra": {
+                  "record_type": "user",
+                  "injected": {
+                    "kind": "continuation",
+                    "label": "Continued from Claude"
+                  }
+                },
+                "step_id": 2
+              },
+              {
+                "timestamp": "2026-07-07T00:00:01.000Z",
+                "source": "user",
+                "message": "And run it",
+                "extra": { "record_type": "user" },
+                "step_id": 3
+              },
+              {
+                "timestamp": "2026-07-07T00:00:02.000Z",
+                "source": "agent",
+                "message": "Picked up where Claude stopped.",
+                "extra": {
+                  "record_type": "assistant",
+                  "model": "gemini-3-pro"
+                },
+                "step_id": 4
+              }
+            ],
+            "final_metrics": { "total_steps": 4 },
+            "extra": {
+              "source_path": "/tmp/conversations/continued.db",
+              "source_records": 3,
+              "projection": "roamgate-lightweight"
+            }
+          }
+        }
+      ]
     }
   ]
 }

@@ -540,38 +540,39 @@ fn has_tool_parts(parts: &[&Obj]) -> bool {
         .any(|p| matches!(sv(p.get("type")), "tool_use" | "tool_result"))
 }
 
+/// The notices a user turn starts with (another agent's message, a
+/// conversation continued from another agent...) as their own steps, then
+/// the words after them; false when the text starts with none.
+fn injected(steps: &mut Vec<Step>, text: &str, timestamp: &str, extra: &Obj) -> bool {
+    let Some(parsed) = parse_injected_message(text) else {
+        return false;
+    };
+    for notice in &parsed.notices {
+        let message = if js::trim(&notice.body).is_empty() {
+            notice.label.clone()
+        } else {
+            js::trim(&notice.body).to_owned()
+        };
+        let mut step_extra = extra.clone();
+        step_extra.insert(
+            "injected".into(),
+            Value::Object(obj! { "kind" => notice.kind.clone(), "label" => notice.label.clone() }),
+        );
+        steps.push(obj! { "timestamp" => timestamp, "source" => "user", "message" => message, "extra" => step_extra });
+    }
+    let rest = clean_message_text(&parsed.rest);
+    if !rest.is_empty() {
+        steps.push(obj! { "timestamp" => timestamp, "source" => "user", "message" => rest, "extra" => extra.clone() });
+    }
+    true
+}
+
 fn project_claude(file: &SessionFile, records: &[Obj]) -> Value {
     let mut steps: Vec<Step> = Vec::new();
     let mut queue: Vec<Queued> = Vec::new();
     let mut dequeued: usize = 0;
     let mut block_counts: HashMap<String, usize> = HashMap::new();
     let mut cut: Vec<(String, String)> = Vec::new();
-
-    fn injected(steps: &mut Vec<Step>, text: &str, timestamp: &str, extra: &Obj) -> bool {
-        let Some(parsed) = parse_injected_message(text) else {
-            return false;
-        };
-        for notice in &parsed.notices {
-            let message = if js::trim(&notice.body).is_empty() {
-                notice.label.clone()
-            } else {
-                js::trim(&notice.body).to_owned()
-            };
-            let mut step_extra = extra.clone();
-            step_extra.insert(
-                "injected".into(),
-                Value::Object(
-                    obj! { "kind" => notice.kind.clone(), "label" => notice.label.clone() },
-                ),
-            );
-            steps.push(obj! { "timestamp" => timestamp, "source" => "user", "message" => message, "extra" => step_extra });
-        }
-        let rest = clean_message_text(&parsed.rest);
-        if !rest.is_empty() {
-            steps.push(obj! { "timestamp" => timestamp, "source" => "user", "message" => rest, "extra" => extra.clone() });
-        }
-        true
-    }
 
     fn shell_steps(
         steps: &mut Vec<Step>,
@@ -1773,7 +1774,20 @@ fn project_antigravity(file: &SessionFile, records: &[Obj]) -> Value {
         let kind = sv(record.get("type"));
         match kind {
             "user" | "system" => {
-                let text = clean_message_text(&text_from_content(record.get("content")));
+                let raw = text_from_content(record.get("content"));
+                // A conversation continued from another agent starts with
+                // what it missed: one notice, as in Claude's transcripts.
+                if kind == "user"
+                    && injected(
+                        &mut steps,
+                        &raw,
+                        &timestamp,
+                        &obj! { "record_type" => kind },
+                    )
+                {
+                    continue;
+                }
+                let text = clean_message_text(&raw);
                 if !text.is_empty() {
                     steps.push(obj! { "timestamp" => timestamp, "source" => kind, "message" => text, "extra" => obj! { "record_type" => kind } });
                 }
