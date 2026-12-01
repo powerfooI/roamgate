@@ -1,8 +1,9 @@
 # Install Roamgate: steps for a coding agent
 
 You are a coding agent asked to install Roamgate on the machine you run on.
-Roamgate is a browser client for [Herdr](https://herdr.dev): one `roamgate`
-binary that serves a web page for the user's terminals and agents. Follow
+Roamgate is a browser workspace for the user's coding agents and terminals:
+one `roamgate` binary that serves a web page for them. Its installer also sets
+up [Herdr](https://herdr.dev), the terminal server underneath. Follow
 these steps in order and report what you did at each one.
 
 ## Rules
@@ -33,7 +34,11 @@ Windows (x86-64 and ARM64). On anything else, stop and tell the user.
 - `git --version`: Roamgate's review, Changes and worktree features need git.
   If it is missing, tell the user; installing it usually needs `sudo` or an
   administrator, so ask first.
-- `herdr --version`: Roamgate needs a running Herdr. Step 5 covers it.
+- Ask the user whether the installer may also set up Herdr, the terminal
+  server Roamgate runs on, as a background user service (it does by
+  default). If they decline, add `ROAMGATE_SKIP_HERDR=1` in step 3: on the
+  `sh` side of the pipe (`curl ... | ROAMGATE_SKIP_HERDR=1 sh`), or run
+  `$env:ROAMGATE_SKIP_HERDR = '1'` first in PowerShell.
 
 ## 3. Install Roamgate
 
@@ -54,24 +59,28 @@ helper) to `~/.local/bin` (`%LOCALAPPDATA%\Programs\roamgate` on Windows). If it
 directory is not on PATH, use the full path it printed for the next steps,
 and tell the user how to add it to PATH.
 
+Then, unless skipped, it sets up Herdr: when no `herdr` is found it downloads
+the Herdr release this Roamgate supports, checks its pinned checksum, and runs
+`herdr server` as a user service, or in the background where no user service
+can run it. If that part fails, Roamgate stays installed and the installer
+says what to run.
+
 ## 4. Check the install
 
 Run `roamgate --version` and report the version.
 
-## 5. Make sure Herdr runs
+## 5. Check that Herdr runs
 
-If `herdr` is missing or its server is not running, ask the user before
-running:
+Run:
 
 ```bash
-roamgate herdr setup
+roamgate herdr status
 ```
 
-It downloads Herdr into the user's home, checks its pinned checksum, and runs
-`herdr server` as a user service (a background service, hence the question).
-If the user declines, point them to https://herdr.dev to install Herdr and
-start it themselves, then go on. `roamgate herdr status` shows whether it
-runs.
+If it says Herdr is not running (the user skipped it, or the installer said
+the setup failed), ask the user before running `roamgate herdr setup`, which
+does the same setup as the installer. If they decline, point them to
+https://herdr.dev to install Herdr and start it themselves, then go on.
 
 ## 6. Start Roamgate
 

@@ -67,7 +67,7 @@ impl HerdrFamily {
                         path_env: env.var("PATH").unwrap_or_default(),
                     },
                     cli.arch.clone(),
-                    Arc::new(move |guard, ping| make.setup(guard, ping)),
+                    Arc::new(move |guard, ping| make.setup(guard, ping, None)),
                 ))
             })
             .clone()

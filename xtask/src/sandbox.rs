@@ -407,7 +407,11 @@ impl TempDir {
         // The system's temporary directory, however deep (macOS'
         // /var/folders/...): the server's sockets past a socket path's
         // length are its to handle.
-        let base = std::env::temp_dir();
+        Self::new_in(&std::env::temp_dir(), name)
+    }
+
+    /// [`TempDir::new`] under `base`.
+    pub fn new_in(base: &Path, name: &str) -> Result<Self> {
         for attempt in 0..100u32 {
             let path = base.join(format!("roamgate-{name}-{}-{attempt}", std::process::id()));
             if std::fs::create_dir(&path).is_ok() {

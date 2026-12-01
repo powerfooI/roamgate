@@ -292,6 +292,95 @@ pub fn install_herdr_service(
     Ok(paths)
 }
 
+/// Where `herdr server` started without a service writes its output:
+/// `~/.config/roamgate/herdr-server.log`, or beside `herdr.exe` on Windows.
+pub fn herdr_background_log(home: &Path, binary_path: &str) -> PathBuf {
+    if cfg!(windows) {
+        return PathBuf::from(win32_dirname(binary_path)).join("herdr-server.log");
+    }
+    home.join(".config")
+        .join("roamgate")
+        .join("herdr-server.log")
+}
+
+/// The sockets a background `herdr server` is told to serve: the ones
+/// Roamgate pings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BackgroundSockets {
+    pub socket_path: String,
+    pub client_socket_path: String,
+}
+
+/// Starts `herdr server` in the background without a user service (a
+/// container, a machine without a user service manager): it outlives this
+/// process but does not start again after a reboot. On Unix it runs in its
+/// own process group; on Windows PowerShell's Start-Process starts it
+/// hidden through cmd.exe, without this process's handles. Either way it
+/// serves `sockets`, its output in [`herdr_background_log`].
+pub fn start_herdr_in_background(
+    binary_path: &str,
+    home: &Path,
+    sockets: &BackgroundSockets,
+    run: &dyn RunCommand,
+) -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        let _ = run;
+        let log_path = herdr_background_log(home, binary_path);
+        if let Some(dir) = log_path.parent() {
+            std::fs::create_dir_all(dir).map_err(|error| error.to_string())?;
+        }
+        let log = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&log_path)
+            .map_err(|error| format!("{}: {error}", log_path.display()))?;
+        let log_err = log.try_clone().map_err(|error| error.to_string())?;
+        std::process::Command::new(binary_path)
+            .arg("server")
+            .env("HERDR_SOCKET_PATH", &sockets.socket_path)
+            .env("HERDR_CLIENT_SOCKET_PATH", &sockets.client_socket_path)
+            .current_dir(home)
+            .stdin(std::process::Stdio::null())
+            .stdout(log)
+            .stderr(log_err)
+            .process_group(0)
+            .spawn()
+            .map_err(|error| format!("could not start {binary_path} server: {error}"))?;
+        Ok(())
+    }
+    #[cfg(not(unix))]
+    {
+        let log_path = herdr_background_log(home, binary_path);
+        // cmd.exe's own line: `/d /s /c ""herdr.exe" server >>"log" 2>&1"`.
+        let line = format!(
+            "/d /s /c \"\"{binary_path}\" server >>\"{}\" 2>&1\"",
+            log_path.display()
+        );
+        let command = format!(
+            "$env:HERDR_SOCKET_PATH = {}; $env:HERDR_CLIENT_SOCKET_PATH = {}; Start-Process -FilePath cmd.exe -ArgumentList {} -WorkingDirectory {} -WindowStyle Hidden",
+            powershell_literal(&sockets.socket_path),
+            powershell_literal(&sockets.client_socket_path),
+            powershell_literal(&line),
+            powershell_literal(&win32_dirname(binary_path)),
+        );
+        succeeded(
+            run.run(
+                &argv(&[
+                    "powershell.exe",
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-Command",
+                    &command,
+                ]),
+                true,
+            ),
+            "starting herdr server",
+        )
+    }
+}
+
 /// Whether the service is installed and its manager runs it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ServiceState {

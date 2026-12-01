@@ -59,7 +59,17 @@ function createInstallerFixture(
   const binary = join(packagePath, product);
   writeFileSync(
     binary,
-    `#!/bin/sh\n[ "\${1:-}" = "--version" ] && { echo "${product} 9.8.7"; exit 0; }\nexit 1\n`,
+    // `herdr setup [--no-service]` is logged to FAKE_HERDR_LOG and exits
+    // FAKE_HERDR_SETUP, or FAKE_HERDR_BACKGROUND for --no-service.
+    `#!/bin/sh
+[ "\${1:-}" = "--version" ] && { echo "${product} 9.8.7"; exit 0; }
+if [ "\${1:-}" = herdr ]; then
+  [ -z "\${FAKE_HERDR_LOG:-}" ] || echo "$*" >>"$FAKE_HERDR_LOG"
+  [ "\${3:-}" = --no-service ] && exit "\${FAKE_HERDR_BACKGROUND:-0}"
+  exit "\${FAKE_HERDR_SETUP:-0}"
+fi
+exit 1
+`,
     { mode: 0o755 },
   );
   writeFileSync(join(packagePath, "VERSION"), `${product} 9.8.7 ${platform}\n`);
@@ -138,12 +148,24 @@ function runInstaller(
         ROAMGATE_RELEASE_BASE_URL: undefined,
         ROAMGATE_INSTALL_DIR: undefined,
         ROAMGATE_VERSION: undefined,
+        ROAMGATE_SKIP_HERDR: undefined,
+        ROAMGATE_HERDR_SERVICE: undefined,
+        SUDO_USER: undefined,
+        FAKE_HERDR_LOG: join(fixture.root, "herdr.log"),
         ...environment,
       },
       stdout: "pipe",
       stderr: "pipe",
     },
   );
+}
+
+/** The `roamgate herdr ...` calls the installer made. */
+function herdrCalls(fixture: ReturnType<typeof createInstallerFixture>) {
+  const log = join(fixture.root, "herdr.log");
+  return existsSync(log)
+    ? readFileSync(log, "utf8").split("\n").filter(Boolean)
+    : [];
 }
 
 afterEach(() => {
@@ -256,6 +278,61 @@ describe("release installer", () => {
     expect(readFileSync(join(fixture.installDir, "herdr-studio"), "utf8")).toBe(
       "legacy Studio binary\n",
     );
+  });
+
+  test("sets up Herdr as a user service after installing", () => {
+    const fixture = createInstallerFixture();
+    const result = runInstaller(fixture);
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+    expect(result.stdout.toString()).toContain(
+      "Setting up Herdr, the terminal server Roamgate runs on...",
+    );
+    expect(herdrCalls(fixture)).toEqual(["herdr setup"]);
+  });
+
+  test("starts Herdr in the background when no user service can run it", () => {
+    const fixture = createInstallerFixture();
+    const result = runInstaller(fixture, undefined, { FAKE_HERDR_SETUP: "1" });
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+    expect(result.stdout.toString()).toContain(
+      "No user service could run Herdr: starting it in the background instead.",
+    );
+    expect(herdrCalls(fixture)).toEqual([
+      "herdr setup",
+      "herdr setup --no-service",
+    ]);
+    expect(result.stderr.toString()).toBe("");
+  });
+
+  test("a failed Herdr setup leaves Roamgate installed and says what to run", () => {
+    const fixture = createInstallerFixture();
+    const result = runInstaller(fixture, undefined, {
+      FAKE_HERDR_SETUP: "1",
+      FAKE_HERDR_BACKGROUND: "1",
+    });
+    expect(result.exitCode).toBe(0);
+    expect(existsSync(join(fixture.installDir, "roamgate"))).toBe(true);
+    expect(result.stderr.toString()).toContain(
+      "Roamgate is installed, but Herdr could not be set up (see above). Fix that, then run `roamgate herdr setup`",
+    );
+  });
+
+  test("ROAMGATE_HERDR_SERVICE=0 starts Herdr without a service, ROAMGATE_SKIP_HERDR=1 skips it", () => {
+    const background = createInstallerFixture();
+    const started = runInstaller(background, undefined, {
+      ROAMGATE_HERDR_SERVICE: "0",
+    });
+    expect(started.exitCode, started.stderr.toString()).toBe(0);
+    expect(herdrCalls(background)).toEqual(["herdr setup --no-service"]);
+    const skipped = createInstallerFixture();
+    const result = runInstaller(skipped, undefined, {
+      ROAMGATE_SKIP_HERDR: "1",
+    });
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+    expect(result.stdout.toString()).toContain(
+      "Skipped Herdr (ROAMGATE_SKIP_HERDR=1): run `roamgate herdr setup` to set it up later.",
+    );
+    expect(herdrCalls(skipped)).toEqual([]);
   });
 
   test.skipIf(process.platform !== "linux" || process.arch !== "x64")(

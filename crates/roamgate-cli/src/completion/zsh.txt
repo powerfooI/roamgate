@@ -7,7 +7,7 @@ _roamgate() {
   fi
   case "$words[2]" in
     service) compadd -- install status restart reload uninstall logs --force --follow --lines --help ;;
-    herdr) compadd -- setup status --help ;;
+    herdr) compadd -- setup status --no-service --help ;;
     setup) compadd -- voice --tier --speech --reread --tts --stock-voices --speaker --turn --text-turn --helper --verify --yes --json --help ;;
     voice) compadd -- profile gaming --by --now --reset --json --help ;;
     doctor) compadd -- --offline --json --help ;;

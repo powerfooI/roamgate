@@ -6,16 +6,16 @@
     <meta name="theme-color" content="#080b12" />
     <meta
       name="description"
-      content="Roamgate is an open-source browser client for Herdr. One native binary for Linux, macOS, and Windows to control terminals, chat with Claude, AGY, and other agents, review branches, merge requests, and rendered files with them, track work on a board, and reach every machine from desktop or mobile."
+      content="Roamgate is an open-source browser workspace for your coding agents. One native binary for Linux, macOS, and Windows to control terminals, chat with Claude, AGY, and other agents, review branches, merge requests, and rendered files with them, track work on a board, and reach every machine from desktop or mobile."
     />
     <meta property="og:type" content="website" />
     <meta
       property="og:title"
-      content="Roamgate - Your Herdr workspace, in any browser"
+      content="Roamgate - Your agents and terminals, in any browser"
     />
     <meta
       property="og:description"
-      content="Roamgate is a browser client for Herdr. Run terminals, talk to agents, review their work, and track it on one board, from desktop or mobile."
+      content="Roamgate is a browser workspace for your coding agents. Run terminals, talk to agents, review their work, and track it on one board, from desktop or mobile."
     />
     <meta
       property="og:url"
@@ -34,11 +34,11 @@
     <meta name="twitter:card" content="summary_large_image" />
     <meta
       name="twitter:title"
-      content="Roamgate - Your Herdr workspace, in any browser"
+      content="Roamgate - Your agents and terminals, in any browser"
     />
     <meta
       name="twitter:description"
-      content="Roamgate is a browser client for Herdr."
+      content="Your coding agents and terminals, in any browser."
     />
     <meta
       name="twitter:image"
@@ -49,7 +49,7 @@
     <link rel="icon" type="image/png" sizes="48x48" href="./assets/roamgate-icon-48.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="./assets/roamgate-icon-180.png" />
     <link rel="stylesheet" href="./styles.css" />
-    <title>Roamgate - Your Herdr workspace, in any browser</title>
+    <title>Roamgate - Your agents and terminals, in any browser</title>
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -57,7 +57,7 @@
         "name": "Roamgate",
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "macOS, Linux, Windows",
-        "description": "An open-source browser client for Herdr.",
+        "description": "An open-source browser workspace for coding agents and terminals.",
         "url": "https://roamgate.dev/",
         "downloadUrl": "https://github.com/powerfooI/roamgate/releases/latest",
         "license": "https://opensource.org/license/mit"
@@ -121,23 +121,11 @@
         <div class="hero-copy reveal">
           <div class="eyebrow">
             <span class="status-dot"></span>
-            Browser client for
-            <a
-              href="https://herdr.dev"
-              target="_blank"
-              rel="noopener noreferrer"
-              >Herdr</a
-            >
+            Open-source agent workspace
           </div>
           <h1>Your agents.<br /><span>Anywhere you work.</span></h1>
           <p class="hero-lede">
-            <a
-              href="https://herdr.dev"
-              target="_blank"
-              rel="noopener noreferrer"
-              >Herdr</a
-            >
-            keeps your agents running. Roamgate brings their terminals,
+            Your agents keep running on your machines. Roamgate brings their terminals,
             conversations, reviews, and the work they owe you into one
             browser workspace. Pick up where you left off, on desktop or
             phone.
@@ -160,14 +148,7 @@
             <span>PWA</span>
           </div>
           <p class="hero-requirement">
-            Formerly Herdr Studio. Requires a running
-            <a
-              href="https://herdr.dev"
-              target="_blank"
-              rel="noopener noreferrer"
-              >Herdr</a
-            >
-            server.
+            Formerly Herdr Studio. Local or over SSH, from any browser.
           </p>
         </div>
 
@@ -189,7 +170,7 @@
             <a href="./assets/roamgate-handoff.gif">Watch the animated demo</a>
           </video>
           <figcaption id="handoff-caption">
-            Start on your computer. Continue in the same Herdr workspace on your phone.
+            Start on your computer. Continue in the same workspace on your phone.
             <a href="./assets/roamgate-handoff.gif">Open the GIF</a>
           </figcaption>
         </figure>
@@ -216,14 +197,14 @@
             <p class="kicker">Get started</p>
             <h2>One line, then log in.</h2>
             <ol class="install-steps">
-              <li>Run the line for your system. It checks the release's checksum and installs <code>roamgate</code>.</li>
+              <li>Run the line for your system. It checks the release's checksum, installs <code>roamgate</code>, and sets up the terminal server underneath.</li>
               <li>Run <code>roamgate</code> and keep it running.</li>
               <li>In another terminal, <code>roamgate url</code> prints the login link, <code>http://localhost:8787/?token=...</code>. Open it: the token in it logs you in.</li>
             </ol>
             <p>
-              Roamgate needs a running
-              <a href="https://herdr.dev" target="_blank" rel="noopener noreferrer">Herdr</a>;
-              <code>roamgate herdr setup</code> installs and starts it.
+              That server is
+              <a href="https://herdr.dev" target="_blank" rel="noopener noreferrer">Herdr</a>,
+              run as a user service; <code>ROAMGATE_SKIP_HERDR=1</code> skips it.
             </p>
             <p class="install-platforms">
               Native builds for Linux (x86-64, ARM64, and musl), macOS (Intel
@@ -339,7 +320,7 @@
               <p aria-labelledby="install-agent-title" data-agent-line>Install Roamgate on this machine by following https://thiblahute.github.io/roamgate/install-agent.md</p>
               <small>
                 Claude Code, Codex, AGY, Pi, or any coding agent runs the
-                official installer, sets up Herdr, and gives you the login
+                official installer, starts Roamgate, and gives you the login
                 link. It asks before sudo, a service, or listening beyond
                 localhost.
               </small>
@@ -822,7 +803,7 @@
             workspace status, agent history, and diffs; let it create
             workspaces, worktrees, and tabs, arrange the Workspaces tree, and
             schedule background checks. Connect a model provider or use Claude
-            Code. Keep Herdr and the Roamgate bridge running.
+            Code. It works while Roamgate runs.
           </p>
         </div>
         <div class="ranger-gallery reveal">
@@ -1013,8 +994,8 @@
             <h2>Running in three steps.</h2>
           </div>
           <p>
-            Roamgate is a thin bridge around the runtime you already use.
-            Your agents still live in real terminal sessions owned by Herdr.
+            Roamgate puts a browser in front of the agents you already use.
+            They live in real terminal sessions that outlast any tab.
           </p>
         </div>
 
@@ -1026,10 +1007,12 @@
                 <path d="M4 6h16v12H4zM7 9l3 3-3 3m5 0h5" />
               </svg>
             </div>
-            <h3>Herdr keeps agents alive</h3>
+            <h3>Your agents stay alive</h3>
             <p>
-              Start the coding agents you already use. Herdr owns their terminal
-              sessions, even when your browser or laptop disconnects.
+              Start the coding agents you already use. Their terminal sessions
+              keep running when your browser or laptop disconnects, held by
+              <a href="https://herdr.dev" target="_blank" rel="noopener noreferrer">Herdr</a>,
+              the open-source terminal multiplexer underneath.
             </p>
           </li>
           <li class="workflow-step reveal reveal-delay">
@@ -1041,9 +1024,9 @@
             </div>
             <h3>Roamgate connects locally or over SSH</h3>
             <p>
-              Run one native binary beside Herdr, with nothing else to install.
-              It bridges the local socket API, terminal stream, files, Git
-              operations, and session records.
+              Run one native binary; the installer brings what it needs.
+              It bridges terminals, files, Git operations, and session
+              records.
             </p>
           </li>
           <li class="workflow-step reveal reveal-delay-two">
@@ -1089,12 +1072,12 @@
             <div class="node-box">
               <small>Node &middot; macOS</small>
               <strong>laptop</strong>
-              <span>Herdr &middot; terminals &middot; Git &middot; files</span>
+              <span>agents &middot; terminals &middot; Git &middot; files</span>
             </div>
             <div class="node-box">
               <small>Node &middot; Linux</small>
               <strong>build-box</strong>
-              <span>Herdr &middot; terminals &middot; Git &middot; files</span>
+              <span>agents &middot; terminals &middot; Git &middot; files</span>
             </div>
           </div>
         </div>
@@ -1103,7 +1086,7 @@
             <h3>One SSH link</h3>
             <p>
               The home reaches a node over a single link
-              (<code>roamgate node --stdio</code>). Herdr calls, terminals,
+              (<code>roamgate node --stdio</code>). Agent control, terminals,
               Git, and file reads run there as local calls, not one SSH command
               each.
             </p>
@@ -1297,7 +1280,7 @@
             </svg>
             <h3>Remote-ready</h3>
             <p>
-              Use SSH profiles for remote Herdr servers, or a Roamgate node on
+              Use SSH profiles for remote machines, or a Roamgate node on
               the host, while keeping files and Git operations aligned.
             </p>
           </article>
@@ -1357,13 +1340,7 @@
             <img class="brand-logo" src="./assets/roamgate-lockup-charcoal.png" width="160" height="64" alt="Roamgate" />
           </a>
           <p>
-            An open-source browser client for
-            <a
-              href="https://herdr.dev"
-              target="_blank"
-              rel="noopener noreferrer"
-              >Herdr</a
-            >.
+            An open-source browser workspace for your agents and terminals.
           </p>
           <p class="brand-notice">
             Agent names and logos belong to their respective owners.

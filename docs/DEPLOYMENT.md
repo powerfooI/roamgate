@@ -77,7 +77,12 @@ and `~/.local/bin/roamgate-pi`. On Linux x86-64 it installs the musl build when
 curl -fsSL https://github.com/powerfooI/roamgate/releases/latest/download/install-roamgate.sh | sh
 ```
 
-Add `~/.local/bin` to PATH if the installer says so, then:
+The installer then sets up Herdr ([managed Herdr setup](#managed-herdr-setup):
+`roamgate herdr setup`), unless `ROAMGATE_SKIP_HERDR=1`; where no user service
+can run it (a container, no user bus) it starts Herdr in the background
+instead (`roamgate herdr setup --no-service`). A Herdr failure leaves Roamgate
+installed and prints what to run. Under `sudo` it leaves Herdr to your own
+user. Add `~/.local/bin` to PATH if the installer says so, then:
 
 1. Run `roamgate` and keep it running. It serves on `http://localhost:8787`.
 2. In another terminal, run `roamgate url`. It prints the login link,
@@ -92,7 +97,8 @@ installs `roamgate` only, since that release's updater does the install: run
 `roamgate update` once more to add `roamgate-pi`.
 
 On Windows (10 1803 or later), the PowerShell installer does the same into
-`%LOCALAPPDATA%\Programs\roamgate` and prints how to add it to PATH:
+`%LOCALAPPDATA%\Programs\roamgate` and prints how to add it to PATH; Herdr has
+no Windows ARM64 release, so there it says so and leaves Herdr to you:
 
 ```powershell
 irm https://github.com/powerfooI/roamgate/releases/latest/download/install-roamgate.ps1 | iex
@@ -115,6 +121,8 @@ or in the environment before `irm ... | iex` on Windows
 | Pin a version     | `ROAMGATE_VERSION=X.Y.Z sh` (no `v`; empty means latest)             |
 | Install directory | `sudo env ROAMGATE_INSTALL_DIR=/usr/local/bin sh`                    |
 | Release mirror    | `ROAMGATE_RELEASE_BASE_URL=<https URL of a flat asset directory> sh` |
+| Leave Herdr alone | `ROAMGATE_SKIP_HERDR=1 sh`                                           |
+| Herdr, no service | `ROAMGATE_HERDR_SERVICE=0 sh` (background, until the next reboot)    |
 
 The release mirror is how the same lines install another build, a fork's
 prerelease for example: fetch the installer from that directory and point
@@ -138,8 +146,17 @@ Windows x64). An existing Herdr on PATH is used as is. Setup then runs
 offers the same **Set up Herdr / Start Herdr** action when the local server is
 unreachable.
 
+`roamgate herdr setup --no-service` starts `herdr server` in the background
+instead of a service (output in `~/.config/roamgate/herdr-server.log`, or
+`herdr-server.log` beside `herdr.exe` on Windows; when the server does not
+come up, setup prints that log's last line), for containers and machines without a user service manager;
+it does not start again after a reboot.
+
 Only the default local setup is supported; for SSH, named sessions, or custom
-sockets, start Herdr yourself.
+sockets, start Herdr yourself. On Windows with `HOME` set (Git Bash, for
+example), Herdr looks for its sockets under `%HOME%\.config\herdr` while
+Roamgate uses `%APPDATA%\herdr`: the background start passes Roamgate's
+paths to Herdr, a scheduled task does not.
 
 To remove the service:
 

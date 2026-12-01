@@ -514,8 +514,8 @@ scripts/deploy-templates.test.ts	launchd template executes the installed Roamgat
 scripts/install-lines.test.ts	the README and the deployment guide show the getting-started lines	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/install-lines.test.ts	the site shows them in one tab per system, copying the line itself	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/install-lines.test.ts	the installers download from the variable, else the lines' base	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
-scripts/install-lines.test.ts	install-agent.md runs install.json's own lines, and only those	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/install-lines.test.ts	the README and the site show the line for a coding agent	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/install-lines.test.ts	install-agent.md runs install.json's own lines, and only those	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/install-plugin.test.ts	plugin manifest runs system installers and the native executable	scenario:parity/scenarios/install/plugin-manifest.yaml	
 scripts/install-plugin.test.ts	plugin installer stages a matching native release without Bun: ${failure}	scenario:parity/scenarios/install/plugin-checksum.yaml,scenario:parity/scenarios/install/plugin-download.yaml,scenario:parity/scenarios/install/plugin-metadata.yaml,scenario:parity/scenarios/install/plugin-native-command.yaml,scenario:parity/scenarios/install/plugin-native-exit.yaml,scenario:parity/scenarios/install/plugin-none.yaml,scenario:parity/scenarios/install/plugin-pi-sidecar.yaml	
 scripts/install-plugin.windows.test.ts	Windows plugin installer verifies and stages releases without Bun on PATH	scenario:parity/scenarios/install/plugin-windows.yaml	Windows runner: install-plugin.ps1 under PowerShell (plan 5.10)
@@ -524,6 +524,10 @@ scripts/install-roamgate.test.ts	legacy checksum failure preserves the existing 
 scripts/install-roamgate.test.ts	prefers Roamgate variables, including empty VERSION for latest	scenario:parity/scenarios/install/roamgate-variables-win.yaml	
 scripts/install-roamgate.test.ts	rejects an explicitly empty Roamgate installation directory	scenario:parity/scenarios/install/empty-install-dir.yaml	
 scripts/install-roamgate.test.ts	verifies, backs up, and installs the expected platform package	scenario:parity/scenarios/install/install-and-back-up.yaml	
+scripts/install-roamgate.test.ts	sets up Herdr as a user service after installing	internal:repository tooling	the installer's Herdr step calls `roamgate herdr setup`, held by herdr/cli-status and cargo xtask getting-started
+scripts/install-roamgate.test.ts	starts Herdr in the background when no user service can run it	internal:repository tooling	the installer's Herdr step calls `roamgate herdr setup`, held by herdr/cli-status and cargo xtask getting-started
+scripts/install-roamgate.test.ts	a failed Herdr setup leaves Roamgate installed and says what to run	internal:repository tooling	the installer's Herdr step calls `roamgate herdr setup`, held by herdr/cli-status and cargo xtask getting-started
+scripts/install-roamgate.test.ts	ROAMGATE_HERDR_SERVICE=0 starts Herdr without a service, ROAMGATE_SKIP_HERDR=1 skips it	internal:repository tooling	the installer's Herdr step calls `roamgate herdr setup`, held by herdr/cli-status and cargo xtask getting-started
 scripts/install-roamgate.test.ts	picks the musl package where ldd is musl's, the glibc one where it is glibc's	scenario:parity/scenarios/install/musl.yaml	
 scripts/install-roamgate.test.ts	installs roamgate-pi beside roamgate and keeps the previous one	scenario:parity/scenarios/install/pi-sidecar.yaml	
 scripts/install-roamgate.test.ts	a release without roamgate-pi leaves none, its previous one kept	scenario:parity/scenarios/install/pi-sidecar-dropped.yaml	
@@ -552,8 +556,8 @@ scripts/pages-content.test.ts	detects broken cross-page fragments	internal:repos
 scripts/pages-content.test.ts	detects duplicate IDs	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/pages-content.test.ts	rejects a reference that escapes the built site	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/pages-workflow.test.ts	Pages deploys on main pushes or manual dispatch and checks installer availability	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
-scripts/pages-workflow.test.ts	Pages installer probe requires HTTP 200 over HTTPS and fails closed on curl errors	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/pages-workflow.test.ts	Pages builds the site for the address it is served at	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/pages-workflow.test.ts	Pages installer probe requires HTTP 200 over HTTPS and fails closed on curl errors	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/prepare-release.test.ts	reads the top-level version	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/prepare-release.test.ts	rejects package.json without a version	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/prepare-release.test.ts	replaces only the version line and preserves the rest	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them

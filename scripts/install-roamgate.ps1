@@ -8,6 +8,11 @@
 # ROAMGATE_VERSION      X.Y.Z to install instead of the latest release
 # ROAMGATE_RELEASE_BASE_URL
 #                       a mirror holding the release assets in one directory
+# ROAMGATE_SKIP_HERDR   1: leave Herdr, the terminal server Roamgate runs
+#                       on, alone (`roamgate herdr setup` sets it up later)
+# ROAMGATE_HERDR_SERVICE
+#                       0: start Herdr in the background, not as a
+#                       per-user scheduled task
 #
 # The archive is checked against its published SHA-256, its VERSION and the
 # binary's --version, then roamgate.exe and roamgate-pi.exe replace the
@@ -212,5 +217,44 @@
   if (!$onPath) {
     Write-Output "Add $installDir to PATH to run roamgate directly, for example:"
     Write-Output "  [Environment]::SetEnvironmentVariable('Path', `"$installDir;`" + [Environment]::GetEnvironmentVariable('Path', 'User'), 'User')"
+  }
+
+  # Herdr: `roamgate herdr setup` installs the Herdr release this Roamgate
+  # verified (pinned version and SHA-256) when no herdr is found, then runs
+  # `herdr server` as a per-user scheduled task; when that fails, in the
+  # background. A failure leaves Roamgate installed and says what to run.
+  # Its output is passed through as lines (Windows PowerShell would turn a
+  # native command's stderr into errors).
+  function Invoke-Roamgate([string[]]$arguments) {
+    $ErrorActionPreference = 'Continue'
+    & $target @arguments 2>&1 | ForEach-Object {
+      if ($_ -is [Management.Automation.ErrorRecord]) { [Console]::Error.WriteLine($_.Exception.Message) }
+      else { [Console]::Out.WriteLine([string]$_) }
+    }
+    return ($LASTEXITCODE -eq 0)
+  }
+  if ($environment['ROAMGATE_SKIP_HERDR'] -eq '1') {
+    Write-Output "Skipped Herdr (ROAMGATE_SKIP_HERDR=1): run 'roamgate herdr setup' to set it up later."
+  } elseif ($platform -eq 'windows-arm64' -and !(Get-Command herdr.exe -ErrorAction SilentlyContinue)) {
+    Write-Output 'Herdr, the terminal server Roamgate runs on, has no Windows ARM64 release Roamgate can install.'
+    Write-Output "Install Herdr yourself if it runs here (https://herdr.dev), then run 'roamgate herdr setup';"
+    Write-Output 'or run Roamgate where Herdr runs: Linux, macOS or Windows x64.'
+  } else {
+    Write-Output 'Setting up Herdr, the terminal server Roamgate runs on...'
+    if ($environment['ROAMGATE_HERDR_SERVICE'] -eq '0') {
+      $herdrOk = Invoke-Roamgate @('herdr', 'setup', '--no-service')
+    } else {
+      $herdrOk = Invoke-Roamgate @('herdr', 'setup')
+      if (!$herdrOk) {
+        Write-Output 'No scheduled task could run Herdr: starting it in the background instead.'
+        $herdrOk = Invoke-Roamgate @('herdr', 'setup', '--no-service')
+        if ($herdrOk) {
+          Write-Output "Run 'roamgate herdr setup' again once a scheduled task can run it, so Herdr starts at logon."
+        }
+      }
+    }
+    if (!$herdrOk) {
+      [Console]::Error.WriteLine("Roamgate is installed, but Herdr could not be set up (see above). Fix that, then run 'roamgate herdr setup'; 'roamgate doctor' says what is wrong.")
+    }
   }
 }

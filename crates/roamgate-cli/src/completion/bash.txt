@@ -8,7 +8,7 @@ _roamgate() {
   fi
   case "${COMP_WORDS[1]}" in
     service) words="install status restart reload uninstall logs --force --follow --lines --help" ;;
-    herdr) words="setup status --help" ;;
+    herdr) words="setup status --no-service --help" ;;
     setup) words="voice --tier --speech --reread --tts --stock-voices --speaker --turn --text-turn --helper --verify --yes --json --help" ;;
     voice) words="profile gaming --by --now --reset --json --help" ;;
     doctor) words="--offline --json --help" ;;

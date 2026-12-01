@@ -19,13 +19,22 @@ const powershell = () =>
     "System32/WindowsPowerShell/v1.0/powershell.exe",
   );
 
-/** A Bun executable answering `--version` with `roamgate <version>`, and
- * `wait` by staying up until killed (10 minutes at most). */
+/** A Bun executable answering `--version` with `roamgate <version>`,
+ * `wait` by staying up until killed (10 minutes at most), and `herdr ...`
+ * by logging its words to FAKE_HERDR_LOG and exiting FAKE_HERDR_SETUP. */
 function compileFixture(root: string, version: string, outfile: string) {
   const source = join(root, `fixture-${version}.ts`);
   writeFileSync(
     source,
-    `if (process.argv[2] === "--version") console.log("roamgate ${version}"); else if (process.argv[2] === "wait") setTimeout(() => {}, 600_000); else process.exit(2);`,
+    `import { appendFileSync } from "node:fs";
+const [command, ...rest] = process.argv.slice(2);
+if (command === "--version") console.log("roamgate ${version}");
+else if (command === "wait") setTimeout(() => {}, 600_000);
+else if (command === "herdr") {
+  if (process.env.FAKE_HERDR_LOG) appendFileSync(process.env.FAKE_HERDR_LOG, [command, ...rest].join(" ") + "\\n");
+  process.exit(Number(process.env.FAKE_HERDR_SETUP ?? "0"));
+} else process.exit(2);
+`,
   );
   expect(
     Bun.spawnSync([
@@ -59,6 +68,7 @@ test.skipIf(process.platform !== "win32")(
       const platform = `windows-${arch === "Arm64" ? "arm64" : "x64"}`;
       const packageDir = `roamgate-${platform}`;
       const assets = join(root, "assets");
+      const herdrLog = join(root, "herdr.log");
       const installDir = join(root, "install dir");
       const binaries = join(root, "binaries");
       mkdirSync(assets);
@@ -155,6 +165,9 @@ test.skipIf(process.platform !== "win32")(
               ROAMGATE_RELEASE_BASE_URL: `http://127.0.0.1:${host!.port}`,
               ROAMGATE_INSTALL_DIR: installDir,
               ROAMGATE_VERSION: undefined,
+              ROAMGATE_SKIP_HERDR: undefined,
+              ROAMGATE_HERDR_SERVICE: undefined,
+              FAKE_HERDR_LOG: herdrLog,
               ...environment,
             },
             stdout: "pipe",
@@ -167,6 +180,14 @@ test.skipIf(process.platform !== "win32")(
           new Response(child.stderr).text(),
         ]);
         return { exitCode, stdout, stderr };
+      };
+      /** The `roamgate herdr ...` calls since the last look. */
+      const herdrCalls = () => {
+        const calls = existsSync(herdrLog)
+          ? readFileSync(herdrLog, "utf8").split("\n").filter(Boolean)
+          : [];
+        rmSync(herdrLog, { force: true });
+        return calls;
       };
       const installed = (name: string) =>
         Bun.spawnSync([join(installDir, name), "--version"])
@@ -182,6 +203,34 @@ test.skipIf(process.platform !== "win32")(
         `Installed roamgate 1.0.0 to ${join(installDir, "roamgate.exe")}`,
       );
       expect(names()).toEqual(["roamgate-pi.exe", "roamgate.exe"]);
+      // Then Herdr: set up on x64; on ARM64, which has no Herdr release,
+      // a plain note instead.
+      if (platform === "windows-x64") {
+        expect(ran.stdout).toContain(
+          "Setting up Herdr, the terminal server Roamgate runs on...",
+        );
+        expect(herdrCalls()).toEqual(["herdr setup"]);
+        // A failed scheduled task: the background start.
+        ran = await install({ FAKE_HERDR_SETUP: "1" });
+        expect(ran.exitCode, ran.stderr).toBe(0);
+        expect(ran.stdout).toContain(
+          "No scheduled task could run Herdr: starting it in the background instead.",
+        );
+        expect(ran.stderr).toContain(
+          "Roamgate is installed, but Herdr could not be set up",
+        );
+        expect(herdrCalls()).toEqual([
+          "herdr setup",
+          "herdr setup --no-service",
+        ]);
+      } else {
+        expect(ran.stdout).toContain("has no Windows ARM64 release");
+        expect(herdrCalls()).toEqual([]);
+      }
+      ran = await install({ ROAMGATE_SKIP_HERDR: "1" });
+      expect(ran.exitCode, ran.stderr).toBe(0);
+      expect(ran.stdout).toContain("Skipped Herdr (ROAMGATE_SKIP_HERDR=1)");
+      expect(herdrCalls()).toEqual([]);
 
       // Over a running roamgate.exe: renamed away, not overwritten.
       running = Bun.spawn([join(installDir, "roamgate.exe"), "wait"]);

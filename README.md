@@ -7,15 +7,14 @@
   </picture>
 </p>
 
-A **browser and PWA client** for [Herdr](https://herdr.dev) that brings your
-workspaces, coding agent sessions, terminals, files, and code reviews into one
+A **browser and PWA workspace** for your coding agents that brings their
+sessions, terminals, files, code reviews, and the work they owe you into one
 place. Check agent activity, inspect conversations, run commands, and review
 diffs from your browser. Work on any computer, then continue from your phone
-while Herdr keeps your sessions running.
+while your sessions keep running.
 
-**Requires a running Herdr server.** The machine Roamgate runs on needs
-nothing but the release archive: the native `roamgate` binary, written in Rust
-with the web app built in, and the bundled `roamgate-pi` helper Ranger uses for
+The machine Roamgate runs on needs nothing but the release archive: the
+native `roamgate` binary, written in Rust with the web app built in, and the bundled `roamgate-pi` helper Ranger uses for
 models other than Claude Code. Linux/macOS hosts it reaches over SSH need
 `python3` (standard library only) for agent features
 ([what an SSH host needs](docs/DEPLOYMENT.md#multiple-and-remote-herdr-connections)).
@@ -36,16 +35,17 @@ irm https://github.com/powerfooI/roamgate/releases/latest/download/install-roamg
 
 Then run `roamgate` and keep it running. In another terminal, `roamgate url`
 prints the login link (`http://localhost:8787/?token=...`): open it, and the
-token in it logs you in. Roamgate needs a running [Herdr](https://herdr.dev);
-`roamgate herdr setup` installs and starts it. `roamgate url --qr` shows a QR
-code for your phone, and `roamgate doctor` diagnoses problems.
+token in it logs you in. `roamgate url --qr` shows a QR code for your phone,
+and `roamgate doctor` diagnoses problems. The installer also sets up
+[Herdr](https://herdr.dev), the terminal multiplexer that keeps your sessions
+running, as a user service (`ROAMGATE_SKIP_HERDR=1` skips it).
 [Deployment](./docs/DEPLOYMENT.md#install-a-release) covers pinned versions,
 mirrors, services, and updates.
 
 Or let your coding agent (Claude Code, Codex, AGY, Pi...) do it: paste this
-line into it, and it runs the official installer, sets up Herdr, starts
-Roamgate and gives you the login link, asking before sudo, a service or
-listening beyond localhost.
+line into it, and it runs the official installer, starts Roamgate and gives
+you the login link, asking before sudo, a service or listening beyond
+localhost.
 
 ```text
 Install Roamgate on this machine by following https://thiblahute.github.io/roamgate/install-agent.md
@@ -53,10 +53,10 @@ Install Roamgate on this machine by following https://thiblahute.github.io/roamg
 
 ## Step away. Stay in flow.
 
-Start on any computer. Leave Herdr running, then continue in the same workspace
-from your phone.
+Start on any computer, then continue in the same workspace from your phone:
+your sessions keep running in between.
 
-[![Continue the same Herdr workspace from computer to phone with Roamgate][handoff-demo]][handoff-demo]
+[![Continue the same workspace from computer to phone with Roamgate][handoff-demo]][handoff-demo]
 
 ## Screenshots
 
@@ -165,7 +165,7 @@ by line, in Roamgate's reviews.
 
 An experimental workspace management assistant for desktop and mobile.
 Inspect workspace context, manage supported operations, and schedule background
-checks. Requires Herdr and the Roamgate bridge to be running.
+checks. It works while Roamgate runs.
 
 <table width="100%">
   <thead>

@@ -26,6 +26,7 @@ complete -c roamgate -n '__fish_seen_subcommand_from service' -l lines
 complete -c roamgate -n '__fish_seen_subcommand_from service' -l help
 complete -c roamgate -n __fish_use_subcommand -a herdr -d 'install, start and check the local Herdr server'
 complete -c roamgate -n '__fish_seen_subcommand_from herdr' -a 'setup status'
+complete -c roamgate -n '__fish_seen_subcommand_from herdr' -l no-service
 complete -c roamgate -n '__fish_seen_subcommand_from herdr' -l help
 complete -c roamgate -n __fish_use_subcommand -a setup -d 'set up voice chat: detect the hardware, download its models'
 complete -c roamgate -n '__fish_seen_subcommand_from setup' -a 'voice'

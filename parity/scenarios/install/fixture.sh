@@ -13,6 +13,8 @@
 #                  native-exit)
 #   PI_SIDECAR     1: the package has roamgate-pi beside the binary
 #   PLATFORM       the release's platform (default: this machine's)
+# The fake binary answers --version, `plugin version` and, as the
+# installer's Herdr step calls it, `herdr setup` (exit 0).
 set -eu
 product=$1
 os=$(uname -s)
@@ -35,6 +37,8 @@ if [ "\${1:-}" = "--version" ]; then echo "$product 9.8.7"; exit 0; fi
 if [ "\${1:-} \${2:-}" = "plugin version" ] && [ "$failure" != "native-command" ]; then
   echo "$product 9.8.7"; [ "$failure" != "native-exit" ]; exit \$?
 fi
+# The installer's Herdr step: \`herdr setup [--no-service]\` succeeds.
+if [ "\${1:-}" = herdr ]; then exit 0; fi
 exit 1
 SCRIPT
 chmod 755 "$assets/$package_dir/$product"

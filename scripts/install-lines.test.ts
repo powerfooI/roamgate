@@ -105,7 +105,7 @@ test("install-agent.md runs install.json's own lines, and only those", () => {
   expect(blocks).toEqual([
     ["bash", unix],
     ["powershell", windows],
-    ["bash", "roamgate herdr setup"],
+    ["bash", "roamgate herdr status"],
     ["bash", install.url],
   ]);
   // Every installer it names is the one install.json's lines download.

@@ -17,7 +17,7 @@
       "summary": "install, start and check the local Herdr server",
       "help": "help/herdr.txt",
       "actions": ["setup", "status"],
-      "flags": []
+      "flags": ["--no-service"]
     },
     "setup": {
       "summary": "set up voice chat: detect the hardware, download its models",

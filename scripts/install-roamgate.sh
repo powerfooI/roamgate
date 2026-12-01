@@ -6,6 +6,10 @@ github_repository="powerfooI/roamgate"
 custom_release_base="${ROAMGATE_RELEASE_BASE_URL-${HERDR_GUI_RELEASE_BASE_URL:-}}"
 install_dir="${ROAMGATE_INSTALL_DIR-${HERDR_GUI_INSTALL_DIR:-$HOME/.local/bin}}"
 requested_version="${ROAMGATE_VERSION-${HERDR_GUI_VERSION:-}}"
+# Herdr, the terminal server Roamgate runs on: set up unless skipped, as a
+# user service unless ROAMGATE_HERDR_SERVICE=0 (then in the background).
+skip_herdr="${ROAMGATE_SKIP_HERDR:-}"
+herdr_service="${ROAMGATE_HERDR_SERVICE:-1}"
 
 fail() {
   printf 'Roamgate installer: %s\n' "$*" >&2
@@ -280,6 +284,38 @@ if [ -n "$has_pi" ] && [ "$platform" = linux-x64-musl ]; then
   # Bun's musl build links the C++ runtime.
   printf 'roamgate-pi needs libstdc++ and libgcc (Alpine: apk add libstdc++ libgcc).\n'
 fi
+
+# Herdr: `roamgate herdr setup` installs the Herdr release this Roamgate
+# verified (pinned version and SHA-256) when no herdr is found, then runs
+# `herdr server` as a user service. Without a user service manager
+# (a container, no user bus), Herdr starts in the background instead.
+# A failure leaves Roamgate installed and says what to run.
+if [ "$skip_herdr" = 1 ]; then
+  printf 'Skipped Herdr (ROAMGATE_SKIP_HERDR=1): run `roamgate herdr setup` to set it up later.\n'
+elif [ -n "${SUDO_USER:-}" ] && [ "$(id -u 2>/dev/null || echo 1)" = 0 ]; then
+  printf 'Herdr runs as your own user, not root: run `roamgate herdr setup` as %s, without sudo.\n' "$SUDO_USER"
+else
+  printf 'Setting up Herdr, the terminal server Roamgate runs on...\n'
+  if [ "$herdr_service" = 0 ]; then
+    herdr_ok=""
+    "$target" herdr setup --no-service && herdr_ok=1
+  else
+    herdr_ok=""
+    if "$target" herdr setup; then
+      herdr_ok=1
+    else
+      printf 'No user service could run Herdr: starting it in the background instead.\n'
+      if "$target" herdr setup --no-service; then
+        herdr_ok=1
+        printf 'Run `roamgate herdr setup` again once a user service manager is available, so Herdr starts at login.\n'
+      fi
+    fi
+  fi
+  if [ -z "$herdr_ok" ]; then
+    printf 'Roamgate is installed, but Herdr could not be set up (see above). Fix that, then run `roamgate herdr setup`; `roamgate doctor` says what is wrong.\n' >&2
+  fi
+fi
+
 case ":${PATH:-}:" in
 *":$install_dir:"*) ;;
 *)
