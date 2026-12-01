@@ -24,14 +24,14 @@ function press(
   return (id: ShortcutId) => matchesShortcut(event, id, bindings, "mac");
 }
 
-test("Option-F reaches the overlay tab from inside the review, which stays", () => {
-  // Option-F on a Mac types "ƒ"; the key's code still names it.
-  expect(reviewKeyRoute(press("ƒ", "KeyF", { alt: true }), false)).toBe("app");
-  expect(reviewKeyRoute(press("ƒ", "KeyF", { alt: true }), true)).toBe("app");
+test("Option-O reaches the overlay tab from inside the review, which stays", () => {
+  // Option-O on a Mac types "ø"; the key's code still names it.
+  expect(reviewKeyRoute(press("ø", "KeyO", { alt: true }), false)).toBe("app");
+  expect(reviewKeyRoute(press("ø", "KeyO", { alt: true }), true)).toBe("app");
 });
 
-test("Option-Shift-F reaches the overlay only while it shows", () => {
-  const fullscreen = press("Ï", "KeyF", { alt: true, shift: true });
+test("Option-Shift-O reaches the overlay only while it shows", () => {
+  const fullscreen = press("Ø", "KeyO", { alt: true, shift: true });
   expect(reviewKeyRoute(fullscreen, true)).toBe("app");
   expect(reviewKeyRoute(fullscreen, false)).toBe("review");
 });
