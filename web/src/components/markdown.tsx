@@ -20,6 +20,7 @@ import {
 import { createPortal } from "react-dom";
 import { Lexer, Marked, type Tokens } from "marked";
 import { diagramMarkdown, endsInOpenFence } from "../diagramSource";
+import { useCommentIdLinks } from "../commentIdLinks";
 import { useForgeSlots } from "../forgeSlots";
 import { useDiagramSlots } from "./DiagramSlots";
 import {
@@ -928,6 +929,8 @@ export function MarkdownPreview({
 
   // A chat's merge and pull request references, as chips.
   const forgeChips = useForgeSlots(articleRef, html);
+  // Thread and comment ids written in it, linked (not in a file preview).
+  useCommentIdLinks(articleRef, html, documentPath === undefined);
 
   useEffect(() => {
     if (!onSelectionChange) return;

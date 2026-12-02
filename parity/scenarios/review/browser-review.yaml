@@ -72,6 +72,10 @@ steps:
     save: { thread: /result, comment: /result/comments/0/id }
   - expect_push: review
     socket: other
+  - call: review.locate
+    params: { ids: ["${comment}", nope, "00000000"] }
+    golden: locate
+    normalize: [hex-id]
   - call: review.edit
     params:
       {

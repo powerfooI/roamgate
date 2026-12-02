@@ -6,6 +6,19 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.74
+
+inventory: 5f8ae6b67419009d137ad5da6fb37adb8da82e8e38a74c23e4fbc4b3224f0459
+
+A page links the thread and comment ids a text names.
+
+- rpc `review.locate` (new): `{ids}` gives `{found}`, by each id
+  (8 hex digits or more, a whole id or an unambiguous prefix) that names a
+  thread or a comment of one of the connection's reviews: its `review`,
+  its `thread` and, for a comment's id, the `comment`. An id naming
+  nothing, or things in several reviews, is left out. Scenario:
+  `parity/scenarios/review/browser-review.yaml`. Family: review.
+
 ## 1.73
 
 inventory: 294c0b96b2739383e846401f5591177c8627365b456c6e60f5c11df5167ad473

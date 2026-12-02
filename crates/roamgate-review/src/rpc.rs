@@ -353,6 +353,21 @@ pub async fn handle_review_rpc(
             }
             service.activity(&asked).await
         }
+        // The threads and comments ids written in a text name (a chat's
+        // `[1a2b3c4d]`), for the page to link them.
+        "review.locate" => {
+            let ids: Vec<String> = raw
+                .get("ids")
+                .and_then(Value::as_array)
+                .map(|list| {
+                    list.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default();
+            Ok(json!({"found": service.locate_comments(connection.id(), &ids)}))
+        }
         "review.import" => to_json(service.import_session(&json!({
             "connectionId": connection.id(),
             "snapshot": raw.get("snapshot").cloned().unwrap_or(Value::Null),

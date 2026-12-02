@@ -419,3 +419,46 @@ fn pasted_images_decode_as_node_reads_base64() {
     assert_eq!(decode_base64("aG\nk=junk"), b"hi");
     assert_eq!(decode_base64("_-8"), vec![0xff, 0xef]);
 }
+
+#[tokio::test]
+async fn an_id_written_in_a_text_is_located_among_the_connection_s_reviews_only() {
+    let dir = roamgate_base::stale_temp::tempdir_until_thread_exit();
+    let service = service(dir.path(), false);
+    let local = Connection::new("local", "/repo");
+    let remote = Connection::new("remote", "/srv/repo");
+    let opened = call(
+        &service,
+        &local,
+        "review.open",
+        json!({"workspace_id": "w1", "target": {"kind": "worktree"}}),
+    )
+    .await
+    .unwrap();
+    let review = opened["session"]["id"].as_str().unwrap().to_owned();
+    let thread = call(
+        &service,
+        &local,
+        "review.thread.add",
+        json!({"session_id": review, "kind": "discussion", "text": "Why?"}),
+    )
+    .await
+    .unwrap();
+    let thread_id = thread["id"].as_str().unwrap().to_owned();
+    let comment_id = thread["comments"][0]["id"].as_str().unwrap().to_owned();
+    let short = |id: &str| id[..8].to_owned();
+    let asked = json!({"ids": [short(&comment_id), thread_id, "0000000000", "abc", "zzzzzzzz"]});
+    let found = call(&service, &local, "review.locate", asked.clone())
+        .await
+        .unwrap();
+    assert_eq!(
+        found["found"],
+        json!({
+            short(&comment_id): {"review": review, "thread": thread_id, "comment": comment_id},
+            thread_id.clone(): {"review": review, "thread": thread_id},
+        })
+    );
+    let other = call(&service, &remote, "review.locate", asked)
+        .await
+        .unwrap();
+    assert_eq!(other["found"], json!({}));
+}

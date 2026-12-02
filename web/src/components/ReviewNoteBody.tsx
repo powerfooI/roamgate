@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 import { endsInOpenFence } from "../diagramSource";
+import { useCommentIdLinks } from "../commentIdLinks";
 import { useForgeSlots } from "../forgeSlots";
 import type { FileLink, FileLinkScope } from "../reviewFileLinks";
 import {
@@ -687,6 +688,8 @@ export function NoteBody({
   );
   // A chat's merge and pull request references, as chips.
   const forgeChips = useForgeSlots(rootRef, html.join("\u0000"));
+  // Thread and comment ids written in it, linked to them.
+  useCommentIdLinks(rootRef, html.join("\u0000"));
   const notesByPart = useMemo(() => {
     const byPart = new Map<number, ReactNode[]>();
     for (const note of parts?.notes ?? []) {

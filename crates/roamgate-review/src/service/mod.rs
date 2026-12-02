@@ -1513,7 +1513,57 @@ impl ReviewService {
             .collect();
         Ok((owners.len() == 1).then(|| owners[0].id.clone()))
     }
+
+    /// The threads and comments the given ids (or unambiguous prefixes of
+    /// at least [`LOCATE_MIN_ID`] hex digits) name among the connection's
+    /// reviews, by id: the review, the thread and, for a comment's id, the
+    /// comment. An id naming nothing, or several, is left out.
+    pub fn locate_comments(&self, connection_id: &str, ids: &[String]) -> Map<String, Value> {
+        let state = self.0.lock();
+        let mut found = Map::new();
+        for id in ids.iter().take(LOCATE_MAX_IDS) {
+            if id.len() < LOCATE_MIN_ID
+                || id.len() > 64
+                || !id.bytes().all(|byte| byte.is_ascii_hexdigit())
+                || found.contains_key(id)
+            {
+                continue;
+            }
+            let asked = id.to_ascii_lowercase();
+            let asked_value = Value::String(asked.clone());
+            let mut hits = state
+                .sessions
+                .values()
+                .filter(|session| session.connection_id == connection_id)
+                .filter_map(|session| {
+                    locate_in(
+                        state
+                            .threads
+                            .get(&session.id)
+                            .into_iter()
+                            .flat_map(|m| m.values()),
+                        Some(&asked_value),
+                    )
+                    .ok()
+                    .map(|located| (session.id.clone(), located))
+                });
+            let (Some((review, located)), None) = (hits.next(), hits.next()) else {
+                continue;
+            };
+            let mut place = json!({"review": review, "thread": located.thread_id});
+            if located.comment_id.starts_with(&asked) {
+                place["comment"] = json!(located.comment_id);
+            }
+            found.insert(id.clone(), place);
+        }
+        found
+    }
 }
+
+/// The shortest id [`ReviewService::locate_comments`] looks for.
+pub const LOCATE_MIN_ID: usize = 8;
+/// The most ids one [`ReviewService::locate_comments`] call looks for.
+pub const LOCATE_MAX_IDS: usize = 200;
 
 /// Whether the user's comments go to the agent by themselves.
 pub(crate) fn sends_by_itself(target: &ReviewSession) -> bool {
