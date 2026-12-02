@@ -10,7 +10,7 @@ use futures_util::FutureExt;
 use indexmap::IndexMap;
 use serde_json::Value;
 
-use super::{BoxFut, ReviewService, SharedTask, field, rendered_file};
+use super::{BoxFut, ReviewService, SharedTask, field, pending, rendered_file};
 use crate::anchors::changes::{combined_anchor, entry_anchored};
 use crate::anchors::commit::{
     CommitMove, line_in_file, moved_anchor, rewritten_commit, rewritten_out,
@@ -82,7 +82,7 @@ impl ReviewService {
         if !matches!(target.target, ReviewTarget::Worktree) {
             return ready;
         }
-        if let Some(running) = state.migrating.get(id).cloned() {
+        if let Some(running) = pending(&mut state.migrating, id) {
             state.migrate_again.insert(id.to_owned());
             return running;
         }
@@ -162,8 +162,10 @@ impl ReviewService {
                 this.migrate_task(&key).await;
             }
         });
-        let shared = task.shared();
-        state.migrating.insert(id.to_owned(), shared.clone());
+        let shared = self.background(task);
+        if let Some(weak) = shared.downgrade() {
+            state.migrating.insert(id.to_owned(), weak);
+        }
         shared
     }
 
@@ -207,7 +209,7 @@ impl ReviewService {
         {
             return ready;
         }
-        if let Some(running) = state.reanchoring_file.get(id).cloned() {
+        if let Some(running) = pending(&mut state.reanchoring_file, id) {
             if asked {
                 state.reanchor_file_again.insert(id.to_owned());
             }
@@ -292,8 +294,10 @@ impl ReviewService {
                 this.reanchor_file_task(&key, true, None).await;
             }
         });
-        let shared = task.shared();
-        state.reanchoring_file.insert(id.to_owned(), shared.clone());
+        let shared = self.background(task);
+        if let Some(weak) = shared.downgrade() {
+            state.reanchoring_file.insert(id.to_owned(), weak);
+        }
         shared
     }
 
@@ -315,8 +319,8 @@ impl ReviewService {
             {
                 return;
             }
-            if let Some(running) = state.rewriting.get(id) {
-                running.clone()
+            if let Some(running) = pending(&mut state.rewriting, id) {
+                running
             } else {
                 let this = self.clone();
                 let key = id.to_owned();
@@ -324,8 +328,10 @@ impl ReviewService {
                     this.rewrite_pass(&target, list).await;
                     this.0.lock().rewriting.remove(&key);
                 });
-                let shared = task.shared();
-                state.rewriting.insert(id.to_owned(), shared.clone());
+                let shared = self.background(task);
+                if let Some(weak) = shared.downgrade() {
+                    state.rewriting.insert(id.to_owned(), weak);
+                }
                 shared
             }
         };

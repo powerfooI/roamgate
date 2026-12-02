@@ -252,7 +252,6 @@ async fn a_note_read_back_compiles_word_for_word_as_it_did() {
         order.into_iter().map(|(_, body)| body).collect::<Vec<_>>(),
         vec!["On the file", "Why int?", "Fix this"]
     );
-    quiesce(&service).await;
 }
 
 #[tokio::test]

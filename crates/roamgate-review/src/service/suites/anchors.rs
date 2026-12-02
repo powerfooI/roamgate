@@ -896,7 +896,6 @@ async fn threads_on_an_amended_commit_follow_it_onto_the_new_commit_and_their_li
         .await
         .unwrap();
     assert!(pushes.lock().unwrap().is_empty());
-    quiesce(&service).await;
 }
 
 #[tokio::test]

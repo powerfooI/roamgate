@@ -21,7 +21,7 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use futures_util::future::Shared;
+use futures_util::future::{FutureExt, Shared, WeakShared};
 use indexmap::{IndexMap, IndexSet};
 use roamgate_base::clock::SharedClock;
 use serde::Serialize;
@@ -59,8 +59,23 @@ use crate::prompts::{AgentPrompts, Publish};
 use crate::storage::ReviewStorage;
 
 pub(crate) type SharedTask = Shared<BoxFut<()>>;
-/// A listing of a review's commits, shared by those who ask meanwhile.
-pub(crate) type CommitListing = Shared<BoxFut<Result<Vec<ReviewCommit>, LoadError>>>;
+/// A background task as the service's state keeps it: weakly, so a task
+/// no one runs any more (its runtime gone) does not keep the service, and
+/// its reviews.sqlite, alive through the state that names it.
+pub(crate) type PendingTask = WeakShared<BoxFut<()>>;
+
+/// The running task of `id` in `tasks`, forgetting one that was dropped
+/// before it finished.
+pub(crate) fn pending(tasks: &mut HashMap<String, PendingTask>, id: &str) -> Option<SharedTask> {
+    let running = tasks.get(id)?.upgrade();
+    if running.is_none() {
+        tasks.remove(id);
+    }
+    running
+}
+/// A listing of a review's commits, shared by those who ask meanwhile;
+/// the state keeps it weakly, as a [`PendingTask`].
+pub(crate) type PendingListing = WeakShared<BoxFut<Result<Vec<ReviewCommit>, LoadError>>>;
 
 /// How long a branch's merge request, or its absence, is remembered.
 pub(crate) const FIND_TTL_MS: i64 = 5 * 60_000;
@@ -145,17 +160,17 @@ pub(crate) struct State {
     pub searching: IndexSet<String>,
     pub search_timer: bool,
     pub search_running: bool,
-    pub migrating: HashMap<String, SharedTask>,
+    pub migrating: HashMap<String, PendingTask>,
     pub migrate_again: HashSet<String>,
     pub migration_retry_at: HashMap<String, i64>,
     pub migration_tried: HashSet<String>,
-    pub reanchoring_file: HashMap<String, SharedTask>,
+    pub reanchoring_file: HashMap<String, PendingTask>,
     pub reanchor_file_again: HashSet<String>,
     pub file_read_at: HashMap<String, i64>,
     pub rewrite_tried: HashMap<String, String>,
     pub rewrite_read_at: HashMap<String, i64>,
-    pub rewriting: HashMap<String, SharedTask>,
-    pub listing: HashMap<String, (u64, CommitListing)>,
+    pub rewriting: HashMap<String, PendingTask>,
+    pub listing: HashMap<String, (u64, PendingListing)>,
     pub queues: HashMap<String, Arc<tokio::sync::Mutex<()>>>,
     pub next: u64,
 }
@@ -566,6 +581,8 @@ pub(crate) struct Inner {
     pub delivery_delay_ms: u64,
     pub retry_delay_ms: u64,
     pub agent_search_ms: u64,
+    /// Set once by [`ReviewService::close`]: the background tasks stop.
+    pub closed: tokio::sync::watch::Sender<bool>,
 }
 
 /// The review service.
@@ -828,6 +845,7 @@ impl ReviewService {
             retry_delay_ms: options.retry_delay_ms.unwrap_or(15_000),
             agent_search_ms: options.agent_search_ms.unwrap_or(20_000),
             storage: Mutex::new(options.storage),
+            closed: tokio::sync::watch::Sender::new(false),
         };
         let service = Self(Arc::new(inner));
         service.load();
@@ -885,11 +903,34 @@ impl ReviewService {
         &self.0.prompts
     }
 
+    /// Stops the service's work before reviews.sqlite is opened again:
+    /// its pending rewrite, migration and reanchor tasks end at once, so
+    /// none keeps the service, and the database open, once its last
+    /// handle is dropped (Windows cannot replace or remove an open file).
     pub fn close(&self) {
         let mut state = self.0.lock();
         state.deliveries.clear();
         state.searching.clear();
         state.search_timer = false;
+        state.migrating.clear();
+        state.reanchoring_file.clear();
+        state.rewriting.clear();
+        state.listing.clear();
+        drop(state);
+        self.0.closed.send_replace(true);
+    }
+
+    /// `work` as a task the state keeps: it stops when the service closes,
+    /// dropping what it holds of the service.
+    pub(crate) fn background(&self, work: BoxFut<()>) -> SharedTask {
+        let mut closed = self.0.closed.subscribe();
+        let task: BoxFut<()> = Box::pin(async move {
+            tokio::select! {
+                () = work => {}
+                _ = closed.wait_for(|closed| *closed) => {}
+            }
+        });
+        task.shared()
     }
 
     fn session(&self, params: &Value) -> ReviewResult<ReviewSession> {

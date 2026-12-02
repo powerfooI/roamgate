@@ -1,6 +1,7 @@
 //! server/src/review/service.test.ts: the cases the first port left.
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use indexmap::IndexMap;
 use serde_json::{Value, json};
@@ -1605,4 +1606,73 @@ async fn local_from_a_merge_requests_review_is_a_local_review_of_its_branch() {
         .unwrap();
     assert_eq!(found["mergeRequest"]["number"], json!(10046));
     assert_eq!(found["localReviews"], json!([local.id]));
+}
+
+/// A host whose commit listing never answers: a rewrite pass started on it
+/// stays pending.
+fn stuck_listing() -> Host {
+    Host {
+        commits: Some(Box::new(|_| {
+            Box::pin(async {
+                std::future::pending::<()>().await;
+                Ok(Vec::new())
+            })
+        })),
+        ..Host::default()
+    }
+}
+
+#[tokio::test]
+async fn closing_the_service_ends_a_pending_rewrite_and_lets_reviews_sqlite_go() {
+    let Kit {
+        dir: _dir, service, ..
+    } = kit(stuck_listing(), Options::default());
+    let id = open_range(&service).id;
+    let pending = tokio::spawn({
+        let service = service.clone();
+        async move { service.reanchor_rewritten(&json!({"sessionId": id})).await }
+    });
+    sleep(20).await;
+    assert_eq!(service.0.lock().rewriting.len(), 1);
+    service.close();
+    tokio::time::timeout(Duration::from_secs(5), pending)
+        .await
+        .expect("the rewrite ends once the service closes")
+        .unwrap()
+        .unwrap();
+    assert!(service.0.lock().rewriting.is_empty());
+    let weak = Arc::downgrade(&service.0);
+    drop(service);
+    assert!(
+        weak.upgrade().is_none(),
+        "nothing keeps the closed service, and its reviews.sqlite, open"
+    );
+}
+
+#[test]
+fn a_pending_rewrite_its_runtime_dropped_does_not_keep_the_service() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let Kit {
+        dir: _dir, service, ..
+    } = runtime.block_on(async { kit(stuck_listing(), Options::default()) });
+    runtime.block_on(async {
+        let id = open_range(&service).id;
+        tokio::spawn({
+            let service = service.clone();
+            async move { service.reanchor_rewritten(&json!({"sessionId": id})).await }
+        });
+        sleep(20).await;
+    });
+    assert_eq!(service.0.lock().rewriting.len(), 1);
+    // Its tasks go with it, unfinished.
+    drop(runtime);
+    let weak = Arc::downgrade(&service.0);
+    drop(service);
+    assert!(
+        weak.upgrade().is_none(),
+        "the state's record of the task does not keep the service"
+    );
 }

@@ -74,8 +74,12 @@ impl ReviewService {
     ) -> Result<Vec<ReviewCommit>, LoadError> {
         let (id, shared) = {
             let mut state = self.0.lock();
-            match state.listing.get(&target.id) {
-                Some((id, list)) => (*id, list.clone()),
+            let running = match state.listing.get(&target.id) {
+                Some((id, list)) => list.upgrade().map(|list| (*id, list)),
+                None => None,
+            };
+            match running {
+                Some(running) => running,
                 None => {
                     let Some(load) = self.0.host.load_commits(target) else {
                         return Ok(Vec::new());
@@ -86,13 +90,18 @@ impl ReviewService {
                         Box::pin(async move { this.read_checkout(&owned, load).await });
                     let list = future.shared();
                     let id = state.next();
-                    state.listing.insert(target.id.clone(), (id, list.clone()));
+                    if let Some(weak) = list.downgrade() {
+                        state.listing.insert(target.id.clone(), (id, weak));
+                    }
                     let this = self.clone();
                     let key = target.id.clone();
                     let done = list.clone();
+                    let mut closed = self.0.closed.subscribe();
                     tokio::spawn(async move {
-                        let _ = done.await;
-                        this.listing_done(&key, id);
+                        tokio::select! {
+                            _ = done => this.listing_done(&key, id),
+                            _ = closed.wait_for(|closed| *closed) => {}
+                        }
                     });
                     (id, list)
                 }
