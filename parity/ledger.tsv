@@ -556,6 +556,7 @@ scripts/pages-content.test.ts	detects broken cross-page fragments	internal:repos
 scripts/pages-content.test.ts	detects duplicate IDs	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/pages-content.test.ts	rejects a reference that escapes the built site	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/pages-content.test.ts	product illustrations are real screenshots, not hand-made mockups	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/pages-content.test.ts	shortcuts are marked up once and spelled for the visitor's platform	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/pages-workflow.test.ts	Pages deploys on main pushes or manual dispatch and checks installer availability	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/pages-workflow.test.ts	Pages builds the site for the address it is served at	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/pages-workflow.test.ts	Pages installer probe requires HTTP 200 over HTTPS and fails closed on curl errors	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
