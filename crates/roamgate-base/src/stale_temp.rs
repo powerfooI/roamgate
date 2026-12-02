@@ -10,6 +10,13 @@
 //! for the Unix socket paths under it), and a run first removes the ones of
 //! its prefix whose process is gone and that no process still names in its
 //! arguments (an SSH master a dead run left, its control socket in there).
+//!
+//! The pid alone cannot tell: a run in another PID namespace (a sandboxed
+//! agent's shell, a container sharing /tmp) has a pid that means nothing
+//! here, and on 2026-12-01 a run removed such a live run's directory under
+//! it. So a run also holds an exclusive lock on [`OWNER_LOCK`] in its
+//! directory while it lives: the kernel drops it with the process, whatever
+//! its namespace, and a directory whose lock another holds is never removed.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -22,6 +29,26 @@ pub const UNOWNED_GRACE: Duration = Duration::from_secs(6 * 60 * 60);
 /// A file in a run's directory kept on purpose (`PARITY_KEEP`): it goes
 /// as one without its process does, a few hours old, not with the next run.
 pub const KEPT_MARKER: &str = ".kept";
+
+/// The file in a run's directory its process holds locked while it lives.
+pub const OWNER_LOCK: &str = ".owner.lock";
+
+/// A directory without [`OWNER_LOCK`] (an older run's, or one being made)
+/// whose process looks gone is left this long: the lock comes right after
+/// the directory.
+pub const UNLOCKED_GRACE: Duration = Duration::from_secs(60);
+
+/// Whether a run's process holds `dir`'s [`OWNER_LOCK`]: None when the
+/// directory has none.
+fn lock_held(dir: &Path) -> Option<bool> {
+    let file = std::fs::File::open(dir.join(OWNER_LOCK)).ok()?;
+    Some(match file.try_lock() {
+        Ok(()) => false,
+        Err(std::fs::TryLockError::WouldBlock) => true,
+        // Cannot tell: as held, kept.
+        Err(std::fs::TryLockError::Error(_)) => true,
+    })
+}
 
 /// The process `name` (under `prefix`) says made it, if it says one.
 fn owner(prefix: &str, name: &str) -> Option<i32> {
@@ -112,15 +139,27 @@ fn sweep_at(prefix: &str, root: &Path, now: SystemTime) -> Vec<PathBuf> {
             if !name.starts_with(prefix) {
                 return None;
             }
-            let kept = entry.path().join(KEPT_MARKER).exists();
-            let gone = match owner(prefix, &name).filter(|_| !kept) {
-                Some(pid) => pid as u32 != std::process::id() && !pid_alive(pid),
-                None => entry
+            let path = entry.path();
+            let age = || {
+                entry
                     .metadata()
                     .and_then(|meta| meta.modified())
                     .ok()
                     .and_then(|modified| now.duration_since(modified).ok())
-                    .is_some_and(|age| age >= UNOWNED_GRACE),
+            };
+            let older = |grace: Duration| age().is_some_and(|age| age >= grace);
+            let kept = path.join(KEPT_MARKER).exists();
+            let gone = if kept {
+                older(UNOWNED_GRACE)
+            } else {
+                let pid_gone = |pid: i32| pid as u32 != std::process::id() && !pid_alive(pid);
+                match (lock_held(&path), owner(prefix, &name)) {
+                    (Some(true), _) => false,
+                    // Its process is gone, whatever namespace it ran in.
+                    (Some(false), _) => true,
+                    (None, Some(pid)) => pid_gone(pid) && older(UNLOCKED_GRACE),
+                    (None, None) => older(UNOWNED_GRACE),
+                }
             };
             gone.then(|| entry.path())
         })
@@ -141,14 +180,41 @@ fn sweep_at(prefix: &str, root: &Path, now: SystemTime) -> Vec<PathBuf> {
         .collect()
 }
 
-/// A new directory `<prefix><pid>-XX` under `root`, removed when dropped,
-/// once the dead runs' of that prefix are removed.
-pub fn run_tempdir(prefix: &str, root: &Path) -> std::io::Result<tempfile::TempDir> {
+/// A run's directory (see [`run_tempdir`]): removed when dropped, its
+/// [`OWNER_LOCK`] held until then.
+pub struct RunTempDir {
+    // Declared first, dropped first: Windows removes no open file.
+    lock: Option<std::fs::File>,
+    dir: tempfile::TempDir,
+}
+
+impl RunTempDir {
+    pub fn path(&self) -> &Path {
+        self.dir.path()
+    }
+
+    /// Leaves the directory, unlocked, for the sweep to remove by its age
+    /// (with [`KEPT_MARKER`]) or as a dead run's.
+    pub fn keep(mut self) -> PathBuf {
+        drop(self.lock.take());
+        self.dir.keep()
+    }
+}
+
+/// A new directory `<prefix><pid>-XX` under `root`, locked by this process
+/// and removed when dropped, once the dead runs' of that prefix are removed.
+pub fn run_tempdir(prefix: &str, root: &Path) -> std::io::Result<RunTempDir> {
     sweep(prefix, root);
-    tempfile::Builder::new()
+    let dir = tempfile::Builder::new()
         .prefix(&format!("{prefix}{}-", pid_tag(std::process::id())))
         .rand_bytes(2)
-        .tempdir_in(root)
+        .tempdir_in(root)?;
+    let lock = std::fs::File::create(dir.path().join(OWNER_LOCK))?;
+    lock.lock()?;
+    Ok(RunTempDir {
+        lock: Some(lock),
+        dir,
+    })
 }
 
 /// The directories [`tempdir_until_thread_exit`] made, removed again when

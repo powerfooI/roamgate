@@ -206,9 +206,8 @@ clones as workspaces, Codex and Kimi panes, a static `bun test` screen),
 whose fake Claude edits `tasks.ts`, is switched to the fake AGY with
 `agent_chat.switch_agent`, and stops on AGY's `run_command` permission. The
 agents' transcripts are written in their own formats beside the run, so the
-chat reads them as it reads a real session's. Set `TMPDIR` to a directory of
-its own (other parity runs remove `/tmp/rgp-*` directories they do not own),
-and keep it neutral: the workspace paths show in the UI. The sidebar and
+chat reads them as it reads a real session's. Set `TMPDIR` to a neutral
+directory of its own: the workspace paths show in the UI. The sidebar and
 terminal shots are clips of the 1600 x 1000 capture at DPR 2.
 
 ## Computer-to-Phone Animation

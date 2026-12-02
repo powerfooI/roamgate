@@ -187,7 +187,7 @@ struct Server {
 }
 
 pub struct Run {
-    _dir: Option<tempfile::TempDir>,
+    _dir: Option<roamgate_base::stale_temp::RunTempDir>,
     pub root: PathBuf,
     pub home: PathBuf,
     pub fakes_dir: PathBuf,

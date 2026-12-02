@@ -15,6 +15,12 @@ fn dead_pid() -> i32 {
     pid
 }
 
+/// A directory as a run left it when its process died: its lock, free.
+fn dead_run_dir(path: &Path) {
+    std::fs::create_dir_all(path).unwrap();
+    std::fs::write(path.join(OWNER_LOCK), "").unwrap();
+}
+
 fn names(root: &Path) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(root)
         .unwrap()
@@ -29,7 +35,8 @@ fn a_dead_run_s_directory_goes_a_live_run_s_stays() {
     let root = tempfile::tempdir().unwrap();
     let dead = format!("rt-{}-aaaaaa", tag(dead_pid()));
     let live = format!("rt-{}-bbbbbb", pid_tag(std::process::id()));
-    std::fs::create_dir_all(root.path().join(&dead).join("inside")).unwrap();
+    dead_run_dir(&root.path().join(&dead).join("inside"));
+    dead_run_dir(&root.path().join(&dead));
     std::fs::create_dir(root.path().join(&live)).unwrap();
     std::fs::create_dir(root.path().join("other-1-cccccc")).unwrap();
     assert_eq!(sweep("rt-", root.path()), vec![root.path().join(&dead)]);
@@ -72,7 +79,7 @@ fn a_dead_run_s_directory_a_process_still_names_stays() {
     let root = tempfile::tempdir().unwrap();
     let name = format!("rt-{}-dddddd", tag(dead_pid()));
     let dir = root.path().join(&name);
-    std::fs::create_dir(&dir).unwrap();
+    dead_run_dir(&dir);
     let mut holder = std::process::Command::new("sh")
         .args(["-c", "sleep 30; :", "sh"])
         .arg(dir.join("control.sock"))
@@ -91,7 +98,7 @@ fn a_dead_run_s_directory_a_process_still_names_stays() {
 fn a_run_s_directory_names_its_process_and_goes_when_dropped() {
     let root = tempfile::tempdir().unwrap();
     let dead = format!("rt-{}-eeeeee", tag(dead_pid()));
-    std::fs::create_dir(root.path().join(&dead)).unwrap();
+    dead_run_dir(&root.path().join(&dead));
     let made = run_tempdir("rt-", root.path()).unwrap();
     let name = made
         .path()
@@ -104,8 +111,92 @@ fn a_run_s_directory_names_its_process_and_goes_when_dropped() {
         "{name}"
     );
     assert_eq!(names(root.path()), vec![name]);
+    assert!(made.path().join(OWNER_LOCK).exists());
     drop(made);
     assert!(names(root.path()).is_empty());
+}
+
+/// A run in another PID namespace (a sandboxed agent's shell) has a pid
+/// that is dead, or someone else's, here: its lock keeps its directory.
+#[test]
+fn a_live_run_s_directory_stays_whatever_pid_its_name_says() {
+    let root = tempfile::tempdir().unwrap();
+    let made = run_tempdir("rt-", root.path()).unwrap();
+    // As seen from another namespace: a pid nobody has here.
+    let foreign = root.path().join(format!("rt-{}-zz", tag(dead_pid())));
+    std::fs::rename(made.path(), &foreign).unwrap();
+    let later = std::fs::metadata(&foreign).unwrap().modified().unwrap()
+        + UNOWNED_GRACE
+        + Duration::from_secs(60);
+    assert!(sweep_at("rt-", root.path(), later).is_empty());
+    assert!(foreign.join(OWNER_LOCK).exists());
+    // Its process gone (the lock with it), the next run removes it.
+    drop(made);
+    assert_eq!(sweep_once_free("rt-", root.path()), vec![foreign.clone()]);
+}
+
+/// [`sweep`] once nothing holds a freed lock any more: a child another
+/// test's thread spawns holds this process' descriptors (and so their
+/// locks) until it runs its program.
+fn sweep_once_free(prefix: &str, root: &Path) -> Vec<PathBuf> {
+    for _ in 0..100 {
+        let removed = sweep(prefix, root);
+        if !removed.is_empty() {
+            return removed;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    Vec::new()
+}
+
+/// Two runs at once, each sweeping as it starts: neither removes the
+/// other's directory, held by another process.
+#[cfg(unix)]
+#[test]
+fn two_runs_at_once_keep_each_other_s_directories() {
+    if let Some(root) = std::env::var_os("STALE_TEMP_TEST_CHILD_ROOT") {
+        let made = run_tempdir("rt-", Path::new(&root)).unwrap();
+        println!("{}", made.path().display());
+        let mut line = String::new();
+        std::io::stdin().read_line(&mut line).unwrap();
+        return;
+    }
+    use std::io::{BufRead, Write};
+    let root = tempfile::tempdir().unwrap();
+    let mut other = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "stale_temp::tests::two_runs_at_once_keep_each_other_s_directories",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env("STALE_TEMP_TEST_CHILD_ROOT", root.path())
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = std::io::BufReader::new(other.stdout.take().unwrap()).lines();
+    let theirs = loop {
+        // After libtest's own `test ... ` on the same line.
+        let line = lines.next().unwrap().unwrap();
+        if let Some(at) = line.find(root.path().to_str().unwrap()) {
+            break PathBuf::from(&line[at..]);
+        }
+    };
+    // Named as if from another namespace: a pid dead here.
+    let foreign = root.path().join(format!("rt-{}-zz", tag(dead_pid())));
+    std::fs::rename(&theirs, &foreign).unwrap();
+    let ours = run_tempdir("rt-", root.path()).unwrap();
+    let later = std::fs::metadata(&foreign).unwrap().modified().unwrap()
+        + UNOWNED_GRACE
+        + Duration::from_secs(60);
+    assert!(sweep_at("rt-", root.path(), later).is_empty());
+    assert!(foreign.exists() && ours.path().exists());
+    writeln!(other.stdin.take().unwrap()).unwrap();
+    assert!(other.wait().unwrap().success());
+    // The other run gone, ours removes what it could not.
+    assert_eq!(sweep_once_free("rt-", root.path()), vec![foreign]);
+    drop(ours);
 }
 
 #[test]
