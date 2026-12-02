@@ -645,7 +645,7 @@ async fn defers_large_automatic_patches_before_transfer_while_explicit_requests_
 }
 
 #[tokio::test]
-async fn counts_untracked_files_with_one_command_per_batch_over_ssh() {
+async fn counts_untracked_files_with_one_command_over_ssh() {
     let names = ["a.txt", "b.txt", "c.txt"];
     let runner = Scripted::new(move |request: &Request| {
         let command = text(request);
@@ -668,16 +668,16 @@ async fn counts_untracked_files_with_one_command_per_batch_over_ssh() {
     )
     .await
     .unwrap();
-    let numstat: Vec<String> = runner
+    let numstat: Vec<Request> = runner
         .calls()
-        .iter()
-        .map(text)
-        .filter(|c| c.contains("--no-index"))
+        .into_iter()
+        .filter(|c| text(c).contains("--no-index"))
         .collect();
     assert_eq!(numstat.len(), 1);
-    for name in names {
-        assert!(numstat[0].contains(name));
-    }
+    assert_eq!(
+        numstat[0].input.as_deref(),
+        Some(&b"a.txt\0b.txt\0c.txt\0"[..])
+    );
     let counted: Vec<(String, Value)> = result["entries"]
         .as_array()
         .unwrap()
@@ -696,21 +696,6 @@ async fn counts_untracked_files_with_one_command_per_batch_over_ssh() {
             ("b.txt".to_owned(), json!(2)),
             ("c.txt".to_owned(), json!(3)),
         ]
-    );
-}
-
-#[test]
-fn spreads_a_few_local_untracked_files_over_the_commands_that_run_at_once() {
-    assert_eq!(untracked_batch_size(8, None), 2);
-    assert_eq!(untracked_batch_size(3, None), 1);
-    assert_eq!(untracked_batch_size(0, None), 1);
-    assert_eq!(
-        untracked_batch_size(GIT_UNTRACKED_NUMSTAT_MAX_FILES, None),
-        GIT_UNTRACKED_NUMSTAT_BATCH_SIZE
-    );
-    assert_eq!(
-        untracked_batch_size(8, Some("remote.example")),
-        GIT_UNTRACKED_NUMSTAT_BATCH_SIZE
     );
 }
 
@@ -778,7 +763,7 @@ async fn a_local_summary_runs_no_login_shell_and_no_per_file_stat_script() {
             .iter()
             .filter(|argv| argv.join(" ").contains("--no-index"))
             .count(),
-        GIT_UNTRACKED_NUMSTAT_CONCURRENCY
+        1
     );
 }
 
@@ -916,9 +901,7 @@ async fn overlapping_refreshes_each_return_complete_untracked_counts() {
     )
     .await
     .unwrap();
-    let batches = names.len().div_ceil(GIT_UNTRACKED_NUMSTAT_BATCH_SIZE);
-    assert!(batches > GIT_UNTRACKED_NUMSTAT_CONCURRENCY);
-    assert_eq!(numstat_commands.load(Ordering::SeqCst), batches);
+    assert_eq!(numstat_commands.load(Ordering::SeqCst), 1);
     let entries = result["entries"].as_array().unwrap();
     assert_eq!(entries.len(), names.len());
     assert!(entries.iter().all(|e| e["additions"] == 1));
@@ -1390,7 +1373,8 @@ async fn returns_a_usable_summary_token_when_a_newer_step_completes_mid_request(
     let cx = Hooked::context(move |request| {
         let (gate, block) = (hook_gate.clone(), hook_block.clone());
         async move {
-            if text(&request).contains("diff --name-status") && block.swap(false, Ordering::SeqCst)
+            if text(&request).contains("diff --numstat --raw")
+                && block.swap(false, Ordering::SeqCst)
             {
                 gate.wait().await;
             }
@@ -1942,4 +1926,113 @@ async fn a_last_step_read_during_a_turn_waits_for_the_turns_baseline() {
     assert!(diff.contains("-first turn"), "{diff}");
     assert!(diff.contains("+second turn"), "{diff}");
     baselines.dispose().await;
+}
+
+#[test]
+fn splits_a_listing_into_name_status_numstat_and_blobs() {
+    let a = "1".repeat(40);
+    let b = "2".repeat(40);
+    let zero = "0".repeat(40);
+    let output = format!(
+        ":100644 100644 {a} {b} M\tsrc/a.ts\n\
+         :000000 100644 {zero} {b} A\t\"new\\tname.txt\"\n\
+         :100644 100644 {a} {b} R087\told.txt\tdir/new.txt\n\
+         3\t1\tsrc/a.ts\n\
+         2\t0\t\"new\\tname.txt\"\n\
+         1\t1\t{{old.txt => dir/new.txt}}\n"
+    );
+    let listing = split_listing(&output);
+    assert_eq!(
+        listing.name_status,
+        "M\tsrc/a.ts\nA\t\"new\\tname.txt\"\nR087\told.txt\tdir/new.txt\n"
+    );
+    assert_eq!(
+        listing.numstat,
+        "3\t1\tsrc/a.ts\n2\t0\t\"new\\tname.txt\"\n1\t1\t{old.txt => dir/new.txt}\n"
+    );
+    assert_eq!(
+        listing.blobs,
+        [
+            ("src/a.ts".to_owned(), vec![a.clone(), b.clone()]),
+            ("new\tname.txt".to_owned(), vec![b.clone()]),
+            ("dir/new.txt".to_owned(), vec![a, b]),
+        ]
+    );
+    let entries = parse_branch_summary(&listing.name_status, "branch");
+    assert_eq!(
+        entries
+            .iter()
+            .map(|e| (e.path.as_str(), e.old_path.as_deref(), e.status.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            ("dir/new.txt", Some("old.txt"), "renamed"),
+            ("new\tname.txt", None, "added"),
+            ("src/a.ts", None, "modified"),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn keeps_a_branch_listing_while_its_commits_stay_the_same() {
+    let repo = init_repository();
+    let root = &repo.root;
+    git(root, &["symbolic-ref", "HEAD", "refs/heads/main"]);
+    write(root, "file.txt", "initial\n");
+    git(root, &["add", "."]);
+    git(root, &["commit", "-q", "-m", "initial"]);
+    git(root, &["checkout", "-q", "-b", "feature"]);
+    write(root, "file.txt", "feature\n");
+    git(root, &["commit", "-q", "-am", "feature"]);
+    let runner = crate::exec::testing::Loopback::new();
+    let cx = GitContext::local(runner.clone());
+    let listings = || {
+        runner
+            .calls()
+            .iter()
+            .filter(|c| text(c).contains("diff --numstat --raw"))
+            .count()
+    };
+    let read = || {
+        summary(
+            &cx,
+            repo.path(),
+            json!({}),
+            json!({"mode": "branch-main"}),
+            None,
+        )
+    };
+    let (first, again) = tokio::join!(read(), read());
+    let (first, again) = (first.unwrap(), again.unwrap());
+    assert_eq!(listings(), 1);
+    assert_eq!(first, again);
+    assert_eq!(first["commits"], 1);
+    assert_eq!(first["entries"][0]["additions"], 1);
+    assert_eq!(read().await.unwrap(), first);
+    assert_eq!(listings(), 1);
+    write(root, "second.txt", "one\ntwo\n");
+    git(root, &["add", "."]);
+    git(root, &["commit", "-q", "-m", "second"]);
+    let moved = read().await.unwrap();
+    assert_eq!(listings(), 2);
+    assert_eq!(paths(&moved), ["file.txt", "second.txt"]);
+    assert_eq!(moved["commits"], 2);
+}
+
+#[tokio::test]
+async fn counts_the_untracked_files_still_there_when_one_is_gone() {
+    let repo = init_repository();
+    write(&repo.root, "a.txt", "one\n");
+    write(&repo.root, "b name.txt", "one\ntwo\n");
+    let entries: Vec<DiffEntry> = ["a.txt", "b name.txt", "gone.txt", "nested/"]
+        .iter()
+        .map(|p| DiffEntry::new((*p).into(), None, "untracked", "untracked"))
+        .collect();
+    let counts = collect_untracked_counts(&local(), repo.path(), &entries, GIT_DIFF_TIMEOUT).await;
+    assert_eq!(
+        counts,
+        [
+            ("untracked:a.txt".to_owned(), (1, 0)),
+            ("untracked:b name.txt".to_owned(), (2, 0)),
+        ]
+    );
 }

@@ -34,8 +34,6 @@ pub use roamgate_exec::quote::shell_quote;
 pub const GIT_DIFF_TIMEOUT: Duration = Duration::from_millis(10_000);
 pub const GIT_DIFF_MAX_BYTES: usize = 512 * 1024;
 pub const GIT_PULL_TIMEOUT: Duration = Duration::from_millis(120_000);
-pub const GIT_UNTRACKED_NUMSTAT_CONCURRENCY: usize = 4;
-pub const GIT_UNTRACKED_NUMSTAT_BATCH_SIZE: usize = 100;
 pub const GIT_UNTRACKED_NUMSTAT_MAX_FILES: usize = 500;
 /// shared/gitDiffLimits.ts: a patch this large waits to be asked for.
 pub const LARGE_DIFF_PATCH_BYTES: usize = 128 * 1024;

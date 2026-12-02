@@ -2,7 +2,8 @@
 //! Automatic's base from the refs already here (never a fetch), and the
 //! picked branch checked against them.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
+use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
 use roamgate_base::assets::{DIFF_BASE_REFS_SH, DIFF_BASE_RELATION_SH, fill_template};
@@ -224,6 +225,36 @@ pub(crate) fn read_invocation(cx: &GitContext, script: &str, tag: &str) -> Resul
     }
 }
 
+/// The facts already read, by the commits they were read for: HEAD (and
+/// the branch it is on) and both candidates' commits fix them, so a
+/// later read of the same commits needs only HEAD's (one process rather
+/// than the facts script's ten).
+static KNOWN_FACTS: LazyLock<Mutex<HashMap<String, Facts>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+const KNOWN_FACTS_KEPT: usize = 256;
+
+/// HEAD's commit and the branch it is on (`HEAD` when detached), or
+/// None (an unborn branch, a failure).
+async fn head_state(cx: &GitContext, root: &str, timeout: Duration) -> Option<String> {
+    let script = format!(
+        "git -C {} rev-parse HEAD --symbolic-full-name HEAD",
+        shell_quote(root)
+    );
+    let ran = cx
+        .run(git_only_command(&script, cx.host()).ok()?, timeout)
+        .await
+        .ok()?;
+    let lines: Vec<&str> = ran.stdout.trim().lines().collect();
+    match lines.as_slice() {
+        [sha, _]
+            if ran.code == 0 && sha.len() >= 40 && sha.bytes().all(|b| b.is_ascii_hexdigit()) =>
+        {
+            Some(ran.stdout.trim().to_owned())
+        }
+        _ => None,
+    }
+}
+
 /// Automatic's base, read with only the refs already present (never a
 /// fetch), in one or two scripts on the host.
 pub async fn resolve_default_base(
@@ -267,15 +298,39 @@ pub async fn resolve_default_base(
                 .and_then(|r| r.sha.clone())
         };
         let local_sha = sha(local);
-        if local_sha.is_none() || local_sha != sha(remote) {
-            let ran = cx
-                .run(
-                    read_invocation(cx, &facts_script(root, local, remote), "git.base")?,
-                    timeout,
-                )
-                .await?;
-            if ran.code == 0 {
-                facts = parse_facts_output(&ran.stdout);
+        let remote_sha = sha(remote);
+        if local_sha.is_none() || local_sha != remote_sha {
+            let key = match cx.host() {
+                // Over SSH the check costs a login of its own: the facts
+                // are read each time there.
+                Some(_) => None,
+                None => head_state(cx, root, timeout).await.map(|head| {
+                    serde_json::json!([root, local, remote, local_sha, remote_sha, head])
+                        .to_string()
+                }),
+            };
+            let known = key
+                .as_ref()
+                .and_then(|key| KNOWN_FACTS.lock().unwrap().get(key).cloned());
+            if known.is_some() {
+                facts = known;
+            } else {
+                let ran = cx
+                    .run(
+                        read_invocation(cx, &facts_script(root, local, remote), "git.base")?,
+                        timeout,
+                    )
+                    .await?;
+                if ran.code == 0 {
+                    facts = parse_facts_output(&ran.stdout);
+                }
+                if let (Some(key), Some(found)) = (key, &facts) {
+                    let mut known = KNOWN_FACTS.lock().unwrap();
+                    if known.len() >= KNOWN_FACTS_KEPT {
+                        known.clear();
+                    }
+                    known.insert(key, found.clone());
+                }
             }
         }
     }

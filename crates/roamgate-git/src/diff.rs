@@ -8,7 +8,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
-use futures_util::future::join_all;
 use regex::Regex;
 use roamgate_base::assets::{
     BATCH_BLOCK_SH, BATCH_SH, CAPPED_DIFF_SH, LAST_STEP_REFS_SH, UNTRACKED_NUMSTAT_SH,
@@ -29,12 +28,10 @@ use crate::exec::{GitContext, Ran};
 use crate::shell::{git_only_command, shell_command};
 use crate::steps::LastStepStore;
 use crate::{
-    GIT_DIFF_MAX_BYTES, GIT_DIFF_TIMEOUT, GIT_PULL_TIMEOUT, GIT_UNTRACKED_NUMSTAT_BATCH_SIZE,
-    GIT_UNTRACKED_NUMSTAT_CONCURRENCY, GIT_UNTRACKED_NUMSTAT_MAX_FILES, GitError,
-    LARGE_DIFF_PATCH_BYTES, Result, first_text, marker, sanitize_explorer_path, shell_quote,
+    GIT_DIFF_MAX_BYTES, GIT_DIFF_TIMEOUT, GIT_PULL_TIMEOUT, GIT_UNTRACKED_NUMSTAT_MAX_FILES,
+    GitError, LARGE_DIFF_PATCH_BYTES, Result, first_text, marker, sanitize_explorer_path,
+    shell_quote,
 };
-
-const GIT_ATTRIBUTE_BATCH_SIZE: usize = 100;
 
 /// Undoes git's C quoting of a path (`"a\nb"`); core.quotepath=false only
 /// keeps non-ASCII raw.
@@ -560,113 +557,157 @@ pub async fn tree_exists(cx: &GitContext, root: &str, tree: &str) -> Result<bool
     )))
 }
 
+/// `git -C root -c core.quotepath=false <command>` with `input` on its
+/// standard input and a deadline of its own. GIT_FLUSH=0: a command
+/// reading its standard input (`check-attr --stdin`, `cat-file --batch`)
+/// otherwise writes each answer on its own, thousands of small reads.
+async fn run_git_input(
+    cx: &GitContext,
+    root: &str,
+    command: &str,
+    input: Vec<u8>,
+    timeout: Duration,
+) -> Result<Ran> {
+    let full = format!(
+        "env GIT_FLUSH=0 git -C {} -c core.quotepath=false {command}",
+        shell_quote(root)
+    );
+    Ok(cx
+        .run_input(
+            git_only_command(&full, cx.host()).map_err(GitError::Message)?,
+            input,
+            timeout,
+        )
+        .await?)
+}
+
+/// Paths marked generated (or explicitly not): one `check-attr` for all
+/// of them, the paths on its standard input.
 async fn collect_generated_paths(
     cx: &GitContext,
     root: &str,
     entries: &[DiffEntry],
+    timeout: Duration,
 ) -> BTreeMap<String, bool> {
-    let mut generated = BTreeMap::new();
     let mut seen = BTreeSet::new();
-    let paths: Vec<&str> = entries
+    let input: Vec<u8> = entries
         .iter()
         .map(|e| e.path.as_str())
         .filter(|p| seen.insert(*p))
+        .flat_map(|p| p.bytes().chain([0]))
         .collect();
-    for batch in paths.chunks(GIT_ATTRIBUTE_BATCH_SIZE) {
-        let command = format!(
-            "check-attr -z linguist-generated gitlab-generated -- {}",
-            batch
-                .iter()
-                .map(|p| shell_quote(p))
-                .collect::<Vec<_>>()
-                .join(" ")
-        );
-        let Ok(ran) = run_git_shell_command(cx, root, &command).await else {
-            continue;
-        };
-        if ran.code != 0 {
-            continue;
-        }
-        generated.extend(parse_generated_attributes(&ran.stdout));
+    if input.is_empty() {
+        return BTreeMap::new();
     }
-    generated
+    let command = "check-attr -z --stdin linguist-generated gitlab-generated";
+    match run_git_input(cx, root, command, input, timeout).await {
+        Ok(ran) if ran.code == 0 => parse_generated_attributes(&ran.stdout)
+            .into_iter()
+            .collect(),
+        _ => BTreeMap::new(),
+    }
 }
 
 static OBJECT_ID: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[a-f0-9]{40}(?:[a-f0-9]{24})?$").unwrap());
 
-async fn collect_diff_file_sizes(
-    cx: &GitContext,
-    root: &str,
-    diffs: &[(&str, String)],
-) -> BTreeMap<String, f64> {
-    let raws = join_all(diffs.iter().map(|(kind, command)| async move {
-        let ran = run_git_shell_command(cx, root, &format!("{command} --raw -z --no-abbrev")).await;
-        (*kind, ran)
-    }))
-    .await;
-    let mut blobs_by_entry: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for (kind, ran) in raws {
-        let Ok(ran) = ran else { continue };
-        if ran.code != 0 {
+/// A `diff --numstat --raw` output split: its name-status lines (the raw
+/// lines without their modes and objects), its numstat lines, and the
+/// blobs each path compares.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Listing {
+    name_status: String,
+    numstat: String,
+    blobs: Vec<(String, Vec<String>)>,
+}
+
+fn split_listing(output: &str) -> Listing {
+    let mut listing = Listing::default();
+    for line in lines(output) {
+        if line.is_empty() {
             continue;
         }
-        let fields: Vec<&str> = ran.stdout.split('\0').collect();
-        let mut index = 0;
-        while index + 1 < fields.len() {
-            let header: Vec<&str> = fields[index].split(' ').collect();
-            index += 1;
-            let first_path = fields.get(index).copied().unwrap_or("");
-            index += 1;
-            let renamed = header
-                .get(4)
-                .is_some_and(|s| s.starts_with('R') || s.starts_with('C'));
-            let path = if renamed {
-                let path = fields.get(index).copied().unwrap_or("");
-                index += 1;
-                path
-            } else {
-                first_path
-            };
-            let blobs: Vec<String> = header
-                .iter()
-                .skip(2)
-                .take(2)
-                .filter(|id| OBJECT_ID.is_match(id) && !id.chars().all(|c| c == '0'))
-                .map(|id| (*id).to_owned())
-                .collect();
-            if path.is_empty() || blobs.is_empty() {
-                continue;
-            }
-            blobs_by_entry.insert(format!("{kind}:{path}"), blobs.clone());
-            if kind == "unstaged" {
-                blobs_by_entry.insert(format!("conflicted:{path}"), blobs);
-            }
+        if !line.starts_with(':') {
+            listing.numstat.push_str(line);
+            listing.numstat.push('\n');
+            continue;
         }
+        let Some((header, paths)) = line.split_once('\t') else {
+            continue;
+        };
+        let header: Vec<&str> = header.split(' ').collect();
+        let status = header.get(4).copied().unwrap_or("");
+        listing.name_status.push_str(status);
+        listing.name_status.push('\t');
+        listing.name_status.push_str(paths);
+        listing.name_status.push('\n');
+        let paths: Vec<&str> = paths.split('\t').collect();
+        let renamed = status.starts_with('R') || status.starts_with('C');
+        let path = if renamed {
+            paths.get(1).copied().unwrap_or("")
+        } else {
+            paths[0]
+        };
+        let blobs: Vec<String> = header
+            .iter()
+            .skip(2)
+            .take(2)
+            .filter(|id| OBJECT_ID.is_match(id) && !id.chars().all(|c| c == '0'))
+            .map(|id| (*id).to_owned())
+            .collect();
+        if path.is_empty() || blobs.is_empty() {
+            continue;
+        }
+        listing.blobs.push((unquote_git_path(path), blobs));
     }
+    listing
+}
+
+/// The diff command listing a scope's files with their line counts and
+/// blobs: rename detection, the costly part on a large range, runs once.
+fn listing_command(diff: &str) -> String {
+    format!("{diff} --raw --no-ext-diff --find-renames --no-abbrev")
+}
+
+/// A scope's listing (`diff` or `diff --cached`, then the range words):
+/// with line counts, or without them when Git cannot count them (a blob
+/// a snapshot left out), as the list alone still reads.
+async fn run_listing(cx: &GitContext, root: &str, diff: &str, range: &str) -> Result<Ran> {
+    let counted = format!("{} {range}", listing_command(&format!("{diff} --numstat")));
+    let ran = run_git_shell_command(cx, root, counted.trim_end()).await?;
+    if ran.code == 0 {
+        return Ok(ran);
+    }
+    let listed = format!("{} {range}", listing_command(diff));
+    run_git_shell_command(cx, root, listed.trim_end()).await
+}
+
+/// Each entry's largest compared blob, by `kind:path`: one `cat-file` for
+/// all the objects, given on its standard input.
+async fn collect_blob_sizes(
+    cx: &GitContext,
+    root: &str,
+    blobs_by_entry: BTreeMap<String, Vec<String>>,
+    timeout: Duration,
+) -> BTreeMap<String, f64> {
     let mut seen = BTreeSet::new();
-    let objects: Vec<&String> = blobs_by_entry
+    let input: String = blobs_by_entry
         .values()
         .flatten()
         .filter(|id| seen.insert(id.as_str()))
+        .map(|id| format!("{id}\n"))
         .collect();
+    if input.is_empty() {
+        return BTreeMap::new();
+    }
+    let command = format!(
+        "cat-file --batch-check={} --buffer",
+        shell_quote("%(objectname) %(objecttype) %(objectsize)")
+    );
     let mut object_sizes: BTreeMap<String, f64> = BTreeMap::new();
-    for batch in objects.chunks(GIT_ATTRIBUTE_BATCH_SIZE) {
-        let command = format!(
-            "cat-file --batch-check={} <<'ROAMGATE_OBJECTS'\n{}\nROAMGATE_OBJECTS",
-            shell_quote("%(objectname) %(objecttype) %(objectsize)"),
-            batch
-                .iter()
-                .map(|s| s.as_str())
-                .collect::<Vec<_>>()
-                .join("\n")
-        );
-        let Ok(ran) = run_git_shell_command(cx, root, &command).await else {
-            continue;
-        };
-        if ran.code != 0 {
-            continue;
-        }
+    if let Ok(ran) = run_git_input(cx, root, &command, input.into_bytes(), timeout).await
+        && ran.code == 0
+    {
         for line in ran.stdout.split('\n') {
             let parts: Vec<&str> = line.trim().split(' ').collect();
             if let (Some(id), Some(&"blob"), Some(size)) =
@@ -680,145 +721,199 @@ async fn collect_diff_file_sizes(
     }
     let mut sizes = BTreeMap::new();
     for (key, objects) in blobs_by_entry {
-        let known: Vec<f64> = objects
+        let known = objects
             .iter()
             .filter_map(|id| object_sizes.get(id).copied())
-            .collect();
-        if let Some(max) = known.into_iter().reduce(f64::max) {
+            .reduce(f64::max);
+        if let Some(max) = known {
             sizes.insert(key, max);
         }
     }
     sizes
 }
 
-async fn collect_stats(
+/// Line counts of the untracked files, by entry key: one script for all
+/// of them (a throwaway index holding them as intent-to-add, then one
+/// diff), the paths on its standard input. Past the cap the files are
+/// listed without counts.
+async fn collect_untracked_counts(
     cx: &GitContext,
     root: &str,
-    mode: &str,
-    base: Option<&str>,
-    target: Option<&str>,
     entries: &[DiffEntry],
-) -> BTreeMap<String, (u64, u64)> {
-    let mut stats: BTreeMap<String, (u64, u64)> = BTreeMap::new();
-    let mut merge = |kind: &str, output: &str, fallback: Option<&str>| {
-        for (path, value) in parse_numstat(output) {
-            stats.insert(format!("{kind}:{path}"), value);
-            if let Some(fallback) = fallback {
-                stats.insert(format!("{fallback}:{path}"), value);
-            }
-        }
-    };
-    if mode == "branch-main" || mode == "last-step" {
-        let kind = if mode == "branch-main" {
-            "branch"
-        } else {
-            "last-step"
-        };
-        let range = if mode == "branch-main" {
-            format!("{}...HEAD", shell_quote(base.unwrap_or("main")))
-        } else {
-            format!(
-                "{} {}",
-                shell_quote(base.unwrap_or("")),
-                shell_quote(target.unwrap_or(""))
-            )
-        };
-        if let Ok(ran) =
-            run_git_shell_command(cx, root, &format!("diff --numstat --find-renames {range}")).await
-            && (ran.code == 0 || ran.code == 1)
-        {
-            merge(kind, &ran.stdout, None);
-        }
-        return stats;
-    }
-    // The staged, unstaged and untracked counts are independent commands:
-    // run them at once, then merge in that order.
-    let staged_task = run_git_shell_command(cx, root, "diff --cached --numstat --find-renames");
-    let unstaged_task = run_git_shell_command(cx, root, "diff --numstat --find-renames");
+    timeout: Duration,
+) -> Vec<(String, (u64, u64))> {
     let untracked: Vec<&DiffEntry> = entries.iter().filter(|e| e.kind == "untracked").collect();
-    // One command per batch, never one per file (a fresh SSH login each);
-    // past the cap the files are listed without counts.
-    let counted: &[&DiffEntry] = if untracked.len() > GIT_UNTRACKED_NUMSTAT_MAX_FILES {
-        &[]
-    } else {
-        &untracked
-    };
-    let batch_size = untracked_batch_size(counted.len(), cx.host());
-    let batches: Vec<&[&DiffEntry]> = counted.chunks(batch_size).collect();
-    let cursor = Mutex::new(0usize);
-    let results = Mutex::new(Vec::new());
-    let worker = || async {
-        loop {
-            let batch = {
-                let mut at = cursor.lock().unwrap();
-                let Some(batch) = batches.get(*at) else {
-                    break;
-                };
-                *at += 1;
-                *batch
-            };
-            let command = fill_template(
-                UNTRACKED_NUMSTAT_SH,
-                &[
-                    (
-                        "paths",
-                        batch
-                            .iter()
-                            .map(|e| shell_quote(&e.path))
-                            .collect::<Vec<_>>()
-                            .join(" ")
-                            .into(),
-                    ),
-                    ("root", shell_quote(root).into()),
-                ],
-            )
-            .expect("untracked-numstat.sh");
-            let Ok(invocation) = git_only_command(&command, cx.host()) else {
-                continue;
-            };
-            let Ok(ran) = cx.run(invocation, GIT_DIFF_TIMEOUT).await else {
-                continue;
-            };
-            if ran.code != 0 && ran.code != 1 {
-                continue;
-            }
-            let values = parse_numstat(&ran.stdout);
-            let mut results = results.lock().unwrap();
-            for entry in batch {
-                if let Some(value) = values.get(&entry.path) {
-                    results.push((entry.key(), *value));
-                }
-            }
-        }
-    };
-    let workers = GIT_UNTRACKED_NUMSTAT_CONCURRENCY.min(batches.len());
-    let (staged, unstaged, _) = tokio::join!(
-        staged_task,
-        unstaged_task,
-        join_all((0..workers).map(|_| worker()))
-    );
-    if let Ok(ran) = staged
-        && (ran.code == 0 || ran.code == 1)
-    {
-        merge("staged", &ran.stdout, None);
+    if untracked.is_empty() || untracked.len() > GIT_UNTRACKED_NUMSTAT_MAX_FILES {
+        return Vec::new();
     }
-    if let Ok(ran) = unstaged
-        && (ran.code == 0 || ran.code == 1)
-    {
-        merge("unstaged", &ran.stdout, Some("conflicted"));
+    // A directory (a nested repository) has no line count.
+    let input: Vec<u8> = untracked
+        .iter()
+        .filter(|e| !e.path.ends_with('/'))
+        .flat_map(|e| e.path.bytes().chain([0]))
+        .collect();
+    if input.is_empty() {
+        return Vec::new();
     }
-    stats.extend(results.into_inner().unwrap());
-    stats
+    let script = fill_template(UNTRACKED_NUMSTAT_SH, &[("root", shell_quote(root).into())])
+        .expect("untracked-numstat.sh");
+    let Ok(invocation) = git_only_command(&script, cx.host()) else {
+        return Vec::new();
+    };
+    let Ok(ran) = cx.run_input(invocation, input, timeout).await else {
+        return Vec::new();
+    };
+    if ran.code != 0 && ran.code != 1 {
+        return Vec::new();
+    }
+    let values = parse_numstat(&ran.stdout);
+    untracked
+        .iter()
+        .filter_map(|entry| values.get(&entry.path).map(|value| (entry.key(), *value)))
+        .collect()
 }
 
-/// Untracked files per line-count command. Over SSH a command is a login,
-/// so a batch is as big as allowed; on this machine a command is a process,
-/// and the files are spread over the commands that run at once.
-pub fn untracked_batch_size(count: usize, host: Option<&str>) -> usize {
-    if host.is_some() {
-        return GIT_UNTRACKED_NUMSTAT_BATCH_SIZE;
+/// A branch or last-step range's listing (`diff --numstat --raw`) and,
+/// for a branch, its commit count.
+#[derive(Debug, Clone, Default)]
+struct RangeListing {
+    diff: Ran,
+    commits: String,
+}
+
+type SharedListing = futures_util::future::Shared<
+    futures_util::future::BoxFuture<'static, std::result::Result<Arc<RangeListing>, GitError>>,
+>;
+
+/// Range listings kept: their commits and trees are fixed, so a listing
+/// stays right while kept (rename detection on a large branch takes
+/// seconds, and Changes reads it again on every refresh).
+static RANGE_LISTINGS: LazyLock<Mutex<Vec<(String, Instant, SharedListing)>>> =
+    LazyLock::new(|| Mutex::new(Vec::new()));
+const RANGE_LISTINGS_KEPT: usize = 16;
+const RANGE_LISTING_REUSE: Duration = Duration::from_secs(30 * 60);
+/// A listing larger than this is not kept.
+const RANGE_LISTING_MAX_BYTES: usize = 16 * 1024 * 1024;
+
+/// What a range listing runs: the diff's range words, and the commit
+/// range counted (a branch's).
+#[derive(Debug, Clone)]
+struct RangeSpec {
+    diff: String,
+    commits: Option<String>,
+}
+
+async fn run_range_listing(cx: GitContext, root: String, spec: RangeSpec) -> Result<RangeListing> {
+    let diff_task = run_listing(&cx, &root, "diff", &spec.diff);
+    let commits_task = async {
+        let Some(range) = &spec.commits else {
+            return String::new();
+        };
+        match run_git_shell_command(&cx, &root, &format!("rev-list --count {range}")).await {
+            Ok(ran) if ran.code == 0 => ran.stdout.trim().to_owned(),
+            _ => String::new(),
+        }
+    };
+    let (diff, commits) = tokio::join!(diff_task, commits_task);
+    Ok(RangeListing {
+        diff: diff?,
+        commits,
+    })
+}
+
+/// A range's listing, kept by `key` (its fixed commits or trees) when
+/// there is one; concurrent reads of the same range share one run.
+async fn range_listing(
+    cx: &GitContext,
+    root: &str,
+    key: Option<String>,
+    spec: RangeSpec,
+) -> Result<(Arc<RangeListing>, bool)> {
+    use futures_util::FutureExt as _;
+    let Some(key) = key else {
+        let listing = run_range_listing(cx.clone(), root.to_owned(), spec).await?;
+        return Ok((Arc::new(listing), false));
+    };
+    let (shared, kept) = {
+        let mut kept = RANGE_LISTINGS.lock().unwrap();
+        let now = Instant::now();
+        kept.retain(|(_, at, _)| now.duration_since(*at) < RANGE_LISTING_REUSE);
+        match kept.iter().find(|(k, _, _)| *k == key) {
+            Some((_, _, listing)) => (listing.clone(), true),
+            None => {
+                let (cx, root) = (cx.clone(), root.to_owned());
+                let listing = async move {
+                    let listing = run_range_listing(cx, root, spec).await?;
+                    // A failed diff is not kept: the next read runs it again.
+                    if listing.diff.code != 0 {
+                        return Err(GitError::Message(first_text(
+                            &[&listing.diff.stderr, &listing.diff.stdout],
+                            &format!("git diff exited {}", listing.diff.code),
+                            1000,
+                        )));
+                    }
+                    Ok(Arc::new(listing))
+                }
+                .boxed()
+                .shared();
+                kept.push((key.clone(), now, listing.clone()));
+                if kept.len() > RANGE_LISTINGS_KEPT {
+                    drop(kept.remove(0));
+                }
+                (listing, false)
+            }
+        }
+    };
+    let result = shared.clone().await;
+    let drop_it = match &result {
+        Err(_) => true,
+        Ok(listing) => listing.diff.stdout.len() > RANGE_LISTING_MAX_BYTES,
+    };
+    if drop_it {
+        RANGE_LISTINGS
+            .lock()
+            .unwrap()
+            .retain(|(_, _, listing)| !listing.ptr_eq(&shared));
     }
-    GIT_UNTRACKED_NUMSTAT_BATCH_SIZE.min(count.div_ceil(GIT_UNTRACKED_NUMSTAT_CONCURRENCY).max(1))
+    Ok((result?, kept))
+}
+
+/// A branch's base and HEAD as commit ids (the key of its kept listing),
+/// or None when Git cannot name them.
+async fn branch_commits(cx: &GitContext, root: &str, base: &str) -> Option<(String, String)> {
+    let ran = run_git_shell_command(
+        cx,
+        root,
+        &format!(
+            "rev-parse {} {}",
+            shell_quote(&format!("{base}^{{commit}}")),
+            shell_quote("HEAD^{commit}")
+        ),
+    )
+    .await
+    .ok()?;
+    if ran.code != 0 {
+        return None;
+    }
+    let ids: Vec<&str> = ran.stdout.split_whitespace().collect();
+    match ids.as_slice() {
+        [base, head] if OBJECT_ID.is_match(base) && OBJECT_ID.is_match(head) => {
+            Some(((*base).to_owned(), (*head).to_owned()))
+        }
+        _ => None,
+    }
+}
+
+/// How long a summary's details (line counts of untracked files, blob
+/// sizes, attributes) may take once its list is read: what is left of one
+/// command's deadline, never less than this. Past it the files are listed
+/// without them rather than the read failing.
+const SUMMARY_DETAILS_MIN_TIMEOUT: Duration = Duration::from_millis(2000);
+
+fn details_timeout(started: Instant) -> Duration {
+    GIT_DIFF_TIMEOUT
+        .saturating_sub(started.elapsed())
+        .max(SUMMARY_DETAILS_MIN_TIMEOUT)
 }
 
 /// A branch review's base and the branches offered.
@@ -1013,6 +1108,7 @@ pub async fn read_diff_summary(args: SummaryArgs<'_>) -> Result<Value> {
         params,
         last_steps,
     } = args;
+    let started = Instant::now();
     let mode = diff_mode(params);
     let comparison = if mode == "branch-main" {
         Some(resolve_comparison_base(cx, root, params.get("base_branch")).await?)
@@ -1039,68 +1135,146 @@ pub async fn read_diff_summary(args: SummaryArgs<'_>) -> Result<Value> {
     } else {
         None
     };
-    let ran = match (mode, &step) {
-        ("branch-main", _) => {
-            run_git_shell_command(
-                cx,
-                root,
-                &format!(
-                    "diff --name-status --find-renames {}...HEAD",
-                    shell_quote(base.as_deref().unwrap_or("main"))
-                ),
-            )
-            .await?
+    // What the scope line says: the branch.
+    let git_line = |command: String| async move {
+        match run_git_shell_command(cx, root, &command).await {
+            Ok(ran) if ran.code == 0 => ran.stdout.trim().to_owned(),
+            _ => String::new(),
         }
-        ("last-step", Some(step)) => {
-            run_git_shell_command(
-                cx,
-                root,
-                &format!(
-                    "diff --name-status --find-renames {} {}",
-                    shell_quote(&step.baseline),
-                    shell_quote(&step.current)
-                ),
-            )
-            .await?
-        }
+    };
+    let listing_started = Instant::now();
+    let mut stats: BTreeMap<String, (u64, u64)> = BTreeMap::new();
+    let mut blobs_by_entry: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut commits = String::new();
+    let mut kept = false;
+    let (entries, branch) = match (mode, &step) {
         ("working", _) => {
-            run_git_shell_command(cx, root, "status --porcelain=v1 --untracked-files=all").await?
+            // The list, and the staged and unstaged counts and blobs: one
+            // command each, all at once.
+            let (status, staged, unstaged, branch) = tokio::join!(
+                run_git_shell_command(cx, root, "status --porcelain=v1 --untracked-files=all"),
+                run_listing(cx, root, "diff --cached", ""),
+                run_listing(cx, root, "diff", ""),
+                git_line("rev-parse --abbrev-ref HEAD".into()),
+            );
+            let status = status?;
+            if status.code != 0 {
+                return Err(GitError::Message(first_text(
+                    &[&status.stderr, &status.stdout],
+                    &format!("git status exited {}", status.code),
+                    1000,
+                )));
+            }
+            for (kind, ran) in [("staged", staged), ("unstaged", unstaged)] {
+                let Ok(ran) = ran else { continue };
+                let listing = split_listing(&ran.stdout);
+                let fallback = (kind == "unstaged").then_some("conflicted");
+                if ran.code == 0 || ran.code == 1 {
+                    for (path, value) in parse_numstat(&listing.numstat) {
+                        if let Some(fallback) = fallback {
+                            stats.insert(format!("{fallback}:{path}"), value);
+                        }
+                        stats.insert(format!("{kind}:{path}"), value);
+                    }
+                }
+                if ran.code == 0 {
+                    for (path, blobs) in listing.blobs {
+                        if let Some(fallback) = fallback {
+                            blobs_by_entry.insert(format!("{fallback}:{path}"), blobs.clone());
+                        }
+                        blobs_by_entry.insert(format!("{kind}:{path}"), blobs);
+                    }
+                }
+            }
+            (parse_status_summary(&status.stdout), branch)
         }
-        _ => Ran::default(),
-    };
-    if ran.code != 0 {
-        let verb = if mode == "working" { "status" } else { "diff" };
-        return Err(GitError::Message(first_text(
-            &[&ran.stderr, &ran.stdout],
-            &format!("git {verb} exited {}", ran.code),
-            1000,
-        )));
-    }
-    let entries = match mode {
-        "branch-main" => parse_branch_summary(&ran.stdout, "branch"),
-        "last-step" => parse_branch_summary(&ran.stdout, "last-step"),
-        _ => parse_status_summary(&ran.stdout),
-    };
-    let stats_task = async {
-        if mode == "last-step" && step.is_none() {
-            BTreeMap::new()
-        } else {
-            let stats_base = if mode == "last-step" {
-                step.as_ref().map(|s| s.baseline.as_str())
+        ("branch-main", _) | ("last-step", Some(_)) => {
+            let kind = if mode == "branch-main" {
+                "branch"
             } else {
-                base.as_deref()
+                "last-step"
             };
-            collect_stats(
-                cx,
-                root,
-                mode,
-                stats_base,
-                step.as_ref().map(|s| s.current.as_str()),
-                &entries,
-            )
-            .await
+            let (key, spec) = match &step {
+                Some(step) => (
+                    Some(
+                        serde_json::to_string(&json!([
+                            cx.host().unwrap_or(""),
+                            root,
+                            kind,
+                            step.baseline,
+                            step.current
+                        ]))
+                        .unwrap(),
+                    ),
+                    RangeSpec {
+                        diff: format!(
+                            "{} {}",
+                            shell_quote(&step.baseline),
+                            shell_quote(&step.current)
+                        ),
+                        commits: None,
+                    },
+                ),
+                None => {
+                    let base = base.as_deref().unwrap_or("main");
+                    match branch_commits(cx, root, base).await {
+                        Some((base_id, head_id)) => (
+                            Some(
+                                serde_json::to_string(&json!([
+                                    cx.host().unwrap_or(""),
+                                    root,
+                                    kind,
+                                    base_id,
+                                    head_id
+                                ]))
+                                .unwrap(),
+                            ),
+                            RangeSpec {
+                                diff: format!("{base_id}...{head_id}"),
+                                commits: Some(format!("{base_id}..{head_id}")),
+                            },
+                        ),
+                        None => (
+                            None,
+                            RangeSpec {
+                                diff: format!("{}...HEAD", shell_quote(base)),
+                                commits: Some(format!("{}..HEAD", shell_quote(base))),
+                            },
+                        ),
+                    }
+                }
+            };
+            let (listing, branch) = tokio::join!(
+                range_listing(cx, root, key, spec),
+                git_line("rev-parse --abbrev-ref HEAD".into()),
+            );
+            let (listing, was_kept) = listing?;
+            kept = was_kept;
+            if listing.diff.code != 0 {
+                return Err(GitError::Message(first_text(
+                    &[&listing.diff.stderr, &listing.diff.stdout],
+                    &format!("git diff exited {}", listing.diff.code),
+                    1000,
+                )));
+            }
+            let parsed = split_listing(&listing.diff.stdout);
+            for (path, value) in parse_numstat(&parsed.numstat) {
+                stats.insert(format!("{kind}:{path}"), value);
+            }
+            for (path, blobs) in parsed.blobs {
+                blobs_by_entry.insert(format!("{kind}:{path}"), blobs);
+            }
+            commits.clone_from(&listing.commits);
+            (parse_branch_summary(&parsed.name_status, kind), branch)
         }
+        _ => (
+            Vec::new(),
+            git_line("rev-parse --abbrev-ref HEAD".into()).await,
+        ),
     };
+    let listing_ms = listing_started.elapsed().as_millis() as u64;
+    let details_started = Instant::now();
+    let timeout = details_timeout(started);
     let fingerprint_task = async {
         if mode != "working" {
             return BTreeMap::new();
@@ -1114,56 +1288,21 @@ pub async fn read_diff_summary(args: SummaryArgs<'_>) -> Result<Value> {
             .await
             .unwrap_or_default()
     };
-    let size_diffs: Vec<(&str, String)> = match (mode, &step) {
-        ("working", _) => vec![
-            (
-                "staged",
-                "diff --cached --no-ext-diff --find-renames".into(),
-            ),
-            ("unstaged", "diff --no-ext-diff --find-renames".into()),
-        ],
-        ("branch-main", _) => vec![(
-            "branch",
-            format!(
-                "diff --no-ext-diff --find-renames {}...HEAD",
-                shell_quote(base.as_deref().unwrap_or("main"))
-            ),
-        )],
-        (_, Some(step)) => vec![(
-            "last-step",
-            format!(
-                "diff --no-ext-diff --find-renames {} {}",
-                shell_quote(&step.baseline),
-                shell_quote(&step.current)
-            ),
-        )],
-        _ => vec![],
-    };
-    // What the scope line says: the branch, and its commits past the base.
-    let git_line = |command: String| async move {
-        match run_git_shell_command(cx, root, &command).await {
-            Ok(ran) if ran.code == 0 => ran.stdout.trim().to_owned(),
-            _ => String::new(),
-        }
-    };
-    let commits_task = async {
-        if mode == "branch-main" {
-            git_line(format!(
-                "rev-list --count {}..HEAD",
-                shell_quote(base.as_deref().unwrap_or("main"))
-            ))
-            .await
-        } else {
-            String::new()
-        }
-    };
-    let (stats, generated, fingerprints, file_sizes, branch, commits) = tokio::join!(
-        stats_task,
-        collect_generated_paths(cx, root, &entries),
+    let (untracked, generated, fingerprints, file_sizes) = tokio::join!(
+        collect_untracked_counts(cx, root, &entries, timeout),
+        collect_generated_paths(cx, root, &entries, timeout),
         fingerprint_task,
-        collect_diff_file_sizes(cx, root, &size_diffs),
-        git_line("rev-parse --abbrev-ref HEAD".into()),
-        commits_task,
+        collect_blob_sizes(cx, root, blobs_by_entry, timeout),
+    );
+    stats.extend(untracked);
+    tracing::debug!(
+        mode,
+        entries = entries.len(),
+        kept,
+        listing_ms,
+        details_ms = details_started.elapsed().as_millis() as u64,
+        total_ms = started.elapsed().as_millis() as u64,
+        "git diff summary read"
     );
     let with_stats: Vec<Value> = entries
         .into_iter()

@@ -453,7 +453,6 @@
   "sh/untracked-numstat.sh": {
     "kind": "POSIX shell run on a host, a template when it has tags",
     "tags": [
-      "paths",
       "root"
     ],
     "used_by": [
