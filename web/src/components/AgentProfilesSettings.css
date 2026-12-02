@@ -165,6 +165,8 @@
 
 .agent-profiles-chain {
   display: grid;
+  /* A fieldset is as wide as its widest row by default: it fits instead. */
+  min-width: 0;
   gap: 6px;
   margin: 0 0 0 30px;
   padding: 8px;
@@ -178,14 +180,32 @@
   padding-left: 20px;
 }
 
-.agent-profiles-chain li {
-  display: flex;
+/* Each step: its name, its own 5-hour and weekly lines (room for "100"
+ * and the spinner, as the chain's own lines below), its buttons; the
+ * head names the two columns. */
+.agent-profiles-chain li,
+.agent-profiles-chain-head {
+  display: grid;
+  grid-template-columns: minmax(4em, 1fr) 64px 64px repeat(3, auto);
   align-items: center;
   gap: 4px;
 }
 
 .agent-profiles-chain li > span {
-  min-width: 120px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-profiles-chain-head {
+  /* Over the list's rows, past its numbers; its last column holds the
+   * rows' three buttons' room. */
+  grid-template-columns: minmax(4em, 1fr) 64px 64px 98px;
+  margin-left: 20px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 11px;
 }
 
 .agent-profiles-chain-row {
@@ -207,6 +227,7 @@
 
 .agent-profiles-chain-days {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   font-size: 12px;
 }
@@ -218,7 +239,8 @@
 }
 
 .agent-profiles-chain-line {
-  width: 56px;
+  width: 64px;
+  min-width: 0;
 }
 
 .agent-profiles-import {
@@ -239,4 +261,27 @@
 
 .agent-profiles-import small {
   color: var(--muted);
+}
+
+/* On a phone the steps' lines lose their spinner (a tap types the number):
+ * three digits still fit, and the row fits the screen. */
+:where(html[data-layout="mobile"]) {
+  .agent-profiles-chain li {
+    grid-template-columns: minmax(3em, 1fr) 48px 48px repeat(3, auto);
+  }
+
+  .agent-profiles-chain-head {
+    grid-template-columns: minmax(3em, 1fr) 48px 48px 98px;
+  }
+
+  .agent-profiles-chain-line {
+    width: 48px;
+    appearance: textfield;
+  }
+
+  .agent-profiles-chain-line::-webkit-inner-spin-button,
+  .agent-profiles-chain-line::-webkit-outer-spin-button {
+    appearance: none;
+    margin: 0;
+  }
 }

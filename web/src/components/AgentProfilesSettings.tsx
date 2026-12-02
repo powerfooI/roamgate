@@ -660,10 +660,17 @@ function ChainEditor({
         line, with the sessions on it; a session stopped by a usage limit goes
         on with the next account
       </label>
+      {chain.accounts.length ? (
+        <div className="agent-profiles-chain-head" aria-hidden="true">
+          <span />
+          <span title="Its own 5-hour line (empty: the chain's)">5h</span>
+          <span title="Its own weekly line (empty: the chain's)">week</span>
+        </div>
+      ) : null}
       <ol>
         {chain.accounts.map((name, index) => (
           <li key={name}>
-            <span>{name}</span>
+            <span title={name}>{name}</span>
             <input
               type="number"
               min={1}
