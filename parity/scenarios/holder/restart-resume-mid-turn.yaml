@@ -112,8 +112,12 @@ steps:
   - login: {}
   - connect: {}
   - call: settings.limit_resume.get
-    reply: { after_restart: true, message: "{{string}}" }
-    save: { message: /result/message }
+    reply:
+      {
+        after_restart: true,
+        restart_message: "Roamgate restarted (Herdr or the computer) while you were working; continue where you left off.",
+      }
+    save: { message: /result/restart_message }
   - call: agent_chat.subscribe
     params:
       pane_id: p1

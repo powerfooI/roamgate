@@ -20,6 +20,13 @@ pub struct LimitResumeSettings {
     /// `message` once Roamgate sees them again.
     #[serde(default = "on")]
     pub after_restart: bool,
+    /// What a session a restart cut mid-turn is sent.
+    #[serde(default = "restart_message")]
+    pub restart_message: String,
+}
+
+fn restart_message() -> String {
+    DEFAULT_RESTART_RESUME_MESSAGE.into()
 }
 
 fn on() -> bool {
@@ -28,8 +35,8 @@ fn on() -> bool {
 
 pub use roamgate_base::settings::sections::{
     DEFAULT_LIMIT_RESUME_MARGIN_SECONDS, DEFAULT_LIMIT_RESUME_MESSAGE,
-    MAX_LIMIT_RESUME_MARGIN_SECONDS, MAX_LIMIT_RESUME_MESSAGE_LENGTH, limit_resume_settings_error,
-    normalize_limit_resume_settings,
+    DEFAULT_RESTART_RESUME_MESSAGE, MAX_LIMIT_RESUME_MARGIN_SECONDS,
+    MAX_LIMIT_RESUME_MESSAGE_LENGTH, limit_resume_settings_error, normalize_limit_resume_settings,
 };
 
 impl Default for LimitResumeSettings {
@@ -39,6 +46,7 @@ impl Default for LimitResumeSettings {
             message: DEFAULT_LIMIT_RESUME_MESSAGE.into(),
             margin_seconds: DEFAULT_LIMIT_RESUME_MARGIN_SECONDS,
             after_restart: true,
+            restart_message: DEFAULT_RESTART_RESUME_MESSAGE.into(),
         }
     }
 }
@@ -60,6 +68,9 @@ pub fn limit_resume_settings_of(stored: Option<&Map<String, Value>>) -> LimitRes
     }
     if let Some(after_restart) = stored.get("after_restart").and_then(Value::as_bool) {
         settings.after_restart = after_restart;
+    }
+    if let Some(message) = stored.get("restart_message").and_then(Value::as_str) {
+        settings.restart_message = message.into();
     }
     settings
 }

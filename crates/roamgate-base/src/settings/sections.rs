@@ -396,11 +396,19 @@ pub fn archive_section(raw: Option<&Value>) -> Option<Value> {
 // ----------------------------------------------------------- limit_resume
 
 pub const DEFAULT_LIMIT_RESUME_MESSAGE: &str = "The usage limit has reset. Continue where you stopped, and restart any background agents or workflows that failed because of the limit (resume workflows from their run id).";
+/// What a session a restart cut mid-turn is sent.
+pub const DEFAULT_RESTART_RESUME_MESSAGE: &str = "Roamgate restarted (Herdr or the computer) while you were working; continue where you left off.";
 pub const DEFAULT_LIMIT_RESUME_MARGIN_SECONDS: i64 = 60;
 pub const MAX_LIMIT_RESUME_MARGIN_SECONDS: i64 = 3600;
 pub const MAX_LIMIT_RESUME_MESSAGE_LENGTH: usize = 4000;
 
-const LIMIT_RESUME_KEYS: [&str; 4] = ["enabled", "message", "margin_seconds", "after_restart"];
+const LIMIT_RESUME_KEYS: [&str; 5] = [
+    "enabled",
+    "message",
+    "margin_seconds",
+    "after_restart",
+    "restart_message",
+];
 
 /// shared/limitResume.ts limitResumeSettingsError: why `raw` is not a
 /// valid (partial) `limit_resume` update, or None. Every key is optional;
@@ -413,7 +421,7 @@ pub fn limit_resume_settings_error(raw: &Map<String, Value>) -> Option<String> {
         .collect();
     if !unknown.is_empty() {
         return Some(format!(
-            "limit_resume takes enabled, message, margin_seconds and after_restart, not {}",
+            "limit_resume takes enabled, message, margin_seconds, after_restart and restart_message, not {}",
             unknown.join(", ")
         ));
     }
@@ -427,16 +435,19 @@ pub fn limit_resume_settings_error(raw: &Map<String, Value>) -> Option<String> {
     {
         return Some("limit_resume.after_restart must be true or false".into());
     }
-    if let Some(message) = raw.get("message") {
+    for key in ["message", "restart_message"] {
+        let Some(message) = raw.get(key) else {
+            continue;
+        };
         match message.as_str() {
             Some(text) if !js_trim(text).is_empty() => {
                 if utf16_len(text) > MAX_LIMIT_RESUME_MESSAGE_LENGTH {
                     return Some(format!(
-                        "limit_resume.message must be at most {MAX_LIMIT_RESUME_MESSAGE_LENGTH} characters"
+                        "limit_resume.{key} must be at most {MAX_LIMIT_RESUME_MESSAGE_LENGTH} characters"
                     ));
                 }
             }
-            _ => return Some("limit_resume.message must be some text".into()),
+            _ => return Some(format!("limit_resume.{key} must be some text")),
         }
     }
     if let Some(margin) = raw.get("margin_seconds") {
@@ -468,7 +479,7 @@ pub fn normalize_limit_resume_settings(raw: &Value) -> Option<Map<String, Value>
             continue;
         }
         let value = match (key, value.as_str()) {
-            ("message", Some(text)) => Value::String(js_trim(text).into()),
+            ("message" | "restart_message", Some(text)) => Value::String(js_trim(text).into()),
             _ => value.clone(),
         };
         kept.insert(key.into(), value);

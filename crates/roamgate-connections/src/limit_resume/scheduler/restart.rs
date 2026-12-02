@@ -518,7 +518,7 @@ impl LimitResumer {
             self.restart_done(&candidate);
             return;
         }
-        if let Err(error) = connection.deliver(&pane, &settings.message).await {
+        if let Err(error) = connection.deliver(&pane, &settings.restart_message).await {
             self.state().sending.remove(&pane.session_id);
             return self.restart_retry(candidate, &error);
         }

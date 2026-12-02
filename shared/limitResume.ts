@@ -17,10 +17,14 @@ export type LimitResumeSettings = {
    * once Roamgate sees them again.
    */
   after_restart: boolean;
+  /** What a session a restart cut mid-turn is sent, as if the user typed it. */
+  restart_message: string;
 };
 
 export const DEFAULT_LIMIT_RESUME_MESSAGE =
   "The usage limit has reset. Continue where you stopped, and restart any background agents or workflows that failed because of the limit (resume workflows from their run id).";
+export const DEFAULT_RESTART_RESUME_MESSAGE =
+  "Roamgate restarted (Herdr or the computer) while you were working; continue where you left off.";
 export const DEFAULT_LIMIT_RESUME_MARGIN_SECONDS = 60;
 export const MAX_LIMIT_RESUME_MARGIN_SECONDS = 3600;
 export const MAX_LIMIT_RESUME_MESSAGE_LENGTH = 4000;
@@ -30,6 +34,7 @@ export const DEFAULT_LIMIT_RESUME: LimitResumeSettings = {
   message: DEFAULT_LIMIT_RESUME_MESSAGE,
   margin_seconds: DEFAULT_LIMIT_RESUME_MARGIN_SECONDS,
   after_restart: true,
+  restart_message: DEFAULT_RESTART_RESUME_MESSAGE,
 };
 
 const SETTING_KEYS = new Set([
@@ -37,6 +42,7 @@ const SETTING_KEYS = new Set([
   "message",
   "margin_seconds",
   "after_restart",
+  "restart_message",
 ]);
 
 /**
@@ -48,16 +54,18 @@ export function limitResumeSettingsError(
 ): string | null {
   const unknown = Object.keys(raw).filter((key) => !SETTING_KEYS.has(key));
   if (unknown.length)
-    return `limit_resume takes enabled, message, margin_seconds and after_restart, not ${unknown.join(", ")}`;
+    return `limit_resume takes enabled, message, margin_seconds, after_restart and restart_message, not ${unknown.join(", ")}`;
   if (raw.enabled !== undefined && typeof raw.enabled !== "boolean")
     return "limit_resume.enabled must be true or false";
   if (raw.after_restart !== undefined && typeof raw.after_restart !== "boolean")
     return "limit_resume.after_restart must be true or false";
-  if (raw.message !== undefined) {
-    if (typeof raw.message !== "string" || !raw.message.trim())
-      return "limit_resume.message must be some text";
-    if (raw.message.length > MAX_LIMIT_RESUME_MESSAGE_LENGTH)
-      return `limit_resume.message must be at most ${MAX_LIMIT_RESUME_MESSAGE_LENGTH} characters`;
+  for (const key of ["message", "restart_message"]) {
+    const message = raw[key];
+    if (message === undefined) continue;
+    if (typeof message !== "string" || !message.trim())
+      return `limit_resume.${key} must be some text`;
+    if (message.length > MAX_LIMIT_RESUME_MESSAGE_LENGTH)
+      return `limit_resume.${key} must be at most ${MAX_LIMIT_RESUME_MESSAGE_LENGTH} characters`;
   }
   if (
     raw.margin_seconds !== undefined &&
@@ -80,7 +88,9 @@ export function normalizeLimitResumeSettings(
     if (raw[key] === undefined) continue;
     if (limitResumeSettingsError({ [key]: raw[key] }) !== null) continue;
     (kept as Record<string, unknown>)[key] =
-      key === "message" ? (raw[key] as string).trim() : raw[key];
+      key === "message" || key === "restart_message"
+        ? (raw[key] as string).trim()
+        : raw[key];
   }
   return kept;
 }

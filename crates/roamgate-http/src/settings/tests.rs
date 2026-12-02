@@ -113,7 +113,13 @@ async fn connection_settings_validate_and_persist_by_connection() {
     .result;
     assert_eq!(
         resume,
-        json!({"enabled": false, "message": "go on", "margin_seconds": 30, "after_restart": true})
+        json!({
+            "enabled": false,
+            "message": "go on",
+            "margin_seconds": 30,
+            "after_restart": true,
+            "restart_message": roamgate_base::settings::sections::DEFAULT_RESTART_RESUME_MESSAGE,
+        })
     );
     let off = call(
         "settings.limit_resume.update",
@@ -123,6 +129,14 @@ async fn connection_settings_validate_and_persist_by_connection() {
     .unwrap()
     .result;
     assert_eq!(off["after_restart"], false);
+    let custom = call(
+        "settings.limit_resume.update",
+        json!({"restart_message": "  back again  "}),
+    )
+    .await
+    .unwrap()
+    .result;
+    assert_eq!(custom["restart_message"], "back again");
     assert!(
         call("settings.limit_resume.update", json!({"after_restart": 1}))
             .await
@@ -437,7 +451,7 @@ async fn limit_resume_is_on_a_minute_after_the_reset_and_each_key_is_checked() {
     for (params, error) in [
         (
             json!({"extra": 1}),
-            "limit_resume takes enabled, message, margin_seconds and after_restart, not extra",
+            "limit_resume takes enabled, message, margin_seconds, after_restart and restart_message, not extra",
         ),
         (
             json!({"message": "  "}),

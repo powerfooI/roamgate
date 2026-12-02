@@ -6,6 +6,19 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.76
+
+inventory: 64897ed23bd7784c4713cb0503f2e7e844d238c378e9286d217976e225a25c39
+
+A session a restart cut mid-turn is told so, in its own words.
+
+- rpc `settings.limit_resume.get` and `.update`: `restart_message`, what
+  such a session is sent (default "Roamgate restarted (Herdr or the
+  computer) while you were working; continue where you left off."),
+  instead of the usage limit's `message`. Scenario:
+  `parity/scenarios/holder/restart-resume-mid-turn.yaml`. Family:
+  settings, limit_resume.
+
 ## 1.75
 
 inventory: 64897ed23bd7784c4713cb0503f2e7e844d238c378e9286d217976e225a25c39

@@ -96,6 +96,7 @@ steps:
         message: carry on,
         margin_seconds: 60,
         after_restart: true,
+        restart_message: "{{string}}",
         $exact: true,
       }
   - call: settings.terminal_transport.get

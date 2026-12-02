@@ -3182,7 +3182,7 @@ once it resets ([settings](DEPLOYMENT.md#resuming-after-a-usage-limit)).
   10 minutes with none. A cut pane is then continued, once its agent is idle at its prompt,
   only if the end of
   its transcript says its last turn was under way (a prompt or a tool's
-  result unanswered, a tool call not run): it is sent `message` through
+  result unanswered, a tool call not run): it is sent `restart_message` (its own text, "Roamgate restarted ... continue where you left off") through
   the same delivery, which types a conversation's holder into its shell
   again. A finished turn, one the user interrupted, and one stopped on a
   usage limit (the pause above, and the account chain, have it) are not.

@@ -307,7 +307,8 @@
             "enabled": true,
             "message": "The usage limit has reset. Continue where you stopped, and restart any background agents or workflows that failed because of the limit (resume workflows from their run id).",
             "margin_seconds": 60,
-            "after_restart": true
+            "after_restart": true,
+            "restart_message": "Roamgate restarted (Herdr or the computer) while you were working; continue where you left off."
           }
         },
         {
@@ -317,7 +318,8 @@
             "enabled": true,
             "message": "The usage limit has reset. Continue where you stopped, and restart any background agents or workflows that failed because of the limit (resume workflows from their run id).",
             "margin_seconds": 60,
-            "after_restart": true
+            "after_restart": true,
+            "restart_message": "Roamgate restarted (Herdr or the computer) while you were working; continue where you left off."
           }
         }
       ]
@@ -373,6 +375,11 @@
         },
         {
           "fn": "limitResume.limitResumeSettingsError",
+          "args": [{ "restart_message": " " }],
+          "result": "limit_resume.restart_message must be some text"
+        },
+        {
+          "fn": "limitResume.limitResumeSettingsError",
           "args": [
             {
               "margin_seconds": -1
@@ -396,7 +403,7 @@
               "other": 1
             }
           ],
-          "result": "limit_resume takes enabled, message, margin_seconds and after_restart, not other"
+          "result": "limit_resume takes enabled, message, margin_seconds, after_restart and restart_message, not other"
         }
       ]
     },
@@ -410,12 +417,14 @@
             {
               "enabled": false,
               "message": " Go on. ",
-              "margin_seconds": "soon"
+              "margin_seconds": "soon",
+              "restart_message": " Back again. "
             }
           ],
           "result": {
             "enabled": false,
-            "message": "Go on."
+            "message": "Go on.",
+            "restart_message": "Back again."
           }
         },
         {

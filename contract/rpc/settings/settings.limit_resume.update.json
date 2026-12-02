@@ -18,6 +18,9 @@
       },
       "after_restart": {
         "type": "boolean"
+      },
+      "restart_message": {
+        "type": "string"
       }
     },
     "additionalProperties": false

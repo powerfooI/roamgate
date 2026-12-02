@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Info, TimerReset } from "lucide-react";
 import {
   DEFAULT_LIMIT_RESUME_MESSAGE,
+  DEFAULT_RESTART_RESUME_MESSAGE,
   type LimitResumeSettings as Settings,
   MAX_LIMIT_RESUME_MARGIN_SECONDS,
   MAX_LIMIT_RESUME_MESSAGE_LENGTH,
@@ -25,7 +26,7 @@ const DESCRIPTION =
 const RESTART_DESCRIPTION =
   "Roamgate notes which Claude sessions are working. When Herdr restarts " +
   "or the computer reboots in the middle of a turn, each session whose " +
-  "turn was cut is started again in its pane and sent the message above, " +
+  "turn was cut is started again in its pane and sent its own message, " +
   "one every few seconds and not while a game runs. Idle sessions, turns " +
   "you interrupted, closed panes and sessions waiting on a usage limit " +
   "are left alone.";
@@ -43,6 +44,10 @@ function parseSettings(value: unknown): Settings {
     message: raw.message,
     margin_seconds: raw.margin_seconds,
     after_restart: raw.after_restart !== false,
+    restart_message:
+      typeof raw.restart_message === "string"
+        ? raw.restart_message
+        : DEFAULT_RESTART_RESUME_MESSAGE,
   };
 }
 
@@ -52,6 +57,7 @@ export function LimitResumeSettings() {
   const ready = useConnectionReady(client);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [draft, setDraft] = useState("");
+  const [restartDraft, setRestartDraft] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const sequence = useRef(0);
@@ -68,6 +74,7 @@ export function LimitResumeSettings() {
       if (!current(request)) return;
       setSettings(result);
       setDraft(result.message);
+      setRestartDraft(result.restart_message);
       setError(null);
     } catch (e) {
       if (!current(request)) return;
@@ -102,6 +109,7 @@ export function LimitResumeSettings() {
       if (!current(request)) return;
       setSettings(result);
       setDraft(result.message);
+      setRestartDraft(result.restart_message);
     } catch (e) {
       if (!current(request)) return;
       setError((e as Error).message);
@@ -259,6 +267,26 @@ export function LimitResumeSettings() {
               }}
             />
           </label>
+          {settings.after_restart ? (
+            <label className="form-field">
+              <span>Message sent after a restart</span>
+              <textarea
+                rows={2}
+                value={restartDraft}
+                maxLength={MAX_LIMIT_RESUME_MESSAGE_LENGTH}
+                disabled={disabled}
+                onChange={(event) => setRestartDraft(event.target.value)}
+                onBlur={() => {
+                  if (
+                    restartDraft.trim() &&
+                    restartDraft.trim() !== settings.restart_message
+                  )
+                    void save({ restart_message: restartDraft });
+                  else setRestartDraft(settings.restart_message);
+                }}
+              />
+            </label>
+          ) : null}
           {settings.message !== DEFAULT_LIMIT_RESUME_MESSAGE ? (
             <button
               type="button"

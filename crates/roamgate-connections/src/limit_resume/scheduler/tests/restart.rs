@@ -151,7 +151,11 @@ async fn a_terminal_cut_mid_turn_by_a_herdr_restart_is_continued_once() {
     setup.run.advance(1000).await;
     assert_eq!(
         sent(&state),
-        vec![("w1:p1".into(), PaneOwner::Terminal, defaults().message)]
+        vec![(
+            "w1:p1".into(),
+            PaneOwner::Terminal,
+            defaults().restart_message
+        )]
     );
     assert_eq!(noted(&setup.store, "w1:p1"), Some(false));
     setup.run.resumer.scan_all().await;
@@ -246,7 +250,11 @@ async fn a_conversation_is_continued_once_its_holder_is_known_gone() {
     after.run.advance(1000).await;
     assert_eq!(
         sent(&state),
-        vec![("w2:p1".into(), PaneOwner::Conversation, defaults().message)]
+        vec![(
+            "w2:p1".into(),
+            PaneOwner::Conversation,
+            defaults().restart_message
+        )]
     );
     after.run.resumer.stop();
 }
@@ -351,4 +359,33 @@ async fn a_closed_pane_is_forgotten() {
     setup.run.resumer.scan_all().await;
     assert_eq!(setup.store.get("local", "w2:p1"), None::<PaneRecord>);
     setup.run.resumer.stop();
+}
+
+#[tokio::test]
+async fn a_restart_sends_its_own_message_not_the_usage_limit_s() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("r.json");
+    let (local, state) = fake("local", vec![working("w1:p1")]);
+    let before = setup_restart(vec![local.clone()], defaults(), &file, "run1", T0);
+    before.run.resumer.scan_all().await;
+    before.run.resumer.stop();
+    set_pane(&state, 0, "idle", false);
+    let settings = LimitResumeSettings {
+        message: "The limit reset.".into(),
+        restart_message: "Back after the reboot: go on.".into(),
+        ..defaults()
+    };
+    let after = setup_restart(vec![local], settings, &file, "run2", T0);
+    after.run.resumer.scan_all().await;
+    after.run.advance(1000).await;
+    assert_eq!(
+        sent(&state),
+        vec![(
+            "w1:p1".into(),
+            PaneOwner::Terminal,
+            "Back after the reboot: go on.".into()
+        )]
+    );
+    assert!(defaults().restart_message.starts_with("Roamgate restarted"));
+    after.run.resumer.stop();
 }
