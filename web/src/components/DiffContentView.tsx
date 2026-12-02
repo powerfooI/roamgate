@@ -6945,9 +6945,17 @@ export function DiffContentView({
   const boundThreads = bound
     ? wholeReviews.get(bound.session.id)?.threads
     : undefined;
+  // Automatic's base is known once Changes' own summary is read; until
+  // then the base of the review Automatic follows, the same most often: the
+  // place (and the reads it starts) are not made again when it comes.
+  const boundTarget = bound?.session.target;
   const branchBase =
     reviewScope.kind === "branch"
-      ? (reviewScope.base ?? reviewScope.automaticBase)
+      ? (reviewScope.base ??
+        reviewScope.automaticBase ??
+        (bound?.session.automaticBase && boundTarget?.kind === "range"
+          ? boundTarget.base
+          : undefined))
       : undefined;
   const source: ViewsSource | null = !viewsScope
     ? null

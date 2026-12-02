@@ -420,6 +420,8 @@ const REVIEW_DRAWN_WAIT_MS = 60_000;
 function preloadReviewCode() {
   void import("./reviewOpen").catch(() => {});
   void import("./changesReviewOpen").catch(() => {});
+  // Changes itself: a review shown first waits on no download.
+  void import("./components/WorkspaceInspectorHost").catch(() => {});
   void import("./components/syntaxHighlighting")
     .then(({ preloadSyntaxHighlighter }) => preloadSyntaxHighlighter())
     .catch(() => {});

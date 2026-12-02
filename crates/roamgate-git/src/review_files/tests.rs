@@ -304,3 +304,69 @@ fn the_files_script_refuses_names_that_are_not_revisions_paths_out_of_the_checko
     let error = review_files_script("/r", &base, &head, &many, GIT_DIFF_MAX_BYTES).unwrap_err();
     assert!(error.to_string().contains("at most 32"));
 }
+
+#[test]
+fn one_diff_of_several_files_is_split_by_file_in_the_order_asked_each_cut_at_the_limit() {
+    let mut lines = vec![
+        "diff --git a/a.txt b/a.txt".to_owned(),
+        "--- a/a.txt".to_owned(),
+        "+++ b/a.txt".to_owned(),
+        "@@ -1,8 +1,8 @@".to_owned(),
+    ];
+    for n in 1..=8 {
+        lines.push(format!("-line {n} of the first hunk"));
+        lines.push(format!("+LINE {n} OF THE FIRST HUNK"));
+    }
+    lines.extend(["@@ -20,1 +20,1 @@", "-ten", "+TEN", ""].map(str::to_owned));
+    let big = lines.join("\n");
+    let small = [
+        "diff --git a/b.txt b/b.txt",
+        "--- a/b.txt",
+        "+++ b/b.txt",
+        "@@ -1 +1 @@",
+        "-b",
+        "+B",
+        "",
+    ]
+    .join("\n");
+    let asked = [FileRequest::new("b.txt"), FileRequest::new("a.txt")];
+    let cut_at = big.find("@@ -20").unwrap() + 8;
+    let files = parse_review_files_together(&format!("{big}{small}"), &asked, cut_at).unwrap();
+    assert_eq!(files[0].path, "b.txt");
+    assert_eq!(files[0].truncated, None);
+    assert_eq!(files[0].hunks.len(), 1);
+    assert_eq!(files[1].path, "a.txt");
+    assert_eq!(files[1].truncated, Some(true));
+    assert_eq!(files[1].hunks.len(), 1);
+    assert_eq!(files[1].hunks[0].lines.len(), 16);
+    // Cut short, a file without its part, a part of a file not asked: read
+    // a file at a time.
+    let output = format!("{big}{small}");
+    assert!(parse_review_files_together(&output, &asked, 10).is_none());
+    assert!(parse_review_files_together(&big, &asked, GIT_DIFF_MAX_BYTES).is_none());
+    assert!(
+        parse_review_files_together(&output, &[FileRequest::new("a.txt")], GIT_DIFF_MAX_BYTES)
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn a_file_git_pairs_with_another_asked_is_still_read_as_the_summary_lists_it() {
+    let repo = repository();
+    let cx = local();
+    // gone.txt is a deletion in the summary; read with new.txt alone (no old
+    // path), git could pair them: each still reads as listed.
+    let files = read_review_files(
+        &cx,
+        repo.path(),
+        &git(&repo.root, &["rev-parse", "main"]),
+        &git(&repo.root, &["rev-parse", "topic"]),
+        &[FileRequest::new("gone.txt"), FileRequest::new("keep.txt")],
+    )
+    .await
+    .unwrap();
+    assert_eq!(files[0].path, "gone.txt");
+    assert_eq!(files[0].hunks.len(), 1);
+    assert_eq!(files[1].path, "keep.txt");
+    assert_eq!(files[1].hunks.len(), 1);
+}

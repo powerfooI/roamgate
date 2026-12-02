@@ -24,6 +24,8 @@ use crate::connection::WorkspaceConnection;
 /// they change.
 pub const GIT_STATUS_REFRESH_MS: i64 = 20_000;
 const GIT_STATUS_TIMEOUT_MS: u64 = 8000;
+/// Local checkouts read at once by a refresh.
+const GIT_STATUS_PARALLEL: usize = 6;
 /// How long `workspace.list` waits for a checkout's first status; a slower
 /// read (a cold ssh login) is pushed later.
 pub const GIT_STATUS_COLD_BUDGET: Duration = Duration::from_millis(300);
@@ -310,13 +312,21 @@ impl GitStatus {
         };
         let results: Vec<(String, ReadResult)> = match host {
             Some(host) => self.read_remote(host, &paths).await,
+            // A few at a time: dozens of checkouts read at once every
+            // refresh slow every other git read of the host meanwhile.
             None => {
-                futures_util::future::join_all(
-                    paths
-                        .iter()
-                        .map(|path| async move { (path.clone(), self.read_local(path).await) }),
-                )
-                .await
+                use futures_util::StreamExt as _;
+                futures_util::stream::iter(paths.clone())
+                    .map(|path| {
+                        let this = self.clone();
+                        async move {
+                            let read = this.read_local(&path).await;
+                            (path, read)
+                        }
+                    })
+                    .buffered(GIT_STATUS_PARALLEL)
+                    .collect()
+                    .await
             }
         };
         let mut updates = Vec::new();

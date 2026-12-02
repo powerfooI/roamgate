@@ -182,8 +182,22 @@ export function useChangesViews({
    * them: its place, and the answer.
    */
   const firstRead = useRef<{
-    placeKey: string;
-    answer: Promise<ReviewDiff | null>;
+    source: string;
+    /** By view: `first` (the oldest commit's, else all the changes),
+     * `all`, or a commit's sha. */
+    reads: Map<string, Promise<ReviewDiff | null>>;
+  } | null>(null);
+  /**
+   * The commits read for a source, kept while its place is settled (an
+   * Automatic base known after the read): asked once, not again.
+   */
+  const commitsRead = useRef<{
+    source: string;
+    follow: string | null;
+    answer: Promise<{
+      commits: ReviewCommit[];
+      patchIds?: Record<string, string>;
+    }>;
   } | null>(null);
   const shaRef = useRef(sha);
   shaRef.current = sha;
@@ -213,6 +227,10 @@ export function useChangesViews({
   // biome-ignore lint/correctness/useExhaustiveDependencies: by its key
   useEffect(() => {
     diffs.current.clear();
+    // Read again when shown again: only a place settled while shown (an
+    // Automatic base read since) follows the reads made.
+    commitsRead.current = null;
+    firstRead.current = null;
     diffRef.current = null;
     setDiff(null);
     setChanged(false);
@@ -252,83 +270,127 @@ export function useChangesViews({
               : {}),
           };
         })();
-    // Nothing remembered: the view it opens on (the oldest commit, else
-    // all the changes) is read with the commits, not after them.
-    if (!was && !diffs.current.get(""))
-      firstRead.current = {
-        placeKey,
-        answer: call<ReviewDiff>("review.diff", {
-          summary: true,
-          first: true,
-        }).catch(() => null),
-      };
-    void call<{
-      commits: ReviewCommit[];
-      patchIds?: Record<string, string>;
-    }>("review.commits", {
-      recheck: true,
-      ...(was?.commit ? { follow: was.commit } : {}),
-    }).then(
-      (result) => {
-        if (cancelled) return;
-        placeRead.current = placeKey;
-        const list = result.commits;
-        const start = list[0]?.sha ?? null;
-        let next: string | null;
-        if (!was) next = start;
-        else if (was.commit === null)
-          next = list[0]?.history === true ? start : null;
-        else {
-          const found = followCommit(
-            {
-              sha: was.commit,
-              ...(was.subject !== undefined ? { subject: was.subject } : {}),
-              ...(was.index !== undefined ? { index: was.index } : {}),
-              ...(was.count !== undefined ? { count: was.count } : {}),
-            },
-            list,
-            result.patchIds,
-          );
-          const label = found
-            ? `${found.index + 1}/${list.length} ${found.sha.slice(0, 8)}`
-            : "";
-          // Gone, with nothing it became: all the changes (a branch's
-          // history has no such view: the nearest commit).
-          const lost = !found || found.how === "nearest";
-          next =
-            lost && list[0]?.history !== true ? null : (found?.sha ?? start);
-          if (lost && next === null)
-            say(
-              `The commit you were on (${was.subject ?? was.commit.slice(0, 8)}) is gone; showing all the changes.`,
+    // The view it opens on is read with the commits, not after them:
+    // nothing remembered, the oldest commit (else all the changes); else
+    // the one remembered, which the commits most often still hold.
+    const readKey = `${generation}\n${sourceKey}`;
+    const view = was ? was.commit : undefined;
+    const viewKey = view === undefined ? "first" : (view ?? "all");
+    if (firstRead.current?.source !== readKey)
+      firstRead.current = { source: readKey, reads: new Map() };
+    const reads = firstRead.current.reads;
+    // (All the changes of the Branch scope are Changes' own files.)
+    if (
+      first &&
+      !reads.has(viewKey) &&
+      !(view === null && native) &&
+      !diffs.current.get(view ?? "")
+    )
+      reads.set(
+        viewKey,
+        (view === undefined
+          ? call<ReviewDiff>("review.diff", { summary: true, first: true })
+          : call<ReviewDiff>("review.diff", {
+              summary: true,
+              ...(view ? { commit: view } : {}),
+            }).then((diff) => ({ ...diff, view }))
+        ).catch(() => null),
+      );
+    // One read of the commits per source: a place settled after it (an
+    // Automatic base read since) follows the same list, unless the commit
+    // it follows is not in it and was not asked after.
+    const follow = was?.commit ?? null;
+    const asked = commitsRead.current;
+    const reuse =
+      asked && asked.source === readKey
+        ? asked.answer.then((result) =>
+            !follow ||
+            asked.follow === follow ||
+            result.commits.some((commit) => commit.sha === follow)
+              ? result
+              : null,
+          )
+        : Promise.resolve(null);
+    void reuse
+      .catch(() => null)
+      .then((known) => {
+        if (known) return known;
+        const answer = call<{
+          commits: ReviewCommit[];
+          patchIds?: Record<string, string>;
+        }>("review.commits", {
+          recheck: true,
+          ...(follow ? { follow } : {}),
+        });
+        commitsRead.current = { source: readKey, follow, answer };
+        // A failed read is not kept: the next one asks again.
+        answer.catch(() => {
+          if (commitsRead.current?.answer === answer)
+            commitsRead.current = null;
+        });
+        return answer;
+      })
+      .then(
+        (result) => {
+          if (cancelled) return;
+          placeRead.current = placeKey;
+          const list = result.commits;
+          const start = list[0]?.sha ?? null;
+          let next: string | null;
+          if (!was) next = start;
+          else if (was.commit === null)
+            next = list[0]?.history === true ? start : null;
+          else {
+            const found = followCommit(
+              {
+                sha: was.commit,
+                ...(was.subject !== undefined ? { subject: was.subject } : {}),
+                ...(was.index !== undefined ? { index: was.index } : {}),
+                ...(was.count !== undefined ? { count: was.count } : {}),
+              },
+              list,
+              result.patchIds,
             );
-          else if (lost)
-            say(`The commit you were on is gone; showing ${label}.`);
-          else if (found && found.how !== "same")
-            say(`Following the rewritten commit: ${label}.`);
-        }
-        setCommits(list);
-        setReadFor(placeKey);
-        setSha(next);
-      },
-      (error: unknown) => {
-        if (cancelled) return;
-        // Read before: the review stays on the view it shows; not another
-        // review's (the scope shown before), which it is not. Never read
-        // (a reload while the server restarts): its remembered place is
-        // kept, not written over, and read again with the next try.
-        if (commitsRef.current === null || readForRef.current !== placeKey) {
-          setCommits([]);
-          setSha(null);
-        }
-        if (first) setReadFor("");
-        else placeRead.current = placeKey;
-        failWith(error);
-      },
-    );
+            const label = found
+              ? `${found.index + 1}/${list.length} ${found.sha.slice(0, 8)}`
+              : "";
+            // Gone, with nothing it became: all the changes (a branch's
+            // history has no such view: the nearest commit).
+            const lost = !found || found.how === "nearest";
+            next =
+              lost && list[0]?.history !== true ? null : (found?.sha ?? start);
+            if (lost && next === null)
+              say(
+                `The commit you were on (${was.subject ?? was.commit.slice(0, 8)}) is gone; showing all the changes.`,
+              );
+            else if (lost)
+              say(`The commit you were on is gone; showing ${label}.`);
+            else if (found && found.how !== "same")
+              say(`Following the rewritten commit: ${label}.`);
+          }
+          setCommits(list);
+          setReadFor(placeKey);
+          setSha(next);
+        },
+        (error: unknown) => {
+          if (cancelled) return;
+          // Read before: the review stays on the view it shows; not another
+          // review's (the scope shown before), which it is not. Never read
+          // (a reload while the server restarts): its remembered place is
+          // kept, not written over, and read again with the next try.
+          if (commitsRef.current === null || readForRef.current !== placeKey) {
+            setCommits([]);
+            setSha(null);
+          }
+          if (first) setReadFor("");
+          else placeRead.current = placeKey;
+          failWith(error);
+        },
+      );
     return () => {
       cancelled = true;
     };
-  }, [active, call, generation, placeKey, failWith]);
+  }, [active, call, generation, placeKey, sourceKey, native, failWith]);
 
   const index = commits?.findIndex((commit) => commit.sha === sha) ?? -1;
   const current =
@@ -407,22 +469,24 @@ export function useChangesViews({
     }
     setLoading(true);
     if (sha) setStatus(`Loading commit ${sha.slice(0, 8)}...`);
-    const early = firstRead.current;
-    firstRead.current = null;
-    const answer =
-      early && early.placeKey === placeKey
-        ? early.answer.then((first) =>
-            first && (first.view ?? null) === (sha ?? null)
-              ? first
-              : call<ReviewDiff>("review.diff", {
-                  summary: true,
-                  ...(sha ? { commit: sha } : {}),
-                }),
-          )
-        : call<ReviewDiff>("review.diff", {
-            summary: true,
-            ...(sha ? { commit: sha } : {}),
-          });
+    const early =
+      firstRead.current?.source === `${generation}\n${sourceKey}`
+        ? (firstRead.current.reads.get(sha ?? "all") ??
+          firstRead.current.reads.get("first"))
+        : undefined;
+    const answer = early
+      ? early.then((first) =>
+          first && (first.view ?? null) === (sha ?? null)
+            ? first
+            : call<ReviewDiff>("review.diff", {
+                summary: true,
+                ...(sha ? { commit: sha } : {}),
+              }),
+        )
+      : call<ReviewDiff>("review.diff", {
+          summary: true,
+          ...(sha ? { commit: sha } : {}),
+        });
     void answer.then(
       (loaded) => {
         const view = new ViewLoad(loaded);
@@ -439,7 +503,7 @@ export function useChangesViews({
         failWith(error);
       },
     );
-  }, [call, own, sha, generation, failWith, placeKey, pumpView]);
+  }, [call, own, sha, generation, failWith, placeKey, sourceKey, pumpView]);
 
   // The view shown is remembered with the review.
   useEffect(() => {

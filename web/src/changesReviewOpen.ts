@@ -110,11 +110,38 @@ export async function changesReviewChoice({
     ? sameRoot(session.root, checkoutRoot)
     : !!focused && insideRoot(paneDir(focused), session.root);
   const { dirs, agentDirs } = workspaceRepoDirs(panes);
-  const scanned = await scanRepos(
-    connectionId,
-    [session.root, ...dirs],
-    agentDirs,
-  );
+  const scan = scanRepos(connectionId, [session.root, ...dirs], agentDirs);
+  // Whether the branch has work, asked with the scan, not after it: the
+  // review's own checkout's answer, which is the one wanted unless the scan
+  // finds the review elsewhere or another repository shown last.
+  // The scan reads every repository around, the branch's summary the
+  // whole checkout (each seconds in a large one, cached after): the review
+  // of this checkout waits for them only briefly. Without the scan it shows
+  // in this checkout (not a repository Changes showed last); without the
+  // summary its branch is taken to have work, as when it cannot be read.
+  const deadline = here
+    ? new Promise<null>((resolve) =>
+        setTimeout(() => resolve(null), SCAN_WAIT_MS),
+      )
+    : null;
+  const branchChanged =
+    deadline &&
+    target.kind === "range" &&
+    !target.compare &&
+    target.head === "HEAD"
+      ? Promise.race([changed("branch-main", ""), deadline])
+      : null;
+  const scanned = deadline ? await Promise.race([scan, deadline]) : await scan;
+  if (scanned === null) {
+    const root = "";
+    if (target.kind === "worktree")
+      return { kind: "changes", sessionId: session.id, scope: "working", root };
+    return ownScope(session.id, target, root, (mode) =>
+      mode === "branch-main" && branchChanged
+        ? branchChanged
+        : changed(mode, root),
+    );
+  }
   const repos = workspaceRepos(scanned, sessions, session);
   // Found in the workspace, not only listed for being this review's: the
   // review's root is scanned too, so a repository is the workspace's when
@@ -164,26 +191,42 @@ export async function changesReviewChoice({
       review: session.id,
       ...at,
     };
+  return ownScope(session.id, target, root, (mode) =>
+    mode === "branch-main" && branchChanged && root === ""
+      ? branchChanged
+      : changed(mode, root),
+  );
+}
+
+/**
+ * How long a review of the checkout waits for the repositories' scan and
+ * its branch's summary.
+ */
+export const SCAN_WAIT_MS = 300;
+
+/** A range's review in its own checkout's Changes: the scope that shows it. */
+async function ownScope(
+  sessionId: string,
+  target: ReviewHead["session"]["target"],
+  root: string,
+  changed: (mode: "working" | "branch-main") => Promise<boolean | null>,
+): Promise<ChangesReviewChoice> {
   // A step's review, a range of other ends, two versions compared: the
   // review itself as the scope, with its commits.
   const review = {
     kind: "changes" as const,
-    sessionId: session.id,
-    review: session.id,
-    ...at,
+    sessionId,
+    review: sessionId,
+    root,
   };
-  if (target.kind === "step" || target.compare || target.head !== "HEAD")
+  if (target.kind === "mr") return review;
+  if (target.kind !== "range" || target.compare || target.head !== "HEAD")
     return review;
   // Nothing beyond the base (the default branch itself, say): the
   // uncommitted work, else the review with the branch's history.
-  if ((await changed("branch-main", root)) !== false)
-    return {
-      kind: "changes",
-      sessionId: session.id,
-      scope: "branch-main",
-      ...at,
-    };
-  if ((await changed("working", root)) !== false)
-    return { kind: "changes", sessionId: session.id, scope: "working", ...at };
+  if ((await changed("branch-main")) !== false)
+    return { kind: "changes", sessionId, scope: "branch-main", root };
+  if ((await changed("working")) !== false)
+    return { kind: "changes", sessionId, scope: "working", root };
   return review;
 }

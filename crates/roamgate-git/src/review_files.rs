@@ -244,15 +244,9 @@ impl FileRequest {
     }
 }
 
-/// One script: each file's patch between two commits (or trees), in the
-/// order asked, each cut at `max_bytes`.
-pub fn review_files_script(
-    root: &str,
-    base: &str,
-    head: &str,
-    files: &[FileRequest],
-    max_bytes: usize,
-) -> Result<String> {
+/// The checks both files scripts make: revisions, paths in the checkout,
+/// not too many files.
+fn check_file_requests(base: &str, head: &str, files: &[FileRequest]) -> Result<()> {
     if !OBJECT_NAME.is_match(base) || !OBJECT_NAME.is_match(head) {
         return Err(GitError::message("invalid revision"));
     }
@@ -269,28 +263,151 @@ pub fn review_files_script(
     }) {
         return Err(GitError::message("invalid path"));
     }
-    let diff = format!("{GIT} --literal-pathspecs diff {DIFF_OPTIONS} --find-renames");
+    Ok(())
+}
+
+/// A file's paths for a pathspec: its old one first when it moved.
+fn file_paths(file: &FileRequest) -> Vec<String> {
+    let mut paths = Vec::new();
+    if let Some(old) = file
+        .old_path
+        .as_deref()
+        .filter(|o| *o != file.path && !o.is_empty())
+    {
+        paths.push(shell_quote(old));
+    }
+    paths.push(shell_quote(&file.path));
+    paths
+}
+
+fn files_diff() -> String {
+    format!("{GIT} --literal-pathspecs diff {DIFF_OPTIONS} --find-renames")
+}
+
+/// One script: each file's patch between two commits (or trees), in the
+/// order asked, each cut at `max_bytes`.
+pub fn review_files_script(
+    root: &str,
+    base: &str,
+    head: &str,
+    files: &[FileRequest],
+    max_bytes: usize,
+) -> Result<String> {
+    check_file_requests(base, head, files)?;
+    let diff = files_diff();
     let mut lines = vec![enter_checkout(root)];
     for (index, file) in files.iter().enumerate() {
-        let mut paths = Vec::new();
-        if let Some(old) = file
-            .old_path
-            .as_deref()
-            .filter(|o| *o != file.path && !o.is_empty())
-        {
-            paths.push(shell_quote(old));
-        }
-        paths.push(shell_quote(&file.path));
         lines.push(format!(
             "printf '\\n{FILE_MARKER} {index}\\n'; {diff} {} {} -- {} | head -c {}",
             shell_quote(base),
             shell_quote(head),
-            paths.join(" "),
+            file_paths(file).join(" "),
             max_bytes + 1
         ));
     }
     lines.push("exit 0".to_owned());
     Ok(lines.join("\n"))
+}
+
+/// What [`review_files_together_script`] prints at most: each file's share.
+fn together_cap(files: &[FileRequest], max_bytes: usize) -> usize {
+    files.len() * (max_bytes + 1)
+}
+
+/// One script, one `git diff` of all the files (a process per file costs
+/// tens of milliseconds in a large repository): their patches in git's
+/// order, cut at each file's share of the bytes.
+pub fn review_files_together_script(
+    root: &str,
+    base: &str,
+    head: &str,
+    files: &[FileRequest],
+    max_bytes: usize,
+) -> Result<String> {
+    check_file_requests(base, head, files)?;
+    let paths: Vec<String> = files.iter().flat_map(file_paths).collect();
+    Ok([
+        enter_checkout(root),
+        format!(
+            "{} {} {} -- {} | head -c {}",
+            files_diff(),
+            shell_quote(base),
+            shell_quote(head),
+            paths.join(" "),
+            together_cap(files, max_bytes) + 1
+        ),
+        "exit 0".to_owned(),
+    ]
+    .join("\n"))
+}
+
+/// The patches of one `git diff` of several files, each in its place and
+/// cut at `max_bytes` as [`parse_review_files`] cuts them; None when the
+/// output was cut short, a part names no file asked (a name git quotes) or
+/// a file asked has no part: those are read a file at a time.
+pub fn parse_review_files_together(
+    output: &str,
+    files: &[FileRequest],
+    max_bytes: usize,
+) -> Option<Vec<DiffFile>> {
+    if output.len() > together_cap(files, max_bytes) {
+        return None;
+    }
+    let mut starts: Vec<usize> = output
+        .match_indices("\ndiff --git ")
+        .map(|(at, _)| at + 1)
+        .collect();
+    if output.starts_with("diff --git ") {
+        starts.insert(0, 0);
+    }
+    if starts.first().is_some_and(|first| *first > 0) && !output[..starts[0]].trim().is_empty() {
+        return None;
+    }
+    let mut parts: std::collections::HashMap<String, &str> = std::collections::HashMap::new();
+    for (at, start) in starts.iter().enumerate() {
+        let end = starts.get(at + 1).copied().unwrap_or(output.len());
+        let part = &output[*start..end];
+        let path = parse_unified_diff(part).first()?.path.clone();
+        if !files.iter().any(|asked| asked.path == path) {
+            return None;
+        }
+        parts.entry(path).or_insert(part);
+    }
+    // A file with no part of its own (paired by git with another one
+    // asked, as the whole diff did not) is read alone.
+    files
+        .iter()
+        .map(|asked| Some(file_patch(parts.get(&asked.path)?, asked, max_bytes)))
+        .collect()
+}
+
+/// A file's patch as read, cut at `max_bytes` on a whole hunk.
+fn file_patch(text: &str, asked: &FileRequest, max_bytes: usize) -> DiffFile {
+    let mut text = text.to_owned();
+    let truncated = text.len() > max_bytes;
+    if truncated {
+        // Only whole hunks: the one the cut fell in goes.
+        text = match text.rfind("\n@@ ") {
+            Some(last) if last > 0 => text[..last + 1].to_owned(),
+            _ => String::new(),
+        };
+    }
+    let parsed = parse_unified_diff(&text);
+    let mut file = parsed
+        .iter()
+        .find(|f| f.path == asked.path)
+        .or_else(|| parsed.first())
+        .cloned()
+        .unwrap_or_else(|| {
+            DiffFile::new(
+                &asked.path,
+                asked.old_path.as_deref().unwrap_or(&asked.path),
+            )
+        });
+    if truncated {
+        file.truncated = Some(true);
+    }
+    file
 }
 
 static FILE_MARK: LazyLock<Regex> =
@@ -318,36 +435,13 @@ pub fn parse_review_files(output: &str, files: &[FileRequest], max_bytes: usize)
         .iter()
         .enumerate()
         .map(|(index, asked)| {
-            let mut text = parts.get(&index).copied().unwrap_or("").to_owned();
-            let truncated = text.len() > max_bytes;
-            if truncated {
-                // Only whole hunks: the one the cut fell in goes.
-                text = match text.rfind("\n@@ ") {
-                    Some(last) if last > 0 => text[..last + 1].to_owned(),
-                    _ => String::new(),
-                };
-            }
-            let parsed = parse_unified_diff(&text);
-            let mut file = parsed
-                .iter()
-                .find(|f| f.path == asked.path)
-                .or_else(|| parsed.first())
-                .cloned()
-                .unwrap_or_else(|| {
-                    DiffFile::new(
-                        &asked.path,
-                        asked.old_path.as_deref().unwrap_or(&asked.path),
-                    )
-                });
-            if truncated {
-                file.truncated = Some(true);
-            }
-            file
+            file_patch(parts.get(&index).copied().unwrap_or(""), asked, max_bytes)
         })
         .collect()
 }
 
-/// These files' patches between a summary's two commits.
+/// These files' patches between a summary's two commits: one `git diff`
+/// of them all, else (an output cut short, a name git quotes) one per file.
 pub async fn read_review_files(
     cx: &GitContext,
     root: &str,
@@ -355,17 +449,28 @@ pub async fn read_review_files(
     head: &str,
     files: &[FileRequest],
 ) -> Result<Vec<DiffFile>> {
+    let how = || ScriptHow {
+        tag: "review.files",
+        timeout: SUMMARY_TIMEOUT,
+        label: "git diff failed",
+        target: None,
+        max: None,
+    };
+    let output = run_review_script(
+        cx,
+        root,
+        &review_files_together_script(root, base, head, files, GIT_DIFF_MAX_BYTES)?,
+        how(),
+    )
+    .await?;
+    if let Some(read) = parse_review_files_together(&output, files, GIT_DIFF_MAX_BYTES) {
+        return Ok(read);
+    }
     let output = run_review_script(
         cx,
         root,
         &review_files_script(root, base, head, files, GIT_DIFF_MAX_BYTES)?,
-        ScriptHow {
-            tag: "review.files",
-            timeout: SUMMARY_TIMEOUT,
-            label: "git diff failed",
-            target: None,
-            max: None,
-        },
+        how(),
     )
     .await?;
     Ok(parse_review_files(&output, files, GIT_DIFF_MAX_BYTES))

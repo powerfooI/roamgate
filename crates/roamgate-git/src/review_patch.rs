@@ -42,6 +42,8 @@ const REVIEW_AGENT_RECORD_BYTES: usize = 8 * 1024 * 1024;
 /// Neighbours untouched for longer are not this session's work.
 const REVIEW_REPO_RECENT_S: f64 = 3.0 * 24.0 * 3600.0;
 const REVIEW_REPO_LIMIT: usize = 40;
+/// Repositories a scan probes at once.
+const REVIEW_REPO_PARALLEL: usize = 16;
 
 /// The first line of a review script: into the checkout, or say it is
 /// gone.
@@ -517,10 +519,27 @@ pub fn scan_review_repos_script(paths: &[String], agent_paths: &[String]) -> Str
     let mut lines = vec![
         format!("set -- {}", quoted(paths)),
         "seen=\" \"; n=0".to_owned(),
+        format!(
+            "old=$(( $(date +%s) - {} ))",
+            REVIEW_REPO_RECENT_S as i64
+        ),
+        // Each repository is probed in the background (a few at a time:
+        // ten git runs each, seconds for a large checkout's subprojects one
+        // after the other); its line is one short write.
         "report() {".to_owned(),
         "  case \"$seen\" in *\" $1 \"*) return;; esac".to_owned(),
         format!("  [ \"$n\" -ge {REVIEW_REPO_LIMIT} ] && return"),
         "  seen=\"$seen$1 \"; n=$((n + 1))".to_owned(),
+        "  probe \"$1\" \"$2\" &".to_owned(),
+        format!("  if [ $((n % {REVIEW_REPO_PARALLEL})) -eq 0 ]; then wait; fi"),
+        "}".to_owned(),
+        "probe() {".to_owned(),
+        "  t=$(git -C \"$1\" log -1 --format=%ct 2>/dev/null || echo 0)".to_owned(),
+        "  i=$(date -r \"$(git -C \"$1\" rev-parse --git-path index)\" +%s 2>/dev/null || echo 0)".to_owned(),
+        "  [ \"$i\" -gt \"$t\" ] 2>/dev/null && t=$i".to_owned(),
+        // A subproject counts only when active lately: an older one is
+        // not probed further.
+        "  if [ \"$2\" = 0 ] && [ \"$t\" -lt \"$old\" ] 2>/dev/null; then return; fi".to_owned(),
         "  b=$(git -C \"$1\" symbolic-ref -q --short HEAD || echo HEAD)".to_owned(),
         "  base=\"\"".to_owned(),
         "  for x in \"$(git -C \"$1\" symbolic-ref -q --short refs/remotes/origin/HEAD)\" origin/main origin/master main master; do".to_owned(),
@@ -530,9 +549,6 @@ pub fn scan_review_repos_script(paths: &[String], agent_paths: &[String]) -> Str
         "  [ -n \"$base\" ] && ahead=$(git -C \"$1\" rev-list --count \"$base..HEAD\" 2>/dev/null || echo 0)".to_owned(),
         "  dirty=0".to_owned(),
         "  [ -n \"$(git -C \"$1\" status --porcelain 2>/dev/null | head -n 1)\" ] && dirty=1".to_owned(),
-        "  t=$(git -C \"$1\" log -1 --format=%ct 2>/dev/null || echo 0)".to_owned(),
-        "  i=$(date -r \"$(git -C \"$1\" rev-parse --git-path index)\" +%s 2>/dev/null || echo 0)".to_owned(),
-        "  [ \"$i\" -gt \"$t\" ] 2>/dev/null && t=$i".to_owned(),
         "  printf '%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n' \"$1\" \"$b\" \"$base\" \"$ahead\" \"$dirty\" \"$2\" \"$t\"".to_owned(),
         "}".to_owned(),
         "for p in \"$@\"; do".to_owned(),
@@ -551,6 +567,7 @@ pub fn scan_review_repos_script(paths: &[String], agent_paths: &[String]) -> Str
             "    report \"${c%/}\" 0",
             "  done",
             "done",
+            "wait",
         ]
         .map(str::to_owned),
     );

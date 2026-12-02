@@ -1,6 +1,8 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, jest, spyOn, test } from "bun:test";
 import { type ReviewSnapshot, summarizeReview } from "../../shared/review";
-import { changesReviewChoice } from "./changesReviewOpen";
+import { bridge } from "./api";
+import { changesReviewChoice, SCAN_WAIT_MS } from "./changesReviewOpen";
+import { clearRepoScans } from "./reviewRepos";
 
 /** A review of the checkout /repo, of `target`. */
 const review = (id: string, target: Record<string, unknown>) =>
@@ -48,4 +50,45 @@ describe("where a review shows", () => {
     expect(own.kind).toBe("changes");
     expect(own.sessionId).toBe("r1");
   });
+});
+
+test("a branch review of the checkout shows without waiting for the slow scan of the repositories around nor its branch's slow summary, asked with the scan", async () => {
+  clearRepoScans();
+  const scan = spyOn(bridge, "callConnection").mockImplementation(
+    () => new Promise(() => {}),
+  );
+  jest.useFakeTimers();
+  try {
+    const asked: string[] = [];
+    const choice = changesReviewChoice({
+      snapshot: review("b1", {
+        kind: "range",
+        base: "origin/main",
+        head: "HEAD",
+      }),
+      checkoutRoot: "/repo",
+      connectionId: "desktop",
+      panes: [],
+      sessions: [],
+      changed: (mode, root) => {
+        asked.push(`${mode}:${root ?? ""}`);
+        return new Promise(() => {});
+      },
+    });
+    // Asked with the scan, before any wait.
+    expect(asked).toEqual(["branch-main:"]);
+    jest.advanceTimersByTime(SCAN_WAIT_MS);
+    expect(await choice).toEqual({
+      kind: "changes",
+      sessionId: "b1",
+      scope: "branch-main",
+      root: "",
+    });
+    expect(asked).toEqual(["branch-main:"]);
+    expect(scan).toHaveBeenCalledTimes(1);
+  } finally {
+    jest.useRealTimers();
+    scan.mockRestore();
+    clearRepoScans();
+  }
 });
