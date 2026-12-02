@@ -17,6 +17,7 @@ use crate::holder::hold_reply;
 use crate::shared::lease_str;
 
 use super::ConversationService;
+use super::recover::holder_gone_lease;
 
 /// What a resume says while the session cannot be left.
 fn resume_refusal(refusal: &str) -> String {
@@ -111,6 +112,16 @@ impl ConversationService {
             return fail(NOT_OWNED);
         }
         if current == session_id {
+            // Kept stopped after its holder went away: resuming it starts
+            // it again in its pane.
+            if self
+                .inner
+                .lease(pane_id)
+                .is_some_and(|lease| holder_gone_lease(&lease))
+                && let Err(reason) = self.inner.start_again(pane_id).await
+            {
+                return fail(&reason);
+            }
             return json!({"ok": true, "session_id": session_id});
         }
         if let Some(session) = self.inner.session(pane_id)

@@ -2703,15 +2703,24 @@ earlier headless process runs on the session, and no other writer does:
 neither a pane Herdr maps to the session nor an interactive
 `claude --resume <id>` on the host. A pane where claude runs again (the
 holder resumed it while Roamgate was away) gives the session back to the
-terminal. So does a pane whose holder is gone (the host restarted and
-Herdr restored the pane with claude or a shell) once no headless process
-runs on the session; this is checked when a runtime reads its sessions
-again, when a start finds no holder, when the terminal takes it back, on
-each sweep, and every thirty seconds for a holder that stopped polling: the
-turn its process showed (a question waiting, say) ended with it. Messages sent
-meanwhile wait aside, never typed into the terminal, until the user switches
-the session to conversation mode again (the usual handover); the new
-process sends them. Nothing takes the session over by itself. A pane that
+terminal. So does a pane whose holder is gone and that Herdr restored
+with claude or another program running, once no headless process runs on
+the session; messages sent meanwhile wait aside, never typed into the
+terminal, until the user switches the session to conversation mode again
+(the usual handover), and the new process sends them. A pane whose holder
+is gone and left it at its bare shell (the host restarted) keeps its
+lease instead: the conversation stays in conversation mode, stopped
+(`holder_gone_at` and `asleep_at` on the lease, its saved `holder`
+dropped), with its session, agent and folder, and what was queued stays on
+the lease. The next start the user asks for (a message, from the chat or
+another agent, Recover, or `/resume` of the session) types the holder into
+that shell again and goes on; showing the terminal resumes the agent at the
+shell instead. A runtime reading its sessions again leaves such a lease
+alone. All this is checked when a runtime reads its sessions again, when a
+start finds no holder, when the terminal takes it back, on each sweep, and
+every thirty seconds for a holder that stopped polling: the turn its process
+showed (a question waiting, say) ended with it. Nothing takes the session
+over by itself. A pane that
 closes takes its lease and process with it; leases are also swept when a
 tab or workspace closes and when the event subscription comes back. In a
 held pane Herdr sees the holder and, at most,
@@ -2757,7 +2766,8 @@ come through) marks the session lost (`lost` in the state and events): the
 chat says so, with Recover (`agent_chat.recover`), instead of an idle chat
 whose queue never goes. Recover asks the holder to end its child, reads the
 log on from its end, and resumes the session in a new child with the queue;
-a holder that is gone hands the session to the terminal, as above. With several local connections, a
+a holder that is gone hands the session to the terminal, or keeps it
+stopped and types the holder again, as above. With several local connections, a
 holder is served only by the connection whose Herdr socket it names.
 
 Browsers call connection-scoped `agent_chat.*` methods (`state`,

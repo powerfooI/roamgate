@@ -10,6 +10,7 @@ use serde_json::{Map, Value, json};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
+use super::recover::holder_gone_lease;
 use super::{Inner, obj_of, sv};
 use crate::driver::{BoxFuture, HeadlessProcess, StartOptions};
 use crate::handover::SuspendedSpec;
@@ -572,7 +573,15 @@ impl Inner {
             .lease(pane_id)
             .filter(|lease| lease_str(lease, "phase") == Some("conversation"))
             .ok_or("Conversation mode does not own this session")?;
-        if !self.handover.wait_for_holder(pane_id).await {
+        // A holder gone with its pane's process (a host restart) left the
+        // pane at its shell: a start asked for types it there again.
+        let relaunch = !spawn.attach_only
+            && !self.holders.connected(pane_id, None, None)
+            && (holder_gone_lease(&lease) || self.holder_gone(pane_id).await)
+            && self.at_bare_shell(pane_id, &lease).await;
+        if relaunch {
+            self.relaunch_holder(pane_id).await?;
+        } else if !self.handover.wait_for_holder(pane_id).await {
             let me = self.me();
             let pane = pane_id.to_owned();
             tokio::spawn(async move {
@@ -580,6 +589,10 @@ impl Inner {
             });
             return Err(HOLDER_MISSING.into());
         }
+        let lease = self
+            .lease(pane_id)
+            .filter(|lease| lease_str(lease, "phase") == Some("conversation"))
+            .ok_or("Conversation mode does not own this session")?;
         let attach = HeadlessSpawnOptions {
             attach_only: true,
             ..spawn.clone()

@@ -51,7 +51,7 @@
       "kind": "data",
       "used_in": ["server/src/conversation/lease.ts"],
       "format": "json",
-      "description": "conversation mode's pane leases, version 1",
+      "description": "conversation mode's pane leases, version 1; a conversation lease with holder_gone_at is one whose pane holder went away and left its pane at the shell (a host restart): kept stopped, its holder typed into that shell again by the next start asked for",
       "status": "inventoried"
     },
     "data:conversation-continuity": {

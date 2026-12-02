@@ -1190,6 +1190,58 @@ impl Inner {
         result
     }
 
+    /// A conversation kept stopped after its holder went away goes back to
+    /// the terminal: the agent is resumed at the pane's shell, and what
+    /// was queued waits for conversation mode to take the session again.
+    async fn resume_stopped_in_terminal(&self, pane_id: &str, lease: &Lease) -> Obj {
+        let session_id = lease_str(lease, "session_id").unwrap_or("").to_owned();
+        let queued: Vec<Obj> = lease
+            .get("queue")
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|item| item.as_object().cloned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        self.log(
+            "a stopped conversation whose holder is gone goes back to the terminal",
+            json!({"pane": pane_id, "queued": queued.len()}),
+        );
+        self.recovery.unread.lock().unwrap().shift_remove(pane_id);
+        self.clear_lost(pane_id);
+        self.delete_lease(pane_id);
+        if !queued.is_empty() {
+            self.recovery
+                .parked
+                .lock()
+                .unwrap()
+                .entry(pane_id.to_owned())
+                .or_default()
+                .extend(queued);
+        }
+        self.emit_lease(pane_id);
+        let terminal = self
+            .options
+            .drivers
+            .of(lease_str(lease, "agent"))
+            .terminal
+            .clone();
+        let args = crate::handover::terminal_args_of(lease);
+        if let Err(error) = self
+            .handover
+            .resume_in_shell(pane_id, &*terminal, &session_id, &args)
+            .await
+        {
+            self.log(
+                "the agent was not resumed in the terminal",
+                json!({"pane": pane_id, "error": error}),
+            );
+        }
+        obj_of(json!({"ok": true, "owner": "terminal", "session_id": session_id}))
+    }
+
     pub(crate) async fn to_terminal(
         &self,
         pane_id: &str,
@@ -1210,12 +1262,22 @@ impl Inner {
             Some("The session went back to the terminal".into()),
         );
         let held = self.lease(pane_id);
+        if let Some(lease) = held.as_ref().filter(|lease| {
+            lease_str(lease, "phase") == Some("conversation")
+                && recover::holder_gone_lease(lease)
+                && !self.holders.connected(pane_id, None, None)
+        }) {
+            return self.resume_stopped_in_terminal(pane_id, lease).await;
+        }
         if held
             .as_ref()
             .is_some_and(|lease| lease_str(lease, "phase") == Some("conversation"))
             && !self.holders.connected(pane_id, None, None)
             && self.recover_later(pane_id).await
         {
+            if let Some(lease) = self.lease(pane_id).filter(recover::holder_gone_lease) {
+                return self.resume_stopped_in_terminal(pane_id, &lease).await;
+            }
             let held = held.unwrap();
             return obj_of(json!({
                 "ok": true,

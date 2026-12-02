@@ -252,28 +252,160 @@ fn typed(fake: &FakeHerdr) -> Vec<Vec<String>> {
 
 // ------------------------------------------------------------ leases
 
-#[tokio::test(start_paused = true)]
-async fn never_starts_a_headless_claude_behind_a_pane_with_no_holder() {
+/// The holder of a conversation that the host's restart ended: the pane
+/// came back as a bare shell, and Roamgate restarted with the lease.
+async fn after_a_host_restart() -> (Setup, Setup) {
     let first = setup();
     assert_eq!(to_conversation(&first).await["ok"], json!(true));
     first.service.dispose();
-    // Roamgate restarts; the holder is gone (the pane is a bare shell).
     let second = setup_with(Some(first.store.clone()), None, |options| {
         options.carried_queue_delay_ms = 60_000;
     });
     bare_shell(&second.fake);
-    // The message waits; the terminal has the session again.
+    (first, second)
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_conversation_whose_holder_a_host_restart_ended_stays_stopped() {
+    let (_first, second) = after_a_host_restart().await;
+    second.service.sweep().await;
+    settle().await;
+    // Still conversation mode's, stopped, with its session and folder.
+    let lease = second.store.get(PANE).expect("the lease stays");
+    assert_eq!(lease["phase"], json!("conversation"));
+    assert_eq!(lease["session_id"], json!(second.fake.session_id));
+    assert_eq!(lease["cwd"], json!(second.fake.cwd));
+    assert!(lease.contains_key("holder_gone_at"));
+    assert!(!lease.contains_key("holder"));
+    let state = second.service.state(PANE);
+    assert_eq!(state["owner"], json!("conversation"));
+    assert_eq!(state["status"], json!("stopped"));
+    assert!(state.get("lost").is_none());
+    // Nothing was started, nor typed into the shell.
+    assert!(second.spawner.spawned.lock().unwrap().is_empty());
+    assert!(typed(&second.fake).is_empty());
+    // The watch finds it stopped again, and leaves it so.
+    second.service.sweep().await;
+    settle().await;
+    assert_eq!(second.store.get(PANE), Some(lease));
+    assert!(typed(&second.fake).is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stopped_conversation_stays_stopped_through_the_next_restart() {
+    let (_first, second) = after_a_host_restart().await;
+    second.service.sweep().await;
+    settle().await;
+    let lease = second.store.get(PANE).unwrap();
+    second.service.dispose();
+    let third = setup_with(Some(second.store.clone()), None, |options| {
+        options.carried_queue_delay_ms = 1_000;
+    });
+    bare_shell(&third.fake);
+    tokio::time::sleep(std::time::Duration::from_millis(120_000)).await;
+    third.service.sweep().await;
+    settle().await;
+    assert_eq!(third.store.get(PANE), Some(lease));
+    assert_eq!(third.service.state(PANE)["status"], json!("stopped"));
+    assert!(typed(&third.fake).is_empty());
+    assert!(third.spawner.spawned.lock().unwrap().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_message_starts_the_holder_of_a_stopped_conversation_again() {
+    let (_first, second) = after_a_host_restart().await;
+    second.service.sweep().await;
+    settle().await;
+    assert!(
+        second
+            .store
+            .get(PANE)
+            .unwrap()
+            .contains_key("holder_gone_at")
+    );
     assert_eq!(
         send(&second, "hi", Some("m1")).await.unwrap(),
-        json!({"status": "queued", "id": "m1"})
+        json!({"status": "sent", "id": "m1"})
     );
-    assert!(second.spawner.spawned.lock().unwrap().is_empty());
+    settle().await;
+    // The holder was typed into the shell, and runs the session again.
+    let session = second.fake.session_id.clone();
+    assert_eq!(
+        typed(&second.fake),
+        vec![vec![
+            "sendText".to_owned(),
+            PANE.to_owned(),
+            format!("hold {session}\r"),
+        ]]
+    );
+    assert_eq!(second.spawner.spawned.lock().unwrap().len(), 1);
+    let lease = second.store.get(PANE).unwrap();
+    assert_eq!(lease["phase"], json!("conversation"));
+    assert!(!lease.contains_key("holder_gone_at"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_message_right_after_the_restart_starts_the_holder_again() {
+    let (_first, second) = after_a_host_restart().await;
+    // No watch has run yet: the bare shell says the holder is gone.
+    assert_eq!(
+        send(&second, "hi", Some("m1")).await.unwrap(),
+        json!({"status": "sent", "id": "m1"})
+    );
+    settle().await;
+    assert_eq!(typed(&second.fake).len(), 1);
+    assert_eq!(second.spawner.spawned.lock().unwrap().len(), 1);
+    assert_eq!(second.service.state(PANE)["owner"], json!("conversation"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_terminal_resumes_a_stopped_conversation_at_its_shell() {
+    let (_first, second) = after_a_host_restart().await;
+    second.service.sweep().await;
+    settle().await;
+    let result = to_terminal(&second, None).await;
+    assert_eq!(result["ok"], json!(true));
+    assert_eq!(result["owner"], json!("terminal"));
     assert!(second.store.get(PANE).is_none());
-    let state = second.service.state(PANE);
-    assert_eq!(state["owner"], json!("terminal"));
-    assert_eq!(state["queue"][0]["id"], json!("m1"));
-    assert_eq!(state["queue"][0]["text"], json!("hi"));
-    // Nothing was typed into the shell.
+    // The agent is resumed at the shell, not the holder.
+    let typed = typed(&second.fake);
+    assert_eq!(typed.len(), 1);
+    assert!(typed[0][2].contains(&second.fake.session_id), "{typed:?}");
+    assert!(!typed[0][2].starts_with("hold "), "{typed:?}");
+    assert!(second.spawner.spawned.lock().unwrap().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_closed_pane_takes_a_stopped_conversation_with_it() {
+    let (_first, second) = after_a_host_restart().await;
+    second.service.sweep().await;
+    settle().await;
+    assert!(second.store.get(PANE).is_some());
+    second.service.pane_closed(PANE);
+    settle().await;
+    assert!(second.store.get(PANE).is_none());
+    assert_eq!(second.service.state(PANE)["owner"], json!("terminal"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_holder_gone_with_a_program_left_in_its_pane_gives_the_session_back() {
+    let (_first, second) = after_a_host_restart().await;
+    // Something else than the shell runs in the pane: the terminal has it.
+    second.fake.with(|state| {
+        state.pane.process = PaneProcessInfo {
+            shell_pid: Some(800.0),
+            foreground_process_group_id: Some(960.0),
+            foreground_processes: vec![PaneProcess {
+                pid: 960,
+                argv: Some(vec!["vim".into()]),
+                ..PaneProcess::default()
+            }],
+        };
+    });
+    second.service.sweep().await;
+    settle().await;
+    assert!(second.store.get(PANE).is_none());
+    assert_eq!(second.service.state(PANE)["owner"], json!("terminal"));
     assert!(typed(&second.fake).is_empty());
 }
 

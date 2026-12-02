@@ -277,7 +277,8 @@ fn session_of(agent: Option<&Obj>) -> Option<String> {
         .map(str::to_owned)
 }
 
-fn shell_in_foreground(info: &PaneProcessInfo, terminal: &dyn TerminalDriver) -> bool {
+/// The pane is at its shell's prompt: no agent and no holder runs there.
+pub fn shell_in_foreground(info: &PaneProcessInfo, terminal: &dyn TerminalDriver) -> bool {
     info.shell_pid.is_some()
         && info.foreground_process_group_id == info.shell_pid
         && !info
@@ -575,7 +576,7 @@ impl Handover {
     /// The pane is a bare shell (the agent gone, no holder): the agent is
     /// resumed there, so the session is never left with no writer and no
     /// way back.
-    async fn resume_in_shell(
+    pub(crate) async fn resume_in_shell(
         &self,
         pane_id: &str,
         terminal: &dyn TerminalDriver,

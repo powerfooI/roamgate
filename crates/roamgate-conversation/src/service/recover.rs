@@ -14,11 +14,23 @@ use tokio::sync::Semaphore;
 
 use super::{Inner, obj_of, sv};
 use crate::driver::BoxFuture;
+use crate::handover::shell_in_foreground;
 use crate::holder::resume_reply;
 use crate::shared::{Obj, lease_headless_ids, lease_str};
 use crate::time::sleep_ms;
 
 type Recovering = Shared<BoxFuture<'static, bool>>;
+
+/// On a conversation's lease: its pane holder went away with the pane's
+/// own process (the host restarted, or Herdr did) and left a bare shell.
+/// The conversation stays, stopped, until the user writes to it again:
+/// the holder is then typed into that shell and the session goes on.
+pub(crate) const HOLDER_GONE_AT: &str = "holder_gone_at";
+
+/// Whether the lease's holder went away and left its pane at the shell.
+pub(crate) fn holder_gone_lease(lease: &Obj) -> bool {
+    lease.contains_key(HOLDER_GONE_AT)
+}
 
 pub(crate) struct RecoveryState {
     pub(crate) parked: Mutex<HashMap<String, Vec<Obj>>>,
@@ -233,11 +245,19 @@ impl Inner {
 
     /// The pane holder is gone and nothing headless works on the session:
     /// the lease falls back to the terminal, with what was queued kept.
+    ///
+    /// When the holder left the pane at its bare shell (a host restart
+    /// ends every holder), the conversation is not given up: it stays in
+    /// conversation mode, stopped, with its session, agent and folder, and
+    /// the next message starts the holder again (`relaunch_holder`).
     async fn recover_holder_gone(&self, pane_id: &str) -> bool {
         let Some(lease) = self.lease(pane_id) else {
             return false;
         };
         if self.closed() || lease_str(&lease, "phase") != Some("conversation") {
+            return false;
+        }
+        if holder_gone_lease(&lease) && self.at_bare_shell(pane_id, &lease).await {
             return false;
         }
         let unheld = || {
@@ -260,6 +280,7 @@ impl Inner {
         {
             return false;
         }
+        let bare = self.at_bare_shell(pane_id, &lease).await;
         if self.closed()
             || self.lease(pane_id).as_ref() != Some(&lease)
             || self.handover.running(pane_id)
@@ -267,6 +288,10 @@ impl Inner {
             || unheld()
         {
             return false;
+        }
+        if bare {
+            self.keep_stopped(pane_id, lease);
+            return true;
         }
         let mut queued = self
             .recovery
@@ -305,6 +330,119 @@ impl Inner {
         true
     }
 
+    /// Whether the pane is at its shell's prompt, with no agent and no
+    /// holder in it.
+    pub(crate) async fn at_bare_shell(&self, pane_id: &str, lease: &Obj) -> bool {
+        let terminal = self
+            .options
+            .drivers
+            .of(lease_str(lease, "agent"))
+            .terminal
+            .clone();
+        self.options
+            .herdr
+            .process_info(pane_id)
+            .await
+            .is_ok_and(|info| shell_in_foreground(&info, &*terminal))
+    }
+
+    /// The holder is gone and left its pane at the shell: the conversation
+    /// stays, stopped (asleep, as an idle stop leaves it), with what was
+    /// queued kept on its lease for the process the next message starts.
+    fn keep_stopped(&self, pane_id: &str, lease: Obj) {
+        let mut queued = self
+            .recovery
+            .parked
+            .lock()
+            .unwrap()
+            .remove(pane_id)
+            .unwrap_or_default();
+        queued.extend(queue_of(&lease));
+        let orphan = self.sessions.lock().unwrap().remove(pane_id);
+        if let Some(orphan) = &orphan {
+            queued.extend(orphan.take_queue());
+            orphan.dispose(true);
+        }
+        self.drop_channel(pane_id);
+        self.clear_stuck(pane_id);
+        self.clear_lost(pane_id);
+        self.recovery.unread.lock().unwrap().shift_remove(pane_id);
+        {
+            let _guard = self.lease_lock.lock().unwrap();
+            let Some(mut next) = self.lease(pane_id) else {
+                return;
+            };
+            let now = json!(js::iso(self.now() as f64));
+            // What the gone holder had read: a new one starts afresh.
+            next.shift_remove("holder");
+            next.insert(HOLDER_GONE_AT.into(), now.clone());
+            if !next.contains_key("asleep_at") {
+                next.insert("asleep_at".into(), now);
+            }
+            if queued.is_empty() {
+                next.shift_remove("queue");
+            } else {
+                next.insert(
+                    "queue".into(),
+                    Value::Array(queued.iter().cloned().map(Value::Object).collect()),
+                );
+            }
+            self.set_lease(next);
+        }
+        self.log(
+            "the pane holder is gone; the conversation stays, stopped",
+            json!({"pane": pane_id, "queued": queued.len()}),
+        );
+        self.report(pane_id, "stopped");
+        self.emit_lease(pane_id);
+    }
+
+    /// The holder of a conversation kept stopped is typed into its pane's
+    /// shell again, for a start the user asked for (a message, Recover).
+    pub(crate) async fn relaunch_holder(&self, pane_id: &str) -> Result<(), String> {
+        let Some(lease) = self
+            .lease(pane_id)
+            .filter(|lease| lease_str(lease, "phase") == Some("conversation"))
+        else {
+            return Err("Conversation mode does not own this session".into());
+        };
+        let session_id = lease_str(&lease, "session_id").unwrap_or("").to_owned();
+        if self
+            .options
+            .herdr
+            .headless_running(&ids_of(&lease))
+            .await
+            .unwrap_or(true)
+        {
+            return Err("An earlier conversation process still works on this session; try again once it has finished".into());
+        }
+        self.log(
+            "the pane holder is gone; it starts again in the pane's shell",
+            json!({"pane": pane_id}),
+        );
+        self.options
+            .herdr
+            .send_text(pane_id, &(self.options.holder_command)(&session_id))
+            .await?;
+        if !self.handover.wait_for_holder(pane_id).await {
+            let reason = "The pane holder did not start again in the pane's shell; show the terminal to take the session back";
+            self.set_lost(pane_id, reason);
+            return Err(reason.into());
+        }
+        {
+            let _guard = self.lease_lock.lock().unwrap();
+            if let Some(mut next) = self.lease(pane_id)
+                && holder_gone_lease(&next)
+            {
+                next.shift_remove(HOLDER_GONE_AT);
+                self.set_lease(next);
+            }
+        }
+        self.clear_lost(pane_id);
+        self.emit_lease(pane_id);
+        Ok(())
+    }
+
     /// Recovers a conversation whose process cannot be read.
     pub(crate) async fn recover(&self, pane_id: &str) -> Result<(), String> {
         if !self.owns(pane_id) {
@@ -313,8 +451,18 @@ impl Inner {
         if self.handover.running(pane_id) {
             return Err("The session is being handed over".into());
         }
+        let stopped = || {
+            self.lease(pane_id)
+                .is_some_and(|lease| holder_gone_lease(&lease))
+        };
+        if !self.holders.connected(pane_id, None, None) && stopped() {
+            return self.start_again(pane_id).await;
+        }
         if !self.holders.connected(pane_id, None, None) {
             if self.recover_later(pane_id).await {
+                if self.owns(pane_id) && stopped() {
+                    return self.start_again(pane_id).await;
+                }
                 return Ok(());
             }
             return Err("The pane holder is not connected; try again once it is".into());
@@ -483,6 +631,16 @@ impl Inner {
     /// Reads again what the holder runs for a session a runtime before this
     /// one owned (`reattach`).
     pub(crate) fn reattach(&self, pane_id: &str) {
+        // Kept stopped after its holder went away: nothing runs to read,
+        // and only a start the user asks for types the holder again.
+        if self
+            .lease(pane_id)
+            .is_some_and(|lease| holder_gone_lease(&lease))
+            && !self.holders.connected(pane_id, None, None)
+        {
+            self.recovery.unread.lock().unwrap().shift_remove(pane_id);
+            return;
+        }
         if self.closed()
             || !self
                 .recovery

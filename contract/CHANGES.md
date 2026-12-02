@@ -6,6 +6,26 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.70
+
+inventory: 294c0b96b2739383e846401f5591177c8627365b456c6e60f5c11df5167ad473
+
+A conversation whose pane holder went away and left its pane at the shell
+(a host restart) stays in conversation mode, stopped, instead of going
+back to the terminal.
+
+- storage `data:conversation-leases.json`: such a lease keeps its session,
+  agent and folder, drops `holder`, and gains `holder_gone_at` (and
+  `asleep_at`); the agent lists it as a stopped conversation. Family:
+  agent_chat.
+- behaviour: the next start asked for (`agent_chat.send`, a message from
+  another agent, `agent_chat.recover`, `agent_chat.resume` of its own
+  session) types the pane holder into the shell again and goes on;
+  `agent_chat.handover` to the terminal resumes the agent at the shell
+  instead. A pane with anything else than its shell running gives the
+  session to the terminal as before. Scenario:
+  `parity/scenarios/holder/host-restart.yaml`. Family: agent_chat.
+
 ## 1.69
 
 inventory: 294c0b96b2739383e846401f5591177c8627365b456c6e60f5c11df5167ad473
