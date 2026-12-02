@@ -66,3 +66,9 @@
 .terminal-pane-action.profile-chip.is-model {
   cursor: default;
 }
+
+/* The profile menu's word for an account without a reading yet. */
+.profile-menu-usage-note {
+  color: var(--muted);
+  font-size: 11px;
+}

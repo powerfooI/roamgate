@@ -12,13 +12,10 @@ import {
   usageSummary,
   useSessionProfile,
 } from "../sessionProfiles";
-import {
-  ActionsMenu,
-  type ActionsMenuGroup,
-  type ActionsMenuMeter,
-} from "./ActionsMenu";
+import { ActionsMenu, type ActionsMenuGroup } from "./ActionsMenu";
+import { UsageMeter } from "./UsageMeter";
 import { type AccountUsageBoard, useAccountUsage } from "../accountUsage";
-import { authWords, menuMeter } from "../usageView";
+import { authWords, type MenuMeter, menuMeter } from "../usageView";
 import { openUsageView } from "../usageViewOpen";
 import type { SessionProfile } from "../sessionProfiles";
 import { useLimitPause } from "../limitPauses";
@@ -237,17 +234,57 @@ export type ProfileMenuInput = {
   now?: Date;
 };
 
-/** An account profile's usage line for the menu, from the shared board. */
-function accountMeter(
-  board: AccountUsageBoard,
-  profile: { agent: string; account?: { id: string } },
-  now: Date,
-): ActionsMenuMeter | undefined {
-  if (!profile.account) return undefined;
+/** An account's usage in a menu row: its 5h and 7d bars (the Usage
+ * view's meters, compact), or why there is no reading. */
+function AccountBars({
+  name,
+  meter,
+  now,
+}: {
+  name: string;
+  meter: MenuMeter;
+  now: Date;
+}) {
+  if (!meter.bars.length)
+    return (
+      <span className="profile-menu-usage-note" data-level={meter.level}>
+        {meter.text}
+      </span>
+    );
   return (
-    menuMeter(board.get(`${profile.agent}/${profile.account.id}`), now) ??
-    undefined
+    <>
+      {meter.bars.map((bar) => (
+        <UsageMeter
+          key={bar.label}
+          profile={name}
+          label={bar.label}
+          utilization={bar.utilization}
+          resetsAt={bar.resets_at}
+          compact
+          now={now}
+        />
+      ))}
+    </>
   );
+}
+
+/** An account profile's usage, from the shared board: the row's second
+ * line and its tooltip (every window). */
+function accountUsage(
+  board: AccountUsageBoard,
+  profile: { name: string; agent: string; account?: { id: string } },
+  now: Date,
+): { extra?: React.ReactNode; title?: string } {
+  if (!profile.account) return {};
+  const meter = menuMeter(
+    board.get(`${profile.agent}/${profile.account.id}`),
+    now,
+  );
+  if (!meter) return {};
+  return {
+    extra: <AccountBars name={profile.name} meter={meter} now={now} />,
+    title: meter.title,
+  };
 }
 
 /** The profile menu: its header (the session's profile, and its account's
@@ -265,15 +302,18 @@ export function profileMenu({
   actions,
   now = new Date(),
 }: ProfileMenuInput): {
-  header: { title: string; subtitle: string; meter?: ActionsMenuMeter };
+  header: { title: string; subtitle: string; extra?: React.ReactNode };
   groups: ActionsMenuGroup[];
 } {
   const others = data.profiles.filter((each) => each.name !== current);
   const limit = limitResets !== null;
   const resets = limitResets ?? "";
   const currentProfile = data.profiles.find((each) => each.name === current);
-  const meterOf = (profile: { agent: string; account?: { id: string } }) =>
-    accountMeter(board, profile, now);
+  const usageOf = (profile: {
+    name: string;
+    agent: string;
+    account?: { id: string };
+  }) => accountUsage(board, profile, now);
   const anyAccount = data.profiles.some((each) => each.account);
   const groups: ActionsMenuGroup[] = [
     ...(limit
@@ -295,7 +335,7 @@ export function profileMenu({
                 key: `continue-${each.name}`,
                 label: `Continue with ${each.name}`,
                 ...(each.label !== each.name ? { detail: each.label } : {}),
-                meter: meterOf(each),
+                ...usageOf(each),
                 disabled: switching,
                 action: () => {
                   close();
@@ -330,7 +370,7 @@ export function profileMenu({
                   key: `move-${each.name}`,
                   label: `Move to ${each.name}`,
                   detail: authWords(each.account?.auth) || undefined,
-                  meter: meterOf(each),
+                  ...usageOf(each),
                   disabled: switching,
                   action: () => {
                     close();
@@ -354,7 +394,7 @@ export function profileMenu({
               : each.account
                 ? authWords(each.account.auth) || undefined
                 : undefined,
-        meter: meterOf(each),
+        ...usageOf(each),
         disabled: each.name === current || switching,
         action: () => {
           close();
@@ -381,14 +421,12 @@ export function profileMenu({
         ]
       : []),
   ];
-  const meter = currentProfile?.account ? meterOf(currentProfile) : undefined;
+  const own = currentProfile ? usageOf(currentProfile) : {};
   return {
     header: {
       title: "Profile",
       subtitle: `Now: ${current}${usage ? ` · ${usage}` : ""}`,
-      ...(meter
-        ? { meter: { ...meter, text: `${current}: ${meter.text}` } }
-        : {}),
+      ...(own.extra ? { extra: own.extra } : {}),
     },
     groups,
   };

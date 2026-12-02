@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 import { observeClampedContextMenu } from "./contextMenuPosition";
 
 export type ActionsMenuItem = {
@@ -7,28 +7,12 @@ export type ActionsMenuItem = {
   danger?: boolean;
   disabled?: boolean;
   detail?: string;
-  /** A second line of figures (an account's usage), coloured by level. */
-  meter?: ActionsMenuMeter;
+  /** A second line under the row (an account's usage bars). */
+  extra?: ReactNode;
+  /** The row's tooltip. */
+  title?: string;
   action: () => void;
 };
-
-export type ActionsMenuMeter = {
-  text: string;
-  level: "ok" | "warn" | "high";
-  title?: string;
-};
-
-function Meter({ meter }: { meter: ActionsMenuMeter }) {
-  return (
-    <span
-      className="context-menu-item-meter"
-      data-level={meter.level}
-      title={meter.title}
-    >
-      {meter.text}
-    </span>
-  );
-}
 
 export type ActionsMenuGroup = {
   label: string;
@@ -51,7 +35,8 @@ export function ActionsMenu({
   header?: {
     title: string;
     subtitle?: string;
-    meter?: ActionsMenuMeter;
+    /** A line under the subtitle (the session's account usage). */
+    extra?: ReactNode;
   };
   groups: ActionsMenuGroup[];
   onClose: () => void;
@@ -129,7 +114,9 @@ export function ActionsMenu({
         <div className="context-menu-header">
           <strong title={header.title}>{header.title}</strong>
           {header.subtitle ? <small>{header.subtitle}</small> : null}
-          {header.meter ? <Meter meter={header.meter} /> : null}
+          {header.extra ? (
+            <div className="context-menu-header-extra">{header.extra}</div>
+          ) : null}
         </div>
       ) : null}
       {groups.map((group) => (
@@ -144,8 +131,8 @@ export function ActionsMenu({
             <button
               key={item.key}
               type="button"
-              className={`context-menu-item ${item.danger ? "is-danger" : ""}${item.meter ? " has-meter" : ""}`}
-              title={item.meter?.title}
+              className={`context-menu-item ${item.danger ? "is-danger" : ""}${item.extra ? " has-extra" : ""}`}
+              title={item.title}
               role="menuitem"
               disabled={item.disabled}
               onClick={() => {
@@ -157,7 +144,9 @@ export function ActionsMenu({
               {item.detail ? (
                 <span className="context-menu-item-detail">{item.detail}</span>
               ) : null}
-              {item.meter ? <Meter meter={item.meter} /> : null}
+              {item.extra ? (
+                <span className="context-menu-item-extra">{item.extra}</span>
+              ) : null}
             </button>
           ))}
         </div>

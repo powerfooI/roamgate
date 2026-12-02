@@ -119,31 +119,18 @@
   font-size: 11px;
 }
 
-/* A row with figures under it (an account's usage): they take their own
- * line, so that the row stays readable on a phone. */
-.context-menu-item.has-meter {
+/* A row with a second line under it (an account's usage bars): it takes
+ * the whole width, so that the row stays readable on a phone. */
+.context-menu-item.has-extra {
   flex-wrap: wrap;
-  row-gap: 2px;
+  row-gap: 3px;
 }
 
-.context-menu-item-meter {
-  --meter-colour: var(--muted);
+.context-menu-item-extra {
+  display: grid;
   flex-basis: 100%;
+  gap: 2px;
   min-width: 0;
-  overflow: hidden;
-  color: var(--meter-colour);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.context-menu-item-meter[data-level="warn"] {
-  --meter-colour: var(--yellow);
-}
-
-.context-menu-item-meter[data-level="high"] {
-  --meter-colour: var(--red);
 }
 
 .context-menu-item.is-danger {
@@ -173,10 +160,9 @@
   content: "\2713";
 }
 
-/* The header's account usage, as its rows' (not a group title). */
-.context-menu-header > .context-menu-item-meter {
-  color: var(--meter-colour);
-  font-weight: 400;
-  letter-spacing: normal;
-  text-transform: none;
+.context-menu-header-extra {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  margin-top: 3px;
 }

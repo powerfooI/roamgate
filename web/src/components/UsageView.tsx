@@ -16,7 +16,6 @@ import {
   nextInChain,
   periodStart,
   readingWords,
-  resetWords,
   type SessionRun,
   shortCount,
   sortSessions,
@@ -25,7 +24,6 @@ import {
   type UsageProfile,
   hasUsage,
   usageOf,
-  warnLevel,
 } from "../usageView";
 import {
   openServerSession,
@@ -33,6 +31,7 @@ import {
 } from "../useAllServerAgentSessions";
 import { CloseButton } from "./CloseButton";
 import { focusDialogElement } from "./dialogFocus";
+import { UsageMeter } from "./UsageMeter";
 import "./UsageView.css";
 
 /** One move of the chain (agent_profile.account.switches). */
@@ -87,41 +86,6 @@ export type UsageViewActions = {
   onOpenSession: (session: NamedSession) => void;
   onOpenSettings: () => void;
 };
-
-function Meter({
-  profile,
-  label,
-  utilization,
-  resetsAt,
-}: {
-  profile: string;
-  label: string;
-  utilization: number;
-  resetsAt?: string;
-}) {
-  const level = warnLevel(utilization);
-  const percent = Math.round(utilization);
-  return (
-    <div className="usage-meter" data-level={level}>
-      <span className="usage-meter-label">{label}</span>
-      <span
-        className="usage-meter-bar"
-        role="meter"
-        aria-label={`${profile} ${label}`}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={percent}
-        aria-valuetext={`${percent}% used${resetsAt ? `, ${resetWords(resetsAt)}` : ""}`}
-      >
-        <span
-          style={{ width: `${Math.min(100, Math.max(0, utilization))}%` }}
-        />
-      </span>
-      <span className="usage-meter-value">{percent}%</span>
-      <span className="usage-meter-reset">{resetWords(resetsAt)}</span>
-    </div>
-  );
-}
 
 function AccountCard({
   profile,
@@ -190,7 +154,7 @@ function AccountCard({
       <div className="usage-meters">
         {usage?.usage?.windows.length ? (
           usage.usage.windows.map((window) => (
-            <Meter
+            <UsageMeter
               key={window.label}
               profile={profile.name}
               label={window.label}

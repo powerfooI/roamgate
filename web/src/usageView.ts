@@ -287,7 +287,13 @@ export function resetWords(at: string | undefined, now = new Date()) {
  * ("5h 34% · 7d 61%", each the tightest of its windows: Claude's per-model
  * weeks and agy's model groups fold in), the soonest reset of those, the
  * warning level of the higher, and every window in `title`. */
-export type MenuMeter = { text: string; level: WarnLevel; title: string };
+export type MenuMeter = {
+  text: string;
+  level: WarnLevel;
+  title: string;
+  /** The windows shown as bars: the tightest 5h and 7d, so labelled. */
+  bars: UsageWindow[];
+};
 
 const PERIODS = ["5h", "7d"] as const;
 
@@ -312,7 +318,7 @@ export function menuMeter(
   if (!shown.length) {
     const words = readingWords(usage);
     return words && usage?.status !== "fresh"
-      ? { text: words, level: "ok", title: words }
+      ? { text: words, level: "ok", title: words, bars: [] }
       : null;
   }
   const percents = shown.map(
@@ -333,6 +339,11 @@ export function menuMeter(
   return {
     text: [...percents, reset].filter(Boolean).join(" · "),
     level: warnLevel(top),
+    bars: shown.map((window, index) => ({
+      label: PERIODS[index]!,
+      utilization: window.utilization,
+      resets_at: window.resets_at,
+    })),
     title: [...lines, [state, source].filter(Boolean).join(", ")]
       .filter(Boolean)
       .join("\n"),

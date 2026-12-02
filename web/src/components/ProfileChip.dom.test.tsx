@@ -71,10 +71,21 @@ if (
       ),
     );
     try {
+      const meters = (scope: Element) =>
+        [...scope.querySelectorAll('[role="meter"]')].map((meter) => ({
+          label: meter.getAttribute("aria-label"),
+          now: meter.getAttribute("aria-valuenow"),
+          level: meter.closest(".usage-meter")!.getAttribute("data-level"),
+        }));
+      // The session's own account, under the header: its 5h and 7d bars.
       const head = container.querySelector(".context-menu-header")!;
-      const top = head.querySelector(".context-menu-item-meter")!;
-      expect(top.textContent).toMatch(/^work: 5h 34% · 7d 61% · resets /);
-      expect(top.getAttribute("data-level")).toBe("ok");
+      expect(meters(head)).toEqual([
+        { label: "work 5h", now: "34", level: "ok" },
+        { label: "work 7d", now: "61", level: "ok" },
+      ]);
+      expect(head.querySelector(".usage-meter-reset")!.textContent).toMatch(
+        /^resets /,
+      );
       const row = (label: string) =>
         [...container.querySelectorAll('[role="menuitem"]')].find(
           (item) =>
@@ -85,20 +96,24 @@ if (
       expect(
         perso.querySelector(".context-menu-item-detail")!.textContent,
       ).toBe("signed in");
-      const meter = perso.querySelector(".context-menu-item-meter")!;
-      expect(meter.textContent).toMatch(/^5h 96% · 7d 40% · resets /);
-      expect(meter.getAttribute("data-level")).toBe("high");
+      expect(meters(perso)).toEqual([
+        { label: "perso 5h", now: "96", level: "high" },
+        { label: "perso 7d", now: "40", level: "ok" },
+      ]);
+      expect(
+        [...perso.querySelectorAll(".usage-meter-value")].map(
+          (value) => value.textContent,
+        ),
+      ).toEqual(["96%", "40%"]);
+      // Every window in the row's tooltip.
       expect(perso.getAttribute("title")).toContain("5h: 96%");
-      const codex = row("Run with: codex");
-      expect(
-        codex
-          .querySelector(".context-menu-item-meter")!
-          .getAttribute("data-level"),
-      ).toBe("warn");
-      // A profile without an account has no usage line.
-      expect(
-        row("Run with: Claude").querySelector(".context-menu-item-meter"),
-      ).toBeNull();
+      expect(meters(row("Run with: codex"))[1]).toEqual({
+        label: "codex 7d",
+        now: "88",
+        level: "warn",
+      });
+      // A profile without an account has no bars.
+      expect(meters(row("Run with: Claude"))).toEqual([]);
       await React.act(async () =>
         (row("Open the Usage view") as HTMLElement).click(),
       );
