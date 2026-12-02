@@ -1180,6 +1180,12 @@ async fn internal(
                 .await
         }
         "auto_start" => service.auto_start(pane, str_of(params, "session_id")),
+        "resume_in_shell" => json!(
+            service
+                .resume_in_shell(pane, str_of(params, "session_id"), None)
+                .await
+                .map_err(RpcError::new)?
+        ),
         "pane_closed" => {
             service.pane_closed(pane);
             json!({"ok": true})

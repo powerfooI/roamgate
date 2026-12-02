@@ -90,9 +90,13 @@
         "margin_seconds": {
           "type": "number",
           "description": "Seconds after the reset before it is sent."
+        },
+        "after_restart": {
+          "type": "boolean",
+          "description": "Sessions a Herdr restart or a reboot cut mid-turn are sent `message` once Roamgate sees them again."
         }
       },
-      "required": ["enabled", "message", "margin_seconds"],
+      "required": ["enabled", "message", "margin_seconds", "after_restart"],
       "additionalProperties": false,
       "description": "The `limit_resume` settings (settings.json), defaults included."
     },

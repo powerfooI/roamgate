@@ -8,6 +8,9 @@
 //! message, once per reset. A pause seen in time is resumed after a restart
 //! too (the store keeps it); one whose time passed before Roamgate saw it
 //! waits for the user's "Resume now". Every timer is on the [`Clock`].
+//!
+//! The same looks continue the sessions a Herdr restart or a reboot cut
+//! mid-turn ([`restart`]).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -28,6 +31,10 @@ use crate::usage_limit::{
     LimitPause, LimitPauseState, LimitResumeSettings, UsageLimitStop, usage_limit_stop,
 };
 
+mod restart;
+
+pub use restart::{Hold, RestartOptions};
+
 /// A pause seen in time but overdue by more than this is not resumed.
 pub const LIMIT_RESUME_STALE_MS: i64 = 24 * 60 * 60_000;
 
@@ -46,6 +53,17 @@ pub struct Timings {
     pub poke_delay_ms: i64,
     /// After a send, how long its transcript has to show it.
     pub sent_guard_ms: i64,
+    /// Restart resumes are this far apart.
+    pub restart_stagger_ms: i64,
+    /// A terminal pane a restart left with no Claude is given this long
+    /// for Herdr to resume it before Roamgate types the resume.
+    pub restart_settle_ms: i64,
+    /// ... and forgotten after this long with none.
+    pub restart_give_up_ms: i64,
+    /// Restart resumes held (a game runs) look again after this.
+    pub restart_hold_retry_ms: i64,
+    /// Tries of a restart resume before it is given up.
+    pub restart_max_attempts: u32,
 }
 
 impl Default for Timings {
@@ -57,6 +75,11 @@ impl Default for Timings {
             max_attempts: 5,
             poke_delay_ms: 2_000,
             sent_guard_ms: 2 * 60_000,
+            restart_stagger_ms: 10_000,
+            restart_settle_ms: 30_000,
+            restart_give_up_ms: 10 * 60_000,
+            restart_hold_retry_ms: 60_000,
+            restart_max_attempts: 3,
         }
     }
 }
@@ -80,6 +103,8 @@ pub struct ResumerOptions {
     /// Only looks: it never arms a resume, never pokes and never sends
     /// (the core's view while Bun owns the family, for shadow reads).
     pub observer: bool,
+    /// Continuing the sessions a restart cut mid-turn; None: off.
+    pub restart: Option<RestartOptions>,
 }
 
 /// How many transcripts one look reads at once. Bun reads them one after
@@ -145,6 +170,7 @@ struct State {
     background: Vec<AbortHandle>,
     started: bool,
     stopped: bool,
+    restart: restart::RestartState,
 }
 
 struct Inner {
@@ -516,6 +542,7 @@ impl LimitResumer {
         let previous = self.state().pauses.get(&id).cloned().unwrap_or_default();
         let mut next: IndexMap<String, Entry> = IndexMap::new();
         let mut present = HashSet::new();
+        let listed = panes.clone();
         // The transcripts are read a few at a time (each read is one pane's
         // own state); what is made of them goes in the panes' order.
         let reads: Vec<BoxFuture<Option<UsageLimitStop>>> = panes
@@ -595,6 +622,13 @@ impl LimitResumer {
                 None => self.clear_timer(&key(&id, &pane_id)),
             }
         }
+        let limited: HashSet<String> = self
+            .state()
+            .pauses
+            .get(&id)
+            .map(|entries| entries.keys().cloned().collect())
+            .unwrap_or_default();
+        self.restart_look(connection, &listed, &limited, &settings);
         self.emit(&id);
         Ok(())
     }
@@ -1002,6 +1036,7 @@ impl LimitResumer {
         for (_, handle) in state.pokes.drain() {
             handle.abort();
         }
+        state.restart.stop();
     }
 
     /// "Resume now": sends the message at once, whatever the time.

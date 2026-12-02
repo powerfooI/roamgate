@@ -64,6 +64,10 @@ struct FakeState {
     tails: usize,
     in_flight: usize,
     most_at_once: usize,
+    /// The connection's generation (another once Herdr came back).
+    generation: Option<u64>,
+    /// `claude --resume` typed into a pane's shell: (pane, session).
+    shell: Vec<(String, String)>,
 }
 
 struct Fake {
@@ -134,6 +138,19 @@ impl LimitConnection for Fake {
         };
         Box::pin(async move { answer })
     }
+
+    fn generation(&self) -> Option<u64> {
+        self.state.lock().unwrap().generation
+    }
+
+    fn resume_in_shell(&self, pane_id: &str, session_id: &str) -> BoxFuture<Result<bool, String>> {
+        self.state
+            .lock()
+            .unwrap()
+            .shell
+            .push((pane_id.to_owned(), session_id.to_owned()));
+        Box::pin(async { Ok(true) })
+    }
 }
 
 struct Opts {
@@ -166,6 +183,7 @@ fn paused(pane_id: &str, options: Opts) -> FakePane {
             session_id: format!("session-{pane_id}"),
             owner: options.owner,
             status: options.status.into(),
+            holder_gone: false,
         },
         tail: jsonl(&records),
     }
@@ -250,6 +268,7 @@ fn setup_as(
         clock: Arc::new(clock.clone()),
         timings: Timings::default(),
         observer,
+        restart: None,
     });
     Setup {
         resumer,
@@ -649,6 +668,7 @@ async fn every_connection_is_looked_at_remote_ones_included() {
             session_id: "fine".into(),
             owner: PaneOwner::Terminal,
             status: "idle".into(),
+            holder_gone: false,
         },
         tail: jsonl(&[user_record("hi"), answer_record()]),
     };
@@ -801,3 +821,5 @@ async fn an_owner_adopts_what_the_observer_read() {
     observer.resumer.stop();
     owner.resumer.stop();
 }
+
+mod restart;

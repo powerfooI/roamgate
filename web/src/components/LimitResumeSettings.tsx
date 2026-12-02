@@ -22,6 +22,14 @@ const DESCRIPTION =
   "resumed yourself is left alone. Each paused session also offers Resume " +
   "now and Don't resume.";
 
+const RESTART_DESCRIPTION =
+  "Roamgate notes which Claude sessions are working. When Herdr restarts " +
+  "or the computer reboots in the middle of a turn, each session whose " +
+  "turn was cut is started again in its pane and sent the message above, " +
+  "one every few seconds and not while a game runs. Idle sessions, turns " +
+  "you interrupted, closed panes and sessions waiting on a usage limit " +
+  "are left alone.";
+
 function parseSettings(value: unknown): Settings {
   const raw = (value ?? {}) as Record<string, unknown>;
   if (
@@ -34,6 +42,7 @@ function parseSettings(value: unknown): Settings {
     enabled: raw.enabled,
     message: raw.message,
     margin_seconds: raw.margin_seconds,
+    after_restart: raw.after_restart !== false,
   };
 }
 
@@ -155,6 +164,57 @@ export function LimitResumeSettings() {
           className={`settings-switch${enabled ? " is-on" : ""}`}
           onClick={() => {
             if (enabled !== null) void save({ enabled: !enabled });
+          }}
+        >
+          <span />
+        </button>
+      </div>
+      <div className="config-preference-row">
+        <span className="config-item-icon">
+          <TimerReset size={15} />
+        </span>
+        <div className="config-item-copy">
+          <div className="configuration-setting-label">
+            <strong id="restart-resume-label">
+              Continue sessions a restart cut mid-turn
+            </strong>
+            <Popover>
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  className="configuration-help"
+                  aria-label="About continuing sessions after a restart"
+                  title={RESTART_DESCRIPTION}
+                >
+                  <Info size={14} aria-hidden="true" />
+                </button>
+              </PopoverTrigger>
+              <PopoverContent
+                className="configuration-help-content"
+                aria-label="About continuing sessions after a restart"
+                collisionPadding={12}
+              >
+                {RESTART_DESCRIPTION}
+              </PopoverContent>
+            </Popover>
+          </div>
+          <span>
+            {settings === null
+              ? ""
+              : settings.after_restart
+                ? "After a Herdr restart or a reboot"
+                : "Sessions a restart stopped wait for you"}
+          </span>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-labelledby="restart-resume-label"
+          aria-checked={settings?.after_restart === true}
+          disabled={disabled}
+          className={`settings-switch${settings?.after_restart ? " is-on" : ""}`}
+          onClick={() => {
+            if (settings) void save({ after_restart: !settings.after_restart });
           }}
         >
           <span />

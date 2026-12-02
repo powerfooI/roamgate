@@ -91,7 +91,13 @@ steps:
       { idle_stop_minutes: 45, permission_timeout_seconds: 900, $exact: true }
   - call: settings.limit_resume.get
     reply:
-      { enabled: false, message: carry on, margin_seconds: 60, $exact: true }
+      {
+        enabled: false,
+        message: carry on,
+        margin_seconds: 60,
+        after_restart: true,
+        $exact: true,
+      }
   - call: settings.terminal_transport.get
     reply: { surface_codecs: false, $exact: true }
   - call: bridge.ui_settings.get

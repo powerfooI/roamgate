@@ -5,7 +5,7 @@
     "limit_resume": {
       "rpc": ["limit_resume."],
       "http": [],
-      "files": ["data:limit-resume.json"]
+      "files": ["data:limit-resume.json", "data:restart-resume.json"]
     },
     "time_report": {
       "rpc": ["bridge.time_report"],

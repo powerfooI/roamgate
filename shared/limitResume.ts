@@ -12,6 +12,11 @@ export type LimitResumeSettings = {
   message: string;
   /** Seconds after the reset before it is sent. */
   margin_seconds: number;
+  /**
+   * Sessions a Herdr restart or a reboot cut mid-turn are sent `message`
+   * once Roamgate sees them again.
+   */
+  after_restart: boolean;
 };
 
 export const DEFAULT_LIMIT_RESUME_MESSAGE =
@@ -24,9 +29,15 @@ export const DEFAULT_LIMIT_RESUME: LimitResumeSettings = {
   enabled: true,
   message: DEFAULT_LIMIT_RESUME_MESSAGE,
   margin_seconds: DEFAULT_LIMIT_RESUME_MARGIN_SECONDS,
+  after_restart: true,
 };
 
-const SETTING_KEYS = new Set(["enabled", "message", "margin_seconds"]);
+const SETTING_KEYS = new Set([
+  "enabled",
+  "message",
+  "margin_seconds",
+  "after_restart",
+]);
 
 /**
  * Why `raw` is not a valid (partial) `limit_resume` update, or null.
@@ -37,9 +48,11 @@ export function limitResumeSettingsError(
 ): string | null {
   const unknown = Object.keys(raw).filter((key) => !SETTING_KEYS.has(key));
   if (unknown.length)
-    return `limit_resume takes enabled, message and margin_seconds, not ${unknown.join(", ")}`;
+    return `limit_resume takes enabled, message, margin_seconds and after_restart, not ${unknown.join(", ")}`;
   if (raw.enabled !== undefined && typeof raw.enabled !== "boolean")
     return "limit_resume.enabled must be true or false";
+  if (raw.after_restart !== undefined && typeof raw.after_restart !== "boolean")
+    return "limit_resume.after_restart must be true or false";
   if (raw.message !== undefined) {
     if (typeof raw.message !== "string" || !raw.message.trim())
       return "limit_resume.message must be some text";

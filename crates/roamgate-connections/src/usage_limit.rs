@@ -16,6 +16,14 @@ pub struct LimitResumeSettings {
     pub message: String,
     /// Seconds after the reset before it is sent.
     pub margin_seconds: i64,
+    /// Sessions a Herdr restart or a reboot cut mid-turn are sent
+    /// `message` once Roamgate sees them again.
+    #[serde(default = "on")]
+    pub after_restart: bool,
+}
+
+fn on() -> bool {
+    true
 }
 
 pub use roamgate_base::settings::sections::{
@@ -30,6 +38,7 @@ impl Default for LimitResumeSettings {
             enabled: true,
             message: DEFAULT_LIMIT_RESUME_MESSAGE.into(),
             margin_seconds: DEFAULT_LIMIT_RESUME_MARGIN_SECONDS,
+            after_restart: true,
         }
     }
 }
@@ -48,6 +57,9 @@ pub fn limit_resume_settings_of(stored: Option<&Map<String, Value>>) -> LimitRes
     }
     if let Some(margin) = stored.get("margin_seconds").and_then(Value::as_f64) {
         settings.margin_seconds = margin as i64;
+    }
+    if let Some(after_restart) = stored.get("after_restart").and_then(Value::as_bool) {
+        settings.after_restart = after_restart;
     }
     settings
 }
@@ -175,7 +187,7 @@ pub fn usage_limit_stop_of(record: &Value) -> Option<UsageLimitStop> {
 /// background task's notification (a task the same limit stopped reports
 /// it after the stop without a turn going through; one that goes through
 /// is answered by a turn).
-fn is_conversation_turn(record: &Map<String, Value>) -> bool {
+pub(crate) fn is_conversation_turn(record: &Map<String, Value>) -> bool {
     let kind = record.get("type").and_then(Value::as_str);
     if kind != Some("user") && kind != Some("assistant") {
         return false;

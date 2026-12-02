@@ -34,8 +34,9 @@ use roamgate_connections::BoxFuture;
 use roamgate_connections::limit_resume::connection::{
     HostConnection, LimitConnection, LimitHost, ModPane, OwnedPane,
 };
+use roamgate_connections::limit_resume::restart::RestartStore;
 use roamgate_connections::limit_resume::scheduler::{
-    LimitResumer, ResumerOptions, Timings, WeakLimitResumer,
+    Hold, LimitResumer, RestartOptions, ResumerOptions, Timings, WeakLimitResumer,
 };
 use roamgate_connections::limit_resume::store::{LimitResumeStore, StoreFile};
 use roamgate_connections::usage_limit::{
@@ -89,6 +90,27 @@ fn store_path(env: &dyn Env) -> std::path::PathBuf {
     DataContext::from_env(env)
         .data_root()
         .join("limit-resume.json")
+}
+
+/// What the restart resume notes of each Claude pane.
+fn restart_path(env: &dyn Env) -> std::path::PathBuf {
+    DataContext::from_env(env)
+        .data_root()
+        .join("restart-resume.json")
+}
+
+/// Restart resumes wait while GameMode runs (a game has the machine).
+fn game_hold() -> Hold {
+    use roamgate_exec::gamemode::{GAME_MODE_TIMEOUT, default_game_mode_command, game_mode_active};
+    let runner = roamgate_exec::process::ProcessRunner::system();
+    Arc::new(move || {
+        let runner = runner.clone();
+        Box::pin(async move {
+            game_mode_active(&runner, default_game_mode_command(), GAME_MODE_TIMEOUT)
+                .await
+                .unwrap_or(false)
+        })
+    })
 }
 
 /// A connection's runtime, through reverse calls into Bun.
@@ -173,6 +195,22 @@ impl LimitHost for ReverseHost {
             json!({"pane_id": pane_id, "text": text, "kind": kind}),
         )
     }
+
+    fn resume_in_shell(&self, pane_id: &str, session_id: &str) -> BoxFuture<Result<bool, String>> {
+        let cx = self.cx.clone();
+        let args = json!({
+            "connection_id": self.connection_id,
+            "pane_id": pane_id,
+            "session_id": session_id,
+        });
+        Box::pin(async move {
+            let answer =
+                super::standalone::call(&cx, "internal.conversation.resume_in_shell", args)
+                    .await
+                    .map_err(|error| error.message)?;
+            Ok(answer == Value::Bool(true))
+        })
+    }
 }
 
 type OnChange = Arc<dyn Fn(&str, Vec<LimitPause>) + Send + Sync>;
@@ -204,16 +242,20 @@ fn resumer(cx: &FamilyContext, owned: bool) -> LimitResumer {
                     if each.get("remote_platform").and_then(Value::as_str) == Some("windows") {
                         continue;
                     }
-                    if let Some(generation) = each.get("generation").and_then(Value::as_u64) {
+                    let generation = each.get("generation").and_then(Value::as_u64);
+                    if let Some(generation) = generation {
                         known.insert(id.to_owned(), generation);
                     }
-                    found.push(Arc::new(HostConnection::new(
-                        id,
-                        Arc::new(ReverseHost {
-                            cx: cx.clone(),
-                            connection_id: id.to_owned(),
-                        }),
-                    )));
+                    found.push(Arc::new(
+                        HostConnection::new(
+                            id,
+                            Arc::new(ReverseHost {
+                                cx: cx.clone(),
+                                connection_id: id.to_owned(),
+                            }),
+                        )
+                        .with_generation(generation),
+                    ));
                 }
                 Ok(found)
             }) as BoxFuture<_>
@@ -245,6 +287,22 @@ fn resumer(cx: &FamilyContext, owned: bool) -> LimitResumer {
         StoreFile::ReadOnly(Some(path))
     };
     let store = LimitResumeStore::new(file, Arc::new(move || clock.now()));
+    // Only the owner notes the panes and continues what a restart cut.
+    let restart = owned.then(|| {
+        let clock = cx.clock.clone();
+        RestartOptions {
+            store: RestartStore::new(
+                StoreFile::File {
+                    path: restart_path(&ProcessEnv),
+                    context: DataContext::from_env(&ProcessEnv),
+                    can_write: Arc::new(|| Ok(())),
+                },
+                Arc::new(move || clock.now()),
+            ),
+            run: format!("{:x}-{}", cx.clock.now(), std::process::id()),
+            hold: Some(game_hold()),
+        }
+    });
     // A conversation that hit its limit continues on the fallback agent,
     // once per limit; set once the resumer exists.
     let fallen_back: Arc<Mutex<std::collections::HashSet<(String, String, i64)>>> = Arc::default();
@@ -296,6 +354,7 @@ fn resumer(cx: &FamilyContext, owned: bool) -> LimitResumer {
         clock: cx.clock.clone(),
         timings: Timings::default(),
         observer: !owned,
+        restart,
     });
     let _ = this.set(resumer.downgrade());
     resumer

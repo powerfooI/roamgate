@@ -499,6 +499,7 @@ fn limit_resume_of(settings: &Settings) -> Value {
         "enabled": effective.enabled,
         "message": effective.message,
         "margin_seconds": effective.margin_seconds,
+        "after_restart": effective.after_restart,
     })
 }
 

@@ -2727,12 +2727,14 @@ dropped), with its session, agent and folder, and what was queued stays on
 the lease. The next start the user asks for (a message, from the chat or
 another agent, Recover, or `/resume` of the session) types the holder into
 that shell again and goes on; showing the terminal resumes the agent at the
-shell instead. A runtime reading its sessions again leaves such a lease
+shell instead. A conversation the restart cut mid-turn is sent the usage
+limit resume's message by itself, which starts it the same way (see
+[Usage limit resume](#usage-limit-resume), After a restart). A runtime reading its sessions again leaves such a lease
 alone. All this is checked when a runtime reads its sessions again, when a
 start finds no holder, when the terminal takes it back, on each sweep, and
 every thirty seconds for a holder that stopped polling: the turn its process
-showed (a question waiting, say) ended with it. Nothing takes the session
-over by itself. A pane that
+showed (a question waiting, say) ended with it. Nothing else takes the
+session over by itself. A pane that
 closes takes its lease and process with it; leases are also swept when a
 tab or workspace closes and when the event subscription comes back. In a
 held pane Herdr sees the holder and, at most,
@@ -3160,6 +3162,33 @@ once it resets ([settings](DEPLOYMENT.md#resuming-after-a-usage-limit)).
   `limit_resume.resume_now` and `limit_resume.skip` (`pane_id`, `skip`);
   settings through `settings.limit_resume.get`/`update`. Ranger's
   `workspace_status` adds `usage_limit` to a paused pane.
+- **After a restart** (`limit_resume/restart.rs`,
+  `scheduler/restart.rs`): a Herdr restart or a reboot gives no warning,
+  so each scan notes every Claude pane in `restart-resume.json` (per
+  connection and pane: session, owner, `working` for working or blocked,
+  and the resumer's run and the connection's generation it was seen
+  under), written only when that changes. A pane noted working that a
+  scan finds no longer busy was cut by a restart when it is a
+  conversation whose holder went away and left a bare shell
+  (`holder_gone_at`, `holder_gone` in `conversation.owned_panes`), or a
+  terminal noted under another run (the core restarted) or another
+  generation (Herdr came back). A conversation noted by an earlier run
+  whose holder is not read again yet stays noted working; any other pane
+  is noted idle. Herdr itself resumes the terminal Claudes whose session
+  it knows (`resume_agents_on_restore`); a terminal pane noted working
+  with no Claude 30 s after the restart gets the agent's resume typed into
+  its shell (`internal.conversation.resume_in_shell`, the handover's
+  `resume_in_shell`, its profile and model kept), and is forgotten after
+  10 minutes with none. A cut pane is then continued, once its agent is idle at its prompt,
+  only if the end of
+  its transcript says its last turn was under way (a prompt or a tool's
+  result unanswered, a tool call not run): it is sent `message` through
+  the same delivery, which types a conversation's holder into its shell
+  again. A finished turn, one the user interrupted, and one stopped on a
+  usage limit (the pause above, and the account chain, have it) are not.
+  One step at a time, 10 s apart, none while GameMode runs (looked at
+  again every minute), three tries each. `after_restart` in the settings
+  (on by default) turns it off.
 
 ## Voice helper
 

@@ -25,6 +25,10 @@ pub struct OwnedPane {
     pub phase: String,
     pub agent_status: String,
     pub agent: String,
+    /// Its pane holder went away with the pane's process (a Herdr
+    /// restart, a reboot) and left a bare shell: kept stopped.
+    #[serde(default)]
+    pub holder_gone: bool,
 }
 
 /// What a pane's Claude mod says of its session.
@@ -57,6 +61,16 @@ pub trait LimitHost: Send + Sync + 'static {
     /// The pane's Claude mod: false when it has none live.
     fn mod_deliver(&self, pane_id: &str, text: &str, kind: &str)
     -> BoxFuture<Result<bool, String>>;
+    /// Types `claude --resume <session>` into a terminal pane left at its
+    /// bare shell (the conversation crate's `resume_in_shell`): false when
+    /// the pane is not at its shell, or gone.
+    fn resume_in_shell(
+        &self,
+        _pane_id: &str,
+        _session_id: &str,
+    ) -> BoxFuture<Result<bool, String>> {
+        Box::pin(async { Ok(false) })
+    }
 }
 
 /// A pane running a Claude session, terminal or conversation mode.
@@ -67,6 +81,9 @@ pub struct LimitPane {
     pub owner: PaneOwner,
     /// Herdr's (or conversation mode's) agent status; asleep is idle.
     pub status: String,
+    /// A conversation whose pane holder went away with the pane's process
+    /// (a Herdr restart, a reboot): kept stopped at a bare shell.
+    pub holder_gone: bool,
 }
 
 /// What the resumer needs of a connection (local or SSH).
@@ -78,6 +95,20 @@ pub trait LimitConnection: Send + Sync + 'static {
     fn transcript_tail(&self, pane_id: &str) -> BoxFuture<Result<Option<String>, String>>;
     /// Sends text to the session as the user would.
     fn deliver(&self, pane: &LimitPane, text: &str) -> BoxFuture<Result<(), String>>;
+    /// The connection's generation: it changes each time its Herdr is
+    /// connected again (a Herdr restart). None when not known.
+    fn generation(&self) -> Option<u64> {
+        None
+    }
+    /// Types the session's resume into a terminal pane left at its bare
+    /// shell; false when the pane is not at its shell, or gone.
+    fn resume_in_shell(
+        &self,
+        _pane_id: &str,
+        _session_id: &str,
+    ) -> BoxFuture<Result<bool, String>> {
+        Box::pin(async { Ok(false) })
+    }
 }
 
 /// How a message went to a pane (promptPaneAgent's answer).
@@ -116,6 +147,7 @@ pub async fn prompt_pane_agent(
 pub struct HostConnection<H: LimitHost> {
     id: String,
     host: Arc<H>,
+    generation: Option<u64>,
 }
 
 impl<H: LimitHost> HostConnection<H> {
@@ -123,7 +155,14 @@ impl<H: LimitHost> HostConnection<H> {
         Self {
             id: id.into(),
             host,
+            generation: None,
         }
+    }
+
+    /// The connection as of its `generation` (connections.ready's).
+    pub fn with_generation(mut self, generation: Option<u64>) -> Self {
+        self.generation = generation;
+        self
     }
 }
 
@@ -175,6 +214,7 @@ pub fn limit_panes(listed: &Value, owned: &[OwnedPane], mods: &[ModPane]) -> Vec
                     .unwrap_or("")
                     .into(),
             },
+            holder_gone: false,
         });
     }
     for pane in owned {
@@ -187,6 +227,7 @@ pub fn limit_panes(listed: &Value, owned: &[OwnedPane], mods: &[ModPane]) -> Vec
             session_id: pane.session_id.clone(),
             owner: PaneOwner::Conversation,
             status: pane.agent_status.clone(),
+            holder_gone: pane.holder_gone,
         });
     }
     panes
@@ -219,6 +260,14 @@ impl<H: LimitHost> LimitConnection for HostConnection<H> {
             prompt_pane_agent(host.as_ref(), &pane_id, &text, "limit-resume").await?;
             Ok(())
         })
+    }
+
+    fn generation(&self) -> Option<u64> {
+        self.generation
+    }
+
+    fn resume_in_shell(&self, pane_id: &str, session_id: &str) -> BoxFuture<Result<bool, String>> {
+        self.host.resume_in_shell(pane_id, session_id)
     }
 }
 
@@ -314,6 +363,7 @@ mod tests {
             // An asleep conversation is idle: its next message wakes it.
             agent_status: "idle".into(),
             agent: "claude".into(),
+            holder_gone: false,
         }
     }
 
@@ -323,6 +373,7 @@ mod tests {
             session_id: session_id.into(),
             owner,
             status: status.into(),
+            holder_gone: false,
         }
     }
 

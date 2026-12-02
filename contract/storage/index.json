@@ -117,6 +117,13 @@
       "description": "localStorage of listed rendered sites",
       "status": "inventoried"
     },
+    "data:restart-resume.json": {
+      "kind": "data",
+      "used_in": ["crates/roamgate-connections/src/limit_resume/restart.rs"],
+      "format": "json",
+      "description": "the Claude panes as the restart resume last saw them (working or not, per connection and pane), version 1",
+      "status": "inventoried"
+    },
     "data:reviews": {
       "kind": "data",
       "used_in": ["server/src/history/area.ts", "server/src/review/storage.ts"],

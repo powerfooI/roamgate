@@ -400,7 +400,7 @@ pub const DEFAULT_LIMIT_RESUME_MARGIN_SECONDS: i64 = 60;
 pub const MAX_LIMIT_RESUME_MARGIN_SECONDS: i64 = 3600;
 pub const MAX_LIMIT_RESUME_MESSAGE_LENGTH: usize = 4000;
 
-const LIMIT_RESUME_KEYS: [&str; 3] = ["enabled", "message", "margin_seconds"];
+const LIMIT_RESUME_KEYS: [&str; 4] = ["enabled", "message", "margin_seconds", "after_restart"];
 
 /// shared/limitResume.ts limitResumeSettingsError: why `raw` is not a
 /// valid (partial) `limit_resume` update, or None. Every key is optional;
@@ -413,7 +413,7 @@ pub fn limit_resume_settings_error(raw: &Map<String, Value>) -> Option<String> {
         .collect();
     if !unknown.is_empty() {
         return Some(format!(
-            "limit_resume takes enabled, message and margin_seconds, not {}",
+            "limit_resume takes enabled, message, margin_seconds and after_restart, not {}",
             unknown.join(", ")
         ));
     }
@@ -421,6 +421,11 @@ pub fn limit_resume_settings_error(raw: &Map<String, Value>) -> Option<String> {
         && !enabled.is_boolean()
     {
         return Some("limit_resume.enabled must be true or false".into());
+    }
+    if let Some(after_restart) = raw.get("after_restart")
+        && !after_restart.is_boolean()
+    {
+        return Some("limit_resume.after_restart must be true or false".into());
     }
     if let Some(message) = raw.get("message") {
         match message.as_str() {

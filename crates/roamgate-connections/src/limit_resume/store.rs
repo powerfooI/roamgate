@@ -36,11 +36,28 @@ pub enum StoreFile {
 }
 
 impl StoreFile {
-    fn path(&self) -> Option<&PathBuf> {
+    pub(crate) fn path(&self) -> Option<&PathBuf> {
         match self {
             Self::File { path, .. } => Some(path),
             Self::ReadOnly(path) => path.as_ref(),
         }
+    }
+
+    /// Writes `text` whole (0600, by rename) when this is a file that may
+    /// be written now; a read-only one keeps its changes in memory.
+    pub(crate) fn write(&self, text: &str) -> Result<(), String> {
+        let Self::File {
+            path,
+            context,
+            can_write,
+        } = self
+        else {
+            return Ok(());
+        };
+        can_write()?;
+        context
+            .replace_data_file(path, text.as_bytes(), 0o600)
+            .map_err(|error| format!("cannot write {}: {error}", path.display()))
     }
 }
 

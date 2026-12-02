@@ -306,7 +306,8 @@
           "result": {
             "enabled": true,
             "message": "The usage limit has reset. Continue where you stopped, and restart any background agents or workflows that failed because of the limit (resume workflows from their run id).",
-            "margin_seconds": 60
+            "margin_seconds": 60,
+            "after_restart": true
           }
         },
         {
@@ -315,7 +316,8 @@
           "result": {
             "enabled": true,
             "message": "The usage limit has reset. Continue where you stopped, and restart any background agents or workflows that failed because of the limit (resume workflows from their run id).",
-            "margin_seconds": 60
+            "margin_seconds": 60,
+            "after_restart": true
           }
         }
       ]
@@ -341,6 +343,24 @@
             }
           ],
           "result": "limit_resume.enabled must be true or false"
+        },
+        {
+          "fn": "limitResume.limitResumeSettingsError",
+          "args": [
+            {
+              "after_restart": false
+            }
+          ],
+          "result": null
+        },
+        {
+          "fn": "limitResume.limitResumeSettingsError",
+          "args": [
+            {
+              "after_restart": "yes"
+            }
+          ],
+          "result": "limit_resume.after_restart must be true or false"
         },
         {
           "fn": "limitResume.limitResumeSettingsError",
@@ -376,7 +396,7 @@
               "other": 1
             }
           ],
-          "result": "limit_resume takes enabled, message and margin_seconds, not other"
+          "result": "limit_resume takes enabled, message, margin_seconds and after_restart, not other"
         }
       ]
     },

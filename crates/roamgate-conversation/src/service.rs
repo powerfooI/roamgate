@@ -1782,6 +1782,22 @@ impl ConversationService {
         }
     }
 
+    /// Types the agent's resume of `session_id` into a terminal pane left
+    /// at its bare shell (a restart Herdr did not resume it after): false
+    /// when conversation mode holds the pane, or it is not at its shell.
+    pub async fn resume_in_shell(
+        &self,
+        pane_id: &str,
+        session_id: &str,
+        agent: Option<&str>,
+    ) -> Result<bool, String> {
+        let terminal = self.inner.options.drivers.of(agent).terminal.clone();
+        self.inner
+            .handover
+            .resume_in_shell(pane_id, &*terminal, session_id, &[])
+            .await
+    }
+
     pub async fn restart_terminal(&self, pane_id: &str, session_id: Option<&str>) -> Value {
         Value::Object(
             self.inner
@@ -2510,6 +2526,7 @@ impl ConversationService {
                     "phase": phase,
                     "agent": inner.options.drivers.of(lease_str(lease, "agent")).terminal.herdr_agent(),
                     "agent_status": agent_status,
+                    "holder_gone": recover::holder_gone_lease(lease),
                 }))
             })
             .collect()

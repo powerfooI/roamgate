@@ -113,7 +113,21 @@ async fn connection_settings_validate_and_persist_by_connection() {
     .result;
     assert_eq!(
         resume,
-        json!({"enabled": false, "message": "go on", "margin_seconds": 30})
+        json!({"enabled": false, "message": "go on", "margin_seconds": 30, "after_restart": true})
+    );
+    let off = call(
+        "settings.limit_resume.update",
+        json!({"after_restart": false}),
+    )
+    .await
+    .unwrap()
+    .result;
+    assert_eq!(off["after_restart"], false);
+    assert!(
+        call("settings.limit_resume.update", json!({"after_restart": 1}))
+            .await
+            .unwrap_err()
+            .contains("limit_resume.after_restart must be true or false")
     );
     assert!(
         call("settings.limit_resume.update", json!({"enabled": "maybe"}))
@@ -423,7 +437,7 @@ async fn limit_resume_is_on_a_minute_after_the_reset_and_each_key_is_checked() {
     for (params, error) in [
         (
             json!({"extra": 1}),
-            "limit_resume takes enabled, message and margin_seconds, not extra",
+            "limit_resume takes enabled, message, margin_seconds and after_restart, not extra",
         ),
         (
             json!({"message": "  "}),

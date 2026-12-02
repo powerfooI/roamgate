@@ -6,6 +6,32 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.75
+
+inventory: 64897ed23bd7784c4713cb0503f2e7e844d238c378e9286d217976e225a25c39
+
+Sessions a Herdr restart or a reboot cut mid-turn are continued, as a
+usage limit's are once it resets.
+
+- storage `data:restart-resume.json` (new): every Claude pane as the
+  limit resumer last saw it, per connection and pane: its session, owner,
+  `working`, and the resumer's run and connection generation it was seen
+  under. Family: limit_resume.
+- behaviour: a pane noted working that comes back stopped after a
+  restart (a conversation whose holder is gone, `holder_gone_at`; a
+  terminal seen under another run or generation) whose transcript's last
+  turn was cut is sent `limit_resume.message`, one every 10 s, none while
+  GameMode runs; a terminal pane still at its shell gets the agent's
+  resume typed (`internal.conversation.resume_in_shell`). Idle,
+  interrupted, usage-limited and closed ones are left alone. Scenarios:
+  `parity/scenarios/holder/restart-resume-mid-turn.yaml`,
+  `restart-resume-idle.yaml`, `restart-resume-interrupted.yaml`. Family:
+  limit_resume.
+- rpc `settings.limit_resume.get` and `.update`: `after_restart`
+  (boolean, on by default) turns it off. Family: settings.
+- vectors `contract/vectors/restart-resume.json` (new): how a transcript's
+  end says its last turn was cut.
+
 ## 1.74
 
 inventory: 5f8ae6b67419009d137ad5da6fb37adb8da82e8e38a74c23e4fbc4b3224f0459
