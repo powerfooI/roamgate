@@ -64,7 +64,7 @@ async function uploadTerminalPayload(
   if (uploadUrl.origin !== window.location.origin) {
     throw new Error("invalid upload origin");
   }
-  const res = await fetch(uploadUrl, {
+  const res = await fetchRetried(client, uploadUrl, {
     method: "POST",
     headers,
     body: file,
@@ -88,7 +88,11 @@ async function uploadTerminalPayload(
       }
     }
     throw new Error(
-      detail || res.statusText || `Upload failed (${res.status})`,
+      detail ||
+        res.statusText ||
+        (GATEWAY_STATUSES.has(res.status)
+          ? `the server did not answer (${res.status})`
+          : `Upload failed (${res.status})`),
     );
   }
 
@@ -106,4 +110,39 @@ async function uploadTerminalPayload(
     throw new Error("upload response did not include a path");
   }
   return payload.path;
+}
+
+/** What a proxy in front answers while the server restarts or drops it. */
+const GATEWAY_STATUSES = new Set([502, 503, 504]);
+
+/**
+ * The waits before each further try of an upload the network or a proxy in
+ * front lost (a phone on a mobile network, the server restarting).
+ */
+export const UPLOAD_RETRY_MS = [1000, 3000] as const;
+
+/**
+ * `fetch`, tried again after a network error or a gateway status: the
+ * body is a File, read anew each time, and a retried upload only stages
+ * another copy, which the server sweeps.
+ */
+async function fetchRetried(
+  client: ConnectionClient,
+  url: URL,
+  init: RequestInit,
+): Promise<Response> {
+  for (let attempt = 0; ; attempt++) {
+    const last = attempt >= UPLOAD_RETRY_MS.length;
+    try {
+      const res = await fetch(url, init);
+      if (last || !GATEWAY_STATUSES.has(res.status)) return res;
+    } catch (error) {
+      if (last) throw error;
+    }
+    await new Promise((resolve) =>
+      setTimeout(resolve, UPLOAD_RETRY_MS[attempt]),
+    );
+    if (!client.isCurrent())
+      throw new Error("connection changed during upload");
+  }
 }

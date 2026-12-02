@@ -1664,8 +1664,21 @@ impl Runner {
                 ));
             }
         }
-        let body = match (get(step, "body"), get(step, "text")) {
-            (Some(body), _) => {
+        // `body_file: <path>`: the file's bytes as the body (a photo-sized
+        // upload a YAML string cannot carry).
+        let body_file = match get(step, "body_file") {
+            Some(path) => {
+                let path = self.path(&self.interpolate(path)?)?;
+                Some(
+                    std::fs::read(&path)
+                        .with_context(|| format!("body_file {}", path.display()))?,
+                )
+            }
+            None => None,
+        };
+        let body = match (body_file, get(step, "body"), get(step, "text")) {
+            (Some(bytes), _, _) => bytes,
+            (None, Some(body), _) => {
                 if !headers
                     .iter()
                     .any(|(name, _)| name.eq_ignore_ascii_case("content-type"))
@@ -1674,7 +1687,7 @@ impl Runner {
                 }
                 body.to_string().into_bytes()
             }
-            (None, Some(text)) => text.as_str().unwrap_or_default().as_bytes().to_vec(),
+            (None, None, Some(text)) => text.as_str().unwrap_or_default().as_bytes().to_vec(),
             _ => Vec::new(),
         };
         let request = Request {

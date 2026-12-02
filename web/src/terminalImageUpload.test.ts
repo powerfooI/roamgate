@@ -1,6 +1,10 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import type { ConnectionClient } from "./api";
-import { uploadTerminalFile, uploadTerminalImage } from "./terminalImageUpload";
+import {
+  UPLOAD_RETRY_MS,
+  uploadTerminalFile,
+  uploadTerminalImage,
+} from "./terminalImageUpload";
 
 const originalFetch = globalThis.fetch;
 const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
@@ -161,5 +165,74 @@ describe("native file upload connection lifetime", () => {
     await expect(
       uploadTerminalFile({ ...client, isCurrent: () => current }, image),
     ).resolves.toBe("/tmp/old-host.txt");
+  });
+});
+
+describe("uploads a network or proxy lost", () => {
+  /** Settles the pending promise jobs between fake timer steps. */
+  const settle = async () => {
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+  };
+
+  test("are tried again after a 502 with no body, as a phone on LTE gets", async () => {
+    jest.useFakeTimers();
+    try {
+      const answers = [
+        () => new Response("", { status: 502 }),
+        () => {
+          throw new TypeError("Failed to fetch");
+        },
+        () => Response.json({ path: "/tmp/photo.jpeg" }),
+      ];
+      let calls = 0;
+      globalThis.fetch = (async () =>
+        answers[calls++]!()) as unknown as typeof fetch;
+      const upload = uploadTerminalImage(client, image);
+      await settle();
+      expect(calls).toBe(1);
+      jest.advanceTimersByTime(UPLOAD_RETRY_MS[0]);
+      await settle();
+      expect(calls).toBe(2);
+      jest.advanceTimersByTime(UPLOAD_RETRY_MS[1]);
+      await expect(upload).resolves.toBe("/tmp/photo.jpeg");
+      expect(calls).toBe(3);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("say the server did not answer once the tries are spent", async () => {
+    jest.useFakeTimers();
+    try {
+      let calls = 0;
+      globalThis.fetch = (async () => {
+        calls++;
+        return new Response("", { status: 502 });
+      }) as unknown as typeof fetch;
+      const failed = uploadTerminalImage(client, image).then(
+        () => null,
+        (error: Error) => error.message,
+      );
+      for (const wait of UPLOAD_RETRY_MS) {
+        await settle();
+        jest.advanceTimersByTime(wait);
+      }
+      expect(await failed).toBe("the server did not answer (502)");
+      expect(calls).toBe(UPLOAD_RETRY_MS.length + 1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("are not tried again when the server refused them", async () => {
+    let calls = 0;
+    globalThis.fetch = (async () => {
+      calls++;
+      return Response.json({ error: "image is too large" }, { status: 413 });
+    }) as unknown as typeof fetch;
+    await expect(uploadTerminalImage(client, image)).rejects.toThrow(
+      "image is too large",
+    );
+    expect(calls).toBe(1);
   });
 });
