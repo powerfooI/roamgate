@@ -1134,7 +1134,8 @@ fn the_catalog_tables_are_the_turn_tools() {
         show: Some(handler.clone()),
         arrange: Some(handler.clone()),
         threads: Some(handler.clone()),
-        archive: Some(handler),
+        archive: Some(handler.clone()),
+        work: Some(handler),
     };
     for (table, automatic) in [("ranger", false), ("ranger-automatic", true)] {
         let tools = ranger_tools(&handlers, automatic);

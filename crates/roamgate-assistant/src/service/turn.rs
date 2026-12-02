@@ -1479,7 +1479,7 @@ impl Turn {
     }
 
     /// Common checks of the immediate tools (show, threads, archive,
-    /// arrange, notify).
+    /// work, arrange, notify).
     fn live(
         &self,
         signal: Option<CancellationToken>,
@@ -1543,6 +1543,7 @@ impl Turn {
             })
         };
         let archive = pass(&inner.options.archive);
+        let work = pass(&inner.options.work);
         let arrange = pass(&inner.options.workspace_tree);
         let notify: Option<Handler> = match &inner.options.send_notification {
             Some(send) if task_run => {
@@ -1577,6 +1578,7 @@ impl Turn {
             arrange,
             threads,
             archive,
+            work,
         }
     }
 

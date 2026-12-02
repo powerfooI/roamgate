@@ -82,6 +82,7 @@ function driver(directory: string, credentials: string): AssistantDriver {
                 "arrange",
                 "threads",
                 "archive",
+                "work",
               ].filter(
                 (name) =>
                   (input as Record<string, unknown>)[name] !== undefined,

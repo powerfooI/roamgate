@@ -42,6 +42,49 @@ pub struct PlaceBoard {
     saves: Vec<WorkProject>,
 }
 
+/// A board's live items: those of its project and its subprojects not
+/// done, and of them the For you ones (the Option-K switcher's counts).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct BoardCounts {
+    pub open: usize,
+    pub for_you: usize,
+}
+
+/// The counts of the board of project `id`.
+pub fn board_counts(projects: &[WorkProject], items: &[WorkItem], id: &str) -> BoardCounts {
+    let family = work_project_family(projects, id);
+    let mut counts = BoardCounts::default();
+    for item in items {
+        if item.state == "done" || !family.contains(&item.project) {
+            continue;
+        }
+        counts.open += 1;
+        if item.state == "you" {
+            counts.for_you += 1;
+        }
+    }
+    counts
+}
+
+/// A live workspace with its board, as `work_list {boards: true}` lists it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WorkspaceBoard {
+    pub connection_id: String,
+    pub workspace_id: String,
+    pub label: String,
+    pub folder: Option<String>,
+    /// None: no folder, so no board.
+    pub board: Option<PlaceBoard>,
+    pub counts: BoardCounts,
+}
+
+/// Every live workspace's board, and the connections that did not answer.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Boards {
+    pub boards: Vec<WorkspaceBoard>,
+    pub away: Vec<String>,
+}
+
 fn trimmed(path: &str) -> &str {
     if utf16_len(path) > 1 {
         path.trim_end_matches('/')
@@ -141,6 +184,25 @@ impl WorkService {
         workspace_id: Option<&str>,
         pane_id: Option<&str>,
     ) -> Option<Placed> {
+        let (panes, mut all) = self.placed_on(connection_id).await?;
+        let workspace_id = workspace_id.map(str::to_owned).or_else(|| {
+            panes
+                .iter()
+                .find(|pane| Some(pane.pane_id.as_str()) == pane_id)
+                .and_then(|pane| pane.workspace_id.clone())
+        })?;
+        let at = all
+            .iter()
+            .position(|each| each.workspace_id == workspace_id)?;
+        let mut placed = all.remove(at);
+        placed.others = all;
+        Some(placed)
+    }
+
+    /// Every workspace of a connection as the board places it (their
+    /// `others` empty), with its panes; None when the connection does not
+    /// answer in time.
+    async fn placed_on(&self, connection_id: &str) -> Option<(Vec<Pane>, Vec<Placed>)> {
         let deps = self.deps();
         if !deps.has_places() {
             return None;
@@ -155,22 +217,69 @@ impl WorkService {
             listed = read => listed?,
             () = late => return None,
         };
-        let workspace_id = workspace_id.map(str::to_owned).or_else(|| {
-            panes
-                .iter()
-                .find(|pane| Some(pane.pane_id.as_str()) == pane_id)
-                .and_then(|pane| pane.workspace_id.clone())
-        })?;
-        let mut all: Vec<Placed> = workspaces
+        let all = workspaces
             .iter()
             .filter_map(|workspace| placed_from(connection_id, workspace, &panes))
             .collect();
-        let at = all
-            .iter()
-            .position(|each| each.workspace_id == workspace_id)?;
-        let mut placed = all.remove(at);
-        placed.others = all;
-        Some(placed)
+        Some((panes, all))
+    }
+
+    /// `work_list {boards: true}`: every live workspace of every connection
+    /// with its board (`bridge.work.place`'s), in their connections' order;
+    /// the connections that did not answer in time are `away`.
+    pub async fn boards(&self) -> WorkResult<Boards> {
+        self.seed().await?;
+        let mut out = Boards::default();
+        if !self.deps().has_places() {
+            return Ok(out);
+        }
+        let connections = self.deps().connection_ids().await;
+        let listed = futures_util::future::join_all(
+            connections
+                .iter()
+                .map(|connection_id| self.placed_on(connection_id)),
+        )
+        .await;
+        let mut placed = Vec::new();
+        for (connection_id, listed) in connections.iter().zip(listed) {
+            let Some((_, all)) = listed else {
+                out.away.push(connection_id.clone());
+                continue;
+            };
+            for (at, workspace) in all.iter().enumerate() {
+                let mut workspace = workspace.clone();
+                workspace.others = all
+                    .iter()
+                    .enumerate()
+                    .filter(|(other, _)| *other != at)
+                    .map(|(_, each)| each.clone())
+                    .collect();
+                placed.push(workspace);
+            }
+        }
+        let meta = WorkMeta::user();
+        let boards = futures_util::future::join_all(
+            placed.iter().map(|placed| self.place_board(placed, &meta)),
+        )
+        .await;
+        let (projects, items) =
+            self.read(|store| (store.projects().to_vec(), store.items().to_vec()));
+        out.boards = placed
+            .into_iter()
+            .zip(boards)
+            .map(|(placed, board)| WorkspaceBoard {
+                connection_id: placed.place.connection_id,
+                workspace_id: placed.workspace_id,
+                label: placed.place.label,
+                folder: placed.folder,
+                counts: board
+                    .as_ref()
+                    .map(|board| board_counts(&projects, &items, &board.project.id))
+                    .unwrap_or_default(),
+                board,
+            })
+            .collect();
+        Ok(out)
     }
 
     /// A checkout's repository, asked of git once.

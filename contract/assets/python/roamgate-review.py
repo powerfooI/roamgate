@@ -278,9 +278,9 @@ def parser():
 
     wk = sub.add_parser(
         "work",
-        help="the Work board: work items by state, tags, owner and links (TOOL, then its parameters as JSON; help lists them)",
+        help="the Work board: work items by state, tags, owner and links, and each workspace's board (TOOL, then its parameters as JSON; help lists them)",
     )
-    wk.add_argument("tool", help="work_list, work_add, work_update, work_done, work_reopen, work_adopt, work_project, help")
+    wk.add_argument("tool", help="work_list (boards: true: each workspace's board), work_add, work_update, work_done, work_reopen, work_adopt, work_project, help")
     wk.add_argument("params", nargs="?", help="a JSON object, or - for standard input")
     wk.add_argument("--description", help=DESCRIPTION_HELP)
 

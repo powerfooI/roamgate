@@ -1394,6 +1394,12 @@ or its shortcut.
   list, Ranger reads the arrangement and changes it with the same moves as the
   list itself, across every server, in one change and without asking you to
   confirm, since it only moves rows and can be undone.
+- **Work board:** asked what is on your plate or your list, what a board says
+  ("what does the gym board say"), or which workspace has which board, Ranger
+  reads the [Work board](#work-board): each workspace's board with its open and
+  For you counts and coordinator, a board's items by state, tags or words, and
+  one item with its description and comments. It reads every board whatever
+  the workspaces you chose, and cannot add, change or answer items.
 - **Act:** Ranger can create workspaces, worktrees, tabs, and splits, and start,
   prompt, or close agents and panes. You confirm each action unless
   **High-permission mode** is on. Closing never deletes files or history.
@@ -2547,7 +2553,8 @@ Agents keep the board true with their `work_*` tools (`work_list`,
 `work_comment_edit`, `work_comment_delete`, `work_project`; the review
 client's `roamgate-review work` does the same for a session without
 them; `work_list {"workspace": "self"}` lists the items of their own
-workspace, and an item they add gets their workspace's tag unless they
+workspace, `work_list {"boards": true}` every live workspace with its board,
+that board's open and For you counts and its coordinator, and an item they add gets their workspace's tag unless they
 coordinate the project or pass `"workspace": false`): an item they take
 says `doing` with them as owner (a session a
 connection knows, else refused; a subagent's task id when one does the

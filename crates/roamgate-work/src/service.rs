@@ -272,6 +272,10 @@ pub trait WorkDeps: Send + Sync + 'static {
     fn has_places(&self) -> bool {
         false
     }
+    /// The ids of the connections whose workspaces have boards.
+    fn connection_ids(&self) -> BoxFuture<'_, Vec<String>> {
+        Box::pin(async { Vec::new() })
+    }
     fn panes<'a>(&'a self, _connection_id: &'a str) -> BoxFuture<'a, Result<Vec<Pane>, String>> {
         Box::pin(async { Ok(Vec::new()) })
     }
@@ -2893,7 +2897,7 @@ fn decode_base64(data: &str) -> Vec<u8> {
 }
 
 mod boards;
-pub use boards::{PlaceBoard, Placed};
+pub use boards::{BoardCounts, Boards, PlaceBoard, Placed, WorkspaceBoard, board_counts};
 
 #[cfg(test)]
 mod tests;

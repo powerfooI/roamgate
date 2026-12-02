@@ -27,8 +27,8 @@ pub const METHOD_NOT_FOUND: i64 = -32601;
 /// The run callbacks the server may leave out, each changing what Pi does.
 pub const RUN_CALLBACKS: [&str; 5] = ["checkpoint", "replace", "thinking", "sources", "steered"];
 /// The tool handlers of a run; `read` is always there.
-pub const RUN_HANDLERS: [&str; 8] = [
-    "read", "propose", "task", "notify", "show", "arrange", "threads", "archive",
+pub const RUN_HANDLERS: [&str; 9] = [
+    "read", "propose", "task", "notify", "show", "arrange", "threads", "archive", "work",
 ];
 
 /// A request id: each side numbers its own.

@@ -6,6 +6,27 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.64
+
+inventory: c082c43943b5da7d320de1553f418f4ae288a70eb6172aa14376034c216b496c
+
+The Work boards are listed by workspace, for agents and for Ranger, who
+reads the Work board.
+
+- tools: `work_list {boards: true}` lists every live workspace of every
+  connection with its board (`bridge.work.place`'s): `{count, boards:
+  [{workspace, workspace_id, connection, folder?, project, project_name,
+  new?, parent?, open, for_you, coordinator?}], away?, note?}`, `project`
+  null for a workspace without a folder, `away` the connections that did
+  not answer in time. The tables `work`, `voice-work` and `claude-mod`;
+  the review client's `work` help says so. Family: bridge.work.
+- tools: Ranger's `work_boards`, `work_items {project?, state?, open?,
+  tags?, query?, workspace?}` and `work_item {item}`, read-only, each the
+  agents' `work_list` (`{boards: true}`, its item filters, `{item}`) run
+  for the user, every board whatever the turn's scope; its instructions
+  say when to use them. The Pi sidecar's run handler `work`. Family:
+  assistant.
+
 ## 1.63
 
 inventory: fcc0ac83d27886197075359f0bcd8bf058f596e33d4a4712b63221930766acb5

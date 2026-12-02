@@ -266,6 +266,7 @@ impl Inner {
             })),
             workspace_tree: options.workspace_tree.clone(),
             archive: options.archive.clone(),
+            work: options.work.clone(),
             chat_threads: None,
         });
         Arc::new(ChildRun { child, task_run })

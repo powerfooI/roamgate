@@ -38,6 +38,7 @@ use roamgate_assistant::tree_tools::{
     TreeToolConnection, WorkspaceTreeToolBackend, create_workspace_tree_tool_handler,
     read_workspace_tree_connections,
 };
+use roamgate_assistant::work_tools::work_tool_handler;
 use roamgate_base::env::ProcessEnv;
 use roamgate_base::paths::DataContext;
 use roamgate_channel::family::{CoreFamily, FamilyContext};
@@ -632,6 +633,23 @@ impl WorkspaceTreeToolBackend for CoreTree {
 
 // --------------------------------------------------------------- the family
 
+/// Ranger's read of the Work board: the agents' `work_list`, run by the
+/// work family for the user. Its refusals (no such item, no such project)
+/// reach the model; anything else is masked.
+async fn work_list(cx: &FamilyContext, params: Value) -> AssistantResult<String> {
+    let answer = super::standalone::call(
+        cx,
+        "internal.work.tool",
+        json!({"tool": "work_list", "params": params, "caller": "Ranger", "by": "user"}),
+    )
+    .await
+    .map_err(|error| match error.code.as_deref() {
+        Some("invalid" | "not_found") => AssistantError::user(error.message),
+        _ => AssistantError::internal(error.message),
+    })?;
+    Ok(answer["text"].as_str().unwrap_or_default().to_owned())
+}
+
 fn tool_result(value: Value) -> ToolResult {
     ToolResult {
         text: value
@@ -721,6 +739,14 @@ impl AssistantFamily {
                     super::archive::archive_dir(settings, &super::archive::runtime())
                 }),
                 runtime: Arc::new(super::archive::runtime),
+            }));
+            // The Work board, read through the work family's own tool.
+            options.work = Some(work_tool_handler({
+                let cx = cx.clone();
+                Arc::new(move |params, _cancel| {
+                    let cx = cx.clone();
+                    Box::pin(async move { work_list(&cx, params).await })
+                })
             }));
             options.chat_threads = Some({
                 let cx = cx.clone();

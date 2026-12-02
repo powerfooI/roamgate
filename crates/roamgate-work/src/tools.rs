@@ -9,7 +9,7 @@ use serde_json::{Map, Value, json};
 use roamgate_claude::{ToolCallError, table};
 
 use crate::model::{By, REVIEW_USER, ReviewThread, WorkDoneRule, WorkItem, WorkProject};
-use crate::service::{WorkAdded, WorkMeta, WorkService};
+use crate::service::{Boards, WorkAdded, WorkMeta, WorkService};
 use crate::shared::{
     describe_work_link, describe_work_owner, work_ask_of, work_description_thread, work_done_when,
 };
@@ -81,6 +81,57 @@ pub fn project_line(project: &WorkProject) -> Value {
     }
     if let Some(parent) = &project.parent {
         out.insert("parent".into(), json!(parent));
+    }
+    Value::Object(out)
+}
+
+/// The boards of the live workspaces as `work_list {boards: true}`
+/// answers them: each workspace with its board's project (`new`: made by
+/// its first item), that board's open and For you counts and coordinator.
+pub fn boards_line(boards: &Boards) -> Value {
+    let lines: Vec<Value> = boards
+        .boards
+        .iter()
+        .map(|each| {
+            let mut out = Map::new();
+            out.insert("workspace".into(), json!(each.label));
+            out.insert("workspace_id".into(), json!(each.workspace_id));
+            out.insert("connection".into(), json!(each.connection_id));
+            if let Some(folder) = &each.folder {
+                out.insert("folder".into(), json!(folder));
+            }
+            match &each.board {
+                Some(board) => {
+                    out.insert("project".into(), json!(board.project.id));
+                    out.insert("project_name".into(), json!(board.project.name));
+                    if board.new {
+                        out.insert("new".into(), json!(true));
+                    }
+                    if let Some(parent) = &board.project.parent {
+                        out.insert("parent".into(), json!(parent));
+                    }
+                    out.insert("open".into(), json!(each.counts.open));
+                    out.insert("for_you".into(), json!(each.counts.for_you));
+                    if let Some(coordinator) = &board.project.coordinator {
+                        out.insert("coordinator".into(), json!(coordinator.session));
+                    }
+                }
+                None => {
+                    out.insert("project".into(), Value::Null);
+                }
+            }
+            Value::Object(out)
+        })
+        .collect();
+    let mut out = Map::new();
+    out.insert("count".into(), json!(lines.len()));
+    out.insert("boards".into(), Value::Array(lines));
+    if !boards.away.is_empty() {
+        out.insert("away".into(), json!(boards.away));
+        out.insert(
+            "note".into(),
+            json!("away: connections that did not answer, their workspaces not listed"),
+        );
     }
     Value::Object(out)
 }
@@ -314,6 +365,10 @@ pub async fn work_tool(
     };
     match tool {
         "work_list" => {
+            if input.get("boards") == Some(&Value::Bool(true)) {
+                let boards = service.boards().await?;
+                return Ok(answer(boards_line(&boards)));
+            }
             if let Some(reference) = input
                 .get("item")
                 .and_then(Value::as_str)

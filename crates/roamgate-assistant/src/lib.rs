@@ -19,6 +19,7 @@ pub mod tasks;
 pub mod tools;
 pub mod tree_tools;
 pub mod wire;
+pub mod work_tools;
 
 #[cfg(test)]
 mod test_support;

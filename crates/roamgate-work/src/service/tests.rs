@@ -394,6 +394,9 @@ impl WorkDeps for Fake {
     fn has_places(&self) -> bool {
         self.panes.is_some() || self.panes_hang
     }
+    fn connection_ids(&self) -> BoxFuture<'_, Vec<String>> {
+        ready(vec!["desktop".into()])
+    }
     fn panes<'a>(&'a self, _connection_id: &'a str) -> BoxFuture<'a, Result<Vec<Pane>, String>> {
         if self.panes_hang {
             return Box::pin(std::future::pending());
@@ -3142,4 +3145,126 @@ async fn a_workspace_joins_the_project_its_name_belongs_to() {
         .roots;
     assert_eq!(roots[1].path, "/u/devel");
     assert!(roots[1].auto);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_boards_list_every_workspace_with_its_board_and_counts() {
+    let kit = tasks().await;
+    let service = &kit.service;
+    service
+        .add(
+            &p(json!({"project": "gim", "title": "Ship it", "workspace": {"connectionId": "desktop", "workspaceId": "w2"}})),
+            &user(),
+        )
+        .await
+        .unwrap();
+    let asked = service
+        .add(&p(json!({"project": "gim", "title": "Pick one"})), &user())
+        .await
+        .unwrap();
+    service
+        .update(
+            &p(json!({"item": asked.id, "state": "you", "ask": "Choose"})),
+            &user(),
+        )
+        .await
+        .unwrap();
+    let boards = service.boards().await.unwrap();
+    assert!(boards.away.is_empty());
+    let line = |id: &str| {
+        boards
+            .boards
+            .iter()
+            .find(|each| each.workspace_id == id)
+            .unwrap()
+            .clone()
+    };
+    // tasks' board holds gim's items: a subproject's count toward it.
+    let tasks = line("w1");
+    let board = tasks.board.as_ref().unwrap();
+    assert_eq!((board.project.id.as_str(), board.new), ("tasks", false));
+    assert_eq!(
+        tasks.counts,
+        BoardCounts {
+            open: 2,
+            for_you: 1
+        }
+    );
+    let gim = line("w2");
+    assert_eq!(gim.board.as_ref().unwrap().project.id, "gim");
+    assert_eq!(gim.counts.open, 2);
+    // misc has no item yet: its board is to be made, nothing written.
+    let misc = line("w3");
+    let board = misc.board.as_ref().unwrap();
+    assert_eq!((board.project.id.as_str(), board.new), ("misc", true));
+    assert_eq!(misc.counts, BoardCounts::default());
+    assert!(service.read(|store| store.project("misc").is_none()));
+    let text = tool(&kit, "work_list", json!({"boards": true}), "Claude", None)
+        .await
+        .unwrap();
+    assert_eq!(text["count"], 3);
+    assert_eq!(text["boards"][2]["workspace"], "misc");
+    assert_eq!(text["boards"][2]["new"], true);
+    assert_eq!(text["boards"][0]["for_you"], 1);
+}
+
+#[test]
+fn a_board_counts_its_subprojects_live_items() {
+    let project = |id: &str, parent: Option<&str>| WorkProject {
+        id: id.into(),
+        name: id.into(),
+        roots: Vec::new(),
+        done: WorkDoneRule::Deployed,
+        tags: None,
+        coordinator: None,
+        parent: parent.map(str::to_owned),
+    };
+    let projects = [
+        project("a", None),
+        project("b", Some("a")),
+        project("c", None),
+    ];
+    let item = |project: &str, state: &str| WorkItem {
+        id: format!("{project}{state}"),
+        project: project.into(),
+        title: "t".into(),
+        state: state.into(),
+        tags: Vec::new(),
+        owner: None,
+        source: None,
+        links: Vec::new(),
+        created_at: String::new(),
+        updated_at: String::new(),
+        done_at: None,
+        by: By::User,
+        review: None,
+        needs_triage: false,
+        ask: None,
+        answers: None,
+        questions: None,
+    };
+    let items = [
+        item("a", "doing"),
+        item("b", "you"),
+        item("b", "done"),
+        item("c", "open"),
+    ];
+    assert_eq!(
+        board_counts(&projects, &items, "a"),
+        BoardCounts {
+            open: 2,
+            for_you: 1
+        }
+    );
+    assert_eq!(
+        board_counts(&projects, &items, "c"),
+        BoardCounts {
+            open: 1,
+            for_you: 0
+        }
+    );
+    assert_eq!(
+        board_counts(&projects, &items, "new"),
+        BoardCounts::default()
+    );
 }

@@ -373,6 +373,16 @@ impl WorkDeps for ReverseDeps {
         })
     }
 
+    fn connection_ids(&self) -> BoxFuture<'_, Vec<String>> {
+        Box::pin(async move {
+            self.connections()
+                .await
+                .iter()
+                .filter_map(|each| each["id"].as_str().map(str::to_owned))
+                .collect()
+        })
+    }
+
     fn workspaces<'a>(
         &'a self,
         connection_id: &'a str,

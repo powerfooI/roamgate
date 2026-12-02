@@ -100,6 +100,8 @@ pub struct ServiceOptions {
     pub workspace_tree: Option<Handler>,
     /// Searches and reads the session archive.
     pub archive: Option<Handler>,
+    /// Reads the Work boards; read-only.
+    pub work: Option<Handler>,
     pub chat_threads: Option<ChatThreads>,
 }
 
@@ -131,6 +133,7 @@ impl ServiceOptions {
             global_approval_mode: None,
             workspace_tree: None,
             archive: None,
+            work: None,
             chat_threads: None,
         }
     }

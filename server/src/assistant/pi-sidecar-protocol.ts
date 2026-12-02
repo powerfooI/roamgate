@@ -53,6 +53,7 @@ export const RUN_HANDLERS = [
   "arrange",
   "threads",
   "archive",
+  "work",
 ] as const;
 
 /** The message of one line, or null for a line that is not one (logged). */

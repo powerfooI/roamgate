@@ -2446,6 +2446,19 @@ under `confirm`, so a write is held and read back until the user's yes;
 reads run at once. `workStateLine` adds one line to the front's state
 (`withSearches`): how many items are `you` and `verify`.
 
+Ranger: `work_boards`, `work_items` and `work_item`
+(`crates/roamgate-assistant/src/work_tools.rs`, the Pi sidecar's
+`server/src/assistant/work-tools.ts` and its run handler `work`) are
+read-only, each one call of the agents' `work_list` (`{boards: true}`,
+its item filters, `{item}`) that the core's assistant family makes through
+`internal.work.tool` with `by: "user"`; the board's refusals (`invalid`,
+`not_found`) reach the model, anything else is masked. They run in any
+approval mode and over every board, whatever the turn's workspace scope.
+`work_list {boards: true}` is `WorkService::boards`: every workspace of
+every connection (`WorkDeps::connection_ids`) placed as `bridge.work.place`
+places it (`place_board`, nothing written), with `board_counts` (the
+board's project and subprojects' live and `you` items).
+
 Notification: an item entering `you` publishes one feed notification (kind
 `work`, pane `work:<item id>` so its tag is stable, path
 `/#roamgate-work=<id>`, which opens the board on the item), cleared when it

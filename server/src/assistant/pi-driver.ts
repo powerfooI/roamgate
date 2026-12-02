@@ -29,6 +29,7 @@ import type {
 } from "./tools";
 import { rangerSystemPrompt, rangerTools } from "./ranger-tools";
 import type { ArchiveToolHandler } from "./archive-tools";
+import type { WorkToolHandler } from "./work-tools";
 import type { WorkspaceTreeToolHandler } from "./workspace-tree-tools";
 import { AssistantUserError, surfaceAssistantUserError } from "./errors";
 import {
@@ -124,6 +125,8 @@ export type AssistantDriver = {
     threads?: ThreadToolHandler;
     /** Searches and reads the session archive. */
     archive?: ArchiveToolHandler;
+    /** Reads the Work boards and their items. */
+    work?: WorkToolHandler;
     delta(text: string): void;
     message(text: string): void;
     tool(

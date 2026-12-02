@@ -63,6 +63,7 @@ fn handler_of<'a>(handlers: &'a RangerHandlers, name: &str) -> Option<(&'a Handl
         "arrange" => (handlers.arrange.as_ref()?, Family::Tree),
         "threads" => (handlers.threads.as_ref()?, Family::Thread),
         "archive" => (handlers.archive.as_ref()?, Family::Archive),
+        "work" => (handlers.work.as_ref()?, Family::Work),
         _ => return None,
     })
 }
@@ -81,7 +82,7 @@ impl roamgate_pi::RunHandler for Handlers {
 
     fn handlers(&self) -> Vec<&'static str> {
         [
-            "propose", "task", "notify", "show", "arrange", "threads", "archive",
+            "propose", "task", "notify", "show", "arrange", "threads", "archive", "work",
         ]
         .into_iter()
         .filter(|name| handler_of(&self.input.handlers, name).is_some())
@@ -103,7 +104,7 @@ impl roamgate_pi::RunHandler for Handlers {
     }
 
     /// The handler with its arguments: a kind and parameters (`read`,
-    /// `propose`, `task`, `arrange`, `archive`), or parameters alone (the
+    /// `propose`, `task`, `arrange`, `archive`, `work`), or parameters alone (the
     /// families of one tool).
     fn tool(
         &self,

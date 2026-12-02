@@ -363,11 +363,11 @@ pub fn parser(env: &Env) -> Parser {
     sub(
         "work",
         Some(
-            "the Work board: work items by state, tags, owner and links (TOOL, then its parameters as JSON; help lists them)",
+            "the Work board: work items by state, tags, owner and links, and each workspace's board (TOOL, then its parameters as JSON; help lists them)",
         ),
         &|w| {
             w.add(pos("tool").help(
-                "work_list, work_add, work_update, work_done, work_reopen, work_adopt, work_project, help",
+                "work_list (boards: true: each workspace's board), work_add, work_update, work_done, work_reopen, work_adopt, work_project, help",
             ));
             w.add(
                 pos("params")

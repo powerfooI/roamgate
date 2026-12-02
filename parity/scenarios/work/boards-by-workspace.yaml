@@ -1,0 +1,91 @@
+name: work_list with boards lists every live workspace with its board, its counts and its coordinator
+family: work
+description: >
+  Three workspaces: tasks, Gim inside its folder (an agent runs there) and
+  misc. Gim's first item makes its board and tasks' (Gim's coordinated by
+  its agent), one more item of Gim's waits on the user. work_list with
+  boards answers each workspace with its board's project: tasks' and Gim's
+  counting Gim's items, misc's still to be made by its first item, written
+  nowhere.
+server:
+  herdr:
+    workspaces:
+      - { workspace_id: w1, label: tasks }
+      - { workspace_id: w2, label: Gim }
+      - { workspace_id: w3, label: misc }
+    panes:
+      - { pane_id: w1:p1, workspace_id: w1, cwd: /u/tasks }
+      - {
+          pane_id: w2:p1,
+          workspace_id: w2,
+          cwd: /u/tasks/subtasks/gim,
+          agent: claude,
+        }
+      - { pane_id: w3:p1, workspace_id: w3, cwd: /u/devel }
+    agents:
+      - pane_id: w2:p1
+        agent: claude
+        agent_status: idle
+        agent_session:
+          {
+            source: claude,
+            agent: claude,
+            kind: id,
+            value: 11111111-2222-4333-8444-555555555555,
+          }
+steps:
+  - login: {}
+  - connect: {}
+  - call: bridge.work.add
+    params:
+      project: gim
+      title: Ship the subtask
+      workspace: { connectionId: legacy-default, workspaceId: w2 }
+    reply: { item: { project: gim } }
+  - call: bridge.work.add
+    params: { project: gim, title: Pick a name, state: you, ask: Choose one }
+    reply: { item: { project: gim, state: you } }
+  - agent: work
+    body: { tool: work_list, params: '{"boards": true}' }
+    expect:
+      status: 200
+      json:
+        tool: work_list
+        note: "{{contains:written by other people}}"
+        result:
+          count: 3
+          away: "{{absent}}"
+          boards:
+            - workspace: tasks
+              workspace_id: w1
+              connection: legacy-default
+              folder: /u/tasks
+              project: tasks
+              project_name: tasks
+              new: "{{absent}}"
+              open: 2
+              for_you: 1
+            - workspace: Gim
+              workspace_id: w2
+              project: gim
+              parent: tasks
+              open: 2
+              for_you: 1
+              coordinator: legacy-default/w2:p1
+            - workspace: misc
+              workspace_id: w3
+              folder: /u/devel
+              project: misc
+              new: true
+              open: 0
+              for_you: 0
+  - agent: work
+    body: { tool: work_list, params: '{"boards": "yes"}' }
+    expect: { status: 400, json: { error: "{{contains:boards}}" } }
+  - assert_file:
+      path: .config/roamgate/work/work.json
+      json:
+        {
+          projects:
+            { $unordered: [{ id: roamgate }, { id: tasks }, { id: gim }] },
+        }

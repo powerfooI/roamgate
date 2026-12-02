@@ -437,7 +437,7 @@ export const MOD_TOOLS: readonly {
   {
     "name": "work_list",
     "command": "work",
-    "description": "The user's Work board: work items by project (roamgate by default) with id, title, state (you: waits on the user, doing, verify, open, done), tags, owner (a session address and its subagent task), links (review threads, efforts, requests, commits, branches, decisions, files, other items), done_when (how it becomes done by itself), ask and answers (what the user has to do on a you or verify item) and times. Filter by state, open (live items only), tags (all of them), owner, query words, workspace (the items added from a workspace, tagged ws:NAME: its name, its tag, or self for yours); a project lists its subprojects' items too. item: one item with its description (its design doc when it has one; versions: true adds its earlier versions) and comments. Use it before changing the board, and to answer \"what is on the list\".",
+    "description": "The user's Work board: work items by project (roamgate by default) with id, title, state (you: waits on the user, doing, verify, open, done), tags, owner (a session address and its subagent task), links (review threads, efforts, requests, commits, branches, decisions, files, other items), done_when (how it becomes done by itself), ask and answers (what the user has to do on a you or verify item) and times. Filter by state, open (live items only), tags (all of them), owner, query words, workspace (the items added from a workspace, tagged ws:NAME: its name, its tag, or self for yours); a project lists its subprojects' items too. item: one item with its description (its design doc when it has one; versions: true adds its earlier versions) and comments. boards: true lists instead every live workspace (every connection) with its board: its project (new: made with its first item), open and For you counts, coordinator. Use it before changing the board, and to answer \"what is on the list\" or \"which workspace has which board\".",
     "deferred": false,
     "inputSchema": {
       "type": "object",
@@ -483,6 +483,10 @@ export const MOD_TOOLS: readonly {
         "versions": {
           "type": "boolean",
           "description": "With item: its description's earlier versions too, newest first."
+        },
+        "boards": {
+          "type": "boolean",
+          "description": "Each live workspace with its board instead of items: its project (new: made with its first item), open and For you counts, coordinator."
         }
       },
       "additionalProperties": false
