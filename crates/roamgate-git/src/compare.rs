@@ -108,6 +108,10 @@ pub struct CompareRef {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub date: Option<i64>,
+    /// The directory of the worktree a branch is checked out in, when it is
+    /// not the checkout read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -191,9 +195,12 @@ pub fn parse_compare_refs_output(stdout: &str) -> ParsedCompareRefs {
             continue;
         }
         let seconds = js_number(field(3)).unwrap_or(0.0);
+        let worktree =
+            (!field(5).is_empty() && current.as_deref() != Some(name)).then(|| field(5).to_owned());
         refs.push(CompareRef {
             name: name.to_owned(),
             date: (seconds > 0.0).then_some(seconds as i64),
+            worktree,
         });
     }
     let (history_part, above_part) = split2(near_part, "\n--compare-above--\n");
@@ -359,6 +366,11 @@ pub(crate) mod tests {
         );
         git(root, &["config", "branch.up/two.remote", "origin"]);
         git(root, &["config", "branch.up/two.merge", "refs/heads/main"]);
+        let other = dir.path().join("wt-three");
+        git(
+            root,
+            &["worktree", "add", "-q", other.to_str().unwrap(), "up/three"],
+        );
 
         let refs = read_compare_refs(&local(), root.to_str().unwrap(), None)
             .await
@@ -378,5 +390,20 @@ pub(crate) mod tests {
         assert_eq!(by_name["refs/tags/v1.0"], Some(1_000));
         assert!(by_name.contains_key("refs/remotes/origin/main"));
         assert!(!by_name.contains_key("refs/remotes/origin/HEAD"));
+        // A branch checked out in another worktree says where; the one read
+        // is the current branch, said as such.
+        let worktree = |name: &str| {
+            refs.refs
+                .iter()
+                .find(|r| r.name == name)
+                .and_then(|r| r.worktree.clone())
+        };
+        assert_eq!(
+            worktree("refs/heads/up/three")
+                .map(|path| std::path::PathBuf::from(path).canonicalize().unwrap()),
+            Some(other.canonicalize().unwrap())
+        );
+        assert_eq!(worktree("refs/heads/up/two"), None);
+        assert_eq!(worktree("refs/heads/up/one"), None);
     }
 }

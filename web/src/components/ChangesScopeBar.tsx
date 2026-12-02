@@ -564,10 +564,14 @@ export function ChangesScopeBar({
   );
 }
 
-/** A ref's line under its name: why it is offered, its kind, its age. */
-function rankedRefDetail(ref: RankedRef, now: number): string {
+/**
+ * A ref's line under its name: why it is offered, the worktree it is
+ * checked out in, its kind, its age.
+ */
+export function rankedRefDetail(ref: RankedRef, now: number): string {
   return [
-    ref.reason,
+    ref.reason === "worktree" ? "" : ref.reason,
+    ref.worktree ? `worktree ${ref.worktree}` : "",
     ref.kind === "branch" ? "" : ref.kind,
     ref.date ? shownAgo(ref.date * 1000, now) : "",
   ]

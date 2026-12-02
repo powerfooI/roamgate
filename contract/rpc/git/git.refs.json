@@ -37,6 +37,9 @@
             },
             "name": {
               "type": "string"
+            },
+            "worktree": {
+              "type": "string"
             }
           },
           "required": ["date", "name"]

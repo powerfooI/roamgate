@@ -6,6 +6,17 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.73
+
+inventory: 294c0b96b2739383e846401f5591177c8627365b456c6e60f5c11df5167ad473
+
+A branch the scope picker offers says the worktree it is checked out in.
+
+- reply: `git.refs`'s refs carry `worktree`, the directory of the
+  worktree a local branch is checked out in, when it is not the checkout
+  read. Scenario: `parity/scenarios/workspace/git.yaml` (golden
+  `refs-worktree`). Family: git.
+
 ## 1.72
 
 inventory: 294c0b96b2739383e846401f5591177c8627365b456c6e60f5c11df5167ad473

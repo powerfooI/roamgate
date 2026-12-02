@@ -4,7 +4,7 @@ tier: T2
 description: >
   A real git repository with deterministic commits (fixed dates) and a bare
   remote: the diff summary and patches in working-tree and branch modes,
-  refs, history, commits and their files, stage and unstage, a pull, and
+  refs (a branch in another worktree said so), history, commits and their files, stage and unstage, a pull, and
   the pull request of a branch without a forge.
 server:
   herdr:
@@ -61,6 +61,13 @@ steps:
     params: { workspace_id: w1 }
     normalize: [run-paths, timestamps-ms]
     golden: refs
+  # A branch checked out in another worktree says where.
+  - sh: cd repo && git worktree add -q -b topic ../topic
+  - call: git.refs
+    params: { workspace_id: w1 }
+    normalize: [run-paths, timestamps-ms]
+    golden: refs-worktree
+  - sh: cd repo && git worktree remove ../topic && git branch -q -D topic
   - call: git.commits
     params: { workspace_id: w1 }
     normalize: [run-paths, timestamps-ms]

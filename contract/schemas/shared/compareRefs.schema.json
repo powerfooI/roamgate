@@ -12,6 +12,10 @@
         "date": {
           "type": "number",
           "description": "Its commit's (or tag's) date, in seconds."
+        },
+        "worktree": {
+          "type": "string",
+          "description": "The directory of the worktree a branch is checked out in, when it is not the checkout read."
         }
       },
       "required": ["name"],

@@ -412,9 +412,11 @@ Open **Files**, **Changes**, **Commits**, **Agent History**, **Work** or
   typed they come Automatic's base first, then the branch's upstream, its
   stack's neighbours (the branches just below and above it), the other
   branches by their last commit, remote ones, tags, and `backup/` copies
-  last. Typing matches names in parts as the workspace search does (`ar ru`
-  finds `android-rust`, `up/work` finds `up/work-view`), the matched
-  letters marked. **Head:** picks the other side, the checked-out branch
+  last; a branch checked out in another worktree says which. Typing
+  matches names in parts as the workspace search does (`ar ru` finds
+  `android-rust`, `up/work` finds `up/work-view`), and a worktree's
+  directory name finds its branch; the best matches come first, the newest
+  first among equal ones, the matched letters marked. **Head:** picks the other side, the checked-out branch
   until another is chosen (Esc goes back to the bases): the checked-out
   branch against a branch is its Branch scope, another head or a tag opens
   a review of the two. Up / Down (then `j` / `k`, `/` back to the search)

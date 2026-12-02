@@ -80,4 +80,57 @@ describe("the refs Changes compares", () => {
       "origin/main",
     );
   });
+
+  test("branches checked out in other worktrees say so, searched by their directory too", () => {
+    const withWorktrees: CompareRefs = {
+      ...listed,
+      refs: [
+        ...listed.refs.filter((ref) => ref.name !== "refs/heads/main"),
+        {
+          name: "refs/heads/main",
+          date: 50 * day,
+          worktree: "/home/me/roamgate.worktrees/release",
+        },
+        {
+          name: "refs/heads/pr/branch-search",
+          date: 10 * day,
+          worktree: "/home/me/roamgate.worktrees/fuzzy-picker",
+        },
+      ],
+    };
+    const ranked = (search: string) =>
+      rankCompareRefs(withWorktrees, search).map((ref) => ref.label);
+    // Ranked by their last commit like any branch: a stale worktree does
+    // not push fresh branches down.
+    expect(ranked("").slice(0, 6)).toEqual([
+      "origin/main",
+      "fork/dogfood",
+      "up/voice-setup",
+      "up/work-view",
+      "phone-landscape",
+      "up/review-compare",
+    ]);
+    const [main] = rankCompareRefs(withWorktrees, "main");
+    expect(main).toMatchObject({ reason: "worktree", worktree: "release" });
+    // The worktree's directory finds its branch; the name still ranks first.
+    expect(ranked("fuzzy picker")).toEqual(["pr/branch-search"]);
+    expect(ranked("release")).toEqual(["main"]);
+    expect(ranked("branch")[0]).toBe("pr/branch-search");
+  });
+
+  test("equal matches: the most recent first", () => {
+    const recent: CompareRefs = {
+      near: [],
+      refs: [
+        { name: "refs/heads/feature/old", date: 10 * day },
+        { name: "refs/heads/feature/new", date: 90 * day },
+        { name: "refs/heads/feature/mid", date: 50 * day },
+      ],
+    };
+    expect(rankCompareRefs(recent, "feature").map((ref) => ref.label)).toEqual([
+      "feature/new",
+      "feature/mid",
+      "feature/old",
+    ]);
+  });
 });

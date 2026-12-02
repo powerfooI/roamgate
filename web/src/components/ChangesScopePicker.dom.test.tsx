@@ -71,6 +71,11 @@ if (process.env.ROAMGATE_SCOPE_PICKER_DOM_TEST !== "1") {
       { name: "refs/heads/backup/20260914-restructure/x", date: 299 * day },
       { name: "refs/heads/up/work-view", date: 298 * day },
       { name: "refs/heads/main", date: 50 * day },
+      {
+        name: "refs/heads/pr/branch-search",
+        date: 20 * day,
+        worktree: "/home/me/roamgate.worktrees/fuzzy-picker",
+      },
       { name: "refs/remotes/origin/main", date: 60 * day },
       { name: "refs/tags/v0.8.15", date: 40 * day },
     ],
@@ -198,6 +203,7 @@ if (process.env.ROAMGATE_SCOPE_PICKER_DOM_TEST !== "1") {
         "up/work-view",
         "android-rust",
         "main",
+        "pr/branch-search",
         "v0.8.15",
         "backup/20260914-restructure/x",
       ]);
@@ -278,6 +284,29 @@ if (process.env.ROAMGATE_SCOPE_PICKER_DOM_TEST !== "1") {
       await press("Enter");
       expect(picker.compared).toEqual([["up/work-view", "origin/main"]]);
       expect(picker.picked).toEqual([]);
+    } finally {
+      await picker.unmount();
+    }
+  });
+
+  test("Head: a branch is found by its worktree's directory, said under its name", async () => {
+    const picker = await mount();
+    try {
+      await picker.open();
+      await picker.search("head");
+      await press("Enter");
+      await picker.search("fuz pick");
+      expect(picker.titles()).toEqual(["pr/branch-search"]);
+      expect(
+        document.querySelector(
+          ".changes-scope-picker [cmdk-item][aria-selected='true'] .command-item-detail",
+        )?.textContent,
+      ).toContain("worktree fuzzy-picker");
+      await press("Enter");
+      expect(
+        document.querySelector(".changes-scope-picker [cmdk-group-heading]")
+          ?.textContent,
+      ).toBe("Compare pr/branch-search against");
     } finally {
       await picker.unmount();
     }

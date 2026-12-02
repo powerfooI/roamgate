@@ -8,6 +8,11 @@ export type CompareRef = {
   name: string;
   /** Its commit's (or tag's) date, in seconds. */
   date?: number;
+  /**
+   * The directory of the worktree a branch is checked out in, when it is
+   * not the checkout read.
+   */
+  worktree?: string;
 };
 
 /** What the scope picker searches to pick both sides of a comparison. */

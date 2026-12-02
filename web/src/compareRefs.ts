@@ -12,8 +12,10 @@ export type { CompareRef, CompareRefs };
  * The refs Changes' scope picker offers on either side of a comparison,
  * ranked for what is usually meant: with no search, Automatic's base, the
  * branch's upstream, its stack's neighbours, then branches by their last
- * commit, remote ones, tags, and backups last; a search ranks them as the
- * workspace search does (fzf-style, fuzzyMatch), those first on ties.
+ * commit (those checked out in other worktrees said so), remote ones, tags,
+ * and backups last; a search ranks them as the workspace search does
+ * (fzf-style, fuzzyMatch, a worktree's directory name searched too), those
+ * first on ties, then the newest.
  */
 
 /** A ref as the picker names it: `android-rust`, `origin/main`, `v1.0`. */
@@ -42,7 +44,8 @@ export type CompareRefReason =
   | "checked out"
   | "automatic base"
   | "upstream"
-  | "stack";
+  | "stack"
+  | "worktree";
 
 export type RankedRef = {
   name: string;
@@ -50,12 +53,19 @@ export type RankedRef = {
   kind: CompareRefKind;
   date?: number;
   reason?: CompareRefReason;
+  /** The directory name of the worktree it is checked out in. */
+  worktree?: string;
   /** The label's characters the search matched. */
   highlights?: number[];
 };
 
 /** At most this many shown: a search finds the others. */
 export const COMPARE_REFS_SHOWN = 120;
+
+/** A worktree's directory as the picker names it: its last segment. */
+function worktreeName(path: string | undefined): string | undefined {
+  return path?.split(/[\\/]/).filter(Boolean).pop();
+}
 
 /** The picker's refs when only the summary's branch names are known. */
 export function compareRefsFromNames(
@@ -88,6 +98,12 @@ export function rankCompareRefs(
   } = {},
 ): RankedRef[] {
   const near = new Map((listed.near ?? []).map((name, index) => [name, index]));
+  const worktrees = new Map(
+    (listed.refs ?? []).flatMap((ref) => {
+      const name = worktreeName(ref.worktree);
+      return name ? [[ref.name, name] as const] : [];
+    }),
+  );
   const reason = (name: string): CompareRefReason | undefined =>
     name === listed.current
       ? "checked out"
@@ -97,7 +113,9 @@ export function rankCompareRefs(
           ? "upstream"
           : near.has(name)
             ? "stack"
-            : undefined;
+            : worktrees.has(name)
+              ? "worktree"
+              : undefined;
   /** Lower first: why it is offered, then its kind, backups last. */
   const priority = (ref: CompareRef) => {
     switch (reason(ref.name)) {
@@ -126,7 +144,10 @@ export function rankCompareRefs(
   const matches = new Map<string, SearchMatch>();
   const shown = tokens.length
     ? candidates.filter((ref) => {
-        const match = matchSearch(tokens, [refLabel(ref.name)]);
+        const match = matchSearch(tokens, [
+          refLabel(ref.name),
+          worktrees.get(ref.name),
+        ]);
         if (match) matches.set(ref.name, match);
         return !!match;
       })
@@ -147,12 +168,14 @@ export function rankCompareRefs(
     .map(({ ref }) => {
       const why = reason(ref.name);
       const highlights = matches.get(ref.name)?.highlights[0];
+      const worktree = worktrees.get(ref.name);
       return {
         name: ref.name,
         label: refLabel(ref.name),
         kind: refKind(ref.name),
         ...(ref.date ? { date: ref.date } : {}),
         ...(why ? { reason: why } : {}),
+        ...(worktree ? { worktree } : {}),
         ...(highlights?.length ? { highlights } : {}),
       };
     });
