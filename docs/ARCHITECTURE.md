@@ -3442,7 +3442,11 @@ that has the app is carried by the app (`web/src/androidApp.ts`,
    `webrtcsrc` consumes that producer by id.
    The page's own `call_microphone` is refused meanwhile. The carrying
    socket also gets `call_restarted`, `call_music` and the call's end, and
-   may send `call_ice` (logged as the app's).
+   may send `call_ice` (logged as the app's). An app whose replies leg
+   failed keeps carrying the call and sends `{"op": "call_replies_peer",
+   "call": 7}`: the current producer is told again as `call_replies_peer`
+   (nothing while none is known; one follows once it registers), for a
+   new `startSession`.
 5. **The page meanwhile.** It is told `{"event": "call_carrier", "call":
    7, "state": "joined", "legs": [...], "heard": false}` (again with
    `heard: true` once the helper listens to the app's microphone, and on

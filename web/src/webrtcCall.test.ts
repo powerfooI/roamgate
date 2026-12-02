@@ -38,6 +38,7 @@ import {
   type SignallingConfig,
   type SignallingPeer,
   START_MS,
+  STEADY_MS,
   WebRtcCall,
 } from "./webrtcCall";
 
@@ -589,11 +590,61 @@ describe("a WebRTC call's setup", () => {
         call: 7,
         line: "replies: ICE failed (1 in a row)",
       });
-      // Connected, it starts again from nothing.
-      api.consumers[FAST_RETRIES + 2]!.up();
-      api.consumers[FAST_RETRIES + 2]!.rtcPeerConnection!.set("connected");
+      // Held STEADY_MS, it starts again from nothing.
       fail(FAST_RETRIES + 2);
-      expect(api.consumers).toHaveLength(FAST_RETRIES + 4);
+      fail(FAST_RETRIES + 3);
+      expect(api.consumers).toHaveLength(FAST_RETRIES + 5);
+      api.consumers[FAST_RETRIES + 4]!.up();
+      api.consumers[FAST_RETRIES + 4]!.rtcPeerConnection!.set("connected");
+      jest.advanceTimersByTime(STEADY_MS);
+      fail(FAST_RETRIES + 4);
+      expect(api.consumers).toHaveLength(FAST_RETRIES + 6);
+      call.stop();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("a leg that only connects for a moment keeps counting its failures, and says so once", async () => {
+    jest.useFakeTimers();
+    try {
+      const notices: string[] = [];
+      const { call, made, lines } = await started({
+        notice: (text) => notices.push(text),
+      });
+      const api = made[0]!;
+      api.connection.connected("page-peer");
+      api.peers.producerAdded?.({
+        id: "helper",
+        meta: { call: 7, role: "replies" },
+      });
+      // Its first checks pass, then the helper's ICE fails and ends it:
+      // a failure each time, though it said connected.
+      const flash = (index: number) => {
+        const consumer = api.consumers[index]!;
+        consumer.up();
+        consumer.rtcPeerConnection!.set("connected");
+        jest.advanceTimersByTime(STEADY_MS / 2);
+        consumer.dispatchEvent(new Event("closed"));
+        jest.advanceTimersByTime(250);
+      };
+      for (let index = 0; index < FAST_RETRIES; index += 1) flash(index);
+      expect(api.consumers).toHaveLength(FAST_RETRIES + 1);
+      expect(notices).toEqual([]);
+      flash(FAST_RETRIES);
+      expect(api.consumers).toHaveLength(FAST_RETRIES + 1);
+      expect(
+        lines.some((line) =>
+          line.includes(`negotiating it again in ${BACKOFF_MS[0]! / 1000} s`),
+        ),
+      ).toBe(true);
+      expect(notices).toEqual([
+        "The call's audio does not get through on this network: replies play over the voice link meanwhile.",
+      ]);
+      // Said once, until a leg holds again.
+      jest.advanceTimersByTime(BACKOFF_MS[0]!);
+      flash(FAST_RETRIES + 1);
+      expect(notices).toHaveLength(1);
       call.stop();
     } finally {
       jest.useRealTimers();
@@ -1882,6 +1933,86 @@ describe("a call handed to the Android app", () => {
     expect(notices).toEqual([]);
     expect(paused).toEqual([]);
     call.stop();
+  });
+
+  test("a call the app gave back whose legs do not hold here goes to the app again, once", async () => {
+    jest.useFakeTimers();
+    try {
+      const { app, options } = fakeApp(true, () => {});
+      const notices: string[] = [];
+      const { call, made, sent, tell } = await started(
+        {
+          app: options,
+          microphone: async () =>
+            new FakeStream([new FakeTrack()]) as unknown as MediaStream,
+          notice: (text) => notices.push(text),
+        },
+        handing,
+      );
+      await settle();
+      const api = made[0]!;
+      api.connection.connected("page-peer");
+      api.peers.producerAdded?.({
+        id: "helper",
+        meta: { call: 7, role: "replies" },
+      });
+      tell({
+        event: "call_carrier",
+        call: 7,
+        state: "joined",
+        legs: ["microphone", "replies"],
+        heard: true,
+      });
+      await settle();
+      tell({
+        event: "call_carrier",
+        call: 7,
+        state: "left",
+        why: "The Roamgate app gave the call back",
+      });
+      await settle();
+      const fail = () => {
+        const consumer = api.consumers[api.consumers.length - 1]!;
+        consumer.up();
+        consumer.rtcPeerConnection!.set("connected");
+        consumer.rtcPeerConnection!.set("failed");
+      };
+      for (let index = 0; index <= FAST_RETRIES; index += 1) fail();
+      await settle();
+      expect(sent.filter((m) => m.op === "call_handoff")).toHaveLength(2);
+      expect(app.handedOff).toHaveLength(2);
+      expect(notices).toEqual([
+        "The call's audio does not get through here: handing it to the Roamgate app again.",
+      ]);
+      // Given back again, and failing again: it stays here, and says so.
+      tell({
+        event: "call_carrier",
+        call: 7,
+        state: "joined",
+        legs: ["microphone", "replies"],
+        heard: true,
+      });
+      await settle();
+      tell({
+        event: "call_carrier",
+        call: 7,
+        state: "left",
+        why: "The Roamgate app gave the call back",
+      });
+      await settle();
+      jest.advanceTimersByTime(BACKOFF_MS[BACKOFF_MS.length - 1]!);
+      for (let index = 0; index <= FAST_RETRIES + 1; index += 1) {
+        fail();
+        jest.advanceTimersByTime(BACKOFF_MS[BACKOFF_MS.length - 1]!);
+      }
+      await settle();
+      expect(sent.filter((m) => m.op === "call_handoff")).toHaveLength(2);
+      expect(notices).toHaveLength(2);
+      expect(notices[1]).toContain("does not get through on this network");
+      call.stop();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test("in the app's WebView, a handoff the app never takes opens the page's microphone", async () => {

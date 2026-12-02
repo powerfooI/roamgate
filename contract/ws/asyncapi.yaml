@@ -53,6 +53,8 @@ channels:
         $ref: "#/components/messages/voice_in_call_output"
       voice_in_call_output_state:
         $ref: "#/components/messages/voice_in_call_output_state"
+      voice_in_call_replies_peer:
+        $ref: "#/components/messages/voice_in_call_replies_peer"
       voice_in_call_resume:
         $ref: "#/components/messages/voice_in_call_resume"
       voice_in_finish:
@@ -505,6 +507,22 @@ components:
               "op": { "const": "call_output_state" },
               "current": { "type": ["string", "null"] },
               "outputs": { "type": "array" },
+            },
+          "additionalProperties": false,
+        }
+      x-status: typed
+    voice_in_call_replies_peer:
+      x-inventory: voice in call_replies_peer
+      name: call_replies_peer
+      summary: "Received: call_replies_peer"
+      payload:
+        {
+          "type": "object",
+          "required": ["op", "call"],
+          "properties":
+            {
+              "op": { "const": "call_replies_peer" },
+              "call": { "type": "integer" },
             },
           "additionalProperties": false,
         }

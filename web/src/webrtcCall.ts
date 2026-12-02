@@ -44,7 +44,13 @@ import { routeHttpUrl } from "./httpRoute";
  * BACKOFF_MS: a path that keeps failing (no address of the helper's
  * reachable from this network) is not tried every few seconds for the
  * whole call, the replies playing here and the microphone going on the
- * socket meanwhile. A network change (the browser's `online`, or its
+ * socket meanwhile. A leg's failures start again from nothing only once it
+ * held STEADY_MS: a path whose first checks pass and then nothing comes
+ * back connects for a moment each time, and still counts as failing (a
+ * session the helper ends before it held too). A leg that keeps failing
+ * is said in a notice, once until a leg holds again; in a call the
+ * Roamgate app gave back, the call is handed to the app again instead,
+ * once (its own WebRTC may get through where this page's does not). A network change (the browser's `online`, or its
  * connection's `change`) tries a leg waiting for its next try at once.
  * Each leg's path, and each failure with its candidates and what each
  * pair sent and got back, is told to the server (`call_ice`), which logs
@@ -238,6 +244,12 @@ export const RELEASE_MARGIN_MS = 300;
 export const FAST_RETRIES = 2;
 /** Then after these waits, the last one repeated, until it connects. */
 export const BACKOFF_MS = [5000, 15_000, 30_000, 60_000];
+/**
+ * A leg connected this long without a break holds: its failures start
+ * again from nothing. One that only connects for a moment (a path whose
+ * first checks pass, then nothing comes back) keeps counting them.
+ */
+export const STEADY_MS = 10_000;
 /** Times in a row the microphone's leg is published again after failing. */
 export const MICROPHONE_TRIES = 5;
 /** How often the microphone's echo statistics are traced. */
@@ -678,8 +690,12 @@ type Leg = {
   connection: RTCPeerConnection | null;
   recover: ReturnType<typeof setTimeout> | null;
   traced: boolean;
-  /** Times its ICE failed in a row, since it last connected. */
+  /** Times its ICE failed in a row, since it last held (STEADY_MS). */
   failures: number;
+  /** Connected, waited for to hold STEADY_MS before its failures go. */
+  steady: ReturnType<typeof setTimeout> | null;
+  /** Connected STEADY_MS without a break since negotiated. */
+  held: boolean;
   /** Its next negotiation, waited for (BACKOFF_MS). */
   again: ReturnType<typeof setTimeout> | null;
 };
@@ -690,6 +706,8 @@ const newLeg = (): Leg => ({
   recover: null,
   traced: false,
   failures: 0,
+  steady: null,
+  held: false,
   again: null,
 });
 
@@ -769,6 +787,11 @@ export class WebRtcCall {
   private handoffTimer: ReturnType<typeof setTimeout> | null = null;
   /** The app's bridge threw: the call stays here, not handed again. */
   private bridgeFailed = false;
+  /** The app gave the call back; handed to it again since, once. */
+  private givenBack = false;
+  private handedAgain = false;
+  /** A leg kept failing, said: not again until a leg holds. */
+  private keptFailing = false;
 
   private constructor(
     readonly id: number,
@@ -1441,8 +1464,13 @@ export class WebRtcCall {
     session.addEventListener("closed", () => {
       if (leg.session !== session || this.stopped) return;
       // Ended from the other side (the helper's session went): again,
-      // waiting as after a failure when it failed lately.
+      // waiting as after a failure when it failed lately. One that never
+      // held (its ICE failed on the helper's side) is a failure too.
+      const held = leg.held;
       leg.session = null;
+      this.unsteady(leg);
+      leg.held = false;
+      if (!held) leg.failures += 1;
       if (leg.failures > FAST_RETRIES) {
         this.later(leg, "replies", "the replies' session ended");
         return;
@@ -1577,9 +1605,18 @@ export class WebRtcCall {
       if (state === "connected" || state === "completed") {
         if (leg.recover) clearTimeout(leg.recover);
         leg.recover = null;
-        leg.failures = 0;
-        // Going without the call again would be said again.
-        this.fallbacks.clear();
+        if (!leg.held && !leg.steady)
+          leg.steady = setTimeout(() => {
+            leg.steady = null;
+            if (leg.connection !== connection || this.stopped) return;
+            const now = connection.iceConnectionState;
+            if (now !== "connected" && now !== "completed") return;
+            leg.held = true;
+            leg.failures = 0;
+            this.keptFailing = false;
+            // Going without the call again would be said again.
+            this.fallbacks.clear();
+          }, STEADY_MS);
         if (name === "replies" && !this.repliesTold) {
           this.repliesTold = true;
           this.trace(
@@ -1625,6 +1662,7 @@ export class WebRtcCall {
     why: string,
   ) {
     if (this.stopped) return;
+    this.unsteady(leg);
     leg.failures += 1;
     const failures = leg.failures;
     // Read before the leg goes: its connection closes with it.
@@ -1645,6 +1683,7 @@ export class WebRtcCall {
   /** Negotiates a leg that keeps failing again after a wait (BACKOFF_MS). */
   private later(leg: Leg, name: "replies" | "microphone", what: string) {
     if (this.stopped || leg.again) return;
+    this.keepsFailing(name);
     const wait =
       BACKOFF_MS[
         Math.min(
@@ -1659,6 +1698,33 @@ export class WebRtcCall {
       leg.again = null;
       this.renegotiate(name, "kept failing");
     }, wait);
+  }
+
+  /**
+   * A leg kept failing (FAST_RETRIES): said once, until a leg holds again.
+   * A call the Roamgate app gave back is handed to it again, once: its
+   * own WebRTC may get through where this page's does not; its next try
+   * still waits here, for an app that does not take it.
+   */
+  private keepsFailing(name: "replies" | "microphone") {
+    if (this.keptFailing) return;
+    this.keptFailing = true;
+    if (this.givenBack && !this.handedAgain && this.canHandOff()) {
+      this.handedAgain = true;
+      this.trace(
+        `the ${name}' WebRTC does not hold here: the call goes to the Roamgate app again`,
+      );
+      this.options.notice(
+        "The call's audio does not get through here: handing it to the Roamgate app again.",
+      );
+      this.handOff();
+      return;
+    }
+    this.options.notice(
+      name === "replies"
+        ? "The call's audio does not get through on this network: replies play over the voice link meanwhile."
+        : "The call's microphone does not get through on this network: it goes over the voice link meanwhile.",
+    );
   }
 
   /** The network may have changed: a leg waiting for its next try, now. */
@@ -1692,7 +1758,15 @@ export class WebRtcCall {
     else this.publish();
   }
 
+  /** A leg's connection broke before it held STEADY_MS. */
+  private unsteady(leg: Leg) {
+    if (leg.steady) clearTimeout(leg.steady);
+    leg.steady = null;
+  }
+
   private dropLeg(leg: Leg) {
+    this.unsteady(leg);
+    leg.held = false;
     if (leg.recover) clearTimeout(leg.recover);
     leg.recover = null;
     if (leg.again) clearTimeout(leg.again);
@@ -2304,6 +2378,9 @@ export class WebRtcCall {
     const carrier = this.carrier;
     if (!carrier || this.stopped) return;
     this.carrier = null;
+    this.givenBack = true;
+    // Its legs here start again: a failing one is said again.
+    this.keptFailing = false;
     this.trace(`the Roamgate app gave the call back (${why}): it goes on here`);
     if (carrier.legs.has("replies")) {
       this.consume();

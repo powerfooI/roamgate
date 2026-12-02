@@ -614,6 +614,52 @@ async fn a_producer_known_later_or_a_new_one_is_told_as_call_replies_peer() {
 }
 
 #[tokio::test]
+async fn an_app_whose_replies_failed_is_told_their_producer_again() {
+    let ready = started().await;
+    let (app, watch, _) = joined(&ready, |_| {});
+    // None known yet: nothing, one follows once it registers.
+    let told = app.sent().len();
+    say(
+        &ready.socket,
+        &app,
+        json!({"op": "call_replies_peer", "call": 1}),
+    );
+    assert_eq!(app.sent().len(), told);
+    watch.say(json!({"type": "welcome", "peerId": "bridge"}));
+    watch.say(json!({"type": "list", "producers": [{"id": "replies-1", "meta": replies()}]}));
+    assert_eq!(
+        app.last(),
+        json!({"event": "call_replies_peer", "call": 1, "peer": "replies-1"})
+    );
+    // Asked again, told again, though it was.
+    let told = app.sent().len();
+    say(
+        &ready.socket,
+        &app,
+        json!({"op": "call_replies_peer", "call": 1}),
+    );
+    assert_eq!(app.sent().len(), told + 1);
+    assert_eq!(
+        app.last(),
+        json!({"event": "call_replies_peer", "call": 1, "peer": "replies-1"})
+    );
+    // Another call's id, or a socket not carrying the call: nothing.
+    say(
+        &ready.socket,
+        &app,
+        json!({"op": "call_replies_peer", "call": 2}),
+    );
+    let other = Socket::new();
+    say(
+        &ready.socket,
+        &other,
+        json!({"op": "call_replies_peer", "call": 1}),
+    );
+    assert_eq!(app.sent().len(), told + 1);
+    assert!(other.sent().is_empty());
+}
+
+#[tokio::test]
 async fn a_restarted_helpers_new_server_is_watched_again() {
     let ready = started().await;
     let (app, watch, _) = joined(&ready, |watch| {

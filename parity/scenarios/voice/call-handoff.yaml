@@ -166,6 +166,18 @@ steps:
         peer: replies-peer,
         $exact: true,
       }
+  # The app's replies leg failed: it asks, and is told the producer again.
+  - send: { op: call_replies_peer, call: "${call}" }
+    socket: app
+  - expect_push: "event:call_replies_peer"
+    socket: app
+    message:
+      {
+        event: call_replies_peer,
+        call: "${call}",
+        peer: replies-peer,
+        $exact: true,
+      }
   # Outputs: the app's to the page, the page's choice to the app.
   - send:
       {

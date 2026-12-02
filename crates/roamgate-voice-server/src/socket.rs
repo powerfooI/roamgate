@@ -2387,6 +2387,28 @@ impl Core {
                     self.carrier_left(call, "The Roamgate app gave the call back", false);
                 }
             }
+            "call_replies_peer" => {
+                // The app's replies leg failed: it asks for their producer
+                // again, told even when it was before (nothing while none
+                // is known: one is told once it registers).
+                let Some(call) = self.carried(ws) else {
+                    return;
+                };
+                let state = self.calls.get_mut(&call).expect("carried call");
+                let Some(id) = state.handle.as_ref().map(|handle| handle.id()) else {
+                    return;
+                };
+                if !is_id(request.get("call"), id) {
+                    return;
+                }
+                if let Some(carrier) = state.carrier.as_mut() {
+                    carrier.told_peer = None;
+                }
+                self.debug(format!(
+                    "call {id}: the app's replies failed: their producer is told again"
+                ));
+                self.tell_replies_peer(call);
+            }
             "call_output" => {
                 // The page picks where the app plays the call.
                 let Some(call) = self.owns(ws) else {
