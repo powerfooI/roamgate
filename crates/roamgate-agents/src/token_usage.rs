@@ -281,19 +281,50 @@ impl TokenUsageReader {
     }
 }
 
-/// A session's usage: its last running total, else the sum.
-pub fn summarize_token_usage(records: &[Obj]) -> Option<TokenUsage> {
-    let mut reader = TokenUsageReader::default();
-    let mut cumulative: Option<TokenUsage> = None;
-    let mut summed = TokenUsage::default();
-    for record in records {
-        let (usage, running) = reader.read(record);
-        let Some(usage) = usage else { continue };
+/// [`summarize_token_usage`] fed one record at a time.
+#[derive(Default)]
+pub struct TokenUsageSummary {
+    reader: TokenUsageReader,
+    cumulative: Option<TokenUsage>,
+    summed: TokenUsage,
+}
+
+impl TokenUsageSummary {
+    pub fn push(&mut self, record: &Obj) {
+        let (usage, running) = self.reader.read(record);
+        let Some(usage) = usage else { return };
+        self.push_usage(usage, running);
+    }
+
+    /// A usage already read (by [`TokenUsageReader::read`]): a running
+    /// total replaces the last one, any other is added.
+    pub fn push_usage(&mut self, usage: TokenUsage, running: bool) {
         if running {
-            cumulative = Some(usage);
+            self.cumulative = Some(usage);
         } else {
-            summed = add_usage(&summed, &usage);
+            self.summed = add_usage(&self.summed, &usage);
         }
     }
-    cumulative.or_else(|| summed.any().then_some(summed))
+
+    /// The last running total, else the sum.
+    pub fn finish(self) -> Option<TokenUsage> {
+        self.cumulative
+            .or_else(|| self.summed.any().then_some(self.summed))
+    }
+}
+
+/// Whether a transcript line can count in a usage summary: only those
+/// naming a usage (`usage`, `total_token_usage`) or a run's provider do.
+/// A cheap test on the raw line, before it is parsed.
+pub fn may_count_tokens(line: &str) -> bool {
+    line.contains("usage\"") || line.contains("run.model.configured")
+}
+
+/// A session's usage: its last running total, else the sum.
+pub fn summarize_token_usage(records: &[Obj]) -> Option<TokenUsage> {
+    let mut summary = TokenUsageSummary::default();
+    for record in records {
+        summary.push(record);
+    }
+    summary.finish()
 }
