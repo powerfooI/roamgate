@@ -156,6 +156,32 @@ pub enum CanonicalEventKind {
         name: String,
         summary: String,
     },
+    /// What the conversation said before Roamgate kept its history (it
+    /// began before the work session), read from its agent's native
+    /// transcript at its first switch: older than every other event,
+    /// whatever its number.
+    PriorHistory {
+        agent: String,
+        native_session_id: String,
+        messages: Vec<PriorMessage>,
+        /// Earlier messages the transcript read did not carry.
+        #[serde(default, skip_serializing_if = "is_zero")]
+        left_out: usize,
+    },
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
+}
+
+/// One message of a [`CanonicalEventKind::PriorHistory`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PriorMessage {
+    /// `"user"` or `"assistant"`.
+    pub role: String,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub at: String,
 }
 
 /// One numbered event of a work session.
@@ -227,11 +253,32 @@ impl WorkSession {
         })
     }
 
-    /// The first thing the user asked.
+    /// The first thing the user asked: in the history from before the
+    /// work session, else in its events.
     pub fn goal(&self) -> Option<&str> {
+        self.prior_history()
+            .and_then(|(_, messages)| {
+                messages
+                    .iter()
+                    .find(|m| m.role == "user" && !m.text.trim().is_empty())
+                    .map(|m| m.text.trim())
+            })
+            .or_else(|| {
+                self.events.iter().find_map(|event| match &event.kind {
+                    CanonicalEventKind::UserMessage { text, .. } if !text.trim().is_empty() => {
+                        Some(text.trim())
+                    }
+                    _ => None,
+                })
+            })
+    }
+
+    /// The history from before the work session, once read: its event's
+    /// number and messages.
+    pub fn prior_history(&self) -> Option<(u64, &[PriorMessage])> {
         self.events.iter().find_map(|event| match &event.kind {
-            CanonicalEventKind::UserMessage { text, .. } if !text.trim().is_empty() => {
-                Some(text.trim())
+            CanonicalEventKind::PriorHistory { messages, .. } => {
+                Some((event.seq, messages.as_slice()))
             }
             _ => None,
         })

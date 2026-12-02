@@ -665,6 +665,22 @@ async fn build_connection(
     }
     {
         let readers = readers.clone();
+        options.read_messages = Some(Arc::new(move |pane: String| {
+            let readers = readers.clone();
+            Box::pin(async move {
+                let read = readers
+                    .read_history(&json!({"pane_id": pane}))
+                    .await
+                    .map_err(|error| error.message)?;
+                if read.get("file").is_none_or(Value::is_null) {
+                    return Ok(None);
+                }
+                Ok(read.get("messages").and_then(Value::as_array).cloned())
+            })
+        }));
+    }
+    {
+        let readers = readers.clone();
         let files = files.clone();
         options.transcript_stat = Some(Arc::new(move |pane: String| {
             let readers = readers.clone();

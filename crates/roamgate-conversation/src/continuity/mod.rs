@@ -12,6 +12,6 @@ pub use export::{
 };
 pub use model::{
     AgentExecution, CanonicalEvent, CanonicalEventKind, ExternalJob, HandoffMachine, HandoffPhase,
-    PortableCheckpoint, QueuedHandoffMessage, WorkSession,
+    PortableCheckpoint, PriorMessage, QueuedHandoffMessage, WorkSession,
 };
 pub use store::{Recovery, WorkSessionStore, default_continuity_dir};

@@ -59,6 +59,10 @@ pub type PaneAsk = Arc<
 /// The transcript of a pane's session (None: unknown).
 pub type PaneTranscript =
     Arc<dyn Fn(String) -> BoxFuture<'static, Result<Option<Transcript>, String>> + Send + Sync>;
+/// The readable messages (`{role, text, sent_at}`, oldest first) of the
+/// transcript of a pane's session as its lease names it; None: none found.
+pub type PaneMessages =
+    Arc<dyn Fn(String) -> BoxFuture<'static, Result<Option<Vec<Value>>, String>> + Send + Sync>;
 /// When a pane session's transcript last changed (epoch ms); None: unknown.
 pub type TranscriptStat = Arc<dyn Fn(String) -> BoxFuture<'static, Option<f64>> + Send + Sync>;
 /// The command a session's agent starts with; Err: the profile cannot be
@@ -105,6 +109,9 @@ pub struct ServiceOptions {
     /// its host; None: "this host".
     pub host_label: Option<String>,
     pub read_transcript: Option<PaneTranscript>,
+    /// Reads what a conversation said before its work session began, at
+    /// its first switch to another agent.
+    pub read_messages: Option<PaneMessages>,
     pub send: SendFn,
     pub holder_command: Arc<dyn Fn(&str) -> String + Send + Sync>,
     pub resume_command: Option<ResumeCommand>,
@@ -177,6 +184,7 @@ impl ServiceOptions {
             run_shell: None,
             host_label: None,
             read_transcript: None,
+            read_messages: None,
             send,
             holder_command,
             resume_command: None,

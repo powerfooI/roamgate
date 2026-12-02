@@ -14,12 +14,21 @@ use roamgate_base::paths::{DataContext, random_uuid};
 
 use crate::continuity::model::{
     AgentExecution, CanonicalEvent, CanonicalEventKind, ExternalJob, HandoffMachine, HandoffPhase,
-    PortableCheckpoint, QueuedHandoffMessage, WorkSession,
+    PortableCheckpoint, PriorMessage, QueuedHandoffMessage, WorkSession,
 };
 use crate::time::SharedClock;
 
 pub const CONTINUITY_DIR_NAME: &str = "conversation-continuity";
 const FORMAT: u32 = 1;
+
+/// How many of the messages from before a work session it keeps, the
+/// latest; and how much of each, in characters.
+const PRIOR_MESSAGES_KEPT: usize = 200;
+const PRIOR_MESSAGE_CHARS: usize = 6000;
+
+fn normalized(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
 
 pub fn default_continuity_dir(data: &DataContext) -> PathBuf {
     data.data_root().join(CONTINUITY_DIR_NAME)
@@ -266,6 +275,84 @@ impl WorkSessionStore {
         };
         let key = format!("switch:{}", handoff.generation);
         self.push(session, at, "roamgate", kind, Some(key));
+    }
+
+    /// The native session whose history from before the work session
+    /// is still to be read: its first agent's (agent, native session id),
+    /// while that agent runs and none was read yet.
+    pub fn prior_history_source(&self, id: &str) -> Option<(String, String)> {
+        self.read_with(id, |session| {
+            if session.prior_history().is_some() {
+                return None;
+            }
+            let first = session.executions.first()?;
+            (session.active_execution_id.as_deref() == Some(first.id.as_str()))
+                .then(|| (first.agent.clone(), first.native_session_id.clone()))
+        })
+        .flatten()
+    }
+
+    /// Records what the conversation said before the work session began
+    /// (`messages`, oldest first, read from `agent`'s native transcript):
+    /// those dated before it and not already among its events, the latest
+    /// [`PRIOR_MESSAGES_KEPT`]. Once per work session. The event's number
+    /// and the messages kept; None when there were none.
+    pub fn import_prior_history(
+        &self,
+        id: &str,
+        agent: &str,
+        native_session_id: &str,
+        messages: Vec<PriorMessage>,
+    ) -> Option<(u64, usize)> {
+        let now = self.now_iso();
+        self.with(id, |session| {
+            if session.prior_history().is_some() {
+                return None;
+            }
+            let started = js::date_parse(&session.created_at);
+            let known: std::collections::HashSet<String> = session
+                .events
+                .iter()
+                .filter_map(|event| match &event.kind {
+                    CanonicalEventKind::UserMessage { text, .. }
+                    | CanonicalEventKind::AssistantMessage { text, .. } => Some(normalized(text)),
+                    _ => None,
+                })
+                .collect();
+            let mut kept: Vec<PriorMessage> = messages
+                .into_iter()
+                .filter(|m| matches!(m.role.as_str(), "user" | "assistant"))
+                .filter(|m| !m.text.trim().is_empty())
+                .filter(|m| {
+                    let at = js::date_parse(&m.at);
+                    // Undated: kept unless the events have it.
+                    !(at.is_finite() && started.is_finite() && at >= started)
+                })
+                .filter(|m| !known.contains(&normalized(&m.text)))
+                .map(|mut m| {
+                    if m.text.chars().count() > PRIOR_MESSAGE_CHARS {
+                        m.text = m.text.chars().take(PRIOR_MESSAGE_CHARS).collect();
+                        m.text.push_str("...");
+                    }
+                    m
+                })
+                .collect();
+            if kept.is_empty() {
+                return None;
+            }
+            let left_out = kept.len().saturating_sub(PRIOR_MESSAGES_KEPT);
+            kept.drain(..left_out);
+            let count = kept.len();
+            let kind = CanonicalEventKind::PriorHistory {
+                agent: agent.to_owned(),
+                native_session_id: native_session_id.to_owned(),
+                messages: kept,
+                left_out,
+            };
+            self.push(session, now, "roamgate", kind, Some("prior-history".into()))
+                .map(|seq| (seq, count))
+        })
+        .flatten()
     }
 
     /// The active native session's id changed (AGY's `session/new`

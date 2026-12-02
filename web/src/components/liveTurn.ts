@@ -386,6 +386,26 @@ function recentUserTexts(history: readonly HistoryEntry[]): Set<string> {
 }
 
 /**
+ * The notices of the transcript's last few user turns (a conversation
+ * continued from another agent...), by kind and words, for a transcript
+ * without uuids (AGY's).
+ */
+function recentNoticeTexts(history: readonly HistoryEntry[]): Set<string> {
+  const texts = new Set<string>();
+  let seen = 0;
+  for (let at = history.length - 1; at >= 0 && seen < 12; at -= 1) {
+    const entry = history[at]!;
+    if (entry.kind !== "message" || entry.role !== "user") continue;
+    seen += 1;
+    if (entry.injected) texts.add(noticeKey(entry.injected.kind, entry.text));
+  }
+  return texts;
+}
+
+const noticeKey = (kind: string, text: string) =>
+  `${kind}\u0000${normalizedMessageText(text)}`;
+
+/**
  * Drops the items the transcript now shows, and those of a finished turn it
  * never showed: in time, or before what came after them. The same object
  * when nothing changes.
@@ -413,6 +433,7 @@ export function reconcileLiveTurn(
     if (entry.uuid && entry.command_output) outputs.add(entry.uuid);
   }
   let userTexts: Set<string> | null = null;
+  let noticeTexts: Set<string> | null = null;
   let messageTexts: Set<string> | null = null;
   // By the end of the item's own turn: the turns after it do not keep an
   // item the transcript never showed (a rewind cut it) on screen.
@@ -439,8 +460,18 @@ export function reconcileLiveTurn(
         // A transcript that carries uuids shows this one by its own: the
         // same words said earlier are another message.
         if (item.uuid && uuids.size) return true;
-        // Notices only: the transcript has them by uuid, or never.
-        if (!item.text.trim() && !item.images) return true;
+        // Notices only: a transcript that carries uuids has them by
+        // uuid, or never; one without (AGY's) shows each by its words.
+        if (!item.text.trim() && !item.images) {
+          if (uuids.size || !item.notices?.length) return true;
+          noticeTexts ??= recentNoticeTexts(history);
+          const shown = noticeTexts;
+          return !item.notices.every((notice) =>
+            shown.has(
+              noticeKey(notice.kind, notice.body.trim() || notice.label),
+            ),
+          );
+        }
         userTexts ??= recentUserTexts(history);
         return !userTexts.has(normalizedMessageText(item.text));
     }

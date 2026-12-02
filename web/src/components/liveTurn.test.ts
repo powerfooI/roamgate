@@ -437,6 +437,48 @@ describe("what Claude Code puts in the user's turn", () => {
   });
 });
 
+describe("a conversation continued from another agent", () => {
+  const continuation = `<roamgate-continuation from="claude" from-name="Claude">
+This conversation continues here from Claude; Roamgate kept its history.
+
+The conversation so far:
+[#1] User: fix the parser
+</roamgate-continuation>`;
+
+  test("settles into an AGY transcript's notice while its turn runs", () => {
+    // AGY's transcript has no uuids: shown twice until the turn ended.
+    const turn = play([
+      {
+        type: "user",
+        uuid: "roamgate-continuation-1",
+        text: continuation,
+        images: 0,
+      },
+      { type: "block_stop", message_id: "m1", index: 0, text: "On it." },
+    ]);
+    const notice = liveTurnEntries(turn)[0]!;
+    expect(notice.injected?.label).toBe("Continued from Claude");
+    const history = [
+      entry({
+        id: "1",
+        role: "user",
+        text: notice.text,
+        injected: {
+          kind: notice.injected!.kind,
+          label: "Continued from Claude",
+        },
+      }),
+      entry({ id: "2", text: "On it.", message_id: "m1", block_index: 0 }),
+    ];
+    expect(reconcileLiveTurn(turn, history, 2000).items).toEqual([]);
+    // Another continuation's words are not it: it waits.
+    const other = [{ ...history[0]!, text: "Something else" }];
+    expect(
+      reconcileLiveTurn(turn, other, 2000).items.map((i) => i.key),
+    ).toEqual(["user:roamgate-continuation-1", "m1:0"]);
+  });
+});
+
 describe("a turn's tool calls, streamed then the transcript's", () => {
   const result = {
     type: "result",

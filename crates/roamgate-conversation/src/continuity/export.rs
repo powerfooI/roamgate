@@ -5,7 +5,7 @@
 
 use roamgate_agents::shared::injected::CONTINUATION_TAG;
 
-use crate::continuity::model::{CanonicalEvent, CanonicalEventKind, WorkSession};
+use crate::continuity::model::{CanonicalEvent, CanonicalEventKind, PriorMessage, WorkSession};
 
 /// How much of the history goes in, in characters: past it, the oldest
 /// missing events are left out and the agent told where they are.
@@ -43,6 +43,10 @@ pub struct BootstrapPackage {
     pub reused_native_session_id: Option<String>,
     /// Older events were left out for the budget.
     pub compacted: bool,
+    /// The messages from before the work session it carries in full, and
+    /// those it only outlines or leaves out.
+    pub prior_messages: usize,
+    pub prior_condensed: usize,
 }
 
 /// The name an actor goes by in the history.
@@ -100,7 +104,117 @@ fn format_event(event: &CanonicalEvent) -> String {
             "[#{seq}] Cut off by the switch, outcome unknown: {name} (id={}): {summary}; check the actual state before acting",
             tool_call_id.as_deref().unwrap_or("unknown")
         ),
+        CanonicalEventKind::PriorHistory {
+            agent, messages, ..
+        } => format!(
+            "[#{seq}] The earlier conversation with {} ({} messages)",
+            agent_label(agent),
+            messages.len()
+        ),
     }
+}
+
+/// How much of one earlier message goes in full, in characters.
+const PRIOR_MESSAGE_SHOWN: usize = 3000;
+/// How much of an older user message its outline line keeps.
+const PRIOR_OUTLINE_CHARS: usize = 160;
+
+/// The history from before the work session within `budget` characters:
+/// its latest messages in full, the user's requests before them as an
+/// outline, and how many are left out. The text, the messages in full,
+/// the messages outlined or left out.
+fn format_prior(
+    agent: &str,
+    native_session_id: &str,
+    messages: &[PriorMessage],
+    left_out: usize,
+    budget: usize,
+) -> (String, usize, usize) {
+    let who = |m: &PriorMessage| {
+        if m.role == "user" {
+            "User"
+        } else {
+            agent_label(agent)
+        }
+    };
+    let full: Vec<String> = messages
+        .iter()
+        .map(|m| {
+            format!(
+                "{}: {}",
+                who(m),
+                truncate(m.text.trim(), PRIOR_MESSAGE_SHOWN)
+            )
+        })
+        .collect();
+    // The latest in full, within three quarters of the budget (all of it
+    // when everything fits).
+    let total: usize = full.iter().map(|line| line.len() + 1).sum();
+    let full_budget = if total <= budget {
+        budget
+    } else {
+        budget * 3 / 4
+    };
+    let mut kept = 0usize;
+    let mut used = 0usize;
+    for line in full.iter().rev() {
+        let cost = line.len() + 1;
+        if kept > 0 && used + cost > full_budget {
+            break;
+        }
+        used += cost;
+        kept += 1;
+    }
+    let first_full = messages.len() - kept;
+    // Before them, the user's requests, one line each, the latest first
+    // to go in.
+    let mut outline: Vec<String> = Vec::new();
+    for m in messages[..first_full].iter().rev() {
+        if m.role != "user" {
+            continue;
+        }
+        let line = format!(
+            "- {}",
+            truncate(
+                &m.text.split_whitespace().collect::<Vec<_>>().join(" "),
+                PRIOR_OUTLINE_CHARS
+            )
+        );
+        if used + line.len() + 1 > budget {
+            break;
+        }
+        used += line.len() + 1;
+        outline.push(line);
+    }
+    outline.reverse();
+    let outlined_from = first_full;
+    let mut out = format!(
+        "\nEarlier in this conversation, before Roamgate kept its history ({} session {native_session_id}):\n",
+        agent_label(agent)
+    );
+    let missing = left_out + first_full;
+    if missing > 0 {
+        out.push_str(&format!(
+            "({missing} earlier messages are not given in full; that session holds them.){}\n",
+            if outline.is_empty() {
+                ""
+            } else {
+                " What the user asked in them, in order:"
+            }
+        ));
+        for line in &outline {
+            out.push_str(line);
+            out.push('\n');
+        }
+        if !outline.is_empty() {
+            out.push_str("Then, in full:\n");
+        }
+    }
+    for line in &full[outlined_from..] {
+        out.push_str(line);
+        out.push('\n');
+    }
+    (out, kept, missing)
 }
 
 /// The message that switches `session` to `target_agent`. The agent's
@@ -120,6 +234,23 @@ pub fn export_bootstrap(
         .events
         .iter()
         .filter(|e| e.seq >= from_seq)
+        .collect();
+    // The history from before the work session goes first, in its own
+    // part, unless the agent's own session is the one it was read from.
+    let prior = missing.iter().find_map(|event| match &event.kind {
+        CanonicalEventKind::PriorHistory {
+            agent,
+            native_session_id,
+            messages,
+            left_out,
+        } if reused.is_none_or(|exec| exec.native_session_id != *native_session_id) => {
+            Some((agent, native_session_id, messages, *left_out))
+        }
+        _ => None,
+    });
+    let missing: Vec<&CanonicalEvent> = missing
+        .into_iter()
+        .filter(|event| !matches!(event.kind, CanonicalEventKind::PriorHistory { .. }))
         .collect();
 
     let mut out = String::new();
@@ -163,21 +294,43 @@ pub fn export_bootstrap(
             (event.seq, format_event(event), images)
         })
         .collect();
+    // With an earlier history, the events take at most half the budget
+    // when both do not fit; it takes the rest.
+    let events_total: usize = formatted.iter().map(|(_, line, _)| line.len() + 1).sum();
+    let events_budget = match prior {
+        Some(_) if events_total > options.budget_chars / 2 => options.budget_chars / 2,
+        _ => options.budget_chars,
+    };
     let mut kept = 0usize;
     let mut used = 0usize;
     for (_, line, _) in formatted.iter().rev() {
         let cost = line.len() + 1;
-        if kept > 0 && used + cost > options.budget_chars {
+        if kept > 0 && used + cost > events_budget {
             break;
         }
         used += cost;
         kept += 1;
     }
     let compacted = kept < formatted.len();
+    let (mut prior_messages, mut prior_condensed) = (0, 0);
+    if let Some((agent, native_session_id, messages, left_out)) = prior {
+        let (text, full, condensed) = format_prior(
+            agent,
+            native_session_id,
+            messages,
+            left_out,
+            options.budget_chars.saturating_sub(used).max(1),
+        );
+        out.push_str(&text);
+        prior_messages = full;
+        prior_condensed = condensed;
+    }
     let mut images = Vec::new();
     if !formatted.is_empty() {
         out.push_str(if reused.is_some() {
             "\nWhat happened since you last had this conversation:\n"
+        } else if prior.is_some() {
+            "\nThen, as Roamgate kept it:\n"
         } else {
             "\nThe conversation so far:\n"
         });
@@ -225,7 +378,7 @@ pub fn export_bootstrap(
     BootstrapPackage {
         prompt_text,
         images,
-        from_seq: if formatted.is_empty() {
+        from_seq: if formatted.is_empty() && prior.is_none() {
             latest_seq + 1
         } else {
             from_seq
@@ -234,6 +387,8 @@ pub fn export_bootstrap(
         reused_execution_id: reused.map(|e| e.id.clone()),
         reused_native_session_id: reused.map(|e| e.native_session_id.clone()),
         compacted,
+        prior_messages,
+        prior_condensed,
     }
 }
 
@@ -250,6 +405,7 @@ mod tests {
     use super::*;
     use crate::continuity::store::WorkSessionStore;
     use crate::time::VirtualClock;
+    use roamgate_agents::js;
 
     fn say(store: &WorkSessionStore, id: &str, actor: &str, text: &str) -> u64 {
         let kind = if actor == "user" {
@@ -364,5 +520,119 @@ mod tests {
         assert!(package.prompt_text.contains("message 49"));
         assert!(!package.prompt_text.contains("[#1] User"));
         assert!(package.prompt_text.contains("Claude claude-1"));
+    }
+
+    /// A clock on 2026-01-01, after the earlier messages.
+    fn clock_now() -> VirtualClock {
+        let clock = VirtualClock::new();
+        clock.set(js::date_parse("2026-01-01T00:00:00.000Z") as i64);
+        clock
+    }
+
+    fn prior(n: usize, chars: usize) -> Vec<PriorMessage> {
+        (0..n)
+            .map(|i| PriorMessage {
+                role: if i % 2 == 0 { "user" } else { "assistant" }.into(),
+                text: format!("message {i} {}", "x".repeat(chars)),
+                at: "2020-01-01T00:00:00.000Z".into(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_conversation_older_than_its_work_session_carries_its_earlier_messages() {
+        let clock = clock_now();
+        let store = WorkSessionStore::new("local", None, None, clock.shared());
+        let id = store.create("w1:p1", "claude", "claude-1", "/repo");
+        say(&store, &id, "user", "message 9 now");
+        assert_eq!(
+            store.prior_history_source(&id),
+            Some(("claude".into(), "claude-1".into()))
+        );
+        let mut messages = prior(4, 10);
+        // Said after the work session began, or already among its events:
+        // not taken again.
+        messages.push(PriorMessage {
+            role: "user".into(),
+            text: "message 9 now".into(),
+            at: String::new(),
+        });
+        messages.push(PriorMessage {
+            role: "assistant".into(),
+            text: "later".into(),
+            at: "2999-01-01T00:00:00.000Z".into(),
+        });
+        let (seq, kept) = store
+            .import_prior_history(&id, "claude", "claude-1", messages)
+            .unwrap();
+        assert_eq!((seq, kept), (2, 4));
+        assert_eq!(store.prior_history_source(&id), None);
+        assert!(
+            store
+                .import_prior_history(&id, "claude", "claude-1", prior(2, 1))
+                .is_none()
+        );
+
+        let to_agy = switch(&store, &id, "agy", "agy-1");
+        let text = &to_agy.prompt_text;
+        assert_eq!(to_agy.prior_messages, 4);
+        assert!(text.contains("First request: message 0"));
+        let earlier = text
+            .find("Earlier in this conversation, before Roamgate kept its history (Claude session claude-1):\nUser: message 0")
+            .unwrap();
+        let then = text
+            .find("Then, as Roamgate kept it:\n[#1] User: message 9 now")
+            .unwrap();
+        assert!(earlier < then);
+        assert!(text.contains("Claude: message 3 "));
+        assert!(!text.contains("later"));
+
+        // Back to Claude's own session: it has them already.
+        say(&store, &id, "user", "next");
+        let back = switch(&store, &id, "claude", "unused");
+        assert_eq!(back.reused_native_session_id.as_deref(), Some("claude-1"));
+        assert!(!back.prompt_text.contains("Earlier in this conversation"));
+        // A new AGY session gets them again.
+        let generation = store.begin_quiescing(&id, "agy", "manual").unwrap();
+        let snapshot = store
+            .mark_checkpointed(&id, generation, true, vec![])
+            .unwrap();
+        let fresh = export_bootstrap(
+            &snapshot,
+            "agy",
+            &BootstrapOptions {
+                force_fresh_native_session: true,
+                ..BootstrapOptions::default()
+            },
+        );
+        assert!(fresh.prompt_text.contains("User: message 0"));
+    }
+
+    #[test]
+    fn a_long_earlier_conversation_keeps_its_latest_messages_and_outlines_the_rest() {
+        let clock = clock_now();
+        let store = WorkSessionStore::new("local", None, None, clock.shared());
+        let id = store.create("w1:p1", "claude", "claude-1", "/repo");
+        store
+            .import_prior_history(&id, "claude", "claude-1", prior(120, 500))
+            .unwrap();
+        let generation = store.begin_quiescing(&id, "agy", "manual").unwrap();
+        let snapshot = store
+            .mark_checkpointed(&id, generation, true, vec![])
+            .unwrap();
+        let package = export_bootstrap(
+            &snapshot,
+            "agy",
+            &BootstrapOptions {
+                budget_chars: 8000,
+                force_fresh_native_session: false,
+            },
+        );
+        let text = &package.prompt_text;
+        assert!(package.prior_messages > 0);
+        assert_eq!(package.prior_messages + package.prior_condensed, 120);
+        assert!(text.contains("Claude: message 119 "));
+        assert!(text.contains("earlier messages are not given in full; that session holds them.) What the user asked in them, in order:\n- message "));
+        assert!(text.len() < 8000 + 2000);
     }
 }

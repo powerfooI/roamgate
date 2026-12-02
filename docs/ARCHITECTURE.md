@@ -2962,8 +2962,13 @@ the last checkpoint, the switch in progress), rewritten at each step of a
 switch, and `<id>.events.jsonl`, its numbered events appended as they come:
 the user's messages once the agent has them (with their images), each
 turn's answer, each tool call once it ended (a summary of its input and
-result), the switches, and the tool calls a switch cut off. A work session
-no lease names is deleted when the service starts.
+result), the switches, and the tool calls a switch cut off. A conversation
+older than its work session gets, at its first switch while its first agent
+still runs it, its earlier messages read from that agent's transcript (the
+chat's readable messages, dated before the work session and not among its
+events, the latest 200) as one `prior_history` event, older than the others
+whatever its number. A work session no lease names is deleted when the
+service starts.
 
 `agent_chat.switch_agent` moves the conversation to another agent, one
 writer at a time, each step saved before the next (the lease says it in
@@ -2976,7 +2981,13 @@ native session, the switch event is recorded, and the incoming agent's
 first message is a `<roamgate-continuation>` block (a one-line notice in
 the chat) with the first request, the `!` lines, what was cut off and the
 events its native session has not seen: all of them for a new one, those
-since it last ran for its earlier session, resumed
+since it last ran for its earlier session, resumed; the earlier messages
+come first unless that session is the one they were read from. Within its
+budget (32,000 characters), the latest events go in whole (half of it
+when there are earlier messages too), then the latest earlier messages in
+full, the user's requests before them one line each, and the count left
+out with the native session that holds them; the switch logs what it
+carried (`bytes`, `prior_messages`, `prior_condensed`)
 (`starting_replacement`); then the messages sent meanwhile follow, once,
 and browsers get `backend_switched` with the new agent's capabilities. The
 lease keeps each agent's terminal flags apart (`agent_terminal_args`). A

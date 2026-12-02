@@ -9,8 +9,8 @@ use roamgate_base::paths::random_uuid;
 use serde_json::{Map, Value, json};
 
 use crate::continuity::{
-    BootstrapOptions, CanonicalEventKind, ExternalJob, QueuedHandoffMessage, Recovery,
-    export_bootstrap,
+    BootstrapOptions, CanonicalEventKind, ExternalJob, PriorMessage, QueuedHandoffMessage,
+    Recovery, export_bootstrap,
 };
 use crate::holder::hold_reply;
 use crate::shared::{Obj, lease_str};
@@ -23,6 +23,10 @@ const BOOTSTRAP_PREFIX: &str = "roamgate-continuation-";
 
 /// How long a switch waits for the outgoing agent's interrupted turn.
 const SWITCH_INTERRUPT_WAIT_MS: u64 = 3000;
+
+/// How long a switch waits for the transcript read of a conversation's
+/// history from before its work session.
+const PRIOR_HISTORY_READ_MS: u64 = 10_000;
 
 /// A pane's running tool calls: id to (name, input summary).
 type RunningTools = HashMap<String, (String, String)>;
@@ -103,6 +107,65 @@ impl Inner {
         lease.insert("work_session_id".into(), json!(id));
         self.set_lease(lease);
         Some(id)
+    }
+
+    /// A conversation that began before its work session (its first
+    /// agent still runs it, nothing of before read yet): what it said
+    /// then is read from that agent's transcript, as the lease names it,
+    /// and kept as the work session's earlier history, so the incoming
+    /// agent of the switch gets it. Logged either way.
+    async fn import_prior_history(&self, pane_id: &str, ws: &str) {
+        let Some((agent, native)) = self.continuity.prior_history_source(ws) else {
+            return;
+        };
+        let Some(read) = self.options.read_messages.clone() else {
+            return;
+        };
+        let read = tokio::time::timeout(
+            std::time::Duration::from_millis(PRIOR_HISTORY_READ_MS),
+            read(pane_id.to_owned()),
+        )
+        .await;
+        let messages: Vec<PriorMessage> = match read {
+            Ok(Ok(Some(messages))) => messages
+                .iter()
+                .map(|m| PriorMessage {
+                    role: sv(m.get("role")).to_owned(),
+                    text: sv(m.get("text")).to_owned(),
+                    at: sv(m.get("sent_at")).to_owned(),
+                })
+                .collect(),
+            Ok(Ok(None)) => Vec::new(),
+            Ok(Err(error)) => {
+                self.log(
+                    "the conversation's earlier history could not be read",
+                    json!({"pane": pane_id, "agent": agent, "why": error}),
+                );
+                return;
+            }
+            Err(_) => {
+                self.log(
+                    "the conversation's earlier history took too long to read",
+                    json!({"pane": pane_id, "agent": agent}),
+                );
+                return;
+            }
+        };
+        let read_count = messages.len();
+        let imported = self
+            .continuity
+            .import_prior_history(ws, &agent, &native, messages);
+        self.log(
+            "the conversation's earlier history was read for the switch",
+            json!({
+                "pane": pane_id,
+                "agent": agent,
+                "native_session_id": native,
+                "read": read_count,
+                "kept": imported.map_or(0, |(_, kept)| kept),
+                "seq": imported.map(|(seq, _)| seq),
+            }),
+        );
     }
 
     /// The pane's `!` lines, as the incoming agent of a switch reads them.
@@ -493,6 +556,9 @@ impl Inner {
             old.dispose(false);
         }
         self.continuity_rt.tools.lock().unwrap().remove(pane_id);
+        // Its transcript is whole now: what it said before the work
+        // session is kept for the incoming agent.
+        self.import_prior_history(pane_id, &ws).await;
 
         // Quiescing -> Checkpointed.
         let snapshot = match self.continuity.mark_checkpointed(
@@ -645,6 +711,10 @@ impl Inner {
                 "from_seq": bootstrap.from_seq,
                 "through_seq": bootstrap.through_seq,
                 "reused": reused,
+                "bytes": bootstrap.prompt_text.len(),
+                "compacted": bootstrap.compacted,
+                "prior_messages": bootstrap.prior_messages,
+                "prior_condensed": bootstrap.prior_condensed,
             }),
         );
         self.emit_lease(pane_id);
