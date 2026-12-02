@@ -1877,11 +1877,15 @@ async fn an_item_nobody_owns_is_the_project_s_coordinator_s_told_of_it_as_a_revi
         .unwrap();
     assert!(mine.owner.is_none() && mine.review.is_none());
     assert_eq!(kit.reviews.added.lock().unwrap().len(), 2);
-    // Nobody's, For you: its comments still go to the coordinator.
+    // Nobody's, For you: its comments still go to the coordinator, which
+    // takes the item with them.
     assert_eq!(
         service.owner_pane(&mine.id, "desktop").await.as_deref(),
         Some("w35:p1")
     );
+    let taken = service.read(|store| store.item(&mine.id).cloned()).unwrap();
+    assert_eq!(taken.owner.unwrap().session, "desktop/w35:p1");
+    assert_eq!(taken.state, "you");
     let given = service
         .add(
             &p(json!({"title": "For the coordinator", "text": "Please do this."})),
@@ -1922,6 +1926,16 @@ async fn an_item_nobody_owns_is_the_project_s_coordinator_s_told_of_it_as_a_revi
     assert_eq!(
         service.owner_pane(&orphan.id, "desktop").await.as_deref(),
         Some("w35:p1")
+    );
+    // An owner whose pane is gone keeps the item.
+    assert_eq!(
+        service
+            .read(|store| store.item(&orphan.id).cloned())
+            .unwrap()
+            .owner
+            .unwrap()
+            .session,
+        "desktop/w9:p1"
     );
     kit.fake.panes.as_ref().unwrap().lock().unwrap().clear();
     assert_eq!(service.owner_pane(&orphan.id, "desktop").await, None);
@@ -2036,6 +2050,14 @@ async fn the_real_review_service_tells_the_coordinator_of_the_user_s_new_item_an
         .await
         .unwrap();
     assert_eq!(service.owner_pane(&mine.id, "desktop").await, None);
+    // No coordinator in a pane: still nobody's.
+    assert!(
+        service
+            .read(|store| store.item(&mine.id).cloned())
+            .unwrap()
+            .owner
+            .is_none()
+    );
     kit.fake
         .panes
         .as_ref()

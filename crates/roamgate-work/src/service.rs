@@ -2031,7 +2031,48 @@ impl WorkService {
         if Some(coordinator.session.as_str()) == owner {
             return None;
         }
-        here(Some(&coordinator.session))
+        let pane = here(Some(&coordinator.session))?;
+        // Nobody's item: the coordinator its comments go to takes it, so the
+        // next ones, and the board, name it. An owner whose pane is gone
+        // keeps the item: its comments go to the coordinator meanwhile.
+        if item.owner.is_none() {
+            self.coordinator_takes(&item.id, &coordinator.session);
+        }
+        Some(pane)
+    }
+
+    /// The project's coordinator becomes the owner of an item nobody owns
+    /// when the item's comments go to it.
+    fn coordinator_takes(&self, item_id: &str, session: &str) {
+        let Some(current) = self.read(|store| store.item(item_id).cloned()) else {
+            return;
+        };
+        if current.owner.is_some() {
+            return;
+        }
+        let owner = WorkOwner {
+            session: session.to_owned(),
+            task: None,
+        };
+        let meta = WorkMeta {
+            by: By::Agent,
+            caller: None,
+            address: Some(session.to_owned()),
+            summary: Some(format!(
+                "The coordinator took \"{}\", nobody's, with its comments",
+                one_line(&current.title, 60)
+            )),
+        };
+        let next = WorkItem {
+            owner: Some(owner.clone()),
+            updated_at: self.now(),
+            by: By::Agent,
+            ..current.clone()
+        };
+        let mut change = Map::new();
+        change.insert("owner".into(), json!(owner));
+        // A failed write leaves it nobody's: the next delivery tries again.
+        let _ = self.commit(Some(&current), next, &meta, &change, "took");
     }
 
     async fn address_target(&self, address: &str) -> Option<AddressTarget> {

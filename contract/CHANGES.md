@@ -6,6 +6,20 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.72
+
+inventory: 294c0b96b2739383e846401f5591177c8627365b456c6e60f5c11df5167ad473
+
+The project's coordinator takes an item nobody owns when the item's
+comments go to it.
+
+- behaviour: a comment on a work item with no owner, delivered to the
+  project's coordinator (`sessionPane` of `work:<id>`), makes the
+  coordinator the item's owner (`owner: {session}`, an agent's change
+  logged as the coordinator's); an item whose owner's pane is gone keeps
+  its owner. Scenario: `parity/scenarios/work/ownerless-comments.yaml`.
+  Family: work.
+
 ## 1.71
 
 inventory: 294c0b96b2739383e846401f5591177c8627365b456c6e60f5c11df5167ad473

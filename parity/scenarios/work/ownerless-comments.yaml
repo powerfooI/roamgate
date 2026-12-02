@@ -1,10 +1,11 @@
-name: the comments on an item nobody owns go to the project's coordinator, and wait for one when none runs
+name: the comments on an item nobody owns go to the project's coordinator, which takes the item, and wait for one when none runs
 family: work
 description: >
   A For you item nobody owns, in a project with no coordinator: the user's
   comment waits, and the review says to give the item an owner. Once the
   project has a coordinator running in a pane, the waiting comment is
-  typed into that pane by itself, naming the item.
+  typed into that pane by itself, naming the item, and the coordinator
+  becomes the item's owner.
 # On Windows the server leaves comments to the review client (typed in
 # the pane there), never its agent socket.
 platforms: [linux, macos]
@@ -79,4 +80,13 @@ steps:
             },
         }
       count: 1
+    retry: 10000
+  # The coordinator the comments went to now owns the item.
+  - call: bridge.work.list
+    params: {}
+    reply:
+      {
+        items:
+          [{ id: "${item}", state: you, owner: { session: legacy-default/p1 } }],
+      }
     retry: 10000

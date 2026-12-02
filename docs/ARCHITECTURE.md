@@ -2312,7 +2312,9 @@ description?}`). Its agent session is `work:<item id>`, resolved by
 `sessionPane` (`ownerPane`, async) to the owner's pane when the owner is
 on the review's connection and its pane is still listed, else to the
 project's coordinator's pane on that connection (an item nobody owns,
-For you ones too, and one whose owner's pane is gone), else the comments
+For you ones too, and one whose owner's pane is gone; an item nobody owns
+becomes the coordinator's then, an owner whose pane is gone keeps its
+item), else the comments
 wait with `WORK_NO_OWNER`, which says to give the item an owner that runs,
 and go once an owner or the coordinator runs (the review service's search
 and its Retry). The delivered
