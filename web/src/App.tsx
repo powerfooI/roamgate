@@ -3952,6 +3952,8 @@ export default function App() {
   const changesExpandedRef = useRef(new Map<string, boolean>());
   const otherExpandedRef = useRef(new Map<string, boolean>());
   const [changesGoTo, setChangesGoTo] = useState<ChangesGoTo | null>(null);
+  /** A review being opened in Changes: since when (null: none). */
+  const [changesOpening, setChangesOpening] = useState<number | null>(null);
   const toggleReviewInChanges = useCallback(
     (goTo?: ReviewToggleGoTo) => {
       const workspace = store.get().workspaces.find((each) => each.focused);
@@ -4025,12 +4027,18 @@ export default function App() {
       // own home. Changes shows at once, in the review's scope once
       // that is known.
       if (!goTo) {
+        // Changes waits for the review's scope: the one it showed before
+        // is not drawn first.
+        const opening = Date.now();
+        setChangesOpening(opening);
+        const settled = () =>
+          setChangesOpening((since) => (since === opening ? null : since));
         toggleReviewInChangesRef.current({});
         const shown = reviewToggleReturnRef.current;
         const stillShown = () =>
           !!shown && reviewToggleReturnRef.current === shown;
         const sessionId = picked ?? changesPinnedId;
-        void (async () => {
+        const showChoice = async () => {
           const { openWorkspaceReview } = await import("./reviewOpen");
           const picked =
             sessionId ?? (await openWorkspaceReview(reviewState.summaries));
@@ -4080,7 +4088,8 @@ export default function App() {
             ...(choice.elsewhere ? { elsewhere: true } : {}),
             at: Date.now(),
           });
-        })();
+        };
+        void showChoice().finally(settled);
         return;
       }
       // Files' Review: Changes at that file and line, shown or not.
@@ -7138,6 +7147,7 @@ export default function App() {
                         void store.focusPane(paneId);
                       }}
                       reviewGoTo={changesGoTo}
+                      reviewOpening={changesOpening}
                       onReanchorFileAnnotations={reanchorFileAnnotations}
                       onReanchorDiffAnnotations={reanchorDiffAnnotations}
                       onEditAnnotation={(id) => {

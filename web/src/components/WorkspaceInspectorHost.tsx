@@ -212,6 +212,9 @@ const VIEW_TABS: Record<
   },
 };
 const FILES_TREE_HIDDEN_KEY = "inspectorFilesTreeHidden";
+/** How long Changes waits, at most, for a review being opened. */
+const REVIEW_OPENING_MS = 10_000;
+
 /** No threads given: the review's files read from none. */
 const NO_FEEDBACK_THREADS: readonly ReviewThread[] = [];
 
@@ -290,6 +293,7 @@ export function WorkspaceInspectorHost({
   onReviewGone,
   onFocusAgentPane,
   reviewGoTo = null,
+  reviewOpening = null,
   onReanchorFileAnnotations,
   onReanchorDiffAnnotations,
   onEditAnnotation,
@@ -348,6 +352,12 @@ export function WorkspaceInspectorHost({
   onShowInReview?: (path: string, line?: number) => void;
   /** Where Changes' cursor goes (Files' Review, the toggle). */
   reviewGoTo?: ChangesGoTo | null;
+  /**
+   * A review being opened here (the toggle, an agent's): when it was
+   * asked. Changes shows no diff until a go-to as late is applied, so the
+   * scope shown before (the worktree's files) is never drawn first.
+   */
+  reviewOpening?: number | null;
   /** Commits' Review this commit. */
   onReviewCommit?: (sha: string) => void;
   /**
@@ -941,6 +951,25 @@ export function WorkspaceInspectorHost({
   // Files' Review: that file's entry picked in the tree.
   const lastGoTo = useRef(0);
   const [pendingGoTo, setPendingGoTo] = useState<typeof reviewGoTo>(null);
+  /** The latest go-to whose scope is shown. */
+  const [appliedGoTo, setAppliedGoTo] = useState(0);
+  // A review being opened: no diff till its scope is shown (at most a few
+  // seconds, should the go-to never come; drawn again then).
+  const [, setOpeningExpired] = useState(0);
+  const openingLeft =
+    reviewOpening === null
+      ? 0
+      : REVIEW_OPENING_MS - (Date.now() - reviewOpening);
+  useEffect(() => {
+    if (openingLeft <= 0) return;
+    const timer = window.setTimeout(
+      () => setOpeningExpired((count) => count + 1),
+      openingLeft,
+    );
+    return () => window.clearTimeout(timer);
+  }, [openingLeft]);
+  const opening =
+    reviewOpening !== null && openingLeft > 0 && appliedGoTo < reviewOpening;
   useEffect(() => {
     if (!reviewGoTo || reviewGoTo.at === lastGoTo.current) return;
     if (Date.now() - reviewGoTo.at > 10_000) return;
@@ -965,6 +994,7 @@ export function WorkspaceInspectorHost({
       setShownReview(null);
       diffViewerRef.current?.showScope(pendingGoTo.scope);
     }
+    setAppliedGoTo(pendingGoTo.at);
     if (pendingGoTo.commit)
       setShowCommit({ sha: pendingGoTo.commit, at: pendingGoTo.at });
     const path = pendingGoTo.path;
@@ -2015,7 +2045,14 @@ export function WorkspaceInspectorHost({
                   id={detailIds.changes}
                   className="workspace-inspector-detail"
                 >
-                  {state.view === "changes" ? (
+                  {state.view === "changes" && opening ? (
+                    <div className="diff-content-view">
+                      <div className="diff-content-state">
+                        <span className="file-loading-spinner" />
+                        Opening the review
+                      </div>
+                    </div>
+                  ) : state.view === "changes" ? (
                     <Suspense
                       fallback={
                         <div className="diff-content-view">

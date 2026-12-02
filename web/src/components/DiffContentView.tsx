@@ -7127,10 +7127,17 @@ export function DiffContentView({
         ? (shownTarget.skipped ?? [])
         : [];
   /** The view's own files, when they are not Changes'. */
+  // Before its commits are read, the Branch scope shows Changes' own files
+  // only when all the changes are the view it opens on: not a commit's
+  // view drawn over them a moment later.
+  const opensOnAll =
+    reviewScope.kind === "branch" &&
+    (readReviewPlace(placeKey) ?? { commit: undefined }).commit === null;
   const foreign =
     views.active &&
     (views.commits === null
-      ? reviewScope.kind === "review"
+      ? reviewScope.kind === "review" ||
+        (reviewScope.kind === "branch" && !opensOnAll)
       : !(views.sha === null && reviewScope.kind === "branch"));
   const shown = foreign
     ? (views.shown ?? {

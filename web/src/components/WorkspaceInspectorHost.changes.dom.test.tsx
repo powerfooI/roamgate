@@ -215,6 +215,8 @@ if (process.env.ROAMGATE_INSPECTOR_FRAME_DOM_TEST !== "1") {
     step?: Record<string, unknown>;
     /** A review asked to show in Changes (the review toggle). */
     reviewGoTo?: Props["reviewGoTo"];
+    /** A review being opened, since when. */
+    reviewOpening?: number | null;
     /** The comments the host writes. */
     created?: Record<string, unknown>[];
     /** Where the host is told each comment goes (its capture). */
@@ -278,6 +280,9 @@ if (process.env.ROAMGATE_INSPECTOR_FRAME_DOM_TEST !== "1") {
                 ...(options.step ? { step: options.step } : {}),
               } as unknown as Props["diffSelection"],
               ...(options.reviewGoTo ? { reviewGoTo: options.reviewGoTo } : {}),
+              ...(options.reviewOpening !== undefined
+                ? { reviewOpening: options.reviewOpening }
+                : {}),
               onOpenDiffFile: options.onOpenDiffFile ?? (() => {}),
               ...(options.onCloseReview
                 ? { onCloseReview: options.onCloseReview }
@@ -725,6 +730,63 @@ if (process.env.ROAMGATE_INSPECTOR_FRAME_DOM_TEST !== "1") {
       } finally {
         await shown.unmount();
         localStorage.removeItem(PREFS_KEY);
+      }
+    });
+
+    test("a review being opened draws no diff till its scope is shown, then the review's once, never the worktree's first nor again", async () => {
+      const { rememberReviewSnapshot } = await import("../review");
+      rememberReviewSnapshot({
+        session: {
+          id: "ropen",
+          connectionId: "local",
+          workspaceId: "w1",
+          root: "/repo",
+          title: "origin/main..HEAD",
+          target: { kind: "range", base: "origin/main", head: "HEAD" },
+          gitlab: false,
+          summary: "",
+          agent: {},
+          createdAt: "2026-11-10T10:00:00Z",
+          updatedAt: "2026-11-10T10:00:00Z",
+        },
+        threads: [],
+      } as unknown as import("../../../shared/review").ReviewSnapshot);
+      const asked = Date.now();
+      const mounts = diffSeen.mounts;
+      const unmounts = diffSeen.unmounts;
+      // The worktree's files are listed, the review asked for.
+      const opening = await mountInspector({
+        root: "/repo",
+        entries: [{ path: "a.ts", kind: "unstaged" }],
+        reviewOpening: asked,
+      });
+      try {
+        await act(async () => {});
+        expect(diffSeen.mounts).toBe(mounts);
+        expect(opening.host.textContent).toContain("Opening the review");
+        // Its scope known: the review drawn, once.
+        await opening.set({
+          reviewGoTo: { review: "ropen", at: asked + 1 },
+          reviewOpening: null,
+        });
+        expect(diffSeen.mounts).toBe(mounts + 1);
+        expect(diffSeen.reviewScope).toEqual({
+          kind: "review",
+          sessionId: "ropen",
+        });
+        expect(opening.host.textContent).not.toContain("Opening the review");
+        // Drawn again as its files come: the same view, where it was read
+        // (not mounted again, which scrolled to the first file).
+        await opening.set({
+          entries: [
+            { path: "a.ts", kind: "unstaged" },
+            { path: "b.ts", kind: "unstaged" },
+          ],
+        });
+        expect(diffSeen.mounts).toBe(mounts + 1);
+        expect(diffSeen.unmounts).toBe(unmounts);
+      } finally {
+        await opening.unmount();
       }
     });
 
