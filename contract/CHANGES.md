@@ -6,6 +6,23 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.66
+
+inventory: 1f98c2bf4910a99d513a344eccef4d7b38dc2796ee523cb1c6aae9fe352c708a
+
+The account chain takes any profile whose usage Roamgate reads, whatever
+its agent: an account profile, or the user's own agy (a plain agy
+profile, read as `agy/own`).
+
+- settings: `profiles.chain.accounts` (and its lines, preferred and last
+  resort) may name the user's own agy; a profile with no usage to read
+  (an endpoint or API key profile, the built-in Claude) is still refused,
+  now "<name> has no usage Roamgate reads (an account profile, or your
+  own agy)". Family: agent_profile.
+- push `agent_chat.notice`: `kind: account`, the chain's "Continued on
+  <profile>" after it moved a conversation (sent since 1.57, missing from
+  the schema). Family: agent_chat.
+
 ## 1.65
 
 inventory: 1f98c2bf4910a99d513a344eccef4d7b38dc2796ee523cb1c6aae9fe352c708a

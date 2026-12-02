@@ -629,17 +629,7 @@ async fn usage_due(cx: &FamilyContext) {
 /// A plain agy profile: the user's own agy, no account, no command or
 /// environment of its own.
 fn is_own_agy(profile: &Value) -> bool {
-    use roamgate_connections::agent_profiles::shared::profile_account_id;
-    let empty = |key: &str| match profile.get(key) {
-        None | Some(Value::Null) => true,
-        Some(Value::Object(map)) => map.is_empty(),
-        Some(Value::String(text)) => text.is_empty() || text == "agy",
-        Some(_) => false,
-    };
-    profile.get("agent").and_then(Value::as_str) == Some("agy")
-        && profile_account_id(profile).is_none()
-        && empty("command")
-        && empty("env")
+    roamgate_connections::agent_profiles::shared::is_own_agy(profile)
 }
 
 /// The account profiles' upkeep (roamgate_accounts::maintain): tokens

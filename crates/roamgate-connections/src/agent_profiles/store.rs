@@ -639,7 +639,8 @@ impl SessionProfiles {
 }
 
 /// The profile a session runs with: its choice, else the default. An
-/// account profile is only ever a session's own choice: a default that is
+/// account profile (or any profile the account chain can hold) is only
+/// ever a session's own choice: a default that is
 /// an account never moves a session onto it by itself (its sessions keep
 /// the user's own configuration), nor Roamgate's helpers.
 pub fn profile_for_session(
@@ -660,7 +661,9 @@ pub fn profile_for_session(
     profile_named(&list, chosen.as_deref())
         .or_else(|| {
             profile_named(&list, profiles.get("default").and_then(Value::as_str))
-                .filter(|default| profile_account_id(default).is_none())
+                // Nor any profile the chain can hold (the user's own agy):
+                // the chain moves the default among them.
+                .filter(|default| super::shared::usage_key(default).is_none())
         })
         .unwrap_or_else(|| all_profiles(&list).remove(0))
 }

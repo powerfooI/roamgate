@@ -1217,7 +1217,7 @@
               "chain": { "accounts": ["Work", "GLM"] }
             }
           ],
-          "result": "GLM is not an account profile"
+          "result": "GLM has no usage Roamgate reads (an account profile, or your own agy)"
         },
         {
           "fn": "agentProfiles.profilesSettingsError",
@@ -1317,6 +1317,93 @@
             }
           ],
           "result": null
+        }
+      ]
+    },
+    {
+      "name": "the chain takes any profile whose usage Roamgate reads: an account, or the user's own agy",
+      "group": ["profiles", "accounts"],
+      "calls": [
+        {
+          "fn": "agentProfiles.normalizeProfilesSettings",
+          "args": [
+            {
+              "list": [
+                {
+                  "name": "Work",
+                  "agent": "claude",
+                  "account": { "id": "work" }
+                },
+                { "name": "Agy", "agent": "agy" },
+                { "name": "Agy env", "agent": "agy", "env": { "X": "1" } },
+                { "name": "GLM", "agent": "claude", "env": { "A": "1" } }
+              ],
+              "default": "Work",
+              "chain": {
+                "accounts": ["Work", "agy", "Agy env", "GLM", "Claude"],
+                "lines": { "Agy": { "five_hour": 70 } }
+              }
+            }
+          ],
+          "result": {
+            "list": [
+              {
+                "name": "Work",
+                "agent": "claude",
+                "account": { "id": "work" }
+              },
+              { "name": "Agy", "agent": "agy" },
+              { "name": "Agy env", "agent": "agy", "env": { "X": "1" } },
+              { "name": "GLM", "agent": "claude", "env": { "A": "1" } }
+            ],
+            "default": "Work",
+            "return_after_reset": false,
+            "chain": {
+              "accounts": ["Work", "Agy"],
+              "auto_switch": false,
+              "five_hour_line": 95,
+              "weekly_line": 98,
+              "lines": { "Agy": { "five_hour": 70 } },
+              "walk": "chain"
+            }
+          }
+        },
+        {
+          "fn": "agentProfiles.profilesSettingsError",
+          "args": [
+            {
+              "list": [
+                {
+                  "name": "Work",
+                  "agent": "claude",
+                  "account": { "id": "work" }
+                },
+                { "name": "Agy", "agent": "agy" },
+                { "name": "Agy env", "agent": "agy", "env": { "X": "1" } }
+              ],
+              "default": "Work",
+              "chain": { "accounts": ["Work", "Agy"] }
+            }
+          ],
+          "result": null
+        },
+        {
+          "fn": "agentProfiles.profilesSettingsError",
+          "args": [
+            {
+              "list": [
+                {
+                  "name": "Work",
+                  "agent": "claude",
+                  "account": { "id": "work" }
+                },
+                { "name": "Agy env", "agent": "agy", "env": { "X": "1" } }
+              ],
+              "default": "Work",
+              "chain": { "accounts": ["Work", "Agy env"] }
+            }
+          ],
+          "result": "Agy env has no usage Roamgate reads (an account profile, or your own agy)"
         }
       ]
     }

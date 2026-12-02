@@ -727,10 +727,41 @@ fn line_valid(value: &Value) -> bool {
 }
 
 /// The account profile of `list` so named (case-insensitive).
-fn account_named(list: &[Value], name: &Value) -> Option<String> {
+/// The user's own `agy`: a plain agy profile (no account, its own
+/// command, no environment), whose usage Roamgate reads as `agy/own`.
+pub fn is_own_agy(profile: &Value) -> bool {
+    let empty = |key: &str| match profile.get(key) {
+        None | Some(Value::Null) => true,
+        Some(Value::Object(map)) => map.is_empty(),
+        Some(Value::Array(list)) => list.is_empty(),
+        Some(Value::String(text)) => text.is_empty() || text == "agy",
+        Some(_) => false,
+    };
+    profile.get("agent").and_then(Value::as_str) == Some("agy")
+        && profile_account_id(profile).is_none()
+        && empty("command")
+        && empty("env")
+}
+
+/// The key of a profile's usage reading (`claude/work`, `agy/own`): an
+/// account profile's, or the user's own agy's; None for a profile whose
+/// usage Roamgate cannot read (an endpoint or API key profile, the
+/// built-in Claude).
+pub fn usage_key(profile: &Value) -> Option<String> {
+    let agent = profile.get("agent").and_then(Value::as_str)?;
+    match profile_account_id(profile) {
+        Some(id) => Some(format!("{agent}/{id}")),
+        None if is_own_agy(profile) => Some("agy/own".into()),
+        None => None,
+    }
+}
+
+/// The chain member of `list` so named (case-insensitive): any profile
+/// whose usage Roamgate reads, whatever its agent.
+fn chain_member_named(list: &[Value], name: &Value) -> Option<String> {
     let wanted = js_trim(name.as_str()?).to_lowercase();
     list.iter()
-        .filter(|profile| profile_account_id(profile).is_some())
+        .filter(|profile| usage_key(profile).is_some())
         .map(|profile| profile["name"].as_str().unwrap_or_default())
         .find(|each| each.to_lowercase() == wanted)
         .map(str::to_owned)
@@ -746,7 +777,7 @@ pub fn normalize_chain(raw: &Map<String, Value>, list: &[Value]) -> Value {
         .into_iter()
         .flatten()
     {
-        if let Some(name) = account_named(list, each)
+        if let Some(name) = chain_member_named(list, each)
             && !accounts.contains(&name)
         {
             accounts.push(name);
@@ -773,7 +804,8 @@ pub fn normalize_chain(raw: &Map<String, Value>, list: &[Value]) -> Value {
         .into_iter()
         .flatten()
     {
-        let Some(name) = account_named(list, &json!(name)).filter(|name| accounts.contains(name))
+        let Some(name) =
+            chain_member_named(list, &json!(name)).filter(|name| accounts.contains(name))
         else {
             continue;
         };
@@ -792,7 +824,7 @@ pub fn normalize_chain(raw: &Map<String, Value>, list: &[Value]) -> Value {
     }
     let member = |key: &str| {
         raw.get(key)
-            .and_then(|name| account_named(list, name))
+            .and_then(|name| chain_member_named(list, name))
             .filter(|name| accounts.contains(name))
     };
     if let Some(preferred) = member("preferred") {
@@ -830,12 +862,15 @@ pub fn chain_error(raw: &Value, list: &[Value]) -> Option<String> {
     };
     if let Some(accounts) = raw.get("accounts") {
         let Some(accounts) = accounts.as_array() else {
-            return Some("profiles.chain.accounts must be a list of account profiles".into());
+            return Some(
+                "profiles.chain.accounts must be a list of profiles whose usage Roamgate reads"
+                    .into(),
+            );
         };
         for each in accounts {
-            if account_named(list, each).is_none() {
+            if chain_member_named(list, each).is_none() {
                 return Some(format!(
-                    "{} is not an account profile",
+                    "{} has no usage Roamgate reads (an account profile, or your own agy)",
                     each.as_str().unwrap_or("?")
                 ));
             }

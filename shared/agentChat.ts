@@ -805,7 +805,9 @@ export type AgentChatEvent =
         | "compact"
         | "permission_denied"
         | "process_exited"
-        | "error";
+        | "error"
+        /** The account chain moved the session ("Continued on <account>"). */
+        | "account";
       text: string;
     };
 

@@ -1,6 +1,6 @@
 {
   "name": "roamgate-server",
-  "version": "1.65",
+  "version": "1.66",
   "inventory_sha256": "1f98c2bf4910a99d513a344eccef4d7b38dc2796ee523cb1c6aae9fe352c708a",
   "surfaces": {
     "rpc": "rpc/<family>/<method>.json",

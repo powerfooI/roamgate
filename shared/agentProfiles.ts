@@ -267,7 +267,42 @@ function lineValid(value: unknown): value is number {
   return typeof value === "number" && value >= 1 && value <= 100;
 }
 
-/** The account profile of `list` so named (case-insensitive). */
+function emptyOrAgy(value: unknown): boolean {
+  if (value === undefined || value === null) return true;
+  if (Array.isArray(value)) return value.length === 0;
+  if (typeof value === "string") return value === "" || value === "agy";
+  return isRecord(value) && Object.keys(value).length === 0;
+}
+
+/** The user's own `agy`: a plain agy profile (no account, its own
+ * command, no environment), whose usage Roamgate reads as `agy/own`. */
+export function isOwnAgy(profile: {
+  agent: string;
+  account?: unknown;
+  command?: unknown;
+  env?: unknown;
+}): boolean {
+  return (
+    profile.agent === "agy" &&
+    !profile.account &&
+    emptyOrAgy(profile.command) &&
+    emptyOrAgy(profile.env)
+  );
+}
+
+/** Whether Roamgate reads a profile's usage: an account profile, or the
+ * user's own agy. Only those can be in the chain. */
+export function tracksUsage(profile: {
+  agent: string;
+  account?: unknown;
+  command?: unknown;
+  env?: unknown;
+}): boolean {
+  return !!profile.account || isOwnAgy(profile);
+}
+
+/** The chain member of `list` so named (case-insensitive): any profile
+ * whose usage Roamgate reads, whatever its agent. */
 function accountNamed(
   list: readonly AgentProfile[],
   name: unknown,
@@ -276,7 +311,8 @@ function accountNamed(
   const wanted = name.trim().toLowerCase();
   return (
     list.find(
-      (profile) => profile.account && profile.name.toLowerCase() === wanted,
+      (profile) =>
+        tracksUsage(profile) && profile.name.toLowerCase() === wanted,
     )?.name ?? null
   );
 }
@@ -341,10 +377,10 @@ export function chainError(
   if (!isRecord(raw)) return "profiles.chain must be an object";
   if (raw.accounts !== undefined) {
     if (!Array.isArray(raw.accounts))
-      return "profiles.chain.accounts must be a list of account profiles";
+      return "profiles.chain.accounts must be a list of profiles whose usage Roamgate reads";
     for (const each of raw.accounts)
       if (accountNamed(list, each) === null)
-        return `${typeof each === "string" ? each : "?"} is not an account profile`;
+        return `${typeof each === "string" ? each : "?"} has no usage Roamgate reads (an account profile, or your own agy)`;
   }
   const lines: unknown[] = ["five_hour_line", "weekly_line"]
     .filter((key) => raw[key] !== undefined)

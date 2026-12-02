@@ -1143,7 +1143,14 @@ itself is the account's: sessions on one account share its windows.
 
 #### The account chain
 
-Account profiles can form a chain under `profiles.chain`:
+Account profiles can form a chain under `profiles.chain`, with any other
+profile whose usage Roamgate reads, whatever its agent: your own agy (a
+plain `agy` profile, read as `agy/own`) can be a step, and a session
+reaching it goes on in agy. A profile with no usage to read (an endpoint
+or API key profile, the built-in Claude) cannot. A step without an
+account runs on your own sign-in and configuration: it has nothing to
+prepare and is always ready, and is never the default of a session that
+did not choose it.
 
 ```json
 {

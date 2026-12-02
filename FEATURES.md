@@ -1191,7 +1191,9 @@ Inspector state is scoped to each checkout; see
   before they expire. Each account's usage (5-hour and 7-day windows,
   per-model weeks, agy's windows per model group, reset times) shows as bars, read once for every
   browser, and **Sessions this week** lists the sessions that spent it,
-  with their tokens. An **account chain** orders the accounts: past a
+  with their tokens. An **account chain** orders the accounts, and your
+  own agy, whose usage Roamgate reads too (a Claude session can go on in
+  agy there): past a
   line (5 hours at 95 %, the week at 98 %, or a burn that will get there)
   the default account moves to the next one with the sessions on it, a
   session a usage limit stops goes on with the next account (another

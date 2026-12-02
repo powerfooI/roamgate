@@ -15,6 +15,7 @@ import {
   type AccountChain,
   MODEL_SLOTS,
   type ProfileAccountView,
+  tracksUsage,
 } from "../../../shared/agentProfiles";
 import {
   useConnectionClient,
@@ -613,7 +614,9 @@ function ChainEditor({
   onSave: (chain: AccountChain) => void;
 }) {
   const chain = state.chain ?? blankChain();
-  const accounts = state.profiles.filter((profile) => profile.account);
+  // Any profile whose usage Roamgate reads, whatever its agent: an
+  // account, or your own agy.
+  const accounts = state.profiles.filter((profile) => tracksUsage(profile));
   const outside = accounts.filter(
     (profile) => !chain.accounts.includes(profile.name),
   );

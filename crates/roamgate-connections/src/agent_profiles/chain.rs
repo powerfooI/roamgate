@@ -12,7 +12,7 @@ use roamgate_accounts::chain::{
 use roamgate_accounts::{AuthState, UsagePoller};
 use serde_json::Value;
 
-use super::shared::{profile_account_id, profile_agent, profile_name, profile_named};
+use super::shared::{profile_agent, profile_name, profile_named, usage_key};
 use super::store::{
     AgentCommand, SessionProfiles, account_dir_of, command_for_session_on, profile_command,
     profile_for_session, profiles_list, profiles_of,
@@ -46,7 +46,7 @@ pub fn chain_settings(settings: Option<&Value>) -> Option<ChainSettings> {
         .as_array()?
         .iter()
         .filter_map(|name| profile_named(&list, name.as_str()))
-        .filter(|profile| profile_account_id(profile).is_some())
+        .filter(|profile| usage_key(profile).is_some())
         .collect();
     if accounts.is_empty() {
         return None;
@@ -112,19 +112,22 @@ pub fn members(settings: &ChainSettings, home: &Path, usage: &UsagePoller) -> Ve
         .accounts
         .iter()
         .filter_map(|profile| {
-            let (agent, dir) = account_dir_of(profile, home)?;
-            let id = profile_account_id(profile)?;
-            let key = format!("{}/{id}", agent.id());
+            let key = usage_key(profile)?;
             let windows = board
                 .iter()
                 .find(|reading| reading.key() == key)
                 .and_then(|reading| reading.usage.as_ref())
                 .map(|usage| usage.windows.clone())
                 .unwrap_or_default();
-            let signed_in = !matches!(
-                roamgate_accounts::auth_state(agent, &dir),
-                AuthState::SignedOut | AuthState::NeedsRelogin
-            );
+            // A profile without an account (the user's own agy) runs on
+            // the user's own sign-in: taken as signed in.
+            let signed_in = match account_dir_of(profile, home) {
+                Some((agent, dir)) => !matches!(
+                    roamgate_accounts::auth_state(agent, &dir),
+                    AuthState::SignedOut | AuthState::NeedsRelogin
+                ),
+                None => true,
+            };
             let name = profile_name(profile).to_owned();
             Some(Member {
                 lines: settings.lines.get(&name).copied(),
@@ -447,5 +450,59 @@ mod tests {
         assert_eq!(moved.to, "Agy");
         assert!(moved.cross_agent);
         assert!(reactive(&chain, &members, &session("p", "Other", false), 0, 0).is_none());
+    }
+
+    /// A chain of an account and the user's own agy (a plain agy profile,
+    /// no account): its group windows count against its lines.
+    fn with_own_agy() -> Value {
+        json!({"profiles": normalize_profiles_settings(Some(&json!({
+            "list": [
+                {"name": "Work", "agent": "claude", "account": {"id": "work"}},
+                {"name": "Agy", "agent": "agy"},
+                {"name": "GLM", "agent": "claude", "env": {"ANTHROPIC_BASE_URL": "https://gw"}},
+            ],
+            "default": "Claude",
+            "chain": {"accounts": ["Work", "Agy", "GLM"], "auto_switch": true,
+                      "lines": {"Agy": {"five_hour": 70}}},
+        })))})
+    }
+
+    #[test]
+    fn the_user_s_own_agy_is_a_step_of_the_chain_and_its_groups_count() {
+        if std::env::var_os("ROAMGATE_DATA_ROOT").is_some() {
+            return;
+        }
+        let chain = chain_settings(Some(&with_own_agy())).unwrap();
+        // An endpoint profile has no usage to read: not a step.
+        let names: Vec<_> = chain.accounts.iter().map(profile_name).collect();
+        assert_eq!(names, ["Work", "Agy"]);
+        // A member without an account runs on the user's own sign-in.
+        let temp = tempfile::tempdir().unwrap();
+        let usage = UsagePoller::new(temp.path(), Endpoints::default(), "agy");
+        let members = members(&chain, temp.path(), &usage);
+        let agy = members.iter().find(|m| m.name == "Agy").unwrap();
+        assert!(agy.signed_in);
+        assert_eq!(agy.agent, "agy");
+        // A Claude session stopped by a limit goes on with agy, across
+        // agents; agy's own line (70) applies to its group windows.
+        let mut members = vec![
+            member("Work", "claude", 10.0),
+            Member {
+                windows: vec![window("5h Gemini", 20.0), window("7d Claude and GPT", 30.0)],
+                ..member("Agy", "agy", 0.0)
+            },
+        ];
+        members[1].lines = chain.lines.get("Agy").copied();
+        let moved = reactive(&chain, &members, &session("p", "Work", false), 0, 0).unwrap();
+        assert_eq!(moved.to, "Agy");
+        assert_eq!(moved.to_agent, "agy");
+        assert!(moved.cross_agent);
+        // Past its own line in a group window, agy has no headroom.
+        members[1].windows = vec![window("5h Gemini", 75.0)];
+        assert!(reactive(&chain, &members, &session("p", "Work", false), 0, 0).is_none());
+        // Moving to it starts plain agy: nothing to prepare.
+        let command = profile_command(chain.account("Agy").unwrap(), temp.path()).unwrap();
+        assert_eq!(command.program, "agy");
+        assert!(command.env.is_empty());
     }
 }

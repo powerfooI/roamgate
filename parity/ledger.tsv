@@ -275,6 +275,7 @@ shared/agentProfiles.test.ts	an account profile names its agent's sign-in, and i
 shared/agentProfiles.test.ts	the settings keep an account once, and older settings unchanged	vector:contract/vectors/agent-profiles.json	S5 vectors, read by bun test and the Rust crate
 shared/agentProfiles.test.ts	the account chain keeps account profiles in order, its lines and choices	vector:contract/vectors/agent-profiles.json	S5 vectors, read by bun test and the Rust crate
 shared/agentProfiles.test.ts	an invalid chain is refused with a reason	vector:contract/vectors/agent-profiles.json	S5 vectors, read by bun test and the Rust crate
+shared/agentProfiles.test.ts	the chain takes any profile whose usage Roamgate reads: an account, or the user's own agy	vector:contract/vectors/agent-profiles.json	S5 vectors, read by bun test and the Rust crate
 shared/assistant.test.ts	tool activities accept bounded details and retain legacy summaries	vector:contract/vectors/assistant.json	S5 vectors, read by bun test and the Rust crate
 shared/assistant.test.ts	assistant messages accept bounded reasoning steps	vector:contract/vectors/assistant.json	S5 vectors, read by bun test and the Rust crate
 shared/assistant.test.ts	Ranger notification envelopes require a string status and bounded task targets	vector:contract/vectors/assistant.json	S5 vectors, read by bun test and the Rust crate
