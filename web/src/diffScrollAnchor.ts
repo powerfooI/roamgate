@@ -63,11 +63,17 @@ export function diffScrollAnchorKeeper(): DiffScrollAnchorKeeper {
       if (!anchor) return 0;
       // Where the file moved in the content: what to compensate.
       const shift = top - anchor.top;
-      // A move of the scroller since the place was taken: the reader's
-      // (kept), or one that already kept the place (Pierre keeping its
-      // line where it was: not done twice).
+      // A move of the scroller since the place was taken (its scroll
+      // event not come yet): as far as it went the content's way, it
+      // already kept the place (Pierre keeping its line where it was),
+      // not done twice; past that, or the other way, it is someone's
+      // scroll (the reader's, a key's), never undone.
       const moved = scrollTop - anchor.scrollTop;
-      const adjustment = intended ? shift : shift - moved;
+      const done =
+        intended || Math.sign(moved) !== Math.sign(shift)
+          ? 0
+          : Math.sign(shift) * Math.min(Math.abs(moved), Math.abs(shift));
+      const adjustment = shift - done;
       const next = Math.abs(adjustment) > 0.5 ? adjustment : 0;
       anchor = { ...anchor, top, scrollTop: scrollTop + next };
       intended = false;

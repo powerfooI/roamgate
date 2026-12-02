@@ -85,6 +85,21 @@ describe("diffScrollAnchorKeeper", () => {
     expect(diff.restore()).toBe(0);
   });
 
+  test("a scroll seen before its event, unannounced, is not undone", () => {
+    const diff = view();
+    diff.scroll(1100);
+    // A key's scrollTo, its scroll event not come yet, content still.
+    diff.state.scrollTop = 1400;
+    expect(diff.restore()).toBe(0);
+    expect(diff.state.scrollTop).toBe(1400);
+    // Moved against content that grew: the content compensated, the
+    // move kept.
+    diff.state.scrollTop = 1300;
+    diff.state.top += 50;
+    expect(diff.restore()).toBe(50);
+    expect(diff.state.scrollTop).toBe(1350);
+  });
+
   test("nothing kept, nothing moved", () => {
     const diff = view();
     diff.keeper.take(null);

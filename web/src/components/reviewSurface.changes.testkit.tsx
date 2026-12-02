@@ -1166,12 +1166,8 @@ export async function mountChangesReview(
       return this === scroller() ? box(0, 100_000) : rect.call(this);
     if (this === scroller()) return box(0, height);
     // A file's section, where Pierre's window is drawn: its header, then
-    // its lines.
-    if (
-      options.farUndrawn &&
-      this instanceof HTMLElement &&
-      this.dataset.diffEntryKey
-    ) {
+    // its lines; scrolled with the screen.
+    if (this instanceof HTMLElement && this.dataset.diffEntryKey) {
       const index = sections().indexOf(this);
       if (index >= 0)
         return box(
