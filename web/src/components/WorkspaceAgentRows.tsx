@@ -18,6 +18,12 @@ import {
   statusWord,
 } from "../agentBackground";
 import { hasAgentIcon } from "./AgentIcon";
+import {
+  accountTag,
+  accountTitle,
+  sessionAccountOf,
+  useSessionAccounts,
+} from "../sessionAccounts";
 import { observeClampedContextMenu } from "./contextMenuPosition";
 import { TREE_DEPTH_INDENT } from "./treeIndent";
 import {
@@ -151,6 +157,14 @@ export function AgentRow({
     pane.pane_id,
   );
   const limitWords = limitPause ? limitPauseWords(limitPause) : null;
+  // The account it runs on (its own, or clauth's for the normal
+  // configuration), as the server says it.
+  const account = sessionAccountOf(
+    useSessionAccounts(),
+    connectionId ?? activeConnectionId,
+    pane.pane_id,
+  );
+  const accountWords = accountTag(account);
   const rawTabLabel = useStoreSelector(
     (state) =>
       sourceTabLabel ??
@@ -350,6 +364,14 @@ export function AgentRow({
               <span className="muted"> · {shortId(pane.pane_id)}</span>
             ) : null}
           </span>
+          {accountWords ? (
+            <span
+              className="badge agent-account-tag"
+              title={accountTitle(account)}
+            >
+              {accountWords}
+            </span>
+          ) : null}
           {showStatus ? (
             <span
               className={`${

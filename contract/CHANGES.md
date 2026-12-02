@@ -6,6 +6,22 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.68
+
+inventory: 294c0b96b2739383e846401f5591177c8627365b456c6e60f5c11df5167ad473
+
+Each live session says the account it runs on.
+
+- rpc: `agent_profile.account.current`: the account each live session of
+  the server's machine runs on (`panes`: `connection_id`, `pane_id`,
+  `session_id`, `agent`, `account`, `via`): its own account profile (or
+  the user's own agy), else, for a session on the user's normal
+  configuration, clauth's active account (`via: clauth`). Family:
+  agent_profile.
+- push `session_accounts` (keyed): the same, sent once to every browser
+  when it changes. Family: agent_profile.
+- reverse `profiles.host {op: panes}` gives each pane's `agent`.
+
 ## 1.67
 
 inventory: 3745d8754bb1285bcad538bcc72a3a0e7342f6cb91604264a41ed80b9bf678bf

@@ -72,3 +72,20 @@
   color: var(--muted);
   font-size: 11px;
 }
+
+/* The account a session runs on: "Claude · work"; on a phone the account
+ * alone. */
+.profile-chip-account {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:where(html[data-layout="mobile"]) .profile-chip-agent {
+  display: none;
+}
+
+.terminal-pane-action.profile-chip > span.profile-chip-account {
+  max-width: 15em;
+}

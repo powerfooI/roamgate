@@ -140,6 +140,7 @@ export class RoutedBridge {
   private uiSettingsHandlers = new Set<(push: UiSettingPush) => void>();
   private workspaceTreeHandlers = new Set<(tree: unknown) => void>();
   private accountUsageHandlers = new Set<(push: unknown) => void>();
+  private sessionAccountsHandlers = new Set<(push: unknown) => void>();
   private mrReviewsHandlers = new Set<(push: MrReviewsPush) => void>();
   private forgeCacheHandlers = new Set<(push: MrCachePush) => void>();
   private workHandlers = new Set<(push: WorkPush) => void>();
@@ -539,6 +540,11 @@ export class RoutedBridge {
     return () => this.accountUsageHandlers.delete(cb);
   }
 
+  onSessionAccounts(cb: (push: unknown) => void): () => void {
+    this.sessionAccountsHandlers.add(cb);
+    return () => this.sessionAccountsHandlers.delete(cb);
+  }
+
   onUiSetting(cb: (push: UiSettingPush) => void): () => void {
     this.uiSettingsHandlers.add(cb);
     return () => this.uiSettingsHandlers.delete(cb);
@@ -807,6 +813,7 @@ export class RoutedBridge {
     socket.onWork(shared(this.workHandlers));
     socket.onWorkspaceTree(shared(this.workspaceTreeHandlers));
     socket.onAccountUsage(shared(this.accountUsageHandlers));
+    socket.onSessionAccounts(shared(this.sessionAccountsHandlers));
     socket.onUiSetting(shared(this.uiSettingsHandlers));
     socket.onControl(shared(this.controlHandlers));
   }

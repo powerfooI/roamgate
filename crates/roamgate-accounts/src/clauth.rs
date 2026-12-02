@@ -334,6 +334,24 @@ pub fn seed_identity(dir: &Path, user_claude_json: &Path) -> bool {
     write_private(&own_path, &own).is_ok()
 }
 
+/// The profiles clauth runs the user's own Claude and Codex on now
+/// (`active_profile`, `active_codex_profile` of its `status.json`): what a
+/// session with no account of its own runs on. None for each when clauth
+/// is not there or says none. Only read.
+pub fn active_profiles(dir: &Path) -> (Option<String>, Option<String>) {
+    let Some(status) = read_object(&dir.join("status.json")) else {
+        return (None, None);
+    };
+    let text = |key: &str| {
+        status
+            .get(key)
+            .and_then(Value::as_str)
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned)
+    };
+    (text("active_profile"), text("active_codex_profile"))
+}
+
 /// Takes an account's sign-in over from clauth: its link becomes a copy of
 /// what clauth's file holds now, Roamgate's own from then on (clauth must
 /// stop managing that profile). clauth's file is left as it is.
@@ -510,5 +528,17 @@ mod tests {
         assert_eq!(account_id_for("My Max!", &[]), "my-max");
         assert_eq!(account_id_for("work", &["work".into()]), "work-2");
         assert_eq!(account_id_for("__", &[]), "clauth-__");
+    }
+
+    #[test]
+    fn clauth_s_active_profiles_are_read_from_its_status() {
+        let temp = tempfile::tempdir().unwrap();
+        assert_eq!(active_profiles(temp.path()), (None, None));
+        std::fs::write(
+            temp.path().join("status.json"),
+            r#"{"schema":2,"active_profile":"perso","active_codex_profile":null,"profiles":[]}"#,
+        )
+        .unwrap();
+        assert_eq!(active_profiles(temp.path()), (Some("perso".into()), None));
     }
 }

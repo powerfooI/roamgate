@@ -47,7 +47,14 @@ async fn panes(layer: &Layer, lease: &Lease) -> Result<Value, RpcError> {
                     .and_then(|session| session["session_id"].as_str().map(str::to_owned));
                 let session = owned
                     .or_else(|| agent["agent_session"]["value"].as_str().map(str::to_owned))?;
-                Some(json!({"paneId": pane, "sessionId": session}))
+                // The agent conversation mode runs it on, else Herdr's.
+                let lease = &layer.mirror(id)["leases"][pane];
+                let agent_name = (lease["owner"] == "conversation")
+                    .then(|| lease["agent"].as_str().map(str::to_owned))
+                    .flatten()
+                    .or_else(|| agent["agent"].as_str().map(str::to_owned))
+                    .unwrap_or_default();
+                Some(json!({"paneId": pane, "sessionId": session, "agent": agent_name}))
             })
             .collect(),
     ))

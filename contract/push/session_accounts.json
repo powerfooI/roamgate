@@ -1,0 +1,52 @@
+{
+  "x-inventory": "session_accounts",
+  "x-kind": "keyed",
+  "x-sent-by": ["crates/roamgate/src/families/agent_profiles.rs"],
+  "x-status": "typed",
+  "description": "The account each live session of the server's machine runs on: its own account profile (or the user's own agy), else clauth's active account for a session on the user's normal configuration. Sent once to every browser when it changes.",
+  "type": "object",
+  "required": ["session_accounts"],
+  "properties": {
+    "session_accounts": {
+      "type": "object",
+      "required": ["panes"],
+      "properties": {
+        "panes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "connection_id": {
+                "type": "string"
+              },
+              "pane_id": {
+                "type": "string"
+              },
+              "session_id": {
+                "type": "string"
+              },
+              "agent": {
+                "type": "string"
+              },
+              "account": {
+                "type": ["string", "null"],
+                "description": "the profile of the account it runs on; null when not known"
+              },
+              "via": {
+                "enum": ["clauth"],
+                "description": "set: the session runs on the user's normal configuration, which clauth runs on that account now"
+              }
+            },
+            "required": [
+              "connection_id",
+              "pane_id",
+              "session_id",
+              "agent",
+              "account"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

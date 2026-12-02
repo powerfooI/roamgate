@@ -156,6 +156,7 @@ pub const PROFILE_RPC_METHODS: &[&str] = &[
     "agent_profile.account.usage",
     "agent_profile.account.sessions",
     "agent_profile.account.switches",
+    "agent_profile.account.current",
     "agent_profile.import.scan",
     "agent_profile.import.apply",
     "agent_profile.import.take_over",

@@ -20,6 +20,13 @@ import { openUsageView } from "../usageViewOpen";
 import type { SessionProfile } from "../sessionProfiles";
 import { useLimitPause } from "../limitPauses";
 import { shortcutLabel } from "../shortcutPreferences";
+import {
+  accountTag,
+  accountTitle,
+  type SessionAccount,
+  sessionAccountOf,
+  useSessionAccounts,
+} from "../sessionAccounts";
 import "./ProfileChip.css";
 
 /**
@@ -51,6 +58,11 @@ export function ProfileChip({
   onError?: (message: string) => void;
 }) {
   const profile = useSessionProfile(client, paneId, enabled, agentStatus);
+  const account = sessionAccountOf(
+    useSessionAccounts(),
+    client.connectionId,
+    paneId,
+  );
   // Paused by the limit: its own chip says so; the menu keeps its choices.
   const paused = !!useLimitPause(client.connectionId, paneId);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
@@ -100,17 +112,24 @@ export function ProfileChip({
     room,
     !!limit && !paused,
     !!next,
-    notDefault || !!profile.switching || !!model,
+    notDefault || !!profile.switching || !!model || !!account?.account,
   );
   const label = !shown.chipLabel
     ? null
     : profile.switching
       ? `${profile.switching}...`
       : (model ?? (notDefault ? (data.label ?? current) : null));
+  // The account it runs on: "Claude · work" (just the account at phone
+  // width), when no switch or model says something else.
+  const accountShown =
+    shown.chipLabel && !profile.switching && !model && account?.account
+      ? accountTag(account)
+      : "";
   const menuInput: Omit<ProfileMenuInput, "board"> = {
     data,
     current,
     usage: usage ?? "",
+    account,
     limitResets: limit ? resets : null,
     switching: !!profile.switching,
     close: () => setMenu(null),
@@ -156,12 +175,12 @@ export function ProfileChip({
       <button
         ref={chipRef}
         type="button"
-        className={`terminal-pane-action profile-chip${label ? " is-labelled" : ""}${label && notDefault ? " is-other" : ""}`}
+        className={`terminal-pane-action profile-chip${label || accountShown ? " is-labelled" : ""}${label && notDefault ? " is-other" : ""}`}
         title={`${data.model ? `Model: ${data.model}\n` : ""}${
           notDefault
             ? `Runs with the ${current} profile (${data.label ?? current}); default: ${data.default}${data.returns_at ? `. Back to ${data.returns_to} at ${new Date(data.returns_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}`
             : `Runs with the ${current} profile`
-        }${usage ? `\n${usage}` : ""}`}
+        }${account?.account ? `\n${accountTitle(account)}` : ""}${usage ? `\n${usage}` : ""}`}
         aria-label={
           notDefault ? `Profile: ${current}` : "Run with another profile"
         }
@@ -169,7 +188,17 @@ export function ProfileChip({
         onClick={open}
       >
         <Gauge size={14} aria-hidden="true" />
-        {label ? <ModelLabel label={label} /> : null}
+        {accountShown ? (
+          <span className="profile-chip-account">
+            <span className="profile-chip-agent">
+              {notDefault ? (data.label ?? current) : agentName(account!.agent)}
+              {" · "}
+            </span>
+            {accountShown}
+          </span>
+        ) : label ? (
+          <ModelLabel label={label} />
+        ) : null}
       </button>
       {menu
         ? createPortal(
@@ -218,6 +247,8 @@ export type ProfileMenuInput = {
   current: string;
   /** What the session's Claude mod says of its usage, if anything. */
   usage: string;
+  /** The account the session runs on, as the server says it. */
+  account?: SessionAccount;
   /** The usage limit's reset time when the session stopped on one ("" for
    * none known), null when it did not. */
   limitResets: string | null;
@@ -295,6 +326,7 @@ export function profileMenu({
   data,
   current,
   usage,
+  account,
   limitResets,
   switching,
   board,
@@ -421,15 +453,34 @@ export function profileMenu({
         ]
       : []),
   ];
-  const own = currentProfile ? usageOf(currentProfile) : {};
+  // The account it runs on: its own, or the one clauth runs the normal
+  // configuration on (its bars too, when that is a profile here).
+  const onAccount = account?.account
+    ? data.profiles.find((each) => each.name === account.account)
+    : undefined;
+  const own = currentProfile?.account
+    ? usageOf(currentProfile)
+    : onAccount
+      ? usageOf(onAccount)
+      : {};
+  const on =
+    account?.account && account.account !== current
+      ? ` on ${accountTag(account)}`
+      : "";
   return {
     header: {
       title: "Profile",
-      subtitle: `Now: ${current}${usage ? ` · ${usage}` : ""}`,
+      subtitle: `Now: ${current}${on}${usage ? ` · ${usage}` : ""}`,
       ...(own.extra ? { extra: own.extra } : {}),
     },
     groups,
   };
+}
+
+/** An agent's name as the chip says it. */
+function agentName(agent: string): string {
+  if (agent === "agy") return "Agy";
+  return agent ? agent[0]!.toUpperCase() + agent.slice(1) : "Agent";
 }
 
 /** Rough widths (px) of what the profile adds to the pane's toolbar. */

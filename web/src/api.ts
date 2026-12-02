@@ -624,6 +624,7 @@ export class Bridge {
   private uiSettingsHandlers = new Set<(push: UiSettingPush) => void>();
   private workspaceTreeHandlers = new Set<(tree: unknown) => void>();
   private accountUsageHandlers = new Set<(push: unknown) => void>();
+  private sessionAccountsHandlers = new Set<(push: unknown) => void>();
   private mrReviewsHandlers = new Set<(push: MrReviewsPush) => void>();
   private forgeCacheHandlers = new Set<(push: MrCachePush) => void>();
   private workHandlers = new Set<(push: WorkPush) => void>();
@@ -1315,6 +1316,7 @@ export class Bridge {
     const hasUiSettings = owns("ui_settings");
     const hasWorkspaceTree = owns("workspace_tree");
     const hasAccountUsage = owns("account_usage");
+    const hasSessionAccounts = owns("session_accounts");
     const hasMrReviews = owns("mr_reviews");
     const hasWork = owns("work");
     const hasForgeCache = owns("forge_cache");
@@ -1334,6 +1336,7 @@ export class Bridge {
       hasUiSettings,
       hasWorkspaceTree,
       hasAccountUsage,
+      hasSessionAccounts,
       hasMrReviews,
       hasWork,
       hasForgeCache,
@@ -1641,6 +1644,14 @@ export class Bridge {
       // Server-wide: the Work board, whichever connection this page shows.
       const push = parseWorkPush(msg.work);
       if (push) this.workHandlers.forEach((handler) => handler(push));
+      return;
+    }
+
+    if (hasSessionAccounts) {
+      // Server-wide: the account each live session runs on.
+      this.sessionAccountsHandlers.forEach((handler) =>
+        handler(msg.session_accounts),
+      );
       return;
     }
 
@@ -1955,6 +1966,12 @@ export class Bridge {
   onWorkspaceTree(cb: (tree: unknown) => void): () => void {
     this.workspaceTreeHandlers.add(cb);
     return () => this.workspaceTreeHandlers.delete(cb);
+  }
+
+  /** The account each live session runs on (`session_accounts` pushes). */
+  onSessionAccounts(cb: (push: unknown) => void): () => void {
+    this.sessionAccountsHandlers.add(cb);
+    return () => this.sessionAccountsHandlers.delete(cb);
   }
 
   /** What changed of the accounts' usage (`account_usage` pushes). */

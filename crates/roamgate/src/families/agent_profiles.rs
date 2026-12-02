@@ -125,11 +125,13 @@ fn running_store(cx: &FamilyContext) -> Running {
     };
     let usage = {
         let cx = cx.clone();
+        let store = store.clone();
         tokio::spawn(async move {
             let mut ticks = cx.clock.interval(USAGE_CHECK);
             loop {
                 ticks.tick().await;
                 usage_due(&cx).await;
+                session_accounts_due(&cx, &store).await;
             }
         })
     };
@@ -168,6 +170,32 @@ async fn return_due(cx: &FamilyContext, store: &Arc<SessionProfiles>, logger: &L
     return_after_reset(&settings, store, &connections, &log).await;
 }
 
+/// This machine's connections: this machine's accounts run only their
+/// sessions (an SSH connection's are left to that host's own
+/// configuration). `connections.list` does not say a connection's kind:
+/// each connection is asked (`profiles.host {op: remote}`).
+async fn local_connections(cx: &FamilyContext, logger: &Logger) -> Vec<String> {
+    let ids: Vec<String> = cx
+        .reverse("connections.list", json!({}))
+        .await
+        .ok()
+        .and_then(|value| value.as_array().cloned())
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|status| status.get("id")?.as_str().map(str::to_owned))
+        .collect();
+    let mut local = Vec::new();
+    for id in ids {
+        if !ReverseHost::new(cx, Some(id.clone()), logger.clone())
+            .remote()
+            .await
+        {
+            local.push(id);
+        }
+    }
+    local
+}
+
 /// The sessions running now on every connection, with their profile and
 /// whether they are pinned.
 async fn live_sessions(
@@ -179,18 +207,7 @@ async fn live_sessions(
     use roamgate_connections::agent_profiles::rpc::pane_session_of;
     use roamgate_connections::agent_profiles::shared::profile_name;
     use roamgate_connections::agent_profiles::store::profile_for_session;
-    let ids: Vec<String> = cx
-        .reverse("connections.list", json!({}))
-        .await
-        .ok()
-        .and_then(|value| value.as_array().cloned())
-        .unwrap_or_default()
-        .into_iter()
-        // This machine's accounts run only this machine's sessions: an SSH
-        // connection's are left to that host's own configuration.
-        .filter(|status| status.get("type").and_then(Value::as_str) == Some("local"))
-        .filter_map(|status| status.get("id")?.as_str().map(str::to_owned))
-        .collect();
+    let ids = local_connections(cx, logger).await;
     let mut sessions = Vec::new();
     for id in ids {
         let host = ReverseHost::new(cx, Some(id.clone()), logger.clone());
@@ -565,6 +582,80 @@ async fn import_rpc(cx: &FamilyContext, action: &str, params: &Value) -> Result<
             "unknown method agent_profile.import.{action}"
         ))),
     }
+}
+
+/// The account each live session of this machine runs on (its own, or
+/// clauth's active one for a session on the user's normal configuration):
+/// `{panes: [{connection_id, pane_id, session_id, agent, account, via?}]}`.
+/// An SSH connection's sessions run on that host's own configuration:
+/// nothing is said of them.
+async fn session_accounts(cx: &FamilyContext, store: &Arc<SessionProfiles>) -> Value {
+    use roamgate_connections::agent_profiles::current_account::{
+        ClauthActive, pane_entry, session_account,
+    };
+    let home = std::env::var_os("HOME")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_default();
+    let settings = cx
+        .reverse("profiles.host", json!({"op": "settings"}))
+        .await
+        .ok();
+    let (claude, codex) = roamgate_accounts::clauth::active_profiles(&home.join(".clauth"));
+    let clauth = ClauthActive { claude, codex };
+    let logger = scoped_logger(cx, "bridge.profiles");
+    let ids = local_connections(cx, &logger).await;
+    let mut panes = Vec::new();
+    for id in ids {
+        let listed = cx
+            .reverse("profiles.host", json!({"op": "panes", "connection_id": id}))
+            .await
+            .ok()
+            .and_then(|value| value.as_array().cloned())
+            .unwrap_or_default();
+        for pane in listed {
+            let text = |key: &str| pane.get(key).and_then(Value::as_str).unwrap_or("");
+            let (pane_id, session_id) = (text("paneId"), text("sessionId"));
+            if pane_id.is_empty() || session_id.is_empty() {
+                continue;
+            }
+            let agent = match text("agent") {
+                "" => "claude",
+                agent => agent,
+            };
+            let account = session_account(
+                settings.as_ref(),
+                Some(store),
+                session_id,
+                agent,
+                &home,
+                &clauth,
+            );
+            panes.push(pane_entry(&id, pane_id, session_id, agent, account));
+        }
+    }
+    json!({ "panes": panes })
+}
+
+/// The last `session_accounts` told to the browsers.
+static SESSION_ACCOUNTS: std::sync::Mutex<Option<Value>> = std::sync::Mutex::new(None);
+
+/// Tells every browser, once, when the accounts the live sessions run on
+/// changed (`session_accounts`, a keyed push): a session chose another, or
+/// clauth moved the user's normal configuration to another account.
+async fn session_accounts_due(cx: &FamilyContext, store: &Arc<SessionProfiles>) {
+    let now = session_accounts(cx, store).await;
+    {
+        let mut last = SESSION_ACCOUNTS.lock().unwrap_or_else(|e| e.into_inner());
+        if last.as_ref() == Some(&now) {
+            return;
+        }
+        *last = Some(now.clone());
+    }
+    cx.push(Push {
+        message: json!({ "session_accounts": now }),
+        key: Some("session_accounts".into()),
+        ..Push::default()
+    });
 }
 
 /// The account chain's switch log, in the data root.
@@ -958,6 +1049,9 @@ impl CoreFamily for AgentProfilesFamily {
             let running = running.ok_or_else(not_owner)?;
             if let Some(action) = call.method.strip_prefix("agent_profile.import.") {
                 return import_rpc(&cx, action, &call.params).await;
+            }
+            if call.method == "agent_profile.account.current" {
+                return Ok(session_accounts(&cx, &running.store).await);
             }
             if call.method == "internal.agent_profiles.chain_switch" {
                 let result = chain_switch(&cx, &running.store, &running.logger, &call.params).await;

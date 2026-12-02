@@ -80,6 +80,11 @@ import { WorktreeHooksDialog } from "./WorktreeHooksDialog";
 import { WorktreeLocationDialog } from "./WorktreeLocationDialog";
 import { WorktreeOpenDialog } from "./WorktreeOpenDialog";
 import { AgentIcon } from "./AgentIcon";
+import {
+  accountTag,
+  sessionAccountOf,
+  useSessionAccounts,
+} from "../sessionAccounts";
 import { requestAgentTasks } from "../agentTasksOpen";
 import {
   findWorkspaceNode,
@@ -257,6 +262,7 @@ export function CommandCombobox({
     s.panes.find((p) => p.tab_id === activeTab?.tab_id && p.focused) ??
     s.panes.find((p) => p.tab_id === activeTab?.tab_id);
   const profileClient = useConnectionClient();
+  const sessionAccounts = useSessionAccounts();
   const profileEntry = useSessionProfileEntry(
     profileClient.connectionId,
     activePane?.pane_id ?? null,
@@ -1082,7 +1088,14 @@ export function CommandCombobox({
       key: `focus-agent-${pane.pane_id}`,
       icon: <AgentIcon agent={pane.agent} compact />,
       title: `Focus agent: ${agentName(pane)}`,
-      detail: pane.agent_status,
+      detail: [
+        pane.agent_status,
+        accountTag(
+          sessionAccountOf(sessionAccounts, s.activeConnectionId, pane.pane_id),
+        ),
+      ]
+        .filter(Boolean)
+        .join(" · "),
       keywords: [
         "switch agent",
         "open agent",

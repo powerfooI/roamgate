@@ -1,0 +1,52 @@
+{
+  "method": "agent_profile.account.current",
+  "family": "agent_profile",
+  "scope": "connection",
+  "handler": "crates/roamgate/src/families/agent_profiles.rs",
+  "params": {
+    "type": "object",
+    "properties": {},
+    "required": []
+  },
+  "reply": {
+    "type": "object",
+    "properties": {
+      "panes": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "connection_id": {
+              "type": "string"
+            },
+            "pane_id": {
+              "type": "string"
+            },
+            "session_id": {
+              "type": "string"
+            },
+            "agent": {
+              "type": "string"
+            },
+            "account": {
+              "type": ["string", "null"],
+              "description": "the profile of the account it runs on; null when not known"
+            },
+            "via": {
+              "enum": ["clauth"],
+              "description": "set: the session runs on the user's normal configuration, which clauth runs on that account now"
+            }
+          },
+          "required": [
+            "connection_id",
+            "pane_id",
+            "session_id",
+            "agent",
+            "account"
+          ]
+        }
+      }
+    },
+    "required": ["panes"]
+  }
+}
