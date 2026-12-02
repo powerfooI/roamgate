@@ -117,6 +117,27 @@ describe("voice channel", () => {
     expect(channel.closed).toBeNull();
   });
 
+  test("audio sent between a listen and its answer counts for a resume", async () => {
+    jest.useFakeTimers();
+    const { channel, sockets } = await opened();
+    const first = sockets[0]!;
+    // Dictation sends what it kept right after the listen (dictation.ts).
+    channel.send({ op: "listen", mode: "dictation" });
+    for (let i = 0; i < 3; i += 1) channel.audio(chunk());
+    first.tell({ event: "listening", session: 4, resume: "r" });
+    for (let i = 0; i < 2; i += 1) channel.audio(chunk());
+    first.drop();
+    jest.advanceTimersByTime(0);
+    await flush();
+    const second = sockets[1]!;
+    second.open();
+    await flush();
+    // The server counted all five from its listen, and got four.
+    second.tell({ event: "resumed", session: 4, received: 4 * 1280 });
+    await flush();
+    expect(second.bytes()).toBe(1280);
+  });
+
   test("a socket that keeps what it is given unsent is taken as gone", async () => {
     jest.useFakeTimers();
     const { channel, sockets } = await opened();

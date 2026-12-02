@@ -98,6 +98,11 @@ export class VoiceChannel {
   private session: number | null = null;
   private token: string | null = null;
   private over = true;
+  /**
+   * A listen written and not answered yet: the audio after it is the
+   * session's (the server counts it), whatever comes before `listening`.
+   */
+  private asked = false;
   /** Audio of the session sent so far, and the last of it, to send again. */
   private sent = 0;
   private replay: { at: number; data: Uint8Array<ArrayBuffer> }[] = [];
@@ -180,8 +185,21 @@ export class VoiceChannel {
       this.queued.push(message);
       return;
     }
-    if (this.socket.readyState === OPEN)
+    if (this.socket.readyState === OPEN) {
       this.socket.send(JSON.stringify(message));
+      this.wrote(message);
+    }
+  }
+
+  /** A listen went out: its session's audio is counted from here. */
+  private wrote(message: object) {
+    if ((message as { op?: unknown }).op !== "listen") return;
+    this.asked = true;
+    this.session = null;
+    this.token = null;
+    this.over = false;
+    this.sent = 0;
+    this.replay = [];
   }
 
   audio(samples: Int16Array<ArrayBuffer>) {
@@ -190,7 +208,7 @@ export class VoiceChannel {
       samples.byteOffset,
       samples.byteLength,
     );
-    if (this.session !== null && !this.over) {
+    if ((this.session !== null || this.asked) && !this.over) {
       this.replay.push({ at: this.sent, data });
       this.sent += data.length;
       while (
@@ -238,13 +256,26 @@ export class VoiceChannel {
       this.session = event.session ?? null;
       this.token = event.resume ?? null;
       this.over = false;
-      this.sent = 0;
-      this.replay = [];
+      // Answering a listen: the audio sent since it is already counted.
+      if (!this.asked) {
+        this.sent = 0;
+        this.replay = [];
+      }
+      this.asked = false;
     } else if (
       (event.event === "final" || event.event === "error") &&
       event.session === this.session
     ) {
       // Over: nothing to resume (an error's session ended on the server).
+      this.over = true;
+      this.replay = [];
+    } else if (
+      event.event === "error" &&
+      event.session === undefined &&
+      this.asked
+    ) {
+      // The listen was refused: no session to count for.
+      this.asked = false;
       this.over = true;
       this.replay = [];
     }
@@ -338,8 +369,10 @@ export class VoiceChannel {
             resume: this.call.resume,
           }),
         );
-      for (const message of this.queued.splice(0))
+      for (const message of this.queued.splice(0)) {
         socket.send(JSON.stringify(message));
+        this.wrote(message);
+      }
       this.options.trace?.(
         resuming
           ? `voice connection back: the session goes on, ${Math.round((this.sent - received) / 32)} ms of audio sent again`

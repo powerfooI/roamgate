@@ -35,6 +35,8 @@ export type DictationStatusState = {
   heard: string;
   /** The server's listening models load: what is said is heard after. */
   loading?: boolean;
+  /** Listening, the server connection still opening: the words are kept. */
+  connecting?: boolean;
   error?: string;
 };
 
@@ -100,7 +102,12 @@ export function useDictation(field: DictationField): Dictation {
       update((now) =>
         now ? { ...now, state: "cleaning", loading: false } : now,
       );
-      const result = await dictating.finish();
+      let result: Awaited<ReturnType<Dictating["finish"]>>;
+      try {
+        result = await dictating.finish();
+      } catch (error) {
+        return fail((error as Error).message || "Dictation failed");
+      }
       if (result.nothingHeard) return fail(NOTHING_HEARD);
       // The box as it is now: the user may have typed meanwhile.
       const at = fieldRef.current.read();
@@ -126,8 +133,9 @@ export function useDictation(field: DictationField): Dictation {
     if (errorTimer.current) clearTimeout(errorTimer.current);
     errorTimer.current = null;
     update(() => ({ state: "starting", heard: "" }));
+    let dictating: Dictating | null = null;
     try {
-      const dictating = await startDictation(
+      dictating = await startDictation(
         {
           kind,
           ...(hint ? { hint } : {}),
@@ -137,6 +145,16 @@ export function useDictation(field: DictationField): Dictation {
         },
         (heard) => update((now) => (now ? { ...now, heard } : now)),
         (loading) => update((now) => (now ? { ...now, loading } : now)),
+        {
+          onConnecting: (connecting) =>
+            update((now) => (now ? { ...now, connecting } : now)),
+          // The connection did not open: what was said is gone.
+          onFailed: (error) => {
+            if (dictating && dictatingRef.current === dictating)
+              dictatingRef.current = null;
+            if (!gone.current) fail(error.message || "Dictation failed");
+          },
+        },
       );
       // Its box went away meanwhile: nothing to type into.
       if (gone.current) return dictating.cancel();
@@ -155,6 +173,8 @@ export function dictationStatusText(status: DictationStatusState): string {
   if (status.heard) return status.heard;
   if (status.state === "starting") return "Opening the microphone...";
   if (status.state === "cleaning") return "Cleaning...";
+  if (status.connecting)
+    return "Listening: speak, it is sent once the server is reached";
   if (status.loading)
     return "Loading the voice models: speak, you are heard once they are ready";
   return "Listening: speak, then press the button again";
@@ -172,7 +192,7 @@ export function DictationStatus({
   if (!status) return null;
   return (
     <div
-      className={`dictation-status${className ? ` ${className}` : ""}${status.error ? " is-error" : ""}${status.loading ? " is-loading" : ""}`}
+      className={`dictation-status${className ? ` ${className}` : ""}${status.error ? " is-error" : ""}${status.loading || status.connecting ? " is-loading" : ""}`}
       role="status"
     >
       {dictationStatusText(status)}
