@@ -79,6 +79,10 @@ const MIXER_LATENCY: gst::ClockTime = gst::ClockTime::from_mseconds(60);
 const VOICE_LEAD: gst::ClockTime = gst::ClockTime::from_mseconds(40);
 /// A block closer to now than this would come late to the mixer.
 const MIN_AHEAD: gst::ClockTime = gst::ClockTime::from_mseconds(10);
+/// How far ahead of now a YouTube video's sound is put when it starts, or
+/// came late: room for the helper's busy moments (a sentence being made
+/// on the CPU) before its next block, so the music does not break.
+const MUSIC_LEAD: gst::ClockTime = gst::ClockTime::from_mseconds(250);
 pub const DUCK_DOWN_MS: f64 = 250.0;
 pub const DUCK_UP_MS: f64 = 1500.0;
 /// How fast the music level follows a volume change: full scale in 500 ms.
@@ -97,6 +101,10 @@ const MUTE_FADE: std::time::Duration = std::time::Duration::from_millis(600);
 const MUSIC_AUDIBLE: f32 = 1e-5;
 /// The music counts as heard this long after its last audible block.
 const MUSIC_HEARD_FOR: std::time::Duration = std::time::Duration::from_millis(500);
+/// The music at the page counts as stopped only this long after its last
+/// audible block (music_audible): a quiet bar, or a source late a moment,
+/// does not flip the listener's gate back and forth.
+const MUSIC_QUIET_FOR: std::time::Duration = std::time::Duration::from_secs(2);
 /// The music held down this long while its source plays, with nobody
 /// talking and no reply playing, is told (music_watch): a duck that never
 /// let go.
@@ -1265,13 +1273,15 @@ impl Call {
     }
 
     /// Whether the music goes to the page now, loud enough for its
-    /// microphone to hear: on, and not silent (a paused player's tap is).
+    /// microphone to hear: on, not waiting for a voice, and not silent (a
+    /// paused player's tap is) for MUSIC_QUIET_FOR. Only the listener's
+    /// gate follows it: the music itself never does.
     pub fn music_audible(&self) -> bool {
         let mix = self.mix.lock().unwrap();
-        !mix.muted
+        mix.level() > 0.0
             && mix
                 .music_heard
-                .is_some_and(|heard| heard.elapsed() < MUSIC_HEARD_FOR)
+                .is_some_and(|heard| heard.elapsed() < MUSIC_QUIET_FOR)
     }
 
     /// What changed in the call's music since last asked, told once: its

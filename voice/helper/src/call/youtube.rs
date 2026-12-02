@@ -40,7 +40,7 @@ use gst::prelude::*;
 use serde_json::{Value, json};
 
 use super::{
-    CHANNELS, MIN_AHEAD, MUSIC_AUDIBLE, MUSIC_HEARD_FOR, Mix, RATE, VOICE_LEAD, bytemuck_f32,
+    CHANNELS, MIN_AHEAD, MUSIC_AUDIBLE, MUSIC_HEARD_FOR, MUSIC_LEAD, Mix, RATE, bytemuck_f32,
     loudness, raw_caps, stop_away,
 };
 
@@ -79,6 +79,73 @@ const SETTLE_MAX: Duration = Duration::from_millis(1500);
 const SPOTIFY_GRACE: Duration = Duration::from_secs(2);
 /// How often the video's bus and the background are looked at.
 const WATCH: Duration = Duration::from_millis(100);
+/// How often the video's sound coming late, or waited for, is told.
+const FEED_TOLD_EVERY: Duration = Duration::from_secs(10);
+/// A wait this long between two of the video's blocks is told.
+const FEED_WAIT_TOLD: Duration = Duration::from_millis(250);
+/// Longer than this, a wait (or a block that late) is the video paused or
+/// sought, not its sound breaking.
+const FEED_PAUSED: Duration = Duration::from_secs(5);
+
+/// How the video's sound came into the mix lately: told every
+/// FEED_TOLD_EVERY when it came late or was waited for, so a call whose
+/// music breaks says why.
+struct FeedWatch {
+    since: Instant,
+    last: Option<Instant>,
+    /// Blocks that came too late for where the one before ended, and the
+    /// music lost (or put later) by each.
+    late: u32,
+    lost: gst::ClockTime,
+    /// The longest wait between two blocks.
+    longest: Duration,
+}
+
+impl FeedWatch {
+    fn new() -> Self {
+        Self {
+            since: Instant::now(),
+            last: None,
+            late: 0,
+            lost: gst::ClockTime::ZERO,
+            longest: Duration::ZERO,
+        }
+    }
+
+    /// A block came; `late` by that much when it did. What to tell, once
+    /// FEED_TOLD_EVERY went by with something to say.
+    fn block(&mut self, late: Option<gst::ClockTime>) -> Option<String> {
+        let now = Instant::now();
+        if let Some(last) = self.last
+            && now - last < FEED_PAUSED
+        {
+            self.longest = self.longest.max(now - last);
+        }
+        self.last = Some(now);
+        if let Some(late) = late.filter(|late| late.nseconds() < FEED_PAUSED.as_nanos() as u64) {
+            self.late += 1;
+            self.lost += late;
+        }
+        let gone = now - self.since;
+        if gone < FEED_TOLD_EVERY {
+            return None;
+        }
+        let told = (self.late > 0 || self.longest >= FEED_WAIT_TOLD).then(|| {
+            format!(
+                "YouTube's sound came late {} time(s) ({} ms of music lost), the longest wait between its blocks {} ms, in the last {:.0} s",
+                self.late,
+                self.lost.mseconds(),
+                self.longest.as_millis(),
+                gone.as_secs_f64()
+            )
+        });
+        *self = Self {
+            last: self.last,
+            ..Self::new()
+        };
+        told
+    }
+}
 
 const PIPELINE: &str = "reqwesthttpsrc name=src ! matroskademux ! opusdec ! \
      queue max-size-buffers=0 max-size-bytes=0 max-size-time=5000000000 ! \
@@ -394,6 +461,8 @@ impl Tube {
         let src = src.clone();
         let progress = progress.clone();
         let next = Mutex::new(None::<gst::ClockTime>);
+        let watch = Mutex::new(FeedWatch::new());
+        let id = self.call;
         sink.set_callbacks(
             gst_app::AppSinkCallbacks::builder()
                 .new_sample(move |sink| {
@@ -412,15 +481,21 @@ impl Tube {
                     let duration = gst::ClockTime::from_nseconds(
                         frames * gst::ClockTime::SECOND.nseconds() / RATE as u64,
                     );
-                    let at = {
+                    let (at, late) = {
                         let mut next = next.lock().unwrap();
-                        let at = match *next {
-                            Some(at) if at >= now + MIN_AHEAD => at,
-                            _ => now + VOICE_LEAD,
+                        let (at, late) = match *next {
+                            Some(at) if at >= now + MIN_AHEAD => (at, None),
+                            // Too late where the block before ended: a
+                            // gap, then it goes on a little ahead again.
+                            Some(at) => (now + MUSIC_LEAD, Some(now.saturating_sub(at))),
+                            None => (now + MUSIC_LEAD, None),
                         };
                         *next = Some(at + duration);
-                        at
+                        (at, late)
                     };
+                    if let Some(told) = watch.lock().unwrap().block(late) {
+                        eprintln!("call {id}: {told}");
+                    }
                     {
                         let buffer = buffer.make_mut();
                         buffer.set_pts(at);
@@ -715,6 +790,26 @@ mod tests {
         gst::init().unwrap();
         let _ = gstrswebrtc::plugin_register_static();
         let _ = gstreqwest::plugin_register_static();
+    }
+
+    /// The video's sound coming late, or waited for, is told once every
+    /// FEED_TOLD_EVERY; a pause's wait is not counted, nor a quiet stretch.
+    #[test]
+    fn the_feed_tells_its_late_blocks_and_waits() {
+        let ms = gst::ClockTime::from_mseconds;
+        let mut watch = FeedWatch::new();
+        assert_eq!(watch.block(None), None);
+        watch.last = Some(Instant::now() - Duration::from_millis(600));
+        assert_eq!(watch.block(Some(ms(300))), None);
+        // A paused video's resume: neither late nor waited for.
+        watch.last = Some(Instant::now() - Duration::from_secs(30));
+        assert_eq!(watch.block(Some(ms(30_000))), None);
+        watch.since = Instant::now() - FEED_TOLD_EVERY;
+        let told = watch.block(None).unwrap();
+        assert!(told.starts_with("YouTube's sound came late 1 time(s) (300 ms of music lost), the longest wait between its blocks 6"), "{told}");
+        // Nothing to say: nothing told.
+        watch.since = Instant::now() - FEED_TOLD_EVERY;
+        assert_eq!(watch.block(None), None);
     }
 
     /// `seconds` of a `freq` sine as WebM with Opus, as YouTube serves it.
