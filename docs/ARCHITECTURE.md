@@ -538,16 +538,22 @@ checkout's Git directory. Only complete loose objects are hard-linked into Git's
 object database; Roamgate never runs `git add` or GC, and deletes only its own
 `refs/roamgate/steps/` refs.
 
-On Unix, a local bridge timeout asks the capture shell to exit and remove the
-quarantine after its foreground work finishes. Until then, new captures stay
-blocked, and ordinary Git diffs still have their own 10-second timeout.
+A capture holds an OS lock on `roamgate-last-step-capture-lock`, next to that
+directory, for as long as its shell or any child lives (`flock(2)`, taken with
+`flock(1)` or, where that is missing as on macOS, with Perl; Git for Windows'
+Perl emulates it over `LockFileEx`). The lock lives on the checkout's host, so
+it holds over SSH and across PID namespaces. A crash can leave the directory
+behind: under the free lock the next capture reclaims it when it is marked as
+locked (this version's captures mark it) or is over an hour old (an earlier
+version's). A capture that finds the lock taken refuses (`capture locked ... by
+a running capture`).
 
-**Recovery:** a crash or forced kill can leave that directory behind, and later
-captures then refuse to run. Stop captures for the checkout and make sure the
-capture shell and its children have exited (reboot if unsure). Then remove only
-`$(git rev-parse --absolute-git-dir)/roamgate-last-step-capture`. Never remove
-anything from `objects`, `objects/pack`, or the index. Over SSH, a remote capture
-may still finish after the local caller fails.
+**Recovery:** on a host with neither `flock` nor `perl`, captures run unlocked
+and a leftover directory keeps refusing them. Stop captures for the checkout and
+make sure the capture shell and its children have exited (reboot if unsure).
+Then remove only `$(git rev-parse --absolute-git-dir)/roamgate-last-step-capture`.
+Never remove anything from `objects`, `objects/pack`, or the index. Over SSH, a
+remote capture may still finish after the local caller fails.
 
 ## Filesystem browsing
 

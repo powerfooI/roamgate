@@ -1,0 +1,84 @@
+name: a last step reclaims the capture lock a dead capture left behind
+family: workspace
+description: >
+  A capture that died (its shell and children gone) leaves its quarantine,
+  .git/roamgate-last-step-capture, marked as locked. The capture's OS lock
+  is free, so the next turn's captures reclaim it: the turn completes its
+  last step (event workspace.last_step_completed) and git.diff_summary
+  offers its changes, instead of every capture failing "capture locked".
+server:
+  herdr:
+    workspaces:
+      - workspace_id: w1
+        label: repo
+        worktree:
+          {
+            repo_key: "${ROOT}/repo",
+            repo_name: repo,
+            repo_root: "${ROOT}/repo",
+            checkout_path: "${ROOT}/repo",
+            is_linked_worktree: false,
+          }
+    panes:
+      [
+        {
+          pane_id: p1,
+          workspace_id: w1,
+          cwd: "${ROOT}/repo",
+          focused: true,
+          agent: claude,
+        },
+      ]
+    agents: [{ pane_id: p1, agent: claude, agent_status: idle }]
+steps:
+  - sh: |
+      export GIT_AUTHOR_DATE=2025-01-01T00:00:00Z GIT_COMMITTER_DATE=2025-01-01T00:00:00Z
+      mkdir repo && cd repo && git init -q && printf 'x\n' > x && git add x && git commit -qm init
+      mkdir -p .git/roamgate-last-step-capture/objects
+      printf '2435952\n' > .git/roamgate-last-step-capture/owner-pid
+      : > .git/roamgate-last-step-capture/locked
+  - login: {}
+  - connect: {}
+  - herdr_emit:
+      {
+        event: pane.agent_status_changed,
+        data:
+          {
+            pane_id: p1,
+            workspace_id: w1,
+            agent_status: working,
+            agent: claude,
+          },
+      }
+  # Past the 150 ms debounce of a turn's start, and of the baseline's capture.
+  - advance: 1000
+  # A last-step read waits for the turn's baseline capture.
+  - call: git.diff_summary
+    params: { workspace_id: w1, mode: last-step }
+    any_outcome: true
+  - sh: printf 'changed\n' > repo/x
+  - herdr_emit:
+      {
+        event: pane.agent_status_changed,
+        data:
+          { pane_id: p1, workspace_id: w1, agent_status: idle, agent: claude },
+      }
+  - expect_push: "event:workspace.last_step_completed"
+    within_ms: 15000
+    advance_every: 100
+    message:
+      {
+        event: workspace.last_step_completed,
+        data: { type: workspace.last_step_completed, workspace_id: w1 },
+      }
+  - call: git.diff_summary
+    params: { workspace_id: w1, mode: last-step }
+    reply: { mode: last-step, entries: [{ path: x }] }
+  - sh: test ! -e repo/.git/roamgate-last-step-capture
+contract_exceptions:
+  - {
+      surface: push,
+      name: "event:pane.agent_status_changed",
+      kind: unlisted,
+      reason: "Herdr's own events forwarded to browsers have no contract entry yet (inventory gap reported to the coordinator)",
+    }

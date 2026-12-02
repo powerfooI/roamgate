@@ -732,7 +732,9 @@ async fn interrupted_publication_leaves_only_complete_objects_without_missing_tr
 }
 
 #[tokio::test]
-async fn refuses_an_existing_ownership_directory_and_permits_explicit_recovery_after_quiescence() {
+async fn refuses_an_unmarked_young_ownership_directory_and_permits_explicit_recovery_after_quiescence()
+ {
+    // An earlier version's capture, unlocked: it may still be running.
     let repo = repository();
     let quarantine = repo.root.join(".git").join("roamgate-last-step-capture");
     fs::create_dir(&quarantine).unwrap();
@@ -747,6 +749,119 @@ async fn refuses_an_existing_ownership_directory_and_permits_explicit_recovery_a
     // No live writer here; production asks the operator first.
     fs::remove_dir_all(&quarantine).unwrap();
     capture(repo.path()).await.unwrap();
+}
+
+/// A capture that died: its quarantine marked as locked, its owner gone.
+fn dead_capture(repo: &Repo) -> PathBuf {
+    let quarantine = repo.root.join(".git").join("roamgate-last-step-capture");
+    fs::create_dir_all(quarantine.join("objects")).unwrap();
+    fs::write(quarantine.join("owner-pid"), "2435952\n").unwrap();
+    fs::write(quarantine.join("locked"), "").unwrap();
+    fs::write(quarantine.join("objects").join("partial"), "half").unwrap();
+    quarantine
+}
+
+#[tokio::test]
+async fn reclaims_a_dead_capture_s_ownership_directory() {
+    let repo = repository();
+    fs::write(repo.root.join("file"), "small").unwrap();
+    dead_capture(&repo);
+    let tree = capture(repo.path()).await.unwrap();
+    assert!(no_quarantine(&repo.root.join(".git")));
+    assert!(git(&repo.root, &["ls-tree", &tree]).contains("file"));
+}
+
+// Without flock(1), as on macOS and some Git for Windows installs: perl
+// takes the lock.
+#[tokio::test]
+async fn reclaims_a_dead_capture_s_ownership_directory_with_perl_s_lock() {
+    let repo = repository();
+    dead_capture(&repo);
+    let runner = instrument(|script| script.replace("flock -n -E 75 9", "no-such-flock 9"));
+    capture_with(&runner, repo.path()).await.unwrap();
+    assert!(no_quarantine(&repo.root.join(".git")));
+}
+
+#[tokio::test]
+async fn without_any_lock_a_leftover_ownership_directory_still_refuses() {
+    let repo = repository();
+    let quarantine = dead_capture(&repo);
+    let runner = instrument(|script| {
+        script
+            .replace("flock -n -E 75 9", "no-such-flock 9")
+            .replace("perl -e", "no-such-perl -e")
+    });
+    assert_fails(capture_with(&runner, repo.path()).await, "capture locked");
+    assert!(quarantine.join("locked").exists());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn reclaims_an_unmarked_ownership_directory_older_than_any_capture() {
+    let repo = repository();
+    let quarantine = repo.root.join(".git").join("roamgate-last-step-capture");
+    fs::create_dir(&quarantine).unwrap();
+    fs::write(quarantine.join("owner-pid"), "82644\n").unwrap();
+    let old = std::time::SystemTime::now() - Duration::from_secs(2 * 3600);
+    fs::File::open(&quarantine)
+        .unwrap()
+        .set_modified(old)
+        .unwrap();
+    capture(repo.path()).await.unwrap();
+    assert!(no_quarantine(&repo.root.join(".git")));
+}
+
+// A running capture keeps its quarantine, marked or not, whichever lock
+// command took it: a second capture is refused until it has finished.
+#[cfg(unix)]
+#[tokio::test]
+async fn refuses_while_a_live_capture_holds_the_lock() {
+    for perl in [false, true] {
+        let repo = repository();
+        fs::write(repo.root.join("file"), "small").unwrap();
+        let git_dir = repo.root.join(".git");
+        let fifo = git_dir.join("pause");
+        assert!(
+            std::process::Command::new("mkfifo")
+                .arg(&fifo)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let pause = format!("read x < {}", shell_quote(fifo.to_str().unwrap()));
+        let runner = Instrumented::context(
+            move |script| {
+                let script = script.replace(
+                    "tree=$(git write-tree)",
+                    &format!("{pause}\ntree=$(git write-tree)"),
+                );
+                if perl {
+                    script.replace("flock -n -E 75 9", "no-such-flock 9")
+                } else {
+                    script
+                }
+            },
+            Some(Duration::from_secs(60)),
+        );
+        let root = repo.path().to_owned();
+        let first = tokio::spawn(async move { capture_with(&runner, &root).await });
+        let quarantine = git_dir.join("roamgate-last-step-capture");
+        for _ in 0..500 {
+            if quarantine.join("locked").exists() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(quarantine.join("locked").exists(), "perl: {perl}");
+        for _ in 0..2 {
+            assert_fails(capture(repo.path()).await, "by a running capture");
+            assert!(quarantine.join("locked").exists(), "perl: {perl}");
+        }
+        fs::write(&fifo, "\n").unwrap();
+        first.await.unwrap().unwrap();
+        assert!(no_quarantine(&git_dir));
+        capture(repo.path()).await.unwrap();
+    }
 }
 
 #[tokio::test]
@@ -769,10 +884,10 @@ async fn an_expired_capture_cannot_begin_publication() {
 
 // Not on macOS: there the quarantine is gone once the timeout's signals
 // ended the script (seen on CI, cause not found: macOS' /bin/sh is bash
-// 3.2), so a retry is not refused; a known limit there.
+// 3.2); a known limit there.
 #[cfg(all(unix, not(target_os = "macos")))]
 #[tokio::test]
-async fn actual_timeout_during_phase_retains_ownership_and_blocks_retries() {
+async fn actual_timeout_during_phase_leaves_its_quarantine_to_the_next_capture() {
     for phase in ["capture", "publication"] {
         let repo = repository();
         fs::write(repo.root.join("file"), "small").unwrap();
@@ -805,11 +920,13 @@ async fn actual_timeout_during_phase_retains_ownership_and_blocks_retries() {
             Some(Duration::from_millis(8000)),
         );
         assert_fails(capture_with(&runner, repo.path()).await, "timed out");
-        assert_fails(capture(repo.path()).await, "capture locked");
         let git_dir = repo.root.join(".git");
         assert!(!no_quarantine(&git_dir), "{phase}");
         assert!(listing(&git_dir.join("objects").join("pack")).is_empty());
         assert!(git(&repo.root, &["count-objects", "-v"]).contains("count: 0"));
-        assert_fails(capture(repo.path()).await, "capture locked");
+        // Its shell and children gone, the lock is free: the next capture
+        // reclaims the quarantine.
+        capture(repo.path()).await.unwrap();
+        assert!(no_quarantine(&git_dir), "{phase}");
     }
 }

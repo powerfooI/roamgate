@@ -31,10 +31,39 @@ for directory in "$git_dir" "$(git rev-parse --git-common-dir)"; do
   esac
 done
 quarantine="$git_dir/roamgate-last-step-capture"
+# An OS lock (flock(2); Git for Windows' perl emulates it over LockFileEx)
+# on fd 9 is held while this shell or any child that inherited the fd
+# lives, whatever host or PID namespace it runs in. Under it, a quarantine
+# left behind is a dead capture's and is reclaimed. Without flock or perl
+# the capture runs unlocked and a leftover quarantine still refuses.
+exec 9>>"$git_dir/roamgate-last-step-capture-lock"
+locked=1
+lock_status=0
+flock -n -E 75 9 2>/dev/null || lock_status=$?
+if [ "$lock_status" -ne 0 ] && [ "$lock_status" -ne 75 ]; then
+  lock_status=0
+  perl -e 'use Fcntl qw(:flock); open(my $fd, ">>&=", 9) or exit 2;
+    flock($fd, LOCK_EX | LOCK_NB) and exit 0; exit($!{EWOULDBLOCK} ? 75 : 2)' 2>/dev/null || lock_status=$?
+fi
+case $lock_status in
+  0) ;;
+  75) fail "capture locked at $quarantine by a running capture";;
+  *) locked=;;
+esac
+# This version's captures mark their quarantine as locked; an unmarked one
+# may be an earlier version's live capture until it is an hour old.
+if [ -n "$locked" ] && [ -d "$quarantine" ]; then
+  if [ -f "$quarantine/locked" ] ||
+    [ -n "$(find "$quarantine" -maxdepth 0 -mmin +60 2>/dev/null)" ]; then
+    rm -rf "$quarantine" || fail "cannot reclaim a dead capture's $quarantine"
+  fi
+fi
 mkdir "$quarantine" 2>/dev/null || fail "capture locked at $quarantine; see docs/ARCHITECTURE.md"
+[ -z "$locked" ] || : > "$quarantine/locked"
 # A signal leaves the quarantine to its owner: a child may still write
-# there. The flag, not only `trap - EXIT`, which bash 3.2 (macOS' sh)
-# does not honour from inside another trap.
+# there; the lock reclaims it once they are all gone. The flag, not only
+# `trap - EXIT`, which bash 3.2 (macOS' sh) does not honour from inside
+# another trap.
 signalled=
 cleanup() { if [ -z "$signalled" ]; then rm -rf "$quarantine"; fi; }
 trap cleanup EXIT
