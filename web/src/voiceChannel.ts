@@ -58,6 +58,11 @@ export type ChannelEvent = {
   why?: string;
   /** call_mute: the Roamgate app asks to mute (true) or unmute (false). */
   muted?: unknown;
+  /**
+   * call_microphone_silenced: another app has the Roamgate app's
+   * microphone (true), or it has it again (false).
+   */
+  silenced?: unknown;
   /** call_handoff: the single-use token the app joins with. */
   handoff?: string;
   /** call_output_state: the app's outputs, and the one it plays on. */

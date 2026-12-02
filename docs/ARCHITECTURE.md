@@ -3500,6 +3500,14 @@ that has the app is carried by the app (`web/src/androidApp.ts`,
    the page reports its state again so the app shows what is. `muted`
    must be a boolean; ops for another call, an ended one, or from a
    socket that does not own or carry the call are ignored.
+   When Android gives the app's microphone to another app, the carrying
+   socket sends `{"op": "call_microphone_silenced", "call": 7,
+   "silenced": true}`, and `false` once it has it again (once each way).
+   The page gets the same `call_microphone_silenced` event and shows
+   "Another app has the microphone" until it comes back; silenced, the
+   utterance listened to on the call ends at once with what was heard,
+   and no listening on it is told `stalled` or ended for want of audio;
+   back, the listening watches its stream again.
 7. **Giving it back.** `{"op": "call_carry_end"}`, a newer carrier, an
    app that never sends `call_carry`, or a carrying socket gone for
    DETACHED_MS (20 s; `call_carry` again on a new socket within it keeps

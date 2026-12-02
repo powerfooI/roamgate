@@ -57,20 +57,21 @@ function useCallOutputs(): CallOutputs {
 }
 
 /**
- * Whether the phone keeps the call's microphone from it now (the screen
- * off, another app in front): the call shows MICROPHONE_PAUSED meanwhile.
+ * What the call shows of its microphone now (activeCall's
+ * microphoneNotice): MICROPHONE_TAKEN while another app has the carrying
+ * app's, MICROPHONE_PAUSED while the phone keeps the page's from it (the
+ * screen off, another app in front), else null.
  */
-export function useMicrophonePausedByPhone(): boolean {
-  const [paused, setPaused] = useState(
-    () => activeCall()?.microphonePausedByPhone() != null,
+export function useMicrophoneNotice(): string | null {
+  const [notice, setNotice] = useState(
+    () => activeCall()?.microphoneNotice() ?? null,
   );
   useEffect(() => {
-    const read = () =>
-      setPaused(activeCall()?.microphonePausedByPhone() != null);
+    const read = () => setNotice(activeCall()?.microphoneNotice() ?? null);
     read();
     return subscribeActiveCall(read);
   }, []);
-  return paused;
+  return notice;
 }
 
 /**

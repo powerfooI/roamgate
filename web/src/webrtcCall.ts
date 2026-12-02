@@ -262,6 +262,11 @@ export const SILENT_MS = 3000;
 export const REOPEN_MS = 1500;
 /** What the call says while the phone keeps the microphone from it. */
 export const MICROPHONE_PAUSED = "Microphone paused by the phone";
+/**
+ * What the call says while Android gives the microphone of the app
+ * carrying it to another app (its `call_microphone_silenced`).
+ */
+export const MICROPHONE_TAKEN = "Another app has the microphone";
 /** How long the Android app has to join a call handed to it. */
 export const HANDOFF_WAIT_MS = 15_000;
 /** What of a call the Android app carries. */
@@ -762,6 +767,8 @@ export class WebRtcCall {
   private screenTold = false;
   /** Why the phone keeps the microphone from the call now, if it does. */
   private microphonePause: string | null = null;
+  /** The app carrying the call said another app has its microphone. */
+  private microphoneTaken = false;
   /** The microphone's running energy at its last check, while listening. */
   private captured: { energy: number; seconds: number } | null = null;
   /** Checks in a row its capture was exactly silent. */
@@ -1010,6 +1017,12 @@ export class WebRtcCall {
           typeof event.muted === "boolean"
         ) {
           this.muteAsked(event.muted);
+        } else if (
+          event.event === "call_microphone_silenced" &&
+          event.call === this.id &&
+          typeof event.silenced === "boolean"
+        ) {
+          this.microphoneTakenByApp(event.silenced);
         }
       }),
     );
@@ -1180,6 +1193,33 @@ export class WebRtcCall {
   /** Why the phone keeps the microphone from the call, or null. */
   microphonePausedByPhone(): string | null {
     return this.microphonePause;
+  }
+
+  /**
+   * What the call shows of its microphone now: MICROPHONE_TAKEN while
+   * another app has the carrying app's, MICROPHONE_PAUSED while the phone
+   * keeps the page's from it, else null.
+   */
+  microphoneNotice(): string | null {
+    if (this.microphoneTaken) return MICROPHONE_TAKEN;
+    return this.microphonePause ? MICROPHONE_PAUSED : null;
+  }
+
+  /**
+   * The app carrying the call says Android gave its microphone to another
+   * app, or gave it back (the server ends the utterance meanwhile): shown
+   * until it comes back.
+   */
+  private microphoneTakenByApp(taken: boolean) {
+    if (taken === this.microphoneTaken) return;
+    this.microphoneTaken = taken;
+    this.trace(
+      taken
+        ? "another app has the Roamgate app's microphone"
+        : "the Roamgate app has its microphone again",
+    );
+    if (taken) this.options.notice(MICROPHONE_TAKEN);
+    callChanged();
   }
 
   /**
@@ -2378,6 +2418,7 @@ export class WebRtcCall {
     const carrier = this.carrier;
     if (!carrier || this.stopped) return;
     this.carrier = null;
+    this.microphoneTaken = false;
     this.givenBack = true;
     // Its legs here start again: a failing one is said again.
     this.keptFailing = false;

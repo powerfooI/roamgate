@@ -823,7 +823,9 @@ Inspector state is scoped to each checkout; see
   once the screen is back the microphone opens again and the call goes
   on, never hung up. On a phone with the Roamgate Android app, a call
   started in the web UI goes to the app, which keeps the microphone with
-  the screen off: the call bar then says "In the Roamgate app", and
+  the screen off: the call bar then says "In the Roamgate app" (and
+  "Another app has the microphone" while Android gives it to another
+  app, the utterance going on with what was heard), and
   hang-up still works from the page; a "Move to the Roamgate app" button
   does it by hand when the app did not open by itself. On Tailscale, the call's audio needs `call_ice_address`
   ([setup](docs/DEPLOYMENT.md#voice-calls)). Where the call cannot be

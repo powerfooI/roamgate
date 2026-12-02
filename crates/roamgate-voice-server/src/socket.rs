@@ -263,6 +263,9 @@ struct CallState {
     replies: Option<Watch>,
     /// The page's Mute, as it last reported it.
     muted: bool,
+    /// The app carrying it said Android gave its microphone to another
+    /// app (call_microphone_silenced): no stall is waited for meanwhile.
+    microphone_silenced: bool,
     replies_retry: Option<u64>,
 }
 
@@ -833,6 +836,7 @@ impl Core {
         let Some(carrier) = state.carrier.take() else {
             return;
         };
+        state.microphone_silenced = false;
         let id = state.handle.as_ref().map(|handle| handle.id());
         let page = state.ws.clone();
         self.clear_timer(carrier.timer);
@@ -854,6 +858,60 @@ impl Core {
         }
         self.close_signalling_of(call, Some(carrier.serial), why);
         self.unwatch_replies(call);
+    }
+
+    /// The app carrying the call says Android gave its microphone to
+    /// another app (`silenced`), or gave it back: the page is told, to show
+    /// it; the utterance listened to on the call ends at once with what was
+    /// heard, and none waits for the stream to stall meanwhile. Once it is
+    /// back, the call's listening watches its stream again.
+    fn call_microphone_silenced(&mut self, ws: &Peer, call_id: Option<&Value>, silenced: bool) {
+        let Some(call) = self.carried(ws) else {
+            return;
+        };
+        let state = self.calls.get_mut(&call).expect("carried call");
+        let Some(id) = state.handle.as_ref().map(|handle| handle.id()) else {
+            return;
+        };
+        if !is_id(call_id, id) || state.microphone_silenced == silenced {
+            return;
+        }
+        state.microphone_silenced = silenced;
+        let page = state.ws.clone();
+        self.debug(format!(
+            "call {id}: {}",
+            if silenced {
+                "another app has the app's microphone"
+            } else {
+                "the app has its microphone again"
+            }
+        ));
+        send(
+            page.as_ref(),
+            json!({"event": "call_microphone_silenced", "call": id, "silenced": silenced}),
+        );
+        // The page's listening on the call, when one goes on.
+        let Some(key) = page
+            .as_ref()
+            .and_then(|page| self.by_socket.get(&key_of(page)).copied())
+            .filter(|key| {
+                self.listenings
+                    .get(key)
+                    .is_some_and(|listening| listening.via_call && !listening.over)
+            })
+        else {
+            return;
+        };
+        if silenced {
+            self.clear_timers(key);
+            let session = self.listenings[&key].id;
+            self.debug(format!(
+                "session {session}: another app has the call's microphone, the utterance ends with what was heard"
+            ));
+            self.finish_listening(key);
+        } else {
+            self.watch_stall(key);
+        }
     }
 
     /// The call `ws` carries for the app, if it does.
@@ -1124,6 +1182,7 @@ impl Core {
                 ice_lines: 0,
                 replies: None,
                 muted: false,
+                microphone_silenced: false,
                 replies_retry: None,
             },
         );
@@ -1532,6 +1591,20 @@ impl Core {
             return;
         };
         let id = listening.id;
+        if self
+            .current
+            .and_then(|call| self.calls.get(&call))
+            .is_some_and(|state| state.microphone_silenced)
+        {
+            // Another app has it: the app says when it comes back.
+            self.debug(format!(
+                "session {id}: no audio from the call's microphone, another app has it"
+            ));
+            return;
+        }
+        let Some(listening) = self.listenings.get_mut(&key) else {
+            return;
+        };
         let timer = listening.timer.take();
         self.debug(format!("session {id}: the call's microphone stalled"));
         send(Some(&ws), json!({"event": "stalled", "session": id}));
@@ -2381,6 +2454,12 @@ impl Core {
                     page.as_ref(),
                     json!({"event": "call_mute", "call": id, "muted": muted}),
                 );
+            }
+            "call_microphone_silenced" => {
+                let Some(silenced) = request.get("silenced").and_then(Value::as_bool) else {
+                    return;
+                };
+                self.call_microphone_silenced(ws, request.get("call"), silenced);
             }
             "call_carry_end" => {
                 if let Some(call) = self.carried(ws) {

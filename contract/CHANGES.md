@@ -6,6 +6,21 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.65
+
+inventory: 1f98c2bf4910a99d513a344eccef4d7b38dc2796ee523cb1c6aae9fe352c708a
+
+The Android app carrying a call says when Android gives its microphone to
+another app, and when it comes back.
+
+- ws: the voice socket's `{"op": "call_microphone_silenced", "call",
+  "silenced"}`, from the app carrying the call: the page is told
+  `{"event": "call_microphone_silenced", "call", "silenced"}`, to show
+  "Another app has the microphone" until it comes back. Silenced, the
+  utterance the page listens to on the call ends at once with what was
+  heard, and no listening is told `stalled` or ended for want of audio;
+  back, the call's listening watches its stream again. Family: voice.
+
 ## 1.64
 
 inventory: c082c43943b5da7d320de1553f418f4ae288a70eb6172aa14376034c216b496c

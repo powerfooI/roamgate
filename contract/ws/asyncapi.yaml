@@ -45,6 +45,8 @@ channels:
         $ref: "#/components/messages/voice_in_call_ice"
       voice_in_call_microphone:
         $ref: "#/components/messages/voice_in_call_microphone"
+      voice_in_call_microphone_silenced:
+        $ref: "#/components/messages/voice_in_call_microphone_silenced"
       voice_in_call_mute:
         $ref: "#/components/messages/voice_in_call_mute"
       voice_in_call_mute_state:
@@ -81,6 +83,8 @@ channels:
         $ref: "#/components/messages/voice_out_call_handoff"
       voice_out_call_microphone:
         $ref: "#/components/messages/voice_out_call_microphone"
+      voice_out_call_microphone_silenced:
+        $ref: "#/components/messages/voice_out_call_microphone_silenced"
       voice_out_call_music:
         $ref: "#/components/messages/voice_out_call_music"
       voice_out_call_mute:
@@ -444,6 +448,23 @@ components:
           "additionalProperties": false,
         }
       x-status: typed
+    voice_in_call_microphone_silenced:
+      x-inventory: voice in call_microphone_silenced
+      name: call_microphone_silenced
+      summary: "Received: call_microphone_silenced"
+      payload:
+        {
+          "type": "object",
+          "required": ["op", "call", "silenced"],
+          "properties":
+            {
+              "op": { "const": "call_microphone_silenced" },
+              "call": { "type": "integer" },
+              "silenced": { "type": "boolean" },
+            },
+          "additionalProperties": false,
+        }
+      x-status: typed
     voice_in_call_mute:
       x-inventory: voice in call_mute
       name: call_mute
@@ -756,6 +777,23 @@ components:
               "call": { "type": "integer" },
               "ok": { "type": "boolean" },
               "error": { "type": "string" },
+            },
+          "additionalProperties": false,
+        }
+      x-status: typed
+    voice_out_call_microphone_silenced:
+      x-inventory: voice out call_microphone_silenced
+      name: call_microphone_silenced
+      summary: "Sent: call_microphone_silenced"
+      payload:
+        {
+          "type": "object",
+          "required": ["event", "call", "silenced"],
+          "properties":
+            {
+              "event": { "const": "call_microphone_silenced" },
+              "call": { "type": "integer" },
+              "silenced": { "type": "boolean" },
             },
           "additionalProperties": false,
         }

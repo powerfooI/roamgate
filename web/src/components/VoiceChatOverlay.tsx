@@ -9,12 +9,11 @@ import {
 import type { CSSProperties, MouseEvent as ReactMouseEvent } from "react";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { AgentIcon } from "./AgentIcon";
-import { MICROPHONE_PAUSED } from "../webrtcCall";
 import { subscribeVoiceLight, voiceLight } from "../voiceLightFlag";
 import {
   CallAppButton,
   CallOutputButton,
-  useMicrophonePausedByPhone,
+  useMicrophoneNotice,
 } from "./CallOutputButton";
 import {
   type ActiveVoiceState,
@@ -128,7 +127,7 @@ export function VoiceChatOverlay({
   const view = voiceControlView(state, muted, level, reader);
   const name = voiceCallName(agent, place);
   const duration = useCallDuration();
-  const microphonePaused = useMicrophonePausedByPhone();
+  const microphoneNotice = useMicrophoneNotice();
   const tuck = useCallTuck(voiceCallTucked(), setVoiceCallTucked);
   const tucked = tuck.tucked && !(moveQuestion && onAnswerMove);
   const light = useSyncExternalStore(subscribeVoiceLight, voiceLight);
@@ -189,7 +188,7 @@ export function VoiceChatOverlay({
                   )}
                 </span>
                 <span className="voice-chat-overlay-label" aria-live="polite">
-                  {microphonePaused ? MICROPHONE_PAUSED : view.label}
+                  {microphoneNotice ?? view.label}
                 </span>
                 {view.level === null ? null : (
                   <span className="voice-chat-overlay-meter" aria-hidden="true">

@@ -22,6 +22,7 @@ import {
   LATE_MS,
   MICROPHONE_CHECK_MS,
   MICROPHONE_PAUSED,
+  MICROPHONE_TAKEN,
   MICROPHONE_TRIES,
   microphoneConstraints,
   microphoneEnergy,
@@ -2246,6 +2247,30 @@ describe("a call handed to the Android app", () => {
     expect(mutes().slice(2)).toEqual([
       { op: "call_mute_state", call: 7, muted: false },
     ]);
+    call.stop();
+  });
+
+  test("another app taking the app's microphone is shown until it gives it back", async () => {
+    const { options } = fakeApp(false);
+    const notices: string[] = [];
+    const { call, tell, lines } = await started({
+      app: options,
+      notice: (text) => notices.push(text),
+    });
+    expect(call.microphoneNotice()).toBeNull();
+    tell({ event: "call_microphone_silenced", call: 7, silenced: true });
+    tell({ event: "call_microphone_silenced", call: 7, silenced: true });
+    expect(call.microphoneNotice()).toBe(MICROPHONE_TAKEN);
+    expect(notices).toEqual([MICROPHONE_TAKEN]);
+    // Another call's, or a silenced that is not a boolean: ignored.
+    tell({ event: "call_microphone_silenced", call: 8, silenced: false });
+    tell({ event: "call_microphone_silenced", call: 7, silenced: "no" });
+    expect(call.microphoneNotice()).toBe(MICROPHONE_TAKEN);
+    tell({ event: "call_microphone_silenced", call: 7, silenced: false });
+    expect(call.microphoneNotice()).toBeNull();
+    expect(lines).toContain(
+      "call 7: the Roamgate app has its microphone again",
+    );
     call.stop();
   });
 

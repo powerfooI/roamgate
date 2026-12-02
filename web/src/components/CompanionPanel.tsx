@@ -58,7 +58,7 @@ import { CompanionMemories } from "./CompanionMemories";
 import {
   CallAppButton,
   CallOutputButton,
-  useMicrophonePausedByPhone,
+  useMicrophoneNotice,
 } from "./CallOutputButton";
 import { CloseButton } from "./CloseButton";
 import { focusDialogElement } from "./dialogFocus";
@@ -359,7 +359,7 @@ export function CompanionPanel({
   useAllServerAgentSessions(true);
   const fronting = useSyncExternalStore(subscribeVoiceFronting, voiceFronting);
   const reading = useCompanionReading();
-  const microphonePaused = useMicrophonePausedByPhone();
+  const microphoneNotice = useMicrophoneNotice();
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const composerRef = useRef<HTMLDivElement | null>(null);
   // Opened without a call: the answers that came while the user was away
@@ -469,8 +469,8 @@ export function CompanionPanel({
             <h2>{name}</h2>
             <p>
               {call.open
-                ? microphonePaused
-                  ? "In a call, microphone paused by the phone: "
+                ? microphoneNotice
+                  ? `In a call, ${microphoneNotice.charAt(0).toLowerCase()}${microphoneNotice.slice(1)}: `
                   : call.muted
                     ? "In a call, muted: "
                     : "In a call: "

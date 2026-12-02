@@ -1,0 +1,126 @@
+name: the app carrying a call says another app took its microphone, and gave it back
+family: voice
+description: >
+  The app carries the call; the page listens on the call's microphone.
+  The app says Android gave the microphone to another app: the page is
+  told, and the utterance ends at once with what was heard (no stall
+  waited for). It says the microphone is back: the page is told, and the
+  next listening on the call is told when its stream stalls again.
+server:
+  env:
+    {
+      HTTPS_PROXY: "http://127.0.0.1:9",
+      https_proxy: "http://127.0.0.1:9",
+      ROAMGATE_VOICE_DEBUG: "1",
+    }
+  files:
+    .config/roamgate/voice.json:
+      json:
+        {
+          helper: "${BIN}/roamgate-voice",
+          whisper_model: "${BIN}/roamgate-voice",
+          kokoro_model: "${BIN}/roamgate-voice",
+          kokoro_voices: "${BIN}/roamgate-voice",
+        }
+  fakes:
+    roamgate-voice:
+      replies:
+        call_start: { rate: 48000, channels: 2, music: false }
+      events:
+        listen_finish:
+          - { event: final, session: $session, text: heard before it went }
+steps:
+  - login: {}
+  - connect: { name: page, path: /api/voice/ws }
+  - send: { op: call_audio, on: true }
+    socket: page
+  - expect_push: "event:call_audio"
+    socket: page
+    message: { event: call_audio, webrtc: true }
+    save: { call: /call }
+  - send: { op: call_handoff, call: "${call}" }
+    socket: page
+  - expect_push: "event:call_handoff"
+    socket: page
+    message: { event: call_handoff, call: "${call}", handoff: "{{string}}" }
+    save: { handoff: /handoff }
+  - http: POST /api/voice/call/handoff
+    cookie: false
+    body: { handoff: "${handoff}" }
+    expect: { status: 200, json: { call: "${call}", carrier: "{{string}}" } }
+    save: { carrier: /json/carrier }
+  - connect: { name: app, path: /api/voice/ws }
+  - send:
+      {
+        op: call_carry,
+        call: "${call}",
+        carrier: "${carrier}",
+        legs: [microphone, replies],
+      }
+    socket: app
+  - expect_push: "event:call_carry"
+    socket: app
+    message: { event: call_carry, call: "${call}", ok: true }
+  - expect_push: "event:call_carrier"
+    socket: page
+    message: { event: call_carrier, call: "${call}", state: joined }
+  - send: { op: listen, call: "${call}" }
+    socket: page
+  - expect_push: "event:listening"
+    socket: page
+    save: { session: /session }
+  # Only the app carrying the call says so.
+  - send: { op: call_microphone_silenced, call: "${call}", silenced: true }
+    socket: page
+  # Another app has the microphone: told, and the utterance ends now.
+  - send: { op: call_microphone_silenced, call: "${call}", silenced: true }
+    socket: app
+  - expect_push: "event:call_microphone_silenced"
+    socket: page
+    message:
+      {
+        event: call_microphone_silenced,
+        call: "${call}",
+        silenced: true,
+        $exact: true,
+      }
+  - expect_push: "event:final"
+    socket: page
+    message: { event: final, session: "${session}", text: heard before it went }
+  - expect_log:
+      {
+        contains:
+          [
+            "another app has the call's microphone, the utterance ends with what was heard",
+          ],
+      }
+  # The page listens again meanwhile: nothing stalls while it is away.
+  - send: { op: listen, call: "${call}" }
+    socket: page
+  - expect_push: "event:listening"
+    socket: page
+    save: { next: /session }
+  - advance: 5000
+  - expect_log:
+      { contains: ["no audio from the call's microphone, another app has it"] }
+  # The microphone is back: told, and the listening watches its stream.
+  - send: { op: call_microphone_silenced, call: "${call}", silenced: false }
+    socket: app
+  - expect_push: "event:call_microphone_silenced"
+    socket: page
+    message:
+      {
+        event: call_microphone_silenced,
+        call: "${call}",
+        silenced: false,
+        $exact: true,
+      }
+  - advance: 5000
+  - expect_push: "event:stalled"
+    socket: page
+    message: { event: stalled, session: "${next}", $exact: true }
+  - assert_file:
+      path: "${ROOT}/fakes/roamgate-voice.frames.jsonl"
+      jsonl:
+        $contains:
+          - { op: listen_finish, session: "${session}" }
