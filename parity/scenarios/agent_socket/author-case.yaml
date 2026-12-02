@@ -1,0 +1,90 @@
+name: an agent's answer counts whatever the case it signs its name in
+family: review
+description: >
+  A review registered for the agent "claude" whose answers are signed
+  "Claude": the thread it answered no longer waits for it, a second word
+  from it is refused as its own last comment, and it edits its own
+  comment whatever the case it names itself in.
+server:
+  herdr:
+    workspaces: [{ workspace_id: w1, label: repo }]
+    panes:
+      [
+        {
+          pane_id: "w1:p1",
+          workspace_id: w1,
+          cwd: "${ROOT}/repo",
+          agent: claude,
+        },
+      ]
+steps:
+  - sh: |
+      export GIT_AUTHOR_DATE=2025-12-31T12:00:00Z GIT_COMMITTER_DATE=2025-12-31T12:00:00Z
+      git init -q repo && cd repo
+      printf 'one\n' > f.txt && git add f.txt && git commit -qm init
+      git checkout -qb feature && printf 'two\n' > f.txt && git commit -qam change
+  - login: {}
+  - connect: {}
+  - agent: open
+    body:
+      {
+        cwd: "${ROOT}/repo",
+        agent: claude,
+        pane: "w1:p1",
+        range: main..feature,
+      }
+    expect: { status: 200, json: { session: { agent: { name: claude } } } }
+    save: { session: /json/session/id }
+  - call: review.thread.add
+    params:
+      {
+        session_id: "${session}",
+        kind: discussion,
+        text: Please rename this,
+        anchor: { path: f.txt, line: 1 },
+      }
+    save: { thread: /result/id, comment: /result/comments/0/id }
+  - agent: waiting
+    body: { pane: "w1:p1" }
+    expect:
+      {
+        status: 200,
+        json: { reviews: [{ threads: [{ id: "${thread}" }] }] },
+      }
+  - agent: reply
+    body:
+      {
+        cwd: "${ROOT}/repo",
+        agent: Claude,
+        session: "${session}",
+        comment: "${comment}",
+        text: Renamed,
+      }
+    expect: { status: 200, json: { id: "${thread}" } }
+    save: { answer: /json/comments/1/id }
+  - agent: waiting
+    body: { pane: "w1:p1" }
+    expect: { status: 200, json: { reviews: [] } }
+  - agent: reply
+    body:
+      {
+        cwd: "${ROOT}/repo",
+        agent: claude,
+        session: "${session}",
+        comment: "${comment}",
+        text: A second word,
+      }
+    expect: { status: 409 }
+  - agent: edit
+    body:
+      {
+        cwd: "${ROOT}/repo",
+        agent: CLAUDE,
+        session: "${session}",
+        comment: "${answer}",
+        text: Renamed it,
+      }
+    expect: { status: 200 }
+  - agent: waiting
+    body: { pane: "w1:p1" }
+    expect: { status: 200, json: { reviews: [] } }

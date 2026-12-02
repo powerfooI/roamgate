@@ -1537,7 +1537,13 @@ impl WorkService {
             agent_name_of(meta)
         };
         let own = old.as_ref().is_some_and(|old| {
-            old.author == author || (meta.is_agent() && meta.caller.as_ref() == Some(&old.author))
+            // Agent names match whatever their case, as review authors do.
+            old.author.to_lowercase() == author.to_lowercase()
+                || (meta.is_agent()
+                    && meta
+                        .caller
+                        .as_ref()
+                        .is_some_and(|caller| caller.to_lowercase() == old.author.to_lowercase()))
         });
         match (&current, &old) {
             (Some(_), Some(old)) if own => {

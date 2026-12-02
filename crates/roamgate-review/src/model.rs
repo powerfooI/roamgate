@@ -17,6 +17,13 @@ use serde_json::{Map, Value};
 /// The user is `you`; an agent signs with its own name.
 pub const REVIEW_USER: &str = "you";
 
+/// Whether two authors are the same writer. Agent names are matched without
+/// regard to case (a session registered as "claude" answers as "Claude");
+/// no agent may be named `you` in any case, so the user never matches one.
+pub fn same_author(a: &str, b: &str) -> bool {
+    a == b || a.to_lowercase() == b.to_lowercase()
+}
+
 /// The path comments on a commit message are anchored to.
 pub const COMMIT_MESSAGE_PATH: &str = ":commit-message";
 
@@ -735,19 +742,18 @@ pub fn thread_needs_answer(thread: &ReviewThread, agent: &str, suggestions: bool
     let Some(last) = thread.comments.last() else {
         return false;
     };
-    if last.author != agent {
+    if !same_author(&last.author, agent) {
         return true;
     }
     let answered = thread
         .comments
         .iter()
-        .filter(|comment| comment.author == agent)
+        .filter(|comment| same_author(&comment.author, agent))
         .map(|comment| comment.updated_at.as_str())
         .fold("", |latest, at| if at > latest { at } else { latest });
-    thread
-        .comments
-        .iter()
-        .any(|comment| comment.author != agent && comment.updated_at.as_str() > answered)
+    thread.comments.iter().any(|comment| {
+        !same_author(&comment.author, agent) && comment.updated_at.as_str() > answered
+    })
 }
 
 /// The user's comments in a thread the agent has not had (unheardComments).
@@ -893,6 +899,19 @@ mod tests {
         draft.comments[0].body = "```suggestion\nx\n```".into();
         assert!(thread_needs_answer(&draft, "claude", true));
         assert!(!thread_needs_answer(&draft, "claude", false));
+    }
+
+    #[test]
+    fn an_answer_counts_whatever_the_case_of_the_agent_name() {
+        let mut open = thread("discussion", vec![comment("a", REVIEW_USER, "1")]);
+        open.comments.push(comment("b", "Claude", "2"));
+        assert!(!thread_needs_answer(&open, "claude", false));
+        assert!(!thread_needs_answer(&open, "CLAUDE", false));
+        assert!(thread_needs_answer(&open, "codex", false));
+        open.comments[0].updated_at = "3".into();
+        assert!(thread_needs_answer(&open, "claude", false));
+        assert!(same_author("Claude", "claude"));
+        assert!(!same_author("Claude", REVIEW_USER));
     }
 
     #[test]

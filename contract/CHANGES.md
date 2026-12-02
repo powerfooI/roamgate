@@ -6,6 +6,22 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.71
+
+inventory: 294c0b96b2739383e846401f5591177c8627365b456c6e60f5c11df5167ad473
+
+An agent's name is matched without regard to case where a review compares
+a comment's author with an agent.
+
+- behaviour: a thread answered by its agent under a name cased otherwise
+  than the review's agent (`claude` registered, `Claude` signed) no longer
+  waits for it (`waiting`, `stop_check`, `watch`, delivery); the agent's
+  own last comment, its edits and deletes, and the drafts a review request
+  replaces match its name in any case. Scenario:
+  `parity/scenarios/agent_socket/author-case.yaml`. Family: review.
+- behaviour: a work item comment an agent rewrites is its own whatever the
+  case of its name. Family: work.
+
 ## 1.70
 
 inventory: 294c0b96b2739383e846401f5591177c8627365b456c6e60f5c11df5167ad473

@@ -197,7 +197,7 @@ impl ReviewService {
         let writer = author(field(params, "author"))?;
         if writer != REVIEW_USER
             && let Some(last) = thread.comments.last()
-            && last.author == writer
+            && crate::model::same_author(&last.author, &writer)
         {
             let short = crate::js::head16(&last.id, 8);
             return Err(ReviewError::status(
@@ -269,7 +269,7 @@ impl ReviewService {
         let mut thread = state.threads[&target.id][&located.thread_id].clone();
         let writer = author(field(params, "author"))?;
         let comment = &thread.comments[located.index];
-        if writer != REVIEW_USER && comment.author != writer {
+        if writer != REVIEW_USER && !crate::model::same_author(&comment.author, &writer) {
             return Err(ReviewError::status(
                 "an agent can only edit its own comments",
                 403,
@@ -318,7 +318,9 @@ impl ReviewService {
         )?;
         let mut thread = state.threads[&owner.id][&located.thread_id].clone();
         let writer = author(field(params, "author"))?;
-        if writer != REVIEW_USER && thread.comments[located.index].author != writer {
+        if writer != REVIEW_USER
+            && !crate::model::same_author(&thread.comments[located.index].author, &writer)
+        {
             return Err(ReviewError::status(
                 "an agent can only delete its own comments",
                 403,

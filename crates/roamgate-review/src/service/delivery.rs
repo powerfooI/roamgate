@@ -1256,7 +1256,12 @@ impl ReviewService {
             let previous: Vec<String> = state
                 .thread_list(&id)
                 .into_iter()
-                .filter(|t| t.kind == "draft" && t.comments.iter().all(|c| c.author == name))
+                .filter(|t| {
+                    t.kind == "draft"
+                        && t.comments
+                            .iter()
+                            .all(|c| crate::model::same_author(&c.author, &name))
+                })
                 .map(|t| t.id)
                 .collect();
             (state.sessions[&id].clone(), previous)
@@ -1293,7 +1298,11 @@ impl ReviewService {
                 .threads
                 .get(&id)
                 .and_then(|m| m.get(&thread))
-                .is_some_and(|t| t.comments.iter().all(|c| c.author == name));
+                .is_some_and(|t| {
+                    t.comments
+                        .iter()
+                        .all(|c| crate::model::same_author(&c.author, &name))
+                });
             if theirs {
                 state.threads_of(&id).shift_remove(&thread);
                 inner.delete_thread_row(&thread);
