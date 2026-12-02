@@ -130,7 +130,10 @@ steps:
   - advance: 40000
   - advance: 40000
   - expect_log:
-      { contains: "the pane holder is gone; the conversation stays, stopped", within_ms: 20000 }
+      {
+        contains: "the pane holder is gone; the conversation stays, stopped",
+        within_ms: 20000,
+      }
   - call: agent_chat.state
     params:
       pane_id: p1
@@ -150,7 +153,10 @@ steps:
     advance_every: 200
     within_ms: 30000
   - expect_log:
-      { contains: "the pane holder is gone; it starts again in the pane's shell", within_ms: 20000 }
+      {
+        contains: "the pane holder is gone; it starts again in the pane's shell",
+        within_ms: 20000,
+      }
   - expect_push: event:agent_chat.result
     within_ms: 20000
     message:

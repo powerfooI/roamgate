@@ -87,6 +87,12 @@ steps:
     reply:
       {
         items:
-          [{ id: "${item}", state: you, owner: { session: legacy-default/p1 } }],
+          [
+            {
+              id: "${item}",
+              state: you,
+              owner: { session: legacy-default/p1 },
+            },
+          ],
       }
     retry: 10000

@@ -47,10 +47,7 @@ steps:
   - agent: waiting
     body: { pane: "w1:p1" }
     expect:
-      {
-        status: 200,
-        json: { reviews: [{ threads: [{ id: "${thread}" }] }] },
-      }
+      { status: 200, json: { reviews: [{ threads: [{ id: "${thread}" }] }] } }
   - agent: reply
     body:
       {
