@@ -356,9 +356,22 @@ fn only_toolsearch_built_in_no_hooks_every_call_asked_of_roamgate() {
             "mcp__claude_ai_WhatsApp"
         ])
     );
+    // A long MCP result (a whole transcript) reaches the job whole.
+    assert_eq!(
+        settings["env"]["MAX_MCP_OUTPUT_TOKENS"],
+        json!(MAX_MCP_OUTPUT_TOKENS)
+    );
     // Never the user's own permission mode, never bypassed.
     assert!(!args.contains(&"--dangerously-skip-permissions".to_owned()));
     assert!(!args.contains(&"--allowedTools".to_owned()));
+}
+
+#[test]
+fn jobs_use_a_long_result_whole() {
+    assert!(TOOLS_SYSTEM_PROMPT.contains(
+        "get the rest the same way before answering about the whole, never from the part alone"
+    ));
+    assert!(TOOLS_SYSTEM_PROMPT.contains("when something stays cut, say so"));
 }
 
 #[test]
