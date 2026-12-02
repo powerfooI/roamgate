@@ -461,6 +461,18 @@ async fn claude_to_agy_gives_the_history_once_and_a_restart_mid_switch_leaves_on
     assert_eq!(switched["ok"], true);
     assert_eq!(switched["agent"], "agy");
     assert_eq!(switched["reused_session"], false);
+    // The reply and `backend_switched` name the session the lease named
+    // when the switch began: none, AGY names its own (the state says it
+    // once it has).
+    assert_eq!(switched["session_id"], Value::Null);
+    let switched_event = events
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|e| e.get("data").and_then(|d| d.get("type")) == Some(&json!("backend_switched")))
+        .cloned()
+        .expect("backend_switched");
+    assert_eq!(switched_event["data"]["session_id"], Value::Null);
     let work_session = switched["work_session_id"].as_str().unwrap().to_owned();
     assert_eq!(spawner.count(), 2);
 

@@ -3000,7 +3000,10 @@ out with the native session that holds them; the switch logs what it
 carried (`bytes`, `prior_messages`, `prior_condensed`)
 (`starting_replacement`); then the messages sent meanwhile follow, once,
 and browsers get `backend_switched` with the new agent's capabilities. The
-lease keeps each agent's terminal flags apart (`agent_terminal_args`). A
+lease keeps each agent's terminal flags apart (`agent_terminal_args`). The
+answer and `backend_switched` carry the `session_id` the lease named
+before the incoming agent's first message: null for an agent that names
+its own sessions (AGY's new one), which the state says once it has. A
 switch that fails before the incoming agent started gives the conversation
 back to the outgoing one. A restart mid-switch, before any process starts,
 gives it to the agent the lease names: undone before the lease moved,

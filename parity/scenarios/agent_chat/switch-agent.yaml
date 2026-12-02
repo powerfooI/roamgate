@@ -100,15 +100,14 @@ steps:
   - await: to-agy
     advance_every: 200
     within_ms: 30000
-    # session_id is null until AGY names its session, which may come
-    # before or after the reply (it races the reply on base too): either
-    # null or AGY's id; agent_chat.state below pins the id.
+    # session_id is the one the lease named before AGY's first message:
+    # null, AGY names its own (agent_chat.state below says it once it has).
     reply:
       {
         ok: true,
         from_agent: claude,
         agent: agy,
-        session_id: "{{any}}",
+        session_id: null,
         reused_session: false,
         from_seq: 1,
       }

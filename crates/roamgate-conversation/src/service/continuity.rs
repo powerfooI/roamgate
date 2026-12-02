@@ -693,13 +693,10 @@ impl Inner {
                 .send(&queued.text, queued.images, Some(queued.id))
                 .await;
         }
-        // None until an agent that names its sessions has.
-        let session_id = self
-            .lease(pane_id)
-            .and_then(|l| lease_str(&l, "session_id").map(str::to_owned))
-            .unwrap_or(native)
-            .clone();
-        let session_id = (session_id != crate::driver::UNNAMED_SESSION_ID).then_some(session_id);
+        // The session the lease named for the incoming agent before its
+        // first message: none for an agent that names its own sessions,
+        // which it may do before this answers (the state says it then).
+        let session_id = (native != crate::driver::UNNAMED_SESSION_ID).then_some(native);
         let reused = bootstrap.reused_execution_id.is_some();
         self.log(
             "conversation moved to another agent",
