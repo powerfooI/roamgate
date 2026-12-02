@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#080b12" />
     <meta
       name="description"
-      content="Roamgate is an open-source browser workspace for your coding agents. One native binary for Linux, macOS, and Windows to control terminals, chat with Claude, AGY, and other agents, review branches, merge requests, and rendered files with them, track work on a board, and reach every machine from desktop or mobile."
+      content="Roamgate is an open-source browser workspace for your coding agents. Control terminals, chat with Claude, AGY, and other agents, review branches, merge requests, and rendered files with them, track work on a board, and reach every machine from desktop or mobile."
     />
     <meta property="og:type" content="website" />
     <meta
@@ -185,8 +185,8 @@
             <span>What waits on you, what agents are doing</span>
           </div>
           <div>
-            <strong>Native</strong>
-            <span>One Rust binary, local or over SSH</span>
+            <strong>Anywhere</strong>
+            <span>Linux, macOS and Windows, local or over SSH</span>
           </div>
         </div>
       </section>
@@ -202,9 +202,8 @@
               <li>In another terminal, <code>roamgate url</code> prints the login link, <code>http://localhost:8787/?token=...</code>. Open it: the token in it logs you in.</li>
             </ol>
             <p class="install-platforms">
-              Native builds for Linux (x86-64, ARM64, and musl), macOS (Intel
-              and Apple Silicon), and Windows (x86-64 and ARM64, no WSL
-              needed). <code>roamgate update</code> updates in place.
+              Runs on Linux, macOS and Windows, no WSL needed.
+              <code>roamgate update</code> keeps it current.
             </p>
             <div class="install-actions">
               <a
@@ -1000,7 +999,7 @@
             </div>
             <h3>Roamgate connects locally or over SSH</h3>
             <p>
-              Run one native binary; the installer brings what it needs.
+              Run Roamgate; the installer brings what it needs.
               It bridges terminals, files, Git operations, and session
               records.
             </p>
@@ -1084,52 +1083,6 @@
             </p>
           </li>
         </ul>
-      </section>
-
-      <section class="section shell" id="native" aria-labelledby="native-title">
-        <div class="section-heading reveal">
-          <div>
-            <p class="kicker">Now native</p>
-            <h2 id="native-title">Rewritten in Rust. Nothing else to learn.</h2>
-          </div>
-          <p>
-            Roamgate's server is now one native <code>roamgate</code> binary
-            written in Rust, with the web app built in. Same features, same
-            commands, and the same files on disk: update and carry on.
-          </p>
-        </div>
-        <ul class="feature-list feature-list-row reveal">
-          <li>
-            <h3>One binary, no runtime</h3>
-            <p>
-              The server, its core, and the web app ship in a single
-              executable for Linux, macOS, and Windows, x86-64 and ARM64, with
-              the Ranger model helper bundled beside it. There is no Bun or
-              Node runtime to install.
-            </p>
-          </li>
-          <li>
-            <h3>Your data, as it is</h3>
-            <p>
-              Settings, connections, reviews, the Work board, and history are
-              read from the same files, in place. Nothing to migrate or
-              export.
-            </p>
-          </li>
-          <li>
-            <h3>Lighter and faster</h3>
-            <p>
-              Terminal output reaches the browser with lower latency, and the
-              server needs far less CPU and memory than the previous one. A
-              parity suite holds its behaviour.
-            </p>
-          </li>
-        </ul>
-        <p class="native-note reveal">
-          Ranger's models other than Claude Code run through a bundled
-          <code>roamgate-pi</code> helper that ships in the same archive, and
-          voice stays an optional helper you build when you want it.
-        </p>
       </section>
 
       <section class="section mobile-section" id="mobile">
