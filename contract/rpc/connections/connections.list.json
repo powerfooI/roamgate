@@ -24,6 +24,15 @@
             "control_socket_path": {
               "type": "string"
             },
+            "error": {
+              "type": "object",
+              "properties": {
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": ["message"]
+            },
             "generation": {
               "type": "number"
             },

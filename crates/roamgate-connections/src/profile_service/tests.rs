@@ -960,19 +960,95 @@ async fn starts_default_and_auto_connect_profiles_independently_and_isolates_fai
     );
     let bootstrap = load(&store, false);
     let manager = manager(&bootstrap.default_connection_id);
+    let timers = Timers::default();
     let service = make_service(
         &manager,
         &store,
         bootstrap,
         runtime_factory(Created::default()),
         unused_probe(),
-        ConnectionRetryOptions::default(),
+        timers.retry(),
     );
 
     service.start_configured().await;
     assert_eq!(state(&manager, "alpha"), ConnectionState::Ready);
     assert_eq!(state(&manager, "beta"), ConnectionState::Ready);
-    assert_eq!(state(&manager, "bad-start"), ConnectionState::Error);
+    // The failed local connection waits for its retry; the others are
+    // left alone.
+    assert_eq!(state(&manager, "bad-start"), ConnectionState::Reconnecting);
+    assert_eq!(timers.len(), 1);
+    service.stop_supervision();
+}
+
+/// A local profile whose Herdr socket answers only after the first
+/// attempts (Roamgate started before Herdr at boot) ends up connected,
+/// with the SSH profiles' backoff and no attempt cap; on a Unix socket or
+/// a Windows named pipe alike, as the runtime reports both the same way.
+#[tokio::test]
+async fn retries_a_local_profile_until_its_herdr_socket_appears() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = persisted_store(&dir, &registry(2, "desktop", vec![local("desktop", true)]));
+    let bootstrap = load(&store, false);
+    let manager = manager("desktop");
+    let created = Created::default();
+    let timers = Timers::default();
+    let socket_up = Arc::new(AtomicBool::new(false));
+    let up = socket_up.clone();
+    let service = make_service(
+        &manager,
+        &store,
+        bootstrap,
+        factory(created.clone(), move |_| {
+            let up = up.clone();
+            Behaviour {
+                transport: Some(Arc::new(move |_| {
+                    let up = up.load(Ordering::SeqCst);
+                    Box::pin(async move {
+                        if up {
+                            Ok(())
+                        } else {
+                            Err(RuntimeError::new(
+                                "connect ENOENT /run/user/1000/herdr/herdr.sock",
+                            ))
+                        }
+                    })
+                })),
+                ..Behaviour::default()
+            }
+        }),
+        unused_probe(),
+        ConnectionRetryOptions {
+            base_delay_ms: Some(100),
+            max_delay_ms: Some(400),
+            random: fixed(0.0),
+            schedule: Some(timers.schedule()),
+            ..ConnectionRetryOptions::default()
+        },
+    );
+
+    service.start_configured().await;
+    assert_eq!(state(&manager, "desktop"), ConnectionState::Reconnecting);
+    assert_eq!(timers.delays(), [50]);
+    // Herdr is still not up: the backoff grows to its cap and keeps going.
+    for (index, delay) in [(1, 100), (2, 200), (3, 200)] {
+        timers.fire(index - 1);
+        wait_until(|| timers.len() == index + 1).await;
+        assert_eq!(timers.delay(index), delay);
+        assert_eq!(state(&manager, "desktop"), ConnectionState::Reconnecting);
+    }
+
+    socket_up.store(true, Ordering::SeqCst);
+    timers.fire(3);
+    wait_until(|| state(&manager, "desktop") == ConnectionState::Ready).await;
+    assert_eq!(created_for(&created, "desktop").len(), 5);
+
+    // Connected: the backoff resets once the connection holds.
+    let stable = timers.len() - 1;
+    assert_eq!(timers.delay(stable), 30_000);
+    // A disconnect ends the supervision of a local connection too.
+    service.disconnect(json!("desktop")).await.unwrap();
+    assert!(!service.will_retry("desktop", &transient()));
+    assert!(timers.cancelled(stable));
 }
 
 #[tokio::test]

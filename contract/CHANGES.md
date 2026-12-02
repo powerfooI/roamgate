@@ -6,6 +6,21 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.69
+
+inventory: 294c0b96b2739383e846401f5591177c8627365b456c6e60f5c11df5167ad473
+
+A local connection is supervised like an SSH one.
+
+- A local connection whose Herdr does not answer (a boot that starts
+  Roamgate before Herdr, on a Unix socket or a Windows named pipe) is no
+  longer left in `error`: it is `reconnecting` and retried with the same
+  capped exponential backoff, with no attempt limit, until it connects or
+  the user disconnects or removes it. Family: connections.
+- rpc: `connections.list`: an item's `error` (`message`), the last
+  failure of a connection that is reconnecting or in error, now in the
+  schema. Family: connections.
+
 ## 1.68
 
 inventory: 294c0b96b2739383e846401f5591177c8627365b456c6e60f5c11df5167ad473

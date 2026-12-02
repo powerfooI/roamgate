@@ -120,6 +120,9 @@ pub struct ServerSpec {
     /// More fake Herdrs by id (run.rs RunOptions::herdrs).
     #[serde(default)]
     pub herdrs: BTreeMap<String, Value>,
+    /// Ids of `herdrs` that start only at a `herdr_start: <id>` step.
+    #[serde(default)]
+    pub herdrs_later: Vec<String>,
     #[serde(default)]
     /// Epoch milliseconds, or `now` (the real time at the start: for
     /// cases comparing the clock with real file times).
@@ -165,6 +168,7 @@ impl Default for ServerSpec {
             env: BTreeMap::new(),
             herdr: None,
             herdrs: BTreeMap::new(),
+            herdrs_later: Vec::new(),
             epoch: None,
             files: BTreeMap::new(),
             fakes: BTreeMap::new(),
@@ -280,6 +284,12 @@ pub fn options(scenario: &Scenario) -> Result<RunOptions> {
             id.clone(),
             serde_json::from_value(seed.clone()).with_context(|| format!("server.herdrs.{id}"))?,
         );
+    }
+    for id in &scenario.server.herdrs_later {
+        if !options.herdrs.contains_key(id) {
+            bail!("server.herdrs_later: {id} is not one of server.herdrs");
+        }
+        options.herdrs_later.insert(id.clone());
     }
     for (path, spec) in &scenario.server.files {
         options.files.push(seed_file(path, spec)?);
@@ -633,6 +643,7 @@ impl Runner {
             "expect_now",
             "herdr_emit",
             "herdr_seed",
+            "herdr_start",
             "herdr_notify",
             "herdr_endpoint",
             "herdr_calls",
@@ -716,6 +727,12 @@ impl Runner {
                 .run
                 .fake_herdr(get(&step, "herdr").and_then(Value::as_str))?
                 .notify(&step["herdr_notify"]),
+            "herdr_start" => {
+                let id = get(&step, "herdr_start")
+                    .and_then(Value::as_str)
+                    .context("herdr_start: a fake Herdr's id")?;
+                self.run.start_herdr(id).await
+            }
             "herdr_seed" => {
                 let seed: HerdrSeed = serde_json::from_value(step["herdr_seed"].clone())?;
                 self.run

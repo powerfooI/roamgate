@@ -7,7 +7,7 @@
 //! checkout's debug `roamgate`, built once per test process);
 //! `ROAMGATE_SERVER_CWD` its working directory.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
@@ -106,6 +106,9 @@ pub struct RunOptions {
     /// and `${HERDR_<id>_CLIENT}` in seeded files and variables (for
     /// connection profiles).
     pub herdrs: BTreeMap<String, HerdrSeed>,
+    /// Ids of `herdrs` whose fake Herdr is not up at the start: it starts
+    /// at a `herdr_start` step (a Herdr that answers after the server).
+    pub herdrs_later: BTreeSet<String>,
     pub epoch_ms: i64,
     /// Files to write before the start, by path relative to HOME.
     pub files: Vec<SeedFile>,
@@ -133,6 +136,7 @@ impl Default for RunOptions {
             env: BTreeMap::new(),
             herdr: Some(HerdrSeed::default()),
             herdrs: BTreeMap::new(),
+            herdrs_later: BTreeSet::new(),
             epoch_ms: DEFAULT_EPOCH_MS,
             files: Vec::new(),
             fakes: BTreeMap::new(),
@@ -144,6 +148,30 @@ impl Default for RunOptions {
             clock: true,
         }
     }
+}
+
+/// Gives a fake Herdr's terminal panes their shell: the server's
+/// environment `pane_env` with that Herdr's socket.
+fn attach_pane_shell(
+    fake: &FakeHerdr,
+    pane_env: &BTreeMap<String, String>,
+    bin: &Path,
+    root: &Path,
+) {
+    let mut env = pane_env.clone();
+    env.insert(
+        "HERDR_SOCKET_PATH".into(),
+        fake.control.to_string_lossy().into_owned(),
+    );
+    fake.attach_shell(crate::fakes::herdr_panes::Shell {
+        env,
+        bin: bin.to_path_buf(),
+        dir: fake
+            .control
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| root.to_path_buf()),
+    });
 }
 
 #[derive(Debug, Clone)]
@@ -174,6 +202,10 @@ pub struct Run {
     pub cwd: PathBuf,
     pub herdr: Option<FakeHerdr>,
     pub herdrs: BTreeMap<String, FakeHerdr>,
+    /// The fake Herdrs a `herdr_start` step starts, their seeds expanded.
+    later_herdrs: BTreeMap<String, HerdrSeed>,
+    /// What their terminal panes run with (the server's environment).
+    pane_env: BTreeMap<String, String>,
     pub http: FakeHttp,
     /// Everything the server wrote on stdout and stderr, across restarts.
     pub log: Arc<Mutex<String>>,
@@ -502,7 +534,12 @@ impl Run {
             None => None,
         };
         let mut herdrs = BTreeMap::new();
+        let mut later_herdrs = BTreeMap::new();
         for (id, seed) in &options.herdrs {
+            if options.herdrs_later.contains(id) {
+                later_herdrs.insert(id.clone(), expand_seed(seed)?);
+                continue;
+            }
             herdrs.insert(
                 id.clone(),
                 FakeHerdr::start(&root.join(format!("herdr-{id}")), &expand_seed(seed)?).await?,
@@ -634,17 +671,7 @@ impl Run {
         pane_env.remove("ROAMGATE_TEST_CLOCK");
         pane_env.remove("ROAMGATE_TEST_CLOCK_EPOCH");
         for fake in herdr.iter().chain(herdrs.values()) {
-            let mut env = pane_env.clone();
-            env.insert("HERDR_SOCKET_PATH".into(), text(&fake.control));
-            fake.attach_shell(crate::fakes::herdr_panes::Shell {
-                env,
-                bin: bin.clone(),
-                dir: fake
-                    .control
-                    .parent()
-                    .map(Path::to_path_buf)
-                    .unwrap_or_else(|| root.clone()),
-            });
+            attach_pane_shell(fake, &pane_env, &bin, &root);
         }
         Ok(Run {
             _dir: if keep {
@@ -667,6 +694,8 @@ impl Run {
             cwd,
             herdr,
             herdrs,
+            later_herdrs,
+            pane_env,
             http,
             log: Arc::new(Mutex::new(String::new())),
             server: None,
@@ -830,6 +859,19 @@ impl Run {
         let code = status.code();
         self.last_exit = code;
         Ok(code)
+    }
+
+    /// Starts a fake Herdr of `herdrs_later` now, on the sockets its
+    /// profile names.
+    pub async fn start_herdr(&mut self, id: &str) -> Result<()> {
+        let seed = self
+            .later_herdrs
+            .remove(id)
+            .with_context(|| format!("no fake Herdr {id} waits to start"))?;
+        let fake = FakeHerdr::start(&self.root.join(format!("herdr-{id}")), &seed).await?;
+        attach_pane_shell(&fake, &self.pane_env, &self.bin, &self.root);
+        self.herdrs.insert(id.to_owned(), fake);
+        Ok(())
     }
 
     /// The default fake Herdr, or the one of that id.

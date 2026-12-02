@@ -2,9 +2,9 @@
 //! (server/src/connections/profile-service.ts): the profiles the manager
 //! runs at startup (`connections.json`, or the synthetic legacy profile),
 //! their mutations one at a time with rollback when a step fails, the
-//! probes of a profile's Herdr sockets, and the supervision of SSH
-//! profiles that retries a transient failure with bounded exponential
-//! jitter.
+//! probes of a profile's Herdr sockets, and the supervision of every
+//! profile (local or SSH) that retries a transient failure with bounded
+//! exponential jitter.
 //!
 //! The order of the TS service is kept as the manager keeps its own (see
 //! [`crate::manager`]): a mutation takes its place in the queue when it is
@@ -373,7 +373,8 @@ pub type RetrySchedule = Arc<dyn Fn(RetryCallback, u64) -> RetryTimer + Send + S
 /// A number in [0, 1) (`Math.random`).
 pub type RetryRandom = Arc<dyn Fn() -> f64 + Send + Sync>;
 
-/// SSH retry supervision's settings; unset ones are the defaults.
+/// Retry supervision's settings (every connection, local or SSH); unset
+/// ones are the defaults.
 #[derive(Clone, Default)]
 pub struct ConnectionRetryOptions {
     /// 1000 ms.
@@ -636,13 +637,10 @@ impl<R: ConnectionRuntime> ConnectionProfileService<R> {
     /// Whether supervision retries this failure of the connection.
     pub fn will_retry(&self, connection_id: &str, error: &RuntimeError) -> bool {
         let state = self.lock();
-        let is_ssh = state
-            .profiles
-            .get(connection_id)
-            .is_some_and(|entry| entry.profile.is_ssh());
+        let known = state.profiles.contains_key(connection_id);
         let retry = state.retry_states.get(connection_id);
         !state.supervision_stopped
-            && is_ssh
+            && known
             && retry.is_some_and(|retry| {
                 retry.enabled
                     && self
@@ -661,7 +659,7 @@ impl<R: ConnectionRuntime> ConnectionProfileService<R> {
         let _ = self.manager().retire_failed_runtime(connection_id);
     }
 
-    /// Run every pending SSH retry now and restart its backoff, for when the
+    /// Run every pending retry now and restart its backoff, for when the
     /// network has just changed and a peer that was unreachable may be back.
     pub fn retry_now(&self) {
         let ids: Vec<String> = {
@@ -1120,7 +1118,9 @@ impl<R: ConnectionRuntime> ConnectionProfileService<R> {
         Ok(json!({ "ok": true, "default_connection_id": id }))
     }
 
-    /// Starts a connection (with supervision for an SSH one).
+    /// Starts a connection, supervised: a local one whose Herdr does not
+    /// answer yet (a boot that starts Roamgate first) is retried like an
+    /// SSH one, until it connects or the user disconnects it.
     pub fn connect(&self, connection_id: Value) -> BoxFuture<Result<Value, ProfileServiceError>> {
         self.mutate(move |this| {
             Box::pin(async move {
@@ -1173,11 +1173,7 @@ impl<R: ConnectionRuntime> ConnectionProfileService<R> {
 
     fn enable_retry(&self, connection_id: &str) {
         let mut state = self.lock();
-        let is_ssh = state
-            .profiles
-            .get(connection_id)
-            .is_some_and(|entry| entry.profile.is_ssh());
-        if !is_ssh || state.supervision_stopped {
+        if !state.profiles.contains_key(connection_id) || state.supervision_stopped {
             return;
         }
         let retry = state
@@ -1272,11 +1268,10 @@ impl<R: ConnectionRuntime> ConnectionProfileService<R> {
         connection_id: &str,
         reset_retry: bool,
     ) -> BoxFuture<Result<(), RuntimeError>> {
-        let is_ssh = match self.require_profile(connection_id) {
-            Ok(profile) => profile.is_ssh(),
-            Err(error) => return Box::pin(std::future::ready(Err(error))),
-        };
-        if is_ssh && reset_retry {
+        if let Err(error) = self.require_profile(connection_id) {
+            return Box::pin(std::future::ready(Err(error)));
+        }
+        if reset_retry {
             self.enable_retry(connection_id);
         }
         let generation_before_start = match self.manager().status(connection_id) {

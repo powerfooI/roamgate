@@ -638,7 +638,7 @@ impl Inner {
             }
         });
 
-        // A pending SSH retry may wait up to its capped backoff. When the
+        // A pending retry may wait up to its capped backoff. When the
         // network changes, a peer that was unreachable may be back.
         let watch_service = service.clone();
         let watch_logger = connections_logger;
