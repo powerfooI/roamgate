@@ -237,6 +237,12 @@ import { readReviewPlace, writeReviewPlace } from "../reviewPlace";
 import { SPLIT_MIN_WIDTH } from "../reviewPrefs";
 import { setWideDiffs, useWideDiffs } from "../wideDiffs";
 import { renderedWhere } from "../renderedSource";
+import {
+  diffScrollAnchorAt,
+  diffScrollAnchorKeeper,
+  diffScrollAnchorTop,
+  diffScrollFileTop,
+} from "../diffScrollAnchor";
 import "./DiffContentView.css";
 import "./ReviewCard.css";
 
@@ -1824,42 +1830,49 @@ function DiffContentViewInner({
   const continuous = !embedded && (reviewCursor || connectionType !== "ssh");
   const [nearbyKeys, setNearbyKeys] = useState<readonly string[]>([]);
   const updateNearbyRef = useRef<(() => void) | null>(null);
-  const scrollAnchorRef = useRef<{
-    key: string;
-    offset: number;
-    top: number;
-  } | null>(null);
-  const userScrollUntilRef = useRef(0);
+  // The file at the screen's top, kept there while content above it
+  // changes (see diffScrollAnchor).
+  const anchorKeeperRef = useRef(diffScrollAnchorKeeper());
+  /** A scroll of the reader's, a key's or a jump's is about to come. */
+  const intendScroll = useCallback(() => anchorKeeperRef.current.intend(), []);
   const scrollbarPointerActiveRef = useRef(false);
+  /** When the reader last turned the wheel or dragged on the diff. */
+  const wheelAtRef = useRef(Number.NEGATIVE_INFINITY);
+  /**
+   * A jump's scroll: smooth, unless the reader's own scroll is still
+   * going (a smooth scroll would fight it).
+   */
+  const jumpBehavior = useCallback(
+    (): ScrollBehavior =>
+      performance.now() - wheelAtRef.current < 400 ? "auto" : "smooth",
+    [],
+  );
   const lastNavigationRef = useRef<{ key: string; revision: number } | null>(
     null,
   );
   const lastActivationRef = useRef<{ key: string; revision: number } | null>(
     null,
   );
+  /**
+   * Content above the kept file changed: the screen moved by as much, so
+   * that what the reader looks at stays put. Never more: a scroll is the
+   * reader's alone.
+   */
   const restoreScrollAnchor = useCallback(() => {
-    const anchor = scrollAnchorRef.current;
+    const keeper = anchorKeeperRef.current;
+    const anchor = keeper.anchor;
     if (!continuous || !anchor || scrollbarPointerActiveRef.current) return;
     const scroller = sectionRef.current?.querySelector<HTMLElement>(
       ".pierre-diff-scroll",
     );
-    const article = Array.from(
-      scroller?.querySelectorAll<HTMLElement>("[data-diff-entry-key]") ?? [],
-    ).find((candidate) => candidate.dataset.diffEntryKey === anchor.key);
-    if (scroller && article) {
-      const top =
-        article.getBoundingClientRect().top -
-        scroller.getBoundingClientRect().top +
-        scroller.scrollTop;
-      const userScrolling = performance.now() <= userScrollUntilRef.current;
-      // During a gesture compensate only layout changes, preserving native movement.
-      const adjustment = userScrolling
-        ? top - anchor.top
-        : top - scroller.scrollTop + anchor.offset;
-      if (userScrolling) anchor.offset = scroller.scrollTop - anchor.top;
-      anchor.top = top;
-      if (Math.abs(adjustment) > 0.5) scroller.scrollTop += adjustment;
-    }
+    const top = scroller ? diffScrollAnchorTop(scroller, anchor) : null;
+    // Not drawn now: taken again at the next scroll.
+    if (!scroller || top === null) return;
+    const adjustment = keeper.adjust(top, scroller.scrollTop);
+    if (!adjustment) return;
+    scroller.scrollTop += adjustment;
+    // Where the scroller really went (clamped at an end).
+    keeper.take({ ...anchor, top, scrollTop: scroller.scrollTop });
   }, [continuous]);
   const [viewMode, setShownViewMode] = useState<DiffViewMode>(() =>
     loadDiffViewMode(),
@@ -2862,8 +2875,8 @@ function DiffContentViewInner({
           ? deepQuerySelector(activeArticle, selectors)
           : null;
         if (line) {
-          userScrollUntilRef.current = performance.now() + 150;
-          line.scrollIntoView({ behavior: "smooth", block: "center" });
+          intendScroll();
+          line.scrollIntoView({ behavior: jumpBehavior(), block: "center" });
           return;
         }
         attempts += 1;
@@ -2872,7 +2885,7 @@ function DiffContentViewInner({
             ".pierre-diff-scroll",
           );
           if (scroller) {
-            userScrollUntilRef.current = performance.now() + 150;
+            intendScroll();
             const targetLine = target.newLine ?? target.oldLine ?? 1;
             const maxTargetLine = Math.max(
               1,
@@ -2894,7 +2907,7 @@ function DiffContentViewInner({
       };
       requestAnimationFrame(reveal);
     },
-    [activeEntryKey, hunkTargets],
+    [activeEntryKey, hunkTargets, intendScroll, jumpBehavior],
   );
   const completeImagePreview = useCallback(
     (key: string, state: ImagePreviewState) => {
@@ -2913,10 +2926,7 @@ function DiffContentViewInner({
         ...(reviewCursor && !embedded
           ? { hunkSeparators: "simple" as const }
           : {}),
-        onPostRender: () => {
-          if (performance.now() <= userScrollUntilRef.current)
-            restoreScrollAnchor();
-        },
+        onPostRender: () => restoreScrollAnchor(),
       }),
     [
       effectiveViewMode,
@@ -2983,9 +2993,7 @@ function DiffContentViewInner({
       store.notify({ kind: "info", message, autoDismissMs: 2000 }),
     selectionRevision,
     selectedKey: activeEntryKey || null,
-    onScrollTo: () => {
-      userScrollUntilRef.current = performance.now() + 150;
-    },
+    onScrollTo: intendScroll,
     goTo: cursorGoTo,
     skipRow: (row: number) => foldedRowsRef.current.has(row),
     revealRow: (row: number) => revealRowRef.current(row),
@@ -3222,7 +3230,7 @@ function DiffContentViewInner({
     );
     if (!block || !scroll) return;
     // Moved on purpose: the diff's kept place follows it.
-    userScrollUntilRef.current = performance.now() + 150;
+    intendScroll();
     scroll.scrollTo?.({
       top:
         scroll.scrollTop +
@@ -4677,7 +4685,7 @@ function DiffContentViewInner({
         // line; on a line, the cursor's row (false).
         const stop = threadView.cursor ? stopOfKey(threadView.cursor) : null;
         if (!stop) return false;
-        userScrollUntilRef.current = performance.now() + 150;
+        intendScroll();
         stop.scrollIntoView?.({
           block: key === "zt" ? "start" : key === "zb" ? "end" : "center",
         });
@@ -5536,11 +5544,7 @@ function DiffContentViewInner({
     );
     let frame = 0;
     const update = () => {
-      if (
-        !scrollbarPointerActiveRef.current &&
-        performance.now() > userScrollUntilRef.current
-      )
-        restoreScrollAnchor();
+      restoreScrollAnchor();
       const viewport = scroller.getBoundingClientRect();
       const sectionsByKey = new Map(
         renderedSectionsRef.current.map((section) => [section.key, section]),
@@ -5598,8 +5602,10 @@ function DiffContentViewInner({
       { root: scroller, rootMargin: "1000px 0px" },
     );
     for (const article of articles) observer.observe(article);
-    const rememberUserScroll = () => {
-      userScrollUntilRef.current = performance.now() + 150;
+    const rememberUserScroll = intendScroll;
+    const onWheel = () => {
+      wheelAtRef.current = performance.now();
+      intendScroll();
     };
     const onPointerDown = (event: PointerEvent) => {
       if (event.target === scroller) {
@@ -5631,22 +5637,18 @@ function DiffContentViewInner({
       // Above the first file (the review's own threads, gone to or
       // scrolled to): nothing kept in place, a thread opened there grows
       // under the reader's eyes.
+      const keeper = anchorKeeperRef.current;
       if (
         articles[0] &&
         articles[0].getBoundingClientRect().top >
           scroller.getBoundingClientRect().top
-      )
-        scrollAnchorRef.current = null;
-      if (
-        scrollAnchorRef.current &&
-        !scrollbarPointerActiveRef.current &&
-        performance.now() > userScrollUntilRef.current
       ) {
-        // Pierre compensates for line-height changes; keep our file anchor until user input.
+        keeper.take(null);
         schedule();
         return;
       }
-      rememberUserScroll();
+      // Whoever scrolled (the reader, a key, Pierre keeping its line in
+      // place), the place is where the screen is now.
       const viewport = scroller.getBoundingClientRect();
       const atViewportTop = (article: HTMLElement) => {
         const bounds = article.getBoundingClientRect();
@@ -5654,15 +5656,12 @@ function DiffContentViewInner({
       };
       const first =
         [...candidates].find(atViewportTop) ?? articles.find(atViewportTop);
-      if (first)
-        scrollAnchorRef.current = {
-          key: first.dataset.diffEntryKey!,
-          offset: viewport.top - first.getBoundingClientRect().top,
-          top:
-            first.getBoundingClientRect().top -
-            viewport.top +
-            scroller.scrollTop,
-        };
+      // None at the top (between two files): the one kept, measured again.
+      const kept = keeper.anchor?.key;
+      const at =
+        first ??
+        articles.find((article) => article.dataset.diffEntryKey === kept);
+      keeper.take(at ? diffScrollAnchorAt(scroller, at) : null);
       schedule();
     };
     const resizeObserver = new ResizeObserver(() => {
@@ -5674,10 +5673,8 @@ function DiffContentViewInner({
     );
     if (content) resizeObserver.observe(content);
     scroller.addEventListener("scroll", onScroll, { passive: true });
-    scroller.addEventListener("wheel", rememberUserScroll, { passive: true });
-    scroller.addEventListener("touchmove", rememberUserScroll, {
-      passive: true,
-    });
+    scroller.addEventListener("wheel", onWheel, { passive: true });
+    scroller.addEventListener("touchmove", onWheel, { passive: true });
     scroller.addEventListener("pointerdown", onPointerDown);
     window.addEventListener("pointerup", onPointerEnd);
     window.addEventListener("pointercancel", onPointerEnd);
@@ -5686,8 +5683,8 @@ function DiffContentViewInner({
       observer.disconnect();
       resizeObserver.disconnect();
       scroller.removeEventListener("scroll", onScroll);
-      scroller.removeEventListener("wheel", rememberUserScroll);
-      scroller.removeEventListener("touchmove", rememberUserScroll);
+      scroller.removeEventListener("wheel", onWheel);
+      scroller.removeEventListener("touchmove", onWheel);
       scroller.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("pointerup", onPointerEnd);
       window.removeEventListener("pointercancel", onPointerEnd);
@@ -5697,7 +5694,7 @@ function DiffContentViewInner({
       updateNearbyRef.current = null;
       lastVisibleEntryKeyRef.current = null;
     };
-  }, [continuous, restoreScrollAnchor, visibleEntries]);
+  }, [continuous, intendScroll, restoreScrollAnchor, visibleEntries]);
 
   useEffect(() => {
     updateNearbyRef.current?.();
@@ -5720,8 +5717,7 @@ function DiffContentViewInner({
       key: activeEntryKey,
       revision: selectionRevision,
     };
-    scrollAnchorRef.current = null;
-    userScrollUntilRef.current = 0;
+    anchorKeeperRef.current.take(null);
     const frame = requestAnimationFrame(() => {
       const target = Array.from(
         sectionRef.current?.querySelectorAll<HTMLElement>(
@@ -5740,15 +5736,11 @@ function DiffContentViewInner({
         updateNearbyRef.current?.();
         return;
       }
+      // The file's top at the screen's top, kept there.
       if (target && scroller)
-        scrollAnchorRef.current = {
-          key: activeEntryKey,
-          offset: 0,
-          top:
-            target.getBoundingClientRect().top -
-            scroller.getBoundingClientRect().top +
-            scroller.scrollTop,
-        };
+        anchorKeeperRef.current.take(
+          diffScrollFileTop(scroller, activeEntryKey),
+        );
       target?.scrollIntoView({ block: "start" });
       updateNearbyRef.current?.();
     });
@@ -5776,10 +5768,10 @@ function DiffContentViewInner({
       ).find(
         (element) => element.dataset.diffEntryKey === currentSearchEntryKey,
       );
-      userScrollUntilRef.current = performance.now() + 150;
-      target?.scrollIntoView({ block: "start", behavior: "smooth" });
+      intendScroll();
+      target?.scrollIntoView({ block: "start", behavior: jumpBehavior() });
     });
-  }, [currentSearchEntryKey, resourceKey]);
+  }, [currentSearchEntryKey, intendScroll, jumpBehavior, resourceKey]);
 
   const focusSearch = useCallback(() => {
     requestAnimationFrame(() => {
@@ -5801,9 +5793,12 @@ function DiffContentViewInner({
 
   const toggleSectionCollapsed = useCallback(
     (key: string, collapsed: boolean) => {
-      if (!collapsed && scrollAnchorRef.current?.key === key) {
-        scrollAnchorRef.current.offset = 0;
-      }
+      const scroller = sectionRef.current?.querySelector<HTMLElement>(
+        ".pierre-diff-scroll",
+      );
+      // Opened, the kept file: its top at the screen's top.
+      if (!collapsed && scroller && anchorKeeperRef.current.anchor?.key === key)
+        anchorKeeperRef.current.take(diffScrollFileTop(scroller, key));
       setManualCollapseStates((current) => {
         const next = new Map(current);
         next.set(key, !collapsed);
@@ -5950,11 +5945,11 @@ function DiffContentViewInner({
   // The overall comment opened, the diff scrolled down: brought into sight.
   useEffect(() => {
     if (!overallOpen) return;
-    userScrollUntilRef.current = performance.now() + 150;
+    intendScroll();
     sectionRef.current
       ?.querySelector(".diff-review-overall")
       ?.scrollIntoView?.({ block: "nearest" });
-  }, [overallOpen]);
+  }, [intendScroll, overallOpen]);
   // The review's own: its overall comment, the forge's section and the
   // threads on the whole of it, above the first file, scrolled with the
   // diff (only the head stays put, a phone's screen is the diff's).

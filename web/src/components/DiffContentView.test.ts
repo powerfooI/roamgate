@@ -320,6 +320,24 @@ if (process.env.ROAMGATE_DIFF_CONTENT_DOM_TEST !== "1") {
       await resizeContent();
       expect(scroller.scrollTop).toBe(1_310);
 
+      // A wheel whose scroll comes after a long frame (a slow render) is
+      // still the reader's: never undone.
+      scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: 300 }));
+      now += 500;
+      scroller.scrollTop = 1_610;
+      scroller.dispatchEvent(new Event("scroll"));
+      await flushFrames();
+      await resizeContent();
+      await refreshFiles();
+      expect(scroller.scrollTop).toBe(1_610);
+      // A scroll nobody announced (the scrollbar, a find in page): kept.
+      now += 1_000;
+      scroller.scrollTop = 1_400;
+      scroller.dispatchEvent(new Event("scroll"));
+      await flushFrames();
+      await refreshFiles();
+      expect(scroller.scrollTop).toBe(1_400);
+
       expect(
         container.querySelector('[aria-label="Jump to changed file"]'),
       ).toBeNull();
