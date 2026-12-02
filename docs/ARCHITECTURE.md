@@ -499,7 +499,11 @@ workspaces in place and reapplies pushes that overlap an in-flight refresh.
 
 Last step snapshots the checkout when the workspace goes from active to idle.
 Captures include small untracked files and commits made during the turn, use raw
-on-disk bytes (no Git filters), and never touch the user's index.
+on-disk bytes (no Git filters), and never touch the user's index. A tracked
+regular file that a refresh of a private copy of the index finds unchanged
+keeps its indexed blob and is not read again; only changed, untracked,
+sparse, assume-unchanged or unmerged paths are read, so the limits below count
+those files.
 
 `workspace.last_step_completed` notifies browsers after snapshot finalization
 settles, even when capture is unavailable, refused, or fails. It signals a

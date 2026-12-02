@@ -424,12 +424,51 @@ async fn does_not_publish_a_file_that_grows_after_enumeration() {
     let left = snapshot_worktree(&runner, repo.path()).await.unwrap();
     assert_eq!(left.skipped, ["file"]);
     assert_eq!(git(root, &["ls-tree", "-r", "--name-only", &left.tree]), "");
-    // Tracked, it refuses the snapshot: nothing published.
+    // Tracked and changed, it refuses the snapshot: nothing published.
     fs::write(root.join("file"), "small").unwrap();
     git(root, &["add", "file"]);
+    fs::write(root.join("file"), "smaller").unwrap();
     let before = object_files(root);
     assert_fails(capture_with(&runner, repo.path()).await, "file exceeds");
     assert_eq!(object_files(root), before);
+}
+
+#[tokio::test]
+async fn keeps_unchanged_tracked_files_indexed_blobs_without_copying_them() {
+    let repo = repository();
+    let root = &repo.root;
+    let log = tempfile::NamedTempFile::new().unwrap();
+    let logged = shell_quote(log.path().to_str().unwrap());
+    let runner = instrument(move |script| {
+        script.replace(
+            "    file=\"./$path\"\n",
+            &format!("    printf \"%s\\n\" \"$path\" >> {logged}\n    file=\"./$path\"\n"),
+        )
+    });
+    fs::write(root.join("kept"), "indexed\n").unwrap();
+    fs::write(root.join("touched"), "same\n").unwrap();
+    fs::write(root.join("edited"), "aaaa\n").unwrap();
+    git(root, &["add", "kept", "touched", "edited"]);
+    let staged = index(root);
+    // A stat-only change: refreshed in the private index, the same blob.
+    fs::write(root.join("touched"), "same\n").unwrap();
+    // A same-size edit, racily clean in the index: copied.
+    fs::write(root.join("edited"), "bbbb\n").unwrap();
+    fs::write(root.join("untracked"), "new\n").unwrap();
+    let tree = capture_with(&runner, repo.path()).await.unwrap();
+    let show = |path: &str| run_git(root, &["show", &format!("{tree}:{path}")]).stdout;
+    assert_eq!(show("kept"), b"indexed\n");
+    assert_eq!(show("touched"), b"same\n");
+    assert_eq!(show("edited"), b"bbbb\n");
+    assert_eq!(show("untracked"), b"new\n");
+    let mut copied: Vec<String> = fs::read_to_string(log.path())
+        .unwrap()
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    copied.sort();
+    assert_eq!(copied, ["edited", "untracked"]);
+    assert_eq!(index(root), staged);
 }
 
 #[tokio::test]

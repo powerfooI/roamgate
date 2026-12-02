@@ -88,7 +88,8 @@ export GIT_OBJECT_DIRECTORY="$quarantine/objects"
 export GIT_INDEX_FILE="$quarantine/index"
 # Preserve staged gitlinks and skip-worktree metadata without writing the real index.
 if [ -f "$index" ]; then
-  cp "$index" "$GIT_INDEX_FILE"
+  # -p: its timestamp is what tells Git which entries are racily clean.
+  cp -p "$index" "$GIT_INDEX_FILE"
 elif git rev-parse --verify --quiet 'HEAD^{commit}' >/dev/null; then
   git read-tree HEAD
 else
@@ -106,6 +107,39 @@ git check-attr filter --stdin < "$quarantine/quoted-paths" > "$quarantine/attrib
 if grep -Ev ': filter: (unspecified|unset)$' "$quarantine/attributes" > /dev/null; then
   fail 'Git filter attributes are not supported'
 fi
+if [ -n "$(tr -cd '\n\t' < "$quarantine/paths" | tr '\n\t' xx)" ]; then
+  fail 'newline/tab filenames are not supported'
+fi
+# A tracked regular file whose index entry still matches the worktree keeps
+# its indexed blob: it is not read or copied again, which on a large clone
+# is most of the capture's time. The private index's refresh settles
+# stat-only changes; the worktree's .gitattributes are not read there
+# (GIT_ATTR_SOURCE, the empty tree), so a racing edit cannot start a clean
+# filter. Everything else (changed, untracked, sparse, assume-unchanged,
+# unmerged, links) goes through the bounded copy below.
+empty_tree=$(git hash-object -t tree /dev/null)
+GIT_ATTR_SOURCE=$empty_tree git -c core.fsmonitor=false update-index -q --refresh > /dev/null 2>&1 || :
+# Each listing is written whole first: a failing Git must refuse, not
+# leave an empty list behind a pipe.
+GIT_ATTR_SOURCE=$empty_tree git -c core.fsmonitor=false diff-files --name-only -z -- "$@" > "$quarantine/dirty-z"
+tr '\0' '\n' < "$quarantine/dirty-z" > "$quarantine/dirty"
+git ls-files -v -s -z -- "$@" > "$quarantine/listed-z"
+tr '\0' '\n' < "$quarantine/listed-z" > "$quarantine/listed"
+awk -F '\t' -v entries="$quarantine/clean-entries" -v clean="$quarantine/clean" '
+  FILENAME == ARGV[1] { dirty[$0] = 1; next }
+  {
+    path = substr($0, index($0, "\t") + 1)
+    split($1, field, " ")
+    if (field[1] == "H" && field[4] == "0" && (field[2] == "100644" || field[2] == "100755") && !(path in dirty)) {
+      printf "%s %s 0\t%s\n", field[2], field[3], path > entries
+      print path > clean
+    }
+  }' "$quarantine/dirty" "$quarantine/listed"
+: >> "$quarantine/clean"
+: >> "$quarantine/clean-entries"
+tr '\0' '\n' < "$quarantine/paths" |
+  awk 'FILENAME == ARGV[1] { clean[$0] = 1; next } !($0 in clean)' "$quarantine/clean" - |
+  tr '\n' '\0' > "$quarantine/copied-paths"
 # Keep gitlinks without dereferencing their directories. All other symlinks,
 # including symlink ancestors, are refused rather than followed.
 touch "$quarantine/gitlinks"
@@ -181,8 +215,9 @@ xargs -0 sh -c '
     printf "%s\n" "$quarantine/files/$count" >> "$quarantine/blob-paths"
   done
   printf "%s %s\n" "$count" "$total" > "$quarantine/budget"
-' sh < "$quarantine/paths"
+' sh < "$quarantine/copied-paths"
 git read-tree --empty
+tr '\n' '\0' < "$quarantine/clean-entries" | git update-index -z --index-info
 git update-index --index-info < "$quarantine/sparse-entries"
 git update-index -z --index-info < "$quarantine/gitlinks"
 if [ -f "$quarantine/blob-paths" ]; then
