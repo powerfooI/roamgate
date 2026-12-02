@@ -592,18 +592,26 @@ async fn usage_due(cx: &FamilyContext) {
     let home = std::env::var_os("HOME")
         .map(std::path::PathBuf::from)
         .unwrap_or_default();
-    let accounts: Vec<roamgate_accounts::PolledAccount> =
-        profiles_list(&profiles_of(Some(&settings)))
-            .iter()
-            .filter_map(|profile| {
-                let (agent, dir) = account_dir_of(profile, &home)?;
-                Some(roamgate_accounts::PolledAccount {
-                    agent,
-                    id: profile_account_id(profile)?.to_owned(),
-                    dir,
-                })
+    let list = profiles_list(&profiles_of(Some(&settings)));
+    let mut accounts: Vec<roamgate_accounts::PolledAccount> = list
+        .iter()
+        .filter_map(|profile| {
+            let (agent, dir) = account_dir_of(profile, &home)?;
+            Some(roamgate_accounts::PolledAccount {
+                agent,
+                id: profile_account_id(profile)?.to_owned(),
+                dir,
             })
-            .collect();
+        })
+        .collect();
+    // The user's own agy (a plain agy profile) is read too, as `agy/own`.
+    if list.iter().any(is_own_agy) {
+        accounts.push(roamgate_accounts::PolledAccount {
+            agent: roamgate_accounts::AccountAgent::Agy,
+            id: roamgate_accounts::OWN_AGY_ID.to_owned(),
+            dir: std::path::PathBuf::new(),
+        });
+    }
     let delta = USAGE.poll(&accounts, cx.clock.now()).await;
     if delta.is_empty() {
         return;
@@ -616,6 +624,22 @@ async fn usage_due(cx: &FamilyContext) {
         key: Some("account_usage".into()),
         ..Push::default()
     });
+}
+
+/// A plain agy profile: the user's own agy, no account, no command or
+/// environment of its own.
+fn is_own_agy(profile: &Value) -> bool {
+    use roamgate_connections::agent_profiles::shared::profile_account_id;
+    let empty = |key: &str| match profile.get(key) {
+        None | Some(Value::Null) => true,
+        Some(Value::Object(map)) => map.is_empty(),
+        Some(Value::String(text)) => text.is_empty() || text == "agy",
+        Some(_) => false,
+    };
+    profile.get("agent").and_then(Value::as_str) == Some("agy")
+        && profile_account_id(profile).is_none()
+        && empty("command")
+        && empty("env")
 }
 
 /// The account profiles' upkeep (roamgate_accounts::maintain): tokens

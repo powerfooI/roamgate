@@ -21,7 +21,7 @@ import {
   useConnectionReady,
 } from "../useConnectionClient";
 import { type AccountUsage, useAccountUsage } from "../accountUsage";
-import { readingWords, sourceWords } from "../usageView";
+import { OWN_AGY_KEY, isOwnAgy, readingWords, sourceWords } from "../usageView";
 import "./AgentProfilesSettings.css";
 
 /** A profile as settings.profiles.get shows it: secret files by path. */
@@ -342,6 +342,12 @@ export function AgentProfilesSettings() {
               <AccountUsageRow
                 profile={profile.name}
                 usage={usage.get(`${profile.agent}/${profile.account.id}`)}
+              />
+            ) : isOwnAgy(profile) ? (
+              <AccountUsageRow
+                profile={profile.name}
+                usage={usage.get(OWN_AGY_KEY)}
+                sessions={false}
               />
             ) : null}
           </li>
@@ -836,9 +842,12 @@ type SessionRun = {
 function AccountUsageRow({
   profile,
   usage,
+  sessions = true,
 }: {
   profile: string;
   usage: AccountUsage | undefined;
+  /** Offer the sessions it ran (an account's; not the own agy's). */
+  sessions?: boolean;
 }) {
   const client = useConnectionClient();
   const [runs, setRuns] = useState<SessionRun[] | null>(null);
@@ -891,9 +900,11 @@ function AccountUsageRow({
         </small>
       ) : null}
       {status ? <small>{status}</small> : null}
-      <button type="button" className="ghost" onClick={() => void loadRuns()}>
-        {runs ? "Hide sessions" : "Sessions this week"}
-      </button>
+      {sessions ? (
+        <button type="button" className="ghost" onClick={() => void loadRuns()}>
+          {runs ? "Hide sessions" : "Sessions this week"}
+        </button>
+      ) : null}
       {runs ? (
         runs.length ? (
           <ul className="agent-profiles-usage-sessions">

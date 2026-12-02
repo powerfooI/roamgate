@@ -43,17 +43,43 @@ export function tightestWindow(
 export type UsageProfile = {
   name: string;
   agent: string;
+  command?: string;
+  env?: unknown;
   account?: { id: string; auth?: string; clauth?: string };
 };
 
-/** The board's reading of an account profile. */
+/** The board key of the user's own agy (the server reads it as `agy/own`). */
+export const OWN_AGY_KEY = "agy/own";
+
+function emptyEnv(env: unknown) {
+  if (env === undefined || env === null) return true;
+  if (Array.isArray(env)) return env.length === 0;
+  return typeof env === "object" && Object.keys(env).length === 0;
+}
+
+/** A plain agy profile: the user's own agy, whose usage is read too. */
+export function isOwnAgy(profile: UsageProfile) {
+  return (
+    profile.agent === "agy" &&
+    !profile.account &&
+    (!profile.command || profile.command === "agy") &&
+    emptyEnv(profile.env)
+  );
+}
+
+/** Whether a profile has a usage reading: an account, or the own agy. */
+export function hasUsage(profile: UsageProfile) {
+  return !!profile.account || isOwnAgy(profile);
+}
+
+/** The board's reading of an account profile, or of the user's own agy. */
 export function usageOf(
   board: AccountUsageBoard,
   profile: UsageProfile,
 ): AccountUsage | undefined {
-  return profile.account
-    ? board.get(`${profile.agent}/${profile.account.id}`)
-    : undefined;
+  if (profile.account)
+    return board.get(`${profile.agent}/${profile.account.id}`);
+  return isOwnAgy(profile) ? board.get(OWN_AGY_KEY) : undefined;
 }
 
 /** The chip's words: the default account and its tightest window

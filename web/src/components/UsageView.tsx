@@ -23,6 +23,7 @@ import {
   sourceWords,
   tightestWindow,
   type UsageProfile,
+  hasUsage,
   usageOf,
   warnLevel,
 } from "../usageView";
@@ -142,7 +143,9 @@ function AccountCard({
   const tokensOut = sessions.reduce((sum, each) => sum + each.tokensOut, 0);
   const signIn = account?.clauth
     ? "clauth manages this sign-in"
-    : AUTH_WORDS[account?.auth ?? "unknown"];
+    : account
+      ? AUTH_WORDS[account.auth ?? "unknown"]
+      : "your own sign-in";
   return (
     <article className="usage-card" aria-label={profile.name}>
       <header className="usage-card-head">
@@ -256,7 +259,7 @@ export function UsageViewBody({
   data: UsageViewData;
   actions: UsageViewActions;
 }) {
-  const accounts = data.profiles.filter((profile) => profile.account);
+  const accounts = data.profiles.filter(hasUsage);
   const chain = data.chain;
   const next = nextInChain(
     chain,

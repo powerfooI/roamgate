@@ -13,6 +13,9 @@ import {
   warnLevel,
   type LivePane,
   type SessionRun,
+  isOwnAgy,
+  OWN_AGY_KEY,
+  usageOf,
 } from "./usageView";
 
 const NOW = Date.parse("2026-11-27T12:00:00Z");
@@ -194,4 +197,17 @@ describe("readingWords", () => {
     expect(sourceWords({ ...kept, source: "clauth" })).toBe("from clauth");
     expect(sourceWords(undefined)).toBe("");
   });
+});
+
+test("the user's own agy reads as agy/own; an agy with an endpoint does not", () => {
+  const own = { name: "Agy", agent: "agy" };
+  const reading: AccountUsage = { agent: "agy", id: "own", status: "fresh" };
+  const board = new Map([[OWN_AGY_KEY, reading]]);
+  expect(isOwnAgy(own)).toBe(true);
+  expect(usageOf(board, own)).toBe(reading);
+  expect(isOwnAgy({ ...own, env: [] })).toBe(true);
+  expect(isOwnAgy({ ...own, env: { HOME: "/x" } })).toBe(false);
+  expect(isOwnAgy({ ...own, command: "agy-wrapper" })).toBe(false);
+  expect(isOwnAgy({ ...own, account: { id: "a2" } })).toBe(false);
+  expect(isOwnAgy({ name: "Claude", agent: "claude" })).toBe(false);
 });

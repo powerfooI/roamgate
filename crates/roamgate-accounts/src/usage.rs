@@ -207,6 +207,10 @@ impl AccountUsage {
     }
 }
 
+/// The id under which the user's own `agy` (a plain agy profile, its
+/// sign-in the user's keyring, not an account's) is read: `agy/own`.
+pub const OWN_AGY_ID: &str = "own";
+
 /// An account the scheduler reads.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PolledAccount {
@@ -551,8 +555,12 @@ pub(crate) fn agy_usage(output: &str) -> Usage {
     }
 }
 
-async fn read_agy(program: &str, dir: &Path) -> Result<Usage, ReadError> {
-    let env = launch_env(AccountAgent::Agy, dir);
+/// `agy -p /usage` in an account's isolated home, or as the user runs it
+/// (`dir` None: the user's own agy).
+async fn read_agy(program: &str, dir: Option<&Path>) -> Result<Usage, ReadError> {
+    let env = dir
+        .map(|dir| launch_env(AccountAgent::Agy, dir))
+        .unwrap_or_default();
     let mut command = tokio::process::Command::new(program);
     command
         .args(["-p", "/usage"])
@@ -777,7 +785,11 @@ impl UsagePoller {
             if timer.next_at > now_ms {
                 continue;
             }
-            let signed_in = crate::auth_state(account.agent, &account.dir) == AuthState::SignedIn;
+            // The user's own agy runs as the user runs it: its sign-in is
+            // the user's, whatever Roamgate knows of account sign-ins.
+            let own = account.agent == AccountAgent::Agy && account.id == OWN_AGY_ID;
+            let signed_in =
+                own || crate::auth_state(account.agent, &account.dir) == AuthState::SignedIn;
             let clauth = crate::clauth::managed_by_clauth(&account.dir);
             let interval = match account.agent {
                 AccountAgent::Agy => AGY_INTERVAL_MS,
@@ -852,7 +864,9 @@ impl UsagePoller {
                     AccountAgent::Codex => {
                         read_codex(&self.http, &self.endpoints, &account.dir, now_ms).await
                     }
-                    AccountAgent::Agy => read_agy(&self.agy_program, &account.dir).await,
+                    AccountAgent::Agy => {
+                        read_agy(&self.agy_program, (!own).then_some(account.dir.as_path())).await
+                    }
                 }
             };
             let wait = match result {
