@@ -1013,7 +1013,14 @@ configuration, its chat saying why.
   account's identity and plan caches; afterwards each start and each
   minute keep yours and every account's in step, the most recently
   written one winning for every key but the account's own (`oauthAccount`
-  and the plan, organisation and model caches). Every other entry of your
+  and the plan, organisation and model caches). A copy lacking more than
+  three of another's keys, its `projects`, or the onboarding another has
+  completed (a Claude Code's first start on an unseeded copy) never wins:
+  it is given the keys back instead, and no key is ever deleted by keeping
+  them in step. An account never starts on an unseeded copy: when yours
+  cannot be read, the start is refused. A `$CLAUDE_CONFIG_DIR` or
+  `$CODEX_HOME` naming an account directory is not taken for yours.
+  Every other entry of your
   `~/.claude` (settings, plugins, skills, agents, commands, `projects`,
   `sessions`, `jobs`) is linked, so sessions, transcripts and settings
   are the same as yours; `projects`, `sessions` and `jobs` are made in

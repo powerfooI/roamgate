@@ -36,7 +36,13 @@ pub struct UserDirs {
 impl UserDirs {
     /// The user's directories for a home and an environment.
     pub fn of(home: &Path, var: &dyn Fn(&str) -> Option<String>) -> Self {
-        let set = |name: &str| var(name).filter(|value| !value.trim().is_empty());
+        // A variable naming a Roamgate account directory is that account's,
+        // not the user's own: a command run from a session on an account
+        // inherits it, and an account seeded from another's (or its own)
+        // copy would start on no configuration at all.
+        let set = |name: &str| {
+            var(name).filter(|value| !value.trim().is_empty() && !is_account_dir(Path::new(value)))
+        };
         let claude_config = set("CLAUDE_CONFIG_DIR").map(PathBuf::from);
         Self {
             home: home.to_path_buf(),
@@ -50,6 +56,19 @@ impl UserDirs {
                 .unwrap_or_else(|| home.join(".codex")),
         }
     }
+}
+
+/// Whether `dir` is an account's own directory,
+/// `<data>/accounts/<agent>/<id>`.
+fn is_account_dir(dir: &Path) -> bool {
+    let mut names = dir.components().rev().filter_map(|part| match part {
+        std::path::Component::Normal(name) => name.to_str(),
+        _ => None,
+    });
+    let (Some(id), Some(agent), Some(accounts)) = (names.next(), names.next(), names.next()) else {
+        return false;
+    };
+    accounts == "accounts" && AccountAgent::from_id(agent).is_some() && crate::account_id_valid(id)
 }
 
 /// What a preparation did, by entry name.
@@ -308,8 +327,23 @@ fn share(user: &Path, dir: &Path, sharing: &Sharing) -> io::Result<Prepared> {
 /// what belongs to the user's account; afterwards kept in step with the
 /// user's ([`crate::json_sync`]), each keeping its own account's fields.
 /// True when it wrote.
+///
+/// Claude Code is never started on an unseeded config: its first start
+/// writes a fresh one, which loses the onboarding, the projects and the
+/// MCP servers. So a user's config that exists but cannot be read (after
+/// a short wait for a write in progress), or an account's that is still
+/// not a seeded copy of it after the sync, is an error, and the start is
+/// refused. Only a user with no config at all starts the account on an
+/// empty one.
 fn seed_claude_json(user: &Path, own: &Path) -> io::Result<bool> {
-    let Some(mut seeded) = read_object(user) else {
+    let user_exists = std::fs::symlink_metadata(user).is_ok();
+    let Some(user_config) = read_settled(user) else {
+        if user_exists {
+            return Err(io::Error::other(format!(
+                "{} cannot be read, so the account's .claude.json cannot be seeded from it",
+                user.display()
+            )));
+        }
         // No config of the user's to start from: an empty one, which
         // Claude Code fills in on its first start.
         if std::fs::symlink_metadata(own).is_err() {
@@ -319,11 +353,41 @@ fn seed_claude_json(user: &Path, own: &Path) -> io::Result<bool> {
         return Ok(false);
     };
     if std::fs::symlink_metadata(own).is_err() {
+        let mut seeded = user_config;
         for key in CLAUDE_JSON_OWN {
             seeded.shift_remove(*key);
         }
         write_private(own, &seeded)?;
         return Ok(true);
     }
-    Ok(crate::json_sync::sync_claude_json(&[user.to_path_buf(), own.to_path_buf()])? > 0)
+    let wrote = crate::json_sync::sync_claude_json(&[user.to_path_buf(), own.to_path_buf()])? > 0;
+    match read_settled(own) {
+        Some(own_config) if !crate::json_sync::refused_source(&own_config, &user_config) => {
+            Ok(wrote)
+        }
+        Some(_) => Err(io::Error::other(format!(
+            "{} is not a seeded copy of {} and could not be made one",
+            own.display(),
+            user.display()
+        ))),
+        None => Err(io::Error::other(format!(
+            "{} cannot be read",
+            own.display()
+        ))),
+    }
+}
+
+/// A JSON object file, read again for a moment while it does not parse:
+/// Claude Code rewrites its `.claude.json` in place.
+fn read_settled(path: &Path) -> Option<serde_json::Map<String, serde_json::Value>> {
+    for attempt in 0..20 {
+        if let Some(object) = read_object(path) {
+            return Some(object);
+        }
+        if attempt == 0 && std::fs::symlink_metadata(path).is_err() {
+            return None;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    None
 }

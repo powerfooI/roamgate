@@ -1,0 +1,66 @@
+name: an account's first-start .claude.json never overwrites the user's
+family: agent_profile
+description: >
+  A Claude Code started in the account Work's directory with no seeded
+  .claude.json wrote a fresh one, the newest of the copies the account
+  upkeep keeps in step. It is never the source of the shared keys: the
+  user's .claude.json keeps its onboarding, projects and MCP servers, and
+  Work's copy is given them back, its own account kept.
+server:
+  files:
+    .config/roamgate/settings.json:
+      mode: "0600"
+      json:
+        version: 1
+        profiles:
+          list:
+            - { name: Work, agent: claude, account: { id: work } }
+          default: Claude
+    .config/roamgate/accounts/claude/work/.credentials.json:
+      mode: "0600"
+      json:
+        {
+          claudeAiOauth:
+            { accessToken: a, refreshToken: r, expiresAt: 4102444800000 },
+        }
+    .claude.json:
+      json:
+        userID: u
+        theme: dark
+        hasCompletedOnboarding: true
+        numStartups: 900
+        oauthAccount: { emailAddress: me@user }
+        projects: { /a: { hasTrustDialogAccepted: true }, /b: {} }
+        mcpServers: { a: { command: a } }
+steps:
+  - login: {}
+  - connect: {}
+  # Claude Code's first start in Work's directory, after the user's last
+  # write.
+  - sh: >
+      sleep 0.05; printf '%s' '{"numStartups": 1, "userID": "u2", "projects": {"/a": {}},
+      "oauthAccount": {"emailAddress": "me@work"}}' >
+      ${HOME}/.config/roamgate/accounts/claude/work/.claude.json
+  - advance: 61000
+  - sh: for i in $(seq 200); do grep -q hasCompletedOnboarding
+      ${HOME}/.config/roamgate/accounts/claude/work/.claude.json && exit 0; sleep 0.05; done;
+      cat ${HOME}/.config/roamgate/accounts/claude/work/.claude.json; exit 1
+  - assert_file:
+      path: .config/roamgate/accounts/claude/work/.claude.json
+      json:
+        hasCompletedOnboarding: true
+        theme: dark
+        numStartups: 900
+        oauthAccount: { emailAddress: me@work }
+        projects: { /a: { hasTrustDialogAccepted: true }, /b: {} }
+        mcpServers: { a: { command: a } }
+  - assert_file:
+      path: .claude.json
+      json:
+        userID: u
+        theme: dark
+        hasCompletedOnboarding: true
+        numStartups: 900
+        oauthAccount: { emailAddress: me@user }
+        projects: { /a: { hasTrustDialogAccepted: true }, /b: {} }
+        mcpServers: { a: { command: a } }

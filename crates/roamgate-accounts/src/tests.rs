@@ -123,6 +123,74 @@ fn user_dirs_honour_the_agents_variables() {
     assert_eq!(dirs.codex_home, Path::new("/x"));
 }
 
+#[test]
+fn user_dirs_never_take_an_account_directory_for_the_users() {
+    let home = Path::new("/home/u");
+    let dirs = UserDirs::of(home, &|name| match name {
+        "CLAUDE_CONFIG_DIR" => Some("/home/u/.config/roamgate/accounts/claude/work".into()),
+        "CODEX_HOME" => Some("/home/u/.config/roamgate/accounts/codex/second/".into()),
+        _ => None,
+    });
+    assert_eq!(dirs.claude_dir, home.join(".claude"));
+    assert_eq!(dirs.claude_json, home.join(".claude.json"));
+    assert_eq!(dirs.codex_home, home.join(".codex"));
+}
+
+/// The user's `.claude.json` after months of use.
+fn seasoned_claude_json() -> Value {
+    json!({
+        "userID": "u",
+        "theme": "dark",
+        "hasCompletedOnboarding": true,
+        "numStartups": 900,
+        "oauthAccount": {"emailAddress": "me@user"},
+        "projects": {"/a": {"hasTrustDialogAccepted": true}, "/b": {}},
+        "mcpServers": {"a": {"command": "a"}},
+    })
+}
+
+/// Dec 1: a start in an account directory whose `.claude.json` is not
+/// seeded never runs Claude Code on it. A user's config being written
+/// (not JSON) refuses the start and writes nothing; an empty or
+/// first-start copy is seeded from the user's shared keys first.
+#[test]
+fn a_claude_account_never_starts_on_an_unseeded_config() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("home");
+    std::fs::create_dir_all(home.join(".claude")).unwrap();
+    let dir = temp.path().join("data/accounts/claude/work");
+    let user = home.join(".claude.json");
+
+    std::fs::write(&user, "{\"userID\": ").unwrap();
+    let error = prepare(AccountAgent::Claude, &dir, &user_dirs(&home)).unwrap_err();
+    assert!(error.to_string().contains("cannot be read"), "{error}");
+    assert!(std::fs::symlink_metadata(dir.join(".claude.json")).is_err());
+
+    // An empty copy (a start with no user config yet), then a first-start
+    // one, newer than the user's: both seeded before the start.
+    std::fs::write(&user, seasoned_claude_json().to_string()).unwrap();
+    for unseeded in [
+        json!({}),
+        json!({"numStartups": 1, "userID": "u2", "projects": {"/a": {}}}),
+    ] {
+        std::fs::write(dir.join(".claude.json"), unseeded.to_string()).unwrap();
+        prepare(AccountAgent::Claude, &dir, &user_dirs(&home)).unwrap();
+        let own = read_json(&dir.join(".claude.json"));
+        assert_eq!(own["hasCompletedOnboarding"], true);
+        assert_eq!(own["theme"], "dark");
+        assert_eq!(own["projects"], seasoned_claude_json()["projects"]);
+        assert_eq!(own["mcpServers"], seasoned_claude_json()["mcpServers"]);
+        assert!(own.get("oauthAccount").is_none());
+        assert_eq!(read_json(&user), seasoned_claude_json());
+    }
+
+    // An unseeded copy while the user's cannot be read: refused, untouched.
+    std::fs::write(dir.join(".claude.json"), "{}").unwrap();
+    std::fs::write(&user, "not json").unwrap();
+    assert!(prepare(AccountAgent::Claude, &dir, &user_dirs(&home)).is_err());
+    assert_eq!(read_json(&dir.join(".claude.json")), json!({}));
+}
+
 fn user_dirs(home: &Path) -> UserDirs {
     UserDirs::of(home, &|_| None)
 }
