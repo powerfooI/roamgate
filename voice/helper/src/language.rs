@@ -46,7 +46,8 @@ pub fn detect_clearly(text: &str) -> Option<String> {
 
 /// Whether `text` reads as English at least as much as in `language` (an
 /// ISO 639-1 code): English words, or too few to tell; false for a language
-/// the voices do not speak.
+/// the voices do not speak. Names and acronyms (`own_words`) are left out
+/// when enough words are left: "c'est le MCP YouTube" is French.
 pub fn reads_english(text: &str, language: &str) -> bool {
     let Some(other) = VOICED
         .iter()
@@ -54,8 +55,40 @@ pub fn reads_english(text: &str, language: &str) -> bool {
     else {
         return false;
     };
+    let words = own_words(text);
+    let text = if words.split_whitespace().count() >= MIN_OWN_WORDS {
+        words.as_str()
+    } else {
+        text
+    };
     DETECTOR.compute_language_confidence(text, Language::English)
         >= DETECTOR.compute_language_confidence(text, *other)
+}
+
+/// The fewest words left once names and acronyms are out for them alone to
+/// say the language.
+const MIN_OWN_WORDS: usize = 3;
+
+/// `text` without the words that belong to no language: acronyms (MCP),
+/// words with capitals inside (YouTube, WebRTC), with digits (mp3), and
+/// capitalized words within a sentence (names: Roamgate, Spotify). Said in
+/// French, they read as English.
+fn own_words(text: &str) -> String {
+    let mut starts = true;
+    let mut kept = Vec::new();
+    for word in text.split_whitespace() {
+        let bare = word.trim_matches(|c: char| !c.is_alphanumeric());
+        let name = bare.chars().any(|c| c.is_ascii_digit())
+            || bare.chars().skip(1).any(char::is_uppercase)
+            || (!starts && bare.chars().next().is_some_and(char::is_uppercase));
+        if !name {
+            kept.push(word);
+        }
+        if !bare.is_empty() {
+            starts = word.ends_with(['.', '!', '?']);
+        }
+    }
+    kept.join(" ")
 }
 
 #[cfg(test)]
@@ -103,9 +136,21 @@ mod tests {
             "Tu peux pousser la branche et ouvrir la merge request ?",
             "Est-ce que l'appel WebRTC marche maintenant ?",
             "Baisse le volume.",
+            // Heard in a call (2026-12-02): names and acronyms in French.
+            "C'est pas C'est pas Roungate, a priori, hein, c'est le MCP YouTube.",
+            "C'est pas Ron Gate a priori, c'est le MCP YouTube.",
+            "Mets Discover Weekly sur Spotify et monte le son.",
+            "Ouvre la MR sur GitLab et relance la CI.",
         ] {
             assert!(!reads_english(french, "fr"), "{french}");
         }
         assert!(!reads_english("anything", "de"));
+        // Names and acronyms are no one's words; a drift keeps its English.
+        assert_eq!(
+            own_words("C'est le MCP YouTube de Roamgate. Spotify joue."),
+            "C'est le de Spotify joue."
+        );
+        assert!(reads_english("Put the YouTube video on the TV.", "fr"));
+        assert!(reads_english("Melbourne Zessel Volume.", "fr"));
     }
 }

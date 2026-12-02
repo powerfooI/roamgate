@@ -856,12 +856,12 @@ impl Listener {
                                 eprintln!("[voice] session {}: {}", pending.id, voice.describe());
                                 pending.voice = Some(voice.to_json());
                             }
-                            // Without the state: Whisper takes a second.
+                            // Without the state: Whisper takes a second,
+                            // reread::BUDGET at most.
                             if let (false, Some(reread), Some(audio)) =
                                 (pending.cancelled, &reread, audio)
                             {
-                                if let Some(text) = reread.check(pending.id, &pending.text, &audio)
-                                {
+                                if let Some(text) = reread.check(pending.id, &pending.text, audio) {
                                     pending.text = text;
                                 }
                                 if let Some(language) =

@@ -11,6 +11,17 @@
 //! macOS has no module: Whisper's Metal backend is linked in.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// Whether ggml registered a GPU for Whisper (load_whisper_backend).
+static ON_GPU: AtomicBool = AtomicBool::new(cfg!(target_os = "macos"));
+
+/// Whether Whisper runs on a GPU: Metal on macOS, CUDA elsewhere once its
+/// module loaded and found one. On the CPU, hearing an utterance again took
+/// about 30 s, far past what a call waits (reread.rs).
+pub fn whisper_on_gpu() -> bool {
+    ON_GPU.load(Ordering::Relaxed)
+}
 
 /// The CUDA backend module's file name.
 #[cfg(windows)]
@@ -62,7 +73,10 @@ pub fn load_whisper_backend() {
     // SAFETY: the backend ggml just registered.
     match unsafe { whisper_rs_sys::ggml_backend_reg_dev_count(backend) } {
         0 => eprintln!("Whisper runs on the CPU: CUDA found no GPU"),
-        gpus => eprintln!("Whisper runs on the GPU: CUDA found {gpus} GPU(s)"),
+        gpus => {
+            ON_GPU.store(true, Ordering::Relaxed);
+            eprintln!("Whisper runs on the GPU: CUDA found {gpus} GPU(s)");
+        }
     }
 }
 
