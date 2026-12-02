@@ -7,6 +7,7 @@ import {
   workProjectTree,
 } from "../../../shared/work";
 import { compareSearchMatches, matchSearch, searchTokens } from "../fuzzyMatch";
+import { shortcutLabel } from "../shortcutPreferences";
 import { useSystemBack } from "../systemBack";
 import type { WorkScope } from "../workScope";
 import {
@@ -65,21 +66,6 @@ export function workProjectChoices(
   ];
 }
 
-/** The scope `by` steps from `scope` in the choices, around the ends. */
-export function stepWorkProject(
-  choices: readonly WorkProjectChoice[],
-  scope: WorkScope,
-  by: number,
-): WorkScope {
-  if (!choices.length) return scope;
-  const at = Math.max(
-    0,
-    choices.findIndex((each) => each.scope === scope),
-  );
-  const length = choices.length;
-  return choices[(((at + by) % length) + length) % length]!.scope;
-}
-
 function choiceDetail(choice: WorkProjectChoice): string {
   return [
     choice.parent ? `in ${choice.parent}` : null,
@@ -92,8 +78,9 @@ function choiceDetail(choice: WorkProjectChoice): string {
 
 /**
  * The head's project name, a button: it opens the projects, searched as
- * typed (fzf-style), Enter or a tap showing one (`p` opens it from the
- * board's keys).
+ * typed (fzf-style), Enter or a tap showing one: a parent project's
+ * whole board, or a project no workspace is open on (Option-K switches
+ * between workspaces' boards).
  */
 export function WorkProjectPicker({
   label,
@@ -157,8 +144,8 @@ export function WorkProjectPicker({
         <button
           type="button"
           className="work-scope-name work-scope-trigger"
-          aria-label={`Project: ${label} (p)`}
-          title={`${title}: pick another project (p, f / F the next / previous)`}
+          aria-label={`Project: ${label}`}
+          title={`${title}: pick another project (${shortcutLabel("panes.search")}: another workspace's board)`}
         >
           <span className="work-scope-label">{label}</span>
           <ChevronDown size={12} aria-hidden="true" />

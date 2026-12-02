@@ -1,0 +1,108 @@
+name: a workspace no project holds gets its board with its first item, a workspace inside another's folder is its subproject, and a workspace's folder decides its board
+family: work
+description: >
+  Three workspaces no project holds: tasks, Gim inside its folder (an
+  agent runs there) and misc, whose main pane is in a folder of its own
+  and another pane in a declared project's checkout. Gim's board is a
+  project to be made, a subproject of tasks'; its first item makes both,
+  Gim's coordinated by its agent; tasks' board then holds Gim's items.
+  misc's board is its own folder's, not the declared project its other
+  pane is in.
+server:
+  herdr:
+    workspaces:
+      - { workspace_id: w1, label: tasks }
+      - { workspace_id: w2, label: Gim }
+      - { workspace_id: w3, label: misc }
+    panes:
+      - { pane_id: w1:p1, workspace_id: w1, cwd: /u/tasks }
+      - {
+          pane_id: w2:p1,
+          workspace_id: w2,
+          cwd: /u/tasks/subtasks/gim,
+          agent: claude,
+        }
+      - { pane_id: w3:p1, workspace_id: w3, cwd: /u/devel }
+      - { pane_id: w3:p2, workspace_id: w3, cwd: /g/gstreamer }
+    agents:
+      - pane_id: w2:p1
+        agent: claude
+        agent_status: idle
+        agent_session:
+          {
+            source: claude,
+            agent: claude,
+            kind: id,
+            value: 11111111-2222-4333-8444-555555555555,
+          }
+steps:
+  - login: {}
+  - connect: {}
+  - call: bridge.work.project.set
+    params: { name: gstreamer, roots: [/g/gstreamer] }
+    reply: { project: { id: gstreamer } }
+  - call: bridge.work.place
+    params: { connectionId: legacy-default, workspaceId: w2 }
+    reply:
+      project:
+        id: gim
+        name: gim
+        parent: tasks
+        roots:
+          [
+            {
+              connectionId: legacy-default,
+              path: /u/tasks/subtasks/gim,
+              auto: true,
+            },
+          ]
+        coordinator: { session: legacy-default/w2:p1 }
+      new: true
+  - call: bridge.work.list
+    params: { project: gim }
+    error: { message: "{{contains:no project gim}}" }
+  - call: bridge.work.add
+    params:
+      project: gim
+      title: Ship the subtask
+      workspace: { connectionId: legacy-default, workspaceId: w2 }
+    reply:
+      item: { project: gim, owner: { session: legacy-default/w2:p1 } }
+    save: { item: /result/item/id }
+  - call: bridge.work.place
+    params: { connectionId: legacy-default, workspaceId: w1 }
+    reply:
+      project:
+        id: tasks
+        roots: [{ connectionId: legacy-default, path: /u/tasks, auto: true }]
+      new: false
+  - call: bridge.work.list
+    params: { project: tasks }
+    reply: { items: [{ id: "${item}" }] }
+  - call: bridge.work.place
+    params: { connectionId: legacy-default, workspaceId: w3 }
+    reply:
+      project:
+        id: misc
+        roots: [{ connectionId: legacy-default, path: /u/devel, auto: true }]
+      new: true
+  - call: bridge.work.place
+    params: { connectionId: legacy-default, paneId: w3:p2 }
+    reply: { project: { id: misc }, new: true }
+  - assert_file:
+      path: .config/roamgate/work/work.json
+      json:
+        {
+          projects:
+            {
+              $contains:
+                [
+                  {
+                    id: gim,
+                    parent: tasks,
+                    coordinator: { session: legacy-default/w2:p1 },
+                  },
+                  { id: tasks },
+                ],
+            },
+        }

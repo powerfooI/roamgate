@@ -1,0 +1,135 @@
+name: a board is the project's on every machine, a workspace of the same repository elsewhere joins it with its first item
+family: work
+tier: T2
+description: >
+  Two connections, each its own fake Herdr, with a checkout of the same
+  repository (its origin written differently on each). The desktop's
+  checkout is the app project's root; the Mac's workspace, named
+  otherwise, shows that project's board with its own folder among the
+  roots, and its first item lands there and adds the folder, so one
+  board holds both machines' items.
+server:
+  herdr: false
+  herdrs:
+    desktop:
+      endpoint: true
+      workspaces:
+        - workspace_id: w1
+          label: app
+          worktree:
+            {
+              repo_key: app,
+              repo_name: app,
+              repo_root: "${ROOT}/desk",
+              checkout_path: "${ROOT}/desk",
+              is_linked_worktree: false,
+            }
+      panes: [{ pane_id: w1:p1, workspace_id: w1, cwd: "${ROOT}/desk" }]
+    mac:
+      endpoint: true
+      workspaces:
+        - workspace_id: wm
+          label: app on the go
+          worktree:
+            {
+              repo_key: app,
+              repo_name: app,
+              repo_root: "${ROOT}/mac",
+              checkout_path: "${ROOT}/mac",
+              is_linked_worktree: false,
+            }
+      panes: [{ pane_id: wm:p1, workspace_id: wm, cwd: "${ROOT}/mac" }]
+  env: { ROAMGATE_CONNECTIONS_PATH: "${ROOT}/connections.json" }
+  files:
+    "${ROOT}/connections.json":
+      mode: "0600"
+      json:
+        version: 1
+        default_connection_id: desktop
+        profiles:
+          - {
+              id: desktop,
+              label: Desktop,
+              type: local,
+              control_socket_path: "${HERDR_desktop_CONTROL}",
+              client_socket_path: "${HERDR_desktop_CLIENT}",
+              auto_connect: true,
+            }
+          - {
+              id: mac,
+              label: Mac,
+              type: local,
+              control_socket_path: "${HERDR_mac_CONTROL}",
+              client_socket_path: "${HERDR_mac_CLIENT}",
+              auto_connect: true,
+            }
+steps:
+  - sh: |
+      set -e
+      git init -q desk
+      git -C desk commit -q --allow-empty -m base
+      git -C desk remote add origin git@example.com:me/app.git
+      git clone -q desk mac
+      git -C mac remote set-url origin https://example.com/me/app
+  - login: {}
+  - connect: {}
+  - call: connections.connect
+    params: { id: desktop }
+    reply: { state: ready }
+  - call: connections.connect
+    params: { id: mac }
+    reply: { state: ready }
+  - call: bridge.work.project.set
+    params:
+      { name: app, roots: [{ connectionId: desktop, path: "${ROOT}/desk" }] }
+    reply: { project: { id: app } }
+  - call: bridge.work.place
+    params: { connectionId: mac, workspaceId: wm }
+    reply:
+      project:
+        id: app
+        roots:
+          [
+            { connectionId: desktop, path: "${ROOT}/desk" },
+            { connectionId: mac, path: "${ROOT}/mac", auto: true },
+          ]
+      new: false
+  - call: bridge.work.add
+    params:
+      project: app
+      title: Works on the Mac too
+      workspace: { connectionId: mac, workspaceId: wm }
+    reply: { item: { project: app } }
+    save: { mac: /result/item/id }
+  - call: bridge.work.add
+    params:
+      project: app
+      title: From the desktop
+      workspace: { connectionId: desktop, workspaceId: w1 }
+    reply: { item: { project: app } }
+    save: { desk: /result/item/id }
+  - call: bridge.work.list
+    params: { project: app }
+    reply: { items: { $unordered: [{ id: "${mac}" }, { id: "${desk}" }] } }
+  - call: bridge.work.place
+    params: { connectionId: mac, workspaceId: wm }
+    reply: { project: { id: app, roots: { $len: 2 } }, new: false }
+  - assert_file:
+      path: .config/roamgate/work/work.json
+      json:
+        {
+          projects:
+            {
+              $contains:
+                [
+                  {
+                    id: app,
+                    roots:
+                      [
+                        { connectionId: desktop, path: "${ROOT}/desk" },
+                        { connectionId: mac, path: "${ROOT}/mac", auto: true },
+                      ],
+                  },
+                ],
+            },
+        }

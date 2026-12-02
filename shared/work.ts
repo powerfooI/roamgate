@@ -42,11 +42,23 @@ export type WorkDoneRule =
   | { kind: "deployed" }
   | { kind: "branch"; root: string; branch: string; connectionId?: string };
 
+/** A checkout a project spans, on its connection. */
+export type WorkRoot = {
+  connectionId: string;
+  path: string;
+  /**
+   * A workspace's folder, added for it (its first item, or a workspace
+   * joining the project): it holds that workspace only, and a workspace
+   * inside it is a subproject's.
+   */
+  auto?: boolean;
+};
+
 export type WorkProject = {
   id: string;
   name: string;
   /** The checkouts it spans, on their connections. */
-  roots: { connectionId: string; path: string }[];
+  roots: WorkRoot[];
   done: WorkDoneRule;
   /** Tags it suggests (the ones its items used are suggested too). */
   tags?: string[];
@@ -182,7 +194,7 @@ export type WorkBoard = {
 
 export const WORK_LIMITS = {
   items: 2000,
-  projects: 50,
+  projects: 500,
   titleChars: 300,
   tagChars: 40,
   tagsPerItem: 12,
@@ -372,7 +384,11 @@ export type WorkPlace = {
   connectionId: string;
   /** Its name, as Herdr shows it. */
   label: string;
-  /** Its checkout and its panes' working directories, the checkout first. */
+  /**
+   * Its folder: its checkout and its repository's main checkout, else its
+   * main pane's working directory. Its other panes' do not count, so its
+   * board stays the same whichever pane is focused.
+   */
   paths: readonly string[];
   /** Its panes' ids (the coordinator's pane is one of them, or not). */
   paneIds: readonly string[];
@@ -480,12 +496,42 @@ export function workPlaceScope<T extends WorkProject>(
     );
   });
   if (coordinating) return { project: coordinating, tag, coordinator: true };
-  const project = workProjectForPaths(
-    projects,
-    place.connectionId,
-    place.paths,
-  );
+  const project = workFolderProject(projects, place.connectionId, place.paths);
   return project ? { project, tag, coordinator: false } : null;
+}
+
+function trimmedPath(path: string): string {
+  return path.length > 1 ? path.replace(/\/+$/, "") : path;
+}
+
+/**
+ * The project a workspace's folder is in, its paths tried in order: the
+ * closest root holding one; a workspace's own root (`auto`) holds that
+ * folder itself only, so a workspace inside it gets a board of its own.
+ */
+export function workFolderProject<T extends Pick<WorkProject, "id" | "roots">>(
+  projects: readonly T[],
+  connectionId: string,
+  paths: readonly string[],
+): T | null {
+  for (const path of paths) {
+    if (!path) continue;
+    let best: { project: T; root: WorkRoot; length: number } | null = null;
+    for (const project of projects)
+      for (const root of project.roots)
+        if (
+          root.connectionId === connectionId &&
+          pathUnder(path, root.path) &&
+          (!best || root.path.length > best.length)
+        )
+          best = { project, root, length: root.path.length };
+    if (
+      best &&
+      (!best.root.auto || trimmedPath(path) === trimmedPath(best.root.path))
+    )
+      return best.project;
+  }
+  return null;
 }
 
 /**

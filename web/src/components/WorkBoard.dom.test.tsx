@@ -116,6 +116,8 @@ if (
     panes: [{ pane_id: "w32:p1" }],
   };
   const calls: [string, Record<string, unknown>][] = [];
+  /** What the server says of the workspace's board (`place`). */
+  let placeAnswer: Record<string, unknown> = {};
   /** The board read again (r, its button). */
   let reloads = 0;
   /** The board's readers: a push (an agent's change) draws them again. */
@@ -188,6 +190,7 @@ if (
             paneId: "w9:p1",
           },
         };
+      if (method === "place") return placeAnswer;
       if (method !== "add") return {};
       if (addFails) {
         const why = addFails;
@@ -1208,7 +1211,7 @@ if (
     });
   });
 
-  test("p opens the project picker from the keys, searched as typed, Enter shows one; f and F step through the projects, around the ends; Esc closes only the picker", async () => {
+  test("the head's project name opens the picker, searched as typed, Enter shows one; p and f no longer pick a project (Option-K switches boards); Esc closes only the picker", async () => {
     localStorage.clear();
     sessionStorage.clear();
     const before = workspace;
@@ -1218,34 +1221,95 @@ if (
       await pastOpening();
       view.panel.focus();
       await view.key("p");
+      expect(projectInput()).toBeNull();
+      await openProjects(view.panel);
       expect(document.activeElement).toBe(projectInput());
       // Letters in order find a project, its matched ones marked.
       await pickProject(view.panel, "rmg");
       expect(projectInput()).toBeNull();
       expect(view.text(".work-scope-name")).toBe("roamgate");
       expect(view.cards()).toHaveLength(2);
-      // The keys are the board's again.
+      // The keys are the board's again; f and F leave the project.
       expect(view.panel.contains(document.activeElement)).toBe(true);
       await view.key("f");
-      expect(view.text(".work-scope-name")).toBe("All projects");
-      await view.key("f");
-      expect(view.text(".work-scope-name")).toBe("gst2");
-      await view.key("F");
       await view.key("F");
       expect(view.text(".work-scope-name")).toBe("roamgate");
-      await view.key("2");
-      await view.key("f");
-      expect(view.text(".work-scope-name")).toBe("gst2");
       // Esc in the picker closes it, not the view.
-      await view.key("p");
+      await openProjects(view.panel);
       expect(projectInput()).not.toBeNull();
       await view.key("Escape");
       expect(projectInput()).toBeNull();
       expect(view.closed()).toBe(0);
-      expect(view.text(".work-scope-name")).toBe("gst2");
+      expect(view.text(".work-scope-name")).toBe("roamgate");
     } finally {
       await view.unmount();
       workspace = before;
+    }
+  });
+
+  test("a workspace no project holds shows its board as the server places it, named after it, and its first item goes there", async () => {
+    localStorage.clear();
+    sessionStorage.clear();
+    const before = workspace;
+    workspace = {
+      connectionId: "mac",
+      workspaceId: "w7",
+      label: "Gim",
+      checkoutPath: null,
+      repoRoot: null,
+      // Its main pane's directory is its folder; another pane elsewhere.
+      panes: [
+        { pane_id: "w7:p1", cwd: "/Users/me/tasks/subtasks/gim" },
+        { pane_id: "w7:p2", cwd: "/home/me/gstreamer/2.0/gst2-caps" },
+      ],
+    };
+    const savedItems = board.items;
+    placeAnswer = {
+      project: {
+        id: "gim",
+        name: "gim",
+        roots: [
+          {
+            connectionId: "mac",
+            path: "/Users/me/tasks/subtasks/gim",
+            auto: true,
+          },
+        ],
+        done: { kind: "deployed" },
+      },
+      new: true,
+    };
+    const view = await mount();
+    try {
+      await settle();
+      expect(calls.filter(([method]) => method === "place").pop()?.[1]).toEqual(
+        { connectionId: "mac", workspaceId: "w7" },
+      );
+      expect(view.text(".work-scope-name")).toBe("Gim");
+      expect(view.cards()).toEqual([]);
+      await view.key("a");
+      const form = view.panel.querySelector<HTMLFormElement>("form.work-add")!;
+      await view.type(
+        form.querySelector<HTMLTextAreaElement>("textarea")!,
+        "Its first item",
+      );
+      await act(async () => {
+        form.dispatchEvent(
+          new Event("submit", { bubbles: true, cancelable: true }),
+        );
+      });
+      await settle(30);
+      expect(
+        calls.filter(([method]) => method === "add").pop()?.[1],
+      ).toMatchObject({
+        project: "gim",
+        workspace: { connectionId: "mac", workspaceId: "w7" },
+      });
+    } finally {
+      await view.unmount();
+      workspace = before;
+      placeAnswer = {};
+      board.items = savedItems;
     }
   });
 

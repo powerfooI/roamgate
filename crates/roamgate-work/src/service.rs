@@ -23,15 +23,15 @@ use roamgate_base::clock::SharedClock;
 
 use crate::model::{
     By, REVIEW_USER, ReviewSession, ReviewSnapshot, ReviewThread, WORK_DESCRIPTION_CHARS,
-    WORK_OPEN_STATES, WorkDoneRule, WorkItem, WorkLink, WorkOwner, WorkProject, WorkPush, WorkRoot,
-    limits,
+    WORK_OPEN_STATES, WorkCoordinator, WorkDoneRule, WorkItem, WorkLink, WorkOwner, WorkProject,
+    WorkPush, WorkRoot, limits,
 };
 use crate::shared::{
     WorkFilter, WorkLinkRoot, WorkPlace, describe_work_link, filter_work_items,
     is_absolute_work_path, is_work_workspace_tag, normalize_work_tag, parse_agent_address,
     parse_title_line, provisional_work_title, work_description_thread, work_landing_makes_done,
-    work_link_roots, work_open_questions, work_place_tag_for, work_project_family,
-    work_project_for_paths, work_state_asks, work_workspace_tag,
+    work_link_roots, work_open_questions, work_place_scope, work_place_tag_for,
+    work_project_family, work_project_for_paths, work_state_asks, work_workspace_tag,
 };
 use crate::store::{
     Params, WorkActor, WorkError, WorkResult, WorkStore, given, merge_work_links, new_work_id,
@@ -143,6 +143,8 @@ pub struct Pane {
 pub struct Workspace {
     pub workspace_id: String,
     pub label: Option<String>,
+    /// Its working directory, when its connection says.
+    pub cwd: Option<String>,
     pub worktree: Option<WorkspaceTree>,
 }
 
@@ -481,6 +483,8 @@ struct Inner {
     fills: Mutex<Option<mpsc::UnboundedSender<Fill>>>,
     timers: Mutex<Vec<tokio::task::JoinHandle<()>>>,
     last_deployed: Mutex<Option<String>>,
+    /// Checkouts' repositories (`connection\npath`), as git said.
+    repositories: Mutex<std::collections::HashMap<String, Option<boards::Repository>>>,
 }
 
 /// The board's service.
@@ -508,6 +512,7 @@ impl WorkService {
                 fills: Mutex::default(),
                 timers: Mutex::default(),
                 last_deployed: Mutex::default(),
+                repositories: Mutex::default(),
             }),
         }
     }
@@ -649,6 +654,7 @@ impl WorkService {
                         vec![WorkRoot {
                             connection_id,
                             path,
+                            auto: false,
                         }]
                     })
                     .unwrap_or_default(),
@@ -807,9 +813,17 @@ impl WorkService {
                         .map(str::to_owned)
                         .or_else(|| default_connection.clone())
                         .unwrap_or_else(|| "local".into());
+                    let path = slice_utf16(path, 4096).to_owned();
+                    // A workspace's folder stays one when declared again.
+                    let auto = existing.as_ref().is_some_and(|project| {
+                        project.roots.iter().any(|each| {
+                            each.auto && each.connection_id == connection_id && each.path == path
+                        })
+                    });
                     out.push(WorkRoot {
                         connection_id,
-                        path: slice_utf16(path, 4096).to_owned(),
+                        path,
+                        auto,
                     });
                 }
                 out
@@ -964,65 +978,20 @@ impl WorkService {
         workspace_id: Option<&str>,
         pane_id: Option<&str>,
     ) -> Option<WorkPlace> {
-        let deps = self.deps();
-        if !deps.has_places() {
-            return None;
-        }
-        let read = async {
-            let (panes, workspaces) =
-                tokio::join!(deps.panes(connection_id), deps.workspaces(connection_id));
-            Some((panes.ok()?, workspaces.ok()?))
-        };
-        let late = self.inner.clock.sleep(Duration::from_millis(WORK_PLACE_MS));
-        let (panes, workspaces) = tokio::select! {
-            listed = read => listed?,
-            () = late => return None,
-        };
-        let workspace_id = workspace_id.map(str::to_owned).or_else(|| {
-            panes
-                .iter()
-                .find(|pane| Some(pane.pane_id.as_str()) == pane_id)
-                .and_then(|pane| pane.workspace_id.clone())
-        })?;
-        let workspace = workspaces
-            .iter()
-            .find(|each| each.workspace_id == workspace_id)?;
-        let label = workspace.label.clone().filter(|label| !label.is_empty())?;
-        let own: Vec<&Pane> = panes
-            .iter()
-            .filter(|pane| pane.workspace_id.as_deref() == Some(workspace_id.as_str()))
-            .collect();
-        let tree = workspace.worktree.clone().unwrap_or_default();
-        let mut paths: Vec<String> = Vec::new();
-        for path in [tree.checkout_path, tree.repo_root]
-            .into_iter()
-            .chain(own.iter().map(|pane| pane.cwd.clone()))
-            .chain(own.iter().map(|pane| pane.foreground_cwd.clone()))
-            .flatten()
-        {
-            if !path.is_empty() && !paths.contains(&path) {
-                paths.push(path);
-            }
-        }
-        Some(WorkPlace {
-            connection_id: connection_id.to_owned(),
-            label,
-            paths,
-            pane_ids: own.iter().map(|pane| pane.pane_id.clone()).collect(),
-        })
+        Some(
+            self.placed_of(connection_id, workspace_id, pane_id)
+                .await?
+                .place,
+        )
     }
 
-    /// The workspace tag of an item added from a workspace.
-    async fn added_from_tag(
-        &self,
-        project: &WorkProject,
-        params: &Params,
-        meta: &WorkMeta,
-    ) -> Option<String> {
+    /// The workspace an item is added from: the one the add names, else
+    /// the adding agent's; None with `workspace: false`.
+    async fn added_from(&self, params: &Params, meta: &WorkMeta) -> Option<Placed> {
         if params.get("workspace") == Some(&Value::Bool(false)) {
             return None;
         }
-        let place = if let Some(workspace) = record(params.get("workspace")) {
+        if let Some(workspace) = record(params.get("workspace")) {
             let connection_id = workspace
                 .get("connectionId")
                 .and_then(Value::as_str)
@@ -1038,17 +1007,16 @@ impl WorkService {
             if workspace_id.is_none() && pane_id.is_none() {
                 return None;
             }
-            self.place_of(connection_id, workspace_id, pane_id).await
+            self.placed_of(connection_id, workspace_id, pane_id).await
         } else if meta.is_agent()
             && let Some(address) = &meta.address
         {
             let parsed = parse_agent_address(address)?;
-            self.place_of(&parsed.connection_id, None, Some(&parsed.pane_id))
+            self.placed_of(&parsed.connection_id, None, Some(&parsed.pane_id))
                 .await
         } else {
-            return None;
-        }?;
-        self.read(|store| work_place_tag_for(&place, store.projects(), &project.id))
+            None
+        }
     }
 
     /// An agent's item For you, to verify or doing, added with no owner, is
@@ -1198,7 +1166,10 @@ impl WorkService {
     /// project is changed instead of added, never silently retitled.
     pub async fn add_or_update(&self, params: &Params, meta: &WorkMeta) -> WorkResult<WorkAdded> {
         self.seed().await?;
-        let project = self.project_of(str_param(params, "project"))?;
+        let from = self.added_from(params, meta).await;
+        let project = self
+            .project_for_add(str_param(params, "project"), from.as_ref(), meta)
+            .await?;
         let source = parse_work_source(params.get("source"))?;
         let existing = source.as_ref().and_then(|source| {
             self.read(|store| {
@@ -1316,8 +1287,9 @@ impl WorkService {
             item.tags = self.auto_tags(&project, &words);
         }
         // Where it was added from: that workspace's tag, besides the others.
-        if let Some(from) = self.added_from_tag(&project, params, meta).await
-            && !item.tags.contains(&from)
+        if let Some(from) = from.as_ref().and_then(|from| {
+            self.read(|store| work_place_tag_for(&from.place, store.projects(), &project.id))
+        }) && !item.tags.contains(&from)
         {
             item.tags.truncate(limits::TAGS_PER_ITEM - 1);
             item.tags.push(from);
@@ -2919,6 +2891,9 @@ fn decode_base64(data: &str) -> Vec<u8> {
         })
         .unwrap_or_default()
 }
+
+mod boards;
+pub use boards::{PlaceBoard, Placed};
 
 #[cfg(test)]
 mod tests;

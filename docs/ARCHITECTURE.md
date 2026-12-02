@@ -2179,8 +2179,8 @@ fills the window or a phone's screen (`onStepAside`), and leaves it
 docked otherwise.
 
 Store: `<data>/work/work.json` (`ROAMGATE_WORK_DIR`), written whole on each
-change: `projects` (`{id, name, roots: [{connectionId, path}], done, tags?,
-coordinator?: {session}, parent?}`, at most 50; `done` is `{kind: "deployed"}`, this
+change: `projects` (`{id, name, roots: [{connectionId, path, auto?}], done, tags?,
+coordinator?: {session}, parent?}`, at most 500; `done` is `{kind: "deployed"}`, this
 Roamgate's running build, or `{kind: "branch", root, branch,
 connectionId?}`, a commit reachable from that branch in that checkout;
 `coordinator` the session that takes the items nobody owns; `parent` the
@@ -2254,10 +2254,35 @@ order. `workProjectForPaths` places a path in the project whose root holds
 it the most closely (the longest root: a subproject's checkout inside its
 parent's root is the subproject's; `promote` uses it too).
 `workPlaceScope` places a workspace (`WorkPlace`: connection, name, its
-checkout and its panes' working directories, its pane ids): the project
-whose coordinator's pane is one of its panes (then `coordinator: true`),
-else the one holding its paths, with its tag `workWorkspaceTag(name)`
-(`ws:` and the name as a slug, 40 characters). `add` with `workspace:
+folder, its pane ids; the folder is its checkout and its repository's main
+checkout, else its main pane's working directory, never its other panes',
+so the board does not follow the focus): the project whose coordinator's
+pane is one of its panes (then `coordinator: true`), else the one holding
+its folder (`workFolderProject`: the closest root, but a root added for a
+workspace, `auto`, holds that folder itself only), with its tag
+`workWorkspaceTag(name)` (`ws:` and the name as a slug, 40 characters).
+
+Every workspace has a board (`crates/roamgate-work/src/service/boards.rs`,
+`place_board`): the project holding it, else the project one of whose
+roots, on any connection, is a checkout of the same repository (the same
+`origin` URL however written, else a shared first commit, git asked once
+per checkout and remembered), else the project with its name (lower
+case) or the id made of it, each joined by adding the workspace's folder
+as an `auto` root; else a project of its own to be made: named after the
+workspace, its id made of the name as `project.set` makes one, rooted
+(`auto`) at its folder, done when reachable from its repository's
+`origin/HEAD` (else its main checkout's branch, else `main`), coordinated
+by the agent session running in one of its panes (the adding agent's
+first), and the subproject of the project whose `auto` root holds its
+folder, else of the board of the closest workspace of its connection whose
+folder holds it (made with it). `place {connectionId, workspaceId |
+paneId}` answers `{project, new}`: the board as the workspace's first item
+leaves it (`project: null` when the connection does not answer). Nothing
+is written until an `add` from that workspace (`workspace`, or the adding
+agent's address) names that project (its id or name): the projects are
+saved then, parents first, and a parentless project with an `auto` root
+inside a new one's folder becomes its subproject. A workspace already
+held, the declared projects and their items are left as they are. `add` with `workspace:
 {connectionId, workspaceId | paneId}` (the board's add form, a
 conversation's pane), or from an agent (`WorkMeta.address`), adds that tag
 besides the others (`workPlaceTagFor`: not from a coordinator's
@@ -2267,10 +2292,18 @@ for it, waiting `WORK_PLACE_MS` (3 s) at most, and adds the item untagged
 otherwise. Auto-tags never give a workspace tag. `list {workspace}` keeps
 a workspace's items (its name, its tag, or `self`, the caller's). On the
 page, `web/src/workScope.ts` builds the focused workspace's place from the
-store (its checkout, its panes' directories and ids), `workWorkspaceFilter`
+store (its checkout, its main pane's directory, its pane ids), a workspace
+no project holds asks `place` and shows that project (`withPlaceProject`:
+added, or the joined project with the workspace's folder among its roots), `workWorkspaceFilter`
 says whether the board opens on the workspace's tag (a workspace of the
 project shown, not its coordinator's), and the workspaces widened to the
 whole project are kept with the scopes (`roamgate.work.scope`, `wide`).
+On the Work tab, `panes.search` (Option-K) opens the pane switcher on its
+workspaces (`paneJumpWork` in `App.tsx`), each row saying its board's
+project and open and For you counts (`workSwitchLine`,
+`web/src/workSwitcher.ts`); a pick goes to that workspace and opens its
+Work tab once it is focused. The board has no project keys: the project's
+name in its head is the picker.
 
 Threads: an item's comments are a review of the item (target `{kind:
 "work", item}`, one review per item, made by the first comment or an
@@ -2451,7 +2484,7 @@ when** in the item's detail.
 RPCs `bridge.work.*` (machine-wide; `by: "agent"` with a `summary` says an
 agent wrote): `board`, `list {project?, state?, open?, tags?, owner?,
 query?, workspace?}`, `project.set {name, roots?, done?, tags?,
-coordinator?, parent?}`, `add {title, project?, state?, tags?, owner?,
+coordinator?, parent?}`, `place {connectionId, workspaceId?, paneId?}`, `add {title, project?, state?, tags?, owner?,
 links?, text?, images?, source?, created_at?, updated_at?, done_at?,
 adopt_thread?, workspace?}`, `update {item,
 title?, state?, project?, tags?,

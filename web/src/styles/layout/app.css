@@ -432,6 +432,15 @@
   text-overflow: ellipsis;
 }
 
+/* On the Work board: the workspace's board, its project and counts. */
+.pane-jump-work {
+  overflow: hidden;
+  color: var(--accent);
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 .pane-jump-cwd {
   min-width: 0;
   flex: 1;

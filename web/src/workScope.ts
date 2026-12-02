@@ -21,7 +21,10 @@ export type WorkWorkspace = {
   checkoutPath: string | null;
   /** The repository's main checkout, for a linked worktree. */
   repoRoot: string | null;
-  /** Its panes' working directories (a workspace with no checkout). */
+  /**
+   * Its panes' working directories, its main pane's first (a workspace
+   * with no checkout is in that one's).
+   */
   cwds?: readonly string[];
   /** Its panes' ids: the coordinator's pane may be one. */
   paneIds?: readonly string[];
@@ -50,18 +53,37 @@ export function workspaceScopeKey(workspace: WorkWorkspace): string {
   return `${workspace.connectionId}:${workspace.checkoutPath ?? workspace.workspaceId}`;
 }
 
-/** The workspace as the board places it. */
+/**
+ * The workspace as the board places it: by its folder (its checkout and
+ * its repository, else its main pane's directory), whichever of its panes
+ * is focused, as the server does.
+ */
 function placeOf(workspace: WorkWorkspace) {
+  const folder = workspace.checkoutPath
+    ? [workspace.checkoutPath, workspace.repoRoot]
+    : [workspace.cwds?.[0]];
   return {
     connectionId: workspace.connectionId,
     label: workspace.label,
-    paths: [
-      workspace.checkoutPath,
-      workspace.repoRoot,
-      ...(workspace.cwds ?? []),
-    ].filter((path): path is string => !!path),
+    paths: [...new Set(folder)].filter((path): path is string => !!path),
     paneIds: workspace.paneIds ?? [],
   };
+}
+
+/**
+ * The projects with a workspace's board as `bridge.work.place` answers it
+ * when no project holds the workspace yet: the project its first item
+ * makes (added), or the one it joins with its folder among the roots
+ * (in place of that project).
+ */
+export function withPlaceProject(
+  projects: readonly WorkProject[],
+  place: WorkProject | null | undefined,
+): readonly WorkProject[] {
+  if (!place) return projects;
+  return projects.some((project) => project.id === place.id)
+    ? projects.map((project) => (project.id === place.id ? place : project))
+    : [...projects, place];
 }
 
 /**

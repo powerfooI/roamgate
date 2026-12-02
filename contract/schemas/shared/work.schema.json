@@ -519,7 +519,7 @@
           "items": {
             "type": "string"
           },
-          "description": "Its checkout and its panes' working directories, the checkout first."
+          "description": "Its folder: its checkout and its repository's main checkout, else its main pane's working directory. Its other panes' do not count, so its board stays the same whichever pane is focused."
         },
         "paneIds": {
           "type": "array",
@@ -545,17 +545,7 @@
         "roots": {
           "type": "array",
           "items": {
-            "type": "object",
-            "properties": {
-              "connectionId": {
-                "type": "string"
-              },
-              "path": {
-                "type": "string"
-              }
-            },
-            "required": ["connectionId", "path"],
-            "additionalProperties": false
+            "$ref": "#/$defs/WorkRoot"
           },
           "description": "The checkouts it spans, on their connections."
         },
@@ -617,6 +607,24 @@
     "WorkPushKind": {
       "type": "string",
       "enum": ["items", "projects", "item"]
+    },
+    "WorkRoot": {
+      "type": "object",
+      "properties": {
+        "connectionId": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "auto": {
+          "type": "boolean",
+          "description": "A workspace's folder, added for it (its first item, or a workspace joining the project): it holds that workspace only, and a workspace inside it is a subproject's."
+        }
+      },
+      "required": ["connectionId", "path"],
+      "additionalProperties": false,
+      "description": "A checkout a project spans, on its connection."
     },
     "WorkState": {
       "type": "string",

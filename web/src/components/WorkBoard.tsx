@@ -68,11 +68,7 @@ import {
   workTagLabel,
 } from "../../../shared/work";
 import { openAgentTask } from "../agentTasksOpen";
-import {
-  stepWorkProject,
-  WorkProjectPicker,
-  workProjectChoices,
-} from "./WorkProjectPicker";
+import { WorkProjectPicker, workProjectChoices } from "./WorkProjectPicker";
 import { nextColumn, nextRow } from "../boardNavigation";
 import { roamgateLocalStorage } from "../browserStorage";
 import { requestFileLinkOpen } from "../fileLinkOpen";
@@ -94,12 +90,14 @@ import {
   TASK_NOTIFICATION_ACTIVATE_EVENT,
   useStoreSelector,
 } from "../store";
+import { shortcutLabel } from "../shortcutPreferences";
 import { useSystemBack } from "../systemBack";
 import { useInspectorCommands } from "../useInspectorCommands";
 import { formatUiDateTime } from "../uiLocale";
 import {
   openWorkChat,
   useWorkBoard,
+  useWorkPlaceProject,
   type WorkFileTarget,
   type WorkFileWorkspace,
   workAddParams,
@@ -118,6 +116,7 @@ import {
 } from "../workViewMemory";
 import {
   projectForWorkspace,
+  withPlaceProject,
   readWorkScopeMemory,
   rememberWorkScope,
   rememberWorkWide,
@@ -724,7 +723,20 @@ export function useWorkMode({
   useSystemBack(enabled && detail !== null, () => setDetail(null), "popup");
   useSystemBack(enabled && adding, () => setAdding(false), "popup");
 
-  const projects = data?.projects ?? NO_PROJECTS;
+  const declared = data?.projects ?? NO_PROJECTS;
+  /**
+   * A workspace no project holds yet: its board as its first item makes
+   * it (or the project it joins), asked of the server.
+   */
+  const held = useMemo(
+    () => !!projectForWorkspace(workspace, declared),
+    [workspace, declared],
+  );
+  const placed = useWorkPlaceProject(workspace, !!data && !held, declared);
+  const projects = useMemo(
+    () => withPlaceProject(declared, placed),
+    [declared, placed],
+  );
   const boardItems = data?.items ?? NO_ITEMS;
   const workspaceKey = workspace ? workspaceScopeKey(workspace) : "";
   const openedOn = useMemo(
@@ -773,9 +785,9 @@ export function useWorkMode({
     setQuery("");
     setSelected(null);
   };
-  /** The head's project picker shows (its button, p). */
+  /** The head's project picker shows (its button). */
   const [picking, setPicking] = useState(false);
-  /** The scopes, in the picker's order: f and F walk them. */
+  /** The scopes, in the picker's order. */
   const projectChoices = useMemo(
     () => workProjectChoices(projects, boardItems),
     [projects, boardItems],
@@ -1506,15 +1518,7 @@ export function useWorkMode({
     } else if (key === "za" || key === "zc" || key === "zo") {
       if (current) toggleFold(current.state);
     } else if (key === "a") openAdd();
-    else if (key === "p") {
-      if (projects.length < 2) return false;
-      setPicking(true);
-    } else if (key === "f" || key === "F") {
-      if (projects.length < 2) return false;
-      choose(
-        stepWorkProject(projectChoices, scope, key === "f" ? count : -count),
-      );
-    } else if (key === "/") {
+    else if (key === "/") {
       searchRef.current?.focus();
       searchRef.current?.select();
     } else if (key === "r") void reload();
@@ -1978,8 +1982,9 @@ export function useWorkMode({
             <p className="assistant-hint mr-reviews-keys">
               j/k move · h/l columns · Enter open · c comment · s state (or drag
               a card to a column) · t tags · o the agent's work · dd done · a
-              add · za fold · zf focus a column · p project · f/F next/previous
-              project · / search (#tag) · [ ] Reviews · ? all keys
+              add · za fold · zf focus a column ·{" "}
+              {shortcutLabel("panes.search")} another workspace's board · /
+              search (#tag) · [ ] Reviews · ? all keys
             </p>
           ) : null}
         </>

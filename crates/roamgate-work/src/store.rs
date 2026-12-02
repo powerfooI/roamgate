@@ -576,6 +576,7 @@ pub fn normal_project(raw: &Value) -> Option<WorkProject> {
                     Some(WorkRoot {
                         connection_id: root.get("connectionId")?.as_str()?.to_owned(),
                         path: root.get("path")?.as_str()?.to_owned(),
+                        auto: root.get("auto").and_then(Value::as_bool) == Some(true),
                     })
                 })
                 .collect()
@@ -1056,6 +1057,7 @@ mod tests {
                 roots: vec![WorkRoot {
                     connection_id: "local".into(),
                     path: "/r".into(),
+                    auto: false,
                 }],
                 done: WorkDoneRule::Deployed,
                 tags: None,

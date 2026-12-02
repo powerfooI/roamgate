@@ -11,7 +11,7 @@ use unicode_normalization::UnicodeNormalization;
 
 use crate::model::{
     REVIEW_USER, ReviewThread, WORK_ASK_STATES, WORK_LANDING_DONE_STATES, WorkDoneRule, WorkItem,
-    WorkLink, WorkOwner, WorkProject, is_work_state, limits,
+    WorkLink, WorkOwner, WorkProject, WorkRoot, is_work_state, limits,
 };
 use crate::text::{js_regex, js_trim, js_trim_end, slice_utf16, utf16_len};
 
@@ -345,9 +345,48 @@ pub fn work_place_scope<'a>(
     if let Some(project) = coordinating {
         return Some((project, tag, true));
     }
-    let paths: Vec<Option<&str>> = place.paths.iter().map(|path| Some(path.as_str())).collect();
-    work_project_for_paths(projects, &place.connection_id, &paths)
+    work_folder_project(projects, &place.connection_id, &place.paths)
         .map(|project| (project, tag, false))
+}
+
+fn trimmed_path(path: &str) -> &str {
+    if utf16_len(path) > 1 {
+        path.trim_end_matches('/')
+    } else {
+        path
+    }
+}
+
+/// `workFolderProject`: the project a workspace's folder is in, its
+/// paths tried in order: the closest root holding one; a workspace's own
+/// root (`auto`) holds that folder itself only.
+pub fn work_folder_project<'a>(
+    projects: &'a [WorkProject],
+    connection_id: &str,
+    paths: &[String],
+) -> Option<&'a WorkProject> {
+    for path in paths {
+        if path.is_empty() {
+            continue;
+        }
+        let mut best: Option<(&WorkProject, &WorkRoot, usize)> = None;
+        for project in projects {
+            for root in &project.roots {
+                if root.connection_id == connection_id
+                    && path_under(path, &root.path)
+                    && best.is_none_or(|(_, _, length)| utf16_len(&root.path) > length)
+                {
+                    best = Some((project, root, utf16_len(&root.path)));
+                }
+            }
+        }
+        if let Some((project, root, _)) = best
+            && (!root.auto || trimmed_path(path) == trimmed_path(&root.path))
+        {
+            return Some(project);
+        }
+    }
+    None
 }
 
 /// `workPlaceTagFor`.
@@ -876,7 +915,7 @@ pub fn work_file_link_name(path: &str, label: Option<&str>) -> String {
 #[cfg(test)]
 mod vector_tests {
     use super::*;
-    use crate::model::{By, WorkCoordinator, WorkRoot};
+    use crate::model::{By, WorkCoordinator};
     use crate::store::{normal_project, parse_done_rule};
     use roamgate_protocol::vectors;
     use serde_json::{Value, json};
@@ -952,6 +991,7 @@ mod vector_tests {
                 .map(|root| WorkRoot {
                     connection_id: opt_str(root, "connectionId").unwrap_or_default(),
                     path: opt_str(root, "path").unwrap_or_default(),
+                    auto: root.get("auto").and_then(Value::as_bool) == Some(true),
                 })
                 .collect(),
             done: parse_done_rule(value.get("done")).unwrap_or(WorkDoneRule::Deployed),
@@ -1088,6 +1128,14 @@ mod vector_tests {
                     Some((found, tag, coordinator)) => {
                         json!({"project": index_of(&list, &found.id), "tag": tag, "coordinator": coordinator})
                     }
+                    None => Value::Null,
+                }
+            }
+            "work.workFolderProject" => {
+                let list = arg(0);
+                let all = projects(&list);
+                match work_folder_project(&all, arg(1).as_str().unwrap(), &strings(&arg(2))) {
+                    Some(found) => index_of(&list, &found.id),
                     None => Value::Null,
                 }
             }

@@ -6,6 +6,32 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.63
+
+inventory: fcc0ac83d27886197075359f0bcd8bf058f596e33d4a4712b63221930766acb5
+
+Every workspace has a Work board: a workspace no project holds makes its
+own project, or joins the one its repository or name belongs to, with its
+first item.
+
+- rpc: `bridge.work.place {connectionId, workspaceId | paneId}` answers a
+  workspace's board, `{project, new}`: the project holding it, or the one
+  its first item makes (`new: true`) or joins (its folder among the
+  roots). Family: bridge.work.
+- rpc: `bridge.work.add` from a workspace (`workspace`, or the adding
+  agent's address) naming that workspace's board (its id or name) makes
+  the project, its outer workspace's as its parent, or adds the
+  workspace's folder to the joined project's roots. Family: bridge.work.
+- storage: a project's root may say `auto: true` (a workspace's folder: it
+  holds that folder itself only, a workspace inside it gets a subproject);
+  at most 500 projects (shared `WorkRoot`, `WORK_LIMITS.projects`).
+  Family: bridge.work.
+- shared: a workspace's place is its folder (its checkout and repository,
+  else its main pane's directory), no longer its other panes'
+  directories; `workFolderProject`. Family: bridge.work.
+- tools: `work_add` says a workspace's name makes its board's project.
+  Family: bridge.work.
+
 ## 1.62
 
 inventory: f39eb98597398142beb73daebd227fb26fd9b173f2abdb1fbbd161ec35d76e63

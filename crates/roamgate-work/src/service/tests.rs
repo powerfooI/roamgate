@@ -2516,6 +2516,7 @@ async fn gstreamer(over: impl FnOnce(&mut Fake)) -> Kit {
         let workspace = |id: &str, label: &str, checkout: Option<&str>| Workspace {
             workspace_id: id.into(),
             label: Some(label.into()),
+            cwd: None,
             worktree: checkout.map(|path| WorkspaceTree {
                 checkout_path: Some(path.into()),
                 repo_root: None,
@@ -2978,4 +2979,167 @@ async fn the_board_written_as_text_is_the_board_serialised() {
     }
     let by_value = service.board().await.unwrap().to_string();
     assert_eq!(service.board_text().await.unwrap().get(), by_value);
+}
+
+/// A machine whose workspaces no project holds: `tasks`, `Gim` inside
+/// its folder (an agent runs there), and `misc`, whose main pane is in a
+/// folder of its own and another pane in GStreamer's checkout.
+async fn tasks() -> Kit {
+    let kit = setup_with(|fake| {
+        fake.sessions = Some(vec!["desktop/w2:p1".into()]);
+        fake.panes = Some(Mutex::new(vec![
+            pane("w1:p1", Some("w1"), Some("/u/tasks")),
+            pane("w2:p1", Some("w2"), Some("/u/tasks/subtasks/gim")),
+            pane("w3:p1", Some("w3"), Some("/u/devel")),
+            pane("w3:p2", Some("w3"), Some("/g/gstreamer")),
+        ]));
+        let workspace = |id: &str, label: &str| Workspace {
+            workspace_id: id.into(),
+            label: Some(label.into()),
+            cwd: None,
+            worktree: None,
+        };
+        fake.workspaces = Some(vec![
+            workspace("w1", "tasks"),
+            workspace("w2", "Gim"),
+            workspace("w3", "misc"),
+        ]);
+    });
+    kit.service
+        .project_set(
+            &p(json!({"name": "gstreamer", "roots": ["/g/gstreamer"]})),
+            &user(),
+        )
+        .await
+        .unwrap();
+    kit
+}
+
+async fn board_of(kit: &Kit, workspace: &str) -> Option<PlaceBoard> {
+    kit.service
+        .place(&p(
+            json!({"connectionId": "desktop", "workspaceId": workspace}),
+        ))
+        .await
+        .unwrap()
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_workspace_no_project_holds_makes_its_own_with_its_first_item() {
+    let kit = tasks().await;
+    let service = &kit.service;
+    let gim = board_of(&kit, "w2").await.unwrap();
+    assert!(gim.new);
+    assert_eq!(gim.project.id, "gim");
+    assert_eq!(gim.project.parent.as_deref(), Some("tasks"));
+    assert_eq!(
+        gim.project.roots,
+        [WorkRoot {
+            connection_id: "desktop".into(),
+            path: "/u/tasks/subtasks/gim".into(),
+            auto: true,
+        }]
+    );
+    assert_eq!(
+        gim.project.coordinator.as_ref().map(|c| c.session.as_str()),
+        Some("desktop/w2:p1")
+    );
+    // Nothing is made until the first item.
+    assert!(service.read(|store| store.project("gim").is_none()));
+    let item = service
+        .add(
+            &p(json!({"project": "gim", "title": "Ship it", "workspace": {"connectionId": "desktop", "workspaceId": "w2"}})),
+            &user(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(item.project, "gim");
+    assert_eq!(
+        item.owner.as_ref().map(|o| o.session.as_str()),
+        Some("desktop/w2:p1")
+    );
+    let tasks = service
+        .read(|store| store.project("tasks").cloned())
+        .unwrap();
+    assert_eq!(tasks.coordinator, None);
+    assert_eq!(tasks.roots[0].path, "/u/tasks");
+    // The outer workspace's board holds it, and is made.
+    let outer = board_of(&kit, "w1").await.unwrap();
+    assert!(!outer.new);
+    assert_eq!(outer.project.id, "tasks");
+    let listed = service
+        .list(&p(json!({"project": "tasks"})), None)
+        .await
+        .unwrap();
+    assert_eq!(listed.len(), 1);
+    // Another name from that workspace is refused as before.
+    assert!(
+        service
+            .add(
+                &p(json!({"project": "nope", "title": "x", "workspace": {"connectionId": "desktop", "workspaceId": "w2"}})),
+                &user(),
+            )
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_workspace_s_board_is_its_folder_s_whichever_pane_is_focused() {
+    let kit = tasks().await;
+    let misc = board_of(&kit, "w3").await.unwrap();
+    assert!(misc.new);
+    assert_eq!(misc.project.id, "misc");
+    assert_eq!(misc.project.roots[0].path, "/u/devel");
+    let item = tool(
+        &kit,
+        "work_add",
+        json!({"project": "misc", "title": "Tidy up"}),
+        "Claude in misc",
+        Some("desktop/w3:p2"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(item["item"]["project"], "misc");
+    // An agent of misc adding to roamgate leaves misc's board unmade.
+    let kit = tasks().await;
+    tool(
+        &kit,
+        "work_add",
+        json!({"title": "For roamgate"}),
+        "Claude in misc",
+        Some("desktop/w3:p2"),
+    )
+    .await
+    .unwrap();
+    assert!(kit.service.read(|store| store.project("misc").is_none()));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_workspace_joins_the_project_its_name_belongs_to() {
+    let kit = tasks().await;
+    kit.service
+        .project_set(
+            &p(json!({"name": "misc", "roots": [{"connectionId": "mac", "path": "/Users/me/misc"}]})),
+            &user(),
+        )
+        .await
+        .unwrap();
+    let misc = board_of(&kit, "w3").await.unwrap();
+    assert!(!misc.new);
+    assert_eq!(misc.project.roots.len(), 2);
+    kit.service
+        .add(
+            &p(json!({"project": "misc", "title": "Here too", "workspace": {"connectionId": "desktop", "workspaceId": "w3"}})),
+            &user(),
+        )
+        .await
+        .unwrap();
+    let roots = kit
+        .service
+        .read(|store| store.project("misc").cloned())
+        .unwrap()
+        .roots;
+    assert_eq!(roots[1].path, "/u/devel");
+    assert!(roots[1].auto);
 }

@@ -1919,6 +1919,372 @@
       ]
     },
     {
+      "name": "a workspace's folder: a declared root holds what is inside it, a workspace's own root only that folder",
+      "calls": [
+        {
+          "fn": "work.workFolderProject",
+          "args": [
+            [
+              {
+                "id": "tasks",
+                "name": "tasks",
+                "roots": [
+                  { "connectionId": "mac", "path": "/u/tasks", "auto": true }
+                ],
+                "done": { "kind": "deployed" }
+              },
+              {
+                "id": "gim",
+                "name": "gim",
+                "roots": [
+                  {
+                    "connectionId": "mac",
+                    "path": "/u/tasks/subtasks/gim",
+                    "auto": true
+                  }
+                ],
+                "done": { "kind": "deployed" },
+                "parent": "tasks"
+              },
+              {
+                "id": "gstreamer",
+                "name": "gstreamer",
+                "roots": [
+                  { "connectionId": "desktop", "path": "/g/gstreamer" }
+                ],
+                "done": { "kind": "deployed" }
+              }
+            ],
+            "mac",
+            ["/u/tasks/"]
+          ],
+          "result": {
+            "id": "tasks",
+            "name": "tasks",
+            "roots": [
+              { "connectionId": "mac", "path": "/u/tasks", "auto": true }
+            ],
+            "done": { "kind": "deployed" }
+          }
+        },
+        {
+          "fn": "work.workFolderProject",
+          "args": [
+            [
+              {
+                "id": "tasks",
+                "name": "tasks",
+                "roots": [
+                  { "connectionId": "mac", "path": "/u/tasks", "auto": true }
+                ],
+                "done": { "kind": "deployed" }
+              },
+              {
+                "id": "gim",
+                "name": "gim",
+                "roots": [
+                  {
+                    "connectionId": "mac",
+                    "path": "/u/tasks/subtasks/gim",
+                    "auto": true
+                  }
+                ],
+                "done": { "kind": "deployed" },
+                "parent": "tasks"
+              },
+              {
+                "id": "gstreamer",
+                "name": "gstreamer",
+                "roots": [
+                  { "connectionId": "desktop", "path": "/g/gstreamer" }
+                ],
+                "done": { "kind": "deployed" }
+              }
+            ],
+            "mac",
+            ["/u/tasks/subtasks/gim"]
+          ],
+          "result": {
+            "id": "gim",
+            "name": "gim",
+            "roots": [
+              {
+                "connectionId": "mac",
+                "path": "/u/tasks/subtasks/gim",
+                "auto": true
+              }
+            ],
+            "done": { "kind": "deployed" },
+            "parent": "tasks"
+          }
+        },
+        {
+          "fn": "work.workFolderProject",
+          "args": [
+            [
+              {
+                "id": "tasks",
+                "name": "tasks",
+                "roots": [
+                  { "connectionId": "mac", "path": "/u/tasks", "auto": true }
+                ],
+                "done": { "kind": "deployed" }
+              },
+              {
+                "id": "gim",
+                "name": "gim",
+                "roots": [
+                  {
+                    "connectionId": "mac",
+                    "path": "/u/tasks/subtasks/gim",
+                    "auto": true
+                  }
+                ],
+                "done": { "kind": "deployed" },
+                "parent": "tasks"
+              },
+              {
+                "id": "gstreamer",
+                "name": "gstreamer",
+                "roots": [
+                  { "connectionId": "desktop", "path": "/g/gstreamer" }
+                ],
+                "done": { "kind": "deployed" }
+              }
+            ],
+            "mac",
+            ["/u/tasks/subtasks/other"]
+          ],
+          "result": null
+        },
+        {
+          "fn": "work.workFolderProject",
+          "args": [
+            [
+              {
+                "id": "tasks",
+                "name": "tasks",
+                "roots": [
+                  { "connectionId": "mac", "path": "/u/tasks", "auto": true }
+                ],
+                "done": { "kind": "deployed" }
+              },
+              {
+                "id": "gim",
+                "name": "gim",
+                "roots": [
+                  {
+                    "connectionId": "mac",
+                    "path": "/u/tasks/subtasks/gim",
+                    "auto": true
+                  }
+                ],
+                "done": { "kind": "deployed" },
+                "parent": "tasks"
+              },
+              {
+                "id": "gstreamer",
+                "name": "gstreamer",
+                "roots": [
+                  { "connectionId": "desktop", "path": "/g/gstreamer" }
+                ],
+                "done": { "kind": "deployed" }
+              }
+            ],
+            "mac",
+            ["/u/tasks/subtasks/gim/src"]
+          ],
+          "result": null
+        },
+        {
+          "fn": "work.workFolderProject",
+          "args": [
+            [
+              {
+                "id": "tasks",
+                "name": "tasks",
+                "roots": [
+                  { "connectionId": "mac", "path": "/u/tasks", "auto": true }
+                ],
+                "done": { "kind": "deployed" }
+              },
+              {
+                "id": "gim",
+                "name": "gim",
+                "roots": [
+                  {
+                    "connectionId": "mac",
+                    "path": "/u/tasks/subtasks/gim",
+                    "auto": true
+                  }
+                ],
+                "done": { "kind": "deployed" },
+                "parent": "tasks"
+              },
+              {
+                "id": "gstreamer",
+                "name": "gstreamer",
+                "roots": [
+                  { "connectionId": "desktop", "path": "/g/gstreamer" }
+                ],
+                "done": { "kind": "deployed" }
+              }
+            ],
+            "desktop",
+            ["/g/gstreamer/subprojects/gst-plugins-rs"]
+          ],
+          "result": {
+            "id": "gstreamer",
+            "name": "gstreamer",
+            "roots": [{ "connectionId": "desktop", "path": "/g/gstreamer" }],
+            "done": { "kind": "deployed" }
+          }
+        },
+        {
+          "fn": "work.workFolderProject",
+          "args": [
+            [
+              {
+                "id": "tasks",
+                "name": "tasks",
+                "roots": [
+                  { "connectionId": "mac", "path": "/u/tasks", "auto": true }
+                ],
+                "done": { "kind": "deployed" }
+              },
+              {
+                "id": "gim",
+                "name": "gim",
+                "roots": [
+                  {
+                    "connectionId": "mac",
+                    "path": "/u/tasks/subtasks/gim",
+                    "auto": true
+                  }
+                ],
+                "done": { "kind": "deployed" },
+                "parent": "tasks"
+              },
+              {
+                "id": "gstreamer",
+                "name": "gstreamer",
+                "roots": [
+                  { "connectionId": "desktop", "path": "/g/gstreamer" }
+                ],
+                "done": { "kind": "deployed" }
+              }
+            ],
+            "desktop",
+            ["/elsewhere", "/g/gstreamer"]
+          ],
+          "result": {
+            "id": "gstreamer",
+            "name": "gstreamer",
+            "roots": [{ "connectionId": "desktop", "path": "/g/gstreamer" }],
+            "done": { "kind": "deployed" }
+          }
+        },
+        {
+          "fn": "work.workFolderProject",
+          "args": [
+            [
+              {
+                "id": "tasks",
+                "name": "tasks",
+                "roots": [
+                  { "connectionId": "mac", "path": "/u/tasks", "auto": true }
+                ],
+                "done": { "kind": "deployed" }
+              },
+              {
+                "id": "gim",
+                "name": "gim",
+                "roots": [
+                  {
+                    "connectionId": "mac",
+                    "path": "/u/tasks/subtasks/gim",
+                    "auto": true
+                  }
+                ],
+                "done": { "kind": "deployed" },
+                "parent": "tasks"
+              },
+              {
+                "id": "gstreamer",
+                "name": "gstreamer",
+                "roots": [
+                  { "connectionId": "desktop", "path": "/g/gstreamer" }
+                ],
+                "done": { "kind": "deployed" }
+              }
+            ],
+            "desktop",
+            ["/u/tasks"]
+          ],
+          "result": null
+        },
+        {
+          "fn": "work.workPlaceScope",
+          "args": [
+            {
+              "connectionId": "mac",
+              "label": "Gim",
+              "paths": ["/u/tasks/subtasks/gim"],
+              "paneIds": ["w2:p1"]
+            },
+            [
+              {
+                "id": "tasks",
+                "name": "tasks",
+                "roots": [
+                  { "connectionId": "mac", "path": "/u/tasks", "auto": true }
+                ],
+                "done": { "kind": "deployed" }
+              },
+              {
+                "id": "gim",
+                "name": "gim",
+                "roots": [
+                  {
+                    "connectionId": "mac",
+                    "path": "/u/tasks/subtasks/gim",
+                    "auto": true
+                  }
+                ],
+                "done": { "kind": "deployed" },
+                "parent": "tasks"
+              },
+              {
+                "id": "gstreamer",
+                "name": "gstreamer",
+                "roots": [
+                  { "connectionId": "desktop", "path": "/g/gstreamer" }
+                ],
+                "done": { "kind": "deployed" }
+              }
+            ]
+          ],
+          "result": {
+            "project": {
+              "id": "gim",
+              "name": "gim",
+              "roots": [
+                {
+                  "connectionId": "mac",
+                  "path": "/u/tasks/subtasks/gim",
+                  "auto": true
+                }
+              ],
+              "done": { "kind": "deployed" },
+              "parent": "tasks"
+            },
+            "tag": "ws:gim",
+            "coordinator": false
+          }
+        }
+      ]
+    },
+    {
       "name": "a workspace's place: coordinator, project, the tag its items get",
       "calls": [
         {

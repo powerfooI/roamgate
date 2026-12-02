@@ -3,6 +3,7 @@ import {
   isAbsoluteWorkPath,
   type WorkBoard,
   type WorkLink,
+  type WorkProject,
   type WorkPush,
 } from "../../shared/work";
 import { bridge, type ConnectionSummary } from "./api";
@@ -22,6 +23,45 @@ export function workCall<T = unknown>(
   return bridge.call(`bridge.work.${method}`, params, 30_000, {
     lane: "background",
   });
+}
+
+/**
+ * A workspace's board when no project holds it yet, as the server says
+ * (`bridge.work.place`): the project its first item makes, or the one its
+ * repository or name joins. Asked again when the projects change; null
+ * while asked, or when the workspace is held (`ask` false).
+ */
+export function useWorkPlaceProject(
+  where: { connectionId: string; workspaceId: string } | null,
+  ask: boolean,
+  projects: unknown,
+): WorkProject | null {
+  const [answer, setAnswer] = useState<{
+    key: string;
+    project: WorkProject | null;
+  } | null>(null);
+  const key = where && ask ? `${where.connectionId}\n${where.workspaceId}` : "";
+  useEffect(() => {
+    if (!key || !where) return;
+    let live = true;
+    workCall<{ project: WorkProject | null }>("place", {
+      connectionId: where.connectionId,
+      workspaceId: where.workspaceId,
+    }).then(
+      (reply) => {
+        if (live) setAnswer({ key, project: reply.project ?? null });
+      },
+      () => {
+        if (live) setAnswer({ key, project: null });
+      },
+    );
+    return () => {
+      live = false;
+    };
+    // `where` is read through its key; the projects ask again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, projects]);
+  return answer && answer.key === key ? answer.project : null;
 }
 
 let latest: WorkBoard | null = null;

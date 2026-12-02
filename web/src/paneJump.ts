@@ -42,6 +42,11 @@ export type PaneJumpEntry = {
   needsYou?: "blocked" | "asked" | "done";
   /** What it waits on, when known: its question, or its last message. */
   waitsOn?: string;
+  /**
+   * On the Work board (Option-K there): its workspace's board, its
+   * project and its open and For you items.
+   */
+  work?: string;
   /** How the search matched it, fields in `paneSearchFields` order. */
   match?: SearchMatch;
 };

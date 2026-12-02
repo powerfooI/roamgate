@@ -10,6 +10,7 @@ import {
   workScopeFor,
   workTagCounts,
   workspaceScopeKey,
+  withPlaceProject,
 } from "./workScope";
 
 const projects: WorkProject[] = [
@@ -305,4 +306,81 @@ test("the workspace filter: a worktree's board opens on its tag, a coordinator's
       memory: back,
     })?.on,
   ).toBe(true);
+});
+
+test("a workspace's folder decides its board, whichever pane is focused: its checkout, else its main pane's directory", () => {
+  const misc: WorkWorkspace = {
+    connectionId: "desktop",
+    workspaceId: "w9",
+    label: "misc",
+    checkoutPath: null,
+    repoRoot: null,
+    // Its main pane is in a folder no project holds; another in roamgate.
+    cwds: ["/home/me/misc", "/home/me/misc/roamgate"],
+    paneIds: ["w9:p1", "w9:p2"],
+  };
+  expect(projectForWorkspace(misc, projects)).toBeNull();
+  // Its main pane in roamgate: roamgate's board.
+  expect(
+    projectForWorkspace(
+      { ...misc, cwds: ["/home/me/misc/roamgate/web", "/home/me"] },
+      projects,
+    )?.id,
+  ).toBe("roamgate");
+  // A checkout decides over every pane.
+  expect(
+    projectForWorkspace(
+      { ...misc, checkoutPath: "/home/me/elsewhere" },
+      projects,
+    ),
+  ).toBeNull();
+});
+
+test("a workspace's own root holds that folder only: a workspace inside it has a board of its own", () => {
+  const own: WorkProject[] = [
+    ...projects,
+    {
+      id: "tasks",
+      name: "tasks",
+      roots: [{ connectionId: "mac", path: "/Users/me/tasks", auto: true }],
+      done: { kind: "deployed" },
+    },
+  ];
+  const at = (path: string): WorkWorkspace => ({
+    ...workspace(path, null, "mac"),
+    checkoutPath: null,
+    cwds: [path],
+  });
+  expect(projectForWorkspace(at("/Users/me/tasks"), own)?.id).toBe("tasks");
+  expect(
+    projectForWorkspace(at("/Users/me/tasks/subtasks/gim"), own),
+  ).toBeNull();
+});
+
+test("the server's place for a workspace no project holds: a project to be made is added, a project joined replaces its own", () => {
+  const made: WorkProject = {
+    id: "gim",
+    name: "gim",
+    roots: [{ connectionId: "mac", path: "/Users/me/gim", auto: true }],
+    done: { kind: "deployed" },
+  };
+  expect(withPlaceProject(projects, null)).toBe(projects);
+  expect(withPlaceProject(projects, made).map((each) => each.id)).toEqual([
+    "gst2",
+    "roamgate",
+    "gim",
+  ]);
+  const joined: WorkProject = {
+    ...projects[1]!,
+    roots: [
+      ...projects[1]!.roots,
+      { connectionId: "mac", path: "/Users/me/roamgate", auto: true },
+    ],
+  };
+  const merged = withPlaceProject(projects, joined);
+  expect(merged.map((each) => each.id)).toEqual(["gst2", "roamgate"]);
+  expect(
+    projectForWorkspace(workspace("/Users/me/roamgate", null, "mac"), merged)
+      ?.id,
+  ).toBe("roamgate");
 });

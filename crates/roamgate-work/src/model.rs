@@ -20,7 +20,7 @@ pub const WORK_LINK_KINDS: [&str; 10] = [
 /// WORK_LIMITS.
 pub mod limits {
     pub const ITEMS: usize = 2000;
-    pub const PROJECTS: usize = 50;
+    pub const PROJECTS: usize = 500;
     pub const TITLE_CHARS: usize = 300;
     pub const TAG_CHARS: usize = 40;
     pub const TAGS_PER_ITEM: usize = 12;
@@ -46,6 +46,11 @@ pub struct WorkRoot {
     #[serde(rename = "connectionId")]
     pub connection_id: String,
     pub path: String,
+    /// A workspace's folder, added for it (its first item, or a workspace
+    /// joining the project): it holds that workspace only, and a
+    /// workspace inside it is a subproject's.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub auto: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

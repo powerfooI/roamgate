@@ -39,6 +39,10 @@ pub async fn handle_work_rpc(
     Ok(match method {
         "bridge.work.board" => service.board().await?,
         "bridge.work.list" => json!({"items": service.list(params, None).await?}),
+        "bridge.work.place" => match service.place(params).await? {
+            Some(board) => json!({"project": board.project, "new": board.new}),
+            None => json!({"project": null, "new": false}),
+        },
         "bridge.work.project.set" => json!({"project": service.project_set(params, &meta).await?}),
         "bridge.work.add" => {
             let added = service.add_or_update(params, &meta).await?;

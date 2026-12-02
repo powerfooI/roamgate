@@ -2372,11 +2372,22 @@ list on a narrow pane or a phone), the same cards and keys (`j`/`k`,
 `h`/`l`, `gg`/`G`, `za`, `/`, `?`, Esc). `Option+W` opens the inspector on
 Work, closes it when it shows Work, and switches to Work from another tab;
 `Option+M` does the same for Reviews; each workspace's inspector shows
-the tab it was left on. The board is the workspace's: it shows the project whose
-root holds the workspace's checkout, or its panes' directories, the most
-closely (`roamgate` for a Roamgate worktree, `gst2` for the GStreamer 2.0
-ones, `gstreamer` for the other GStreamer checkouts), or the project whose
-coordinator runs in the workspace, the workspace's name in the head. A
+the tab it was left on. Every workspace has a board, the same whichever of
+its panes is focused: the project whose root holds the workspace's folder
+(its checkout, or its main pane's directory) the most closely (`roamgate`
+for a Roamgate worktree, `gst2` for the GStreamer 2.0 ones, `gstreamer`
+for the other GStreamer checkouts, Meson subprojects inside its checkout
+included), or the project whose coordinator runs in the workspace, the
+workspace's name in the head. A workspace no project holds shows its own
+board, named after it and empty until its first item: that item makes the
+project, rooted at the workspace's folder, coordinated by the agent session
+running in the workspace if one does. A workspace inside another
+workspace's folder (`tasks/subtasks/Gim` inside `tasks`) makes a
+subproject of the outer workspace's project. A board is the project's on
+every machine: a workspace on another connection, or another checkout of
+the same repository, shows the board of the project its repository (the
+same `origin`, else the same first commit) or its name belongs to, and its
+first item adds its folder to that project's roots. A
 project can be made of several (**subprojects**: `gst2` is part of
 `gstreamer`): a parent's board shows its own items and its subprojects',
 each card naming its subproject, and the project picker lists the
@@ -2390,13 +2401,17 @@ board shows the whole project; opened from any other of its workspaces, it
 shows that workspace's items, with the workspace's name as a chip beside
 the project's name in the head: one tap on the chip widens the board to the whole project, and
 **Only** with the name narrows it again; each workspace remembers its
-choice. The project's name in the head (beside the counts) is the project
-picker: a tap, or `p`, opens the projects, **All projects** first (each
-card then says its project), with their open and For you counts; typing
-searches them fzf-style and Enter or a tap shows one. `f` and `F` show the
-next and previous project in the picker's order, around the ends (`3f`
-three on). The choice is remembered for the workspace; a page with no workspace in a project shows
-the last choice. The search box (`/`) takes words, an owner (`owner:desktop/w36:p2` keeps
+choice. On the Work tab, `Option+K` (`Alt+K`) switches boards: the
+switcher lists the workspaces, each with its board's project and its open
+and For you counts, and picking one opens that workspace on its Work tab
+(elsewhere `Option+K` is the pane switcher). The project's name in the
+head (beside the counts) is the project picker, for the mouse and the
+phone: a tap opens the projects, **All projects** first (each card then
+says its project), with their open and For you counts, for a parent
+project's whole board or a project with no workspace open; typing searches
+them fzf-style and Enter or a tap shows one. The choice is remembered for
+the workspace; a page with no workspace in a project shows the last
+choice. The search box (`/`) takes words, an owner (`owner:desktop/w36:p2` keeps
 that session's items, its subagents' too), and tags as
 `#voice` or `tag:voice` (each one named, all of them): typing `#` offers
 the scope's tags, most used first, narrowed as you type (Tab, the arrows

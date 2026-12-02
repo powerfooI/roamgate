@@ -69,8 +69,9 @@ import {
   toggleLocalReviews,
 } from "./mrReviewsOpen";
 import { handleWorkShortcut, openWork, watchWorkHash } from "./workOpen";
+import { workSwitchLine, workWorkspaceOf } from "./workSwitcher";
 import { watchReviewHash } from "./reviewOpenAt";
-import { useWorkForYouCount } from "./work";
+import { latestWorkBoard, useWorkForYouCount } from "./work";
 import {
   CompanionChip,
   CompanionStrip,
@@ -1049,6 +1050,7 @@ function ConnectionBadge({ label }: { label?: string }) {
 function PaneJumpOverlay({
   entries,
   scope,
+  work = false,
   selectedIndex,
   search,
   onSearchChange,
@@ -1058,6 +1060,8 @@ function PaneJumpOverlay({
 }: {
   entries: PaneJumpEntry[];
   scope: PaneJumpScope;
+  /** Opened on the Work board: a pick opens that workspace's board. */
+  work?: boolean;
   selectedIndex: number;
   search: string | null;
   onSearchChange: (value: string) => void;
@@ -1091,7 +1095,11 @@ function PaneJumpOverlay({
     <div className="pane-jump-backdrop">
       <div className="pane-jump-popover">
         <div className="pane-jump-head">
-          <strong>{`${searching ? "Find" : "Switch"} ${noun}`}</strong>
+          <strong>
+            {work
+              ? "Switch the Work board"
+              : `${searching ? "Find" : "Switch"} ${noun}`}
+          </strong>
           <span>
             {searching
               ? `${NEEDS_YOU_QUERY} first: what needs you · Up / Down, Enter`
@@ -1235,6 +1243,11 @@ function PaneJumpOverlay({
                     </span>
                   ) : null}
                 </span>
+                {entry.work ? (
+                  <span className="pane-jump-work" title={entry.work}>
+                    {entry.work}
+                  </span>
+                ) : null}
                 {entry.waitsOn ? (
                   <span className="pane-jump-waits" title={entry.waitsOn}>
                     {entry.waitsOn}
@@ -1901,6 +1914,16 @@ export default function App() {
   const [paneJumpIndex, setPaneJumpIndex] = useState(0);
   // null keeps the most-recently-used list; a string switches to typed search.
   const [paneJumpSearch, setPaneJumpSearch] = useState<string | null>(null);
+  /**
+   * The switcher opened on the Work board (Option-K there): it lists the
+   * workspaces with their boards, and a pick opens one's Work tab.
+   */
+  const [paneJumpWork, setPaneJumpWork] = useState(false);
+  /** The workspace a Work board pick goes to: its Work tab, once there. */
+  const workJumpRef = useRef<{
+    connectionId: string;
+    workspaceId: string;
+  } | null>(null);
   // Pane search also lists agents on the other ready servers.
   const searchServerPanes = useAllServerAgentSessions(
     paneJumpSearch !== null,
@@ -1914,6 +1937,8 @@ export default function App() {
   const [inspectorState, setInspectorState] =
     useState<WorkspaceInspectorState | null>(null);
   const inspectorStateRef = useRef<WorkspaceInspectorState | null>(null);
+  /** The Work tab shows: Option-K switches its board then. */
+  const workTabShownRef = useRef(false);
   /** The Work items for you: the phone's Work entry and the Work tab wear it. */
   const workForYou = useWorkForYouCount(mobile || !!inspectorState?.open);
   const resourceUiKey = connectionClientScopeKey(
@@ -2189,6 +2214,9 @@ export default function App() {
   );
   const connectionSessions = useConnectionSessions();
   const paneJumpScope = usePaneJumpScope();
+  const paneJumpListScope: PaneJumpScope = paneJumpWork
+    ? "workspaces"
+    : paneJumpScope;
   // Most-recent-first workspaces across every connection, for the switcher.
   // Kept in this browser so a reload still goes back where you were.
   const [workspaceHistory, setWorkspaceHistory] =
@@ -2240,7 +2268,7 @@ export default function App() {
     );
     return () => clearTimeout(timer);
   }, [s.activeConnectionId, visitedWorkspaceId, visitWorkspace]);
-  const paneJumpOptions = useMemo(() => {
+  const paneJumpListed = useMemo(() => {
     const snapshot = {
       layout: s.layout,
       panes: s.panes,
@@ -2259,7 +2287,7 @@ export default function App() {
           snapshot,
           activePaneId,
           connectionSessions,
-          paneJumpScope,
+          paneJumpListScope,
           history,
         ),
         s.activeConnectionId,
@@ -2289,7 +2317,7 @@ export default function App() {
         paneJumpSearch,
         activePaneId,
         connectionSessions,
-        paneJumpScope,
+        paneJumpListScope,
         history,
         activeServerLabel,
       ),
@@ -2297,7 +2325,7 @@ export default function App() {
         sortAgentPanes(serverPanes, [], "attention"),
         paneJumpSearch,
         s.activeConnectionId,
-        paneJumpScope,
+        paneJumpListScope,
         history,
       ),
     ];
@@ -2312,7 +2340,7 @@ export default function App() {
     reviewState.prompts,
     activePaneId,
     connectionSessions,
-    paneJumpScope,
+    paneJumpListScope,
     paneJumpSearch,
     searchServerPanes,
     s.activeConnectionId,
@@ -2324,6 +2352,41 @@ export default function App() {
     s.workspaces,
     workspaceHistory,
     workspaceVisitedAt,
+  ]);
+  const paneJumpOptions = useMemo(() => {
+    const board = paneJumpWork ? latestWorkBoard() : null;
+    if (!board) return paneJumpListed;
+    const workspaceById = new Map(
+      s.workspaces.map((workspace) => [workspace.workspace_id, workspace]),
+    );
+    return paneJumpListed.map((entry): PaneJumpEntry => {
+      const connectionId =
+        entry.connectionId ??
+        entry.source?.connectionId ??
+        s.activeConnectionId;
+      const here =
+        connectionId === s.activeConnectionId
+          ? workspaceById.get(entry.workspaceId)
+          : undefined;
+      const workspace = here
+        ? workWorkspaceOf(connectionId, here, s.panes)
+        : {
+            connectionId,
+            workspaceId: entry.workspaceId,
+            label: entry.title,
+            checkoutPath: null,
+            repoRoot: null,
+            cwds: entry.cwd ? [entry.cwd] : [],
+            paneIds: [entry.paneId],
+          };
+      return { ...entry, work: workSwitchLine(workspace, board) };
+    });
+  }, [
+    paneJumpListed,
+    paneJumpWork,
+    s.activeConnectionId,
+    s.panes,
+    s.workspaces,
   ]);
   // The workspaces whose agent needs the user, on every connection.
   const needsYouCount = useMemo(
@@ -2408,6 +2471,10 @@ export default function App() {
   };
   const historyInspectorOpen =
     inspectorState?.open === true && inspectorState.view === "history";
+  workTabShownRef.current =
+    inspectorState?.open === true &&
+    inspectorState.view === "work" &&
+    (!mobile || mobileView === "work");
   const historyInspectorVisible =
     historyInspectorOpen && (!mobile || mobileView === "history");
   const agentHistoryOpen =
@@ -4699,6 +4766,7 @@ export default function App() {
     paneJumpModifierRef.current = null;
     setPaneJumpSearch(null);
     setPaneJumpOpen(false);
+    setPaneJumpWork(false);
     if (restoreFocus && target) {
       // Wait for unmount, without stealing focus from a new user selection.
       requestAnimationFrame(() => {
@@ -4760,14 +4828,36 @@ export default function App() {
   );
   const commitPaneJump = useCallback(
     (index = paneJumpIndexRef.current) => {
+      const target = paneJumpOptions[index];
       closePaneJump(
         !paneJumpTargetId(paneJumpOptions, index) &&
           !paneJumpConnectionTarget(paneJumpOptions, index),
       );
-      jumpToPaneEntry(paneJumpOptions[index]);
+      // Picked on the Work board: that workspace's board, once there.
+      if (paneJumpWork && target && !target.current)
+        workJumpRef.current = paneJumpLocation(target, s.activeConnectionId);
+      jumpToPaneEntry(target);
     },
-    [closePaneJump, jumpToPaneEntry, paneJumpOptions],
+    [
+      closePaneJump,
+      jumpToPaneEntry,
+      paneJumpOptions,
+      paneJumpWork,
+      s.activeConnectionId,
+    ],
   );
+  // The workspace a Work board pick went to shows its Work tab.
+  useEffect(() => {
+    const wanted = workJumpRef.current;
+    if (
+      !wanted ||
+      wanted.connectionId !== s.activeConnectionId ||
+      wanted.workspaceId !== activeWorkspaceId
+    )
+      return;
+    workJumpRef.current = null;
+    openWork();
+  }, [s.activeConnectionId, activeWorkspaceId]);
   // The phone's workspace list searches the way the switcher does.
   const [workspaceSearch, setWorkspaceSearch] = useState("");
   // It opens on the recent list, the switcher's, or on the whole tree when
@@ -5378,6 +5468,8 @@ export default function App() {
         if (blocksNavigationShortcuts(e.target, e)) return;
         e.preventDefault();
         e.stopPropagation();
+        // On the Work board: the workspaces' boards to switch to.
+        setPaneJumpWork(workTabShownRef.current);
         openPaneJumpSearch();
         return;
       }
@@ -7296,7 +7388,8 @@ export default function App() {
       {paneJumpOpen ? (
         <PaneJumpOverlay
           entries={paneJumpOptions}
-          scope={paneJumpScope}
+          scope={paneJumpListScope}
+          work={paneJumpWork}
           selectedIndex={paneJumpIndex}
           search={paneJumpSearch}
           onSearchChange={changePaneJumpSearch}

@@ -18,7 +18,8 @@ steps:
   - login: {}
   - connect: {}
   - call: review.open
-    params: { workspace_id: w1, path: "${ROOT}/site", target: { kind: worktree } }
+    params:
+      { workspace_id: w1, path: "${ROOT}/site", target: { kind: worktree } }
     error: { message: "{{contains:not a git repository}}" }
   - call: review.open
     params:
@@ -26,7 +27,10 @@ steps:
     reply:
       {
         session:
-          { root: "${ROOT}/site", target: { kind: rendered, path: index.html } },
+          {
+            root: "${ROOT}/site",
+            target: { kind: rendered, path: index.html },
+          },
       }
     save: { home: /result/session/id }
   - call: review.thread.add
