@@ -12,8 +12,17 @@ import {
   usageSummary,
   useSessionProfile,
 } from "../sessionProfiles";
-import { ActionsMenu, type ActionsMenuGroup } from "./ActionsMenu";
+import {
+  ActionsMenu,
+  type ActionsMenuGroup,
+  type ActionsMenuMeter,
+} from "./ActionsMenu";
+import { type AccountUsageBoard, useAccountUsage } from "../accountUsage";
+import { authWords, menuMeter } from "../usageView";
+import { openUsageView } from "../usageViewOpen";
+import type { SessionProfile } from "../sessionProfiles";
 import { useLimitPause } from "../limitPauses";
+import { shortcutLabel } from "../shortcutPreferences";
 import "./ProfileChip.css";
 
 /**
@@ -101,89 +110,21 @@ export function ProfileChip({
     : profile.switching
       ? `${profile.switching}...`
       : (model ?? (notDefault ? (data.label ?? current) : null));
-  const groups: ActionsMenuGroup[] = [
-    ...(limit
-      ? [
-          {
-            label: resets ? `Usage limit, resets ${resets}` : "Usage limit",
-            items: [
-              {
-                key: "retry",
-                label: `Retry with ${current}`,
-                detail: "Sends continue (the limit may be over)",
-                disabled: !!profile.switching,
-                action: () => {
-                  setMenu(null);
-                  retry();
-                },
-              },
-              ...others.map((each) => ({
-                key: `continue-${each.name}`,
-                label: `Continue with ${each.name}`,
-                ...(each.label !== each.name ? { detail: each.label } : {}),
-                disabled: !!profile.switching,
-                action: () => {
-                  setMenu(null);
-                  run(each.name, !each.default);
-                },
-              })),
-            ],
-          },
-        ]
-      : []),
-    ...(data.profiles.some((each) => each.account)
-      ? [
-          {
-            label: data.pinned
-              ? `Account: pinned to ${current}`
-              : `Account: ${current}`,
-            items: [
-              {
-                key: "pin",
-                label: data.pinned ? "Unpin" : `Pin to ${current}`,
-                detail: data.pinned
-                  ? "Let the account chain move it"
-                  : "The account chain leaves it here but at the hard cap",
-                action: () => {
-                  setMenu(null);
-                  void profile.pin(!data.pinned).then(report);
-                },
-              },
-              ...data.profiles
-                .filter((each) => each.account && each.name !== current)
-                .map((each) => ({
-                  key: `move-${each.name}`,
-                  label: `Move to ${each.name}`,
-                  detail: each.account?.auth.replace("_", " "),
-                  disabled: !!profile.switching,
-                  action: () => {
-                    setMenu(null);
-                    void profile.switchTo(each.name, null, true).then(report);
-                  },
-                })),
-            ],
-          },
-        ]
-      : []),
-    {
-      label: "Run with",
-      items: data.profiles.map((each) => ({
-        key: each.name,
-        label: `Run with: ${each.name}`,
-        detail:
-          each.label !== each.name
-            ? `${each.label}${each.default ? ", default" : ""}`
-            : each.default
-              ? "Default"
-              : undefined,
-        disabled: each.name === current || !!profile.switching,
-        action: () => {
-          setMenu(null);
-          run(each.name, false);
-        },
-      })),
+  const menuInput: Omit<ProfileMenuInput, "board"> = {
+    data,
+    current,
+    usage: usage ?? "",
+    limitResets: limit ? resets : null,
+    switching: !!profile.switching,
+    close: () => setMenu(null),
+    actions: {
+      retry,
+      run: (name, afterLimit) => run(name, afterLimit),
+      pin: (pinned) => void profile.pin(pinned).then(report),
+      move: (name) => void profile.switchTo(name, null, true).then(report),
+      openUsage: openUsageView,
     },
-  ];
+  };
   return (
     <>
       {limit && !paused ? (
@@ -235,21 +176,222 @@ export function ProfileChip({
       </button>
       {menu
         ? createPortal(
-            <ActionsMenu
+            <ProfileMenu
               x={menu.x}
               y={menu.y}
-              header={{
-                title: "Profile",
-                subtitle: `Now: ${current}${usage ? ` · ${usage}` : ""}`,
-              }}
+              input={menuInput}
               onClose={() => setMenu(null)}
-              groups={groups}
             />,
             document.body,
           )
         : null}
     </>
   );
+}
+
+/** The open menu: reads the accounts' usage from the shared board (the
+ * server's pushes keep it; nothing is fetched on open). */
+function ProfileMenu({
+  x,
+  y,
+  input,
+  onClose,
+}: {
+  x: number;
+  y: number;
+  input: Omit<ProfileMenuInput, "board">;
+  onClose: () => void;
+}) {
+  const board = useAccountUsage();
+  const { header, groups } = profileMenu({ ...input, board });
+  return (
+    <ActionsMenu
+      x={x}
+      y={y}
+      header={header}
+      onClose={onClose}
+      groups={groups}
+    />
+  );
+}
+
+/** What the profile menu needs to build itself. */
+export type ProfileMenuInput = {
+  data: SessionProfile;
+  current: string;
+  /** What the session's Claude mod says of its usage, if anything. */
+  usage: string;
+  /** The usage limit's reset time when the session stopped on one ("" for
+   * none known), null when it did not. */
+  limitResets: string | null;
+  switching: boolean;
+  board: AccountUsageBoard;
+  close: () => void;
+  actions: {
+    retry: () => void;
+    run: (name: string, afterLimit: boolean) => void;
+    pin: (pinned: boolean) => void;
+    move: (name: string) => void;
+    openUsage: () => void;
+  };
+  now?: Date;
+};
+
+/** An account profile's usage line for the menu, from the shared board. */
+function accountMeter(
+  board: AccountUsageBoard,
+  profile: { agent: string; account?: { id: string } },
+  now: Date,
+): ActionsMenuMeter | undefined {
+  if (!profile.account) return undefined;
+  return (
+    menuMeter(board.get(`${profile.agent}/${profile.account.id}`), now) ??
+    undefined
+  );
+}
+
+/** The profile menu: its header (the session's profile, and its account's
+ * usage when it runs on one) and its groups (the limit's choices, the
+ * account moves and every profile to run with, each account with its 5h
+ * and weekly use, and the Usage view). */
+export function profileMenu({
+  data,
+  current,
+  usage,
+  limitResets,
+  switching,
+  board,
+  close,
+  actions,
+  now = new Date(),
+}: ProfileMenuInput): {
+  header: { title: string; subtitle: string; meter?: ActionsMenuMeter };
+  groups: ActionsMenuGroup[];
+} {
+  const others = data.profiles.filter((each) => each.name !== current);
+  const limit = limitResets !== null;
+  const resets = limitResets ?? "";
+  const currentProfile = data.profiles.find((each) => each.name === current);
+  const meterOf = (profile: { agent: string; account?: { id: string } }) =>
+    accountMeter(board, profile, now);
+  const anyAccount = data.profiles.some((each) => each.account);
+  const groups: ActionsMenuGroup[] = [
+    ...(limit
+      ? [
+          {
+            label: resets ? `Usage limit, resets ${resets}` : "Usage limit",
+            items: [
+              {
+                key: "retry",
+                label: `Retry with ${current}`,
+                detail: "Sends continue (the limit may be over)",
+                disabled: switching,
+                action: () => {
+                  close();
+                  actions.retry();
+                },
+              },
+              ...others.map((each) => ({
+                key: `continue-${each.name}`,
+                label: `Continue with ${each.name}`,
+                ...(each.label !== each.name ? { detail: each.label } : {}),
+                meter: meterOf(each),
+                disabled: switching,
+                action: () => {
+                  close();
+                  actions.run(each.name, !each.default);
+                },
+              })),
+            ],
+          },
+        ]
+      : []),
+    ...(anyAccount
+      ? [
+          {
+            label: data.pinned
+              ? `Account: pinned to ${current}`
+              : `Account: ${current}`,
+            items: [
+              {
+                key: "pin",
+                label: data.pinned ? "Unpin" : `Pin to ${current}`,
+                detail: data.pinned
+                  ? "Let the account chain move it"
+                  : "The account chain leaves it here but at the hard cap",
+                action: () => {
+                  close();
+                  actions.pin(!data.pinned);
+                },
+              },
+              ...data.profiles
+                .filter((each) => each.account && each.name !== current)
+                .map((each) => ({
+                  key: `move-${each.name}`,
+                  label: `Move to ${each.name}`,
+                  detail: authWords(each.account?.auth) || undefined,
+                  meter: meterOf(each),
+                  disabled: switching,
+                  action: () => {
+                    close();
+                    actions.move(each.name);
+                  },
+                })),
+            ],
+          },
+        ]
+      : []),
+    {
+      label: "Run with",
+      items: data.profiles.map((each) => ({
+        key: each.name,
+        label: `Run with: ${each.name}`,
+        detail:
+          each.label !== each.name
+            ? `${each.label}${each.default ? ", default" : ""}`
+            : each.default
+              ? "Default"
+              : each.account
+                ? authWords(each.account.auth) || undefined
+                : undefined,
+        meter: meterOf(each),
+        disabled: each.name === current || switching,
+        action: () => {
+          close();
+          actions.run(each.name, false);
+        },
+      })),
+    },
+    ...(anyAccount
+      ? [
+          {
+            label: "Usage",
+            items: [
+              {
+                key: "usage-view",
+                label: "Open the Usage view",
+                detail: shortcutLabel("usage.open"),
+                action: () => {
+                  close();
+                  actions.openUsage();
+                },
+              },
+            ],
+          },
+        ]
+      : []),
+  ];
+  const meter = currentProfile?.account ? meterOf(currentProfile) : undefined;
+  return {
+    header: {
+      title: "Profile",
+      subtitle: `Now: ${current}${usage ? ` · ${usage}` : ""}`,
+      ...(meter
+        ? { meter: { ...meter, text: `${current}: ${meter.text}` } }
+        : {}),
+    },
+    groups,
+  };
 }
 
 /** Rough widths (px) of what the profile adds to the pane's toolbar. */

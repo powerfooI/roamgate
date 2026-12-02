@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import type { AccountUsage } from "./accountUsage";
 import {
+  authWords,
   chipText,
+  menuMeter,
   nameSession,
   nextInChain,
   periodStart,
@@ -210,4 +212,52 @@ test("the user's own agy reads as agy/own; an agy with an endpoint does not", ()
   expect(isOwnAgy({ ...own, command: "agy-wrapper" })).toBe(false);
   expect(isOwnAgy({ ...own, account: { id: "a2" } })).toBe(false);
   expect(isOwnAgy({ name: "Claude", agent: "claude" })).toBe(false);
+});
+
+describe("menuMeter", () => {
+  const now = new Date(NOW);
+  test("the 5h and weekly use, the tightest of each, and the soonest reset", () => {
+    const meter = menuMeter(
+      reading("claude", "work", [
+        ["5h", 34, later],
+        ["7d", 61, "2026-11-30T09:00:00Z"],
+        ["7d opus", 82, "2026-11-30T09:00:00Z"],
+      ]),
+      now,
+    )!;
+    expect(meter.text).toMatch(/^5h 34% · 7d 82% · resets /);
+    expect(meter.level).toBe("warn");
+    expect(meter.title).toContain("7d opus: 82%");
+    expect(meter.title).toContain("Fresh");
+  });
+
+  test("agy's model groups fold into one 5h and one 7d figure", () => {
+    const meter = menuMeter(
+      reading("agy", "a", [
+        ["5h Gemini", 10],
+        ["5h Claude", 96],
+        ["7d Gemini", 40],
+      ]),
+      now,
+    )!;
+    expect(meter.text.startsWith("5h 96% · 7d 40%")).toBe(true);
+    expect(meter.level).toBe("high");
+  });
+
+  test("windows already reset are left out; no reading says why", () => {
+    expect(
+      menuMeter(reading("claude", "work", [["5h", 99, past]]), now),
+    ).toBeNull();
+    expect(
+      menuMeter({ agent: "claude", id: "w", status: "rate_limited" }, now)
+        ?.text,
+    ).toBe("Rate limited, waiting for a first reading");
+    expect(menuMeter(undefined, now)).toBeNull();
+  });
+
+  test("sign-ins read in words", () => {
+    expect(authWords("signed_in")).toBe("signed in");
+    expect(authWords("needs_relogin")).toBe("sign in again");
+    expect(authWords("unknown")).toBe("");
+  });
 });

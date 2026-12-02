@@ -1,4 +1,5 @@
-import type { AccountUsage } from "./accountUsage";
+import type { AccountUsage, AccountUsageBoard } from "./accountUsage";
+import type { SessionProfile } from "./sessionProfiles";
 import type { UsageViewData } from "./components/UsageView";
 import { type LivePane, nameSession, sortSessions } from "./usageView";
 
@@ -161,5 +162,80 @@ export function usageFixture(now: number): UsageViewData {
     ],
     period: "week",
     now,
+  };
+}
+
+/** A session on the work account with Claude, perso and codex beside it:
+ * the profile menu's data and the usage board (its tests, its screenshot). */
+export function profileMenuFixture(now: number): {
+  data: SessionProfile;
+  board: AccountUsageBoard;
+} {
+  const at = (hours: number) => new Date(now + hours * 3_600_000).toISOString();
+  const reading = (
+    agent: string,
+    id: string,
+    windows: [string, number, number][],
+  ): AccountUsage => ({
+    agent,
+    id,
+    status: "fresh",
+    source: "roamgate",
+    usage: {
+      windows: windows.map(([label, utilization, hours]) => ({
+        label,
+        utilization,
+        resets_at: at(hours),
+      })),
+    },
+  });
+  const board = new Map<string, AccountUsage>(
+    [
+      reading("claude", "work", [
+        ["5h", 34, 2],
+        ["7d", 61, 70],
+      ]),
+      reading("claude", "perso", [
+        ["5h", 96, 1],
+        ["7d", 40, 90],
+      ]),
+      reading("codex", "codex", [
+        ["5h", 12, 3],
+        ["7d", 88, 40],
+      ]),
+    ].map((usage) => [`${usage.agent}/${usage.id}`, usage]),
+  );
+  const account = (id: string) => ({ id, auth: "signed_in" });
+  return {
+    data: {
+      session_id: "11111111-2222-4333-8444-555555555555",
+      profile: "work",
+      default: "Claude",
+      profiles: [
+        { name: "Claude", agent: "claude", label: "Claude", default: true },
+        {
+          name: "work",
+          agent: "claude",
+          label: "work",
+          default: false,
+          account: account("work"),
+        },
+        {
+          name: "perso",
+          agent: "claude",
+          label: "perso",
+          default: false,
+          account: account("perso"),
+        },
+        {
+          name: "codex",
+          agent: "codex",
+          label: "codex",
+          default: false,
+          account: account("codex"),
+        },
+      ],
+    },
+    board,
   };
 }

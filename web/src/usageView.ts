@@ -282,3 +282,77 @@ export function resetWords(at: string | undefined, now = new Date()) {
       : { weekday: "short", hour: "numeric", minute: "2-digit" },
   )}`;
 }
+
+/** What a menu row says of an account's usage: its 5-hour and weekly use
+ * ("5h 34% · 7d 61%", each the tightest of its windows: Claude's per-model
+ * weeks and agy's model groups fold in), the soonest reset of those, the
+ * warning level of the higher, and every window in `title`. */
+export type MenuMeter = { text: string; level: WarnLevel; title: string };
+
+const PERIODS = ["5h", "7d"] as const;
+
+export function menuMeter(
+  usage: AccountUsage | undefined,
+  now = new Date(),
+): MenuMeter | null {
+  const windows = (usage?.usage?.windows ?? []).filter((window) =>
+    live(window, now.getTime()),
+  );
+  const shown: UsageWindow[] = [];
+  for (const period of PERIODS) {
+    let tightest: UsageWindow | null = null;
+    for (const window of windows) {
+      if (window.label !== period && !window.label.startsWith(`${period} `))
+        continue;
+      if (!tightest || window.utilization > tightest.utilization)
+        tightest = window;
+    }
+    if (tightest) shown.push(tightest);
+  }
+  if (!shown.length) {
+    const words = readingWords(usage);
+    return words && usage?.status !== "fresh"
+      ? { text: words, level: "ok", title: words }
+      : null;
+  }
+  const percents = shown.map(
+    (window, index) => `${PERIODS[index]} ${Math.round(window.utilization)}%`,
+  );
+  const soonest = shown
+    .map((window) => window.resets_at)
+    .filter((at): at is string => !!at && !Number.isNaN(Date.parse(at)))
+    .sort((a, b) => Date.parse(a) - Date.parse(b))[0];
+  const reset = resetWords(soonest, now);
+  const top = Math.max(...shown.map((window) => window.utilization));
+  const lines = windows.map((window) => {
+    const at = resetWords(window.resets_at, now);
+    return `${window.label}: ${Math.round(window.utilization)}%${at ? `, ${at}` : ""}`;
+  });
+  const state = readingWords(usage);
+  const source = sourceWords(usage);
+  return {
+    text: [...percents, reset].filter(Boolean).join(" · "),
+    level: warnLevel(top),
+    title: [...lines, [state, source].filter(Boolean).join(", ")]
+      .filter(Boolean)
+      .join("\n"),
+  };
+}
+
+/** How an account's sign-in reads in a menu ("signed in", "not ready"). */
+export function authWords(auth: string | undefined): string {
+  switch (auth) {
+    case "signed_in":
+      return "signed in";
+    case "signed_out":
+      return "not signed in";
+    case "needs_relogin":
+      return "sign in again";
+    case undefined:
+    case "":
+    case "unknown":
+      return "";
+    default:
+      return auth.replace(/_/g, " ");
+  }
+}

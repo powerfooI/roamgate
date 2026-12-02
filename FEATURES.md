@@ -1196,7 +1196,10 @@ Inspector state is scoped to each checkout; see
   agent's through the conversation handoff, "Continued on <account>" in
   its chat), and a session pinned to its account stays there until 100 %;
   each session's profile menu offers **Pin to**, **Unpin** and **Move
-  to** an account. Coming from clauth, the settings offer to import its
+  to** an account. That menu also shows each account's 5-hour and weekly
+  use and its next reset beside **Move to** and **Run with** (in the Usage
+  view's warning colours), the session's own account usage under its
+  header, and a link to the Usage view. Coming from clauth, the settings offer to import its
   accounts, chain and lines; their sign-ins stay clauth's until you
   **Take over** each. See [Agent
   profiles](docs/DEPLOYMENT.md#agent-profiles) and [Account
