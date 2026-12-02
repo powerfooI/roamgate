@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#080b12" />
     <meta
       name="description"
-      content="Roamgate is an open-source browser workspace for your coding agents. Control terminals, chat with Claude, AGY, and other agents, review branches, merge requests, and rendered files with them, track work on a board, and reach every machine from desktop or mobile."
+      content="Roamgate is an open-source browser workspace for your coding agents. Control terminals, chat with any coding agent, review branches, merge requests, and rendered files with them, track work on a board, and reach every machine from desktop or mobile."
     />
     <meta property="og:type" content="website" />
     <meta
@@ -307,8 +307,7 @@
               </div>
               <p aria-labelledby="install-agent-title" data-agent-line>Install Roamgate on this machine by following https://thiblahute.github.io/roamgate/install-agent.md</p>
               <small>
-                Claude Code, Codex, AGY, Pi, or any coding agent runs the
-                official installer, starts Roamgate, and gives you the login
+                Your coding agent runs the official installer, starts Roamgate, and gives you the login
                 link. It asks before sudo, a service, or listening beyond
                 localhost.
               </small>
@@ -342,9 +341,9 @@
               <span class="feature-number">01</span>
               <h3>Every agent, one glance.</h3>
               <p>
-                Spot Claude, AGY, Codex, Kimi, and other recognized agents by
-                their icons. See who is working or waiting for you, then jump
-                straight into their terminal or conversation.
+                Every agent, whichever it is, by its icon. See who is working
+                or waiting for you, then jump straight into its terminal or
+                conversation.
               </p>
               <a
                 href="https://github.com/powerfooI/roamgate/blob/main/FEATURES.md#agent-awareness-and-session-inspection"
@@ -393,24 +392,21 @@
               <span class="feature-number">03</span>
               <h3>Review with the agent, line by line.</h3>
               <p>
-                Open a review of the branch, comment on exact lines, and let
-                the agent answer in the thread. Mark chunks reviewed, step
-                through commits, and keep GitLab drafts unsent until you say.
+                Comment on any line and the agent answers right there, with a
+                question you settle in one tap when it needs your call. Mark
+                chunks reviewed, step through commits, and keep drafts unsent
+                until you say.
               </p>
             </div>
-            <div class="diff-snippet" aria-hidden="true">
-              <div class="diff-file">
-                <span></span>src/session.ts <b>+8 -3</b>
-              </div>
-              <code class="diff-del">- return session.raw;</code>
-              <code class="diff-add">+ return normalize(session);</code>
-              <code class="diff-add">+ notifySubscribers();</code>
-              <div class="annotation-chip">
-                <span>1</span> Keep the raw export path
-              </div>
-              <div class="annotation-chip annotation-reply">
-                <span>A</span> Kept it, and added a test
-              </div>
+            <div class="review-shot">
+              <img
+                src="./assets/roamgate-review-thread.png"
+                alt="The agent's question on a changed line, answered with one tap, and its reply in the same thread"
+                width="1420"
+                height="772"
+                loading="lazy"
+                decoding="async"
+              />
             </div>
           </article>
 
@@ -496,10 +492,10 @@
                 tabindex="0"
                 data-showcase-tab
                 data-image="./assets/roamgate-desktop-changes.png"
-                data-alt="Roamgate reviewing Northstar code changes beside passing tests"
+                data-alt="Northstar's code changes with the agent's thread on a changed line"
                 data-label="Changes"
                 data-title="Review code changes beside your terminals."
-                data-copy="Inspect staged, unstaged, untracked, and branch changes without leaving the active workspace."
+                data-copy="Staged, unstaged, untracked, and branch changes, with your comments and the agent's answers right on the lines."
               >
                 <span>01</span> Changes
               </button>
@@ -512,28 +508,28 @@
                 tabindex="-1"
                 data-showcase-tab
                 data-image="./assets/roamgate-desktop-files.png"
-                data-alt="Roamgate file explorer with the Northstar task board preview"
-                data-label="File explorer"
-                data-title="Browse the repository without leaving the terminal."
-                data-copy="Preview source, Markdown, HTML, Mermaid, and images; search loaded files; upload, download, copy paths, and manage files locally or over SSH."
+                data-alt="A rendered Northstar page in Files, with a comment on a sentence and the agent's answer"
+                data-label="Files"
+                data-title="Review any page as it renders."
+                data-copy="Browse and preview the repository, then select anything on a rendered page or a live site, comment on it, and talk it through with the agent right there."
               >
                 <span>02</span> Files
               </button>
               <button
                 type="button"
                 role="tab"
-                id="tab-annotations"
+                id="tab-threads"
                 aria-controls="showcase-panel"
                 aria-selected="false"
                 tabindex="-1"
                 data-showcase-tab
-                data-image="./assets/roamgate-desktop-annotations.png"
-                data-alt="Northstar status-filter diff with a line comment and review feedback"
-                data-label="Diff annotations"
-                data-title="Turn precise lines into actionable feedback."
-                data-copy="Select diff lines, add comments, and prepare structured feedback for your agent."
+                data-image="./assets/roamgate-desktop-threads.png"
+                data-alt="The Threads panel listing comments on code and on a rendered page, each answered by the agent"
+                data-label="Threads"
+                data-title="Every conversation in one place."
+                data-copy="Comments on lines and rendered pages, answered by the agent, gathered in one panel: reply, resolve, or jump to any of them."
               >
-                <span>03</span> Annotations
+                <span>03</span> Threads
               </button>
               <button
                 type="button"
@@ -590,7 +586,7 @@
                 >
                   <img
                     src="./assets/roamgate-desktop-changes.png"
-                    alt="Roamgate reviewing Northstar code changes beside passing tests"
+                    alt="Northstar's code changes with the agent's thread on a changed line"
                     width="3200"
                     height="2000"
                     loading="lazy"
@@ -604,8 +600,8 @@
                   Review code changes beside your terminals.
                 </h3>
                 <p data-showcase-copy>
-                  Inspect staged, unstaged, untracked, and branch changes
-                  without leaving the active workspace.
+                  Staged, unstaged, untracked, and branch changes, with your
+                  comments and the agent's answers right on the lines.
                 </p>
               </div>
             </div>
@@ -620,7 +616,7 @@
             <h2 id="review-title">Review like a maintainer, with the agent.</h2>
           </div>
           <p>
-            Option+R opens a review of the workspace's branch. Comment on a
+            <kbd data-key="alt+r">Alt+R</kbd> opens a review of the workspace's branch. Comment on a
             line and the agent that wrote it answers in the thread; mark
             chunks reviewed, step through commits, and keep your hands on the
             keyboard the whole way.
@@ -639,19 +635,19 @@
           </a>
           <ul class="feature-list">
             <li>
-              <h3>Local and GitLab reviews</h3>
+              <h3>Local, GitLab, and GitHub reviews</h3>
               <p>
-                Review the checkout's diff locally, or a merge request with its
-                discussions on their lines. Your comments wait as GitLab draft
-                notes that you submit yourself: Roamgate publishes nothing.
+                Review the checkout's changes locally, or a pull request or
+                merge request with its discussions on their lines. Your
+                comments wait as drafts you send yourself: Roamgate publishes
+                nothing.
               </p>
             </li>
             <li>
-              <h3>Vim keys throughout</h3>
+              <h3>Read once</h3>
               <p>
-                Counts, motions, search, <code>:</code> commands, hunk and file
-                jumps, <code>r</code> to resolve or mark a chunk reviewed, and
-                comments written in a Vim editor.
+                Mark chunks and files reviewed as you go, and come back to
+                exactly what changed since.
               </p>
             </li>
             <li>
@@ -807,13 +803,14 @@
         <div class="section-heading reveal">
           <div>
             <p class="kicker">Agents as conversations</p>
-            <h2 id="agents-title">Every agent, as a chat.</h2>
+            <h2 id="agents-title">Pick Roamgate, not an agent.</h2>
           </div>
           <p>
-            Any agent pane can show its conversation as a chat while its
-            terminal keeps running underneath. Questions become buttons,
-            permission prompts become cards with Allow, Always, or Deny, and
-            every reply can be commented on, part by part.
+            Switch agent or harness whenever you like and keep working: the
+            conversation follows, and you hardly notice. Every agent shows as
+            a chat while its terminal keeps running underneath; questions
+            become buttons, permissions become cards, and any part of a reply
+            can be commented on.
           </p>
         </div>
         <div class="ranger-gallery reveal">
@@ -839,21 +836,20 @@
           </a>
         </div>
         <p class="agent-support reveal">
-          Sessions of Claude Code, Codex, Pi, Kimi Code, Grok Build, and the
-          Antigravity CLI are inspected and tracked: status, transcripts,
-          search, and slash commands.
+          Works with Claude Code, Codex, Pi, Kimi Code, Grok Build, the
+          Antigravity CLI, and more on the way: status, transcripts, search,
+          and slash commands for each.
         </p>
         <div class="details-grid">
           <article class="detail-card reveal">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M5 4h14v16H5zM9 9l3 3-3 3M13 15h3" />
             </svg>
-            <h3>Conversation mode for Claude and AGY</h3>
+            <h3>Chat or terminal, your call</h3>
             <p>
-              Hand a Claude Code or Antigravity CLI session to a headless agent
-              that the chat drives, and back to its terminal at any time.
-              Replies and tool calls stream in, messages queue while it works,
-              and Stop keeps what was written.
+              Hand your agent's session to the chat and back to its terminal
+              at any time. Replies and tool calls stream in, messages queue
+              while it works, and Stop keeps what was written.
             </p>
           </article>
           <article class="detail-card reveal reveal-delay">
@@ -862,9 +858,9 @@
             </svg>
             <h3>Switch agent, keep the context</h3>
             <p>
-              Move a conversation from Claude to AGY and back in the same
-              chat. The incoming agent is given what it missed, shown as one
-              "Continued from Claude" line, and resumes its own session.
+              Move a conversation to another agent and back in the same chat.
+              The incoming agent gets what it missed, shown as one "Continued
+              from" line, and picks up its own session.
             </p>
           </article>
           <article class="detail-card reveal">
@@ -873,10 +869,10 @@
             </svg>
             <h3>Past a usage limit</h3>
             <p>
-              A conversation that hits its usage limit can go on with the
-              other agent instead of waiting. Otherwise Roamgate wakes the
-              session a minute after the limit resets, once, and agent
-              profiles run Claude Code against another backend.
+              A conversation that hits its usage limit can go on with another
+              agent instead of waiting. Otherwise Roamgate wakes it a minute
+              after the limit resets, and agent profiles run your agent
+              against another provider.
             </p>
           </article>
           <article class="detail-card reveal reveal-delay">
@@ -1169,25 +1165,15 @@
         <div class="details-grid">
           <article class="detail-card reveal">
             <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M5 4h14v16H5zM9 8h6M9 12h6M9 16h3" />
+              <path d="m5 12 4 4L19 6M4 21h16" />
             </svg>
-            <h3>Session intelligence</h3>
+            <h3>Comments anywhere</h3>
             <p>
-              Messages, metadata, search, raw transcripts, and ATIF export for
-              supported agents.
+              Comment on diff lines, source, or any part of a rendered page,
+              and the agent answers in the thread.
             </p>
           </article>
           <article class="detail-card reveal reveal-delay">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="m5 12 4 4L19 6M4 21h16" />
-            </svg>
-            <h3>Review annotations</h3>
-            <p>
-              Attach comments to diff lines, source gutters, or rendered
-              Markdown passages.
-            </p>
-          </article>
-          <article class="detail-card reveal">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M4 7h16M7 4v6m10-6v6M6 13h4v4H6zM14 13h4v4h-4z" />
             </svg>
@@ -1197,7 +1183,7 @@
               Paseo hooks.
             </p>
           </article>
-          <article class="detail-card reveal reveal-delay">
+          <article class="detail-card reveal">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M12 3a9 9 0 1 0 9 9M12 3v9h9M4 19l4-4" />
             </svg>
@@ -1207,7 +1193,7 @@
               the host, while keeping files and Git operations aligned.
             </p>
           </article>
-          <article class="detail-card reveal">
+          <article class="detail-card reveal reveal-delay">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M6 3v12M6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM18 9c0 6-12 3-12 6" />
             </svg>
@@ -1218,18 +1204,18 @@
               publishes nothing itself.
             </p>
           </article>
-          <article class="detail-card reveal reveal-delay">
+          <article class="detail-card reveal">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14ZM16 16l5 5" />
             </svg>
             <h3>Session archive</h3>
             <p>
-              Every Claude Code, Codex, and Pi session from every machine in
-              one compressed archive: search past sessions and resume one where
+              Every agent session from every machine in one compressed
+              archive: search past sessions and resume one where
               it no longer exists.
             </p>
           </article>
-          <article class="detail-card reveal">
+          <article class="detail-card reveal reveal-delay">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M4 6h16M4 12h16M4 18h10M18 16v6M15 19h6" />
             </svg>
@@ -1240,7 +1226,7 @@
               never go in.
             </p>
           </article>
-          <article class="detail-card reveal reveal-delay">
+          <article class="detail-card reveal">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M3 6h8M13 6h8M3 12h4M9 12h12M3 18h12M17 18h4" />
             </svg>
@@ -1249,6 +1235,16 @@
               An opt-in log of which workspace had your attention and when
               agents worked or waited, as a day's timeline. Never terminal
               contents.
+            </p>
+          </article>
+          <article class="detail-card reveal reveal-delay">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 6h18v12H3zM6 9h2M10 9h2M14 9h2M18 9h0M6 12h2M10 12h2M14 12h4M7 15h10" />
+            </svg>
+            <h3>Keyboard first</h3>
+            <p>
+              Vim keys and shortcuts everywhere: navigation, the Work board,
+              reviews, and the chat's composer.
             </p>
           </article>
         </div>

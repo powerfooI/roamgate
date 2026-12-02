@@ -692,7 +692,8 @@
   }
 
   .agent-stack img,
-  .terminal-preview img {
+  .terminal-preview img,
+  .review-shot img {
     display: block;
     border: 1px solid var(--line-strong);
     border-radius: 16px;
@@ -719,96 +720,21 @@
     height: auto;
   }
 
+  .review-shot {
+    margin: 0 20px 24px;
+  }
+
+  .review-shot img {
+    width: 100%;
+    height: auto;
+  }
+
   .bento-terminal .bento-copy {
     padding-top: 36px;
   }
 
   .bento-terminal .feature-number {
     margin-bottom: 34px;
-  }
-
-  .diff-snippet {
-    margin: 6px 28px 28px;
-    padding: 18px;
-    border: 1px solid var(--line);
-    border-radius: 14px;
-    background: #090c12;
-    font-family: var(--font-mono);
-    font-size: 0.68rem;
-  }
-
-  .diff-file {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-bottom: 12px;
-    color: #aab3cb;
-  }
-
-  .diff-file span {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--blue);
-  }
-
-  .diff-file b {
-    margin-left: auto;
-    color: var(--green);
-    font-weight: 500;
-  }
-
-  .diff-snippet code {
-    display: block;
-    margin-inline: -18px;
-    padding: 4px 18px;
-    white-space: pre-wrap;
-  }
-
-  .diff-del {
-    color: #ffc0c0;
-    background: rgba(248, 81, 73, 0.15);
-  }
-
-  .diff-add {
-    color: #bcf2ca;
-    background: rgba(46, 160, 67, 0.17);
-  }
-
-  .annotation-chip {
-    display: flex;
-    width: fit-content;
-    max-width: 100%;
-    align-items: center;
-    gap: 8px;
-    margin-top: 16px;
-    padding: 7px 10px;
-    border: 1px solid rgba(167, 139, 250, 0.24);
-    border-radius: 8px;
-    color: #c9baff;
-    background: rgba(167, 139, 250, 0.09);
-  }
-
-  .annotation-chip span {
-    display: grid;
-    width: 17px;
-    height: 17px;
-    place-items: center;
-    border-radius: 50%;
-    background: rgba(167, 139, 250, 0.18);
-    font-size: 0.57rem;
-  }
-
-  .annotation-reply {
-    margin-top: 8px;
-    margin-left: 22px;
-    border-color: rgba(84, 209, 122, 0.26);
-    color: #bcf2ca;
-    background: rgba(84, 209, 122, 0.08);
-  }
-
-  .annotation-reply span {
-    background: rgba(84, 209, 122, 0.2);
   }
 
   .branch-map {
@@ -1144,6 +1070,14 @@
     color: var(--muted);
     font-size: 0.9rem;
     line-height: 1.7;
+  }
+
+  .section-heading kbd {
+    padding: 1px 6px;
+    border: 1px solid var(--line-strong);
+    border-radius: 6px;
+    font-family: var(--font-mono);
+    font-size: 0.85em;
   }
 
   .feature-list code,

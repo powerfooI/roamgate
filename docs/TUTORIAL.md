@@ -82,21 +82,22 @@ History**. A `done` status does not mean checks passed. Missing history? See
 
 **You are done when:** you can point to the change and confirm its command works.
 
-![File Explorer previewing a README](./images/roamgate-desktop-files.png)
+![Files previewing a rendered page, with a comment and the agent's answer](./images/roamgate-desktop-files.png)
 
 Uploads, deletions, and SSH file operations change real files on the target host.
 
-### Send precise feedback
+### Discuss a change with the agent
 
 1. Click or drag diff line numbers and add a comment, such as "Use the dev
    command in package.json."
-2. Review it in **Annotations**, then pre-fill the agent pane's input.
-3. Check the message in that pane and press Enter yourself.
+2. Open **Threads**: your comments wait there; send them to the agent's
+   pane, or pre-fill its input and press Enter yourself.
+3. The agent answers in the thread, on the line. Reply, or resolve it.
 
-**You are done when:** the agent receives your feedback with its context.
-**Pre-fill never submits.** Drafts stay in this browser.
+**You are done when:** the agent's answer shows in the thread.
+Comments on a rendered page work the same way: select words in a preview.
 
-![Diff annotations on selected changed lines](./images/roamgate-desktop-annotations.png)
+![The Threads panel with comments on code and on a rendered page](./images/roamgate-desktop-threads.png)
 
 No commit is needed for this exercise. **Discard Unstaged loses changes and
 Delete Untracked deletes files; confirmation is not a backup.**

@@ -103,28 +103,66 @@ describe("Pages references", () => {
     ).text();
     const images: { src: string; alt: string }[] = [];
     await new HTMLRewriter()
-      .on(".agent-stack img, .terminal-preview img, #agents img", {
-        element(element) {
-          images.push({
-            src: element.getAttribute("src") ?? "",
-            alt: element.getAttribute("alt") ?? "",
-          });
+      .on(
+        ".agent-stack img, .terminal-preview img, .review-shot img, #agents img",
+        {
+          element(element) {
+            images.push({
+              src: element.getAttribute("src") ?? "",
+              alt: element.getAttribute("alt") ?? "",
+            });
+          },
         },
-      })
+      )
       .transform(new Response(html))
       .text();
     expect(images.map((image) => image.src).sort()).toEqual([
       "./assets/roamgate-agents-sidebar.png",
       "./assets/roamgate-desktop-agent-chat.png",
       "./assets/roamgate-mobile-agent-chat.png",
+      "./assets/roamgate-review-thread.png",
       "./assets/roamgate-terminal-tests.png",
     ]);
     for (const image of images) expect(image.alt.length).toBeGreaterThan(20);
-    for (const mockup of ["chat-mock", "mini-agent", "agent-logo"]) {
+    for (const mockup of [
+      "chat-mock",
+      "mini-agent",
+      "agent-logo",
+      "diff-snippet",
+      "annotation",
+    ]) {
       expect(html).not.toContain(mockup);
     }
     expect(html).not.toContain('class="agent-brands"');
     expect(html).toContain('href="./assets/agent-icons-LICENSE.txt"');
+  });
+
+  test("shortcuts are marked up once and spelled for the visitor's platform", async () => {
+    const [html, script] = await Promise.all(
+      ["../site/index.html", "../site/main.js"].map((path) =>
+        Bun.file(new URL(path, import.meta.url)).text(),
+      ),
+    );
+    const marked = [
+      ...html.matchAll(/<kbd data-key="([^"]+)">([^<]*)<\/kbd>/g),
+    ];
+    expect(marked.length).toBeGreaterThan(0);
+    for (const [, key, text] of marked) {
+      expect(text).toBe(
+        key!
+          .split("+")
+          .map(
+            (part) =>
+              ({ alt: "Alt", ctrl: "Ctrl", shift: "Shift" })[part] ??
+              part.toUpperCase(),
+          )
+          .join("+"),
+      );
+    }
+    const outside = html.replace(/<kbd data-key="[^"]+">[^<]*<\/kbd>/g, "");
+    expect(outside).not.toMatch(/\b(?:Option|Opt|Cmd|Command)[+-]|[⌘⌥]/);
+    expect(script).toContain('alt: "Option"');
+    expect(script).toContain("kbd[data-key]");
   });
 
   test("social previews and canonical URLs use the production domain", async () => {

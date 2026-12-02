@@ -1,5 +1,27 @@
 document.documentElement.classList.replace("no-js", "js");
 
+// Shortcuts are written for Windows and Linux (<kbd data-key="alt+r">);
+// on a Mac they read as the Mac spells them.
+const isApple = [
+  navigator.userAgentData?.platform,
+  navigator.platform,
+  navigator.userAgent,
+].some((value) => /Mac|iPhone|iPad|iPod/.test(value ?? ""));
+const appleKeys = {
+  alt: "Option",
+  ctrl: "Control",
+  meta: "Cmd",
+  shift: "Shift",
+};
+const otherKeys = { alt: "Alt", ctrl: "Ctrl", meta: "Win", shift: "Shift" };
+for (const element of document.querySelectorAll("kbd[data-key]")) {
+  const names = isApple ? appleKeys : otherKeys;
+  element.textContent = element.dataset.key
+    .split("+")
+    .map((key) => names[key] ?? key.toUpperCase())
+    .join("+");
+}
+
 const header = document.querySelector("[data-header]");
 const nav = document.querySelector("[data-nav]");
 const navToggle = document.querySelector("[data-nav-toggle]");

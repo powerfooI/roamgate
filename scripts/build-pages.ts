@@ -19,10 +19,8 @@ const assets = [
   ["docs/images/roamgate-handoff.webp", "roamgate-handoff.webp"],
   ["docs/images/roamgate-desktop-changes.png", "roamgate-desktop-changes.png"],
   ["docs/images/roamgate-desktop-files.png", "roamgate-desktop-files.png"],
-  [
-    "docs/images/roamgate-desktop-annotations.png",
-    "roamgate-desktop-annotations.png",
-  ],
+  ["docs/images/roamgate-desktop-threads.png", "roamgate-desktop-threads.png"],
+  ["docs/images/roamgate-review-thread.png", "roamgate-review-thread.png"],
   ["docs/images/roamgate-mobile-changes.png", "roamgate-mobile-changes.png"],
   ["docs/images/roamgate-mobile-files.png", "roamgate-mobile-files.png"],
   ["docs/images/roamgate-mobile-terminal.png", "roamgate-mobile-terminal.png"],
