@@ -118,6 +118,35 @@ export type AgentChatAgents = {
   host: string;
 };
 
+/**
+ * One session /resume offers (`agent_chat.sessions`): a session the pane's
+ * agent kept for its folder. `title` is the name the agent (or the user)
+ * gave it, `prompt` the first thing asked, on one line; the session the
+ * pane runs is `current`, listed even with no transcript yet (its time
+ * and size then null).
+ */
+export type AgentChatSession = {
+  agent: ConversationAgent;
+  session_id: string;
+  title: string | null;
+  prompt: string | null;
+  updated_at: string | null;
+  size: number | null;
+  current: boolean;
+};
+
+/** `agent_chat.sessions`: the folder's sessions, newest first. */
+export type AgentChatSessions = {
+  agent: ConversationAgent;
+  current: string;
+  sessions: AgentChatSession[];
+};
+
+/** What a /resume did (`agent_chat.resume`). */
+export type AgentChatResumeResult =
+  | { ok: true; session_id: string }
+  | { ok: false; busy: boolean; reason: string };
+
 /** What a conversation's agent can do; the chat hides what it cannot. */
 export type AgentChatCapabilities = {
   /** A message written mid-turn steers it. */

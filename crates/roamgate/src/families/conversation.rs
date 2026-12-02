@@ -681,6 +681,23 @@ async fn build_connection(
     }
     {
         let readers = readers.clone();
+        options.list_sessions = Some(Arc::new(move |agent: String, cwd: String| {
+            let readers = readers.clone();
+            Box::pin(async move {
+                roamgate_agents::cwd_sessions::list_cwd_sessions(
+                    &agent,
+                    &cwd,
+                    readers.files.as_ref(),
+                    &readers.resolver.env,
+                    roamgate_agents::cwd_sessions::CWD_SESSIONS_LIMIT,
+                )
+                .await
+                .map_err(|error| error.to_string())
+            })
+        }));
+    }
+    {
+        let readers = readers.clone();
         let files = files.clone();
         options.transcript_stat = Some(Arc::new(move |pane: String| {
             let readers = readers.clone();

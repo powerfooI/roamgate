@@ -9,6 +9,8 @@ import {
   type AgentChatMcpRequest,
   type AgentChatMcpResult,
   type AgentChatModelResult,
+  type AgentChatResumeResult,
+  type AgentChatSessions,
   type AgentChatModels,
   type AgentChatOwner,
   type AgentChatQueued,
@@ -1031,6 +1033,47 @@ export async function runAgentChatMcpAction(
   } catch (error) {
     return {
       ok: false,
+      reason: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+
+/**
+ * The sessions /resume offers: those the pane's agent kept for its folder
+ * on the pane's host, newest first, the one it runs marked.
+ */
+export async function listAgentChatSessions(
+  client: ConnectionClient,
+  paneId: string,
+): Promise<AgentChatSessions> {
+  return (await client.call(
+    "agent_chat.sessions",
+    { pane_id: paneId },
+    60_000,
+  )) as AgentChatSessions;
+}
+
+/**
+ * Puts another of the folder's sessions in the pane (/resume): its process
+ * starts again on it, and the chat shows its history. A failure is an
+ * answer.
+ */
+export async function resumeAgentChatSession(
+  client: ConnectionClient,
+  paneId: string,
+  sessionId: string,
+): Promise<AgentChatResumeResult> {
+  try {
+    return (await client.call(
+      "agent_chat.resume",
+      { pane_id: paneId, session_id: sessionId },
+      // The process that ends, then the one that starts.
+      90_000,
+    )) as AgentChatResumeResult;
+  } catch (error) {
+    return {
+      ok: false,
+      busy: false,
       reason: error instanceof Error ? error.message : String(error),
     };
   }

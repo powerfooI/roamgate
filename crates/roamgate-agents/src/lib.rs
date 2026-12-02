@@ -15,6 +15,7 @@ pub mod artifacts;
 pub mod codex_injected;
 pub mod commands;
 pub mod compaction;
+pub mod cwd_sessions;
 pub mod extract;
 pub mod files;
 pub mod grok;

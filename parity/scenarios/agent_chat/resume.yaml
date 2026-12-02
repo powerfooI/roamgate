@@ -1,0 +1,237 @@
+name: the chat's /resume lists the folder's sessions and puts one of them in the pane
+family: agent_chat
+description: >
+  agent_chat.sessions lists the Claude sessions of the pane's folder, the
+  one the pane runs marked (here with no transcript in that folder yet);
+  a resume is refused while a turn runs, then restarts the headless
+  Claude with --resume on the session picked, whose history the chat
+  then reads. A session of another folder cannot be resumed.
+# Conversation mode's pane holder is typed into the pane's POSIX shell (sh,
+# bash, zsh or fish, with job control), which a Windows pane does not have.
+platforms: [linux, macos]
+server:
+  herdr:
+    workspaces: [{ workspace_id: w1, label: work }]
+    panes: [{ pane_id: p1, workspace_id: w1, cwd: "${ROOT}/work" }]
+    agents:
+      - pane_id: p1
+        agent: claude
+        agent_status: idle
+        cwd: "${ROOT}/work"
+        agent_session:
+          {
+            source: claude,
+            agent: claude,
+            kind: id,
+            value: 11111111-2222-4333-8444-555555555555,
+          }
+    terminals:
+      p1: { args: [--model, opus] }
+  files:
+    "${ROOT}/work/.keep": ""
+    .claude/projects/-work/11111111-2222-4333-8444-555555555555.jsonl:
+      jsonl:
+        - {
+            type: user,
+            uuid: u1,
+            timestamp: "2025-12-31T23:59:00.000Z",
+            sessionId: 11111111-2222-4333-8444-555555555555,
+            cwd: /work,
+            message: { role: user, content: hello },
+          }
+    # Another folder's session: never listed, never resumed.
+    .claude/projects/-elsewhere/33333333-2222-4333-8444-555555555555.jsonl:
+      jsonl:
+        - {
+            type: user,
+            uuid: u3,
+            timestamp: "2025-12-30T10:00:00.000Z",
+            sessionId: 33333333-2222-4333-8444-555555555555,
+            cwd: /elsewhere,
+            message: { role: user, content: Not this folder },
+          }
+    .claude/projects/${ROOT_PROJECT}-work/22222222-2222-4333-8444-555555555555.jsonl:
+      jsonl:
+        - {
+            type: user,
+            uuid: u2,
+            timestamp: "2025-12-30T09:00:00.000Z",
+            sessionId: 22222222-2222-4333-8444-555555555555,
+            cwd: "${ROOT}/work",
+            message: { role: user, content: Plan the transactions feature },
+          }
+        - {
+            type: assistant,
+            uuid: a2,
+            timestamp: "2025-12-30T09:00:30.000Z",
+            sessionId: 22222222-2222-4333-8444-555555555555,
+            cwd: "${ROOT}/work",
+            message:
+              {
+                id: msg_0,
+                role: assistant,
+                model: claude-opus,
+                content: [{ type: text, text: "Three commits, then a test" }],
+              },
+          }
+        - { type: ai-title, aiTitle: Transactions plan }
+  fakes:
+    claude:
+      turns:
+        - - { $echo_user: true }
+          - {
+              type: system,
+              subtype: init,
+              session_id: "{{session_id}}",
+              cwd: /work,
+              model: claude-opus,
+            }
+          - {
+              type: assistant,
+              message:
+                {
+                  id: msg_1,
+                  role: assistant,
+                  model: claude-opus,
+                  content: [{ type: text, text: "On it: {{user_text}}" }],
+                },
+            }
+          - { $await_control: interrupt }
+          - {
+              type: result,
+              subtype: error_during_execution,
+              is_error: true,
+              result: "",
+              terminal_reason: aborted_streaming,
+              session_id: "{{session_id}}",
+            }
+      default_turn:
+        - { $echo_user: true }
+        - {
+            type: result,
+            subtype: success,
+            is_error: false,
+            result: "Done: {{user_text}}",
+            session_id: "{{session_id}}",
+          }
+steps:
+  - login: {}
+  - connect: {}
+  - expect_log:
+      { contains: "agent socket listening key=@local", within_ms: 10000 }
+  - call: agent_chat.handover
+    id: handover
+    no_wait: true
+    params: { pane_id: p1, to: conversation }
+  - await: handover
+    advance_every: 200
+    within_ms: 30000
+    reply: { ok: true, owner: conversation }
+  - call: agent_chat.subscribe
+    params: { pane_id: p1 }
+  - call: agent_chat.sessions
+    params: { pane_id: p1 }
+    within_ms: 20000
+    reply:
+      {
+        agent: claude,
+        current: 11111111-2222-4333-8444-555555555555,
+        sessions:
+          [
+            {
+              agent: claude,
+              session_id: 11111111-2222-4333-8444-555555555555,
+              title: null,
+              prompt: null,
+              current: true,
+            },
+            {
+              agent: claude,
+              session_id: 22222222-2222-4333-8444-555555555555,
+              title: Transactions plan,
+              prompt: Plan the transactions feature,
+              updated_at: "{{time}}",
+              size: "{{integer}}",
+              current: false,
+            },
+          ],
+      }
+  # A turn runs: the session cannot be left.
+  - call: agent_chat.send
+    params:
+      { pane_id: p1, text: first, uuid: 10000000-0000-4000-8000-000000000001 }
+    within_ms: 20000
+  - expect_push: "event:agent_chat.block_stop"
+    within_ms: 20000
+    message: { data: { text: "On it: first" } }
+  - call: agent_chat.resume
+    params: { pane_id: p1, session_id: 22222222-2222-4333-8444-555555555555 }
+    within_ms: 20000
+    reply:
+      {
+        ok: false,
+        busy: true,
+        reason: "A turn is running; resume another session once it ends, or stop it first",
+      }
+  - call: agent_chat.interrupt
+    params: { pane_id: p1 }
+    within_ms: 20000
+    reply: { interrupted: true }
+  - expect_push: "event:agent_chat.result"
+    within_ms: 20000
+  - expect_push: "event:agent_chat.status"
+    within_ms: 20000
+    message: { data: { status: idle } }
+  - call: agent_chat.resume
+    params: { pane_id: p1, session_id: 33333333-2222-4333-8444-555555555555 }
+    within_ms: 20000
+    reply: { ok: false, busy: false, reason: This folder has no such session }
+  - call: agent_chat.resume
+    id: resume
+    no_wait: true
+    params: { pane_id: p1, session_id: 22222222-2222-4333-8444-555555555555 }
+  - await: resume
+    advance_every: 200
+    within_ms: 30000
+    reply: { ok: true, session_id: 22222222-2222-4333-8444-555555555555 }
+  - expect_log:
+      { contains: "conversation resumes another session", within_ms: 5000 }
+  - fake_calls:
+      {
+        program: claude,
+        argv_match: "^--model opus -p --resume 22222222-2222-4333-8444-555555555555 --input-format stream-json",
+        count: 1,
+      }
+  # The chat reads the resumed session's history.
+  - call: agent_history.get
+    params: { pane_id: p1 }
+    within_ms: 20000
+    reply:
+      {
+        messages:
+          {
+            $contains:
+              [
+                { role: user, text: Plan the transactions feature },
+                { role: assistant, text: "Three commits, then a test" },
+              ],
+          },
+      }
+  - call: agent_chat.sessions
+    params: { pane_id: p1 }
+    reply:
+      {
+        current: 22222222-2222-4333-8444-555555555555,
+        sessions:
+          [{ session_id: 22222222-2222-4333-8444-555555555555, current: true }],
+      }
+  - call: agent_chat.resume
+    params: { pane_id: p1 }
+    error: { message: session_id is required }
+contract_exceptions:
+  - {
+      surface: rpc.request,
+      name: agent_chat.resume,
+      kind: mismatch,
+      reason: "a missing session_id, refused on purpose",
+    }

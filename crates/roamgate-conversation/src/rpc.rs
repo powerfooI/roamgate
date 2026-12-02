@@ -37,6 +37,8 @@ pub const AGENT_CHAT_METHODS: &[&str] = &[
     "agent_chat.fg",
     "agent_chat.switch_agent",
     "agent_chat.agents",
+    "agent_chat.sessions",
+    "agent_chat.resume",
 ];
 
 pub fn is_agent_chat_method(method: &str) -> bool {
@@ -275,6 +277,11 @@ pub async fn handle_agent_chat_rpc(
             service.switch_agent(pane, &agent, reason, fresh).await
         }
         "agent_chat.agents" => service.agents(pane).await,
+        "agent_chat.sessions" => service.sessions(pane).await?,
+        "agent_chat.resume" => {
+            let session = id_of(params, "session_id")?.ok_or("session_id is required")?;
+            service.resume(pane, &session).await
+        }
         other => return Err(format!("unknown method: {other}")),
     })
 }

@@ -26,7 +26,9 @@
 //! `${ADDRESS}`, `${FAKE_HTTP}`, `${REPO}`, `${SERVER_BIN}`, `${PASSWORD}` and
 //! every value a
 //! step saved (`save: {name: /json/pointer}`); a string that is only
-//! `${name}` becomes the saved value itself. See `matcher.rs` for what an
+//! `${name}` becomes the saved value itself. Seeded files may name
+//! `${ROOT_PROJECT}` too: the folder Claude Code keeps `${ROOT}`'s sessions
+//! in under `.claude/projects`. See `matcher.rs` for what an
 //! expected value may say, and each step's function below for its keys.
 
 use std::collections::BTreeMap;

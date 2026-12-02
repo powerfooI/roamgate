@@ -88,6 +88,8 @@ pub const LAST_STEP_REFS_SH: &str = include_str!("../../../contract/assets/sh/la
 pub const LIST_DIRECTORY_SH: &str = include_str!("../../../contract/assets/sh/list-directory.sh");
 /// contract/assets/sh/list-files.sh
 pub const LIST_FILES_SH: &str = include_str!("../../../contract/assets/sh/list-files.sh");
+/// contract/assets/sh/list-sessions.sh
+pub const LIST_SESSIONS_SH: &str = include_str!("../../../contract/assets/sh/list-sessions.sh");
 /// contract/assets/sh/mutate-file.sh
 pub const MUTATE_FILE_SH: &str = include_str!("../../../contract/assets/sh/mutate-file.sh");
 /// contract/assets/sh/process-cwds.sh
@@ -164,6 +166,7 @@ pub const ASSET_TEXTS: &[(&str, &str)] = &[
     ("sh/last-step-refs.sh", LAST_STEP_REFS_SH),
     ("sh/list-directory.sh", LIST_DIRECTORY_SH),
     ("sh/list-files.sh", LIST_FILES_SH),
+    ("sh/list-sessions.sh", LIST_SESSIONS_SH),
     ("sh/mutate-file.sh", MUTATE_FILE_SH),
     ("sh/process-cwds.sh", PROCESS_CWDS_SH),
     ("sh/read-file.sh", READ_FILE_SH),

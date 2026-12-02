@@ -2998,6 +2998,27 @@ finished after (that agent is given the history again, first). With
 `conversation.fallback_agent` set, a conversation the limit resumer pauses
 on a usage limit is switched to that agent and its pause skipped.
 
+A chat's `/resume` lists the sessions the pane's agent kept for its folder
+(`agent_chat.sessions`): Claude's transcripts of the folder's project
+directory under `~/.claude/projects` (the account profiles' too, on this
+machine), on the pane's host (`sh/list-sessions.sh` over SSH), and AGY's
+sessions whose database names the folder (this machine only), each with
+the title Claude Code gave it and the first prompt, read from the
+transcript's start and end with the history's readers
+(`roamgate_agents::cwd_sessions`), newest first, at most 60. The session
+the pane runs is marked `current`, listed even before it has a transcript.
+`agent_chat.resume` puts one of the listed sessions in the pane through
+the same switch as `switch_session` (the process ends and starts again on
+it: `--resume` for Claude, `session/resume` for AGY), refused while the
+session cannot be left (a turn, a question, a queue, background work, a
+`!` line). The resumed session is another conversation: the lease drops
+its `work_session_id`, so a new work session begins with its next event,
+and a later switch to the other agent reads that transcript as its earlier
+history; the work session left keeps its events. Only the pane's own
+agent's sessions are listed: another agent's native session cannot be
+resumed into the pane, since a switch carries the current conversation to
+the incoming agent rather than adopting one of its sessions.
+
 ### Unanswered permissions
 
 `conversation.permission_timeout_seconds` (default 900, 0 never) is the

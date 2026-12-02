@@ -6,6 +6,26 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.67
+
+inventory: 3745d8754bb1285bcad538bcc72a3a0e7342f6cb91604264a41ed80b9bf678bf
+
+A conversation-mode chat's /resume lists the sessions of the pane's folder
+and puts one of them in the pane.
+
+- rpc: `agent_chat.sessions` (`pane_id`): the sessions the pane's agent
+  kept for its folder on the pane's host, newest first (`agent`,
+  `session_id`, `title`, `prompt`, `updated_at`, `size`, `current`), the
+  one the pane runs marked and listed even with no transcript yet.
+  Family: agent_chat.
+- rpc: `agent_chat.resume` (`pane_id`, `session_id`): the pane's process
+  starts again on that session of its folder (Claude's `--resume`, AGY's
+  `session/resume`), a new work session; refused (`busy: true`) while a
+  turn runs, a question waits, messages are queued or background work
+  runs, and for a session the folder does not have. Family: agent_chat.
+- assets: `sh/list-sessions.sh`, a folder's transcripts with their size and
+  time, on a remote host.
+
 ## 1.66
 
 inventory: 1f98c2bf4910a99d513a344eccef4d7b38dc2796ee523cb1c6aae9fe352c708a

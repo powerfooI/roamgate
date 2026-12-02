@@ -68,6 +68,22 @@ pub trait SessionFiles: Send + Sync {
         &'a self,
         id: &'a str,
     ) -> BoxFut<'a, io::Result<Option<SessionFile>>>;
+    /// Every Claude transcript of a working directory's project folder
+    /// (the user's own and the account profiles' on this machine), in no
+    /// order: what Claude Code's /resume picks from.
+    fn list_claude_sessions_for_cwd<'a>(
+        &'a self,
+        _cwd: &'a str,
+    ) -> BoxFut<'a, io::Result<Vec<SessionFile>>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+}
+
+/// Whether a transcript's file name is a Claude session's (`<uuid>.jsonl`),
+/// not a side file of its project folder.
+fn is_claude_session_name(name: &str) -> bool {
+    name.strip_suffix(".jsonl")
+        .is_some_and(valid_claude_session_id)
 }
 
 pub fn other(message: impl Into<String>) -> io::Error {
@@ -381,6 +397,36 @@ impl SessionFiles for LocalSessionFiles {
                 }
             }
             Ok(found.and_then(|p| local_stat(&p.to_string_lossy())))
+        })
+    }
+    fn list_claude_sessions_for_cwd<'a>(
+        &'a self,
+        cwd: &'a str,
+    ) -> BoxFut<'a, io::Result<Vec<SessionFile>>> {
+        let name = crate::registry::claude_project_dir_name(cwd);
+        let mut roots = vec![self.env.home.join(".claude").join("projects")];
+        roots.extend(
+            self.env
+                .account_session_roots(roamgate_accounts::AccountAgent::Claude),
+        );
+        blocking(move || {
+            let mut found = Vec::new();
+            for dir in roots.iter().map(|root| root.join(&name)) {
+                let Ok(entries) = std::fs::read_dir(&dir) else {
+                    continue;
+                };
+                for entry in entries.filter_map(Result::ok) {
+                    let file_name = entry.file_name().to_string_lossy().into_owned();
+                    if !is_claude_session_name(&file_name) {
+                        continue;
+                    }
+                    let path = dir.join(&file_name).to_string_lossy().into_owned();
+                    if let Some(file) = local_stat(&path) {
+                        found.push(file);
+                    }
+                }
+            }
+            Ok(found)
         })
     }
 }
@@ -883,6 +929,34 @@ impl SessionFiles for RemoteSessionFiles {
                 return Ok(None);
             }
             self.stat_file(&path).await
+        })
+    }
+
+    fn list_claude_sessions_for_cwd<'a>(
+        &'a self,
+        cwd: &'a str,
+    ) -> BoxFut<'a, io::Result<Vec<SessionFile>>> {
+        Box::pin(async move {
+            let name = crate::registry::claude_project_dir_name(cwd);
+            let command = assets::fill_template(
+                assets::LIST_SESSIONS_SH,
+                &[
+                    (
+                        "dir",
+                        TemplateValue::from(format!(
+                            "${{CLAUDE_CONFIG_DIR:-$HOME/.claude}}/projects/{name}"
+                        )),
+                    ),
+                    ("suffix", TemplateValue::from(".jsonl".to_owned())),
+                ],
+            )
+            .map_err(|e| other(e.to_string()))?;
+            let listed = self.run_remote(command, SESSION_FILE_TIMEOUT_MS).await?;
+            Ok(String::from_utf8_lossy(&listed)
+                .lines()
+                .filter_map(parse_remote_metadata)
+                .filter(|file| is_claude_session_name(basename(&file.path)))
+                .collect())
         })
     }
 }

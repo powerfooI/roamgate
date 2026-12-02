@@ -330,6 +330,16 @@
       "crates/roamgate-workspace/src/remote_files.rs"
     ]
   },
+  "sh/list-sessions.sh": {
+    "kind": "POSIX shell run on a host, a template when it has tags",
+    "tags": [
+      "dir",
+      "suffix"
+    ],
+    "used_by": [
+      "crates/roamgate-agents/src/files.rs"
+    ]
+  },
   "sh/mutate-file.sh": {
     "kind": "POSIX shell run on a host, a template when it has tags",
     "tags": [

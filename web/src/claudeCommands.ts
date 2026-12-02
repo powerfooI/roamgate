@@ -262,8 +262,9 @@ export function matchCommands(
  * Claude Code): sent as text, which Claude Code runs as the terminal does
  * and answers in the chat (/advisor, /effort, /output-style and
  * /autocompact keep their setting as the terminal's do), or, for /rewind,
- * /model and /mcp, the chat's own sheet (`/model <name>` switches at once,
- * kept for the next starts).
+ * /model, /mcp and /resume, the chat's own sheet (`/model <name>` switches
+ * at once, kept for the next starts; `/resume <id or words>` resumes the
+ * session they name).
  */
 const CONVERSATION_BUILTINS = new Set([
   "advisor",
@@ -278,12 +279,14 @@ const CONVERSATION_BUILTINS = new Set([
   "mcp",
   "model",
   "output-style",
+  "resume",
   "rewind",
   "usage",
 ]);
 
-/** AGY commands that work in ACP conversation mode. */
+/** AGY commands that work in ACP conversation mode (/resume: the chat's sheet). */
 const AGY_CONVERSATION_BUILTINS = new Set([
+  "resume",
   "usage",
   "context",
   "mode",
@@ -299,6 +302,15 @@ const AGY_CONVERSATION_BUILTINS = new Set([
   "boost",
   "swarm",
 ]);
+
+/**
+ * `/resume`, alone (null words) or naming a session by its id or words:
+ * the chat's session sheet, whichever the agent. Null: not /resume.
+ */
+export function parseResumeCommand(text: string): { query: string } | null {
+  const match = /^\s*\/resume(?:\s+([\s\S]*))?$/.exec(text);
+  return match ? { query: (match[1] ?? "").trim() } : null;
+}
 
 /** `/mcp`, with or without the arguments Claude Code's own command takes. */
 export function isMcpCommand(text: string): boolean {

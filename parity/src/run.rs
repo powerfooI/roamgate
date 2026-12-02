@@ -429,6 +429,16 @@ impl Run {
         let http = FakeHttp::start(served.clone(), options.openai.clone()).await?;
         let expand = |text: &str| {
             let mut text = text
+                // The folder Claude Code keeps `${ROOT}`'s sessions in
+                // (every character but a letter or digit a dash).
+                .replace(
+                    "${ROOT_PROJECT}",
+                    &root
+                        .to_string_lossy()
+                        .chars()
+                        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+                        .collect::<String>(),
+                )
                 .replace("${ROOT}", &root.to_string_lossy())
                 .replace("${HOME}", &home.to_string_lossy())
                 // A voice helper the scenario names without `.exe`, before

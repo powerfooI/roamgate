@@ -13,6 +13,7 @@ mod auxiliary;
 mod continuity;
 mod holders;
 mod recover;
+mod resume;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -63,6 +64,11 @@ pub type PaneTranscript =
 /// transcript of a pane's session as its lease names it; None: none found.
 pub type PaneMessages =
     Arc<dyn Fn(String) -> BoxFuture<'static, Result<Option<Vec<Value>>, String>> + Send + Sync>;
+/// The sessions an agent kept for a working directory on the connection's
+/// host (agent, cwd), newest first: `{agent, session_id, title, prompt,
+/// updated_at, size}` each (/resume).
+pub type ListSessions =
+    Arc<dyn Fn(String, String) -> BoxFuture<'static, Result<Vec<Value>, String>> + Send + Sync>;
 /// When a pane session's transcript last changed (epoch ms); None: unknown.
 pub type TranscriptStat = Arc<dyn Fn(String) -> BoxFuture<'static, Option<f64>> + Send + Sync>;
 /// The command a session's agent starts with; Err: the profile cannot be
@@ -112,6 +118,8 @@ pub struct ServiceOptions {
     /// Reads what a conversation said before its work session began, at
     /// its first switch to another agent.
     pub read_messages: Option<PaneMessages>,
+    /// Lists the sessions a chat's /resume picks from; None: no list.
+    pub list_sessions: Option<ListSessions>,
     pub send: SendFn,
     pub holder_command: Arc<dyn Fn(&str) -> String + Send + Sync>,
     pub resume_command: Option<ResumeCommand>,
@@ -185,6 +193,7 @@ impl ServiceOptions {
             host_label: None,
             read_transcript: None,
             read_messages: None,
+            list_sessions: None,
             send,
             holder_command,
             resume_command: None,

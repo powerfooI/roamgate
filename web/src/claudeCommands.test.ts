@@ -5,6 +5,7 @@ import {
   conversationRefusal,
   isMcpCommand,
   matchCommands,
+  parseResumeCommand,
 } from "./claudeCommands";
 
 const commands = ["clear", "compact", "commit", "codex:rescue", "context"].map(
@@ -127,4 +128,21 @@ test("/mcp opens the sheet, with or without Claude Code's arguments", () => {
   expect(isMcpCommand("/mcp reconnect docs")).toBe(true);
   expect(isMcpCommand("/mcps")).toBe(false);
   expect(isMcpCommand("use /mcp please")).toBe(false);
+});
+
+test("/resume opens the session sheet for either agent, its words naming one", () => {
+  expect(conversationRefusal("/resume")).toBeNull();
+  expect(conversationRefusal("/resume", "agy")).toBeNull();
+  expect(
+    conversationCommands([{ name: "resume", description: "" }], "agy").map(
+      (c) => c.name,
+    ),
+  ).toEqual(["resume"]);
+  expect(parseResumeCommand("/resume")).toEqual({ query: "" });
+  expect(parseResumeCommand("  /resume  the plan \n")).toEqual({
+    query: "the plan",
+  });
+  expect(parseResumeCommand("/resume 1111")).toEqual({ query: "1111" });
+  expect(parseResumeCommand("/resumes")).toBeNull();
+  expect(parseResumeCommand("please /resume")).toBeNull();
 });

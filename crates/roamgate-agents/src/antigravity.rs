@@ -527,20 +527,37 @@ pub fn find_antigravity_session_by_id(
 
 /// The newest session run in exactly `cwd`.
 pub fn find_antigravity_session_for_cwd(cwd: &str, root: &Path) -> Option<AntigravityDescriptor> {
+    newest(antigravity_sessions_for_cwd(cwd, root)?, |_| true)
+}
+
+/// Every session of `root` that ran in `cwd`, in no order; None: no
+/// such root.
+pub fn antigravity_sessions_for_cwd(cwd: &str, root: &Path) -> Option<Vec<AntigravityDescriptor>> {
     if cwd.is_empty() {
         return None;
     }
     let paths = db_files(root, |_| true)?;
-    let descriptors = paths
+    Some(
+        paths
+            .iter()
+            .filter_map(|p| describe_antigravity_session_path(p))
+            .filter(|item| {
+                item.session
+                    .cwd
+                    .as_deref()
+                    .is_some_and(|c| !c.is_empty() && same_directory(c, cwd))
+            })
+            .collect(),
+    )
+}
+
+/// Every session of the roots that ran in `cwd`, in no order.
+pub fn antigravity_sessions_for_cwd_in(cwd: &str, roots: &[PathBuf]) -> Vec<AntigravityDescriptor> {
+    roots
         .iter()
-        .filter_map(|p| describe_antigravity_session_path(p))
-        .collect();
-    newest(descriptors, |item| {
-        item.session
-            .cwd
-            .as_deref()
-            .is_some_and(|c| !c.is_empty() && same_directory(c, cwd))
-    })
+        .filter_map(|root| antigravity_sessions_for_cwd(cwd, root))
+        .flatten()
+        .collect()
 }
 
 /// `parseInt(text, 10)`.

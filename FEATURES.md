@@ -1257,6 +1257,11 @@ Inspector state is scoped to each checkout; see
   reset, which is then not resumed (an agent the host does not have is
   skipped). In an AGY conversation Roamgate answers
   /usage (the account's quota, from `agy`), /context and /mode itself.
+  **/resume** in a conversation (Claude or AGY) lists the earlier sessions
+  of the pane's folder, newest first, the current one marked, each with its
+  title or first message, date and size, searchable; picking one restarts
+  the agent on it and the chat shows its history. `/resume <id or words>`
+  resumes the one session they name. Refused while a turn runs.
   A Claude chat rewinds as /rewind does: the arrow beside one of your
   messages restores the code and the conversation, or either, to before
   it, through Claude Code's own rewind menu. The message comes back in the

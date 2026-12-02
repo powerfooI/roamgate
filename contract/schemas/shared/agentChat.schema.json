@@ -2037,6 +2037,42 @@
       "required": ["id", "text", "images", "queued_at"],
       "additionalProperties": false
     },
+    "AgentChatResumeResult": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "ok": {
+              "type": "boolean",
+              "const": true
+            },
+            "session_id": {
+              "type": "string"
+            }
+          },
+          "required": ["ok", "session_id"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "ok": {
+              "type": "boolean",
+              "const": false
+            },
+            "busy": {
+              "type": "boolean"
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": ["ok", "busy", "reason"],
+          "additionalProperties": false
+        }
+      ],
+      "description": "What a /resume did (`agent_chat.resume`)."
+    },
     "AgentChatRewindCheck": {
       "type": "object",
       "properties": {
@@ -2112,6 +2148,63 @@
         }
       ],
       "description": "A rewind in conversation mode. `prefill` is the message rewound to, for the chat's box; `files` the files the code restore changed. `code`, when the code was asked for: \"restored\", or \"none\" when the turns rewound changed no file Claude Code can restore (the conversation alone was cut). Refused with `no_checkpoint`: files were edited (`files`, when known), but Claude Code kept no checkpoint of them (edits from before checkpoints were on); nothing was rewound, and the conversation alone still can be."
+    },
+    "AgentChatSession": {
+      "type": "object",
+      "properties": {
+        "agent": {
+          "$ref": "#/$defs/ConversationAgent"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "title": {
+          "type": ["string", "null"]
+        },
+        "prompt": {
+          "type": ["string", "null"]
+        },
+        "updated_at": {
+          "type": ["string", "null"]
+        },
+        "size": {
+          "type": ["number", "null"]
+        },
+        "current": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "agent",
+        "session_id",
+        "title",
+        "prompt",
+        "updated_at",
+        "size",
+        "current"
+      ],
+      "additionalProperties": false,
+      "description": "One session /resume offers (`agent_chat.sessions`): a session the pane's agent kept for its folder. `title` is the name the agent (or the user) gave it, `prompt` the first thing asked, on one line; the session the pane runs is `current`, listed even with no transcript yet (its time and size then null)."
+    },
+    "AgentChatSessions": {
+      "type": "object",
+      "properties": {
+        "agent": {
+          "$ref": "#/$defs/ConversationAgent"
+        },
+        "current": {
+          "type": "string"
+        },
+        "sessions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AgentChatSession"
+          }
+        }
+      },
+      "required": ["agent", "current", "sessions"],
+      "additionalProperties": false,
+      "description": "`agent_chat.sessions`: the folder's sessions, newest first."
     },
     "AgentChatShell": {
       "type": "object",

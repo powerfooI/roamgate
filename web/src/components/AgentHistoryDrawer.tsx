@@ -65,6 +65,8 @@ import {
   dismissAgentChatInterrupted,
   dismissAgentChatModelNotice,
   listAgentChatMcp,
+  listAgentChatSessions,
+  resumeAgentChatSession,
   listAgentChatModels,
   runAgentChatMcpAction,
   setAgentChatModel,
@@ -106,6 +108,7 @@ import {
 } from "../claudeRewind";
 import { AgentRewindSheet } from "./AgentRewindSheet";
 import { AgentMcpSheet } from "./AgentMcpSheet";
+import { AgentResumeSheet } from "./AgentResumeSheet";
 import { AgentModelSheet } from "./AgentModelSheet";
 import { parseModelCommand } from "../../../shared/agentModels";
 import { copyTextWithFeedback } from "../copyText";
@@ -146,6 +149,7 @@ import {
   conversationCommands,
   conversationRefusal,
   isMcpCommand,
+  parseResumeCommand,
   useAgentCommands,
 } from "../claudeCommands";
 import type { Pane } from "../types";
@@ -2112,10 +2116,13 @@ export function AgentHistoryDrawer({
   // /model alone in conversation mode opens the models its agent and
   // profile offer (AgentModelSheet); `/model <name>` goes to the bridge,
   // which switches the session at once. /mcp lists the session's MCP
-  // servers with what can be done to them (AgentMcpSheet).
+  // servers with what can be done to them (AgentMcpSheet). /resume lists
+  // the folder's earlier sessions to put one in the pane, whichever the
+  // agent (AgentResumeSheet); its words, when given, name the one.
   const [rewindOpen, setRewindOpen] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
   const [mcpOpen, setMcpOpen] = useState(false);
+  const [resumeQuery, setResumeQuery] = useState<string | null>(null);
   const [agentMenuPos, setAgentMenuPos] = useState<{
     x: number;
     y: number;
@@ -2148,6 +2155,12 @@ export function AgentHistoryDrawer({
       )
         setMcpOpen(true);
       else if (
+        conversationAgent &&
+        inConversationRef.current &&
+        parseResumeCommand(text)
+      )
+        setResumeQuery(parseResumeCommand(text)!.query);
+      else if (
         chatPaneId &&
         conversationAgent &&
         capabilities.backgroundTasks &&
@@ -2176,6 +2189,15 @@ export function AgentHistoryDrawer({
     (model: string) => setAgentChatModel(connectionClient, pane.pane_id, model),
     [connectionClient, pane.pane_id],
   );
+  const loadSessions = useCallback(
+    () => listAgentChatSessions(connectionClient, pane.pane_id),
+    [connectionClient, pane.pane_id],
+  );
+  const resumeSession = useCallback(
+    (sessionId: string) =>
+      resumeAgentChatSession(connectionClient, pane.pane_id, sessionId),
+    [connectionClient, pane.pane_id],
+  );
   const loadMcp = useCallback(
     () => listAgentChatMcp(connectionClient, pane.pane_id),
     [connectionClient, pane.pane_id],
@@ -2190,6 +2212,7 @@ export function AgentHistoryDrawer({
     if (!inConversation) {
       setModelOpen(false);
       setMcpOpen(false);
+      setResumeQuery(null);
       setAgentMenuPos(null);
     }
   }, [inConversation]);
@@ -3866,6 +3889,14 @@ export function AgentHistoryDrawer({
             load={loadModels}
             onPick={pickModel}
             onClose={() => setModelOpen(false)}
+          />
+        ) : null}
+        {resumeQuery !== null ? (
+          <AgentResumeSheet
+            load={loadSessions}
+            onResume={resumeSession}
+            onClose={() => setResumeQuery(null)}
+            initialQuery={resumeQuery}
           />
         ) : null}
         {mcpOpen ? (
