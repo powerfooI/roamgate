@@ -523,7 +523,7 @@ fn current_check(token: u64) -> bool {
 /// `notifications.publish(task, extra)` of Bun's feed while the core owns
 /// it: the core builds, keeps and pushes it (`internal.notifications
 /// .publish`); `is_current` is asked again before each Web Push send.
-pub(super) fn publish_notification(
+pub(crate) fn publish_notification(
     cx: &FamilyContext,
     task: Value,
     extra: Value,

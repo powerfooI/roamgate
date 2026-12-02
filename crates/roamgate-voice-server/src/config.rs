@@ -546,6 +546,24 @@ fn check(path: &str, config: Map<String, Value>) -> Result<VoiceConfig, String> 
     if !boolean("youtube") {
         return bad("youtube must be true or false".into());
     }
+    if let Some(account) = get("youtube_account") {
+        let text = |key: &str| account.get(key).and_then(Value::as_str);
+        let valid = account.as_object().is_some_and(|object| {
+            object
+                .keys()
+                .all(|key| key == "browser" || key == "cookies")
+                && object.len() == 1
+                && text("browser")
+                    .or(text("cookies"))
+                    .is_some_and(|value| !value.trim().is_empty())
+        });
+        if !valid {
+            return bad(
+                "youtube_account must be {\"browser\": \"chrome\"} or {\"cookies\": \"/path/cookies.txt\"}"
+                    .into(),
+            );
+        }
+    }
     if get("helper_idle_exit_minutes")
         .is_some_and(|value| !value.as_f64().is_some_and(|n| n.is_finite() && n >= 0.0))
     {

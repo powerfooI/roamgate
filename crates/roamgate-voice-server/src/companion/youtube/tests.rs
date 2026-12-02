@@ -19,6 +19,7 @@ fn track() -> YoutubeTrack {
             .as_object()
             .unwrap()
             .clone(),
+        watch: None,
     }
 }
 
@@ -501,7 +502,8 @@ fn on_with_call_background_unless_youtube_is_false() {
     assert_eq!(
         youtube_config(&config(json!({"helper": "h", "call_background": "x"}))),
         Some(YoutubeConfig {
-            yt_dlp: vec!["yt-dlp".into()]
+            yt_dlp: vec!["yt-dlp".into()],
+            account: None,
         })
     );
     assert_eq!(
@@ -509,7 +511,8 @@ fn on_with_call_background_unless_youtube_is_false() {
             json!({"helper": "h", "call_background": "x", "yt_dlp": ["/opt/yt-dlp"]})
         )),
         Some(YoutubeConfig {
-            yt_dlp: vec!["/opt/yt-dlp".into()]
+            yt_dlp: vec!["/opt/yt-dlp".into()],
+            account: None,
         })
     );
 }
@@ -536,6 +539,12 @@ fn its_keys_are_checked_the_old_players_are_ignored() {
             .unwrap_err()
             .contains("yt_dlp must be")
     );
+    assert!(
+        read(json!({"youtube_account": {"browser": "chrome", "cookies": "/x"}}))
+            .unwrap_err()
+            .contains("youtube_account must be")
+    );
+    assert!(read(json!({"youtube_account": {"cookies": "/c.txt"}})).is_ok());
     let old = read(json!({
         "call_background": "x",
         "youtube_sink": 3,
@@ -546,7 +555,220 @@ fn its_keys_are_checked_the_old_players_are_ignored() {
     assert_eq!(
         youtube_config(&old),
         Some(YoutubeConfig {
-            yt_dlp: vec!["yt-dlp".into()]
+            yt_dlp: vec!["yt-dlp".into()],
+            account: None,
         })
+    );
+}
+
+/// A player that keeps what a call left in `dir`, its watch reports and
+/// what it was told collected.
+struct Keeping {
+    using: YoutubePlayer,
+    helper: Arc<FakeHelper>,
+    asked: Arc<Mutex<Vec<String>>>,
+    told: Arc<Mutex<Vec<SavedYoutube>>>,
+    reports: Arc<Mutex<Vec<String>>>,
+    file: std::path::PathBuf,
+}
+
+fn keeping(dir: &std::path::Path, signed_in: bool) -> Keeping {
+    let helper = FakeHelper::new(None);
+    let asked: Arc<Mutex<Vec<String>>> = Arc::default();
+    let told: Arc<Mutex<Vec<SavedYoutube>>> = Arc::default();
+    let reports: Arc<Mutex<Vec<String>>> = Arc::default();
+    let kept = asked.clone();
+    let file = last_youtube_path(dir);
+    let tell = told.clone();
+    let sent = reports.clone();
+    let using = YoutubePlayer::with(
+        helper.clone(),
+        Arc::new(move |what| {
+            kept.lock().unwrap().push(what);
+            let mut found = track();
+            if signed_in {
+                found.watch = Some(watch::WatchSource {
+                    playback: "https://s.youtube.com/api/stats/playback?docid=K0HSD_i2DvA".into(),
+                    watchtime: "https://s.youtube.com/api/stats/watchtime?docid=K0HSD_i2DvA".into(),
+                    cookie: "SID=a".into(),
+                });
+            }
+            async move { Ok(found) }.boxed()
+        }),
+        1000,
+        Arc::new(TokioClock::starting_at(5_000)),
+    )
+    .saving(YoutubeSaving {
+        file: file.clone(),
+        on_saved: Some(Arc::new(move |saved| {
+            tell.lock().unwrap().push(saved.clone())
+        })),
+    })
+    .with_report(Arc::new(move |url, _headers| {
+        sent.lock().unwrap().push(url);
+        async { Ok(204) }.boxed()
+    }));
+    Keeping {
+        using,
+        helper,
+        asked,
+        told,
+        reports,
+        file,
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_call_ending_keeps_the_video_where_it_was_and_the_next_call_takes_it_up() {
+    let dir = tempfile::tempdir().unwrap();
+    let k = keeping(dir.path(), false);
+    // The helper says 12 s in when it starts; a minute plays.
+    k.using.play("arte radio").await.unwrap();
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    k.helper.set_call(false);
+    tokio::time::sleep(Duration::from_millis(CALL_WATCH_MS + 10)).await;
+    let told = k.told.lock().unwrap().clone();
+    assert_eq!(told.len(), 1, "{told:?}");
+    let saved = &told[0];
+    assert!(
+        (72.0..=75.0).contains(&saved.position),
+        "{}",
+        saved.position
+    );
+    assert_eq!(saved.title, "Around the World");
+    assert!(
+        saved.link().starts_with("https://youtu.be/K0HSD_i2DvA?t=7"),
+        "{}",
+        saved.link()
+    );
+    assert_eq!(SavedYoutube::read(&k.file).as_ref(), Some(saved));
+    assert_eq!(
+        k.using.now_playing().await.unwrap().ended.as_deref(),
+        Some("the call ended")
+    );
+    // The next call: "last" plays it again a few seconds before.
+    k.helper.set_call(true);
+    k.using.play("last").await.unwrap();
+    assert_eq!(
+        k.asked.lock().unwrap().last().map(String::as_str),
+        Some("https://www.youtube.com/watch?v=K0HSD_i2DvA")
+    );
+    let seek = k
+        .helper
+        .sent
+        .lock()
+        .unwrap()
+        .iter()
+        .rfind(|c| c["action"] == "seek")
+        .cloned()
+        .unwrap();
+    let to = seek["position"].as_f64().unwrap();
+    assert!(
+        (saved.position - 6.0..=saved.position - 4.0).contains(&to),
+        "{to}"
+    );
+    assert!(!k.file.exists());
+    assert_eq!(k.using.play("last").await.unwrap_err().0, NOTHING_LEFT);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_video_barely_started_or_near_its_end_is_not_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let k = keeping(dir.path(), false);
+    k.using.play("x").await.unwrap();
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    k.helper.set_call(false);
+    assert_eq!(k.using.now_playing().await.unwrap().state, "stopped");
+    assert!(k.told.lock().unwrap().is_empty());
+    k.helper.set_call(true);
+    k.using.play("x").await.unwrap();
+    // 242 s long: 12 s in, 220 s later it is 10 s from its end.
+    tokio::time::sleep(Duration::from_secs(220)).await;
+    k.helper.set_call(false);
+    tokio::time::sleep(Duration::from_millis(CALL_WATCH_MS + 10)).await;
+    assert!(k.told.lock().unwrap().is_empty());
+    assert!(!k.file.exists());
+}
+
+#[tokio::test(start_paused = true)]
+async fn signed_in_it_reports_the_playback_then_watch_time_paced_as_the_player() {
+    let dir = tempfile::tempdir().unwrap();
+    let k = keeping(dir.path(), true);
+    k.using.play("x").await.unwrap();
+    tokio::task::yield_now().await;
+    let reports = || k.reports.lock().unwrap().clone();
+    assert_eq!(reports().len(), 1);
+    assert!(
+        reports()[0].contains("/playback?") && reports()[0].contains("cmt=12.000"),
+        "{:?}",
+        reports()
+    );
+    let cpn = reports()[0].split("cpn=").nth(1).unwrap()[..16].to_owned();
+    // About every 10 s while it plays, never faster.
+    tokio::time::sleep(Duration::from_secs(25)).await;
+    let watchtime: Vec<String> = reports()
+        .into_iter()
+        .filter(|u| u.contains("/watchtime?"))
+        .collect();
+    assert_eq!(watchtime.len(), 2, "{watchtime:?}");
+    assert!(watchtime.iter().all(|u| u.contains(&format!("cpn={cpn}"))));
+    assert!(watchtime[0].contains("st=12.000"), "{}", watchtime[0]);
+    // A pause reports what played up to it; nothing while paused.
+    k.using.pause().await.unwrap();
+    tokio::task::yield_now().await;
+    let paused = reports().len();
+    assert_eq!(paused, 4, "{:?}", reports());
+    tokio::time::sleep(Duration::from_secs(30)).await;
+    assert_eq!(reports().len(), paused);
+    // The call ends: no span played since the pause, nothing more.
+    k.helper.set_call(false);
+    tokio::time::sleep(Duration::from_millis(CALL_WATCH_MS + 10)).await;
+    assert_eq!(reports().len(), paused);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_seek_reports_up_to_where_it_was_and_goes_on_from_where_it_went() {
+    let dir = tempfile::tempdir().unwrap();
+    let k = keeping(dir.path(), true);
+    k.using.play("x").await.unwrap();
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    k.using.seek(Some(100.0), None).await.unwrap();
+    tokio::task::yield_now().await;
+    let last = k.reports.lock().unwrap().last().cloned().unwrap();
+    assert!(
+        last.contains("cmt=16.000&el=detailpage&st=12.000&et=16.000"),
+        "{last}"
+    );
+    k.using.stop().await.unwrap();
+    tokio::task::yield_now().await;
+    // The helper answered 12 s for the seek: the span after it is empty.
+    assert_eq!(k.reports.lock().unwrap().len(), 2);
+}
+
+#[test]
+fn the_youtube_account_is_a_browser_or_a_cookies_file() {
+    assert_eq!(
+        youtube_account(Some(&json!({"browser": "chrome"}))),
+        Some(YoutubeAccount::Browser("chrome".into()))
+    );
+    assert_eq!(
+        youtube_account(Some(&json!({"cookies": "/c.txt"}))),
+        Some(YoutubeAccount::Cookies("/c.txt".into()))
+    );
+    assert_eq!(youtube_account(Some(&json!({"browser": " "}))), None);
+    assert_eq!(youtube_account(None), None);
+    assert_eq!(
+        signed_in_args(
+            &YoutubeAccount::Browser("firefox".into()),
+            Path::new("/j.txt")
+        ),
+        [
+            "--cookies-from-browser",
+            "firefox",
+            "--cookies",
+            "/j.txt",
+            "--dump-pages",
+            "--no-quiet"
+        ]
     );
 }

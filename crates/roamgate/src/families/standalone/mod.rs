@@ -67,7 +67,7 @@ mod reviews;
 mod reviews_agent;
 pub(crate) mod runtime;
 pub(crate) mod uploads;
-mod work;
+pub(crate) mod work;
 
 pub(crate) use forge::shared_gate as forge_gate;
 pub(crate) use others::prime_settings;

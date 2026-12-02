@@ -2054,6 +2054,7 @@ companion to put it on, unless `call_music_at_start` is `true`.
 | `call_music_full_volume`     | `true`       | Whether music put on `call_music_device` also gets volume 100       |
 | `youtube`                    | `true`       | Whether the companion may play YouTube videos as the call's music   |
 | `yt_dlp`                     | `["yt-dlp"]` | yt-dlp's command, a program first                                   |
+| `youtube_account`            | unset        | Your YouTube sign-in, to keep its watch position (see YouTube)      |
 
 The music ducks while the companion's speech is being made or plays, and
 while you talk (from the start of your speech to its final words): down in
@@ -2189,6 +2190,28 @@ without Opus audio (only M4A) is told as one it cannot play, which is rare
 on YouTube. `"youtube": false` takes YouTube from the companion. A helper
 built before YouTube played in it answers that YouTube needs the new
 helper.
+
+When a call ends with a video playing, more than 30 s into it and more
+than 30 s from its end, Roamgate keeps it (`last-youtube.json` in the data
+directory) and sends a notification with its link at that second
+(`https://youtu.be/<id>?t=<s>s`), which opens the YouTube app there. In the
+next call, "reprends le podcast" plays it again from a few seconds before
+(the `play` tool's `last`), and forgets it.
+
+`youtube_account` also keeps your YouTube account's watch position in step,
+as the YouTube app does: `{"browser": "chrome"}` (yt-dlp's
+`--cookies-from-browser`: `firefox`, `chrome:Profile 1`...) or
+`{"cookies": "/path/cookies.txt"}` (a Netscape cookies file, as
+`--cookies` reads). yt-dlp then finds the video signed in and passes on its
+player response, whose two report URLs (`playbackTracking`) Roamgate calls
+with your cookies, as the official player does: once when the video
+starts, then every 10 s while it plays and on each pause, seek, stop and
+the call's end. Nothing else is sent to Google. This is not an interface
+YouTube documents: it may change or stop working at any time, and it acts
+as your own account (your watch history, recommendations); a report that
+fails is only logged, and the video plays all the same. The browser's
+cookies are copied for each video into a private file, removed once read.
+Leave it unset to keep YouTube signed out.
 
 The keys of the separate Python player YouTube had before
 (`youtube_sink`, `youtube_player_wrapper`) are ignored; remove them from

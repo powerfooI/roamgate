@@ -119,7 +119,14 @@ fn wire(event: &Map<String, Value>, origin: &str) -> String {
         out.insert(key.into(), get(key));
     }
     let path = event.get("path").and_then(Value::as_str).unwrap_or("");
-    out.insert("url".into(), json!(format!("{origin}{path}")));
+    // A link elsewhere (a YouTube video at the second a call left it)
+    // opens as it is.
+    let url = if path.starts_with("https://") {
+        path.to_owned()
+    } else {
+        format!("{origin}{path}")
+    };
+    out.insert("url".into(), json!(url));
     if let Some(actions) = event.get("actions").filter(|actions| {
         actions
             .as_array()
@@ -611,5 +618,32 @@ impl Feed {
                 }
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod wire_tests {
+    use super::*;
+
+    #[test]
+    fn a_page_path_is_on_the_sockets_origin_a_link_elsewhere_as_it_is() {
+        let event = |path: &str| {
+            json!({"event": "notification", "id": 1, "at": 0, "path": path})
+                .as_object()
+                .unwrap()
+                .clone()
+        };
+        let url = |path: &str| -> Value {
+            serde_json::from_str::<Value>(&wire(&event(path), "https://r.example")).unwrap()["url"]
+                .clone()
+        };
+        assert_eq!(
+            url("/#roamgate-work=9"),
+            json!("https://r.example/#roamgate-work=9")
+        );
+        assert_eq!(
+            url("https://youtu.be/K0HSD_i2DvA?t=74s"),
+            json!("https://youtu.be/K0HSD_i2DvA?t=74s")
+        );
     }
 }

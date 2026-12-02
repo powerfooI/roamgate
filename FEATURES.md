@@ -1052,6 +1052,11 @@ Inspector state is scoped to each checkout; see
   A request that names what to play ignores it, and the companion can say
   what you listen to lately
   ([setup](docs/DEPLOYMENT.md#your-music-taste)).
+  A YouTube video left playing when a call ends is kept: a notification
+  opens it in the YouTube app at that second, and "reprends le podcast" in
+  the next call takes it up there; with `youtube_account`, your YouTube
+  watch position follows it as it plays
+  ([setup](docs/DEPLOYMENT.md#youtube)).
   The sentence being read is highlighted. What is said goes to the agent
   marked `[Voice]`, with the sentence it cut short when it interrupted the
   reading, so the agent knows it talks live and what was heard; the chat

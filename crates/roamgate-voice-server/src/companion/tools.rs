@@ -51,8 +51,8 @@ use crate::companion::taste::{
     turns_down,
 };
 use crate::companion::youtube::{
-    RunCommand, YoutubeError, YoutubeHelper, YoutubePlayer, YoutubeStatus, resolve_youtube,
-    run_command, youtube_config,
+    RunCommand, SignedIn, YoutubeError, YoutubeHelper, YoutubePlayer, YoutubeSaving, YoutubeStatus,
+    resolve_youtube_as, run_command, youtube_config,
 };
 use crate::helper::ErrorSink;
 use crate::js;
@@ -1998,6 +1998,10 @@ pub struct ToolsSetup {
     pub timing: ToolsTiming,
     pub clock: Option<Arc<dyn Clock>>,
     pub errors: Option<ErrorSink>,
+    /// Where a call's end keeps the YouTube video it left, and who is told.
+    pub youtube_saving: Option<YoutubeSaving>,
+    /// Where a browser's cookies are written for the watch reports.
+    pub youtube_jar_dir: Option<std::path::PathBuf>,
 }
 
 /// The companion's tools voice.json sets up (`configuredTools`): with a
@@ -2035,16 +2039,32 @@ impl ConfiguredTools {
             None => None,
             Some(YoutubeSource::Player(player)) => Some(player.clone()),
             Some(YoutubeSource::Helper(helper, run)) => {
-                let youtube_on = youtube_on.clone();
+                let config = config.clone();
                 let run = run.clone();
-                Some(Arc::new(YoutubePlayer::new(
+                let jar_dir = setup.youtube_jar_dir.clone();
+                let player = YoutubePlayer::new(
                     helper.clone(),
                     Arc::new(move |asked: String| {
-                        let command = youtube_on().unwrap_or_else(|| vec!["yt-dlp".into()]);
+                        let youtube = config().ok().as_ref().and_then(youtube_config);
+                        let command = youtube
+                            .as_ref()
+                            .map(|c| c.yt_dlp.clone())
+                            .unwrap_or_else(|| vec!["yt-dlp".into()]);
+                        let signed_in = youtube
+                            .and_then(|c| c.account)
+                            .zip(jar_dir.clone())
+                            .map(|(account, jar_dir)| SignedIn { account, jar_dir });
                         let run = run.clone();
-                        async move { resolve_youtube(&asked, &command, &run).await }.boxed()
+                        async move {
+                            resolve_youtube_as(&asked, &command, &run, signed_in.as_ref()).await
+                        }
+                        .boxed()
                     }),
-                )))
+                );
+                Some(Arc::new(match setup.youtube_saving.clone() {
+                    Some(saving) => player.saving(saving),
+                    None => player,
+                }))
             }
         };
         let has_work = setup.work.is_some();

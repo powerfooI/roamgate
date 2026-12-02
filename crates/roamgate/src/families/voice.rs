@@ -292,6 +292,34 @@ struct VoiceServer {
     sockets: Arc<VoiceSockets>,
 }
 
+/// Where a call's end keeps the YouTube video it left, and the Web Push
+/// that gives its link at that second (the YouTube app opens there).
+fn youtube_saving(
+    cx: &FamilyContext,
+    data: &std::path::Path,
+) -> roamgate_voice_server::companion::youtube::YoutubeSaving {
+    use roamgate_voice_server::companion::youtube::{YoutubeSaving, last_youtube_path};
+    let cx = cx.clone();
+    YoutubeSaving {
+        file: last_youtube_path(data),
+        on_saved: Some(Arc::new(move |saved| {
+            super::standalone::work::publish_notification(
+                &cx,
+                serde_json::json!({
+                    "kind": "done",
+                    "paneId": "voice:youtube",
+                    "agent": "Voice",
+                    "workspaceLabel": "YouTube",
+                    "title": format!("Reprendre « {} » à {}", saved.title, saved.at()),
+                    "body": "Left playing when the call ended: open it in YouTube there, or say \"reprends\" in the next call.",
+                }),
+                serde_json::json!({"kind": "youtube", "path": saved.link()}),
+                None,
+            );
+        })),
+    }
+}
+
 impl VoiceServer {
     fn new(cx: &FamilyContext) -> Self {
         let clock = cx.clock.clone();
@@ -366,6 +394,8 @@ impl VoiceServer {
                 work: Some(Arc::new(move || board.clone())),
                 clock: Some(clock.clone()),
                 errors: Some(errors.clone()),
+                youtube_saving: Some(youtube_saving(cx, &data)),
+                youtube_jar_dir: Some(data.join("youtube-cookies")),
                 ..ToolsSetup::default()
             },
         );

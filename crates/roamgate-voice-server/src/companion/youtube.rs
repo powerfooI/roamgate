@@ -8,6 +8,8 @@
 //! the call's music device. A helper from before call_youtube answers it
 //! as an unknown op: YouTube then says it needs the new helper.
 
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -15,6 +17,8 @@ use futures_util::future::BoxFuture;
 use regex::Regex;
 use roamgate_base::clock::{Clock, SystemClock, timeout};
 use serde_json::{Map, Value, json};
+
+pub mod watch;
 
 use crate::config::VoiceConfig;
 use crate::helper::{EventSink, VoiceHelper};
@@ -34,6 +38,15 @@ pub const NO_CALL: &str = "YouTube plays only as a call's music, and no call is 
 /// A video with no Opus audio (only AAC in M4A, which the helper cannot read).
 pub const NO_OPUS: &str =
     "this video has no Opus (WebM) audio, only formats the voice helper cannot play (AAC in M4A)";
+/// How far into a video a call must have played for its end to keep it
+/// to take up again, and how far from its end it must still be.
+pub const RESUME_MIN_S: f64 = 30.0;
+/// How often a video playing looks for its call's end.
+pub const CALL_WATCH_MS: u64 = 2_000;
+/// What `play` takes to mean the video a call left.
+pub const LAST: &str = "last";
+/// Asked for the video a call left, when none was kept.
+pub const NOTHING_LEFT: &str = "no video was left playing at the end of a call";
 const UPDATE_HINT: &str = "(YouTube may have changed: yt-dlp likely needs an update, `yt-dlp -U`)";
 
 /// A video found: what plays, and the stream the helper reads.
@@ -48,6 +61,9 @@ pub struct YoutubeTrack {
     /// The audio stream's URL and the HTTP headers it is read with.
     pub stream: String,
     pub headers: Map<String, Value>,
+    /// Where it reports what was watched, signed in as the user (with
+    /// voice.json's `youtube_account`).
+    pub watch: Option<watch::WatchSource>,
 }
 
 /// A failure told as is: "the video could not be played: <reason>".
@@ -214,6 +230,7 @@ pub fn parse_yt_dlp(stdout: &str) -> Result<YoutubeTrack, YoutubeError> {
             .map(js::round),
         stream: stream.to_owned(),
         headers,
+        watch: None,
     })
 }
 
@@ -271,19 +288,99 @@ pub async fn resolve_youtube(
     command: &[String],
     run: &RunCommand,
 ) -> Result<YoutubeTrack, YoutubeError> {
+    resolve_youtube_as(asked, command, run, None).await
+}
+
+/// The user's YouTube sign-in yt-dlp reads, to keep their watch position.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum YoutubeAccount {
+    /// `--cookies-from-browser <browser>` (`chrome`, `firefox:profile`...).
+    Browser(String),
+    /// `--cookies <file>`, a Netscape cookies file.
+    Cookies(PathBuf),
+}
+
+/// The account and where a browser's cookies are written for the
+/// reports (a private directory; the file is removed once read).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignedIn {
+    pub account: YoutubeAccount,
+    pub jar_dir: PathBuf,
+}
+
+/// yt-dlp's arguments signed in: the cookies, and the pages it read
+/// (`--dump-pages`), whose player response has the report URLs.
+pub fn signed_in_args(account: &YoutubeAccount, jar: &Path) -> Vec<String> {
+    let mut args: Vec<String> = match account {
+        YoutubeAccount::Browser(browser) => vec![
+            "--cookies-from-browser".into(),
+            browser.clone(),
+            "--cookies".into(),
+            jar.to_string_lossy().into_owned(),
+        ],
+        YoutubeAccount::Cookies(file) => {
+            vec!["--cookies".into(), file.to_string_lossy().into_owned()]
+        }
+    };
+    args.extend(["--dump-pages".into(), "--no-quiet".into()]);
+    args
+}
+
+/// [`resolve_youtube`], signed in when `signed_in` is given: the track
+/// then carries where it reports what was watched (none when yt-dlp gave
+/// no report URL or no cookie: it plays all the same).
+pub async fn resolve_youtube_as(
+    asked: &str,
+    command: &[String],
+    run: &RunCommand,
+    signed_in: Option<&SignedIn>,
+) -> Result<YoutubeTrack, YoutubeError> {
     let target = youtube_target(asked)?;
-    let done = run(yt_dlp_args(command, &target), RESOLVE_MS)
-        .await
-        .map_err(|message| {
-            error(format!(
-                "{} could not be run ({message}): install yt-dlp, or set voice.json's yt_dlp",
-                command.first().map_or("", String::as_str)
-            ))
-        })?;
+    let jar = signed_in.map(|s| s.jar_dir.join(format!("cookies-{}.txt", watch::new_cpn())));
+    let mut args = command.to_vec();
+    if let (Some(signed_in), Some(jar)) = (signed_in, &jar) {
+        let _ = roamgate_base::private::create_private_dir(&signed_in.jar_dir);
+        args.extend(signed_in_args(&signed_in.account, jar));
+    }
+    let args = yt_dlp_args(&args, &target);
+    let ran = run(args, RESOLVE_MS).await;
+    let cookie_file = match signed_in.map(|s| &s.account) {
+        Some(YoutubeAccount::Cookies(file)) => Some(file.clone()),
+        Some(YoutubeAccount::Browser(_)) => jar.clone(),
+        None => None,
+    };
+    let cookie = cookie_file
+        .and_then(|file| watch::cookie_from_file(&file, jiff::Timestamp::now().as_second()));
+    if let (Some(YoutubeAccount::Browser(_)), Some(jar)) = (signed_in.map(|s| &s.account), &jar) {
+        let _ = std::fs::remove_file(jar);
+    }
+    let done = ran.map_err(|message| {
+        error(format!(
+            "{} could not be run ({message}): install yt-dlp, or set voice.json's yt_dlp",
+            command.first().map_or("", String::as_str)
+        ))
+    })?;
     if done.code != Some(0) {
         return Err(error(yt_dlp_failure(&done.stderr, done.code)));
     }
-    parse_yt_dlp(&done.stdout)
+    let mut track = parse_yt_dlp(&done.stdout)?;
+    if signed_in.is_some() {
+        track.watch = match (watch::report_urls(&done.stdout), cookie) {
+            (Some((playback, watchtime)), Some(cookie)) => Some(watch::WatchSource {
+                playback,
+                watchtime,
+                cookie,
+            }),
+            _ => {
+                crate::server_log::server_log("voice-youtube").warn(
+                    "youtube: no watch reports for this video (no report URL or no cookie)",
+                    None,
+                );
+                None
+            }
+        };
+    }
+    Ok(track)
 }
 
 /// The voice helper as YouTube uses it: call_youtube on the call running,
@@ -387,11 +484,218 @@ impl YoutubeStatus {
     }
 }
 
+/// A video a call left playing: where to take it up again, in the next
+/// call or in the user's own YouTube (its [`SavedYoutube::link`]).
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SavedYoutube {
+    pub title: String,
+    pub url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<String>,
+    /// Seconds into it.
+    pub position: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration: Option<f64>,
+    /// Epoch milliseconds.
+    pub saved_at: i64,
+}
+
+/// A video's id in a YouTube link (`watch?v=`, `youtu.be/`, `shorts/`,
+/// `live/`, `embed/`).
+fn video_id(url: &str) -> Option<String> {
+    static ID: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
+        Regex::new(r"(?:[?&]v=|youtu\.be/|/shorts/|/live/|/embed/)([A-Za-z0-9_-]{6,})").unwrap()
+    });
+    ID.captures(url).map(|caps| caps[1].to_owned())
+}
+
+impl SavedYoutube {
+    /// Its link at the second it was left (`https://youtu.be/ID?t=123s`),
+    /// which opens the YouTube app there.
+    pub fn link(&self) -> String {
+        let seconds = self.position.max(0.0).floor() as u64;
+        match video_id(&self.url) {
+            Some(id) => format!("https://youtu.be/{id}?t={seconds}s"),
+            None => self.url.clone(),
+        }
+    }
+
+    /// Where it was left, `m:ss` or `h:mm:ss`.
+    pub fn at(&self) -> String {
+        let total = self.position.max(0.0).floor() as u64;
+        let (h, m, sec) = (total / 3600, total / 60 % 60, total % 60);
+        if h > 0 {
+            format!("{h}:{m:02}:{sec:02}")
+        } else {
+            format!("{m}:{sec:02}")
+        }
+    }
+
+    pub fn read(file: &Path) -> Option<Self> {
+        serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()
+    }
+
+    fn write(&self, file: &Path) -> std::io::Result<()> {
+        if let Some(dir) = file.parent() {
+            roamgate_base::private::create_private_dir(dir)?;
+        }
+        let temp = file.with_extension("json.tmp");
+        std::fs::write(
+            &temp,
+            serde_json::to_string_pretty(self).unwrap_or_default(),
+        )?;
+        roamgate_base::private::set_mode(&temp, 0o600)?;
+        std::fs::rename(&temp, file)
+    }
+}
+
+/// Told when a call's end left a video to take up again (a Web Push with
+/// its link).
+pub type OnSaved = Arc<dyn Fn(&SavedYoutube) + Send + Sync>;
+
+/// Where a call's end keeps the video it left, and who is told.
+#[derive(Clone)]
+pub struct YoutubeSaving {
+    pub file: PathBuf,
+    pub on_saved: Option<OnSaved>,
+}
+
+/// The file the video a call left is kept in, in the voice data dir.
+pub fn last_youtube_path(voice_data: &Path) -> PathBuf {
+    voice_data.join("last-youtube.json")
+}
+
+/// The position last read from the helper, when, and whether it moved on.
+#[derive(Debug, Clone, Copy)]
+struct Heard {
+    position: f64,
+    monotonic: f64,
+    playing: bool,
+}
+
+impl Heard {
+    fn now(&self, monotonic: f64) -> f64 {
+        if self.playing {
+            self.position + ((monotonic - self.monotonic) / 1000.0).max(0.0)
+        } else {
+            self.position
+        }
+    }
+}
+
 #[derive(Default)]
 struct PlayerState {
     track: Option<YoutubeTrack>,
     ended: Option<String>,
     paused_spotify: bool,
+    heard: Option<Heard>,
+    /// The playback's watch reports, signed in.
+    sync: Option<watch::WatchSync>,
+}
+
+type Sent = (String, Vec<(String, String)>);
+
+impl PlayerState {
+    /// The watch-time report of what played up to now, the next span from
+    /// `next` (where a seek went; else where it is), the reports ending
+    /// with it when `end`.
+    fn flush(&mut self, monotonic: f64, next: Option<f64>, end: bool) -> Option<Sent> {
+        let position = self.heard.map(|heard| heard.now(monotonic));
+        let sent = match (&mut self.sync, position) {
+            (Some(sync), Some(position)) => {
+                sync.span(position, next.unwrap_or(position), monotonic)
+            }
+            _ => None,
+        };
+        if end {
+            self.sync = None;
+        }
+        sent
+    }
+
+    /// A playing video's report when it is due.
+    fn tick(&mut self, monotonic: f64) -> Option<Sent> {
+        let heard = self.heard?;
+        if !heard.playing || !self.sync.as_ref()?.due(monotonic) {
+            return None;
+        }
+        self.flush(monotonic, None, false)
+    }
+}
+
+impl PlayerState {
+    fn hear(&mut self, reply: &Map<String, Value>, monotonic: f64) {
+        let Some(position) = reply.get("position").and_then(Value::as_f64) else {
+            return;
+        };
+        let playing = match reply.get("state").and_then(Value::as_str) {
+            Some(state) => state == "playing",
+            None => self.heard.is_none_or(|heard| heard.playing),
+        };
+        self.heard = Some(Heard {
+            position,
+            monotonic,
+            playing,
+        });
+    }
+}
+
+/// The call ended: what played ended with it, kept to take up again when
+/// it was far enough into it (and not near its end).
+fn call_gone(
+    state: &Mutex<PlayerState>,
+    clock: &dyn Clock,
+    saving: Option<&YoutubeSaving>,
+    report: &watch::Report,
+) {
+    let (track, heard, last) = {
+        let mut state = state.lock().unwrap();
+        let Some(track) = state.track.take() else {
+            return;
+        };
+        state.ended = Some("the call ended".into());
+        let last = state.flush(clock.monotonic(), None, true);
+        (track, state.heard.take(), last)
+    };
+    if let Some(last) = last {
+        watch::send(report, last);
+    }
+    let (Some(saving), Some(heard)) = (saving, heard) else {
+        return;
+    };
+    let position = heard.now(clock.monotonic());
+    let position = match track.duration.filter(|d| *d > 0.0) {
+        Some(duration) => position.min(duration),
+        None => position,
+    };
+    if position < RESUME_MIN_S
+        || track
+            .duration
+            .is_some_and(|duration| duration > 0.0 && duration - position < RESUME_MIN_S)
+    {
+        return;
+    }
+    let saved = SavedYoutube {
+        title: track.title,
+        url: track.url,
+        channel: track.channel.filter(|c| !c.is_empty()),
+        position,
+        duration: track.duration.filter(|d| *d > 0.0),
+        saved_at: clock.now(),
+    };
+    let log = crate::server_log::server_log("voice-youtube");
+    let mut fields = roamgate_base::log::LogFields::new();
+    fields.insert("position".into(), json!(js::round(position)));
+    match saved.write(&saving.file) {
+        Ok(()) => log.info("youtube kept at the call's end", Some(&fields)),
+        Err(error) => log.warn(
+            &format!("youtube could not be kept at the call's end: {error}"),
+            Some(&fields),
+        ),
+    }
+    if let Some(on_saved) = &saving.on_saved {
+        on_saved(&saved);
+    }
 }
 
 /// Finds what was asked for.
@@ -409,6 +713,14 @@ pub struct YoutubePlayer {
     state: Arc<Mutex<PlayerState>>,
     /// 0 to 1, kept for the next video.
     level: Mutex<f64>,
+    /// Where a call's end keeps the video it left.
+    saving: Option<YoutubeSaving>,
+    /// Whether a task looks for the call's end.
+    watching: Arc<AtomicBool>,
+    /// Sends the watch reports.
+    report: watch::Report,
+    /// The same, as the helper's events use it.
+    reporting: Arc<Mutex<watch::Report>>,
 }
 
 impl YoutubePlayer {
@@ -424,7 +736,14 @@ impl YoutubePlayer {
     ) -> Self {
         let state: Arc<Mutex<PlayerState>> = Arc::default();
         let events = state.clone();
-        helper.on_youtube(Arc::new(move |event| youtube_event(&events, &event)));
+        let heard_at = clock.clone();
+        let report = watch::http_report();
+        let reporting = Arc::new(Mutex::new(report.clone()));
+        let event_report = reporting.clone();
+        helper.on_youtube(Arc::new(move |event| {
+            let report = event_report.lock().unwrap().clone();
+            youtube_event(&events, &event, heard_at.monotonic(), &report)
+        }));
         Self {
             helper,
             resolve,
@@ -433,7 +752,103 @@ impl YoutubePlayer {
             clock,
             state,
             level: Mutex::new(1.0),
+            saving: None,
+            watching: Arc::default(),
+            report,
+            reporting,
         }
+    }
+
+    /// Sends the watch reports with `report` (tests: a fake).
+    pub fn with_report(mut self, report: watch::Report) -> Self {
+        *self.reporting.lock().unwrap() = report.clone();
+        self.report = report;
+        self
+    }
+
+    fn send_report(&self, sent: Option<Sent>) {
+        if let Some(sent) = sent {
+            watch::send(&self.report, sent);
+        }
+    }
+
+    /// What played up to now reported, the next span from `next`.
+    fn flush(&self, next: Option<f64>, end: bool) {
+        let sent = self
+            .state
+            .lock()
+            .unwrap()
+            .flush(self.clock.monotonic(), next, end);
+        self.send_report(sent);
+    }
+
+    /// Keeps, at a call's end, the video it left (`saving.file`), and
+    /// tells `saving.on_saved`.
+    pub fn saving(mut self, saving: YoutubeSaving) -> Self {
+        self.saving = Some(saving);
+        self
+    }
+
+    /// Looks for the call's end while a video is there, so the video a
+    /// call left is kept even when nothing asks the player again.
+    /// and a playing video reports its watch time when due.
+    fn watch_call(&self) {
+        let syncing = self.state.lock().unwrap().sync.is_some();
+        if (self.saving.is_none() && !syncing) || self.watching.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let (helper, state, clock, saving, watching, report) = (
+            self.helper.clone(),
+            self.state.clone(),
+            self.clock.clone(),
+            self.saving.clone(),
+            self.watching.clone(),
+            self.report.clone(),
+        );
+        tokio::spawn(async move {
+            loop {
+                clock.sleep(Duration::from_millis(CALL_WATCH_MS)).await;
+                let due = {
+                    let mut state = state.lock().unwrap();
+                    if state.track.is_none() {
+                        watching.store(false, Ordering::SeqCst);
+                        return;
+                    }
+                    if helper.in_call() {
+                        state.tick(clock.monotonic())
+                    } else {
+                        None
+                    }
+                };
+                if let Some(due) = due {
+                    watch::send(&report, due);
+                }
+                if !helper.in_call() {
+                    call_gone(&state, &*clock, saving.as_ref(), &report);
+                    watching.store(false, Ordering::SeqCst);
+                    return;
+                }
+            }
+        });
+    }
+
+    /// The video a call left, if one was kept.
+    pub fn last_left(&self) -> Option<SavedYoutube> {
+        SavedYoutube::read(&self.saving.as_ref()?.file)
+    }
+
+    /// Plays the video a call left from where it was (a few seconds
+    /// before), and forgets it.
+    pub async fn resume_last(&self) -> Result<YoutubeStatus, YoutubeError> {
+        let saved = self.last_left().ok_or_else(|| error(NOTHING_LEFT))?;
+        self.play(&saved.url).await?;
+        let status = self
+            .seek(Some((saved.position - 5.0).max(0.0)), None)
+            .await?;
+        if let Some(saving) = &self.saving {
+            let _ = std::fs::remove_file(&saving.file);
+        }
+        Ok(status)
     }
 
     fn level(&self) -> f64 {
@@ -443,9 +858,14 @@ impl YoutubePlayer {
     /// Finds `asked` and plays it in the call, its music put on, pausing
     /// Spotify when it plays here; what plays.
     pub async fn play(&self, asked: &str) -> Result<YoutubeStatus, YoutubeError> {
+        if js::trim(asked).eq_ignore_ascii_case(LAST) {
+            return Box::pin(self.resume_last()).await;
+        }
         // A helper that cannot, or no call, is told before yt-dlp runs.
         self.send(json!({"action": "status"}), false).await?;
         let track = (self.resolve)(asked.to_owned()).await?;
+        // What played before is reported up to where it was.
+        self.flush(None, true);
         let reply = self
             .send(
                 json!({
@@ -463,11 +883,39 @@ impl YoutubePlayer {
             state.track = Some(track);
             state.ended = None;
             state.paused_spotify = reply.get("spotify_paused") == Some(&json!(true));
+            state.heard = None;
         }
-        Ok(self.status(&reply))
+        let status = self.status(&reply);
+        let started = {
+            let mut state = self.state.lock().unwrap();
+            let source = state.track.as_ref().and_then(|t| t.watch.clone());
+            let headers: Vec<(String, String)> = state
+                .track
+                .as_ref()
+                .map(|t| {
+                    t.headers
+                        .iter()
+                        .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned())))
+                        .collect()
+                })
+                .unwrap_or_default();
+            state.sync = source.map(|source| {
+                watch::WatchSync::new(
+                    source,
+                    headers,
+                    status.position.unwrap_or(0.0),
+                    self.clock.monotonic(),
+                )
+            });
+            state.sync.as_ref().map(watch::WatchSync::started)
+        };
+        self.send_report(started);
+        self.watch_call();
+        Ok(status)
     }
 
     pub async fn pause(&self) -> Result<YoutubeStatus, YoutubeError> {
+        self.flush(None, false);
         let reply = self.send(json!({"action": "pause"}), false).await?;
         Ok(self.status(&reply))
     }
@@ -477,8 +925,14 @@ impl YoutubePlayer {
         let reply = self
             .send(json!({"action": "resume", "pause_mpris": self.mpris}), true)
             .await?;
-        self.state.lock().unwrap().paused_spotify =
-            reply.get("spotify_paused") == Some(&json!(true));
+        {
+            let mut state = self.state.lock().unwrap();
+            state.paused_spotify = reply.get("spotify_paused") == Some(&json!(true));
+            let now = self.clock.monotonic();
+            if let Some(sync) = state.sync.as_mut() {
+                sync.reported_at = now;
+            }
+        }
         Ok(self.status(&reply))
     }
 
@@ -487,6 +941,7 @@ impl YoutubePlayer {
         if !self.helper.in_call() {
             return Ok(self.gone());
         }
+        self.flush(None, true);
         let reply = self.send(json!({"action": "stop"}), false).await?;
         self.state.lock().unwrap().track = None;
         Ok(self.status(&reply))
@@ -521,6 +976,7 @@ impl YoutubePlayer {
                 now.get("position").and_then(Value::as_f64).unwrap_or(0.0) + by.unwrap_or(0.0)
             }
         };
+        self.flush(Some(position.max(0.0)), false);
         let reply = self
             .send(
                 json!({"action": "seek", "position": js::number(position.max(0.0))}),
@@ -548,14 +1004,14 @@ impl YoutubePlayer {
         self.state.lock().unwrap().ended = Some("Spotify started playing".into());
     }
 
-    /// No call: whatever played ended with it.
+    /// No call: whatever played ended with it (kept to take up again).
     fn gone(&self) -> YoutubeStatus {
-        {
-            let mut state = self.state.lock().unwrap();
-            if state.track.take().is_some() {
-                state.ended = Some("the call ended".into());
-            }
-        }
+        call_gone(
+            &self.state,
+            &*self.clock,
+            self.saving.as_ref(),
+            &self.report,
+        );
         self.status(&Map::new())
     }
 
@@ -567,6 +1023,9 @@ impl YoutubePlayer {
             .to_owned();
         let stopped = state_name == "stopped";
         let mut state = self.state.lock().unwrap();
+        if !stopped {
+            state.hear(reply, self.clock.monotonic());
+        }
         // The helper lost it (its call was made again after a restart).
         if stopped && state.track.take().is_some() && state.ended.is_none() {
             state.ended = Some("the call's audio restarted".into());
@@ -612,9 +1071,15 @@ impl YoutubePlayer {
 }
 
 /// The helper's call_youtube events: a video stopping by itself.
-fn youtube_event(state: &Mutex<PlayerState>, event: &Map<String, Value>) {
+fn youtube_event(
+    state: &Mutex<PlayerState>,
+    event: &Map<String, Value>,
+    monotonic: f64,
+    report: &watch::Report,
+) {
     let log = crate::server_log::server_log("voice-youtube");
     if event.get("state") == Some(&json!("playing")) {
+        state.lock().unwrap().hear(event, monotonic);
         let mut fields = roamgate_base::log::LogFields::new();
         if let Some(duration) = event.get("duration") {
             fields.insert("duration".into(), duration.clone());
@@ -638,6 +1103,9 @@ fn youtube_event(state: &Mutex<PlayerState>, event: &Map<String, Value>) {
     fields.insert("reason".into(), json!(ended));
     log.info("youtube stopped", Some(&fields));
     let mut state = state.lock().unwrap();
+    if let Some(last) = state.flush(monotonic, None, true) {
+        watch::send(report, last);
+    }
     state.ended = Some(ended);
     state.track = None;
 }
@@ -646,6 +1114,26 @@ fn youtube_event(state: &Mutex<PlayerState>, event: &Map<String, Value>) {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct YoutubeConfig {
     pub yt_dlp: Vec<String>,
+    /// voice.json's `youtube_account`: the user's sign-in, to keep their
+    /// watch position (off when unset).
+    pub account: Option<YoutubeAccount>,
+}
+
+/// voice.json's `youtube_account`: `{"browser": "chrome"}` (yt-dlp's
+/// `--cookies-from-browser`) or `{"cookies": "/path/cookies.txt"}`.
+pub fn youtube_account(value: Option<&Value>) -> Option<YoutubeAccount> {
+    let value = value?.as_object()?;
+    let text = |key: &str| {
+        value
+            .get(key)
+            .and_then(Value::as_str)
+            .map(js::trim)
+            .filter(|text| !text.is_empty())
+    };
+    if let Some(browser) = text("browser") {
+        return Some(YoutubeAccount::Browser(browser.to_owned()));
+    }
+    text("cookies").map(|file| YoutubeAccount::Cookies(PathBuf::from(file)))
 }
 
 /// Whether the companion has YouTube for a call's music, and how: with
@@ -664,6 +1152,7 @@ pub fn youtube_config(config: &VoiceConfig) -> Option<YoutubeConfig> {
     let yt_dlp = config.strings("yt_dlp").filter(|list| !list.is_empty());
     Some(YoutubeConfig {
         yt_dlp: yt_dlp.unwrap_or_else(|| vec!["yt-dlp".into()]),
+        account: youtube_account(config.get("youtube_account")),
     })
 }
 

@@ -40,6 +40,15 @@ function validNotificationPath(path) {
   );
 }
 
+/** A YouTube link (a video at the second a call left it): opened as is. */
+function youtubeLink(path) {
+  return (
+    typeof path === "string" &&
+    path.length <= 2048 &&
+    /^https:\/\/(youtu\.be|(www\.|m\.)?youtube\.com)\//.test(path)
+  );
+}
+
 self.addEventListener("push", (event) => {
   event.waitUntil(
     (async () => {
@@ -51,7 +60,10 @@ self.addEventListener("push", (event) => {
       }
       const target = message?.target;
       const valid = validNotificationTarget(target);
-      const path = validNotificationPath(message?.path) ? message.path : null;
+      const path =
+        validNotificationPath(message?.path) || youtubeLink(message?.path)
+          ? message.path
+          : null;
       await self.registration.showNotification(
         typeof message?.title === "string"
           ? message.title
@@ -79,6 +91,10 @@ self.addEventListener("notificationclick", (event) => {
   if (data?.type !== "roamgate:task-notification-activate") return;
   // Notifications without a valid target only focus or open the app.
   const target = validNotificationTarget(data.target) ? data.target : null;
+  if (youtubeLink(data.path)) {
+    event.waitUntil(self.clients.openWindow(data.path));
+    return;
+  }
   // A page path of its own (a work item's) wins over the pane.
   const path = validNotificationPath(data.path) ? data.path : null;
   event.waitUntil(

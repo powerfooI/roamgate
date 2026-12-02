@@ -6123,7 +6123,7 @@
       "tools": [
         {
           "name": "play",
-          "description": "Plays a YouTube video's sound as the music under the user's voice call (into the call's music, not on speakers): `query` is words to search YouTube with (the first video found plays) or a YouTube link. Use it when the user asks for YouTube, gives a YouTube link, or wants music Spotify does not have. It pauses Spotify by itself and replaces what YouTube played. Returns what plays.",
+          "description": "Plays a YouTube video's sound as the music under the user's voice call (into the call's music, not on speakers): `query` is words to search YouTube with (the first video found plays) or a YouTube link, or `last` to take up the video an earlier call left playing from where it was (\"reprends le podcast\", \"resume where we left off\"). Use it when the user asks for YouTube, gives a YouTube link, or wants music Spotify does not have. It pauses Spotify by itself and replaces what YouTube played. Returns what plays.",
           "input_schema": {
             "type": "object",
             "required": [
@@ -6132,7 +6132,7 @@
             "properties": {
               "query": {
                 "type": "string",
-                "description": "What to play: search words (artist, title, \"live\"...) or a youtube.com / youtu.be link"
+                "description": "What to play: search words (artist, title, \"live\"...), a youtube.com / youtu.be link, or last for the video an earlier call left"
               }
             },
             "additionalProperties": false
