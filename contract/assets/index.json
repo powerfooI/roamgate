@@ -86,9 +86,7 @@
   "python/codex-session-find.py": {
     "kind": "Python 3 run on a host (the clients are installed there as files)",
     "tags": [],
-    "used_by": [
-      "crates/roamgate-agents/src/files.rs"
-    ]
+    "used_by": []
   },
   "python/exclusive-rename.py": {
     "kind": "Python 3 run on a host (the clients are installed there as files)",
