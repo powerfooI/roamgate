@@ -1502,6 +1502,28 @@ export function AgentHistoryDrawer({
           {historyMinimap("auto")}
         </div>
       )}
+      {paneChat &&
+      pane.agent === "claude" &&
+      messages.some((entry) => entry.role === "user" && entry.queued) ? (
+        <div className="agent-chat-activity">
+          <button
+            type="button"
+            className="secondary-btn"
+            onClick={() => {
+              paneChat.onShowTerminal();
+              store.notify({
+                kind: "info",
+                message: "Manage Claude's queue",
+                detail:
+                  "Press Up from the first line of Claude's input to take back queued messages for editing or removal.",
+              });
+            }}
+          >
+            <SquareTerminal size={13} aria-hidden="true" />
+            Manage queue in terminal
+          </button>
+        </div>
+      ) : null}
       {chatStatus}
       {paneComposer}
     </div>

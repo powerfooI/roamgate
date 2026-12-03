@@ -197,7 +197,9 @@ Inspector state is scoped to each checkout; see
   transcripts, and export.
   In a Claude session, messages sent while Claude works show where it took
   them, and those still waiting in its queue show at the end marked
-  **Queued**. What Claude Code writes into the user's turn itself (system
+  **Queued**. Choose **Manage queue in terminal**, then press Up from the
+  first line of Claude Code's input to edit or remove queued messages.
+  What Claude Code writes into the user's turn itself (system
   reminders, task notifications, notes on images a tool read) is not shown as
   the user's, and a compaction summary shows as one **Conversation
   compacted** line that opens the summary.
