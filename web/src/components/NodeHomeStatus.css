@@ -18,3 +18,75 @@
   color: var(--danger-text);
   background: var(--danger-soft);
 }
+
+button.node-home-status.is-unreachable {
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+}
+
+.node-home-status.is-attention {
+  font-weight: 600;
+}
+
+.node-offline {
+  position: relative;
+  display: inline-flex;
+}
+
+.node-outbox {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 50;
+  width: min(420px, 90vw);
+  max-height: 60vh;
+  overflow: auto;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 25%);
+  font-size: 12px;
+}
+
+.node-outbox ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.node-outbox-entry {
+  display: grid;
+  gap: 2px;
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.node-outbox-entry:last-child {
+  border-bottom: none;
+}
+
+.node-outbox-label {
+  color: var(--text-strong);
+}
+
+.node-outbox-state {
+  color: var(--muted);
+}
+
+.node-outbox-entry.is-conflict .node-outbox-state,
+.node-outbox-entry.is-failed .node-outbox-state {
+  color: var(--danger-text);
+}
+
+.node-outbox-actions {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+.node-outbox-empty {
+  margin: 0;
+  color: var(--muted);
+}

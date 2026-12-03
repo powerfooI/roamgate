@@ -107,8 +107,10 @@ sockets (`web/src/routedBridge.ts`, each an ordinary `Bridge`):
   serves it: when the node's socket drops (or its hello is incompatible) the
   connection goes wholly to the home, and back when the node returns, each
   time re-read and re-attached as after a reconnect.
-- While the home is down the page shows the node's connection alone and fails
-  the home's calls without sending them, saying the home is away (a
+- While the home is down the page keeps the node's connection, shows the
+  home's data read-only from the node's copy and queues the writes listed
+  below on the node (see "A node page while its home is away"); every other
+  call of the home fails without being sent, saying the home is away (a
   section of settings the home keeps says so once instead of each setting
   failing). When the home refuses the page's socket for lack of a session,
   the page offers the home's sign-in in a new tab and its socket retries by
@@ -132,6 +134,53 @@ sockets (`web/src/routedBridge.ts`, each an ordinary `Bridge`):
   home, which answers the origins in `ROAMGATE_NODE_ORIGINS` with CORS.
 
 Pages without a node advertisement keep one socket and their own origin.
+
+### A node page while its home is away
+
+The page talks to its home on its own socket, so the node never sees the
+home's answers: the page hands them to the node, which keeps them on its
+disk (the `node_offline` family, `bridge.node.*`; the home answers
+`not_a_node`). `web/src/nodeOffline.ts` is the one list of what is copied
+and queued; `web/src/nodeOfflineLayer.ts` does it for the routed bridge.
+
+- **Copy.** While the home answers, the reads the page shows of it (the Work
+  board and an item's threads, the home's catalog and its other
+  connections' topology lists, the Workspaces arrangement, agent sessions,
+  reviews and the MR inbox, other connections' chats) are put on the node
+  (`copy.put`, keyed by method, connection and parameters without `since`
+  or `open`), only when they changed and at most every 5 s per read; the
+  node keeps each in `home-copy/` with the time it was read (4 MB per read,
+  256 MB in all). While the home is away those reads are answered from the
+  copy (`copy.get`), the board with the queued changes applied, the home's
+  other connections added to the node's catalog; the status bar says the
+  desktop is unreachable and the age of the oldest copy shown.
+- **Outbox.** While the home is away, comments, replies and resolving in
+  reviews and on Work items, a Work item's state and tags, done and reopen,
+  and chat messages are queued on the node (`outbox.add`, `outbox.json`,
+  written before the page is answered `{queued: true}`), with their target
+  and what the copy showed of it (their base). Threads draw them as queued;
+  the status bar's panel lists them with Send anyway and Discard. A comment
+  on an item with no review yet carries the item, whose review is made when
+  it is sent. Nothing else is queued: starting agents, terminals and git on
+  other connections, settings, connections, voice and MR review actions
+  need the home at that moment.
+- **Replay.** Once the home's socket is back and its catalog applied, one
+  page of the node (the holder of a 30 s lease, `outbox.claim`) sends the
+  queue oldest first. Each write is checked against the home first: a Work
+  item's field changed on the home since the base, a thread resolved or
+  gone, an item gone, is a conflict (`outbox.settle` `conflict`, with why)
+  and holds that target's later writes; a write the home already has is
+  settled without being sent. The home unreachable again stops the replay,
+  the write still queued; an error of the home makes it `failed`. Conflicts
+  and failures stay listed until sent anyway (`outbox.retry` with `force`)
+  or discarded; every page of the node is told the queue changed
+  (`node_outbox`).
+- **Each once.** Each write is sent with its id as the request envelope's
+  `idempotency_key`. The home runs a family method sent with a key once: it
+  records the result in `idempotency.json` (30 days, at most 2000 keys;
+  results over 16 KiB as `{idempotent: true}`) and answers the same key
+  again with it without running the call, across restarts; a failed call is
+  not recorded. Review comments also keep their client ids.
 
 ## Instance naming
 

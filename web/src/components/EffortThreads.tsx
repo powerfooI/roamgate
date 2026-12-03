@@ -26,6 +26,7 @@ import {
 } from "../review";
 import {
   type PendingWrite,
+  pendingText,
   pendingWriteCall,
   withPendingWrites,
   writeLanded,
@@ -467,9 +468,7 @@ function EffortThreadCard({
                     className={`chat-thread-pending${pending.error ? " is-failed" : ""}`}
                     role={pending.error ? "alert" : "status"}
                   >
-                    {pending.error
-                      ? "Not saved: Send tries again"
-                      : "Sending..."}
+                    {pendingText(pending)}
                   </span>
                 ) : api.undelivered.has(message.id) && api.waiting ? (
                   <>

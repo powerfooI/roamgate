@@ -9,6 +9,7 @@ import {
 } from "./reviewPending";
 import { notSavedStatus, saveOrKeep } from "./reviewSave";
 import type { ReviewSessionCall } from "./reviewSessionCall";
+import { queuedWriteActions, useQueuedReviewWrites } from "./useNodeOutbox";
 
 /*
  * A review's replies and new threads on their way: shown at once in their
@@ -50,13 +51,20 @@ export function usePendingWrites({
   notify: (message: string, kind: "info", ms: number) => void;
 }): PendingWrites {
   const [pendingWrites, setPendingWrites] = useState<PendingWrite[]>([]);
+  // A node page's writes queued for its home, wherever they were written.
+  const queued = useQueuedReviewWrites({ sessionId });
+  const shown = useMemo(() => {
+    if (!queued.length) return pendingWrites;
+    const ids = new Set(queued.map((write) => write.id));
+    return [...pendingWrites.filter((write) => !ids.has(write.id)), ...queued];
+  }, [pendingWrites, queued]);
   const threads = useMemo(
-    () => withPendingWrites(ownThreads, pendingWrites),
-    [ownThreads, pendingWrites],
+    () => withPendingWrites(ownThreads, shown),
+    [ownThreads, shown],
   );
   const pendingById = useMemo(
-    () => new Map(pendingWrites.map((write) => [write.id, write])),
-    [pendingWrites],
+    () => new Map(shown.map((write) => [write.id, write])),
+    [shown],
   );
   // Those the review now has are done with.
   useEffect(() => {
@@ -99,9 +107,14 @@ export function usePendingWrites({
     });
   }
   function retryWrite(write: PendingWrite) {
+    if (write.queued) {
+      void queuedWriteActions.retry(write.id).catch(() => {});
+      return;
+    }
     sendWrite(write, writeDrafts.current.get(write.id) ?? "");
   }
   function discardWrite(write: PendingWrite) {
+    if (write.queued) void queuedWriteActions.discard(write.id).catch(() => {});
     setPendingWrites((writes) =>
       writes.filter((other) => other.id !== write.id),
     );

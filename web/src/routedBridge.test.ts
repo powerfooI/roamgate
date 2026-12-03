@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Bridge, type ConnectionStatus, type TerminalPush } from "./api";
 import { routeHttpUrl, setHttpRouter } from "./httpRoute";
+import { copyKey } from "./nodeOffline";
 import {
   nodeServesEvent,
   nodeServesMethod,
@@ -22,6 +23,7 @@ type Sent = {
   params: Record<string, unknown>;
   connection_id?: string;
   connection_generation?: number;
+  idempotency_key?: string;
 };
 
 class FakeSocket {
@@ -34,6 +36,8 @@ class FakeSocket {
   readyState = FakeSocket.OPEN;
   bufferedAmount = 0;
   sent: Sent[] = [];
+  /** Methods this socket answers by itself, as soon as they are sent. */
+  answers = new Map<string, (params: Record<string, any>) => unknown>();
   onopen: (() => void) | null = null;
   onmessage: ((event: MessageEvent) => void) | null = null;
   onerror: (() => void) | null = null;
@@ -49,6 +53,30 @@ class FakeSocket {
     this.sent.push(message);
     if (message.method === "bridge.ping")
       this.receive({ id: message.id, result: {} });
+    const answer = this.answers.get(message.method);
+    if (answer)
+      queueMicrotask(() => {
+        const envelope =
+          message.connection_id === undefined
+            ? {}
+            : {
+                connection_id: message.connection_id,
+                connection_generation: message.connection_generation,
+              };
+        try {
+          this.receive({
+            id: message.id,
+            result: answer(message.params),
+            ...envelope,
+          });
+        } catch (error) {
+          this.receive({
+            id: message.id,
+            error: { message: (error as Error).message },
+            ...envelope,
+          });
+        }
+      });
   }
 
   close(code = 1000) {
@@ -209,6 +237,8 @@ describe("a node page", () => {
       home: HOME,
       connectionId: "local",
       reach: "ok",
+      offline: false,
+      copy: { copyAt: null, queued: 0, attention: 0 },
     });
   });
 
@@ -431,7 +461,11 @@ describe("a node page", () => {
   test("offers the home's sign-in when its socket is refused and the home answers", async () => {
     const bridge = routed(async () => "signin");
     const reaches: string[] = [];
-    bridge.onNodeHome((state) => reaches.push(state.reach));
+    // Each reach once: the state is told again as the page goes offline.
+    bridge.onNodeHome((state) => {
+      if (reaches[reaches.length - 1] !== state.reach)
+        reaches.push(state.reach);
+    });
     bridge.connect();
     const node = FakeSocket.all[0]!;
     node.hello({ home: HOME, connection_id: "local", version: "1.0.0" });
@@ -457,7 +491,7 @@ describe("a node page", () => {
     FakeSocket.all[1]!.close(1006);
     await flush();
     expect(probed).toBe(false);
-    expect(bridge.nodeHome).toEqual({
+    expect(bridge.nodeHome).toMatchObject({
       home: HOME,
       connectionId: "local",
       reach: "elsewhere",
@@ -498,6 +532,307 @@ describe("a node page", () => {
     expect(bridge.routeHttp("/api/connections/local/raw")).toBe(
       "/api/connections/local/raw",
     );
+  });
+});
+
+/** The node's copy and outbox, as `bridge.node.*` keeps them. */
+function fakeNodeStore(node: FakeSocket) {
+  const copies = new Map<string, { value: unknown; at: number }>();
+  const entries: Array<Record<string, any>> = [];
+  let seq = 0;
+  let lease: string | null = null;
+  const list = () => ({
+    entries: entries.map((entry) => ({ ...entry })),
+    lease: null,
+  });
+  node.answers.set("bridge.node.copy.put", (params) => {
+    copies.set(params.key, { value: params.value, at: params.at });
+    return { kept: true, at: params.at };
+  });
+  node.answers.set("bridge.node.copy.get", (params) => {
+    const kept = copies.get(params.key);
+    return kept ? { found: true, ...kept } : { found: false };
+  });
+  node.answers.set("bridge.node.outbox.list", list);
+  node.answers.set("bridge.node.outbox.add", (params) => {
+    const known = entries.find((entry) => entry.id === params.id);
+    if (known) return { entry: known };
+    seq += 1;
+    const entry = {
+      ...params,
+      seq,
+      state: "queued",
+      attempts: 0,
+      created_at: 1000 + seq,
+      updated_at: 1000 + seq,
+    };
+    entries.push(entry);
+    return { entry };
+  });
+  node.answers.set("bridge.node.outbox.claim", (params) => {
+    if (lease && lease !== params.owner) return { held: true, entries: [] };
+    lease = params.owner;
+    return {
+      held: false,
+      until: Date.now() + 30000,
+      entries: entries.filter((entry) => entry.state === "queued"),
+    };
+  });
+  node.answers.set("bridge.node.outbox.release", () => {
+    lease = null;
+    return { ok: true };
+  });
+  node.answers.set("bridge.node.outbox.settle", (params) => {
+    const index = entries.findIndex((entry) => entry.id === params.id);
+    if (params.state === "sent") {
+      entries.splice(index, 1);
+      return { entry: null };
+    }
+    Object.assign(entries[index]!, {
+      state: params.state,
+      error: params.error,
+    });
+    return { entry: entries[index] };
+  });
+  return { copies, entries };
+}
+
+/** Lets the page's chained promises and the fake answers run. */
+const settle = async () => {
+  for (let round = 0; round < 20; round += 1) await flush();
+};
+
+describe("a node page whose home is away", () => {
+  test("keeps the home's reads on the node and answers them from there with their age", async () => {
+    const { bridge, node, home } = await nodePage();
+    const store = fakeNodeStore(node);
+    const board = bridge.call("bridge.work.board", {});
+    home.reply("bridge.work.board", {
+      projects: [],
+      items: [{ id: "i1", title: "Ship it", state: "doing", tags: [] }],
+    });
+    await board;
+    await settle();
+    expect([...store.copies.keys()]).toContain("bridge.work.board||{}");
+    // The same answer again is not put again.
+    const puts = () =>
+      node.sent.filter((call) => call.method === "bridge.node.copy.put").length;
+    const before = puts();
+    const again = bridge.call("bridge.work.board", {});
+    home.reply("bridge.work.board", {
+      projects: [],
+      items: [{ id: "i1", title: "Ship it", state: "doing", tags: [] }],
+    });
+    await again;
+    await settle();
+    expect(puts()).toBe(before);
+
+    home.close();
+    await settle();
+    expect(bridge.homeAway).toBe(true);
+    const copied = await bridge.call("bridge.work.board", {});
+    expect(copied.items[0].title).toBe("Ship it");
+    expect(home.last("bridge.work.board")).toBeDefined();
+    expect(bridge.nodeHome?.offline).toBe(true);
+    expect(bridge.nodeHome?.copy.copyAt).toBeGreaterThan(0);
+    // A read never kept is the home's, as before.
+    await expect(
+      bridge.call("bridge.work.place", { connectionId: "x" }),
+    ).rejects.toMatchObject({
+      code: "home_unreachable",
+    });
+  });
+
+  test("shows the home's other connections as last kept, their lists from the copy", async () => {
+    const { bridge, node, home } = await nodePage();
+    const store = fakeNodeStore(node);
+    const list = bridge.readConnection("desktop", "workspace.list");
+    home.reply("workspace.list", { workspaces: [{ workspace_id: "w9" }] });
+    await list;
+    await settle();
+    expect(store.copies.has(copyKey("connections.list", null))).toBe(false);
+    expect(store.copies.has("workspace.list|desktop|{}")).toBe(true);
+    home.close();
+    await settle();
+    const catalog = bridge.call("connections.list");
+    node.reply("connections.list", {
+      connections: [{ id: "local", generation: 7 }],
+    });
+    const shown = await catalog;
+    expect(shown.connections.map((entry: { id: string }) => entry.id)).toEqual([
+      "local",
+      "desktop",
+    ]);
+    expect(await bridge.readConnection("desktop", "workspace.list")).toEqual({
+      workspaces: [{ workspace_id: "w9" }],
+    });
+  });
+
+  test("queues a comment on the node and sends it once when the home is back", async () => {
+    const { bridge, node, home } = await nodePage();
+    const store = fakeNodeStore(node);
+    const snapshot = {
+      session: {
+        id: "s1",
+        connectionId: "desktop",
+        title: "Review",
+        target: { kind: "branch" },
+      },
+      threads: [{ id: "t1", comments: [{ id: "c1" }], resolved: false }],
+    };
+    const read = bridge.callConnection("desktop", "review.get", {
+      session_id: "s1",
+    });
+    home.reply("review.get", snapshot);
+    await read;
+    home.close();
+    await settle();
+    const queued = await bridge.callConnection("desktop", "review.reply", {
+      session_id: "s1",
+      comment_id: "t1",
+      new_comment_id: "0123456789abcdef",
+      text: "Written on the train",
+    });
+    expect(queued).toMatchObject({ queued: true, id: "0123456789abcdef" });
+    expect(store.entries).toHaveLength(1);
+    expect(store.entries[0]).toMatchObject({
+      id: "0123456789abcdef",
+      method: "review.reply",
+      connection_id: "desktop",
+      target: "thread:t1",
+      base: { thread: "t1", resolved: false },
+    });
+    expect(home.last("review.reply")).toBeUndefined();
+    await settle();
+    expect(bridge.nodeHome?.copy.queued).toBe(1);
+
+    // The home is back: the page reads its catalog, then sends the queue.
+    bridge.connect();
+    const back = FakeSocket.all[FakeSocket.all.length - 1]!;
+    expect(back.url).toBe("wss://home.example.ts.net/ws");
+    back.answers.set("review.get", () => snapshot);
+    back.answers.set("review.reply", () => ({ id: "t1" }));
+    back.hello();
+    const catalog = bridge.call("connections.list");
+    back.reply("connections.list", {
+      connections: [
+        { id: "desktop", generation: 5 },
+        { id: "local", generation: 3 },
+      ],
+    });
+    bridge.setConnectionRuntimeGenerations((await catalog).connections);
+    await settle();
+    const sent = back.sent.filter((call) => call.method === "review.reply");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      idempotency_key: "0123456789abcdef",
+      connection_id: "desktop",
+      params: { comment_id: "t1", text: "Written on the train" },
+    });
+    expect(store.entries).toHaveLength(0);
+    // Applied again, nothing is left to send.
+    bridge.setConnectionRuntimeGenerations([
+      { id: "desktop", generation: 5 },
+      { id: "local", generation: 3 },
+    ]);
+    await settle();
+    expect(
+      back.sent.filter((call) => call.method === "review.reply"),
+    ).toHaveLength(1);
+  });
+
+  test("keeps a reply whose thread was resolved meanwhile as a conflict, and its target's later writes behind it", async () => {
+    const { bridge, node, home } = await nodePage();
+    const store = fakeNodeStore(node);
+    const open = {
+      session: {
+        id: "s1",
+        connectionId: "desktop",
+        title: "Review",
+        target: { kind: "branch" },
+      },
+      threads: [{ id: "t1", comments: [{ id: "c1" }], resolved: false }],
+    };
+    const read = bridge.callConnection("desktop", "review.get", {
+      session_id: "s1",
+    });
+    home.reply("review.get", open);
+    await read;
+    home.close();
+    await settle();
+    for (const id of ["aaaaaaaaaaaaaaa1", "aaaaaaaaaaaaaaa2"])
+      await bridge.callConnection("desktop", "review.reply", {
+        session_id: "s1",
+        comment_id: "t1",
+        new_comment_id: id,
+        text: id,
+      });
+    bridge.connect();
+    const back = FakeSocket.all[FakeSocket.all.length - 1]!;
+    back.answers.set("review.get", () => ({
+      ...open,
+      threads: [{ ...open.threads[0], resolved: true }],
+    }));
+    back.answers.set("review.reply", () => ({}));
+    back.hello();
+    const catalog = bridge.call("connections.list");
+    back.reply("connections.list", {
+      connections: [
+        { id: "desktop", generation: 5 },
+        { id: "local", generation: 3 },
+      ],
+    });
+    bridge.setConnectionRuntimeGenerations((await catalog).connections);
+    await settle();
+    expect(back.last("review.reply")).toBeUndefined();
+    expect(store.entries.map((entry) => [entry.id, entry.state])).toEqual([
+      ["aaaaaaaaaaaaaaa1", "conflict"],
+      ["aaaaaaaaaaaaaaa2", "queued"],
+    ]);
+    expect(store.entries[0]!.error).toBe(
+      "The thread was resolved on the desktop meanwhile",
+    );
+  });
+
+  test("queues a Work item's change and shows the board with it made", async () => {
+    const { bridge, node, home } = await nodePage();
+    const store = fakeNodeStore(node);
+    const board = bridge.call("bridge.work.board", {});
+    home.reply("bridge.work.board", {
+      projects: [],
+      items: [{ id: "i1", title: "Ship it", state: "doing", tags: [] }],
+    });
+    await board;
+    home.close();
+    await settle();
+    const pushes: unknown[] = [];
+    bridge.onWork((push) => pushes.push(push));
+    expect(
+      await bridge.call("bridge.work.update", { item: "i1", state: "done" }),
+    ).toMatchObject({ queued: true });
+    expect(pushes).toEqual([{ changed: ["item"], by: "user", item: "i1" }]);
+    expect(store.entries[0]).toMatchObject({
+      method: "bridge.work.update",
+      target: "work:i1",
+      base: { known: true, state: "doing", fields: { state: "doing" } },
+      label: '"Ship it": state to done',
+    });
+    const shown = await bridge.call("bridge.work.board", {});
+    expect(shown.items[0].state).toBe("done");
+  });
+
+  test("refuses the writes it does not queue, without sending them", async () => {
+    const { bridge, node, home } = await nodePage();
+    const store = fakeNodeStore(node);
+    home.close();
+    await settle();
+    await expect(
+      bridge.callConnection("desktop", "worktree.create", {}),
+    ).rejects.toMatchObject({ code: "home_unreachable" });
+    await expect(bridge.call("settings.get", {})).rejects.toMatchObject({
+      code: "home_unreachable",
+    });
+    expect(store.entries).toHaveLength(0);
   });
 });
 

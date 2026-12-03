@@ -30,7 +30,23 @@ export type PendingWrite = {
   held?: number;
   /** Why the last try failed; none while it is on its way. */
   error?: string;
+  /**
+   * Queued on the node while its home is unreachable (a node page): sent
+   * when the home is back.
+   */
+  queued?: true;
 };
+
+/** What a write on its way says of itself. */
+export function pendingText(
+  write: Pick<PendingWrite, "error" | "queued">,
+): string {
+  if (write.queued)
+    return write.error
+      ? `Not sent: ${write.error}`
+      : "Queued: sent when the desktop is back";
+  return write.error ? "Not saved: Send tries again" : "Sending...";
+}
 
 /** An id shaped as the server's: 16 hexadecimal digits. */
 export function newClientId(): string {

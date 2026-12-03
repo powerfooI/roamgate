@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import { bridge } from "../api";
+import type { OutboxEntry } from "../nodeOffline";
 import type { NodeHomeState } from "../routedBridge";
+import { formatUiDateTime } from "../uiLocale";
+import { queuedWriteActions, useNodeOutbox } from "../useNodeOutbox";
 import "./NodeHomeStatus.css";
 
 /** On a page a Roamgate node served: how it reaches its home; else null. */
@@ -69,15 +72,119 @@ export function NodeHomeStatus() {
       </span>
     );
   }
-  if (state.reach === "unreachable")
-    return (
-      <span
-        className="node-home-status is-unreachable"
-        role="status"
-        title="Work, reviews and the other connections come back with the desktop"
-      >
-        Desktop unreachable: this Mac only
-      </span>
+  return <NodeOfflineStatus state={state} />;
+}
+
+/** How long ago `at` was, in words: "just now", "12 min ago", "3 h ago". */
+export function copyAge(at: number, now: number): string {
+  const minutes = Math.max(0, Math.round((now - at) / 60000));
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) return `${hours} h ago`;
+  return `${Math.round(hours / 24)} days ago`;
+}
+
+/** What the status says while the desktop is away, or writes wait for it. */
+export function offlineStatusText(state: NodeHomeState, now: number): string {
+  const { copyAt, queued, attention } = state.copy;
+  const parts: string[] = [];
+  if (state.offline)
+    parts.push(
+      copyAt === null
+        ? "Desktop unreachable: this Mac only"
+        : `Desktop unreachable: its data as of ${formatUiDateTime(new Date(copyAt).toISOString(), new Date(now))} (${copyAge(copyAt, now)}), read-only`,
     );
-  return null;
+  if (queued)
+    parts.push(
+      state.offline
+        ? `${queued} queued`
+        : `Sending ${queued} queued write${queued === 1 ? "" : "s"}`,
+    );
+  if (attention) parts.push(`${attention} not sent`);
+  return parts.join(" \u00b7 ");
+}
+
+/**
+ * On a node page while the desktop is away: the age of the desktop's data
+ * it shows (a read-only copy kept on this machine) and the writes queued
+ * for the desktop; and once it is back, those still on their way or
+ * refused. Its panel lists them, with Send anyway and Discard.
+ */
+function NodeOfflineStatus({ state }: { state: NodeHomeState }) {
+  const entries = useNodeOutbox();
+  const [open, setOpen] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  const shown =
+    state.offline || state.copy.queued > 0 || state.copy.attention > 0;
+  useEffect(() => {
+    if (!shown) return;
+    const timer = setInterval(() => setNow(Date.now()), 30000);
+    return () => clearInterval(timer);
+  }, [shown]);
+  if (!shown) return null;
+  const text = offlineStatusText(state, now);
+  return (
+    <span className="node-offline">
+      <button
+        type="button"
+        className={`node-home-status is-unreachable${state.copy.attention ? " is-attention" : ""}`}
+        aria-expanded={open}
+        title="Work, reviews and the other connections are the desktop's: shown as last seen, and what you write waits on this Mac until the desktop is back"
+        onClick={() => setOpen((value) => !value)}
+      >
+        {text}
+      </button>
+      {open ? <OutboxPanel entries={entries} /> : null}
+    </span>
+  );
+}
+
+function OutboxPanel({ entries }: { entries: readonly OutboxEntry[] }) {
+  const act = (action: Promise<unknown>) => void action.catch(() => {});
+  return (
+    <div
+      className="node-outbox"
+      role="dialog"
+      aria-label="Writes for the desktop"
+    >
+      {entries.length === 0 ? (
+        <p className="node-outbox-empty">Nothing waits for the desktop.</p>
+      ) : (
+        <ol>
+          {entries.map((entry) => (
+            <li
+              key={entry.id}
+              className={`node-outbox-entry is-${entry.state}`}
+            >
+              <span className="node-outbox-label">
+                {entry.label || entry.method}
+              </span>
+              <span className="node-outbox-state">
+                {entry.state === "queued"
+                  ? "Queued: sent when the desktop is back"
+                  : (entry.error ?? "Not sent")}
+              </span>
+              <span className="node-outbox-actions">
+                {entry.state !== "queued" ? (
+                  <button
+                    type="button"
+                    onClick={() => act(queuedWriteActions.retry(entry.id))}
+                  >
+                    Send anyway
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => act(queuedWriteActions.discard(entry.id))}
+                >
+                  Discard
+                </button>
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
 }

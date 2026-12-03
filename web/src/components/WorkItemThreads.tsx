@@ -27,6 +27,8 @@ import {
   writeLanded,
 } from "../reviewPending";
 import { workDescriptionIsDocument } from "../../../shared/work";
+import { bridge } from "../api";
+import { useQueuedReviewWrites } from "../useNodeOutbox";
 import { workCall } from "../work";
 import { reviewImageMarkdown } from "../workspaceFeedback";
 import {
@@ -191,12 +193,22 @@ export function useWorkItemThreads(item: string): WorkItemThreadsApi {
       return left.length === writes.length ? writes : left;
     });
   }, [snapshot]);
+  // A node page's comments queued for its home, wherever they were written.
+  const queued = useQueuedReviewWrites({
+    ...(snapshot ? { sessionId: snapshot.session.id } : {}),
+    workItem: item,
+  });
+  const shownWrites = useMemo(() => {
+    if (!queued.length) return pendingWrites;
+    const ids = new Set(queued.map((write) => write.id));
+    return [...pendingWrites.filter((write) => !ids.has(write.id)), ...queued];
+  }, [pendingWrites, queued]);
   const threads = useMemo(
     () =>
-      withPendingWrites(snapshot?.threads ?? [], pendingWrites).sort((a, b) =>
+      withPendingWrites(snapshot?.threads ?? [], shownWrites).sort((a, b) =>
         a.createdAt.localeCompare(b.createdAt),
       ),
-    [snapshot, pendingWrites],
+    [snapshot, shownWrites],
   );
   const [error, setError] = useState("");
 
@@ -244,6 +256,25 @@ export function useWorkItemThreads(item: string): WorkItemThreadsApi {
         pending,
       ]);
       const { method, params } = pendingWriteCall(pending);
+      // The desktop away and the item without a review yet: the comment
+      // waits on the node with its item, whose review is made when it goes.
+      if (bridge.homeAway && !snapshotRef.current) {
+        setError("");
+        try {
+          await bridge.queueForHome(method, null, params, item);
+          return true;
+        } catch (failure) {
+          setError(
+            failure instanceof Error ? failure.message : String(failure),
+          );
+          setPendingWrites((writes) =>
+            writes.map((other) =>
+              other.id === next.id ? { ...other, error: "not saved" } : other,
+            ),
+          );
+          return false;
+        }
+      }
       const ok = await write(method, params);
       if (!ok)
         setPendingWrites((writes) =>
@@ -253,15 +284,15 @@ export function useWorkItemThreads(item: string): WorkItemThreadsApi {
         );
       return ok;
     },
-    [write],
+    [write, item],
   );
   const undelivered = useMemo(
     () => undeliveredComments(snapshot, "Claude"),
     [snapshot],
   );
   const pendingById = useMemo(
-    () => new Map(pendingWrites.map((each) => [each.id, each])),
-    [pendingWrites],
+    () => new Map(shownWrites.map((each) => [each.id, each])),
+    [shownWrites],
   );
   const view = useWorkItemView();
   return {

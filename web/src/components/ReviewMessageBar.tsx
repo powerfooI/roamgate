@@ -5,7 +5,7 @@ import {
   type ReviewThread,
 } from "../../../shared/review";
 import type { ThreadDelivery } from "../reviewDelivery";
-import type { PendingWrite } from "../reviewPending";
+import { type PendingWrite, pendingText } from "../reviewPending";
 import { HELD_FOR_SEND } from "../workspaceFeedback";
 
 /*
@@ -40,23 +40,30 @@ export type ReviewMessageBarProps = {
 /** A write on its way: Sending..., then Not saved with Retry and Discard. */
 export function PendingStatus({
   error,
+  queued = false,
   onRetry,
   onDiscard,
 }: {
   error: string | undefined;
+  /** Queued on a node while its home is away (pendingText). */
+  queued?: boolean;
   onRetry: () => void;
   onDiscard: () => void;
 }) {
   return error === undefined ? (
     <div className="rc-bar" role="status">
-      <span className="rc-kind">Sending...</span>
+      <span className="rc-kind">
+        {queued ? pendingText({ queued: true }) : "Sending..."}
+      </span>
     </div>
   ) : (
     <div className="rc-bar" role="alert">
-      <span className="rc-kind rc-failed">Not saved: {error}</span>
+      <span className="rc-kind rc-failed">
+        {queued ? pendingText({ queued: true, error }) : `Not saved: ${error}`}
+      </span>
       <span className="spacer" />
       <button type="button" className="btn ghost" onClick={onRetry}>
-        Retry
+        {queued ? "Send anyway" : "Retry"}
       </button>
       <button type="button" className="btn ghost" onClick={onDiscard}>
         Discard
@@ -84,6 +91,7 @@ export function ReviewMessageBar({
     return (
       <PendingStatus
         error={pending.error}
+        queued={pending.queued === true}
         onRetry={() => onRetryWrite(pending)}
         onDiscard={() => onDiscardWrite(pending)}
       />

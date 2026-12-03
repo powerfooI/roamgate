@@ -6,7 +6,7 @@ import type {
   ReviewMessagePart,
   ReviewThread,
 } from "../../../shared/review";
-import type { PendingWrite } from "../reviewPending";
+import { type PendingWrite, pendingText } from "../reviewPending";
 import { type MessageParts, NoteBody } from "./ReviewNoteBody";
 import { MessageReplyButton, ThreadCard } from "./ThreadCard";
 import { type DraftPlace, type ThreadBox, ThreadEditor } from "./ThreadEditor";
@@ -406,7 +406,7 @@ export function MessageThread({
             className={`chat-thread-pending${pending.error ? " is-failed" : ""}`}
             role={pending.error ? "alert" : "status"}
           >
-            {pending.error ? "Not saved: Send tries again" : "Sending..."}
+            {pendingText(pending)}
           </span>
         ) : scope.undelivered?.ids.has(message.id) ? (
           <>

@@ -34,6 +34,14 @@ import {
   nodeServesMethod,
   parseNodeAdvertisement,
 } from "./nodeRouting";
+import {
+  CATALOG_KEY,
+  copiedMethod,
+  copyKey,
+  type OutboxEntry,
+  queuedMethod,
+} from "./nodeOffline";
+import { NodeOfflineLayer, type OfflineState } from "./nodeOfflineLayer";
 import type { RpcCallOptions } from "./rpcLanes";
 
 /**
@@ -75,6 +83,13 @@ export interface NodeHomeState {
   reach: HomeReach;
   /** The node's own address on the home's site, when it has one. */
   publicOrigin?: string;
+  /**
+   * The page cannot reach the home: the home's reads come from the node's
+   * copy and the writes nodeOffline.ts lists wait in its outbox.
+   */
+  offline: boolean;
+  /** The copy's age and the outbox's counts (nodeOfflineLayer.ts). */
+  copy: OfflineState;
 }
 
 /** Whether the page has a session on the home, and can reach it. */
@@ -120,6 +135,8 @@ export class RoutedBridge {
   private readonly page: Bridge;
   private home: Bridge | null = null;
   private node: NodeAdvertisement | null = null;
+  /** The node's copy of the home and its outbox, on a node page. */
+  private offline: NodeOfflineLayer | null = null;
 
   private eventHandlers = new Set<(e: HerdrEventMsg) => void>();
   private assistantHandlers = new Set<(snapshot: AssistantSnapshot) => void>();
@@ -151,6 +168,7 @@ export class RoutedBridge {
   private helloHandlers = new Set<(hello: BridgeHello) => void>();
   private runtimeMovedHandlers = new Set<(connectionId: string) => void>();
   private nodeHomeHandlers = new Set<(state: NodeHomeState) => void>();
+  private nodeOutboxHandlers = new Set<() => void>();
 
   // The routed page's own state; the wrapped bridge's when not routed.
   private _status: ConnectionStatus = "disconnected";
@@ -218,7 +236,121 @@ export class RoutedBridge {
       connectionId: this.node.connection_id,
       reach: this.homeReach,
       ...(publicOrigin ? { publicOrigin } : {}),
+      offline: this._mode === "node",
+      copy: this.offline?.state ?? { copyAt: null, queued: 0, attention: 0 },
     };
+  }
+
+  /** The writes waiting in the node's outbox for the home, in order. */
+  get nodeOutbox(): readonly OutboxEntry[] {
+    return this.offline?.entries ?? [];
+  }
+
+  /** The node's outbox changed (a write queued, sent or refused). */
+  onNodeOutbox(cb: () => void): () => void {
+    this.nodeOutboxHandlers.add(cb);
+    return () => this.nodeOutboxHandlers.delete(cb);
+  }
+
+  /** A write the home refused, queued again; `force` skips its check. */
+  retryQueued(id: string, force = false): Promise<unknown> {
+    if (!this.offline) return Promise.reject(new Error("not a node page"));
+    return this.offline.retry(id, force);
+  }
+
+  /** A queued write given up. */
+  discardQueued(id: string): Promise<unknown> {
+    if (!this.offline) return Promise.reject(new Error("not a node page"));
+    return this.offline.discard(id);
+  }
+
+  /** Whether the page answers the home's reads from the node's copy now. */
+  get homeAway(): boolean {
+    return this.node !== null && this._mode === "node";
+  }
+
+  /**
+   * Queues a write for the home on the node (a page whose home is away):
+   * `workItem` names the item whose review the write needs made first.
+   */
+  queueForHome(
+    method: string,
+    connectionId: string | null,
+    params: Record<string, unknown>,
+    workItem?: string,
+  ): Promise<Record<string, unknown>> {
+    if (!this.offline || this._mode !== "node")
+      return Promise.reject(new HomeUnreachableError(HOME_UNREACHABLE_MESSAGE));
+    return this.offline.enqueue(method, connectionId, params, workItem);
+  }
+
+  /**
+   * A call the home serves while the page cannot reach it: a read from the
+   * node's copy, a write queued on the node, else refused.
+   */
+  private whileHomeAway(
+    method: string,
+    connectionId: string | null,
+    params: Record<string, unknown>,
+  ): Promise<any> {
+    const offline = this.offline;
+    const refused = () =>
+      Promise.reject(new HomeUnreachableError(HOME_UNREACHABLE_MESSAGE));
+    if (!offline) return refused();
+    if (copiedMethod(method, connectionId !== null))
+      return offline
+        .serve(copyKey(method, connectionId, params))
+        .then((copy) => (copy ? copy.value : refused()));
+    if (queuedMethod(method))
+      return offline.enqueue(method, connectionId, params).then((queued) => {
+        // The board is read again, from the copy with the change made.
+        if (method.startsWith("bridge.work.")) {
+          const item =
+            typeof params.item === "string" ? params.item : undefined;
+          const push: WorkPush = {
+            changed: ["item"],
+            by: "user",
+            ...(item ? { item } : {}),
+          };
+          this.workHandlers.forEach((handler) => handler(push));
+        }
+        return queued;
+      });
+    return refused();
+  }
+
+  /** A home's answer the page keeps a copy of, handed back unchanged. */
+  private keepCopy<T>(
+    answer: Promise<T>,
+    method: string,
+    connectionId: string | null,
+    params: Record<string, unknown>,
+  ): Promise<T> {
+    const offline = this.offline;
+    if (!offline || !copiedMethod(method, connectionId !== null)) return answer;
+    return answer.then((value) => {
+      offline.keep(copyKey(method, connectionId, params), value);
+      return value;
+    });
+  }
+
+  /** The node's catalog with the home's other connections as last copied. */
+  private async withCopiedCatalog(catalog: unknown): Promise<unknown> {
+    if (!this.node || !this.offline || !catalog || typeof catalog !== "object")
+      return catalog;
+    const copy = await this.offline.serve(CATALOG_KEY);
+    const copied = (copy?.value as { connections?: unknown } | undefined)
+      ?.connections;
+    const own = (catalog as { connections?: unknown }).connections;
+    if (!Array.isArray(copied) || !Array.isArray(own)) return catalog;
+    const local = this.node.connection_id;
+    const others = copied.filter(
+      (entry) =>
+        entry &&
+        typeof entry === "object" &&
+        (entry as { id?: unknown }).id !== local,
+    );
+    return { ...catalog, connections: [...own, ...others] };
   }
 
   onNodeHome(cb: (state: NodeHomeState) => void): () => void {
@@ -275,6 +407,8 @@ export class RoutedBridge {
     }
     if (this._mode === "home" || this._mode === "none")
       this.home?.setConnectionRuntimeGenerations(home);
+    // The home's runtimes are known: its queued writes can go.
+    if (this._mode === "home") this.offline?.replay();
   }
 
   setActiveConnection(connectionId: string): number {
@@ -330,12 +464,11 @@ export class RoutedBridge {
         if (!leaseHeld())
           return Promise.reject(new Error("connection changed during request"));
         const target = this.socketFor(connectionId, method);
-        // The home serves it and the page only has the node: say so, not
-        // that a generation is missing.
+        // The home serves it and the page only has the node: from the
+        // node's copy, queued, or refused as the home's, not as a
+        // generation missing.
         if (this._mode === "node" && target !== this.page)
-          return Promise.reject(
-            new HomeUnreachableError(HOME_UNREACHABLE_MESSAGE),
-          );
+          return this.whileHomeAway(method, connectionId, params);
         if (!runtimeHeld())
           return Promise.reject(
             new Error("connection runtime generation is unavailable"),
@@ -345,9 +478,12 @@ export class RoutedBridge {
           return Promise.reject(
             new Error("connection runtime generation is unavailable"),
           );
-        return target
+        const answer = target
           .connection(connectionId, real)
           .call(method, params, timeoutMs, options);
+        return target === this.home
+          ? this.keepCopy(answer, method, connectionId, params)
+          : answer;
       },
       isCurrent: () => this._mode !== "none" && leaseHeld() && runtimeHeld(),
       acceptsServerGeneration: (value: unknown) =>
@@ -362,10 +498,13 @@ export class RoutedBridge {
     if (!this.node) return this.page.readConnection(connectionId, method);
     if (this._mode === "none")
       return Promise.reject(new Error("bridge hello is unavailable"));
-    return this.socketFor(connectionId, method).readConnection(
-      connectionId,
-      method,
-    );
+    const target = this.socketFor(connectionId, method);
+    if (this._mode === "node" && target !== this.page)
+      return this.whileHomeAway(method, connectionId, {});
+    const answer = target.readConnection(connectionId, method);
+    return target === this.home
+      ? this.keepCopy(answer, method, connectionId, {})
+      : answer;
   }
 
   callConnection(
@@ -385,13 +524,19 @@ export class RoutedBridge {
       );
     if (this._mode === "none")
       return Promise.reject(new Error("bridge hello is unavailable"));
-    return this.socketFor(connectionId, method).callConnection(
+    const target = this.socketFor(connectionId, method);
+    if (this._mode === "node" && target !== this.page)
+      return this.whileHomeAway(method, connectionId, params);
+    const answer = target.callConnection(
       connectionId,
       method,
       params,
       timeoutMs,
       options,
     );
+    return target === this.home
+      ? this.keepCopy(answer, method, connectionId, params)
+      : answer;
   }
 
   call(
@@ -413,16 +558,25 @@ export class RoutedBridge {
           ? this.page
           : null;
     if (!target)
-      return Promise.reject(
-        this._mode === "node"
-          ? new HomeUnreachableError(HOME_UNREACHABLE_MESSAGE)
-          : new Error("not connected to bridge"),
-      );
-    // Both answer the catalog, which the page applies.
-    if (method === "connections.list" || method === "bridge.status")
-      return target
-        .call(method, params, timeoutMs, options)
-        .then((result) => this.pageCatalog(target, result));
+      return this._mode === "node"
+        ? this.whileHomeAway(method, null, params)
+        : Promise.reject(new Error("not connected to bridge"));
+    // Both answer the catalog, which the page applies; the home's is kept,
+    // and while the page cannot reach it its other connections are shown
+    // as last kept.
+    if (method === "connections.list" || method === "bridge.status") {
+      const answer = target.call(method, params, timeoutMs, options);
+      if (target === this.home) {
+        const offline = this.offline;
+        return answer.then((result) => {
+          if (method === "connections.list") offline?.keep(CATALOG_KEY, result);
+          return this.pageCatalog(target, result);
+        });
+      }
+      return answer
+        .then((result) => this.pageCatalog(target, result))
+        .then((catalog) => this.withCopiedCatalog(catalog));
+    }
     if (method === "connections.agent_sessions") {
       // Read whole, so the node connection's entries can carry the page's
       // generation for it.
@@ -432,7 +586,10 @@ export class RoutedBridge {
         .call(method, whole, timeoutMs, options)
         .then((result) => this.pageAgentSessions(result));
     }
-    return target.call(method, params, timeoutMs, options);
+    const answer = target.call(method, params, timeoutMs, options);
+    return target === this.home
+      ? this.keepCopy(answer, method, null, params)
+      : answer;
   }
 
   connect(): void {
@@ -726,6 +883,14 @@ export class RoutedBridge {
       onLoggedOut: () => this.setHomeReach("signin"),
     });
     this.home = home;
+    this.offline = new NodeOfflineLayer(this.page, () =>
+      this._mode === "home" ? this.home : null,
+    );
+    this.offline.onChange(() => {
+      this.emitNodeHome();
+      for (const handler of this.nodeOutboxHandlers) handler();
+    });
+    this.offline.nodeReady();
     home.setActiveConnection(this._activeConnectionId);
     this.attach(home, "home");
     this.routeHttpThroughHome(node);
@@ -753,6 +918,7 @@ export class RoutedBridge {
       if (role === "page") {
         this.setNodeGeneration(null);
         this.readNodeCatalog();
+        this.offline?.nodeReady();
       }
     });
     let last: ConnectionStatus | null = null;
@@ -887,9 +1053,15 @@ export class RoutedBridge {
     this.emitNodeHome();
   }
 
+  private emittedNodeHome = "";
+
+  /** Tells the listeners the node's state, when it changed. */
   private emitNodeHome(): void {
     const state = this.nodeHome;
     if (!state) return;
+    const key = JSON.stringify(state);
+    if (key === this.emittedNodeHome) return;
+    this.emittedNodeHome = key;
     this.nodeHomeHandlers.forEach((handler) => handler(state));
   }
 
@@ -922,6 +1094,9 @@ export class RoutedBridge {
         this.emitStatus("disconnected");
       }
       this.updateLocalGeneration(false);
+      // The copy's age starts again; the home back, its queue is sent.
+      this.offline?.homeChanged();
+      this.emitNodeHome();
       if (mode !== "none") {
         const hello = this.hello;
         if (hello) this.helloHandlers.forEach((handler) => handler(hello));

@@ -628,6 +628,7 @@ export class Bridge {
   private mrReviewsHandlers = new Set<(push: MrReviewsPush) => void>();
   private forgeCacheHandlers = new Set<(push: MrCachePush) => void>();
   private workHandlers = new Set<(push: WorkPush) => void>();
+  private nodeOutboxHandlers = new Set<(push: unknown) => void>();
   private forwardsHandlers = new Set<(forwards: ForwardRecord[]) => void>();
   private reviewHandlers = new Set<(push: ReviewPush) => void>();
   private statusHandlers = new Set<(s: ConnectionStatus) => void>();
@@ -906,6 +907,7 @@ export class Bridge {
         params,
         timeoutMs,
         lane,
+        options.idempotencyKey,
       );
     };
     if (options.lane !== "background") return send("interactive");
@@ -1319,6 +1321,7 @@ export class Bridge {
     const hasSessionAccounts = owns("session_accounts");
     const hasMrReviews = owns("mr_reviews");
     const hasWork = owns("work");
+    const hasNodeOutbox = owns("node_outbox");
     const hasForgeCache = owns("forge_cache");
     const hasForwards = owns("forwards");
     const hasReview = owns("review");
@@ -1339,6 +1342,7 @@ export class Bridge {
       hasSessionAccounts,
       hasMrReviews,
       hasWork,
+      hasNodeOutbox,
       hasForgeCache,
       hasForwards,
       hasReview,
@@ -1647,6 +1651,12 @@ export class Bridge {
       return;
     }
 
+    if (hasNodeOutbox) {
+      // A node's own: its queue of writes for its home changed.
+      this.nodeOutboxHandlers.forEach((handler) => handler(msg.node_outbox));
+      return;
+    }
+
     if (hasSessionAccounts) {
       // Server-wide: the account each live session runs on.
       this.sessionAccountsHandlers.forEach((handler) =>
@@ -1698,6 +1708,7 @@ export class Bridge {
     params: Record<string, unknown>,
     timeoutMs: number | null,
     lane: RpcLane = "interactive",
+    idempotencyKey?: string,
   ): Promise<any> {
     const ws = this.ws;
     if (!ws || ws.readyState !== WebSocket.OPEN) {
@@ -1761,6 +1772,7 @@ export class Bridge {
             method,
             params,
             ...(lane === "background" ? { lane } : {}),
+            ...(idempotencyKey ? { idempotency_key: idempotencyKey } : {}),
             ...(connectionId === null
               ? {}
               : {
@@ -1825,7 +1837,13 @@ export class Bridge {
     options: RpcCallOptions = {},
   ): Promise<any> {
     if (options.lane !== "background")
-      return this.callNow(method, params, timeoutMs, "interactive");
+      return this.callNow(
+        method,
+        params,
+        timeoutMs,
+        "interactive",
+        options.idempotencyKey,
+      );
     if (!isBridgeGlobalMethod(method))
       return this.connection(
         this._activeConnectionId,
@@ -1842,6 +1860,7 @@ export class Bridge {
     params: Record<string, unknown>,
     timeoutMs: number | null,
     lane: RpcLane,
+    idempotencyKey?: string,
   ): Promise<any> {
     if (isBridgeGlobalMethod(method)) {
       return this.sendCall(
@@ -1852,6 +1871,7 @@ export class Bridge {
         params,
         timeoutMs,
         lane,
+        idempotencyKey,
       );
     }
     if (!this.helloAcceptedForSocket) {
@@ -1960,6 +1980,12 @@ export class Bridge {
   onWork(cb: (push: WorkPush) => void): () => void {
     this.workHandlers.add(cb);
     return () => this.workHandlers.delete(cb);
+  }
+
+  /** On a node's socket: its outbox of writes for its home changed. */
+  onNodeOutbox(cb: (push: unknown) => void): () => void {
+    this.nodeOutboxHandlers.add(cb);
+    return () => this.nodeOutboxHandlers.delete(cb);
   }
 
   /** The Workspaces arrangement changed (unvalidated: the reader parses it). */
