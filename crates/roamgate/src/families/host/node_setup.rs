@@ -263,12 +263,29 @@ pub(super) async fn node_status(
         .map(|status| status.to_value());
     let settings = crate::families::settings::read_shared(cx).await;
     let page = node_pages::parse(settings.get(node_pages::SECTION)).remove(id);
+    // From the home, else as the node reports it (its page answers on the
+    // host): a home on another network path may not reach the page.
     let page_up = match &page {
-        Some(page) => Some(
-            roamgate_cli::setup_node::cli::origin_healthz(&page.origin, Duration::ZERO)
-                .await
-                .is_ok(),
-        ),
+        Some(page) => {
+            let mut up =
+                roamgate_cli::setup_node::cli::origin_healthz(&page.origin, Duration::ZERO)
+                    .await
+                    .is_ok();
+            if !up
+                && let Some(link) = running
+                    .manager
+                    .current_runtime(id)
+                    .ok()
+                    .flatten()
+                    .and_then(|runtime| runtime.node_link())
+                && let Ok(reply) = link.page(Duration::from_secs(3)).await
+            {
+                up = reply
+                    .page
+                    .is_some_and(|reported| reported.public_origin == page.origin);
+            }
+            Some(up)
+        }
         None => None,
     };
     Ok(json!({

@@ -1254,6 +1254,18 @@ async fn install(run: &mut Run<'_>, summary: &mut Summary) -> Flow<String> {
         return run.fail("home", format!("the settings: {error}"));
     }
 
+    if run.options.check && !detected.loaded {
+        run.say(
+            "check",
+            StepState::Skip,
+            "the service does not run yet: nothing to check",
+        );
+        return Ok(format!(
+            "{} would change {} thing(s)",
+            profile.id,
+            run.changed.len()
+        ));
+    }
     if run.options.check {
         let checked = checks(run, host.as_ref(), &detected, port, &public_origin, None).await;
         return match checked {
@@ -1381,7 +1393,34 @@ async fn checks(
             StepState::Ok,
             format!("{origin}/healthz answers from the home"),
         ),
-        Err(error) => return run.fail("check", format!("{origin}/healthz from the home: {error}")),
+        Err(error) => {
+            // A home on another network path (its own tailnet node, say)
+            // may not reach the page: the browsers that use it are on the
+            // host, which must.
+            let script = format!(
+                "curl -s -m 5 {}",
+                roamgate_exec::quote::shell_quote(&format!("{origin}/healthz"))
+            );
+            match host.run(script, None, QUICK).await {
+                Ok(ran) if ran.code == 0 && ran.stdout.trim() == "Ok" => run.say(
+                    "check",
+                    StepState::Warn,
+                    format!(
+                        "{origin}/healthz answers from {}, not from the home ({error})",
+                        host.destination()
+                    ),
+                ),
+                _ => {
+                    return run.fail(
+                        "check",
+                        format!(
+                            "{origin}/healthz answers neither from the home ({error}) nor from {}",
+                            host.destination()
+                        ),
+                    );
+                }
+            }
+        }
     }
     match run.home.checks.link(host.destination().to_owned()).await {
         Ok(link) => {

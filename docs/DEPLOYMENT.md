@@ -655,7 +655,8 @@ the same setup on the server and shows its steps. It:
    send its browsers there; `--home-origin` gives the address browsers open
    this home at, when the host's node was not given one already;
 7. checks it end to end: the page's `/healthz` on the host and at its address
-   from this home, the node link and the page it reports, that a browser on
+   (from this home, else from the host, with a warning, when this home's
+   network does not reach it), the node link and the page it reports, that a browser on
    the host would be sent there, and that Claude starts signed in on the host
    (`--no-probe` skips it). When a check fails after a new binary, the host
    goes back to the version before.
