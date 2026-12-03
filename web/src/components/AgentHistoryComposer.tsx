@@ -372,6 +372,8 @@ export function AgentHistoryComposer({
   return (
     <div
       className="agent-history-composer"
+      // Its draft outlives a reload: a newer build need not wait for it.
+      data-composer-draft=""
       onKeyDownCapture={onCommandKeys}
       onFocus={() => setFocused(true)}
       onBlur={(event) => {

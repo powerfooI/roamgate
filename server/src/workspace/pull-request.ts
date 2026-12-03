@@ -7,6 +7,7 @@ import type {
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { sshCommandArgv } from "../bridge/ssh-command";
+import { githubCliEnvironment, githubCliTokenGuard } from "./github-auth";
 import type { GitActionContext } from "./git-actions";
 
 // Remote URLs and CLI diagnostics can contain credentials. Only project identity
@@ -142,23 +143,40 @@ export async function readPullRequestStatus(
     refreshedAt: new Date().toISOString(),
   };
   const deadline = Date.now() + 55_000;
-  async function run(argv: string[]) {
+  async function run(
+    argv: string[],
+    authHost?: string,
+    includeGlabToken = false,
+  ) {
     const remaining = deadline - Date.now();
     if (remaining <= 0)
       throw new StatusError(`timed out before ${describeStep(argv)}`);
     const timeout = Math.min(15_000, remaining);
+    const stripGlabToken = argv[0] === "glab" && !includeGlabToken;
+    const glabTokens = ["GITLAB_TOKEN", "GITLAB_ACCESS_TOKEN", "OAUTH_TOKEN"];
     try {
       if (context.host) {
-        const command = `cd ${context.shQuote(context.root)} && GH_PROMPT_DISABLED=1 GIT_TERMINAL_PROMPT=0 NO_COLOR=1 ${argv.map(context.shQuote).join(" ")}`;
+        const guard =
+          argv[0] === "gh"
+            ? githubCliTokenGuard(authHost, context.shQuote)
+            : stripGlabToken
+              ? "unset " + glabTokens.join(" ") + ";"
+              : "";
+        const command = `cd ${context.shQuote(context.root)} && { ${guard} GH_PROMPT_DISABLED=1 GIT_TERMINAL_PROMPT=0 NO_COLOR=1 ${argv.map(context.shQuote).join(" ")}; }`;
         return await context.runProcessWithCodeTimeout(
           sshCommandArgv(context.host, command),
           timeout,
         );
       }
+      const env =
+        argv[0] === "gh" ? githubCliEnvironment(authHost) : { ...process.env };
+      if (stripGlabToken)
+        for (const key of Object.keys(env))
+          if (glabTokens.includes(key.toUpperCase())) delete env[key];
       return await context.runProcessWithCodeTimeout(argv, timeout, {
         cwd: context.root,
         env: {
-          ...process.env,
+          ...env,
           GH_PROMPT_DISABLED: "1",
           GIT_TERMINAL_PROMPT: "0",
           NO_COLOR: "1",
@@ -175,9 +193,9 @@ export async function readPullRequestStatus(
       );
     }
   }
-  async function json(argv: string[]) {
+  async function json(argv: string[], host: string, includeGlabToken = false) {
     const step = describeStep(argv);
-    const output = await run(argv);
+    const output = await run(argv, host, includeGlabToken);
     if (output.code !== 0) {
       // Only the HTTP status is taken from the CLI's diagnostics.
       const status = /\(HTTP (\d{3})\)/.exec(output.stderr)?.[1];
@@ -367,6 +385,19 @@ export async function readPullRequestStatus(
       }
       return login;
     };
+    let defaultGlabHost: Promise<string | undefined> | undefined;
+    const glabDefault = () =>
+      (defaultGlabHost ??= run(["glab", "config", "get", "host"])
+        .then((output) =>
+          output.code === 0
+            ? output.stdout
+                .trim()
+                .toLowerCase()
+                .replace(/^https?:\/\//, "")
+                .replace(/\/$/, "") || "gitlab.com"
+            : undefined,
+        )
+        .catch(() => undefined));
     const glabHosts = listing(async () => {
       let output = await run(["glab", "auth", "status", "--all"]);
       // Older glab (1.67, for one) has no --all and lists every host
@@ -400,7 +431,10 @@ export async function readPullRequestStatus(
         }
         return null;
       };
-      const configured = await find(glabLogin);
+      const configured = await find(
+        async (apiHost) =>
+          apiHost === (await glabDefault()) || (await glabLogin(apiHost)),
+      );
       if (configured) return configured;
       const glab = await glabHosts();
       const listed = await find((apiHost) => glab.hosts?.has(apiHost) ?? false);
@@ -557,14 +591,20 @@ export async function readPullRequestStatus(
       throw new StatusError(
         `${cli} --version failed with exit code ${version.code}`,
       );
-    const auth = await run([
-      cli,
-      "auth",
-      "status",
-      "--hostname",
+    const includeGlabToken =
+      provider === "gitlab" && apiHost === (await glabDefault());
+    const auth = await run(
+      [
+        cli,
+        "auth",
+        "status",
+        "--hostname",
+        apiHost,
+        ...(provider === "github" ? ["--active"] : []),
+      ],
       apiHost,
-      ...(provider === "github" ? ["--active"] : []),
-    ]);
+      includeGlabToken,
+    );
     if (auth.code !== 0)
       return finish(
         "unauthenticated",
@@ -579,7 +619,8 @@ export async function readPullRequestStatus(
       "GET",
       path,
     ];
-    const api = (path: string) => json(apiArgv(path));
+    const api = (path: string) =>
+      json(apiArgv(path), apiHost, includeGlabToken);
     const apiList = async (path: string) =>
       list(await api(path), describeStep(apiArgv(path)));
     const matches: PullRequest[] = [];
@@ -719,16 +760,19 @@ export async function readPullRequestStatus(
     const [repository, id] = request.id.split("#");
     if (params.summary !== true && provider === "github") {
       const readField = (field: string) =>
-        json([
-          "gh",
-          "pr",
-          "view",
-          id,
-          "--repo",
-          `${apiHost}/${repository}`,
-          "--json",
-          field,
-        ]);
+        json(
+          [
+            "gh",
+            "pr",
+            "view",
+            id,
+            "--repo",
+            `${apiHost}/${repository}`,
+            "--json",
+            field,
+          ],
+          apiHost,
+        );
       const [ci, review] = await Promise.allSettled([
         readField("statusCheckRollup").then((data) =>
           githubChecks(object(data).statusCheckRollup),

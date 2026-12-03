@@ -56,7 +56,10 @@ function fixture(
     host?: string;
     ssh?: boolean;
     remoteOutput?: string;
-    override?: (command: string) => ReturnType<typeof ok> | undefined;
+    override?: (
+      command: string,
+      env?: NodeJS.ProcessEnv,
+    ) => ReturnType<typeof ok> | undefined;
   } = {},
 ) {
   const host = options.host ?? `${provider}.com`;
@@ -76,7 +79,7 @@ function fixture(
       expect(launchOptions?.env?.NO_COLOR).toBe("1");
     }
     const command = options.ssh ? argv.at(-1)! : argv.map(shQuote).join(" ");
-    const overridden = options.override?.(command);
+    const overridden = options.override?.(command, launchOptions?.env);
     if (overridden) return overridden;
     if (command.includes("'symbolic-ref'")) return ok("feature/card\n");
     if (command.includes("'--git-path'"))
@@ -817,6 +820,45 @@ describe("PR/MR status", () => {
     expect(result.state).toBe("ready");
     expect(result.provider).toBe("gitlab");
   });
+  test("glab discovery and secondary hosts cannot inherit the default host's token", async () => {
+    const previous = process.env.GITLAB_TOKEN;
+    process.env.GITLAB_TOKEN = "test-placeholder";
+    try {
+      for (const host of ["gitlab.example", "secondary.example"]) {
+        const seen: { command: string; token: string | undefined }[] = [];
+        const checkout = fixture("gitlab", {
+          host,
+          override: (command, env) => {
+            if (command.includes("'glab'"))
+              seen.push({ command, token: env?.GITLAB_TOKEN });
+            if (command.includes("'config' 'get' 'host'"))
+              return ok("https://gitlab.example/");
+          },
+        });
+        expect((await checkout.read()).state).toBe("ready");
+        const discovery = seen.filter(
+          ({ command }) => !command.includes("'--hostname'"),
+        );
+        expect(discovery.length).toBeGreaterThan(0);
+        expect(discovery.every(({ token }) => token === undefined)).toBe(true);
+        const targeted = seen.filter(({ command }) =>
+          command.includes("'--hostname'"),
+        );
+        expect(targeted.length).toBeGreaterThan(1);
+        expect(
+          targeted.every(
+            ({ token }) =>
+              token ===
+              (host === "gitlab.example" ? "test-placeholder" : undefined),
+          ),
+        ).toBe(true);
+      }
+    } finally {
+      if (previous === undefined) delete process.env.GITLAB_TOKEN;
+      else process.env.GITLAB_TOKEN = previous;
+    }
+  });
+
   describe("fork workflow: origin is the upstream, the branch is pushed to a fork", () => {
     const remoteOutput = [
       "origin\tgit@gitlab.com:team/project.git (fetch)",

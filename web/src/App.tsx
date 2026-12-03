@@ -27,7 +27,13 @@ import { roamgateLocalStorage, subscribeLocalStorage } from "./browserStorage";
 import { passwordManagerIgnore } from "./passwordManagerIgnore";
 import { LAYOUT_CHANGE_EVENT, useLayoutPreferences } from "./layoutPreferences";
 import { useSystemBack } from "./systemBack";
-import { startFrontendFreshness } from "./frontendFreshness";
+import {
+  dismissFrontendFreshnessNotice,
+  frontendFreshnessNotice,
+  reloadForNewerBuild,
+  startFrontendFreshness,
+  subscribeFrontendFreshness,
+} from "./frontendFreshness";
 import {
   defaultPaneView,
   paneView,
@@ -66,6 +72,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import type { ITheme } from "@xterm/xterm";
 import packageJson from "../package.json";
@@ -3036,6 +3043,10 @@ export default function App() {
     store.init();
   }, []);
   useEffect(() => startFrontendFreshness(), []);
+  const freshnessNotice = useSyncExternalStore(
+    subscribeFrontendFreshness,
+    frontendFreshnessNotice,
+  );
   useEffect(() => {
     if (!mobile) return;
     const current = inspectorStateRef.current;
@@ -4410,9 +4421,36 @@ export default function App() {
         </div>
       </div>
 
-      {s.updateInfo?.update_available || s.notice
+      {s.updateInfo?.update_available || s.notice || freshnessNotice
         ? createPortal(
             <div className="toast-viewport" aria-live="polite">
+              {freshnessNotice ? (
+                <Toast
+                  className="toast toast-info"
+                  role="status"
+                  onDismiss={dismissFrontendFreshnessNotice}
+                  notificationKey="frontend-freshness"
+                >
+                  <ToastMark kind="info" />
+                  <div className="toast-content">
+                    <strong>Roamgate update available</strong>
+                    <p>Waiting for {freshnessNotice}.</p>
+                    <div className="toast-actions">
+                      <button
+                        type="button"
+                        className="toast-action primary"
+                        onClick={reloadForNewerBuild}
+                      >
+                        Reload now
+                      </button>
+                    </div>
+                  </div>
+                  <CloseButton
+                    variant="toast"
+                    onClick={dismissFrontendFreshnessNotice}
+                  />
+                </Toast>
+              ) : null}
               {s.updateInfo?.update_available ? (
                 <Toast
                   className={`toast toast-info ${
