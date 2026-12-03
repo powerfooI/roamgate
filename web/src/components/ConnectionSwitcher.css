@@ -445,6 +445,74 @@
   line-height: 1.45;
 }
 
+.node-page-panel {
+  display: grid;
+  gap: 8px;
+  margin-top: 13px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.node-page-status {
+  display: grid;
+  gap: 4px;
+}
+
+.node-page-status > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.node-page-status-label {
+  min-width: 80px;
+  color: var(--text);
+}
+
+.node-page-link-up {
+  color: var(--green);
+}
+
+.node-page-link-fallback {
+  color: var(--warning-text);
+}
+
+.node-page-open {
+  justify-self: start;
+}
+
+.node-page-setup p {
+  margin: 0;
+  color: var(--text);
+  line-height: 1.45;
+}
+
+.node-page-steps {
+  max-height: 220px;
+  margin: 0;
+  padding: 6px 8px;
+  overflow: auto;
+  list-style: none;
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.node-page-step-fail {
+  color: var(--red);
+}
+
+.node-page-step-warn {
+  color: var(--warning-text);
+}
+
+.node-page-step-changed {
+  color: var(--text-strong);
+}
+
 /* Keep mobile styling in sync with the saved layout and URL override. */
 :where(html[data-layout="mobile"]) {
   .connection-browser-actions button,

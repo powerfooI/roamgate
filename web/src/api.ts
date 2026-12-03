@@ -54,6 +54,8 @@ export interface ConnectionSummary {
   remote_platform?: "windows";
   remote_herdr_path?: string;
   remote_session?: string;
+  /** An SSH profile served through its host's `roamgate node --stdio`. */
+  node?: boolean;
 }
 
 const CONNECTION_LIFECYCLE_STATES = new Set<ConnectionLifecycleState>([
@@ -156,6 +158,7 @@ export function parseConnectionSummary(
     ...(typeof item.read_only === "boolean"
       ? { read_only: item.read_only }
       : {}),
+    ...(item.type === "ssh" && item.node === true ? { node: true } : {}),
     ...(typeof item.auto_connect === "boolean"
       ? { auto_connect: item.auto_connect }
       : {}),
