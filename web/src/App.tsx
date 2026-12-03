@@ -288,7 +288,18 @@ function PopupOverlay({
   // Gate the dynamic import on popup presence, not just its content, so a
   // session that never opens one never fetches xterm.js for it.
   const hasPopup = useStoreSelector((s) => s.popup !== null);
-  if (!hasPopup) return null;
+  const moving = useStoreSelector((s) => s.popupMoving);
+  // Fetched once the page is idle, so the first popup does not wait for it.
+  useEffect(() => {
+    const timer = window.setTimeout(
+      () => void import("./components/PopupOverlay").catch(() => {}),
+      5000,
+    );
+    return () => window.clearTimeout(timer);
+  }, []);
+  // Asked to close: gone at once; asked to open: its frame, at once.
+  if (moving === "closing") return null;
+  if (!hasPopup) return moving === "opening" ? <PopupOpening /> : null;
   return (
     <Suspense fallback={null}>
       <LazyPopupOverlay
@@ -297,6 +308,18 @@ function PopupOverlay({
         terminalFontScale={terminalFontScale}
       />
     </Suspense>
+  );
+}
+
+/** The popup's frame while Herdr opens it, before its terminal comes. */
+function PopupOpening() {
+  return (
+    <div className="popup-overlay-backdrop is-opening" role="status">
+      <div className="popup-overlay-body">
+        <span className="terminal-loading-dot" />
+        Opening…
+      </div>
+    </div>
   );
 }
 
@@ -532,6 +555,11 @@ function emptyActiveFilePreviewSelection(): ActiveFilePreviewSelection {
   };
 }
 
+const ViewportDebugOverlay = lazyWithReload(
+  "viewport-debug",
+  () => import("./components/ViewportDebugOverlay"),
+);
+
 const viewportDebugEnabled =
   typeof window !== "undefined" &&
   new URLSearchParams(window.location.search).has("debugViewport");
@@ -554,48 +582,6 @@ const keyboardInsetTrim =
         ) || 0,
       )
     : 0;
-
-function ViewportDebugOverlay() {
-  const [lines, setLines] = useState<string[]>([]);
-  useEffect(() => {
-    const probe = document.createElement("div");
-    probe.style.cssText =
-      "position:fixed;left:0;top:0;width:0;padding-bottom:env(safe-area-inset-bottom,0px);visibility:hidden;pointer-events:none";
-    document.body.appendChild(probe);
-    const update = () => {
-      const vv = window.visualViewport;
-      const cs = getComputedStyle(document.documentElement);
-      setLines([
-        `mode ${
-          window.matchMedia("(display-mode: standalone)").matches
-            ? "standalone"
-            : "browser"
-        }`,
-        `inner ${window.innerHeight} outer ${window.outerHeight}`,
-        `vv ${vv ? `${Math.round(vv.height)} @${Math.round(vv.offsetTop)}` : "n/a"}`,
-        `appH ${cs.getPropertyValue("--app-height") || "-"}`,
-        `kbd ${cs.getPropertyValue("--keyboard-inset-bottom") || "-"}`,
-        `lift ${cs.getPropertyValue("--keyboard-inset-content") || "-"}`,
-        `safe-bottom ${probe.offsetHeight}`,
-      ]);
-    };
-    update();
-    const timer = window.setInterval(update, 400);
-    window.visualViewport?.addEventListener("resize", update);
-    window.visualViewport?.addEventListener("scroll", update);
-    return () => {
-      window.clearInterval(timer);
-      window.visualViewport?.removeEventListener("resize", update);
-      window.visualViewport?.removeEventListener("scroll", update);
-      probe.remove();
-    };
-  }, []);
-  return (
-    <pre className="viewport-debug-overlay" aria-hidden="true">
-      {lines.join("\n")}
-    </pre>
-  );
-}
 
 function useVisualViewportCssVars(uiScale: number) {
   useEffect(() => {
@@ -4786,7 +4772,11 @@ export default function App() {
         </Suspense>
       ) : null}
       <GlobalTooltip />
-      {viewportDebugEnabled ? <ViewportDebugOverlay /> : null}
+      {viewportDebugEnabled ? (
+        <Suspense fallback={null}>
+          <ViewportDebugOverlay />
+        </Suspense>
+      ) : null}
       <PopupOverlay
         terminalTheme={terminalTheme}
         terminalFontFamily={terminalFontFamily}

@@ -54,3 +54,10 @@ test("a malformed or unwritable value reads as hidden", () => {
   expect(() => rememberInspectorShown(full, "alpha", "w1", true)).not.toThrow();
   expect(inspectorWasShown(full, "alpha", "w1")).toBe(false);
 });
+
+test("connection ids that match object properties keep their own inspector state", () => {
+  const storage = memoryStorage();
+  expect(inspectorWasShown(storage, "constructor", "w1")).toBe(false);
+  rememberInspectorShown(storage, "constructor", "w1", true);
+  expect(inspectorWasShown(storage, "constructor", "w1")).toBe(true);
+});

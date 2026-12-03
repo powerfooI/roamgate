@@ -30,8 +30,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /** Validates the stored value; anything malformed reads as nothing shown. */
 function parseShown(value: unknown): ShownSpaces {
   if (!isRecord(value) || value.version !== 1 || !isRecord(value.connections))
-    return {};
-  const shown: Record<string, string[]> = {};
+    return Object.create(null);
+  const shown: Record<string, string[]> = Object.create(null);
   for (const [connectionId, workspaces] of Object.entries(
     value.connections,
   ).slice(0, MAX_CONNECTIONS)) {
@@ -55,9 +55,14 @@ function withShown(
     (id) => id !== workspaceId,
   );
   const ids = shown ? [...others, workspaceId] : others;
-  const result: Record<string, readonly string[]> = { ...spaces };
-  if (ids.length) result[connectionId] = ids;
-  else delete result[connectionId];
+  const result: Record<string, readonly string[]> = Object.assign(
+    Object.create(null),
+    spaces,
+  );
+  delete result[connectionId];
+  if (ids.length) result[connectionId] = ids.slice(-MAX_WORKSPACES);
+  const keys = Object.keys(result);
+  if (keys.length > MAX_CONNECTIONS) delete result[keys[0]!];
   return result;
 }
 
@@ -66,9 +71,9 @@ type ShownStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 function readShown(storage: Pick<Storage, "getItem">) {
   try {
     const raw = storage.getItem(INSPECTOR_SHOWN_STORAGE_KEY);
-    return raw ? parseShown(JSON.parse(raw)) : {};
+    return parseShown(raw ? JSON.parse(raw) : null);
   } catch {
-    return {};
+    return Object.create(null);
   }
 }
 
