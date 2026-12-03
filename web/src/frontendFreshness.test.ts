@@ -4,7 +4,7 @@ import {
   checkFrontendFreshness,
   editableText,
   entryScript,
-  frontendFreshnessState,
+  frontendFreshnessNotice,
   IDLE_RELOAD_MS,
   NOTICE_AFTER_MS,
   POLL_MS,
@@ -33,11 +33,13 @@ import {
   beginTerminalComposerUpload,
   finishTerminalComposerUpload,
   terminalComposerDraftKey,
+  writeTerminalComposerDraft,
 } from "./terminalComposer";
 
 const globalsUsed = [
   "document",
   "HTMLElement",
+  "Element",
   "HTMLInputElement",
   "HTMLTextAreaElement",
 ] as const;
@@ -192,6 +194,25 @@ test("pending uploads delay a reload even with an empty composer", async () => {
   }
 });
 
+test("a memory-only draft holds the reload even with its composer closed", async () => {
+  const tab = page("/assets/index-old.js");
+  activateTerminalComposerDraftScope("freshness", 1);
+  const key = terminalComposerDraftKey("freshness", 1, "unmounted");
+  writeTerminalComposerDraft(key, "still in memory");
+  try {
+    tab.serve("/assets/index-new.js");
+    await tab.reconnect();
+    expect(frontendFreshnessNotice()).toBe("unsaved text");
+    expect(tab.reloads()).toBe(0);
+    writeTerminalComposerDraft(key, "");
+    tab.box.dispatchEvent(new BrowserEvent("focusout", { bubbles: true }));
+    await tab.settle();
+    expect(tab.reloads()).toBe(1);
+  } finally {
+    writeTerminalComposerDraft(key, "");
+  }
+});
+
 test("cleanup prevents an in-flight check from reloading", async () => {
   page("/assets/index-old.js");
   for (const stop of stops.splice(0)) stop();
@@ -245,7 +266,7 @@ test("what holds a reload back, and until when", () => {
   );
   // Sending comes first: it ends by itself, whatever else waits.
   expect(reloadHold({ ...free, sending: true, unsaved: true })?.reason).toBe(
-    "the composer to finish sending",
+    "sending to finish",
   );
 });
 
@@ -289,7 +310,7 @@ test("an empty chat box shown with its placeholder does not hold the reload", as
 test("a composer's draft is kept by the browser and does not hold the reload", async () => {
   const tab = page("/assets/index-old.js");
   const composer = document.createElement("div");
-  composer.setAttribute("data-draft-saved", "true");
+  composer.setAttribute("data-composer-draft", "true");
   const box = codeMirror("[Image #1] what is this?");
   composer.append(box);
   document.body.append(composer);
@@ -339,10 +360,7 @@ test("an open dialog is closed by the reload once the page is left alone", async
     await flushAll();
     expect(tab.reloads()).toBe(0);
     // Said at once: this waits for the user.
-    expect(frontendFreshnessState()).toEqual({
-      stale: true,
-      notice: "the dialog to close",
-    });
+    expect(frontendFreshnessNotice()).toBe("the dialog to close");
     clock += IDLE_RELOAD_MS / 2;
     fire(document.body, "pointerdown");
     clock += IDLE_RELOAD_MS / 2;
@@ -366,10 +384,7 @@ test("typed text never reloads by itself, but the notice's button does", async (
     tab.serve("/assets/index-new.js");
     void tab.reconnect();
     await flushAll();
-    expect(frontendFreshnessState()).toEqual({
-      stale: true,
-      notice: "unsaved text to be sent or cleared",
-    });
+    expect(frontendFreshnessNotice()).toBe("unsaved text");
     clock += 10 * IDLE_RELOAD_MS;
     jest.advanceTimersByTime(5000);
     expect(tab.reloads()).toBe(0);
@@ -391,12 +406,10 @@ test("a short wait shows no notice, a long one does", async () => {
     tab.serve("/assets/index-new.js");
     void tab.reconnect();
     await flushAll();
-    expect(frontendFreshnessState()).toEqual({ stale: true, notice: null });
+    expect(frontendFreshnessNotice()).toBe(null);
     clock += NOTICE_AFTER_MS;
     jest.advanceTimersByTime(1000);
-    expect(frontendFreshnessState().notice).toBe(
-      "the composer to finish sending",
-    );
+    expect(frontendFreshnessNotice()).toBe("sending to finish");
     finishTerminalComposerUpload(key);
     jest.advanceTimersByTime(1000);
     expect(tab.reloads()).toBe(1);

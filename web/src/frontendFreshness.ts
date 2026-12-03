@@ -1,5 +1,8 @@
 import { bridge } from "./api";
-import { terminalComposerBusy } from "./terminalComposer";
+import {
+  hasUnsavedTerminalComposerDraft,
+  terminalComposerBusy,
+} from "./terminalComposer";
 
 /** The hashed entry script an index page loads, e.g. `/assets/index-Ab12.js`. */
 export function entryScript(html: string): string | null {
@@ -39,36 +42,27 @@ export type ReloadHold = { reason: string; until: "wait" | "idle" | "ask" };
 
 /** What holds a reload back now; null: reload. */
 export function reloadHold(situation: ReloadSituation): ReloadHold | null {
-  if (situation.sending)
-    return { reason: "the composer to finish sending", until: "wait" };
-  if (situation.unsaved)
-    return { reason: "unsaved text to be sent or cleared", until: "ask" };
+  if (situation.sending) return { reason: "sending to finish", until: "wait" };
+  if (situation.unsaved) return { reason: "unsaved text", until: "ask" };
   if (situation.typing) return { reason: "a pause in typing", until: "wait" };
   if (situation.dialog) return { reason: "the dialog to close", until: "idle" };
   return null;
 }
 
-/** What a page waiting for its reload shows. */
-export type FreshnessState = {
-  /** A newer build is served and this page has not taken it yet. */
-  stale: boolean;
-  /** Why the reload waits, for the notice; null when it shows none. */
-  notice: string | null;
-};
-
-let state: FreshnessState = { stale: false, notice: null };
+let notice: string | null = null;
 const listeners = new Set<() => void>();
 let reloadNow: (() => void) | null = null;
 let checkNow: (() => void) | null = null;
+let snoozeNotice: (() => void) | null = null;
 
-function publish(next: FreshnessState) {
-  if (next.stale === state.stale && next.notice === state.notice) return;
-  state = next;
+function publish(next: string | null) {
+  if (notice === next) return;
+  notice = next;
   for (const listener of listeners) listener();
 }
 
-export function frontendFreshnessState(): FreshnessState {
-  return state;
+export function frontendFreshnessNotice(): string | null {
+  return notice;
 }
 
 export function subscribeFrontendFreshness(listener: () => void) {
@@ -83,10 +77,10 @@ export function reloadForNewerBuild() {
   reloadNow?.();
 }
 
-/**
- * Asks whether the server serves another build: a page failing against the
- * server may be running old code.
- */
+export function dismissFrontendFreshnessNotice() {
+  snoozeNotice?.();
+}
+
 export function checkFrontendFreshness() {
   checkNow?.();
 }
@@ -108,33 +102,24 @@ const NOT_TEXT = /^(button|submit|reset|checkbox|radio|range|color|hidden)$/;
  * back for good.
  */
 export function editableText(field: Element): string {
-  let text = "";
-  const walk = (node: Node) => {
-    for (const child of node.childNodes) {
-      if (child.nodeType === 3) text += child.nodeValue ?? "";
-      else if (
-        child.nodeType === 1 &&
-        !(child as Element).matches(
-          '[contenteditable="false"], [aria-hidden="true"], .cm-placeholder',
-        )
-      )
-        walk(child);
-    }
-  };
-  walk(field);
-  return text.trim();
+  const copy = field.cloneNode(true) as Element;
+  for (const child of copy.querySelectorAll(
+    '[contenteditable="false"], [aria-hidden="true"], .cm-placeholder',
+  ))
+    child.remove();
+  return copy.textContent?.trim() ?? "";
 }
 
 /**
- * Whether a field the user typed in holds text a reload would lose. The
- * composers keep their drafts in the browser (`data-draft-saved`), and
- * fields the page filled in itself (settings) lose nothing either.
+ * Whether a field the user typed in holds text a reload would lose. Composer drafts are checked separately, including when their UI is closed.
+ * Fields filled in by the page need no guard until the user edits them.
  */
 function unsavedText(typed: WeakSet<Element>): boolean {
   return [
     ...document.querySelectorAll("input, textarea, [contenteditable]"),
   ].some((field) => {
-    if (!typed.has(field) || field.closest("[data-draft-saved]")) return false;
+    if (!typed.has(field) || field.closest("[data-composer-draft]"))
+      return false;
     if (
       field instanceof HTMLInputElement ||
       field instanceof HTMLTextAreaElement
@@ -152,8 +137,8 @@ function unsavedText(typed: WeakSet<Element>): boolean {
 
 /** The field an event is about: the editor around its target. */
 function fieldOf(target: EventTarget | null): Element | null {
-  if (!target || typeof (target as Element).closest !== "function") return null;
-  return (target as Element).closest(
+  if (!(target instanceof Element)) return null;
+  return target.closest(
     'input, textarea, [contenteditable]:not([contenteditable="false"])',
   );
 }
@@ -174,8 +159,7 @@ type FreshnessOptions = {
  * development deploy that keeps the version). Checked when the bridge
  * reconnects (a restart drops it), when the page comes back to the
  * foreground (a phone reopening its installed app restores the page without
- * reloading it), every POLL_MS, and when something fails
- * (checkFrontendFreshness).
+ * reloading it), and every POLL_MS.
  *
  * The reload happens at once unless it would lose something (reloadHold):
  * it waits for sending and uploads to finish, and for a pause in typing. The composers' drafts are kept in the browser and come
@@ -208,16 +192,18 @@ export function startFrontendFreshness({
   let retry: ReturnType<typeof setInterval> | undefined;
   let lastKey = Number.NEGATIVE_INFINITY;
   let lastActive = now();
+  let snoozedUntil = 0;
   const typed = new WeakSet<Element>();
 
   const situation = (): ReloadSituation => ({
     sending: terminalComposerBusy(),
-    unsaved: unsavedText(typed),
+    unsaved: hasUnsavedTerminalComposerDraft() || unsavedText(typed),
     typing: now() - lastKey < TYPING_QUIET_MS,
     dialog: !!document.querySelector('[role="dialog"], [role="alertdialog"]'),
   });
 
   const doReload = () => {
+    if (disposed || reloading) return;
     clearInterval(retry);
     reloading = true;
     reload();
@@ -237,43 +223,38 @@ export function startFrontendFreshness({
       doReload();
       return;
     }
-    publish({
-      stale: true,
-      notice:
-        hold.until !== "wait" || now() - staleSince >= NOTICE_AFTER_MS
-          ? hold.reason
-          : null,
-    });
+    publish(
+      now() >= snoozedUntil &&
+        (hold.until !== "wait" || now() - staleSince >= NOTICE_AFTER_MS)
+        ? hold.reason
+        : null,
+    );
     retry ??= setInterval(reloadWhenFree, 1000);
   };
 
-  const onKey = (event: Event) => {
-    lastKey = now();
-    lastActive = lastKey;
-    const field = fieldOf(event.target);
-    if (field) typed.add(field);
-  };
-  const onTyped = (event: Event) => {
-    lastActive = now();
-    const field = fieldOf(event.target);
-    if (field) typed.add(field);
-    if (staleSince !== null) setTimeout(reloadWhenFree, 0);
-  };
   const onActive = () => {
     lastActive = now();
   };
   const onWritingEnds = () => {
     if (staleSince !== null) setTimeout(reloadWhenFree, 0);
   };
-  document.addEventListener("keydown", onKey, true);
-  document.addEventListener("input", onTyped, true);
-  document.addEventListener("paste", onTyped, true);
-  document.addEventListener("pointerdown", onActive, true);
-  document.addEventListener("wheel", onActive, {
-    capture: true,
-    passive: true,
+  const onEdit = (event: Event) => {
+    onActive();
+    const field = fieldOf(event.target);
+    if (field) typed.add(field);
+    if (event.type === "keydown") lastKey = lastActive;
+    else onWritingEnds();
+  };
+  const events = Object.entries({
+    keydown: onEdit,
+    input: onEdit,
+    paste: onEdit,
+    pointerdown: onActive,
+    wheel: onActive,
+    focusout: onWritingEnds,
   });
-  document.addEventListener("focusout", onWritingEnds, true);
+  for (const [event, handler] of events)
+    document.addEventListener(event, handler, { capture: true, passive: true });
 
   const check = async () => {
     if (disposed || checking || reloading) return;
@@ -300,24 +281,23 @@ export function startFrontendFreshness({
   };
   document.addEventListener("visibilitychange", onVisible);
   const poll = setInterval(() => void check(), POLL_MS);
-  reloadNow = () => {
-    if (!disposed && !reloading) doReload();
+  reloadNow = doReload;
+  checkNow = check;
+  snoozeNotice = () => {
+    snoozedUntil = now() + 10 * 60_000;
+    publish(null);
   };
-  checkNow = () => void check();
   return () => {
     disposed = true;
     clearInterval(retry);
     clearInterval(poll);
     reloadNow = null;
     checkNow = null;
-    publish({ stale: false, notice: null });
+    snoozeNotice = null;
+    publish(null);
     offConnected();
     document.removeEventListener("visibilitychange", onVisible);
-    document.removeEventListener("keydown", onKey, true);
-    document.removeEventListener("input", onTyped, true);
-    document.removeEventListener("paste", onTyped, true);
-    document.removeEventListener("pointerdown", onActive, true);
-    document.removeEventListener("wheel", onActive, true);
-    document.removeEventListener("focusout", onWritingEnds, true);
+    for (const [event, handler] of events)
+      document.removeEventListener(event, handler, true);
   };
 }

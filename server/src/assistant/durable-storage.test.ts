@@ -323,9 +323,9 @@ test("SQLite rolls back an in-flight transaction and rejects later SDK commits a
       BACKGROUND_CONTEXT,
     );
     expect(JSON.stringify(entries)).toContain("Preserved original input");
-    await expect(owned.storage.commit([], BACKGROUND_CONTEXT)).rejects.toThrow(
-      "Durable owner changed",
-    );
+    await expect(
+      owned.storage.commit([], () => {}, BACKGROUND_CONTEXT),
+    ).rejects.toThrow("Durable owner changed");
   } finally {
     jest.useRealTimers();
     opening.mockRestore();

@@ -20,6 +20,7 @@ Install all Bun workspace dependencies from the repository root with
 `bun install --frozen-lockfile` (Bun 1.4.4 or newer). The root `bun.lock` is the
 only lockfile; shared TypeScript, Bun types, and lint/format tooling belong in
 the root manifest. Keep runtime dependencies in their owning workspace.
+
 - `bun run dev:web`: start the Vite frontend on port 5173.
 - `bun run dev:server`: start the Bun bridge with hot reload.
 - `bun run build`: build frontend assets and the default standalone server binary.
@@ -104,6 +105,7 @@ from the release notes. Leave detailed records in PRs, external artifacts, or
 Git history.
 
 Stable releases use separate prepare and publish phases:
+
 1. Run the **Prepare Release** workflow with `X.Y.Z` or
    `patch`/`minor`/`major`. It updates the three `package.json` versions plus
    `herdr-plugin.toml` and opens a normal release PR.
@@ -114,6 +116,8 @@ Stable releases use separate prepare and publish phases:
    finds and verifies the matching release commit on `main`, creates the
    annotated `vX.Y.Z` tag there, and starts `.github/workflows/release.yml` on
    that tag, which publishes the GitHub release with generated notes.
+   To retry a tagged release after fixing the packaging workflow, run
+   **Release** from `main` with the existing tag as its `tag` input.
 
 For local preparation, `bun run release:prepare <X.Y.Z | patch | minor | major>`
 updates the release files without committing, tagging, or pushing. Submit those

@@ -1,7 +1,7 @@
 {
   "name": "roamgate",
   "private": true,
-  "version": "0.8.15",
+  "version": "0.8.16",
   "description": "Roamgate: an independent community Web and PWA client for Herdr.",
   "license": "MIT",
   "author": "Arthur",
@@ -66,18 +66,21 @@
     "start:server": "bun run --filter roamgate-server start"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.4",
+    "@biomejs/biome": "2.6.8",
     "@types/jsdom": "^30.0.0",
     "@types/proper-lockfile": "4.1.4",
     "@types/web-push": "^3.6.4",
     "bun-types": "1.4.4",
     "happy-dom": "^21.0.4",
-    "jsdom": "^30.1.3",
-    "oxlint": "1.90.0",
+    "jsdom": "^31.0.1",
+    "oxlint": "1.94.0",
     "typescript": "^7.0.2"
   },
   "overrides": {
+    "cross-spawn": "7.1.0",
+    "minimatch": "11.0.8",
     "highlight.js": "11.12.0",
-    "undici": "8.12.3"
+    "undici": "8.12.4",
+    "ws": "8.23.0"
   }
 }

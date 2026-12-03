@@ -650,16 +650,23 @@ test("logout clears every stored draft while reading each stored key once", asyn
   expect(keyReads).toBeLessThanOrEqual(2 * saved);
 });
 
-test("a pane's box says its draft outlives a reload once its scope is active", async () => {
-  storage();
+test("a draft holds the reload when storage rejects its latest text", async () => {
+  const { local, session } = storage();
   const drafts = await freshDrafts();
-  const key = drafts.terminalComposerDraftKey(
-    connection.id,
-    1,
-    pane.pane_id,
-    pane.terminal_id,
-  );
-  // Not kept before its connection's scope is active: a reload would lose it.
-  expect(drafts.terminalComposerDraftSaved(key)).toBe(false);
-  expect(drafts.terminalComposerDraftSaved(activate(drafts))).toBe(true);
+  const key = activate(drafts);
+  drafts.writeTerminalComposerDraft(key, "older saved text");
+  const writeSession = session.setItem;
+  session.setItem = () => {
+    throw new Error("quota exceeded");
+  };
+  // A stale session value still shadows even a successful local write.
+  drafts.writeTerminalComposerDraft(key, "new local text");
+  expect(drafts.hasUnsavedTerminalComposerDraft()).toBe(true);
+  local.setItem = session.setItem;
+  drafts.writeTerminalComposerDraft(key, "only in memory");
+  expect(drafts.readTerminalComposerDraft(key)).toBe("only in memory");
+  expect(drafts.hasUnsavedTerminalComposerDraft()).toBe(true);
+  session.setItem = writeSession;
+  drafts.writeTerminalComposerDraft(key, "only in memory");
+  expect(drafts.hasUnsavedTerminalComposerDraft()).toBe(false);
 });
