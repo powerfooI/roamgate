@@ -45,9 +45,25 @@ if (process.env.ROAMGATE_PANE_CHAT_DOM_TEST !== "1") {
         writable: true,
       });
     const terminalCalls: string[] = [];
+    const queueKeys: string[] = [];
+    let queueState: "ordinary" | "queued" | "consumed" | "recalled" =
+      "ordinary";
+    let queueRevision = 1;
+    let returnQueue = false;
+    let now = Date.now();
     const client = {
       isCurrent: () => true,
-      call: async (method: string) => {
+      call: async (method: string, params?: { text: string }) => {
+        if (method === "pane.send_text" && params) {
+          queueKeys.push(params.text);
+          if (params.text === "\x1b[A" && queueState === "queued") {
+            queueState = returnQueue ? "recalled" : "consumed";
+            queueRevision += 1;
+          }
+          return {};
+        }
+        if (method === "agent_history.get" && queueState === "consumed")
+          now += 5000;
         if (!method.startsWith("agent_")) terminalCalls.push(method);
         return !method.startsWith("agent_")
           ? Promise.reject(new Error("pane closed"))
@@ -63,17 +79,27 @@ if (process.env.ROAMGATE_PANE_CHAT_DOM_TEST !== "1") {
                 updated_at: "2026-01-01T00:00:00Z",
                 history_version: 2,
                 mode: "snapshot",
-                cursor: { epoch: "e", revision: 1 },
+                cursor: { epoch: "e", revision: queueRevision },
+                claude_queue: {
+                  pending: queueState === "queued" ? [1] : [],
+                  recalled: queueState === "recalled" ? [1] : [],
+                },
                 window_limit: 200,
-                entries: [
-                  {
-                    id: "m1",
-                    role: "user",
-                    kind: "message",
-                    text: "Run the tests",
-                    sent_at: "2026-01-01T00:00:00Z",
-                  },
-                ],
+                entries:
+                  queueState === "recalled"
+                    ? []
+                    : [
+                        {
+                          id: "m1",
+                          role: "user",
+                          kind: "message",
+                          text: "Run the tests",
+                          ...(queueState === "queued"
+                            ? { queued: true, queue_index: 1 }
+                            : {}),
+                          sent_at: "2026-01-01T00:00:00Z",
+                        },
+                      ],
               };
       },
     };
@@ -103,10 +129,11 @@ if (process.env.ROAMGATE_PANE_CHAT_DOM_TEST !== "1") {
     };
     const onKeys = mock<(text: string) => void>(() => {});
     const onShowTerminal = mock(() => {});
-    const render = (agent_status: string) =>
+    const render = (agent_status: string, key = "normal") =>
       React.act(async () => {
         root.render(
           <AgentHistoryDrawer
+            key={key}
             pane={{ ...pane, agent_status }}
             open
             embedded
@@ -152,6 +179,30 @@ if (process.env.ROAMGATE_PANE_CHAT_DOM_TEST !== "1") {
       await render("idle");
       expect(container.querySelector(".agent-chat-prompt")).toBeNull();
       expect(container.querySelector(".agent-chat-activity")).toBeNull();
+
+      const realNow = Date.now;
+      Date.now = () => now;
+      try {
+        queueState = "queued";
+        queueRevision += 1;
+        await render("working", "queue-timeout");
+        await click(button("Edit this queued message")!);
+        // An executed message also disappears. No deletion or resubmission.
+        expect(queueKeys).toEqual(["\x1b[A"]);
+
+        returnQueue = true;
+        queueState = "queued";
+        queueRevision += 1;
+        await render("working", "queue-recalled");
+        await click(button("Edit this queued message")!);
+        expect(queueKeys[1]).toBe("\x1b[A");
+        expect(queueKeys[2]).toBe("\x7f\x1b[3~".repeat(4));
+        expect(container.querySelector("textarea")?.value).toBe(
+          "Run the tests",
+        );
+      } finally {
+        Date.now = realNow;
+      }
 
       // Two blocked agents side by side: their questions show as buttons,
       // and a key typed with nothing focused answers the active pane only.

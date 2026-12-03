@@ -18,6 +18,7 @@ export type HistoryEntry = {
   // A message the user sent while the agent worked, still waiting in its
   // queue. Once delivered it keeps its id and loses the flag.
   queued?: boolean;
+  queue_index?: number;
   // The summary that replaced the earlier conversation when it was compacted.
   compact_summary?: boolean;
   // On an Artifact tool result: the page it published. Kept when the
@@ -88,6 +89,9 @@ export function historyEntriesFromTrajectory(
         text: step.message,
         sent_at,
         ...(step.extra?.queued === true ? { queued: true } : {}),
+        ...(typeof step.extra?.queue_index === "number"
+          ? { queue_index: step.extra.queue_index }
+          : {}),
         ...(step.extra?.compact_summary === true
           ? { compact_summary: true }
           : {}),

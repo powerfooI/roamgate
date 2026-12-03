@@ -49,6 +49,7 @@ export async function readSessionProjection(
   return {
     file,
     trajectory,
+    claudeQueue: trajectory.extra?.claude_queue,
     messages,
     entries: historyEntriesFromTrajectory(projectionFile, trajectory),
     /** What a Claude session is about (session-title.ts). */

@@ -73,6 +73,7 @@ export function createAgentSessionHandlers(args: {
         ...resolved,
         file: projection.file,
         updated_at: new Date(projection.file.mtimeMs).toISOString(),
+        claude_queue: projection.claudeQueue,
         ...redactHistoryUpdate(update),
       };
     },

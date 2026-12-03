@@ -32,11 +32,14 @@ import { store, useStoreSelector } from "../store";
 import { copyTextWithFeedback } from "../copyText";
 import { useConnectionClient } from "../useConnectionClient";
 import {
+  beginTerminalComposerSubmission,
+  finishTerminalComposerSubmission,
   readTerminalComposerDraft,
-  sendTerminalComposerText,
+  TerminalComposerSubmitKeyError,
   terminalComposerDraftKey,
   writeTerminalComposerDraft,
 } from "../terminalComposer";
+import { sendTerminalComposerText } from "../terminalComposerSend";
 import { uploadTerminalImage } from "../terminalImageUpload";
 import type { AgentActivity, AgentPrompt } from "../agentPrompt";
 import { AgentArtifactsMenu } from "./AgentArtifactsMenu";
@@ -221,6 +224,9 @@ export function AgentHistoryDrawer({
   const [expandedMessage, setExpandedMessage] =
     useState<AgentHistoryEntry | null>(null);
   const [loading, setLoading] = useState(false);
+  // Whether a load answered since the pane was switched to: until then what
+  // shows is what it had last, and the chat says it is catching up.
+  const [caughtUp, setCaughtUp] = useState(false);
   const [error, setError] = useState("");
   const [highlightedSequence, setHighlightedSequence] = useState<number | null>(
     null,
@@ -339,6 +345,7 @@ export function AgentHistoryDrawer({
         if (inFlightRef.current === seq) inFlightRef.current = null;
         if (connectionClient.isCurrent() && loadSeqRef.current === seq) {
           setLoading(false);
+          setCaughtUp(true);
         }
       });
   }, [
@@ -379,6 +386,7 @@ export function AgentHistoryDrawer({
     setPreviewLoading(false);
     setPreviewError("");
     setLoading(false);
+    setCaughtUp(false);
     setError("");
   }, [
     connectionClient,
@@ -957,7 +965,7 @@ export function AgentHistoryDrawer({
       );
       await sendTerminalComposerText(
         connectionClient,
-        pane.pane_id,
+        { paneId: pane.pane_id, agent: pane.agent },
         text,
         answering?.checked === undefined,
       );
@@ -977,7 +985,7 @@ export function AgentHistoryDrawer({
       };
       refresh(1000);
     },
-    [connectionClient, loadHistory, pane.pane_id, paneChat?.prompt],
+    [connectionClient, loadHistory, pane.agent, pane.pane_id, paneChat?.prompt],
   );
   // Messages sent from the box that the transcript does not show yet
   // (chatOutbox): shown on their way, then replaced by their entries. Kept
@@ -1048,6 +1056,11 @@ export function AgentHistoryDrawer({
         await sendMessage(text);
         update({ state: "sent", sentAtMs: Date.now() });
       } catch (error) {
+        if (error instanceof TerminalComposerSubmitKeyError) {
+          // The text is in the terminal: kept as sent, never sent again.
+          update({ state: "sent", sentAtMs: Date.now() });
+          throw error;
+        }
         // Kept in the chat, marked, rather than put back in the box.
         update({
           state: "failed",
@@ -1071,14 +1084,27 @@ export function AgentHistoryDrawer({
   useEffect(() => {
     if (retryConfirmation?.context !== retryContext) setRetryConfirmation(null);
   }, [retryConfirmation, retryContext]);
+  const notifyComposerError = useCallback((detail: string) => {
+    store.notify({ kind: "error", message: "Message input failed", detail });
+  }, []);
+  const resendMessage = useCallback(
+    (message: OutboxMessage) => {
+      void sendFromBox(message.text, message.id).catch((error) =>
+        notifyComposerError(
+          error instanceof Error ? error.message : String(error),
+        ),
+      );
+    },
+    [notifyComposerError, sendFromBox],
+  );
   const retryWarning = agentPromptWarning(pane.agent, pane.agent_status);
   const retrySend = useCallback(
     (message: OutboxMessage) => {
       if (retryWarning)
         setRetryConfirmation({ message, context: retryContext });
-      else void sendFromBox(message.text, message.id);
+      else resendMessage(message);
     },
-    [retryWarning, retryContext, sendFromBox],
+    [retryWarning, retryContext, resendMessage],
   );
   const discardSend = useCallback(
     (message: OutboxMessage) =>
@@ -1087,117 +1113,157 @@ export function AgentHistoryDrawer({
       ),
     [outboxKey],
   );
-  const notifyComposerError = useCallback((detail: string) => {
-    store.notify({ kind: "error", message: "Message input failed", detail });
-  }, []);
   const composerDraftKey = terminalComposerDraftKey(
     activeConnectionId,
     connectionGeneration,
     pane.pane_id,
     pane.terminal_id,
   );
-  // Claude Code gives its whole queue back to the prompt on Up. Taking a
-  // message out of the queue, or into the box to edit, goes through that:
-  // the prompt is then emptied and what stays queued is sent again, in order.
-  const messagesRef = useRef(messages);
-  messagesRef.current = messages;
+  // Claude returns the entire queue on Up. A missing entry is not an
+  // acknowledgement: the agent can dequeue it for execution at any time.
   const agentStatusRef = useRef(pane.agent_status);
   agentStatusRef.current = pane.agent_status;
-  const takeQueueBack = useCallback(async (): Promise<
-    { entry: AgentHistoryEntry; text: string }[] | null
-  > => {
-    const queued = messagesRef.current.filter(
-      (entry) => entry.queued && entry.role === "user",
-    );
-    if (!queued.length) return null;
-    // An agent that is done has taken its queue already: sending the kept
-    // messages again would deliver them twice.
-    if (agentStateKind(agentStatusRef.current) !== "working") {
-      notifyComposerError("The agent already took its queue");
-      return null;
-    }
-    const texts = await Promise.all(
-      queued.map(async (entry) => {
-        if (entry.text_bytes === undefined) return entry.text;
-        const result = (await connectionClient.call("agent_history.entry", {
+  const takeQueued = useCallback(
+    async (only: AgentHistoryEntry | null, drop: boolean) => {
+      if (!beginTerminalComposerSubmission(composerDraftKey)) return;
+      const scope = pollScopeRef.current;
+      const checkCurrent = () => {
+        if (
+          !connectionClient.isCurrent() ||
+          pollScopeRef.current !== scope ||
+          paneIdRef.current !== pane.pane_id ||
+          agentStateKind(agentStatusRef.current) !== "working"
+        )
+          throw new Error("Claude's queue changed. Check its terminal prompt.");
+      };
+      const readQueue = async () => {
+        checkCurrent();
+        const response = (await connectionClient.call("agent_history.get", {
+          history_version: 2,
           pane_id: pane.pane_id,
           workspace_id: pane.workspace_id,
           tab_id: pane.tab_id,
           agent: pane.agent,
-          entry_id: entry.id,
-        })) as { text?: unknown };
-        return typeof result.text === "string" ? result.text : entry.text;
-      }),
-    );
-    const sleep = (ms: number) =>
-      new Promise((resolve) => window.setTimeout(resolve, ms));
-    await store.sendText(pane.pane_id, "\x1b[A");
-    // Claude Code records the queue's return (popAll) once its prompt holds
-    // it; emptying the prompt before then would leave the text behind.
-    const ids = new Set(queued.map((entry) => entry.id));
-    const deadline = Date.now() + 4000;
-    while (
-      Date.now() < deadline &&
-      messagesRef.current.some((entry) => entry.queued && ids.has(entry.id))
-    ) {
-      loadHistory();
-      await sleep(250);
-    }
-    await sleep(200);
-    // Backspace and Delete, as the cursor may be at either end; neither
-    // interrupts the agent, as Ctrl+C or Esc would. A few at a time: a write
-    // split inside Delete's escape sequence leaves a lone Esc, which puts a
-    // vim-mode prompt in normal mode, where Backspace only moves.
-    const length = texts.reduce((total, text) => total + text.length + 1, 16);
-    for (let sent = 0; sent < length; sent += 4)
-      await store.sendText(pane.pane_id, "\x7f\x1b[3~".repeat(4));
-    await sleep(300);
-    return queued.map((entry, index) => ({ entry, text: texts[index]! }));
-  }, [
-    connectionClient,
-    loadHistory,
-    notifyComposerError,
-    pane.agent,
-    pane.pane_id,
-    pane.tab_id,
-    pane.workspace_id,
-  ]);
-  /**
-   * Takes `only` out of the queue, or all of it with none given, and sends
-   * the rest again; what was taken goes into the box to edit unless dropped.
-   */
-  const takeQueued = useCallback(
-    async (only: AgentHistoryEntry | null, drop: boolean) => {
+        })) as AgentHistoryResponse;
+        checkCurrent();
+        return response;
+      };
+      const sendKeys = async (text: string) => {
+        checkCurrent();
+        await connectionClient.call("pane.send_text", {
+          pane_id: pane.pane_id,
+          text,
+        });
+      };
+      const sleep = (ms: number) =>
+        new Promise((resolve) => window.setTimeout(resolve, ms));
       try {
-        const taken = await takeQueueBack();
-        if (!taken) return;
-        const picked = taken.filter(
-          ({ entry }) => !only || entry.id === only.id,
+        const shown = historyRef.current;
+        const before = await readQueue();
+        if (
+          before.mode !== "snapshot" ||
+          !before.claude_queue ||
+          before.cursor.epoch !== shown?.cursor.epoch
+        )
+          throw new Error(
+            "Cannot verify Claude's queue. Check its terminal prompt.",
+          );
+        const queued = before.entries.filter(
+          (entry) => entry.queued && entry.role === "user",
         );
-        for (const { entry, text } of taken)
-          if (!picked.some((each) => each.entry === entry))
-            await sendMessage(text);
-        if (!drop) {
+        const ids = before.claude_queue.pending;
+        if (
+          !ids.length ||
+          ids.length !== queued.length ||
+          queued.some((entry, index) => entry.queue_index !== ids[index]) ||
+          (only &&
+            !queued.some(
+              (entry) =>
+                entry.queue_index === only.queue_index &&
+                entry.text === only.text,
+            ))
+        )
+          throw new Error("Claude's queue changed. Check its terminal prompt.");
+
+        await sendKeys("\x1b[A");
+        const deadline = Date.now() + 4000;
+        let confirmed = false;
+        while (Date.now() < deadline) {
+          const after = await readQueue();
+          if (
+            Date.now() >= deadline ||
+            after.cursor.epoch !== before.cursor.epoch ||
+            !after.claude_queue
+          )
+            break;
+          const { pending, recalled } = after.claude_queue;
+          if (
+            pending.length === 0 &&
+            recalled.length === ids.length &&
+            ids.every((id) => recalled.includes(id))
+          ) {
+            confirmed = true;
+            break;
+          }
+          if (pending.some((id) => !ids.includes(id))) break;
+          await sleep(250);
+        }
+        if (!confirmed)
+          throw new Error(
+            "Claude did not confirm returning this queue. Check its terminal prompt.",
+          );
+
+        // Clear the confirmed queue from the prompt without interrupting the
+        // agent. Keep Delete escape sequences together even on vim prompts.
+        const length = queued.reduce(
+          (total, entry) => total + entry.text.length + 1,
+          16,
+        );
+        for (let sent = 0; sent < length; sent += 4)
+          await sendKeys("\x7f\x1b[3~".repeat(4));
+
+        const picked = queued.filter(
+          (entry) => !only || entry.queue_index === only.queue_index,
+        );
+        const keep = queued.filter((entry) => !picked.includes(entry));
+        const restore = (entries: AgentHistoryEntry[]) => {
+          if (!entries.length) return;
           const draft = readTerminalComposerDraft(composerDraftKey);
-          const text = picked.map((each) => each.text).join("\n");
+          const text = entries.map((entry) => entry.text).join("\n");
           writeTerminalComposerDraft(
             composerDraftKey,
-            draft ? `${text}\n${draft}` : text,
+            draft ? text + "\n" + draft : text,
           );
+        };
+        if (!drop) restore(picked);
+        for (const [index, entry] of keep.entries()) {
+          try {
+            checkCurrent();
+            await sendMessage(entry.text);
+          } catch (error) {
+            restore(keep.slice(index));
+            throw error;
+          }
         }
-        loadHistory();
       } catch (error) {
         notifyComposerError(
           error instanceof Error ? error.message : String(error),
         );
+      } finally {
+        finishTerminalComposerSubmission(composerDraftKey);
+        loadHistory();
       }
     },
     [
       composerDraftKey,
+      connectionClient,
       loadHistory,
       notifyComposerError,
+      pane.agent,
+      pane.pane_id,
+      pane.tab_id,
+      pane.workspace_id,
       sendMessage,
-      takeQueueBack,
     ],
   );
   const removeQueued = useCallback(
@@ -1268,7 +1334,13 @@ export function AgentHistoryDrawer({
     event.preventDefault();
     event.stopPropagation();
     if (input === "box") focusChatBox();
-    else paneChat.onKeys(input);
+    else
+      paneChat.onKeys(
+        // A number answers as its choice does: on an editable rule, the
+        // arrows and Enter rather than the digit itself.
+        paneChat.prompt?.options.find((option) => option.key === input)
+          ?.input ?? input,
+      );
   };
   // The message box is hidden while a question only takes a choice; an
   // answer of one's own ("Type something.") is written in it.
@@ -1297,9 +1369,18 @@ export function AgentHistoryDrawer({
         requestAnimationFrame(() =>
           promptRef.current?.focus({ preventScroll: true }),
         );
-    } else if (!active || active === document.body)
+    } else if ((!active || active === document.body) && !mobile)
+      // Not on a phone: the box's focus brings its keyboard up over the
+      // chat, after an answer tapped on the card.
       requestAnimationFrame(focusChatBox);
-  }, [promptShown, promptTyping, composerDraftKey, focusChatBox, paneActive]);
+  }, [
+    promptShown,
+    promptTyping,
+    composerDraftKey,
+    focusChatBox,
+    paneActive,
+    mobile,
+  ]);
   // With nothing focused (the hidden box had the keys, say), they still go
   // to the question.
   const onPromptKeyRef = useRef(onPromptKey);
@@ -1522,6 +1603,14 @@ export function AgentHistoryDrawer({
       }}
     >
       {!paneChat || searchOpen || query ? historySearch : null}
+      {paneChat && open && !caughtUp && messages.length > 0 ? (
+        <div
+          className="agent-chat-catching-up"
+          role="status"
+          aria-label="Updating the conversation"
+          title="Updating the conversation"
+        />
+      ) : null}
       {(paneOutbox.length ? null : (paneWaiting ?? historyEmptyState)) ?? (
         <div className="agent-history-chat-frame">
           <AgentHistoryChat
@@ -1720,11 +1809,13 @@ export function AgentHistoryDrawer({
           {paneChat ? (
             <>
               <AgentIcon agent={pane.agent} />
-              {sessionTitle ? (
-                <span className="agent-chat-title" title={sessionTitle}>
-                  {sessionTitle}
-                </span>
-              ) : null}
+              {/* The workspace names it until its title is read. */}
+              <span
+                className={`agent-chat-title${sessionTitle ? "" : " is-placeholder"}`}
+                title={sessionTitle ?? workspaceLabel}
+              >
+                {sessionTitle ?? workspaceLabel}
+              </span>
             </>
           ) : (
             <div className="agent-history-identity">
@@ -1976,7 +2067,7 @@ export function AgentHistoryDrawer({
               each.id === retryConfirmation.message.id &&
               each.state === "failed",
           );
-          if (message) void sendFromBox(message.text, message.id);
+          if (message) resendMessage(message);
           setRetryConfirmation(null);
         }}
       />

@@ -117,10 +117,11 @@ import {
 import type { AssistantSource } from "../../shared/assistant";
 import { GlobalTooltip } from "./components/GlobalTooltip";
 import "./components/MobileTabSheet.css";
+import "./components/CreateWorkspaceDialog.css";
 import { requestClosePane, requestCloseTab, TabBar } from "./components/TabBar";
 import type { TerminalWorkspaceFileRequest } from "./components/TerminalView";
 import { WorkspaceTree } from "./components/WorkspaceTree";
-import { CreateWorkspaceDialog } from "./components/CreateWorkspaceDialog";
+import { inspectorWasShown, rememberInspectorShown } from "./inspectorShown";
 import { AGENT_LIST_SCOPE_STORAGE_KEY } from "./workspaceAgentLayout";
 import { isIosDevice } from "./downloadFile";
 import { lazyWithReload } from "./lazyWithReload";
@@ -149,8 +150,8 @@ import {
 import {
   activePaneIdForSnapshot,
   type PaneJumpEntry,
+  paneJumpConnectionTarget,
   paneJumpEntries,
-  paneJumpEntryKey,
   paneJumpTargetId,
   paneSearchEntries,
   serverPaneSearchEntries,
@@ -161,6 +162,7 @@ import {
   openServerSession,
   useAllServerAgentSessions,
 } from "./useAllServerAgentSessions";
+import { useConnectionSessions } from "./components/useConnectionSessions";
 import {
   type Notice,
   noticeAutoDismissDelay,
@@ -228,6 +230,11 @@ import "./styles/layout/mobile-nav.css";
 import "./components/AssistantPanel.css";
 import "./components/markdown.css";
 
+const CreateWorkspaceDialog = lazyWithReload("create-workspace", () =>
+  import("./components/CreateWorkspaceDialog").then((module) => ({
+    default: module.CreateWorkspaceDialog,
+  })),
+);
 const MobileTabSheet = lazyWithReload("mobile-tabs", () =>
   import("./components/MobileTabSheet").then((module) => ({
     default: module.MobileTabSheet,
@@ -287,7 +294,18 @@ function PopupOverlay({
   // Gate the dynamic import on popup presence, not just its content, so a
   // session that never opens one never fetches xterm.js for it.
   const hasPopup = useStoreSelector((s) => s.popup !== null);
-  if (!hasPopup) return null;
+  const moving = useStoreSelector((s) => s.popupMoving);
+  // Fetched once the page is idle, so the first popup does not wait for it.
+  useEffect(() => {
+    const timer = window.setTimeout(
+      () => void import("./components/PopupOverlay").catch(() => {}),
+      5000,
+    );
+    return () => window.clearTimeout(timer);
+  }, []);
+  // Asked to close: gone at once; asked to open: its frame, at once.
+  if (moving === "closing") return null;
+  if (!hasPopup) return moving === "opening" ? <PopupOpening /> : null;
   return (
     <Suspense fallback={null}>
       <LazyPopupOverlay
@@ -296,6 +314,18 @@ function PopupOverlay({
         terminalFontScale={terminalFontScale}
       />
     </Suspense>
+  );
+}
+
+/** The popup's frame while Herdr opens it, before its terminal comes. */
+function PopupOpening() {
+  return (
+    <div className="popup-overlay-backdrop is-opening" role="status">
+      <div className="popup-overlay-body">
+        <span className="terminal-loading-dot" />
+        Opening…
+      </div>
+    </div>
   );
 }
 
@@ -531,6 +561,11 @@ function emptyActiveFilePreviewSelection(): ActiveFilePreviewSelection {
   };
 }
 
+const ViewportDebugOverlay = lazyWithReload(
+  "viewport-debug",
+  () => import("./components/ViewportDebugOverlay"),
+);
+
 const viewportDebugEnabled =
   typeof window !== "undefined" &&
   new URLSearchParams(window.location.search).has("debugViewport");
@@ -553,48 +588,6 @@ const keyboardInsetTrim =
         ) || 0,
       )
     : 0;
-
-function ViewportDebugOverlay() {
-  const [lines, setLines] = useState<string[]>([]);
-  useEffect(() => {
-    const probe = document.createElement("div");
-    probe.style.cssText =
-      "position:fixed;left:0;top:0;width:0;padding-bottom:env(safe-area-inset-bottom,0px);visibility:hidden;pointer-events:none";
-    document.body.appendChild(probe);
-    const update = () => {
-      const vv = window.visualViewport;
-      const cs = getComputedStyle(document.documentElement);
-      setLines([
-        `mode ${
-          window.matchMedia("(display-mode: standalone)").matches
-            ? "standalone"
-            : "browser"
-        }`,
-        `inner ${window.innerHeight} outer ${window.outerHeight}`,
-        `vv ${vv ? `${Math.round(vv.height)} @${Math.round(vv.offsetTop)}` : "n/a"}`,
-        `appH ${cs.getPropertyValue("--app-height") || "-"}`,
-        `kbd ${cs.getPropertyValue("--keyboard-inset-bottom") || "-"}`,
-        `lift ${cs.getPropertyValue("--keyboard-inset-content") || "-"}`,
-        `safe-bottom ${probe.offsetHeight}`,
-      ]);
-    };
-    update();
-    const timer = window.setInterval(update, 400);
-    window.visualViewport?.addEventListener("resize", update);
-    window.visualViewport?.addEventListener("scroll", update);
-    return () => {
-      window.clearInterval(timer);
-      window.visualViewport?.removeEventListener("resize", update);
-      window.visualViewport?.removeEventListener("scroll", update);
-      probe.remove();
-    };
-  }, []);
-  return (
-    <pre className="viewport-debug-overlay" aria-hidden="true">
-      {lines.join("\n")}
-    </pre>
-  );
-}
 
 function useVisualViewportCssVars(uiScale: number) {
   useEffect(() => {
@@ -771,14 +764,11 @@ function PaneJumpOverlay({
   const selectedItemRef = useRef<HTMLButtonElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searching = search !== null;
-  const selectedEntry = entries[selectedIndex];
-  const selectedPaneId = selectedEntry
-    ? paneJumpEntryKey(selectedEntry)
-    : undefined;
+  const selectedEntryKey = entries[selectedIndex]?.key;
 
   useEffect(() => {
     selectedItemRef.current?.scrollIntoView({ block: "nearest" });
-  }, [selectedIndex, selectedPaneId]);
+  }, [selectedIndex, selectedEntryKey]);
   useEffect(() => {
     if (searching) searchInputRef.current?.focus();
   }, [searching]);
@@ -813,8 +803,8 @@ function PaneJumpOverlay({
               aria-autocomplete="list"
               aria-controls={listId}
               aria-activedescendant={
-                selectedPaneId
-                  ? `${listId}-${encodeURIComponent(selectedPaneId)}`
+                selectedEntryKey
+                  ? `${listId}-${encodeURIComponent(selectedEntryKey)}`
                   : undefined
               }
               onChange={(event) => onSearchChange(event.target.value)}
@@ -835,8 +825,8 @@ function PaneJumpOverlay({
         >
           {entries.map((entry, index) => (
             <button
-              key={paneJumpEntryKey(entry)}
-              id={`${listId}-${encodeURIComponent(paneJumpEntryKey(entry))}`}
+              key={entry.key}
+              id={`${listId}-${encodeURIComponent(entry.key)}`}
               ref={index === selectedIndex ? selectedItemRef : undefined}
               type="button"
               tabIndex={-1}
@@ -1627,6 +1617,7 @@ export default function App() {
     },
     [terminalComposerScopeKey],
   );
+  const connectionSessions = useConnectionSessions();
   const paneJumpOptions = useMemo(() => {
     const snapshot = {
       layout: s.layout,
@@ -1635,10 +1626,21 @@ export default function App() {
       tabs: s.tabs,
       workspaces: s.workspaces,
     };
-    if (paneJumpSearch === null) return paneJumpEntries(snapshot, activePaneId);
-    const multiServer = searchServerPanes.some(
-      (pane) => pane.connectionId !== s.activeConnectionId,
+    if (paneJumpSearch === null)
+      return paneJumpEntries(snapshot, activePaneId, connectionSessions);
+    // Connections already read for the all-connections view list every pane
+    // themselves; the server agent search only adds the others.
+    const listedConnectionIds = new Set(
+      connectionSessions
+        .filter((view) => !view.active)
+        .map((view) => view.connection.id),
     );
+    const serverPanes = searchServerPanes.filter(
+      (pane) => !listedConnectionIds.has(pane.connectionId),
+    );
+    const multiServer =
+      listedConnectionIds.size > 0 ||
+      serverPanes.some((pane) => pane.connectionId !== s.activeConnectionId);
     const activeServerLabel = multiServer
       ? s.connections.find(
           (connection) => connection.id === s.activeConnectionId,
@@ -1649,16 +1651,18 @@ export default function App() {
         snapshot,
         paneJumpSearch,
         activePaneId,
+        connectionSessions,
         activeServerLabel,
       ),
       ...serverPaneSearchEntries(
-        sortAgentPanes(searchServerPanes, [], "attention"),
+        sortAgentPanes(serverPanes, [], "attention"),
         paneJumpSearch,
         s.activeConnectionId,
       ),
     ];
   }, [
     activePaneId,
+    connectionSessions,
     paneJumpSearch,
     searchServerPanes,
     s.activeConnectionId,
@@ -1752,9 +1756,29 @@ export default function App() {
   );
 
   const commitInspectorState = useCallback(
-    (next: WorkspaceInspectorState | null) => {
+    (
+      next: WorkspaceInspectorState | null,
+      // false when put away by a switch to a workspace that has it hidden:
+      // the one left keeps it shown.
+      remember = true,
+    ) => {
+      const previous = inspectorStateRef.current;
       inspectorStateRef.current = next;
       setInspectorState(next);
+      // Shown or hidden by the user: in that workspace only.
+      if (
+        remember &&
+        next &&
+        (previous?.open !== next.open ||
+          previous.scope.connectionId !== next.scope.connectionId ||
+          previous.scope.workspaceId !== next.scope.workspaceId)
+      )
+        rememberInspectorShown(
+          roamgateLocalStorage,
+          next.scope.connectionId,
+          next.scope.workspaceId,
+          next.open,
+        );
     },
     [],
   );
@@ -1763,12 +1787,8 @@ export default function App() {
       update: (
         current: WorkspaceInspectorState | null,
       ) => WorkspaceInspectorState | null,
-    ) => {
-      const next = update(inspectorStateRef.current);
-      inspectorStateRef.current = next;
-      setInspectorState(next);
-    },
-    [],
+    ) => commitInspectorState(update(inspectorStateRef.current)),
+    [commitInspectorState],
   );
   const activateTerminalSurface = useCallback(() => {
     setMobileMoreOpen(false);
@@ -2468,11 +2488,28 @@ export default function App() {
   const keepInspectorForWorkspace = useCallback(
     (workspaceId: string, originPane?: Pane) => {
       const current = inspectorStateRef.current;
-      if (!current?.open && !mobile) {
+      const snapshot = store.get();
+      const target = snapshot.workspaces.find(
+        (candidate) => candidate.workspace_id === workspaceId,
+      );
+      // Each workspace has its inspector shown or hidden as it was left
+      // there, in its own view.
+      if (
+        !mobile &&
+        (!target ||
+          !inspectorWasShown(
+            roamgateLocalStorage,
+            connectionClient.connectionId,
+            workspaceId,
+          ))
+      ) {
+        if (current?.open) {
+          inspectorReturnFocusRef.current = null;
+          commitInspectorState({ ...current, open: false }, false);
+        }
         activateTerminalSurface();
         return;
       }
-      const snapshot = store.get();
       const explicitPane = originPane
         ? snapshot.panes.find(
             (candidate) => candidate.pane_id === originPane.pane_id,
@@ -2490,12 +2527,18 @@ export default function App() {
         activateSessionSurface(routedPane ?? null);
         return;
       }
-      if (!current) return;
       const historyPane = paneHasAgentHistory(routedPane)
         ? routedPane
         : workspacePanes.find(paneHasAgentHistory);
+      const shownView =
+        !mobile && target
+          ? readInspectorPreferences(
+              roamgateLocalStorage,
+              resourceScopeForWorkspace(connectionClient.connectionId, target),
+            ).view
+          : (current?.view ?? "files");
       const view =
-        current.view === "history" && !historyPane ? "files" : current.view;
+        shownView === "history" && !historyPane ? "files" : shownView;
       openInspector(view, workspaceId, {
         focusInspector: false,
         originPaneId:
@@ -2503,7 +2546,14 @@ export default function App() {
           (view === "history" ? historyPane?.pane_id : undefined),
       });
     },
-    [activateSessionSurface, activateTerminalSurface, mobile, openInspector],
+    [
+      activateSessionSurface,
+      activateTerminalSurface,
+      commitInspectorState,
+      connectionClient.connectionId,
+      mobile,
+      openInspector,
+    ],
   );
   const toggleFileExplorer = useCallback(() => {
     const snapshot = store.get();
@@ -2909,12 +2959,22 @@ export default function App() {
     (index = paneJumpIndexRef.current) => {
       const targetPaneId = paneJumpTargetId(paneJumpOptions, index);
       const source = paneJumpOptions[index]?.source;
-      closePaneJump(!targetPaneId);
-      if (!targetPaneId) return;
+      const connectionTarget = paneJumpConnectionTarget(paneJumpOptions, index);
+      closePaneJump(!targetPaneId && !connectionTarget);
+      if (!targetPaneId && !connectionTarget) return;
       if (!inspectorStateRef.current?.open) setMobileView("session");
-      if (source)
-        void openServerSession(source, source.workspaceId, targetPaneId);
-      else void store.focusPane(targetPaneId);
+      if (targetPaneId) {
+        if (source)
+          void openServerSession(source, source.workspaceId, targetPaneId);
+        else void store.focusPane(targetPaneId);
+        return;
+      }
+      if (connectionTarget) {
+        void store.jumpToConnectionPane(
+          connectionTarget.connectionId,
+          connectionTarget.paneId,
+        );
+      }
     },
     [closePaneJump, paneJumpOptions],
   );
@@ -2933,7 +2993,7 @@ export default function App() {
   // Typed search drops the held modifier: releasing it must keep the list open
   // instead of committing the way the recent switcher does.
   const openPaneJumpSearch = useCallback(() => {
-    if (store.get().panes.length === 0) return;
+    if (paneJumpOptions.length === 0) return;
     paneJumpReturnFocusRef.current =
       document.activeElement instanceof HTMLElement
         ? document.activeElement
@@ -2943,7 +3003,7 @@ export default function App() {
     setPaneJumpIndex(0);
     setPaneJumpSearch("");
     setPaneJumpOpen(true);
-  }, []);
+  }, [paneJumpOptions.length]);
   const changePaneJumpSearch = useCallback((value: string) => {
     paneJumpIndexRef.current = 0;
     setPaneJumpIndex(0);
@@ -3076,20 +3136,38 @@ export default function App() {
       }),
     );
   }, [annotationScope, annotationWorkspace, commitAnnotations, s.panes]);
+  // The workspace the inspector last followed a switch to: a switch shows
+  // or hides it as that workspace had it, a reload brings it back.
+  const inspectorFollowedRef = useRef<string | null>(null);
   useLayoutEffect(() => {
+    if (!focusedWorkspace || s.pendingFocusWorkspaceId) return;
+    const followed = `${connectionClient.connectionId}\n${focusedWorkspace.workspace_id}`;
+    const switched = inspectorFollowedRef.current !== followed;
+    inspectorFollowedRef.current = followed;
     const current = inspectorStateRef.current;
-    if (!current?.open || !focusedWorkspace || s.pendingFocusWorkspaceId) {
+    if (current?.open) {
+      const routedWorkspace = resolveWorkspaceForScope(
+        current.scope,
+        s.workspaces,
+      );
+      if (routedWorkspace?.workspace_id === focusedWorkspace.workspace_id)
+        return;
+    } else if (
+      mobile ||
+      !switched ||
+      !inspectorWasShown(
+        roamgateLocalStorage,
+        connectionClient.connectionId,
+        focusedWorkspace.workspace_id,
+      )
+    )
       return;
-    }
-    const routedWorkspace = resolveWorkspaceForScope(
-      current.scope,
-      s.workspaces,
-    );
-    if (routedWorkspace?.workspace_id === focusedWorkspace.workspace_id) return;
     keepInspectorForWorkspace(focusedWorkspace.workspace_id);
   }, [
+    connectionClient.connectionId,
     focusedWorkspace,
     keepInspectorForWorkspace,
+    mobile,
     s.pendingFocusWorkspaceId,
     s.workspaces,
   ]);
@@ -4056,7 +4134,7 @@ export default function App() {
     <div
       className={`app ${sidebarHidden && !mobile ? "sidebar-hidden" : ""} ${
         zenMode && !mobile ? "zen" : ""
-      } ${mobile && assistantVisible ? "assistant-view" : ""}`}
+      } ${zenMode && mobile ? "phone-zen" : ""} ${mobile && assistantVisible ? "assistant-view" : ""}`}
       data-mobile-more={mobile && mobileMoreOpen ? "open" : undefined}
     >
       <header className="topbar">
@@ -4247,6 +4325,20 @@ export default function App() {
               <span className="mobile-nav-label">
                 {activePaneChat ? "Terminal in pane" : "Chat in pane"}
               </span>
+            </button>
+          ) : null}
+          {zenMode ? (
+            // Zen hides the top bar and its Settings, where Zen is turned on.
+            <button
+              type="button"
+              aria-label="Exit Zen mode"
+              onClick={() => {
+                setMobileMoreOpen(false);
+                applyZenMode(false);
+              }}
+            >
+              <Minimize2 size={16} />
+              <span className="mobile-nav-label">Exit Zen mode</span>
             </button>
           ) : null}
         </nav>
@@ -4695,11 +4787,15 @@ export default function App() {
           onMoreOpenChange={setMobileMoreOpen}
         />
       ) : null}
-      <CreateWorkspaceDialog
-        open={createWorkspaceScope !== null}
-        allServers={createWorkspaceScope === true}
-        onClose={() => setCreateWorkspaceScope(null)}
-      />
+      {createWorkspaceScope !== null ? (
+        <Suspense fallback={null}>
+          <CreateWorkspaceDialog
+            open
+            allServers={createWorkspaceScope === true}
+            onClose={() => setCreateWorkspaceScope(null)}
+          />
+        </Suspense>
+      ) : null}
       {/* Before the tooltip layer, which shares the modal z-index. */}
       {shortcutCheatSheetOpen && !mobile ? (
         <Suspense fallback={null}>
@@ -4707,7 +4803,11 @@ export default function App() {
         </Suspense>
       ) : null}
       <GlobalTooltip />
-      {viewportDebugEnabled ? <ViewportDebugOverlay /> : null}
+      {viewportDebugEnabled ? (
+        <Suspense fallback={null}>
+          <ViewportDebugOverlay />
+        </Suspense>
+      ) : null}
       <PopupOverlay
         terminalTheme={terminalTheme}
         terminalFontFamily={terminalFontFamily}

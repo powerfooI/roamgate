@@ -1,3 +1,4 @@
+import type { ClaudeQueueState } from "../../../server/src/agent/session-types";
 import type {
   HistoryCursor,
   HistoryEntry,
@@ -17,6 +18,7 @@ export type AgentHistory = {
   tab_id: string;
   updated_at: string;
   path: string;
+  claude_queue?: ClaudeQueueState;
   cursor: HistoryCursor;
   messages: HistoryEntry[];
 };
