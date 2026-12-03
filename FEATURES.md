@@ -2764,7 +2764,9 @@ search the same way. See
 - An open page reloads itself when the server serves another frontend build:
   checked when it reconnects or comes back to the foreground, every five
   minutes, and when voice chat fails. Message box drafts (attached images
-  included) come back after it. It waits for uploads and submissions to finish,
+  included) come back after it; a draft the browser could not save, its box
+  shown or not, holds it until sent or cleared. It waits for uploads and
+  submissions to finish,
   a pause in typing, and a pause in a voice call (the call goes on); an open
   dialog closes with it once the page has been left alone two minutes, and
   text typed elsewhere holds it until cleared. While it waits, a notice says

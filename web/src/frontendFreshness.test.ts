@@ -33,6 +33,7 @@ import {
   beginTerminalComposerUpload,
   finishTerminalComposerUpload,
   terminalComposerDraftKey,
+  writeTerminalComposerDraft,
 } from "./terminalComposer";
 
 const globalsUsed = [
@@ -222,6 +223,28 @@ test("pending uploads delay a reload even with an empty composer", async () => {
   }
 });
 
+test("a draft the browser did not keep holds the reload, its box shown or not", async () => {
+  const tab = page("/assets/index-old.js");
+  activateTerminalComposerDraftScope("freshness", 1);
+  const key = terminalComposerDraftKey("freshness", 1, "unmounted");
+  // No storage in this test: the draft is in memory only.
+  writeTerminalComposerDraft(key, "still in memory");
+  try {
+    tab.serve("/assets/index-new.js");
+    await tab.reconnect();
+    expect(frontendFreshnessState().notice).toBe(
+      "unsaved text to be sent or cleared",
+    );
+    expect(tab.reloads()).toBe(0);
+    writeTerminalComposerDraft(key, "");
+    tab.box.dispatchEvent(new BrowserEvent("focusout", { bubbles: true }));
+    await tab.settle();
+    expect(tab.reloads()).toBe(1);
+  } finally {
+    writeTerminalComposerDraft(key, "");
+  }
+});
+
 test("cleanup prevents an in-flight check from reloading", async () => {
   page("/assets/index-old.js");
   for (const stop of stops.splice(0)) stop();
@@ -395,7 +418,7 @@ test("an empty chat box shown with its placeholder does not hold the reload", as
 test("a composer's draft is kept by the browser and does not hold the reload", async () => {
   const tab = page("/assets/index-old.js");
   const composer = document.createElement("div");
-  composer.setAttribute("data-draft-saved", "true");
+  composer.setAttribute("data-composer-draft", "");
   const box = codeMirror("[Image #1] what is this?");
   composer.append(box);
   document.body.append(composer);

@@ -679,6 +679,30 @@ test("logout clears every stored draft while reading each stored key once", asyn
   expect(keyReads).toBeLessThanOrEqual(2 * saved);
 });
 
+test("a draft holds the reload when storage refuses its latest text", async () => {
+  const { local, session } = storage();
+  const drafts = await freshDrafts();
+  const key = activate(drafts);
+  drafts.writeTerminalComposerDraft(key, "older saved text");
+  expect(drafts.hasUnsavedTerminalComposerDraft()).toBe(false);
+  const writeSession = session.setItem;
+  const writeLocal = local.setItem;
+  session.setItem = () => {
+    throw new Error("quota exceeded");
+  };
+  // The older session value still shadows even a successful local write.
+  drafts.writeTerminalComposerDraft(key, "new local text");
+  expect(drafts.hasUnsavedTerminalComposerDraft()).toBe(true);
+  local.setItem = session.setItem;
+  drafts.writeTerminalComposerDraft(key, "only in memory");
+  expect(drafts.readTerminalComposerDraft(key)).toBe("only in memory");
+  expect(drafts.hasUnsavedTerminalComposerDraft()).toBe(true);
+  session.setItem = writeSession;
+  local.setItem = writeLocal;
+  drafts.writeTerminalComposerDraft(key, "only in memory");
+  expect(drafts.hasUnsavedTerminalComposerDraft()).toBe(false);
+});
+
 test("a box of no connection (Ranger's chat) gets its draft back after a reload", async () => {
   const { local } = storage();
   const before = await freshDrafts();

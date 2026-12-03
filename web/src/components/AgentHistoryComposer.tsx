@@ -53,7 +53,6 @@ import {
   terminalComposerUploadCount,
   writeTerminalComposerDraft,
   writeTerminalComposerSelection,
-  terminalComposerDraftSaved,
 } from "../terminalComposer";
 import { terminalUploadedPathsText } from "../terminalFileDrop";
 import { messageImagePieces } from "../chatImages";
@@ -811,8 +810,8 @@ export function AgentHistoryComposer({
         if (files.length) void uploadImages(files, "any");
         else onError("This chat takes images only.");
       }}
-      // Its draft outlives a reload: a newer build need not wait for it.
-      data-draft-saved={terminalComposerDraftSaved(draftKey) || undefined}
+      // Its draft is checked apart (hasUnsavedTerminalComposerDraft), shown or not.
+      data-composer-draft=""
       onKeyDownCapture={(event) => {
         if (!picker.keys(event) && !onNextPromptKeys(event))
           onCommandKeys(event);

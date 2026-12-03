@@ -1,7 +1,10 @@
 import { bridge } from "./api";
 import { isCompanionVoice } from "./companionCall";
 import { callCompanion } from "./companionCallOpen";
-import { terminalComposerBusy } from "./terminalComposer";
+import {
+  hasUnsavedTerminalComposerDraft,
+  terminalComposerBusy,
+} from "./terminalComposer";
 import {
   rememberCallForReload,
   takeCallAfterReload,
@@ -140,14 +143,15 @@ export function editableText(field: Element): string {
 
 /**
  * Whether a field the user typed in holds text a reload would lose. The
- * composers keep their drafts in the browser (`data-draft-saved`), and
- * fields the page filled in itself (settings) lose nothing either.
+ * composers' drafts (`data-composer-draft`) are checked apart, shown or not
+ * (hasUnsavedTerminalComposerDraft), and fields the page filled in itself
+ * (settings) lose nothing either.
  */
 function unsavedText(typed: WeakSet<Element>): boolean {
   return [
     ...document.querySelectorAll("input, textarea, [contenteditable]"),
   ].some((field) => {
-    if (!typed.has(field) || field.closest("[data-draft-saved]")) return false;
+    if (!typed.has(field) || field.closest("[data-composer-draft]")) return false;
     if (
       field instanceof HTMLInputElement ||
       field instanceof HTMLTextAreaElement
@@ -247,7 +251,7 @@ export function startFrontendFreshness({
   const situation = (call: ReloadSituation["call"]): ReloadSituation => ({
     call,
     sending: terminalComposerBusy(),
-    unsaved: unsavedText(typed),
+    unsaved: hasUnsavedTerminalComposerDraft() || unsavedText(typed),
     typing: now() - lastKey < TYPING_QUIET_MS,
     dialog: !!document.querySelector('[role="dialog"], [role="alertdialog"]'),
   });

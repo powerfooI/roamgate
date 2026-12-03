@@ -244,6 +244,31 @@ export function terminalComposerDraftSaved(key: string): boolean {
   return draftStorageKeys.has(key);
 }
 
+/**
+ * Whether a draft, its box shown or not, holds text the browser did not
+ * keep: its connection's scope is not active yet, or storage refused its
+ * latest text. A reload would lose it.
+ */
+export function hasUnsavedTerminalComposerDraft(): boolean {
+  synchronizeDraftLogout();
+  for (const [key, text] of drafts) {
+    if (!text) continue;
+    const storageKey = draftStorageKeys.get(key);
+    if (!storageKey) return true;
+    try {
+      // What a reload reads back: session storage shadows local storage.
+      if (
+        (roamgateSessionStorage.getItem(storageKey) ??
+          roamgateLocalStorage.getItem(storageKey)) !== text
+      )
+        return true;
+    } catch {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function readTerminalComposerDraft(key: string): string {
   synchronizeDraftLogout();
   adoptFreeDraft(key);
