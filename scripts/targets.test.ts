@@ -145,7 +145,10 @@ function checkRustWorkflow(file: string) {
       if (!step.uses || step.uses.startsWith("./.github/actions/")) continue;
       expect(step.uses).toMatch(/^[\w-]+\/[\w/-]+@[a-f0-9]{40}$/);
       if (step.uses.startsWith("actions/checkout@")) {
-        expect(step.with).toEqual({ "persist-credentials": false });
+        // A reusable workflow checks out the commit its caller names.
+        const { ref, ...options } = step.with ?? {};
+        expect(options).toEqual({ "persist-credentials": false });
+        if (ref !== undefined) expect(ref).toBe("${{ inputs.ref }}");
       }
     }
   }

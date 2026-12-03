@@ -22,6 +22,11 @@ on:
         description: The name of the package's artifact
         required: true
         type: string
+      ref:
+        description: The commit to build; the caller's own when empty
+        required: false
+        type: string
+        default: ""
       retention-days:
         description: How long the artifacts stay
         required: false
@@ -45,6 +50,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       # Bun compiles the Pi sidecar roamgate-pi from the workspace's
       # packages for the target.
@@ -95,6 +101,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:

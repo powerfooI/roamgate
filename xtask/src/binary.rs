@@ -75,6 +75,11 @@ fn pe(bytes: &[u8]) -> Option<Kind> {
         0xaa64 => "arm64",
         _ => return None,
     };
+    // An executable image (IMAGE_FILE_EXECUTABLE_IMAGE), not a DLL
+    // (IMAGE_FILE_DLL).
+    if u16_le(bytes, header + 22)? & 0x2002 != 0x0002 {
+        return None;
+    }
     // PE32+ optional header.
     if u16_le(bytes, header + 24)? != 0x20b {
         return None;
@@ -124,6 +129,32 @@ mod tests {
                 "x64"
             }
         );
+    }
+
+    /// A PE header at 0x40 with the given machine, characteristics and
+    /// optional header magic.
+    fn pe_image(machine: u16, characteristics: u16, magic: u16) -> Vec<u8> {
+        let mut bytes = vec![0u8; 0x40 + 26];
+        bytes[..2].copy_from_slice(b"MZ");
+        bytes[0x3c..0x40].copy_from_slice(&0x40u32.to_le_bytes());
+        bytes[0x40..0x44].copy_from_slice(b"PE\0\0");
+        bytes[0x44..0x46].copy_from_slice(&machine.to_le_bytes());
+        bytes[0x56..0x58].copy_from_slice(&characteristics.to_le_bytes());
+        bytes[0x58..0x5a].copy_from_slice(&magic.to_le_bytes());
+        bytes
+    }
+
+    #[test]
+    fn reads_windows_executables_only() {
+        let x64 = kind(&pe_image(0x8664, 0x0022, 0x20b)).unwrap();
+        assert_eq!((x64.os, x64.arch), ("win32", "x64"));
+        let arm64 = kind(&pe_image(0xaa64, 0x0022, 0x20b)).unwrap();
+        assert_eq!((arm64.os, arm64.arch), ("win32", "arm64"));
+        // A DLL, an image that is not executable, a PE32 one, another machine.
+        assert!(kind(&pe_image(0x8664, 0x2022, 0x20b)).is_err());
+        assert!(kind(&pe_image(0x8664, 0x0020, 0x20b)).is_err());
+        assert!(kind(&pe_image(0x8664, 0x0022, 0x10b)).is_err());
+        assert!(kind(&pe_image(0x014c, 0x0022, 0x20b)).is_err());
     }
 
     #[test]
