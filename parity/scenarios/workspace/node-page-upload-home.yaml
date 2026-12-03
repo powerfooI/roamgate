@@ -1,0 +1,87 @@
+name: a node page's pasted image uploads to its home cross-origin, many in a row
+family: file
+description: >
+  A page a node served (the Mac's, on its own origin) sends a connection
+  the home serves (the desktop's) its pasted image at the home's
+  /api/connections/<id>/upload-image, by absolute URL with the home's
+  cookie: the home answers the node origin (settings `node_pages`) with
+  CORS on the upload too, and stages each of several large screenshots in
+  a row byte for byte. (The page once refused such an upload itself,
+  "invalid upload origin", as not its own origin.)
+server:
+  env:
+    ROAMGATE_SETTINGS_PATH: "${ROOT}/settings.json"
+  files:
+    "${ROOT}/settings.json":
+      mode: "0600"
+      json:
+        version: 1
+        node_pages:
+          mac: { origin: "https://mac.example.ts.net", managed: true }
+  herdr:
+    workspaces: [{ workspace_id: w1, label: repo }]
+    panes:
+      [{ pane_id: p1, workspace_id: w1, cwd: "${ROOT}/repo", focused: true }]
+steps:
+  - sh: >
+      mkdir -p repo &&
+      head -c 9000000 /dev/urandom > one.png &&
+      head -c 7000000 /dev/urandom > two.png &&
+      head -c 11000000 /dev/urandom > three.png
+  - login: {}
+  - http: POST /api/connections/legacy-default/upload-image
+    body_file: "${ROOT}/one.png"
+    headers:
+      {
+        origin: "https://mac.example.ts.net",
+        content-type: image/png,
+        x-image-ext: png,
+      }
+    expect:
+      status: 200
+      headers:
+        {
+          access-control-allow-origin: "https://mac.example.ts.net",
+          access-control-allow-credentials: "true",
+        }
+      json: { remote: false, path: "{{re:\\.png$}}" }
+    save: { one: /json/path }
+  - http: POST /api/connections/legacy-default/upload-image
+    body_file: "${ROOT}/two.png"
+    headers:
+      {
+        origin: "https://mac.example.ts.net",
+        content-type: image/png,
+        x-image-ext: png,
+      }
+    expect:
+      status: 200
+      headers: { access-control-allow-origin: "https://mac.example.ts.net" }
+      json: { path: "{{re:\\.png$}}" }
+    save: { two: /json/path }
+  - http: POST /api/connections/legacy-default/upload-image
+    body_file: "${ROOT}/three.png"
+    headers:
+      {
+        origin: "https://mac.example.ts.net",
+        content-type: image/png,
+        x-image-ext: png,
+      }
+    expect:
+      status: 200
+      headers: { access-control-allow-origin: "https://mac.example.ts.net" }
+      json: { path: "{{re:\\.png$}}" }
+    save: { three: /json/path }
+  - sh: cmp one.png "${one}" && cmp two.png "${two}" && cmp three.png "${three}"
+  # Another origin's upload is still staged for a session (the cookie is
+  # the gate), but its answer is not readable there: no CORS headers.
+  - http: POST /api/connections/legacy-default/upload-image
+    text: "x"
+    headers:
+      {
+        origin: "https://evil.example",
+        content-type: image/png,
+        x-image-ext: png,
+      }
+    expect:
+      { status: 200, headers: { access-control-allow-origin: "{{absent}}" } }

@@ -37,6 +37,7 @@ import { askCompanion, callCompanion } from "../companionCallOpen";
 import { voiceFronting } from "../voiceFrontFlag";
 import { logoutBrowserSession } from "../api";
 import { connectionHttpPath } from "../connectionHttp";
+import { isPageHttpOrigin } from "../httpRoute";
 import { useLayoutPreferences } from "../layoutPreferences";
 import { shortcutLabel, useShortcutPreferences } from "../shortcutPreferences";
 import { shallowEqual, store, useStoreSelector } from "../store";
@@ -259,7 +260,7 @@ export function ConfigMenu({
         ),
         window.location.origin,
       );
-      if (url.origin === window.location.origin)
+      if (isPageHttpOrigin(url.origin))
         fetch(url, { credentials: "same-origin", cache: "no-store" })
           .then((r) => (r.ok ? r.json() : null))
           .catch(() => null)

@@ -179,7 +179,9 @@ sockets (`web/src/routedBridge.ts`, each an ordinary `Bridge`):
   per tab on the home too.
 - HTTP routes follow the same split (`web/src/httpRoute.ts`): the node's
   connection's scoped routes go to the node, every other `/api/` route to the
-  home, which answers its node origins with CORS.
+  home, which answers its node origins with CORS. A connection's requests
+  the page sends itself (an image or file upload, a file deletion) go to
+  either origin, and to no other.
 
 Pages without a node advertisement keep one socket and their own origin.
 

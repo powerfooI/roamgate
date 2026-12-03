@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 import type { ConnectionClient } from "./api";
+import { setHttpRouter } from "./httpRoute";
 import {
   UPLOAD_RETRY_MS,
   uploadTerminalFile,
@@ -26,6 +27,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  setHttpRouter(null);
   globalThis.fetch = originalFetch;
   if (originalWindow) {
     Object.defineProperty(globalThis, "window", originalWindow);
@@ -49,6 +51,43 @@ describe("terminal image upload responses", () => {
       "/api/connections/conn-a/terminal-upload?connection_generation=3&filename=a+file.txt",
     );
   });
+  test("uploads to the home a node page routes the connection to", async () => {
+    const home = "https://home.example";
+    setHttpRouter(
+      (path) => `${home}${path}`,
+      () => [home],
+    );
+    let requested = "";
+    globalThis.fetch = (async (url: URL) => {
+      requested = url.toString();
+      return Response.json({ path: "/tmp/image.png" });
+    }) as unknown as typeof fetch;
+
+    await expect(uploadTerminalImage(client, image)).resolves.toBe(
+      "/tmp/image.png",
+    );
+    expect(requested).toBe(
+      `${home}/api/connections/conn-a/upload-image?connection_generation=3`,
+    );
+  });
+
+  test("refuses an origin neither the page nor its router names", async () => {
+    setHttpRouter(
+      (path) => `https://elsewhere.example${path}`,
+      () => ["https://home.example"],
+    );
+    let fetched = false;
+    globalThis.fetch = (async () => {
+      fetched = true;
+      return Response.json({ path: "/tmp/image.png" });
+    }) as unknown as typeof fetch;
+
+    await expect(uploadTerminalImage(client, image)).rejects.toThrow(
+      "invalid upload origin",
+    );
+    expect(fetched).toBe(false);
+  });
+
   test("returns a validated path", async () => {
     globalThis.fetch = (async () =>
       Response.json({ path: "/tmp/image.png" })) as unknown as typeof fetch;

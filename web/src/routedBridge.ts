@@ -246,7 +246,10 @@ export class RoutedBridge {
   private routeHttpThroughHome(node: NodeAdvertisement): void {
     if (this.httpRouted) return;
     this.httpRouted = true;
-    setHttpRouter((path) => this.routeHttp(path));
+    setHttpRouter(
+      (path) => this.routeHttp(path),
+      () => [(this.node ?? this.announced ?? node).home],
+    );
     installHomeFetch(node.home, (path) => this.routeHttp(path));
   }
 

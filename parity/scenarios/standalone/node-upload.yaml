@@ -1,0 +1,33 @@
+name: a node page's pasted image for the node's own connection uploads to the node
+family: standalone
+description: >
+  A node page sends its own connection's (`local`) pasted image to the
+  node that served it, same-origin: the node stages each of several large
+  screenshots in a row byte for byte, as a home does for its connections.
+platforms: [linux, macos]
+server:
+  command: node
+  args: [--listen, "127.0.0.1:0", --home, "https://home.example/"]
+  clock: false
+  herdr:
+    endpoint: true
+    workspaces: [{ workspace_id: w1, label: repo }]
+    panes:
+      [{ pane_id: p1, workspace_id: w1, cwd: "${ROOT}/repo", focused: true }]
+steps:
+  - sh: >
+      mkdir -p repo &&
+      head -c 9000000 /dev/urandom > one.png &&
+      head -c 11000000 /dev/urandom > two.png
+  - login: {}
+  - http: POST /api/connections/local/upload-image
+    body_file: "${ROOT}/one.png"
+    headers: { content-type: image/png, x-image-ext: png }
+    expect: { status: 200, json: { remote: false, path: "{{re:\\.png$}}" } }
+    save: { one: /json/path }
+  - http: POST /api/connections/local/upload-image
+    body_file: "${ROOT}/two.png"
+    headers: { content-type: image/png, x-image-ext: png }
+    expect: { status: 200, json: { remote: false, path: "{{re:\\.png$}}" } }
+    save: { two: /json/path }
+  - sh: cmp one.png "${one}" && cmp two.png "${two}"

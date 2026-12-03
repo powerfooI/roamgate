@@ -1,6 +1,7 @@
 import { roamgateLocalStorage } from "../browserStorage";
 import type { ConnectionClient } from "../api";
 import { connectionHttpPath } from "../connectionHttp";
+import { isPageHttpOrigin } from "../httpRoute";
 import { connectionStorageKey } from "../connectionStorage";
 import { gitDiffCode, type GitDiffCode } from "../gitDiffStatus";
 import { retireGitDiffSummaryResource } from "../gitDiffSummaryStore";
@@ -593,8 +594,7 @@ export async function uploadExplorerFile(
     ),
     window.location.origin,
   );
-  if (url.origin !== window.location.origin)
-    throw new Error("invalid upload origin");
+  if (!isPageHttpOrigin(url.origin)) throw new Error("invalid upload origin");
   url.searchParams.set("workspace_id", workspaceId);
   url.searchParams.set("directory", directory);
   url.searchParams.set("filename", file.name);
@@ -636,8 +636,7 @@ export async function deleteExplorerEntry(
     ),
     window.location.origin,
   );
-  if (url.origin !== window.location.origin)
-    throw new Error("invalid delete origin");
+  if (!isPageHttpOrigin(url.origin)) throw new Error("invalid delete origin");
   url.searchParams.set("workspace_id", workspaceId);
   url.searchParams.set("path", path);
   const response = await fetch(url, { method: "POST" });

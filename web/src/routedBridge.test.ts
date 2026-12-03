@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Bridge, type ConnectionStatus, type TerminalPush } from "./api";
-import { routeHttpUrl, setHttpRouter } from "./httpRoute";
+import { isPageHttpOrigin, routeHttpUrl, setHttpRouter } from "./httpRoute";
 import { copyKey } from "./nodeOffline";
 import {
   conversationHolds,
@@ -770,6 +770,10 @@ describe("a node page", () => {
     expect(routeHttpUrl("/api/history")).toBe(`${HOME}/api/history`);
     expect(routeHttpUrl("/api/health")).toBe("/api/health");
     expect(routeHttpUrl("/assets/app.js")).toBe("/assets/app.js");
+    // An upload or a file deletion may go to the page or to its home.
+    expect(isPageHttpOrigin(PAGE)).toBe(true);
+    expect(isPageHttpOrigin(HOME)).toBe(true);
+    expect(isPageHttpOrigin("https://elsewhere.example")).toBe(false);
     await fetch("/api/history");
     await fetch("/api/health", { credentials: "same-origin" });
     expect(fetched[0]).toMatchObject({

@@ -1,5 +1,6 @@
 import type { ConnectionClient } from "./api";
 import { connectionHttpPath } from "./connectionHttp";
+import { isPageHttpOrigin } from "./httpRoute";
 
 /**
  * Uploads an image through the connection's HTTP endpoint and returns the
@@ -61,7 +62,7 @@ async function uploadTerminalPayload(
   if (endpoint === "/terminal-upload") {
     uploadUrl.searchParams.set("filename", file.name);
   }
-  if (uploadUrl.origin !== window.location.origin) {
+  if (!isPageHttpOrigin(uploadUrl.origin)) {
     throw new Error("invalid upload origin");
   }
   const res = await fetchRetried(client, uploadUrl, {
