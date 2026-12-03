@@ -932,10 +932,11 @@ impl SshSessions {
     }
 
     /// Runs a host command inside its destination's session limit (see the
-    /// module and ssh-sessions.ts `runSshCommand`): over a master it runs
-    /// the mux-only form, retrying a refused session over the master after
-    /// SSH_REFUSED_RETRY_DELAYS_MS and then on a connection of its own; a
-    /// read reruns once cold when its master died under it; with a
+    /// module and ssh-sessions.ts `runSshCommand`): over a master a read
+    /// runs the mux-only form, retrying a refused session over the master
+    /// after SSH_REFUSED_RETRY_DELAYS_MS and then on a connection of its
+    /// own, and reruns once cold when its master died under it; a write
+    /// runs once, with OpenSSH's own fallback, its result verbatim; with a
     /// deadline the remote command ends SSH_REMOTE_GRACE_S after it.
     /// `run` gets each attempt and what is left of the budget.
     pub async fn run<T, E, F, Fut>(
@@ -987,6 +988,13 @@ impl SshSessions {
         Fut: Future<Output = Result<T, E>>,
     {
         let signal = wait.signal.as_ref();
+        check(signal)?;
+        // A command can exit 255 after running and print the same stderr as
+        // OpenSSH itself. Writes leave connection setup to OpenSSH and get
+        // its result verbatim, never replayed here.
+        if !route.retry_safe {
+            return attempts.attempt(&command.unrouted(), run).await;
+        }
         let mux_only = route.mux_only.as_ref().map(|argv| SshCommand {
             argv: argv.clone(),
             annotation: command.annotation.clone(),
@@ -1028,7 +1036,8 @@ impl SshSessions {
                 && result.code() == 255
                 && MUX_FALLBACK_STDERR.is_match(result.stderr())
             {
-                // The socket is gone: the command never started.
+                // Read-only command: retry without depending on the
+                // control socket.
                 mux.release();
                 check(signal)?;
                 return Ok(clean(attempts.attempt(&route.cold, run).await?));
@@ -1038,8 +1047,7 @@ impl SshSessions {
             {
                 self.note_master_served(path);
             }
-            if route.retry_safe
-                && result.code() == 255
+            if result.code() == 255
                 && !MUX_FALLBACK_STDERR.is_match(result.stderr())
                 && let Some(path) = &route.control_path
                 && self.master_died(path).await

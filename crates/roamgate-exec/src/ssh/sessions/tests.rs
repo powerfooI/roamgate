@@ -354,7 +354,7 @@ async fn does_not_retry_when_openssh_already_fell_back_to_its_own_login() {
 async fn runs_over_the_master_without_openssh_own_fallback_login() {
     let sessions = sessions();
     let _master = fake_master(&sessions, "muxonly-box");
-    let command = cmd(&sessions, "muxonly-box", "true");
+    let command = read(&sessions, "muxonly-box", "true");
     let runs = runs();
     let seen = runs.clone();
     let _: Result<Out> = sessions
@@ -378,10 +378,10 @@ async fn runs_over_the_master_without_openssh_own_fallback_login() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn runs_a_command_whose_master_socket_is_gone_on_its_own_connection() {
+async fn runs_a_read_whose_master_socket_is_gone_on_its_own_connection() {
     let sessions = sessions();
     let _master = fake_master(&sessions, "gone-box");
-    let command = cmd(&sessions, "gone-box", "git worktree add ../next");
+    let command = read(&sessions, "gone-box", "git status");
     let runs = runs();
     let seen = runs.clone();
     let result: Result<Out> = sessions
@@ -411,6 +411,35 @@ async fn runs_a_command_whose_master_socket_is_gone_on_its_own_connection() {
     assert!(!runs[1].contains(&"-S".to_owned()));
 }
 
+#[tokio::test(start_paused = true)]
+async fn never_replays_a_write_that_exits_255_with_mux_diagnostics() {
+    let sessions = sessions();
+    let _master = fake_master(&sessions, "write-box");
+    let command = cmd(&sessions, "write-box", "git worktree add ../next");
+    assert!(command.contains("-S"));
+    assert!(!command.contains("ProxyCommand=false"));
+    for stderr in [
+        REFUSED,
+        "Control socket connect(/tmp/x/m.ctl): No such file or directory",
+    ] {
+        let runs = runs();
+        let seen = runs.clone();
+        let result: Result<Out> = sessions
+            .run(
+                &command,
+                |attempt, _| {
+                    seen.lock().unwrap().push(attempt.argv);
+                    async move { Ok(out(255, stderr)) }
+                },
+                &SshSessionWait::default(),
+            )
+            .await;
+        assert_eq!(*runs.lock().unwrap(), vec![command.argv.clone()]);
+        // Verbatim: OpenSSH's lines are the write's result, not noise.
+        assert_eq!(result.unwrap(), out(255, stderr));
+    }
+}
+
 /// A run function answering `answer(run number, argv)`.
 fn scripted(
     runs: &Runs,
@@ -428,7 +457,7 @@ fn scripted(
 async fn retries_a_refused_session_over_the_master_after_a_short_wait() {
     let sessions = sessions();
     let _master = fake_master(&sessions, "refuse-box");
-    let command = cmd(&sessions, "refuse-box", "touch made");
+    let command = read(&sessions, "refuse-box", "true");
     let runs = runs();
     let run = scripted(&runs, |index, _| {
         if index < 3 {
@@ -462,7 +491,7 @@ async fn retries_a_refused_session_over_the_master_after_a_short_wait() {
 async fn runs_a_session_refused_every_time_on_its_own_connection_at_last() {
     let sessions = sessions();
     let _master = fake_master(&sessions, "always-refused-box");
-    let command = cmd(&sessions, "always-refused-box", "true");
+    let command = read(&sessions, "always-refused-box", "true");
     let runs = runs();
     let run = scripted(&runs, |_, argv| {
         if argv.iter().any(|arg| arg == "-S") {
@@ -510,7 +539,7 @@ async fn gives_no_new_slot_for_a_while_after_a_refusal() {
     });
     let refused = {
         let sessions = sessions.clone();
-        let command = cmd(&sessions, "cooldown-box", "true");
+        let command = read(&sessions, "cooldown-box", "true");
         tokio::spawn(async move {
             sessions
                 .run(&command, run, &SshSessionWait::default())

@@ -247,11 +247,10 @@ impl SshSessions {
                 let mut argv = vec!["ssh".to_owned(), "-S".into(), path.clone()];
                 argv.extend(policy.iter().cloned());
                 argv.push(command.into());
-                // The runner runs this one: a session the master cannot open
-                // fails instead of logging in on its own, so it waits and
-                // retries over the master. Windows' OpenSSH runs no POSIX
-                // `false`.
-                let mux_only = (!self.is_windows()).then(|| {
+                // Only retry-safe commands disable OpenSSH's pre-execution
+                // fallback: the runner waits and retries a refused session
+                // over the master. Windows' OpenSSH runs no POSIX `false`.
+                let mux_only = (retry_safe && !self.is_windows()).then(|| {
                     let mut mux = vec!["ssh".to_owned(), "-S".into(), path.clone()];
                     mux.extend(strings(&SSH_MUX_ONLY_ARGS));
                     mux.extend(policy.iter().cloned());
