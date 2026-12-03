@@ -4,12 +4,15 @@ import { routeHttpUrl, setHttpRouter } from "./httpRoute";
 import { copyKey } from "./nodeOffline";
 import {
   conversationHolds,
+  heldEntries,
+  heldInAgentList,
   missesSession,
   nodeServesEvent,
   nodeServesMethod,
   paneAgentRead,
   parseNodeAdvertisement,
   sharesSiteWithHome,
+  withHeldEntries,
 } from "./nodeRouting";
 import {
   HOME_UNREACHABLE_MESSAGE,
@@ -472,6 +475,102 @@ describe("a node page", () => {
     );
     fire(client.call("agent_session.get", { pane_id: "p3" }));
     expect(node.last("agent_session.get")?.params).toEqual({ pane_id: "p3" });
+  });
+
+  test("shows the panes conversation mode holds in the node's lists as the home does", async () => {
+    const { bridge, node, home, local } = await nodePage();
+    bridge.setActiveConnection("local");
+    const headless = {
+      source: "roamgate:headless",
+      agent: "claude",
+      kind: "id",
+      value: "s1",
+    };
+    const homeAgent = {
+      pane_id: "p1",
+      agent: "claude",
+      agent_status: "working",
+      agent_session: headless,
+    };
+    const homePane = { ...homeAgent, workspace_id: "w1" };
+    let homeAgents: unknown[] = [homeAgent, { pane_id: "p9", agent: "pi" }];
+    home.answers.set("agent.list", () => ({ agents: homeAgents }));
+    home.answers.set("pane.list", () => ({
+      panes: [homePane, { pane_id: "p2", workspace_id: "w1" }],
+    }));
+    node.answers.set("agent.list", () => ({
+      agents: [{ pane_id: "p2", agent: "codex", agent_status: "idle" }],
+    }));
+    node.answers.set("pane.list", () => ({
+      panes: [
+        {
+          pane_id: "p1",
+          workspace_id: "w1",
+          agent: "claude",
+          agent_status: "idle",
+        },
+        { pane_id: "p2", workspace_id: "w1", agent: "codex" },
+      ],
+    }));
+    const events: string[] = [];
+    bridge.onEvent((push) =>
+      events.push(`${push.event}@${push.connection_generation}`),
+    );
+    // The first read is the node's; the home's lists, read behind it, show
+    // a held pane: the page is told to read its lists again.
+    expect((await bridge.readConnection("local", "agent.list")).agents).toEqual(
+      [{ pane_id: "p2", agent: "codex", agent_status: "idle" }],
+    );
+    await flush();
+    await flush();
+    expect(events).toContain(`roamgate.held_panes_changed@${local}`);
+    // Now the held pane is the home's, in both lists; the others the node's.
+    expect((await bridge.readConnection("local", "agent.list")).agents).toEqual(
+      [{ pane_id: "p2", agent: "codex", agent_status: "idle" }, homeAgent],
+    );
+    const panes = await bridge
+      .connection("local", local)
+      .call("pane.list", { workspace_id: "w1" });
+    expect(panes.panes).toEqual([
+      homePane,
+      { pane_id: "p2", workspace_id: "w1", agent: "codex" },
+    ]);
+    // Its session reads are the home's too.
+    fire(
+      bridge
+        .connection("local", local)
+        .call("agent_session.get", { pane_id: "p1" }),
+    );
+    expect(home.last("agent_session.get")?.params).toEqual({ pane_id: "p1" });
+    // Unchanged on the home: no other read is asked.
+    await flush();
+    await flush();
+    const told = events.filter((e) => e.startsWith("roamgate.held")).length;
+    homeAgents = [{ ...homeAgent, agent_status: "idle" }];
+    await bridge.readConnection("local", "agent.list");
+    await flush();
+    await flush();
+    expect(events.filter((e) => e.startsWith("roamgate.held")).length).toBe(
+      told + 1,
+    );
+    expect(
+      (await bridge.readConnection("local", "agent.list")).agents[1]
+        .agent_status,
+    ).toBe("idle");
+    // Handed back to its terminal: the node's entry again.
+    homeAgents = [];
+    await flush();
+    await flush();
+    home.receive({
+      connection_id: "local",
+      connection_generation: 3,
+      event: "agent_chat.lease",
+      data: { pane_id: "p1", owner: "terminal", session_id: "s1" },
+    });
+    homeAgents = [];
+    expect((await bridge.readConnection("local", "agent.list")).agents).toEqual(
+      [{ pane_id: "p2", agent: "codex", agent_status: "idle" }],
+    );
   });
 
   test("falls back to the home for the node's connection while the node's socket is down, and back", async () => {
@@ -1151,6 +1250,27 @@ describe("the routing table", () => {
     expect(conversationHolds({ owner: "conversation" })).toBe(true);
     expect(conversationHolds({ owner: "terminal" })).toBe(false);
     expect(conversationHolds({})).toBeNull();
+  });
+
+  test("puts the home's entries of held panes in a node's lists", () => {
+    const held = new Set(["p1"]);
+    const homeAgents = {
+      agents: [
+        { pane_id: "p1", agent_session: { source: "roamgate:headless" } },
+        { pane_id: "p2", agent_session: { source: "claude" } },
+      ],
+    };
+    expect(heldInAgentList(homeAgents)).toEqual(["p1"]);
+    const home = heldEntries(held, homeAgents, {
+      panes: [{ pane_id: "p1", agent_status: "working" }, { pane_id: "p2" }],
+    });
+    expect(
+      withHeldEntries("pane.get", { pane: { pane_id: "p1" } }, home),
+    ).toEqual({ pane: { pane_id: "p1", agent_status: "working" } });
+    const other = { pane: { pane_id: "p2" } };
+    expect(withHeldEntries("pane.get", other, home)).toBe(other);
+    const tabs = { tabs: [] };
+    expect(withHeldEntries("tab.list", tabs, home)).toBe(tabs);
   });
 
   test("takes Herdr events from the node and the home's own events from the home", () => {

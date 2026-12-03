@@ -125,6 +125,110 @@ export function conversationHolds(state: unknown): boolean | null {
   return null;
 }
 
+/** The session source the home gives a pane conversation mode holds. */
+const HELD_SESSION_SOURCE = "roamgate:headless";
+
+type Entry = Record<string, unknown>;
+
+function entriesOf(answer: unknown, key: string): Entry[] | null {
+  if (!answer || typeof answer !== "object") return null;
+  const list = (answer as Record<string, unknown>)[key];
+  return Array.isArray(list) ? (list as Entry[]) : null;
+}
+
+function paneOf(entry: unknown): string | null {
+  if (!entry || typeof entry !== "object") return null;
+  const pane = (entry as Entry).pane_id;
+  return typeof pane === "string" ? pane : null;
+}
+
+/** The panes the home's agent list shows conversation mode holding. */
+export function heldInAgentList(answer: unknown): string[] {
+  return (entriesOf(answer, "agents") ?? []).flatMap((entry) => {
+    const session = entry.agent_session as Entry | undefined;
+    const pane = paneOf(entry);
+    return pane && session?.source === HELD_SESSION_SOURCE ? [pane] : [];
+  });
+}
+
+/** The home's entries of the held panes, by list. */
+export interface HeldEntries {
+  /** From the home's `agent.list`. */
+  agents: ReadonlyMap<string, Entry>;
+  /** From the home's `pane.list`. */
+  panes: ReadonlyMap<string, Entry>;
+}
+
+/** The home's entries of `held` in its agent and pane lists. */
+export function heldEntries(
+  held: ReadonlySet<string>,
+  agentList: unknown,
+  paneList: unknown,
+): HeldEntries {
+  const pick = (list: Entry[] | null) =>
+    new Map(
+      (list ?? []).flatMap((entry) => {
+        const pane = paneOf(entry);
+        return pane && held.has(pane) ? [[pane, entry] as const] : [];
+      }),
+    );
+  return {
+    agents: pick(entriesOf(agentList, "agents")),
+    panes: pick(entriesOf(paneList, "panes")),
+  };
+}
+
+/**
+ * A node's list answer (`agent.list`, `pane.list`, `pane.get`) with the
+ * panes conversation mode holds as the home shows them: the home's entry in
+ * place of the node's, and in `agent.list` the held panes the node's Herdr
+ * does not list as agents. Other answers, and panes the home did not list,
+ * are the node's.
+ */
+export function withHeldEntries(
+  method: string,
+  answer: unknown,
+  home: HeldEntries,
+): unknown {
+  if (!answer || typeof answer !== "object") return answer;
+  const record = answer as Entry;
+  const over = (entries: ReadonlyMap<string, Entry>) => (entry: Entry) => {
+    const pane = paneOf(entry);
+    return (pane && entries.get(pane)) || entry;
+  };
+  if (method === "agent.list") {
+    const agents = entriesOf(answer, "agents");
+    if (!agents || home.agents.size === 0) return answer;
+    const listed = new Set(agents.map(paneOf));
+    const missing = [...home.agents].flatMap(([pane, entry]) =>
+      listed.has(pane) ? [] : [entry],
+    );
+    return {
+      ...record,
+      agents: [...agents.map(over(home.agents)), ...missing],
+    };
+  }
+  if (method === "pane.list") {
+    const panes = entriesOf(answer, "panes");
+    if (!panes || home.panes.size === 0) return answer;
+    return { ...record, panes: panes.map(over(home.panes)) };
+  }
+  if (method === "pane.get") {
+    const pane = record.pane;
+    if (!pane || typeof pane !== "object") return answer;
+    const shown = over(home.panes)(pane as Entry);
+    return shown === pane ? answer : { ...record, pane: shown };
+  }
+  return answer;
+}
+
+/** Whether `method` is a list a node page shows held panes in. */
+export function heldListMethod(method: string): boolean {
+  return (
+    method === "agent.list" || method === "pane.list" || method === "pane.get"
+  );
+}
+
 /**
  * Event prefixes of the node's connection that come from the home even while
  * the node's socket is up: what the home alone does for that connection

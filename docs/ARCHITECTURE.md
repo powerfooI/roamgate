@@ -110,7 +110,13 @@ sockets (`web/src/routedBridge.ts`, each an ordinary `Bridge`):
   from a node answer `missing_session` the home answers with a session;
   their agent session reads, history subscription and
   `agent_history.changed` pushes then come from the home, back to the node
-  once the pane is handed back to its terminal.
+  once the pane is handed back to its terminal. In the node's agent and pane
+  lists such a pane is the home's entry (its agent, status and session as
+  conversation mode has them), from the home's own lists, read behind each
+  of the node's; the home's agent list showing a pane's session as
+  `roamgate:headless` also marks it held. When they change the page is told
+  (`roamgate.held_panes_changed`, the page's own event) and reads its lists
+  again.
 - Each socket keeps its own runtime generations. The page sees one
   generation for the node's connection, which changes with the socket that
   serves it: when the node's socket drops (or its hello is incompatible) the

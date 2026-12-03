@@ -26,6 +26,10 @@ import type {
 import { setHttpRouter } from "./httpRoute";
 import {
   conversationHolds,
+  type HeldEntries,
+  heldEntries,
+  heldInAgentList,
+  heldListMethod,
   homeSocketUrl,
   missesSession,
   paneAgentRead,
@@ -36,6 +40,7 @@ import {
   nodeServesHttpPath,
   nodeServesMethod,
   parseNodeAdvertisement,
+  withHeldEntries,
 } from "./nodeRouting";
 import {
   CATALOG_KEY,
@@ -196,6 +201,11 @@ export class RoutedBridge {
   private readonly heldPanes = new Set<string>();
   /** The node's panes whose history the page follows, with their params. */
   private readonly historyWatches = new Map<string, Record<string, unknown>>();
+  /** The home's agent and pane list entries of the held panes. */
+  private homeHeld: HeldEntries = { agents: new Map(), panes: new Map() };
+  /** The home's lists being read for them, and whether to read again. */
+  private homeHeldRead: Promise<void> | null = null;
+  private homeHeldAgain = false;
   private homeFailed = false;
   private homeReach: HomeReach = "connecting";
   private homeProbing = false;
@@ -518,9 +528,82 @@ export class RoutedBridge {
     if (this._mode === "node" && target !== this.page)
       return this.whileHomeAway(method, connectionId, {});
     const answer = target.readConnection(connectionId, method);
-    return target === this.home
-      ? this.keepCopy(answer, method, connectionId, {})
-      : answer;
+    if (target === this.home)
+      return this.keepCopy(answer, method, connectionId, {});
+    return this.nodeList(connectionId, method, answer);
+  }
+
+  /**
+   * A list of the node's connection the node answered, with the panes
+   * conversation mode holds as the home shows them (their agent, status
+   * and session are the home's). The home's lists are read again behind
+   * it: a held pane they show changed, the page reads its lists again.
+   */
+  private nodeList(
+    connectionId: string,
+    method: string,
+    answer: Promise<any>,
+  ): Promise<any> {
+    if (
+      !this.node ||
+      connectionId !== this.node.connection_id ||
+      !heldListMethod(method)
+    )
+      return answer;
+    this.readHomeHeld();
+    return answer.then((value) =>
+      this._mode === "home"
+        ? withHeldEntries(method, value, this.homeHeld)
+        : value,
+    );
+  }
+
+  /** Reads the home's lists of the node's connection for its held panes. */
+  private readHomeHeld(): void {
+    if (!this.node || this._mode !== "home" || !this.home) return;
+    if (this.homeHeldRead) {
+      this.homeHeldAgain = true;
+      return;
+    }
+    const local = this.node.connection_id;
+    const real = this.homeGenerations.get(local);
+    if (real === undefined) return;
+    const client = this.home.connection(local, real);
+    this.homeHeldRead = Promise.all([
+      client.call("agent.list", {}),
+      client.call("pane.list", {}),
+    ])
+      .then(([agents, panes]) => {
+        for (const pane of heldInAgentList(agents)) this.setHeld(pane, true);
+        const before = JSON.stringify(this.heldShown(this.homeHeld));
+        this.homeHeld = heldEntries(this.heldPanes, agents, panes);
+        if (JSON.stringify(this.heldShown(this.homeHeld)) !== before)
+          this.emitHeldChanged();
+      })
+      .catch(() => {})
+      .finally(() => {
+        this.homeHeldRead = null;
+        if (this.homeHeldAgain) {
+          this.homeHeldAgain = false;
+          this.readHomeHeld();
+        }
+      });
+  }
+
+  private heldShown(entries: HeldEntries): unknown {
+    return [[...entries.agents], [...entries.panes]];
+  }
+
+  /** Tells the page its node's lists changed: it reads them again. */
+  private emitHeldChanged(): void {
+    if (!this.node) return;
+    const changed: HerdrEventMsg = {
+      connection_id: this.node.connection_id,
+      connection_generation: this.localGeneration,
+      event: "roamgate.held_panes_changed",
+      data: {},
+    };
+    this.eventHandlers.forEach((handler) => handler(changed));
   }
 
   callConnection(
@@ -796,8 +879,10 @@ export class RoutedBridge {
     send: (target: Bridge) => Promise<any>,
   ): Promise<any> {
     const target = this.socketFor(connectionId, method, params);
-    const answer = send(target);
-    if (!this.node || connectionId !== this.node.connection_id) return answer;
+    const sent = send(target);
+    if (!this.node || connectionId !== this.node.connection_id) return sent;
+    const answer =
+      target === this.page ? this.nodeList(connectionId, method, sent) : sent;
     const pane =
       typeof params.pane_id === "string" && params.pane_id.length > 0
         ? params.pane_id
@@ -838,7 +923,15 @@ export class RoutedBridge {
     if (held === this.heldPanes.has(pane)) return;
     const before = this.homeHoldsPane(pane);
     if (held) this.heldPanes.add(pane);
-    else this.heldPanes.delete(pane);
+    else {
+      this.heldPanes.delete(pane);
+      const without = (entries: HeldEntries["agents"]) =>
+        new Map([...entries].filter(([each]) => each !== pane));
+      this.homeHeld = {
+        agents: without(this.homeHeld.agents),
+        panes: without(this.homeHeld.panes),
+      };
+    }
     const after = this.homeHoldsPane(pane);
     if (before === after || !this.home || !this.nodeRouteUp()) return;
     const local = this.node.connection_id;

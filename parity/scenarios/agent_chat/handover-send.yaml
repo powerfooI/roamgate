@@ -199,3 +199,23 @@ steps:
               headless_pid: "{{integer}}",
               headless_session_ids: [11111111-2222-4333-8444-555555555555],
             }
+  # The lists show the held pane as conversation mode's Claude, with its
+  # session: a node page takes such entries for its own lists.
+  - call: agent.list
+    reply:
+      {
+        agents:
+          [
+            {
+              pane_id: p1,
+              agent: claude,
+              agent_session:
+                {
+                  source: "roamgate:headless",
+                  agent: claude,
+                  kind: id,
+                  value: 11111111-2222-4333-8444-555555555555,
+                },
+            },
+          ],
+      }
