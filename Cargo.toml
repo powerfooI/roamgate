@@ -19,7 +19,7 @@ exclude = ["scripts/bench-terminal", "voice/helper"]
 
 [workspace.package]
 # The release version, bumped with package.json by scripts/prepare-release.ts.
-version = "0.8.15"
+version = "0.8.16"
 edition = "2024"
 license = "MIT"
 publish = false
