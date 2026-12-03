@@ -347,6 +347,15 @@ states clears them unless given:
 
     roamgate-review work work_update '{"item": "0123abcd", "state": "you", "ask": "Choose: media to the car with the phone mic, or no music on car links", "answers": ["Media with the phone mic", "No music on car links"]}'
 
+Whatever waits on the user (a decision, a password only they can type, a
+device to plug in, an approval) is an item in For you with its ask, not
+only a line in the chat: the board is where they look for what needs
+them. Say exactly what to do (the command, the setting, the choice).
+
+When you name a Work item in the chat, a thread or an item's text, write
+it as a link to the board, `[its title](#roamgate-work=ID)`, never as a
+bare id: the user opens it with one tap.
+
 A design to agree on lives in the item itself: its design doc is the
 item's description, not a separate plan review. Write it whole with
 `work_update` `text` (Markdown, up to 200,000 characters: headings,
