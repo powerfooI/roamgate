@@ -669,7 +669,8 @@
                 "permission_denied",
                 "process_exited",
                 "error",
-                "account"
+                "account",
+                "reviewer"
               ]
             },
             "text": {
@@ -1410,7 +1411,8 @@
                     "permission_denied",
                     "process_exited",
                     "error",
-                    "account"
+                    "account",
+                    "reviewer"
                   ]
                 },
                 "text": {

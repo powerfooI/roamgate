@@ -18,7 +18,9 @@ import {
  * "context": what Codex says of its environment (codex-injected.ts);
  * "continuation": the history another agent left, given to the agent a
  * conversation moved to; "permission": Roamgate telling the agent that a
- * permission it asked for went unanswered and was denied.
+ * permission it asked for went unanswered and was denied; "reviewer": the
+ * permission reviewer's decision in an agent's automatic mode (a live
+ * line of the chat, never in a transcript).
  */
 export type InjectedKind =
   | "report"
@@ -29,7 +31,8 @@ export type InjectedKind =
   | "rewound"
   | "context"
   | "continuation"
-  | "permission";
+  | "permission"
+  | "reviewer";
 
 export type InjectedNotice = {
   kind: InjectedKind;

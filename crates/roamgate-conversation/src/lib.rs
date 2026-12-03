@@ -24,6 +24,7 @@ pub mod images;
 pub mod lease;
 pub mod pane_child;
 pub mod prompt_pane;
+pub mod reviewer;
 pub mod rewind_scan;
 pub mod rpc;
 pub mod service;

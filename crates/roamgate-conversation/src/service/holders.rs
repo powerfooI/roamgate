@@ -12,7 +12,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::recover::holder_gone_lease;
 use super::{Inner, obj_of, sv};
-use crate::driver::{BoxFuture, HeadlessProcess, StartOptions};
+use crate::driver::{BoxFuture, CodecHints, HeadlessProcess, StartOptions};
 use crate::handover::SuspendedSpec;
 use crate::headless::{HeadlessSpawnOptions, SpawnHeadless};
 use crate::holder::{HolderReply, HolderShell, hold_reply, refused_reply, resume_reply};
@@ -315,6 +315,12 @@ impl Inner {
             .resume_profile_for(&spawn.session_id, agent)
             .and_then(|command| command.model.clone());
         let profile = self.profile_of_for(&spawn.pane_id, &spawn.session_id, agent)?;
+        let hints = if spawn.attach_only {
+            CodecHints::default()
+        } else {
+            self.codec_hints(driver.protocol.as_ref(), &terminal_args, profile.as_ref())
+                .await
+        };
         let command = driver.protocol.start_command(&StartOptions {
             session_id: spawn.session_id.clone(),
             pane_id: Some(spawn.pane_id.clone()),
@@ -329,9 +335,37 @@ impl Inner {
                 attach_only: spawn.attach_only,
                 signal: spawn.signal.clone(),
                 timeout_ms: None,
+                hints,
             })
             .await
             .map_err(|error| error.message)
+    }
+
+    /// What a new process's codec is told: the mode its session is to
+    /// run in, from the TUI's flags, else from the agent's own setting on
+    /// the pane's host (an account's home when its profile names one).
+    async fn codec_hints(
+        &self,
+        protocol: &dyn crate::driver::ProtocolDriver,
+        flags: &[String],
+        profile: Option<&crate::driver::StartProfile>,
+    ) -> CodecHints {
+        let mut mode = protocol.start_mode(flags, None);
+        if mode.is_none()
+            && let (Some(file), Some(read)) =
+                (protocol.mode_settings_file(), &self.options.read_home_file)
+        {
+            let home = profile.and_then(|profile| {
+                profile
+                    .env
+                    .iter()
+                    .find(|(key, _)| key == "HOME")
+                    .map(|(_, value)| value.clone())
+            });
+            let text = read(file.to_owned(), home).await;
+            mode = protocol.start_mode(flags, text.as_deref());
+        }
+        CodecHints { mode }
     }
 
     /// Whether Herdr shows the pane without its holder.

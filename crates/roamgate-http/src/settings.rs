@@ -248,7 +248,10 @@ impl SettingsService {
                 let known = |key: &str| {
                     matches!(
                         key,
-                        "idle_stop_minutes" | "permission_timeout_seconds" | "fallback_agent"
+                        "idle_stop_minutes"
+                            | "permission_timeout_seconds"
+                            | "fallback_agent"
+                            | "permission_reviewer"
                     )
                 };
                 let valid = !params_map.is_empty()
@@ -261,15 +264,19 @@ impl SettingsService {
                         .is_none_or(|seconds| is_permission_timeout_seconds(Some(seconds)))
                     && params_map
                         .get("fallback_agent")
-                        .is_none_or(|agent| is_fallback_agent(Some(agent)));
+                        .is_none_or(|agent| is_fallback_agent(Some(agent)))
+                    && params_map
+                        .get("permission_reviewer")
+                        .is_none_or(Value::is_boolean);
                 if !valid {
                     return Err(format!(
-                        "settings.conversation.update takes idle_stop_minutes (a whole number of minutes from 0, never, to {MAX_IDLE_STOP_MINUTES}), permission_timeout_seconds (a whole number of seconds from 0, never, to {MAX_PERMISSION_TIMEOUT_SECONDS}) and fallback_agent (claude, agy or null)"
+                        "settings.conversation.update takes idle_stop_minutes (a whole number of minutes from 0, never, to {MAX_IDLE_STOP_MINUTES}), permission_timeout_seconds (a whole number of seconds from 0, never, to {MAX_PERMISSION_TIMEOUT_SECONDS}) fallback_agent (claude, agy or null) and permission_reviewer (a boolean)"
                     ));
                 }
                 let minutes = params_map.get("idle_stop_minutes").cloned();
                 let seconds = params_map.get("permission_timeout_seconds").cloned();
                 let fallback = params_map.get("fallback_agent").cloned();
+                let reviewer = params_map.get("permission_reviewer").cloned();
                 let written = self
                     .write(|current| {
                         let mut conversation = current
@@ -282,6 +289,9 @@ impl SettingsService {
                         }
                         if let Some(seconds) = seconds {
                             conversation.insert("permission_timeout_seconds".into(), seconds);
+                        }
+                        if let Some(reviewer) = reviewer {
+                            conversation.insert("permission_reviewer".into(), reviewer);
                         }
                         if let Some(fallback) = fallback {
                             if fallback.is_null() {
@@ -480,6 +490,7 @@ fn conversation_reply(settings: &Settings) -> Value {
     let mut result = json!({
         "idle_stop_minutes": settings.conversation_idle_stop_minutes(),
         "permission_timeout_seconds": settings.conversation_permission_timeout_seconds(),
+        "permission_reviewer": settings.conversation_permission_reviewer(),
     });
     if let Some(fallback) = settings.conversation_fallback_agent() {
         result["fallback_agent"] = json!(fallback);

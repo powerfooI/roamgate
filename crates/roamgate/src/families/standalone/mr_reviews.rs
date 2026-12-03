@@ -13,10 +13,7 @@ use roamgate_agents::extract::stable_stringify;
 use roamgate_agents::js::Obj;
 use roamgate_channel::family::FamilyContext;
 use roamgate_channel::protocol::RpcError;
-use roamgate_connections::agent_profiles::store::{
-    as_command, command_env, command_for_session, helper_command, profile_for_session,
-};
-use roamgate_exec::process::Command;
+use roamgate_connections::agent_profiles::store::{command_for_session, profile_for_session};
 use roamgate_forge::review::cli::truthy;
 use roamgate_git::shell::shell_command;
 use roamgate_mr_reviews::fetchers::{FetchCall, FetchError, InboxFetchers};
@@ -528,75 +525,20 @@ async fn run_model(cx: &FamilyContext, args: &Value) -> Result<Value, RpcError> 
         ));
     };
     let started = cx.clock.now();
-    let settings = super::super::settings::read_shared(cx).await;
-    let raw = Value::Object(settings.as_map().clone());
-    static WARNED: AtomicBool = AtomicBool::new(false);
-    let log = super::logger(&cx.clock, "bridge");
-    let helper = helper_command(None, Some(&raw), &home(), &WARNED, |error| {
-        log.info(
-            "the default profile cannot be used; helpers run plain claude",
-            Some(&super::fields(json!({"error": error}))),
-        );
-    });
-    let command = as_command(Some(&helper));
-    let base: indexmap::IndexMap<String, String> =
-        roamgate_claude::background::background_claude_env(std::env::vars())
-            .into_iter()
-            .collect();
-    let env = command_env(&command, &base);
-    let mut process = Command::new([
-        command.program.clone(),
-        "-p".into(),
-        "--model".into(),
-        model.to_owned(),
-        "--output-format".into(),
-        "json".into(),
-        "--tools".into(),
-        String::new(),
-        "--safe-mode".into(),
-        "--strict-mcp-config".into(),
-        "--no-session-persistence".into(),
-        "--system-prompt".into(),
-        system.to_owned(),
-    ])
-    .cwd(std::env::temp_dir())
-    .env_clear()
-    .stdin(prompt.as_bytes().to_vec())
-    .timeout(MODEL_TIMEOUT);
-    for (key, value) in env {
-        process = process.env(key, value);
-    }
-    let output = roamgate_exec::process::ProcessRunner::new(cx.clock.clone())
-        .run(&process)
-        .await
-        .map_err(|error| RpcError::new(error.to_string()))?;
-    let (stdout, stderr) = (output.stdout_text(), output.stderr_text());
-    if output.code != 0 {
-        let said = if stderr.is_empty() { &stdout } else { &stderr };
-        let said = roamgate_agents::js::trim(said);
-        let tail: String = {
-            let units: Vec<u16> = said.encode_utf16().collect();
-            let from = units.len().saturating_sub(300);
-            String::from_utf16_lossy(&units[from..])
-        };
-        return Err(RpcError::new(format!(
-            "claude exited {}: {tail}",
-            output.code
-        )));
-    }
-    let answer: Value =
-        serde_json::from_str(&stdout).map_err(|error| RpcError::new(error.to_string()))?;
-    let result_text = |value: &Value| match value {
-        Value::Null => None,
-        Value::String(text) => Some(text.clone()),
-        other => Some(roamgate_agents::js::to_text(other)),
-    };
-    if truthy(Some(&answer["is_error"])) {
-        let said = result_text(&answer["result"]).unwrap_or_else(|| "error".into());
-        return Err(RpcError::new(roamgate_agents::js::head16(&said, 300)));
-    }
-    let mut out = json!({"text": result_text(&answer["result"]).unwrap_or_default()});
-    if let Some(cost) = answer["total_cost_usd"].as_f64() {
+    let answer = super::one_shot::run(
+        cx,
+        &super::one_shot::OneShot {
+            model,
+            system,
+            prompt,
+            effort: None,
+            timeout: MODEL_TIMEOUT,
+        },
+    )
+    .await
+    .map_err(RpcError::new)?;
+    let mut out = json!({"text": answer.text});
+    if let Some(cost) = answer.cost_usd {
         out["costUsd"] = json!(cost);
     }
     out["ms"] = json!(cx.clock.now() - started);

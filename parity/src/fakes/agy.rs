@@ -13,7 +13,11 @@
 //!   `session/cancel`) and `{"$delay_ms": n}`. A turn that does not answer
 //!   its prompt itself ends with `{"stopReason": "end_turn"}` (or
 //!   `"cancelled"` after a cancel). `session/set_model` and
-//!   `session/set_mode` answer `{}`.
+//!   `session/set_mode` answer `{}`. With `modes` (a list of mode ids),
+//!   a session starts in the first, `session/new` and `session/resume`
+//!   say so (`modes: {currentModeId, availableModes}`, as agy does), a
+//!   `session/set_mode` to one of them changes it, and turns may name
+//!   `{{mode}}`.
 //! - Run by a fake Herdr terminal pane (`PARITY_CLAUDE_TUI`), the TUI:
 //!   it stays until killed or its stdin closes.
 //! - Otherwise (`agy -p /usage ...`) a rule's answer, as every fake.
@@ -121,6 +125,28 @@ fn acp(script: &Script) -> i32 {
         .and_then(Value::as_str)
         .unwrap_or("gemini-fake")
         .to_owned();
+    let modes: Vec<String> = script
+        .extra
+        .get("modes")
+        .and_then(Value::as_array)
+        .map(|modes| {
+            modes
+                .iter()
+                .filter_map(|mode| mode.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut mode = modes.first().cloned().unwrap_or_default();
+    let ready = |session: &str, mode: &str| {
+        let mut result = json!({"sessionId": session, "models": {"currentModelId": model}});
+        if !modes.is_empty() {
+            result["modes"] = json!({
+                "currentModeId": mode,
+                "availableModes": modes.iter().map(|id| json!({"id": id, "name": id})).collect::<Vec<_>>(),
+            });
+        }
+        result
+    };
     let (sender, lines) = std::sync::mpsc::channel::<Value>();
     std::thread::spawn(move || {
         for line in std::io::stdin().lock().lines() {
@@ -153,11 +179,8 @@ fn acp(script: &Script) -> i32 {
             ),
             Some("session/new") => {
                 session = fresh.clone();
-                answer(
-                    &mut out,
-                    &id,
-                    json!({"sessionId": session, "models": {"currentModelId": model}}),
-                );
+                mode = modes.first().cloned().unwrap_or_default();
+                answer(&mut out, &id, ready(&session, &mode));
             }
             Some("session/resume" | "session/load") => {
                 session = message
@@ -165,13 +188,20 @@ fn acp(script: &Script) -> i32 {
                     .and_then(Value::as_str)
                     .unwrap_or(&fresh)
                     .to_owned();
-                answer(
-                    &mut out,
-                    &id,
-                    json!({"sessionId": session, "models": {"currentModelId": model}}),
-                );
+                mode = modes.first().cloned().unwrap_or_default();
+                answer(&mut out, &id, ready(&session, &mode));
             }
-            Some("session/set_model" | "session/set_mode") => answer(&mut out, &id, json!({})),
+            Some("session/set_mode") => {
+                let asked = message
+                    .pointer("/params/modeId")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                if modes.iter().any(|each| each == asked) {
+                    mode = asked.to_owned();
+                }
+                answer(&mut out, &id, json!({}));
+            }
+            Some("session/set_model") => answer(&mut out, &id, json!({})),
             Some("session/prompt") => {
                 let turn = match turns.get(next) {
                     Some(Value::Array(turn)) => turn.clone(),
@@ -226,6 +256,7 @@ fn acp(script: &Script) -> i32 {
                         ("prompt_id", prompt_id.as_str()),
                         ("user_text", text.as_str()),
                         ("response_outcome", outcome.as_str()),
+                        ("mode", mode.as_str()),
                     ];
                     let line = fill(entry, &vars);
                     answered |= line.get("id").is_some_and(|line_id| *line_id == id)

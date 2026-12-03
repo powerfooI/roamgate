@@ -252,6 +252,7 @@ fn start_command(work: &Path) -> Obj {
 
 fn start(work: &Path) -> HolderSpawn {
     HolderSpawn {
+        hints: Default::default(),
         command: start_command(work),
         attach_only: false,
         signal: None,
@@ -261,6 +262,7 @@ fn start(work: &Path) -> HolderSpawn {
 
 fn attach() -> HolderSpawn {
     HolderSpawn {
+        hints: Default::default(),
         command: Obj::new(),
         attach_only: true,
         signal: None,

@@ -483,6 +483,45 @@ async fn read_tail(
     Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
+/// How long reading an agent's setting on the pane's host may take.
+const HOME_FILE_TIMEOUT: Duration = Duration::from_secs(5);
+/// An agent's setting file larger than this is not read.
+const HOME_FILE_LIMIT: u64 = 1024 * 1024;
+
+/// A file under the home of the connection's host (`home` when given, an
+/// account's, else the user's): its text, or None.
+async fn read_home_file(ssh: Option<&SshArgv>, path: &str, home: Option<&str>) -> Option<String> {
+    if path.starts_with('/') || path.split('/').any(|part| part == "..") {
+        return None;
+    }
+    match ssh {
+        None => {
+            let base = home.map(PathBuf::from).unwrap_or_else(self::home);
+            let file = base.join(path);
+            let read = async {
+                let meta = tokio::fs::metadata(&file).await.ok()?;
+                if !meta.is_file() || meta.len() > HOME_FILE_LIMIT {
+                    return None;
+                }
+                tokio::fs::read_to_string(&file).await.ok()
+            };
+            tokio::time::timeout(HOME_FILE_TIMEOUT, read).await.ok()?
+        }
+        Some(ssh) => {
+            let base = match home {
+                Some(home) => sh_quote(home),
+                None => "\"$HOME\"".to_owned(),
+            };
+            let command = format!(
+                "f={base}/{}; [ -f \"$f\" ] && [ \"$(wc -c < \"$f\")\" -le {HOME_FILE_LIMIT} ] && cat \"$f\"",
+                sh_quote(path)
+            );
+            let (code, out) = run_argv(ssh.argv(&command), HOME_FILE_TIMEOUT).await.ok()?;
+            (code == 0).then(|| String::from_utf8_lossy(&out).into_owned())
+        }
+    }
+}
+
 async fn build_connection(
     cx: &FamilyContext,
     connection_id: Option<&str>,
@@ -774,6 +813,34 @@ async fn build_connection(
                 .and_then(|minutes| minutes.as_f64())
                 .unwrap_or(0.0)
             })
+        }));
+    }
+    {
+        let cx = cx.clone();
+        let id = id.clone();
+        options.review_permission = Some(Arc::new(move |system: String, prompt: String| {
+            let cx = cx.clone();
+            let id = id.clone();
+            Box::pin(async move {
+                let answer = cx
+                    .reverse(
+                        "conversation.host",
+                        json!({"op": "review_permission", "connection_id": id, "system": system, "prompt": prompt}),
+                    )
+                    .await
+                    .map_err(|error| error.message)?;
+                Ok(answer
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned))
+            })
+        }));
+    }
+    {
+        let ssh = ssh_argv.clone();
+        options.read_home_file = Some(Arc::new(move |path: String, home: Option<String>| {
+            let ssh = ssh.clone();
+            Box::pin(async move { read_home_file(ssh.as_deref(), &path, home.as_deref()).await })
         }));
     }
     {

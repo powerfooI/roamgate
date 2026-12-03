@@ -6,6 +6,33 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.85
+
+inventory: 36f33eb19e78972ba83e00a97ad667a1e289157977a39fe9e9c50b3c5bc7d378
+
+An AGY chat runs in the mode AGY is set to, and in its auto mode a
+permission reviewer judges what AGY still asks before the user is asked.
+
+- rpc `settings.conversation.get` and `settings.conversation.update`: new
+  `permission_reviewer` (boolean, default true; settings.json
+  `conversation.permission_reviewer`). Family: settings.
+- push `event:agent_chat.notice`: new kind `reviewer`, the permission
+  reviewer's decision ("Auto-approved by reviewer: <reason>", "Reviewer did
+  not approve, so you are asked: <reason>"). Family: agent_chat.
+- wire `conversation.host`: new op `review_permission {system, prompt}`
+  answering `{text}` (one bare `claude -p --model opus --effort low
+  --output-format json` through the default profile, 25 s), or null when
+  `conversation.permission_reviewer` is off. Family: conversation.
+- An AGY process's ACP session is put in the TUI's `--mode`, else the
+  `mode` of `.gemini/antigravity-cli/settings.json` under the home on the
+  pane's host (the account's `HOME` for an account profile; over SSH a `cat`
+  through the connection's command), with `session/set_mode` once the
+  session is ready, before any prompt, when `availableModes` offers it.
+  In `auto`, each `session/request_permission` goes to the reviewer
+  first: its approval answers `allow_once` (reused for the same tool and
+  input within the session); a refusal, an unreadable answer, an error or
+  20 s without one asks the user. Family: conversation.
+
 ## 1.84
 
 inventory: 36f33eb19e78972ba83e00a97ad667a1e289157977a39fe9e9c50b3c5bc7d378

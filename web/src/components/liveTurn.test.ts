@@ -26,6 +26,28 @@ const entry = (extra: Partial<HistoryEntry>): HistoryEntry => ({
 });
 
 describe("the live turn", () => {
+  test("the permission reviewer's decision is a one-line notice that stays its grace", () => {
+    const text = "Auto-approved by reviewer: runs the tests it was asked to";
+    const turn = play([
+      { type: "notice", kind: "reviewer", text },
+      { type: "notice", kind: "compact", text: "Compacting" },
+    ]);
+    expect(liveTurnEntries(turn)).toEqual([
+      expect.objectContaining({
+        role: "user",
+        kind: "message",
+        text,
+        injected: { kind: "reviewer", label: text },
+      }),
+    ]);
+    // No transcript has it: kept while the turn's items wait, then gone.
+    expect(reconcileLiveTurn(turn, [], 2000).items).toHaveLength(1);
+    const ended = { ...turn, endedAt: 1000 };
+    expect(
+      reconcileLiveTurn(ended, [], 1000 + LIVE_ITEM_GRACE_MS + 1).items,
+    ).toHaveLength(0);
+  });
+
   test("text grows token by token, keyed by message id and block index", () => {
     const turn = play([
       { type: "block_start", message_id: "m1", index: 0, block: "text" },

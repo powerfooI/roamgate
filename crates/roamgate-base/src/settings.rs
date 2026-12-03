@@ -296,6 +296,9 @@ fn normalize_conversation(raw: Option<&Value>) -> Option<Value> {
     {
         kept.insert("fallback_agent".into(), Value::String(agent.to_owned()));
     }
+    if let Some(reviewer) = object.get("permission_reviewer").and_then(Value::as_bool) {
+        kept.insert("permission_reviewer".into(), Value::Bool(reviewer));
+    }
     Some(Value::Object(kept))
 }
 
@@ -806,6 +809,17 @@ impl Settings {
                 .and_then(|conversation| conversation.get("permission_timeout_seconds")),
         )
         .unwrap_or(DEFAULT_PERMISSION_TIMEOUT_SECONDS)
+    }
+
+    /// Whether a conversation in a reviewed mode (AGY's auto) has its
+    /// permission requests judged by the reviewer model before the user
+    /// is asked (on by default).
+    pub fn conversation_permission_reviewer(&self) -> bool {
+        self.0
+            .get("conversation")
+            .and_then(|conversation| conversation.get("permission_reviewer"))
+            .and_then(Value::as_bool)
+            .unwrap_or(true)
     }
 
     /// The agent a conversation that hit its usage limit moves to, if

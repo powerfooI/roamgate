@@ -12,9 +12,14 @@ use roamgate_claude::conversation::claude::{
     DISMISSED_PERMISSION_MESSAGE, DISMISSED_QUESTION_MESSAGE,
 };
 use roamgate_claude::conversation::claude_driver;
-use roamgate_conversation::driver::{BoxFuture, HeadlessProcess, HolderPosition, Transcript};
+use roamgate_conversation::driver::{
+    BoxFuture, DriverCodec, DriverEvent, DriverMessage, DriverPrompt, HeadlessProcess,
+    HolderPosition, HolderStartCommand, InputKind, Object, ProtocolDriver, StartOptions,
+    Transcript, WrittenMessage,
+};
 use roamgate_conversation::headless::{HeadlessSpawnOptions, SpawnHeadless};
 use roamgate_conversation::images::ConversationImage;
+use roamgate_conversation::reviewer::ReviewPermission;
 use roamgate_conversation::session::{
     ConversationPrompt, ConversationSession, ResumeState, SessionOptions, is_spoken_stop,
 };
@@ -200,6 +205,10 @@ struct Setup {
     stop_wait_ms: Option<u64>,
     transcript: Option<ReadTranscript>,
     image_gate: Option<Arc<tokio::sync::Mutex<Option<oneshot::Receiver<()>>>>>,
+    /// A permission reviewer.
+    reviewer: Option<ReviewPermission>,
+    /// Claude's codec in a reviewed mode ("auto").
+    auto_mode: bool,
 }
 
 struct Context {
@@ -266,8 +275,13 @@ fn setup(options: Setup) -> Context {
         ask,
         read_image,
         Arc::new(TokioClock::starting_at(1_767_225_600_000)),
-        claude_driver().protocol,
+        if options.auto_mode {
+            Arc::new(InAutoMode(claude_driver().protocol)) as Arc<dyn ProtocolDriver>
+        } else {
+            claude_driver().protocol
+        },
     );
+    session_options.review_permission = options.reviewer;
     session_options.interrupt_wait_ms = 50;
     session_options.stop_wait_ms = options.stop_wait_ms.unwrap_or(50);
     session_options.queue = options.queue;
@@ -2557,4 +2571,219 @@ async fn gone_when_the_turn_starts_from_elsewhere_a_replayed_message() {
     context.proc().fake.push(json!({"type": "user", "message": {"role": "user", "content": "from the phone"}, "uuid": "u-9", "isReplay": true}));
     settle().await;
     assert_eq!(context.state()["next_prompt"], Value::Null);
+}
+
+// ------------------------------------------------------------ the permission reviewer
+
+/// Claude's driver with its codec always in a reviewed mode ("auto").
+struct InAutoMode(Arc<dyn ProtocolDriver>);
+
+struct AutoCodec(Box<dyn DriverCodec>);
+
+impl DriverCodec for AutoCodec {
+    fn line(&mut self, line: &str) -> Vec<DriverEvent> {
+        self.0.line(line)
+    }
+    fn save(&self) -> Value {
+        self.0.save()
+    }
+    fn restore(&mut self, state: &Value) {
+        self.0.restore(state)
+    }
+    fn message(&mut self, message: &DriverMessage) -> Vec<String> {
+        self.0.message(message)
+    }
+    fn interrupt(&mut self, request_id: &str) -> Vec<String> {
+        self.0.interrupt(request_id)
+    }
+    fn answer(&mut self, request: &DriverEvent, answer: Option<&Value>) -> Vec<String> {
+        self.0.answer(request, answer)
+    }
+    fn deny_unanswered(&mut self, request: &DriverEvent, message: &str) -> Option<Vec<String>> {
+        self.0.deny_unanswered(request, message)
+    }
+    fn request(&mut self, kind: &str, params: &Object, request_id: &str) -> Option<Vec<String>> {
+        self.0.request(kind, params, request_id)
+    }
+    fn reviewed_mode(&self) -> Option<String> {
+        Some("auto".into())
+    }
+}
+
+impl ProtocolDriver for InAutoMode {
+    fn agent(&self) -> &str {
+        self.0.agent()
+    }
+    fn display_name(&self) -> &str {
+        self.0.display_name()
+    }
+    fn capabilities(&self) -> Value {
+        self.0.capabilities()
+    }
+    fn start_command(&self, options: &StartOptions) -> HolderStartCommand {
+        self.0.start_command(options)
+    }
+    fn create_codec(&self) -> Box<dyn DriverCodec> {
+        Box::new(AutoCodec(self.0.create_codec()))
+    }
+    fn prompt_of(&self, request: &DriverEvent) -> DriverPrompt {
+        self.0.prompt_of(request)
+    }
+    fn input_kind(&self, line: &str) -> InputKind {
+        self.0.input_kind(line)
+    }
+    fn answer_kind(&self) -> &str {
+        self.0.answer_kind()
+    }
+    fn parse_written_message(&self, line: &str) -> Option<WrittenMessage> {
+        self.0.parse_written_message(line)
+    }
+}
+
+/// A reviewer answering `answer` (None: never), recording the prompts.
+fn reviewer(
+    answer: Option<Result<Option<String>, String>>,
+) -> (ReviewPermission, Arc<Mutex<Vec<String>>>) {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let record = seen.clone();
+    let review: ReviewPermission = Arc::new(move |system: String, prompt: String| {
+        assert!(system.contains("Answer with one JSON object"));
+        record.lock().unwrap().push(prompt);
+        let answer = answer.clone();
+        Box::pin(async move {
+            match answer {
+                Some(answer) => answer,
+                None => std::future::pending().await,
+            }
+        }) as BoxFuture<'static, Result<Option<String>, String>>
+    });
+    (review, seen)
+}
+
+async fn reviewed(
+    answer: Option<Result<Option<String>, String>>,
+    requests: &[&str],
+) -> (Context, Arc<Mutex<Vec<String>>>, Vec<Obj>) {
+    let (review, seen) = reviewer(answer);
+    let context = setup(Setup {
+        answer: Some(answer_with(Some(json!("deny")))),
+        reviewer: Some(review),
+        auto_mode: true,
+        ..Setup::default()
+    });
+    context.start_turn("Run the tests").await;
+    for id in requests {
+        context.proc().fake.push(permission(id));
+        settle().await;
+        tokio::time::sleep(Duration::from_secs(25)).await;
+        settle().await;
+    }
+    let responses = control_responses(&context.proc().fake);
+    (context, seen, responses)
+}
+
+fn notices(context: &Context) -> Vec<String> {
+    context
+        .events()
+        .into_iter()
+        .filter(|event| event["type"] == "notice" && event["kind"] == "reviewer")
+        .map(|event| event["text"].as_str().unwrap_or("").to_owned())
+        .collect()
+}
+
+fn behavior(response: &Obj) -> Value {
+    response["response"]["response"]["behavior"].clone()
+}
+
+#[tokio::test(start_paused = true)]
+async fn in_a_reviewed_mode_the_reviewer_s_approval_answers_and_is_said_in_the_chat() {
+    let (context, seen, responses) = reviewed(
+        Some(Ok(Some(
+            r#"{"decision":"allow","reason":"runs the tests it was asked to"}"#.into(),
+        ))),
+        &["cargo test", "cargo test"],
+    )
+    .await;
+    assert!(context.prompts.lock().unwrap().is_empty());
+    assert_eq!(responses.len(), 2);
+    assert!(responses.iter().all(|r| behavior(r) == "allow"));
+    // The same request again: approved without asking the reviewer.
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 1);
+    assert!(seen[0].contains("Mode: auto\nWorking directory: /work\n"));
+    assert!(seen[0].contains("Tool: Bash\n"));
+    assert!(seen[0].contains("\"command\": \"cargo test\""));
+    assert!(seen[0].contains("User: Run the tests\n"));
+    assert_eq!(
+        notices(&context),
+        vec![
+            "Auto-approved by reviewer: runs the tests it was asked to".to_owned(),
+            "Auto-approved by reviewer: the same request was approved earlier in this session"
+                .to_owned(),
+        ]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refusal_a_doubt_or_an_error_asks_the_user_saying_why() {
+    for (answer, said) in [
+        (
+            Ok(Some(
+                r#"{"decision":"ask","reason":"it deletes the repository"}"#.to_owned(),
+            )),
+            "Reviewer did not approve, so you are asked: it deletes the repository",
+        ),
+        (
+            Ok(Some("I think so".to_owned())),
+            "Reviewer did not approve, so you are asked: its answer could not be read",
+        ),
+        (
+            Err("claude exited 1".to_owned()),
+            "Reviewer did not approve, so you are asked: the reviewer failed: claude exited 1",
+        ),
+    ] {
+        let (context, seen, responses) = reviewed(Some(answer), &["rm -rf .", "rm -rf ."]).await;
+        // Refusals are not kept: the reviewer is asked each time.
+        assert_eq!(seen.lock().unwrap().len(), 2);
+        assert_eq!(context.prompts.lock().unwrap().len(), 2);
+        assert!(responses.iter().all(|r| behavior(r) == "deny"));
+        assert_eq!(notices(&context), vec![said.to_owned(), said.to_owned()]);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_reviewer_that_does_not_answer_in_time_leaves_it_to_the_user() {
+    let (context, _, responses) = reviewed(None, &["git push"]).await;
+    assert_eq!(context.prompts.lock().unwrap().len(), 1);
+    assert_eq!(behavior(&responses[0]), "deny");
+    assert_eq!(
+        notices(&context),
+        vec![
+            "Reviewer did not approve, so you are asked: it did not answer within 20 s".to_owned()
+        ]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_reviewer_turned_off_asks_the_user_with_nothing_said() {
+    let (context, seen, _) = reviewed(Some(Ok(None)), &["git status"]).await;
+    assert_eq!(seen.lock().unwrap().len(), 1);
+    assert_eq!(context.prompts.lock().unwrap().len(), 1);
+    assert!(notices(&context).is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn outside_a_reviewed_mode_the_reviewer_is_never_asked() {
+    let (review, seen) = reviewer(Some(Ok(Some(r#"{"decision":"allow"}"#.into()))));
+    // Claude's own codec has no reviewed mode.
+    let context = setup(Setup {
+        answer: Some(answer_with(Some(json!("allow")))),
+        reviewer: Some(review),
+        ..Setup::default()
+    });
+    context.start_turn("hi").await;
+    context.proc().fake.push(permission("ls"));
+    settle().await;
+    assert!(seen.lock().unwrap().is_empty());
+    assert_eq!(context.prompts.lock().unwrap().len(), 1);
 }

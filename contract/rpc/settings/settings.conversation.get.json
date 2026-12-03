@@ -20,10 +20,17 @@
       },
       "fallback_agent": {
         "enum": ["claude", "agy"]
+      },
+      "permission_reviewer": {
+        "type": "boolean"
       }
     },
     "additionalProperties": false,
-    "required": ["idle_stop_minutes", "permission_timeout_seconds"]
+    "required": [
+      "idle_stop_minutes",
+      "permission_timeout_seconds",
+      "permission_reviewer"
+    ]
   },
   "status": "typed"
 }

@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeftRight, Info, Moon, ShieldAlert } from "lucide-react";
+import {
+  ArrowLeftRight,
+  Info,
+  Moon,
+  ShieldAlert,
+  ShieldCheck,
+} from "lucide-react";
 import {
   CONVERSATION_AGENTS,
   type ConversationAgent,
@@ -49,6 +55,14 @@ export function idleStopOptions(current: number | null): ThemedSelectOption[] {
   }));
 }
 
+const PERMISSION_REVIEWER_DESCRIPTION =
+  "In an agent's automatic mode (AGY's auto), each permission it still asks " +
+  "for is first judged by a reviewer model (Opus, through your default " +
+  "profile) against the conversation's task and safety rules. Routine, " +
+  "in-scope work is approved, with a line in the chat saying why; anything " +
+  "destructive, out of scope or public, or a reviewer in doubt or too slow, " +
+  "asks you. Other modes always ask you.";
+
 const PERMISSION_TIMEOUT_DESCRIPTION =
   "A permission an agent in conversation mode asks for that nobody " +
   "answers this long is denied by Roamgate: the agent is told nobody " +
@@ -95,6 +109,7 @@ export function ConversationIdleSettings() {
   const [fallbackAgent, setFallbackAgent] = useState<ConversationAgent | null>(
     null,
   );
+  const [reviewer, setReviewer] = useState<boolean | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const sequence = useRef(0);
@@ -124,6 +139,11 @@ export function ConversationIdleSettings() {
           ? result.fallback_agent
           : null,
       );
+      setReviewer(
+        typeof result?.permission_reviewer === "boolean"
+          ? result.permission_reviewer
+          : null,
+      );
       setError(null);
     } catch (e) {
       if (
@@ -143,6 +163,7 @@ export function ConversationIdleSettings() {
     setSaving(false);
     setMinutes(null);
     setPermissionSeconds(null);
+    setReviewer(null);
     setError(null);
     if (ready) void load();
     return () => {
@@ -205,6 +226,41 @@ export function ConversationIdleSettings() {
       if (!isPermissionTimeoutSeconds(result?.permission_timeout_seconds))
         throw new Error("Invalid permission timeout setting");
       setPermissionSeconds(result.permission_timeout_seconds);
+    } catch (e) {
+      if (
+        !mounted.current ||
+        !client.isCurrent() ||
+        request !== sequence.current
+      )
+        return;
+      setError((e as Error).message);
+    } finally {
+      if (mounted.current && request === sequence.current) {
+        pending.current = false;
+        setSaving(false);
+      }
+    }
+  };
+
+  const saveReviewer = async (value: boolean) => {
+    if (pending.current || !client.isCurrent()) return;
+    pending.current = true;
+    setSaving(true);
+    setError(null);
+    const request = ++sequence.current;
+    try {
+      const result = await client.call("settings.conversation.update", {
+        permission_reviewer: value,
+      });
+      if (
+        !mounted.current ||
+        !client.isCurrent() ||
+        request !== sequence.current
+      )
+        return;
+      if (typeof result?.permission_reviewer !== "boolean")
+        throw new Error("Invalid permission reviewer setting");
+      setReviewer(result.permission_reviewer);
     } catch (e) {
       if (
         !mounted.current ||
@@ -360,6 +416,61 @@ export function ConversationIdleSettings() {
               void savePermissionTimeout(next);
           }}
         />
+      </div>
+      <div className="config-preference-row">
+        <span className="config-item-icon">
+          <ShieldCheck size={15} />
+        </span>
+        <div className="config-item-copy">
+          <div className="configuration-setting-label">
+            <strong id="permission-reviewer-label">
+              Review permissions in auto mode
+            </strong>
+            <Popover>
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  className="configuration-help"
+                  aria-label="About reviewing permissions in auto mode"
+                  title={PERMISSION_REVIEWER_DESCRIPTION}
+                >
+                  <Info size={14} aria-hidden="true" />
+                </button>
+              </PopoverTrigger>
+              <PopoverContent
+                className="configuration-help-content"
+                aria-label="About reviewing permissions in auto mode"
+                collisionPadding={12}
+              >
+                {PERMISSION_REVIEWER_DESCRIPTION}
+              </PopoverContent>
+            </Popover>
+          </div>
+          <span role="status" id="permission-reviewer-description">
+            {reviewer === null
+              ? minutes === null
+                ? ""
+                : "Unavailable"
+              : reviewer
+                ? "A reviewer model approves routine work first; you are asked when it does not"
+                : "Every permission request asks you"}
+          </span>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          id="permission-reviewer-toggle"
+          aria-labelledby="permission-reviewer-label"
+          aria-describedby="permission-reviewer-description"
+          aria-checked={reviewer === true}
+          disabled={reviewer === null || saving || !client.isCurrent()}
+          className={"settings-switch" + (reviewer ? " is-on" : "")}
+          onClick={() => {
+            if (reviewer !== null) void saveReviewer(!reviewer);
+          }}
+        >
+          <span />
+        </button>
       </div>
       <div className="config-preference-row">
         <span className="config-item-icon">

@@ -3178,6 +3178,40 @@ the turn, which the chat shows as an injected notice of kind `permission`.
 Questions keep `question_timeout_ms` (30 minutes) and the plain unanswered
 denial.
 
+### Session modes and the permission reviewer
+
+ACP starts every session in its default mode, whatever the agent's own
+settings say (`agy acp` has no `--mode`). Before a new process starts, the
+service works out the mode its session is to run in
+(`ProtocolDriver::start_mode`): the TUI's `--mode X`, else the `mode` of the
+file the driver names under the home (`mode_settings_file`: AGY's
+`.gemini/antigravity-cli/settings.json`; an account profile's `HOME` when it
+sets one), read on the pane's host (`ServiceOptions::read_home_file`: the
+file, or `cat` over the connection's SSH command; 5 s, 1 MiB, a failed read
+is no mode). The spawned process carries it as `CodecHints`, given to the
+codec it gets (`DriverCodec::hint`); AGY's codec sends `session/set_mode`
+once the session is ready, before any prompt, when the mode differs from
+`currentModeId` and `availableModes` offers it (its answer is the codec's
+own; a refusal leaves the mode the session started in).
+
+In a reviewed mode (`DriverCodec::reviewed_mode`: AGY's `auto`), each
+permission request the agent still sends is first judged by the permission
+reviewer (crates/roamgate-conversation `reviewer`): a bare `claude -p` on Opus
+at low effort through the default profile (the front's `conversation.host` op
+`review_permission`, the one-shot run `mr_reviews.run_model` also uses), given
+the agent, mode, cwd, the tool and its input and the conversation's last six
+turns, under rules that allow routine in-scope work and leave anything
+destructive, out of scope, leaving the machine, public under the user's name,
+system-wide or about the agent's own configuration to the user. Its one JSON
+object's `allow` answers the request (`allow_once`), reused for the same tool
+and input within the session; anything else (`ask`, an answer that does not
+parse, an error, no answer in 20 s) puts the card to the user as in every
+other mode. Each decision is an `agent_chat.notice` of kind `reviewer` (the
+chat's live line "Auto-approved by reviewer: ..." or "Reviewer did not
+approve, so you are asked: ...") and a `permission reviewed` log line.
+`conversation.permission_reviewer` (default on) turns it off: the op answers
+null and the user is asked.
+
 ### Idle stop
 
 `conversation.idle_stop_minutes` (default 30, 0 off) stops idle headless

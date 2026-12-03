@@ -494,7 +494,8 @@
               "conversation": {
                 "idle_stop_minutes": 45,
                 "permission_timeout_seconds": 120,
-                "fallback_agent": "agy"
+                "fallback_agent": "agy",
+                "permission_reviewer": false
               },
               "mr_cache": {
                 "running_seconds": 60,
@@ -535,7 +536,8 @@
             "conversation": {
               "idle_stop_minutes": 45,
               "permission_timeout_seconds": 120,
-              "fallback_agent": "agy"
+              "fallback_agent": "agy",
+              "permission_reviewer": false
             },
             "mr_cache": {
               "running_seconds": 60,

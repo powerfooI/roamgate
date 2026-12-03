@@ -121,6 +121,7 @@ fn commands(channel: &HolderChannel) -> Option<Vec<Value>> {
 
 fn attach() -> HolderSpawn {
     HolderSpawn {
+        hints: Default::default(),
         command: Obj::new(),
         attach_only: true,
         signal: None,
@@ -130,6 +131,7 @@ fn attach() -> HolderSpawn {
 
 fn start(command: Value, timeout_ms: Option<u64>) -> HolderSpawn {
     HolderSpawn {
+        hints: Default::default(),
         command: command.as_object().cloned().unwrap_or_default(),
         attach_only: false,
         signal: None,

@@ -93,7 +93,7 @@ async fn connection_settings_validate_and_persist_by_connection() {
         .await
         .unwrap()
         .result,
-        json!({"idle_stop_minutes": 15, "permission_timeout_seconds": 900})
+        json!({"idle_stop_minutes": 15, "permission_timeout_seconds": 900, "permission_reviewer": true})
     );
     assert!(
         call(
@@ -328,7 +328,7 @@ async fn idle_stop_is_30_minutes_by_default_and_a_whole_number_up_to_a_day() {
         .unwrap();
     assert_eq!(
         get.result,
-        json!({"idle_stop_minutes": 30, "permission_timeout_seconds": 900})
+        json!({"idle_stop_minutes": 30, "permission_timeout_seconds": 900, "permission_reviewer": true})
     );
     for minutes in [json!(0), json!(1440)] {
         let set = settings
@@ -353,7 +353,7 @@ async fn idle_stop_is_30_minutes_by_default_and_a_whole_number_up_to_a_day() {
                 )
                 .await
                 .unwrap_err(),
-            "settings.conversation.update takes idle_stop_minutes (a whole number of minutes from 0, never, to 1440), permission_timeout_seconds (a whole number of seconds from 0, never, to 86400) and fallback_agent (claude, agy or null)"
+            "settings.conversation.update takes idle_stop_minutes (a whole number of minutes from 0, never, to 1440), permission_timeout_seconds (a whole number of seconds from 0, never, to 86400) fallback_agent (claude, agy or null) and permission_reviewer (a boolean)"
         );
     }
     let fallback = settings
@@ -376,6 +376,27 @@ async fn idle_stop_is_30_minutes_by_default_and_a_whole_number_up_to_a_day() {
         .await
         .unwrap();
     assert!(cleared.result.get("fallback_agent").is_none());
+    let reviewer = settings
+        .rpc(
+            "settings.conversation.update",
+            &json!({"permission_reviewer": false}),
+            None,
+            "",
+        )
+        .await
+        .unwrap();
+    assert_eq!(reviewer.result["permission_reviewer"], false);
+    assert!(
+        settings
+            .rpc(
+                "settings.conversation.update",
+                &json!({"permission_reviewer": "no"}),
+                None,
+                "",
+            )
+            .await
+            .is_err()
+    );
     assert!(
         settings
             .rpc(

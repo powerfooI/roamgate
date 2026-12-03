@@ -1,0 +1,218 @@
+name: AGY in its auto mode runs auto, a reviewer approving what it still asks before the user is asked
+family: agent_chat
+description: >
+  ACP starts every AGY session in its default mode, whatever AGY's
+  settings.json says: Roamgate puts the session in the mode settings.json
+  names (auto) once it is ready, before the first prompt. In auto, each
+  permission AGY still asks for goes first to the permission reviewer (a
+  bare `claude -p` on Opus at low effort through the default profile):
+  its approval answers it, said in the chat; its refusal leaves it to the
+  user, with its reason said in the chat.
+# Conversation mode's pane holder is typed into the pane's POSIX shell (sh,
+# bash, zsh or fish, with job control), which a Windows pane does not have.
+platforms: [linux, macos]
+server:
+  herdr:
+    workspaces: [{ workspace_id: w1, label: work }]
+    panes: [{ pane_id: p1, workspace_id: w1, cwd: "${ROOT}/work" }]
+    agents:
+      - pane_id: p1
+        agent: agy
+        agent_status: idle
+        cwd: "${ROOT}/work"
+        agent_session:
+          {
+            source: agy,
+            agent: agy,
+            kind: id,
+            value: aaaaaaaa-1111-4222-8333-444444444444,
+          }
+    terminals:
+      p1: { program: agy, args: [--model, gemini-3-pro] }
+  files:
+    "${ROOT}/work/.keep": ""
+    .gemini/antigravity-cli/settings.json: '{"colorScheme": "dark", "mode": "auto"}'
+  fakes:
+    claude:
+      # The first review approves, the next refuses.
+      rules:
+        - args_match: "^-p --model opus --effort low --output-format json "
+          times: 1
+          stdout_json:
+            {
+              type: result,
+              subtype: success,
+              is_error: false,
+              result: '{"decision": "allow", "reason": "runs the tests it was asked to"}',
+            }
+        - args_match: "^-p --model opus --effort low --output-format json "
+          stdout_json:
+            {
+              type: result,
+              subtype: success,
+              is_error: false,
+              result: '{"decision": "ask", "reason": "it deletes the home directory"}',
+            }
+    agy:
+      model: gemini-3-pro
+      modes: [default, accept-edits, auto, plan]
+      turns:
+        - - {
+              jsonrpc: "2.0",
+              method: session/request_permission,
+              id: 7,
+              params:
+                {
+                  sessionId: "{{session_id}}",
+                  toolCall:
+                    {
+                      toolCallId: tc-1,
+                      title: cargo test,
+                      rawInput: { CommandLine: cargo test },
+                    },
+                  options:
+                    [
+                      { optionId: once, name: Allow, kind: allow_once },
+                      { optionId: never, name: Deny, kind: reject_once },
+                    ],
+                },
+            }
+          - { $await_response: true }
+          - {
+              jsonrpc: "2.0",
+              method: session/update,
+              params:
+                {
+                  sessionId: "{{session_id}}",
+                  update:
+                    {
+                      sessionUpdate: tool_call_update,
+                      toolCallId: tc-1,
+                      status: completed,
+                      rawOutput: "answered {{response_outcome}}",
+                    },
+                },
+            }
+          - {
+              jsonrpc: "2.0",
+              method: session/update,
+              params:
+                {
+                  sessionId: "{{session_id}}",
+                  update:
+                    {
+                      sessionUpdate: agent_message_chunk,
+                      content:
+                        { type: text, text: "Tests pass in mode {{mode}}." },
+                    },
+                },
+            }
+        - - {
+              jsonrpc: "2.0",
+              method: session/request_permission,
+              id: 8,
+              params:
+                {
+                  sessionId: "{{session_id}}",
+                  toolCall:
+                    {
+                      toolCallId: tc-2,
+                      title: rm -rf ~,
+                      rawInput: { CommandLine: rm -rf ~ },
+                    },
+                  options:
+                    [
+                      { optionId: once, name: Allow, kind: allow_once },
+                      { optionId: never, name: Deny, kind: reject_once },
+                    ],
+                },
+            }
+          - { $await_response: true }
+          - {
+              jsonrpc: "2.0",
+              method: session/update,
+              params:
+                {
+                  sessionId: "{{session_id}}",
+                  update:
+                    {
+                      sessionUpdate: tool_call_update,
+                      toolCallId: tc-2,
+                      status: failed,
+                      rawOutput: "answered {{response_outcome}}",
+                    },
+                },
+            }
+steps:
+  - login: {}
+  - connect: {}
+  - expect_log:
+      { contains: "agent socket listening key=@local", within_ms: 10000 }
+  - call: settings.conversation.update
+    params: { permission_timeout_seconds: 30 }
+    reply: { permission_timeout_seconds: 30, permission_reviewer: true }
+  - call: agent_chat.handover
+    id: handover
+    no_wait: true
+    params: { pane_id: p1, to: conversation }
+  - await: handover
+    advance_every: 200
+    within_ms: 30000
+    reply: { ok: true, owner: conversation }
+  - call: agent_chat.subscribe
+    params: { pane_id: p1 }
+  # The session runs in auto: the reviewer approves the tests, the chat
+  # says so, nobody is asked.
+  - call: agent_chat.send
+    params: { pane_id: p1, text: run the tests, uuid: u-1 }
+    within_ms: 20000
+  - expect_push: "event:agent_chat.notice"
+    within_ms: 20000
+    message:
+      {
+        data:
+          {
+            kind: reviewer,
+            text: "Auto-approved by reviewer: runs the tests it was asked to",
+          },
+      }
+  - expect_push: "event:agent_chat.tool_result"
+    within_ms: 20000
+    message: { data: { tool_use_id: tc-1, text: answered once } }
+  - expect_push: "event:agent_chat.result"
+    within_ms: 20000
+    message: { data: { subtype: success, text: Tests pass in mode auto. } }
+  - expect_log: { contains: "permission reviewed", within_ms: 5000 }
+  - call: review.prompts
+    reply: { prompts: [] }
+  # The reviewer refuses: the chat says why, and the user is asked.
+  - call: agent_chat.send
+    params: { pane_id: p1, text: clean up, uuid: u-2 }
+    within_ms: 20000
+  - expect_push: "event:agent_chat.notice"
+    within_ms: 20000
+    message:
+      {
+        data:
+          {
+            kind: reviewer,
+            text: "Reviewer did not approve, so you are asked: it deletes the home directory",
+          },
+      }
+  - call: review.prompts
+    until: { prompts: [{ tool: rm -rf ~ }] }
+    within_ms: 20000
+    reply: { prompts: [{ paneId: p1, agent: AGY, tool: rm -rf ~ }] }
+  # Nobody answers: denied, as in every mode.
+  - advance: 30000
+  - expect_push: "event:agent_chat.tool_result"
+    within_ms: 20000
+    message:
+      { data: { tool_use_id: tc-2, is_error: true, text: answered never } }
+  - fake_calls:
+      {
+        program: claude,
+        argv_match: "^-p --model opus --effort low ",
+        count: 2,
+      }
+  - fake_calls: { program: agy, argv_match: "^acp --stdio$", count: 1 }

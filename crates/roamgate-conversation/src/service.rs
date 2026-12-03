@@ -165,7 +165,19 @@ pub struct ServiceOptions {
     pub peer_quiet_ms: Option<i64>,
     /// Why a pane's process must stay up now (a voice call); None: none.
     pub keep_awake: Option<Arc<dyn Fn(String) -> BoxFuture<'static, Option<String>> + Send + Sync>>,
+    /// Reads a file under the home of the pane's host ([`ReadHomeFile`]);
+    /// None: the agents' own settings are not read.
+    pub read_home_file: Option<ReadHomeFile>,
+    /// The permission reviewer of a session in a reviewed mode; None:
+    /// every permission goes to the user.
+    pub review_permission: Option<crate::reviewer::ReviewPermission>,
 }
+
+/// Reads `path` (relative to the home) on the pane's host, under `home`
+/// when given (an account's own), else the user's: its text, or None
+/// (missing, unreadable, too slow).
+pub type ReadHomeFile =
+    Arc<dyn Fn(String, Option<String>) -> BoxFuture<'static, Option<String>> + Send + Sync>;
 
 impl ServiceOptions {
     #[allow(clippy::too_many_arguments)]
@@ -231,6 +243,8 @@ impl ServiceOptions {
             idle_check_ms: 60_000,
             peer_quiet_ms: None,
             keep_awake: None,
+            read_home_file: None,
+            review_permission: None,
         }
     }
 }
@@ -845,6 +859,7 @@ impl Inner {
             driver,
         );
         options.log = self.options.log.clone();
+        options.review_permission = self.options.review_permission.clone();
         if let Some(seconds) = self.options.permission_timeout_seconds.clone() {
             options.permission_timeout = Some(Arc::new(move || {
                 let seconds = seconds();

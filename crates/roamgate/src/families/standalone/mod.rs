@@ -60,6 +60,7 @@ pub(crate) mod feed;
 mod forge;
 pub(crate) mod forwards;
 mod mr_reviews;
+mod one_shot;
 mod others;
 mod profiles;
 mod rendered;

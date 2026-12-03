@@ -323,6 +323,7 @@ async fn host(layer: &Arc<Layer>, cx: &FamilyContext, args: &Value) -> Result<Va
                 .await
                 .conversation_idle_stop_minutes()
         )),
+        "review_permission" => review_permission(cx, args).await,
         "permission_timeout_seconds" => Ok(json!(
             super::super::settings::read_shared(cx)
                 .await
@@ -376,4 +377,42 @@ async fn host(layer: &Arc<Layer>, cx: &FamilyContext, args: &Value) -> Result<Va
             "conversation.host: unknown op {other}"
         ))),
     }
+}
+
+/// The permission reviewer's model: Opus at low effort. Its judgment is
+/// the strongest for a safety call, and at low effort it answers a short
+/// JSON object as fast as Haiku (the voice front's measurements).
+const REVIEWER_MODEL: &str = "opus";
+/// The core gives up at 20 s ([`roamgate_conversation::reviewer`]); the
+/// process is not left running past that by much.
+const REVIEWER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(25);
+
+/// `conversation.host {op: review_permission, system, prompt}`: the
+/// reviewer model's answer, `{text}`, or null when the
+/// `conversation.permission_reviewer` setting is off.
+async fn review_permission(cx: &FamilyContext, args: &Value) -> Result<Value, RpcError> {
+    if !super::super::settings::read_shared(cx)
+        .await
+        .conversation_permission_reviewer()
+    {
+        return Ok(Value::Null);
+    }
+    let (Some(system), Some(prompt)) = (text(args, "system"), text(args, "prompt")) else {
+        return Err(RpcError::new(
+            "review_permission needs a system and a prompt",
+        ));
+    };
+    let answer = super::one_shot::run(
+        cx,
+        &super::one_shot::OneShot {
+            model: REVIEWER_MODEL,
+            system,
+            prompt,
+            effort: Some("low"),
+            timeout: REVIEWER_TIMEOUT,
+        },
+    )
+    .await
+    .map_err(RpcError::new)?;
+    Ok(json!({"text": answer.text}))
 }

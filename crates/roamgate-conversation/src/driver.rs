@@ -198,6 +198,25 @@ pub trait DriverCodec: Send {
     fn pending_writes(&mut self) -> Vec<String> {
         Vec::new()
     }
+    /// What Roamgate knows of the process's start that the protocol
+    /// needs ([`CodecHints`]), given right after the codec is made for a
+    /// process; drivers that need nothing ignore it.
+    fn hint(&mut self, _hints: &CodecHints) {}
+    /// The agent's current mode when it is one where Roamgate's
+    /// permission reviewer decides a request before the user is asked
+    /// (AGY's `auto`); None: the user is asked, as in every other mode.
+    fn reviewed_mode(&self) -> Option<String> {
+        None
+    }
+}
+
+/// What a process's start tells its codec.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CodecHints {
+    /// The mode the session is to run in (the TUI's `--mode`, else the
+    /// agent's own setting): a protocol that starts every session in its
+    /// default mode (ACP's) sets it once the session is ready.
+    pub mode: Option<String>,
 }
 
 /// A control request's answer (`ControlAnswer`); `None` where it is used
@@ -262,6 +281,10 @@ pub trait HeadlessProcess: Send + Sync {
     }
     /// Stops reading; the process itself keeps running in the holder.
     fn detach(&self) {}
+    /// What its start tells the codec ([`DriverCodec::hint`]).
+    fn codec_hints(&self) -> CodecHints {
+        CodecHints::default()
+    }
 }
 
 /// A transcript as a rewind reads it: its text, or its records.
@@ -405,6 +428,17 @@ pub trait ProtocolDriver: Send + Sync {
     fn capabilities(&self) -> Value;
     /// What the holder runs: argv, cwd and environment changes.
     fn start_command(&self, options: &StartOptions) -> HolderStartCommand;
+    /// The file, relative to the home the agent runs with, where it keeps
+    /// the mode its sessions start in; None: no such setting.
+    fn mode_settings_file(&self) -> Option<&str> {
+        None
+    }
+    /// The mode a new process's session is to run in ([`CodecHints`]):
+    /// from the TUI's flags, else from the text of
+    /// [`ProtocolDriver::mode_settings_file`] (None when unread).
+    fn start_mode(&self, _flags: &[String], _settings: Option<&str>) -> Option<String> {
+        None
+    }
     fn create_codec(&self) -> Box<dyn DriverCodec>;
     /// What the user is asked for a prompt request.
     fn prompt_of(&self, request: &DriverEvent) -> DriverPrompt;

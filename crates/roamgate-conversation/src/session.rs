@@ -151,6 +151,11 @@ pub struct SessionOptions {
     pub mcp_wait_ms: u64,
     pub read_transcript: Option<ReadTranscriptFn>,
     pub driver: Arc<dyn ProtocolDriver>,
+    /// The permission reviewer of a reviewed mode
+    /// ([`crate::reviewer`]); None: the user is asked.
+    pub review_permission: Option<crate::reviewer::ReviewPermission>,
+    /// How long the reviewer has before the user is asked.
+    pub review_timeout_ms: u64,
 }
 
 impl SessionOptions {
@@ -197,6 +202,8 @@ impl SessionOptions {
             mcp_wait_ms: 45_000,
             read_transcript: None,
             driver,
+            review_permission: None,
+            review_timeout_ms: crate::reviewer::REVIEW_TIMEOUT_MS,
         }
     }
 }
@@ -354,6 +361,10 @@ struct St {
     context_usage: Option<(u64, u64)>,
     rewinding: bool,
     reply: ReplyStream,
+    /// The conversation's last turns, for the permission reviewer.
+    turns: std::collections::VecDeque<crate::reviewer::ReviewTurn>,
+    /// The requests the reviewer approved in this session.
+    approved: std::collections::HashSet<String>,
 }
 
 struct Inner {
@@ -433,6 +444,8 @@ impl ConversationSession {
             context_usage: None,
             rewinding: false,
             reply: ReplyStream::new(),
+            turns: std::collections::VecDeque::new(),
+            approved: std::collections::HashSet::new(),
         };
         let agent_name = options.driver.display_name().to_owned();
         Self(Arc::new(Inner {
@@ -566,7 +579,27 @@ impl ConversationSession {
         }
     }
 
+    /// A turn the permission reviewer reads: the user's messages as they
+    /// are written to the agent, its answers as they end.
+    fn note_turn(st: &mut St, role: &'static str, text: &str) {
+        if text.trim().is_empty() {
+            return;
+        }
+        st.turns.push_back(crate::reviewer::ReviewTurn {
+            role,
+            text: text.to_owned(),
+        });
+        while st.turns.len() > crate::reviewer::REVIEW_TURNS {
+            st.turns.pop_front();
+        }
+    }
+
     fn emit(&self, st: &mut St, fx: &mut Fx, event: Value) {
+        if event.get("type").and_then(Value::as_str) == Some("result")
+            && let Some(text) = event.get("text").and_then(Value::as_str)
+        {
+            Self::note_turn(st, "agent", text);
+        }
         let events = st.reply.emit(obj(event), st.muted);
         self.send_events(fx, events);
     }
@@ -741,7 +774,10 @@ impl ConversationSession {
         let message = self
             .build_driver_message(text, images, uuid, prelude, steer)
             .await?;
-        Ok(self.with(|st, _| st.codec.message(&message)))
+        Ok(self.with(|st, _| {
+            Self::note_turn(st, "user", text);
+            st.codec.message(&message)
+        }))
     }
 
     /// Writes a turn's message; the process starts first when it is not
@@ -795,6 +831,7 @@ impl ConversationSession {
                 fx.push(commit);
             }
             Self::remember(st, uuid, text, images);
+            Self::note_turn(st, "user", text);
             Ok(())
         })
     }
@@ -1105,6 +1142,97 @@ impl ConversationSession {
         }
     }
 
+    /// In a reviewed mode, the reviewer's approval of a permission
+    /// request (the answer to give the agent); None: the user is asked,
+    /// the chat having said why when the reviewer judged it.
+    async fn review_permission(
+        &self,
+        tool: &str,
+        input: &Value,
+        token: &CancellationToken,
+    ) -> Option<Value> {
+        let review = self.o().review_permission.clone()?;
+        let key = crate::reviewer::cache_key(tool, input);
+        let (mode, turns, again) = self.with(|st, _| {
+            (
+                st.codec.reviewed_mode(),
+                st.turns.iter().cloned().collect::<Vec<_>>(),
+                st.approved.contains(&key),
+            )
+        });
+        let mode = mode?;
+        if again {
+            self.with(|st, fx| {
+                self.log(
+                    fx,
+                    "permission reviewed",
+                    obj(json!({"tool": tool, "decision": "allow", "cached": true})),
+                );
+                self.emit(
+                    st,
+                    fx,
+                    json!({"type": "notice", "kind": "reviewer", "text": crate::reviewer::approved_again_text()}),
+                );
+            });
+            return Some(json!("allow"));
+        }
+        let request = crate::reviewer::ReviewRequest {
+            agent: self.0.agent_name.clone(),
+            mode,
+            cwd: self.o().cwd.clone(),
+            tool: tool.to_owned(),
+            input: input.clone(),
+            turns,
+        };
+        let started = self.o().clock.now();
+        let timeout_ms = self.o().review_timeout_ms;
+        let answer = tokio::select! {
+            answer = review(
+                crate::reviewer::SYSTEM_PROMPT.to_owned(),
+                crate::reviewer::prompt(&request),
+            ) => Some(answer),
+            () = crate::time::sleep_ms(&*self.o().clock, timeout_ms) => None,
+            () = token.cancelled() => return None,
+        };
+        let ms = self.o().clock.now() - started;
+        let verdict = match answer {
+            Some(Ok(None)) => return None,
+            Some(Ok(Some(text))) => crate::reviewer::parse_verdict(&text),
+            Some(Err(error)) => {
+                crate::reviewer::Verdict::Ask(format!("the reviewer failed: {error}"))
+            }
+            None => crate::reviewer::Verdict::Ask(format!(
+                "it did not answer within {} s",
+                timeout_ms.div_ceil(1000)
+            )),
+        };
+        self.with(|st, fx| {
+            let (decision, reason, text) = match &verdict {
+                crate::reviewer::Verdict::Allow(reason) => {
+                    st.approved.insert(key.clone());
+                    ("allow", reason, crate::reviewer::approved_text(reason))
+                }
+                crate::reviewer::Verdict::Ask(reason) => {
+                    ("ask", reason, crate::reviewer::not_approved_text(reason))
+                }
+            };
+            self.log(
+                fx,
+                "permission reviewed",
+                obj(json!({"tool": tool, "decision": decision, "reason": reason, "ms": ms})),
+            );
+            self.emit(
+                st,
+                fx,
+                json!({"type": "notice", "kind": "reviewer", "text": text}),
+            );
+        });
+        match verdict {
+            crate::reviewer::Verdict::Allow(_) => Some(json!("allow")),
+            crate::reviewer::Verdict::Ask(_) => None,
+        }
+    }
+
     async fn answer_permission(&self, item: DriverEvent) {
         let id = s(item.get("request_id")).to_owned();
         let token = CancellationToken::new();
@@ -1127,16 +1255,27 @@ impl ConversationSession {
             }
         };
         let tool = prompt.tool.clone();
+        let reviewed = if question {
+            None
+        } else {
+            self.review_permission(&prompt.tool, &prompt.input, &token)
+                .await
+        };
         let asked_at = self.o().clock.now();
-        let asked = (self.o().ask)(ConversationPrompt {
-            tool: prompt.tool,
-            input: prompt.input,
-            can_always: prompt.can_always,
-            questions: prompt.questions,
-            timeout_ms,
-            signal: token.clone(),
-        })
-        .await;
+        let asked = match reviewed {
+            Some(answer) => Ok(Some(answer)),
+            None => {
+                (self.o().ask)(ConversationPrompt {
+                    tool: prompt.tool,
+                    input: prompt.input,
+                    can_always: prompt.can_always,
+                    questions: prompt.questions,
+                    timeout_ms,
+                    signal: token.clone(),
+                })
+                .await
+            }
+        };
         let answer = match asked {
             Ok(answer) => answer,
             Err(error) => {
@@ -1421,6 +1560,7 @@ impl ConversationSession {
                         }
                     }
                     st.codec = self.o().driver.create_codec();
+                    st.codec.hint(&child.codec_hints());
                     if let Some(on_process) = self.o().on_process.clone() {
                         let pid = child.pid();
                         let resumed = resumed.clone();

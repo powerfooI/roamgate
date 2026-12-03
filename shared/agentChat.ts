@@ -836,7 +836,12 @@ export type AgentChatEvent =
         | "process_exited"
         | "error"
         /** The account chain moved the session ("Continued on <account>"). */
-        | "account";
+        | "account"
+        /**
+         * The permission reviewer's decision in an agent's automatic mode
+         * ("Auto-approved by reviewer: <reason>").
+         */
+        | "reviewer";
       text: string;
     };
 

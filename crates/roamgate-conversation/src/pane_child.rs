@@ -19,7 +19,7 @@ use serde_json::Value;
 use tokio::sync::{Notify, watch};
 use tokio_util::sync::CancellationToken;
 
-use crate::driver::{BoxFuture, HeadlessProcess, HolderPosition, InputKind};
+use crate::driver::{BoxFuture, CodecHints, HeadlessProcess, HolderPosition, InputKind};
 use crate::shared::{LogFn, Obj};
 
 /// Roamgate has read a holder's log this far: (holder id, offset).
@@ -443,6 +443,8 @@ pub struct HolderSpawn {
     pub signal: Option<CancellationToken>,
     /// 30 s by default.
     pub timeout_ms: Option<u64>,
+    /// What the process's codec is told ([`HeadlessProcess::codec_hints`]).
+    pub hints: CodecHints,
 }
 
 impl HolderChannel {
@@ -804,7 +806,12 @@ impl HolderChannel {
         Ok(seq)
     }
 
-    fn adapter(&self, state: &mut State, epoch: Arc<Epoch>) -> Arc<dyn HeadlessProcess> {
+    fn adapter(
+        &self,
+        state: &mut State,
+        epoch: Arc<Epoch>,
+        hints: CodecHints,
+    ) -> Arc<dyn HeadlessProcess> {
         let (replayed, catch_up, resume, ended) = {
             let mut cell = epoch.state.lock().unwrap();
             cell.taken = true;
@@ -826,6 +833,7 @@ impl HolderChannel {
             replayed,
             catch_up,
             resume,
+            hints,
         })
     }
 
@@ -971,7 +979,7 @@ impl HolderChannel {
                 .find(|epoch| !epoch.state.lock().unwrap().taken)
                 .cloned();
             if let Some(ready) = ready {
-                return Ok(Some(self.adapter(&mut state, ready)));
+                return Ok(Some(self.adapter(&mut state, ready, spawn.hints.clone())));
             }
             if spawn.attach_only {
                 return Ok(None);
@@ -1010,7 +1018,7 @@ impl HolderChannel {
             })
             .cloned();
         match (started, epoch) {
-            (true, Some(epoch)) => Ok(Some(self.adapter(&mut state, epoch))),
+            (true, Some(epoch)) => Ok(Some(self.adapter(&mut state, epoch, spawn.hints))),
             _ => Err(HolderError::new(
                 "The pane holder did not start Claude in time",
             )),
@@ -1138,9 +1146,14 @@ struct HolderProcess {
     replayed: usize,
     catch_up: usize,
     resume: Option<Value>,
+    hints: CodecHints,
 }
 
 impl HeadlessProcess for HolderProcess {
+    fn codec_hints(&self) -> CodecHints {
+        self.hints.clone()
+    }
+
     fn next_line(&self) -> BoxFuture<'_, Option<String>> {
         Box::pin(async move {
             loop {

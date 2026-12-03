@@ -63,6 +63,16 @@ export type LiveItem = (
       is_error: boolean;
       at: number;
     }
+  | {
+      /**
+       * A line Roamgate says in the turn (the permission reviewer's
+       * decision): no transcript has it, so it stays its grace.
+       */
+      kind: "notice";
+      key: string;
+      text: string;
+      at: number;
+    }
 ) & {
   /**
    * When the turn the item came in ended: it waits for the transcript from
@@ -234,6 +244,21 @@ export function applyLiveEvent(
             input,
             message_id: event.message_id,
             index: event.index,
+            at: now,
+          },
+        ],
+      };
+    }
+    case "notice": {
+      if (event.kind !== "reviewer" || !event.text.trim()) return turn;
+      return {
+        ...turn,
+        items: [
+          ...turn.items,
+          {
+            kind: "notice",
+            key: `notice:${now}:${turn.items.length}`,
+            text: event.text,
             at: now,
           },
         ],
@@ -455,6 +480,8 @@ export function reconcileLiveTurn(
         return !calls.has(item.tool_use_id);
       case "tool_result":
         return !results.has(item.tool_use_id);
+      case "notice":
+        return true;
       case "user":
         if (item.uuid && uuids.has(item.uuid)) return false;
         // A transcript that carries uuids shows this one by its own: the
@@ -563,6 +590,16 @@ export function liveTurnEntries(turn: LiveTurn): HistoryEntry[] {
           sent_at,
           source_call_id: item.tool_use_id,
           ...(item.is_error ? { is_error: true } : {}),
+        });
+        break;
+      case "notice":
+        entries.push({
+          id: `live:${item.key}`,
+          role: "user",
+          kind: "message",
+          text: item.text,
+          sent_at,
+          injected: { kind: "reviewer", label: item.text },
         });
         break;
     }

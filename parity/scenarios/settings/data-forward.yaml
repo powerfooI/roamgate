@@ -88,7 +88,12 @@ steps:
     reply: { mode: conversation, $exact: true }
   - call: settings.conversation.get
     reply:
-      { idle_stop_minutes: 45, permission_timeout_seconds: 900, $exact: true }
+      {
+        idle_stop_minutes: 45,
+        permission_timeout_seconds: 900,
+        permission_reviewer: true,
+        $exact: true,
+      }
   - call: settings.limit_resume.get
     reply:
       {

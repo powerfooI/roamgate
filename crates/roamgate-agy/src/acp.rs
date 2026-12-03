@@ -6,7 +6,7 @@ use roamgate_agents::obj;
 use serde_json::{Value, json};
 
 use roamgate_conversation::driver::{
-    BoxFuture, CommandContext, CommandNotice, DriverCodec, DriverEvent, DriverMessage,
+    BoxFuture, CodecHints, CommandContext, CommandNotice, DriverCodec, DriverEvent, DriverMessage,
     DriverPrompt, HolderStartCommand, InputKind, ModelContext, ModelDriver, ModelSet, Object,
     ProtocolDriver, StartOptions, UNNAMED_SESSION_ID, WrittenMessage,
 };
@@ -14,6 +14,13 @@ use roamgate_conversation::driver::{
 const INIT_REQUEST_ID: &str = "roamgate-acp-init";
 const RESUME_REQUEST_ID: &str = "roamgate-acp-resume";
 const NEW_REQUEST_ID: &str = "roamgate-acp-new";
+/// The `session/set_mode` that puts a new session in its desired mode.
+const MODE_REQUEST_ID: &str = "roamgate-acp-mode";
+/// AGY's `settings.json`, relative to its home.
+pub const SETTINGS_FILE: &str = ".gemini/antigravity-cli/settings.json";
+/// The mode where AGY goes on by itself: what it still asks is reviewed
+/// first ([`roamgate_conversation::reviewer`]).
+pub const REVIEWED_MODE: &str = "auto";
 
 /// Flags from an interactive `agy` TUI that `agy acp` also accepts.
 const ACP_KEPT_FLAGS: [&str; 4] = [
@@ -73,6 +80,32 @@ pub fn acp_flags(flags: &[String]) -> Vec<String> {
         index += 1;
     }
     kept
+}
+
+/// The TUI's `--mode X` (or `--mode=X`), the last one given.
+pub fn flag_mode(flags: &[String]) -> Option<String> {
+    let mut mode = None;
+    let mut words = flags.iter();
+    while let Some(word) = words.next() {
+        if word == "--mode" {
+            mode = words.next().cloned();
+        } else if let Some(value) = word.strip_prefix("--mode=") {
+            mode = Some(value.to_owned());
+        }
+    }
+    mode.filter(|mode| !mode.is_empty())
+}
+
+/// The `mode` of AGY's `settings.json` text.
+pub fn settings_mode(text: &str) -> Option<String> {
+    match serde_json::from_str::<Value>(text).ok()? {
+        Value::Object(settings) => settings
+            .get("mode")
+            .and_then(Value::as_str)
+            .filter(|mode| !mode.is_empty())
+            .map(str::to_owned),
+        _ => None,
+    }
 }
 
 /// Arguments for `agy acp --stdio`.
@@ -220,6 +253,12 @@ pub struct AgyAcpCodec {
     current_mode: Option<String>,
     context_used: Option<u64>,
     context_size: Option<u64>,
+    /// The mode the session is to run in ([`CodecHints`]): ACP starts
+    /// each one in `default`, whatever AGY's settings say.
+    desired_mode: Option<String>,
+    /// The mode the session said it started in, while a set_mode is
+    /// unanswered (it stays the mode if that fails).
+    started_mode: Option<String>,
 }
 
 impl AgyAcpCodec {
@@ -322,13 +361,38 @@ impl AgyAcpCodec {
             self.session_id = id.to_owned();
         }
         let model = self.parse_models_from_result(result);
-        if let Some(mode) = result
-            .get("modes")
+        let modes = result.get("modes");
+        if let Some(mode) = modes
             .and_then(|m| m.get("currentModeId"))
             .and_then(Value::as_str)
             .filter(|m| !m.is_empty())
         {
             self.current_mode = Some(mode.to_owned());
+        }
+        let offered: Vec<&str> = modes
+            .and_then(|m| m.get("availableModes"))
+            .and_then(Value::as_array)
+            .map(|modes| {
+                modes
+                    .iter()
+                    .filter_map(|mode| mode.get("id").and_then(Value::as_str))
+                    .collect()
+            })
+            .unwrap_or_default();
+        if let Some(desired) = self.desired_mode.clone()
+            && self.current_mode.as_deref() != Some(desired.as_str())
+            && (offered.is_empty() || offered.contains(&desired.as_str()))
+        {
+            self.started_mode = self.current_mode.replace(desired.clone());
+            self.pending_out.push(line(json!({
+                "jsonrpc": "2.0",
+                "id": MODE_REQUEST_ID,
+                "method": "session/set_mode",
+                "params": {
+                    "sessionId": self.session_id,
+                    "modeId": desired,
+                },
+            })));
         }
         self.session_ready = true;
         self.flush_buffered_prompts();
@@ -625,6 +689,14 @@ impl DriverCodec for AgyAcpCodec {
             return Vec::new();
         }
 
+        if req_id == MODE_REQUEST_ID {
+            let started = self.started_mode.take();
+            if error.is_some() {
+                self.current_mode = started;
+            }
+            return Vec::new();
+        }
+
         if req_id == NEW_REQUEST_ID {
             if let Some(res) = result {
                 return self.handle_session_ready(res);
@@ -785,6 +857,14 @@ impl DriverCodec for AgyAcpCodec {
         vec![self.encode_prompt(pending)]
     }
 
+    fn hint(&mut self, hints: &CodecHints) {
+        self.desired_mode = hints.mode.clone().filter(|mode| !mode.is_empty());
+    }
+
+    fn reviewed_mode(&self) -> Option<String> {
+        (self.current_mode.as_deref() == Some(REVIEWED_MODE)).then(|| REVIEWED_MODE.to_owned())
+    }
+
     fn interrupt(&mut self, request_id: &str) -> Vec<String> {
         self.pending_interrupt_id = Some(request_id.to_owned());
         vec![line(json!({
@@ -927,6 +1007,14 @@ impl ProtocolDriver for AgyProtocolDriver {
         holder_start_command(options)
     }
 
+    fn mode_settings_file(&self) -> Option<&str> {
+        Some(SETTINGS_FILE)
+    }
+
+    fn start_mode(&self, flags: &[String], settings: Option<&str>) -> Option<String> {
+        flag_mode(flags).or_else(|| settings_mode(settings?))
+    }
+
     fn create_codec(&self) -> Box<dyn DriverCodec> {
         Box::new(AgyAcpCodec::default())
     }
@@ -1058,6 +1146,100 @@ mod tests {
         assert_eq!(flushed.len(), 1);
         assert!(flushed[0].contains("\"method\":\"session/prompt\""));
         assert!(flushed[0].contains("Continue task"));
+    }
+
+    /// A session new'd with these modes, the desired one hinted, and a
+    /// prompt buffered: what it writes once ready.
+    fn ready_with(desired: Option<&str>, modes: &str) -> (AgyAcpCodec, Vec<String>) {
+        let mut codec = AgyAcpCodec::default();
+        codec.hint(&CodecHints {
+            mode: desired.map(str::to_owned),
+        });
+        codec.on_start(UNNAMED_SESSION_ID, "/work/repo");
+        codec.message(&DriverMessage {
+            text: "Run the tests".into(),
+            uuid: "u-1".into(),
+            ..Default::default()
+        });
+        codec.line(r#"{"jsonrpc":"2.0","id":"roamgate-acp-init","result":{"protocolVersion":1}}"#);
+        let _ = codec.pending_writes();
+        codec.line(&format!(
+            r#"{{"jsonrpc":"2.0","id":"roamgate-acp-new","result":{{"sessionId":"s-1"{modes}}}}}"#
+        ));
+        let written = codec.pending_writes();
+        (codec, written)
+    }
+
+    const MODES: &str = r#","modes":{"currentModeId":"default","availableModes":[{"id":"default"},{"id":"accept-edits"},{"id":"auto"},{"id":"plan"}]}"#;
+
+    #[test]
+    fn a_new_session_is_put_in_its_desired_mode_before_the_first_prompt() {
+        let (mut codec, written) = ready_with(Some("auto"), MODES);
+        assert_eq!(written.len(), 2);
+        assert_eq!(
+            js::parse(&written[0]).unwrap(),
+            json!({"jsonrpc": "2.0", "id": "roamgate-acp-mode", "method": "session/set_mode", "params": {"sessionId": "s-1", "modeId": "auto"}})
+        );
+        assert!(written[1].contains("\"method\":\"session/prompt\""));
+        assert_eq!(codec.reviewed_mode().as_deref(), Some("auto"));
+        // Its answer is the codec's own: no event.
+        assert!(
+            codec
+                .line(r#"{"jsonrpc":"2.0","id":"roamgate-acp-mode","result":{}}"#)
+                .is_empty()
+        );
+        assert_eq!(codec.reviewed_mode().as_deref(), Some("auto"));
+    }
+
+    #[test]
+    fn a_refused_mode_leaves_the_session_in_the_one_it_started_in() {
+        let (mut codec, _) = ready_with(Some("auto"), MODES);
+        codec.line(
+            r#"{"jsonrpc":"2.0","id":"roamgate-acp-mode","error":{"code":-32602,"message":"no"}}"#,
+        );
+        assert_eq!(codec.reviewed_mode(), None);
+        assert_eq!(codec.save()["current_mode"], "default");
+    }
+
+    #[test]
+    fn no_mode_is_set_when_none_is_desired_offered_or_needed() {
+        for (desired, modes) in [
+            (None, MODES),
+            (Some("yolo"), MODES),
+            (Some("default"), MODES),
+        ] {
+            let (codec, written) = ready_with(desired, modes);
+            assert_eq!(written.len(), 1, "{desired:?}");
+            assert!(written[0].contains("session/prompt"));
+            assert_eq!(codec.reviewed_mode(), None);
+        }
+        // An agent that lists no modes is asked all the same.
+        let (_, written) = ready_with(Some("auto"), "");
+        assert!(written[0].contains("session/set_mode"));
+    }
+
+    #[test]
+    fn the_start_mode_is_the_tui_flag_else_the_setting() {
+        let driver = AgyProtocolDriver;
+        let flags = |words: &[&str]| words.iter().map(|w| (*w).to_owned()).collect::<Vec<_>>();
+        assert_eq!(
+            driver.start_mode(
+                &flags(&["--model", "x", "--mode", "plan"]),
+                Some(r#"{"mode":"auto"}"#)
+            ),
+            Some("plan".into())
+        );
+        assert_eq!(
+            driver.start_mode(&flags(&["--mode=accept-edits"]), None),
+            Some("accept-edits".into())
+        );
+        assert_eq!(
+            driver.start_mode(&[], Some(r#"{"colorScheme":"dark","mode":"auto"}"#)),
+            Some("auto".into())
+        );
+        assert_eq!(driver.start_mode(&[], Some("not json")), None);
+        assert_eq!(driver.start_mode(&[], None), None);
+        assert_eq!(driver.mode_settings_file(), Some(SETTINGS_FILE));
     }
 
     #[test]
