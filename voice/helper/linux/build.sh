@@ -6,10 +6,12 @@
 #
 # The output directory (voice/helper/target/linux-cuda by default) gets the
 # roamgate-voice binary; in lib/, espeak-ng's library, Whisper's CUDA module
-# and the CUDA libraries, where it finds them; in share/, espeak-ng's data:
-# install the directory as a whole. The host needs the NVIDIA driver for the
-# GPU, PulseAudio's client library (libpulse, PipeWire's pulse provides it)
-# and glibc 2.38 or newer. With --test, `cargo test --release` runs first, with the
+# and the CUDA libraries, which the binary and the module load at run time
+# when they are there (the CUDA pack); in share/, espeak-ng's data: install
+# the directory as a whole. The host needs the NVIDIA driver for the GPU
+# (without it, or without the CUDA pack, everything runs on the CPU),
+# PulseAudio's client library (libpulse, PipeWire's pulse provides it) and
+# glibc 2.38 or newer. With --test, `cargo test --release` runs first, with the
 # GPU (CDI's nvidia.com/gpu=all), whose driver library the binary loads.
 #
 # CUDA_COMPUTE_CAP (86 for an RTX 3060) sets the GPU code built, the host
@@ -150,10 +152,24 @@ $yield podman run --rm --security-opt label=disable \
             patchelf --remove-needed "$needed" /out/lib/libggml-cuda.so
         done
         patchelf --set-rpath "\$ORIGIN" /out/lib/libggml-cuda.so
-        # The toolkit libraries the binary and the module need, by the names
-        # they ask for, and the one NVRTC loads if it needs NVRTC; libcuda
-        # comes with the host driver.
-        { ldd "$bin"; LD_LIBRARY_PATH=/usr/local/cuda/lib64 ldd /out/lib/libggml-cuda.so; } |
+        # The toolkit libraries the module needs, by the names it asks for,
+        # and the one NVRTC loads if it needs NVRTC; libcuda comes with the
+        # host driver. The binary itself asks for none (readelf -d): with the
+        # cuda feature, Candle loads cuBLAS, cuBLASLt and cuRAND at run time,
+        # by their sonames, when any-tts first asks for a CUDA device.
+        if objdump -p "$bin" | grep -Eq "NEEDED +lib(cu|nvrtc)"; then
+            echo "roamgate-voice links CUDA libraries: it would not start without them" >&2
+            exit 1
+        fi
+        case ",$FEATURES," in
+        *,cuda,*)
+            for lib in cublas cublasLt curand; do
+                path=$(readlink -f "/usr/local/cuda/lib64/lib$lib.so")
+                cp "$path" "/out/lib/$(objdump -p "$path" | awk "/SONAME/ { print \$2 }")"
+            done
+            ;;
+        esac
+        LD_LIBRARY_PATH=/usr/local/cuda/lib64 ldd /out/lib/libggml-cuda.so |
             awk "index(\$3, \"/usr/local/cuda\") == 1 { print \$1, \$3 }" | sort -u |
             while read -r name path; do cp -L "$path" "/out/lib/$name"; done
         # espeak-ng (Kokoro) and the libraries of its own a distribution may

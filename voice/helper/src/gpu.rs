@@ -8,6 +8,12 @@
 //! The module takes ggml's base functions from this binary, which exports
 //! them (.cargo/config.toml), so there is one ggml in the process.
 //!
+//! any-tts's models (Candle) load the CUDA libraries the same way, at run
+//! time: Candle is built with cudarc's dynamic-loading (Cargo.toml's
+//! patch), so the binary asks for no CUDA library when it starts, and a
+//! CUDA device that cannot be had (no driver, no CUDA pack) leaves those
+//! models on the CPU.
+//!
 //! macOS has no module: Whisper's Metal backend is linked in.
 
 use std::path::{Path, PathBuf};

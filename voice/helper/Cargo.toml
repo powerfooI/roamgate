@@ -148,7 +148,9 @@ gst-plugin-anytts = { git = "https://gitlab.freedesktop.org/thiblahute/gst-plugi
 
 [features]
 # any-tts's models on NVIDIA GPUs with CUDA (Linux and Windows), built with
-# the CUDA toolkit (linux/build.sh). Whisper's CUDA backend is not a
+# the CUDA toolkit (linux/build.sh). The CUDA libraries are loaded at run
+# time, from the CUDA pack (lib/), when the binary first asks for a CUDA
+# device: without them it runs on the CPU. Whisper's CUDA backend is not a
 # feature: it is a module loaded at run time when present (gpu.rs).
 cuda = ["gst-plugin-anytts/cuda"]
 
@@ -192,3 +194,10 @@ gstreamer-utils = { git = "https://gitlab.freedesktop.org/calvaris/gstreamer-rs"
 # Qwen3-TTS decoding and voice cloning, until they are merged upstream.
 [patch.crates-io]
 any-tts = { git = "https://github.com/thiblahute/any-tts", branch = "roamgate-runtime-cuda" }
+# Candle 0.10.2 loading the CUDA libraries at run time (cudarc's
+# dynamic-loading, CUDA's runtime linked statically): the binary asks for
+# no CUDA library when it starts, runs on the CPU without the NVIDIA driver
+# or the CUDA pack, and any-tts's models move to the GPU when both are there.
+candle-core = { git = "https://github.com/thiblahute/candle", rev = "05596dc736455cd7f31ff40024e90af8fa8e486b" }
+candle-kernels = { git = "https://github.com/thiblahute/candle", rev = "05596dc736455cd7f31ff40024e90af8fa8e486b" }
+candle-metal-kernels = { git = "https://github.com/thiblahute/candle", rev = "05596dc736455cd7f31ff40024e90af8fa8e486b" }
