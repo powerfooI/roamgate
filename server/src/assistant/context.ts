@@ -50,6 +50,14 @@ export type RecoveryTarget = AssistantWorkspaceRef & {
 
 export class AssistantRecoveryNotReadyError extends Error {}
 
+/** A connection's state as the connection manager publishes it. */
+export type AssistantConnectionState = {
+  label: string;
+  state: string;
+  /** Sanitized by the connection manager. */
+  error?: string;
+};
+
 /**
  * A connection's Herdr restarted (its boot identity changed) since a task's
  * workspaces were checked: what was checked then may not hold any more, so
@@ -156,6 +164,10 @@ export function createAssistantContext(args: {
   lease(connectionId: string): RuntimeLease | null;
   /** SHA-256 of the configured endpoint, excluding labels and transient tunnels. */
   recoveryFingerprint?(connectionId: string): string;
+  /** A connection's state now, or nothing for one no longer configured. */
+  connectionStatus?(connectionId: string): AssistantConnectionState | undefined;
+  /** Calls the listener on each connection state change until unsubscribed. */
+  watchConnections?(listener: () => void): () => void;
   createWorktree?: AssistantWorktreeCreator;
 }) {
   // Keep each turn's original leases, including runtime identity, out of model data.
@@ -626,7 +638,9 @@ export function createAssistantContext(args: {
           expected &&
           fingerprint(connectionId) !== expected.endpoint_fingerprint
         )
-          throw new Error("Ranger recovery endpoint changed");
+          throw new Error(
+            `Ranger recovery endpoint changed: connection ${limitedText(connection.label) || connectionId} now points elsewhere`,
+          );
         const lease = leases.get(connectionId) ?? args.lease(connectionId);
         if (!lease) {
           if (recoveryTargets)
@@ -1143,6 +1157,24 @@ export function createAssistantContext(args: {
       }
       terminal.text = text.slice(text.length - low);
       serialized = JSON.stringify(output);
+    } else if (kind === "history" && serialized.length > MAX_TEXT) {
+      // Messages run oldest first: drop the oldest so the newest fit, rather
+      // than cutting the serialized text and losing the latest turns.
+      const history = output[0]!;
+      history.truncated = true;
+      history.warning = INCOMPLETE_NOTICE;
+      const messages = history.messages as unknown[];
+      let low = 0;
+      let high = messages.length;
+      while (low < high) {
+        const count = Math.ceil((low + high) / 2);
+        history.messages = messages.slice(messages.length - count);
+        if (JSON.stringify(output).length <= MAX_TEXT) low = count;
+        else high = count - 1;
+      }
+      // At least the newest message, cut below if even it is too long.
+      history.messages = messages.slice(messages.length - Math.max(1, low));
+      serialized = JSON.stringify(output);
     }
     return {
       text:
@@ -1210,6 +1242,10 @@ export function createAssistantContext(args: {
 
   return {
     catalog,
+    connectionState: (connectionId: string) =>
+      args.connectionStatus?.(connectionId),
+    watchConnections: (listener: () => void) =>
+      args.watchConnections?.(listener) ?? (() => {}),
     captureScope,
     extendScope,
     recoveryScope,
@@ -1223,6 +1259,8 @@ export function createAssistantContext(args: {
 
 export type AssistantContext = Omit<
   ReturnType<typeof createAssistantContext>,
+  | "connectionState"
+  | "watchConnections"
   | "extendScope"
   | "prepareAction"
   | "recoveryScope"
@@ -1233,6 +1271,8 @@ export type AssistantContext = Omit<
   Partial<
     Pick<
       ReturnType<typeof createAssistantContext>,
+      | "connectionState"
+      | "watchConnections"
       | "extendScope"
       | "prepareAction"
       | "recoveryScope"
