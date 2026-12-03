@@ -14,9 +14,9 @@ type ShownStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 function readShown(storage: Pick<Storage, "getItem">) {
   try {
     const raw = storage.getItem(INSPECTOR_SHOWN_STORAGE_KEY);
-    return raw ? parseOverlayShown(JSON.parse(raw)) : {};
+    return parseOverlayShown(raw ? JSON.parse(raw) : null);
   } catch {
-    return {};
+    return parseOverlayShown(null);
   }
 }
 

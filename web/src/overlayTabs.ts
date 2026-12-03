@@ -401,9 +401,10 @@ export type OverlayShownSpaces = Readonly<Record<string, readonly string[]>>;
 
 /** Validates the stored value; anything malformed reads as nothing shown. */
 export function parseOverlayShown(value: unknown): OverlayShownSpaces {
+  // No prototype: a connection id such as "constructor" is its own key.
   if (!isRecord(value) || value.version !== 1 || !isRecord(value.connections))
-    return {};
-  const shown: Record<string, string[]> = {};
+    return Object.create(null);
+  const shown: Record<string, string[]> = Object.create(null);
   for (const [connectionId, workspaces] of Object.entries(
     value.connections,
   ).slice(0, MAX_CONNECTIONS)) {
@@ -428,18 +429,25 @@ export function withOverlayShown(
     (id) => id !== workspaceId,
   );
   const ids = shown ? [...others, workspaceId] : others;
-  const result: Record<string, readonly string[]> = { ...spaces };
-  if (ids.length) result[connectionId] = ids;
-  else delete result[connectionId];
+  const result: Record<string, readonly string[]> = Object.assign(
+    Object.create(null),
+    spaces,
+  );
+  // Within the bounds parseOverlayShown reads: the latest workspaces and
+  // connections are kept.
+  delete result[connectionId];
+  if (ids.length) result[connectionId] = ids.slice(-MAX_WORKSPACES);
+  const keys = Object.keys(result);
+  if (keys.length > MAX_CONNECTIONS) delete result[keys[0]!];
   return result;
 }
 
 function readOverlayShownSpaces(): OverlayShownSpaces {
   try {
     const raw = roamgateLocalStorage.getItem(OVERLAY_SHOWN_STORAGE_KEY);
-    return raw ? parseOverlayShown(JSON.parse(raw)) : {};
+    return parseOverlayShown(raw ? JSON.parse(raw) : null);
   } catch {
-    return {};
+    return parseOverlayShown(null);
   }
 }
 
