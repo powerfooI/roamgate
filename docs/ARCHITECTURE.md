@@ -1450,8 +1450,10 @@ minutes, in one GraphQL query (aliases per project and request; the REST
 reads when GitLab answers no data), keeping each answer 45 s while a
 pipeline runs, 2.5 minutes while open and 30 minutes once merged or closed;
 a refresh click (`fresh`) asks anyway. Every glab and gh call goes through
-the forge gate described above. Browsers keep one cache entry per request
-and connection, ask only while a chip, row or header showing it is on screen
+the forge gate described above. Browsers keep one cache entry per request,
+connection, workspace and checkout (asking with that `workspace_id` and
+`path`), take a pushed answer into every entry of its request unless it
+only says what one checkout's credentials could not read, ask only while a chip, row or header showing it is on screen
 and the page is visible, and refresh every 60 s while a pipeline runs, three
 minutes while open, six hours once merged or closed, ten minutes when not
 signed in, with errors backing off from 30 s to ten minutes. Chips are

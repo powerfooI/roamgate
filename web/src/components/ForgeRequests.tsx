@@ -21,10 +21,10 @@ import {
   ForgeChip,
   forgeChipState,
   openForgeReview,
-  PipelineIcon,
   useForgeChat,
   useOnScreen,
 } from "./ForgeChip";
+import { PipelineIcon } from "./ForgeHoverCard";
 
 const MENU_WIDTH = 380;
 const EDGE = 16;
@@ -107,6 +107,7 @@ function ForgeRow({
     chat?.client ?? null,
     forgeRef,
     onScreen,
+    chat?.workspaceId,
     root ?? chat?.path ?? "",
   );
   const status = entry.status;
@@ -182,9 +183,13 @@ const PIPELINE_RANK: ForgePipelineStatus[] = [
 ];
 
 /** The pipeline to show for several requests: the worst of them. */
-function WorstPipeline({ refs }: { refs: ForgeRef[] }) {
+function WorstPipeline({ refs }: { refs: { ref: ForgeRef; path: string }[] }) {
   const chat = useForgeChat();
-  const statuses = useForgePipelines(chat?.client ?? null, refs);
+  const statuses = useForgePipelines(
+    chat?.client ?? null,
+    refs,
+    chat?.workspaceId,
+  );
   const worst = PIPELINE_RANK.find((status) => statuses.includes(status));
   return worst ? <PipelineIcon status={worst} /> : null;
 }
@@ -208,6 +213,7 @@ export function ForgeHeaderChips({
       ? branches.map(({ ref, root }) => ({ ref, path: root }))
       : [],
     true,
+    chat?.workspaceId,
   );
   if (!branches.length) return null;
   if (branches.length === 1) {
@@ -235,7 +241,9 @@ export function ForgeHeaderChips({
         <GitPullRequest size={13} aria-hidden />
         {branches.length}
         <span className="forge-header-noun">{noun}</span>
-        <WorstPipeline refs={branches.map(({ ref }) => ref)} />
+        <WorstPipeline
+          refs={branches.map(({ ref, root }) => ({ ref, path: root }))}
+        />
         <ChevronDown size={12} aria-hidden />
       </button>
       {place ? (
@@ -298,7 +306,12 @@ export function ForgeRequestsMenu({
               if (!chat?.client) return;
               for (const group of groups)
                 for (const request of group.requests)
-                  forgeStore.refresh(chat.client, request.ref);
+                  forgeStore.refresh(
+                    chat.client,
+                    request.ref,
+                    chat.workspaceId,
+                    request.root ?? group.root ?? chat.path ?? "",
+                  );
             }}
           >
             <RefreshCw size={12} aria-hidden />

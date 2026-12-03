@@ -1,10 +1,4 @@
 import {
-  CircleCheck,
-  CircleMinus,
-  CirclePause,
-  CircleSlash,
-  CircleX,
-  Clock,
   GitMerge,
   GitPullRequest,
   GitPullRequestClosed,
@@ -17,7 +11,6 @@ import {
 import {
   createContext,
   type ReactNode,
-  Suspense,
   useContext,
   useEffect,
   useMemo,
@@ -26,7 +19,6 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import {
-  type ForgePipelineStatus,
   type ForgeProject,
   type ForgeRef,
   type ForgeStatus,
@@ -49,20 +41,14 @@ import {
   forgeStore,
   useForgeStatus,
 } from "../forgeStore";
-import { lazyWithReload } from "../lazyWithReload";
 import {
   rememberReviewSnapshot,
   requestReviewShown,
   reviewCall,
 } from "../review";
 import { store } from "../store";
+import { ForgeHoverCard, PipelineIcon } from "./ForgeHoverCard";
 import "./ForgeChip.css";
-
-const ForgeHoverCard = lazyWithReload("forge-hover-card", () =>
-  import("./ForgeHoverCard").then((module) => ({
-    default: module.ForgeHoverCard,
-  })),
-);
 
 /** What a chat's chips need: where to ask, and what `!12` means there. */
 export type ForgeChat = {
@@ -294,48 +280,6 @@ export function useOnScreen(
   return visible;
 }
 
-export function pipelineLabel(status: ForgePipelineStatus): string {
-  return {
-    running: "Pipeline running",
-    pending: "Pipeline pending",
-    success: "Pipeline passed",
-    failed: "Pipeline failed",
-    canceled: "Pipeline canceled",
-    skipped: "Pipeline skipped",
-    manual: "Pipeline waiting for a manual job",
-  }[status];
-}
-
-export function PipelineIcon({
-  status,
-  size = 13,
-}: {
-  status: ForgePipelineStatus;
-  size?: number;
-}) {
-  const props = {
-    size,
-    "aria-label": pipelineLabel(status),
-    className: `forge-pipeline is-${status}`,
-  };
-  switch (status) {
-    case "running":
-      return <LoaderCircle {...props} />;
-    case "pending":
-      return <Clock {...props} />;
-    case "success":
-      return <CircleCheck {...props} />;
-    case "failed":
-      return <CircleX {...props} />;
-    case "canceled":
-      return <CircleSlash {...props} />;
-    case "skipped":
-      return <CircleMinus {...props} />;
-    default:
-      return <CirclePause {...props} />;
-  }
-}
-
 /** The state a chip shows, as words: what it is in, or why it cannot say. */
 export function forgeChipState(entry: ForgeEntry): {
   tone: string;
@@ -472,6 +416,7 @@ export function ForgeChip({
     chat?.client ?? null,
     forgeRef,
     onScreen,
+    chat?.workspaceId,
     root ?? chat?.path ?? "",
   );
   const [card, setCard] = useState<DOMRect | null>(null);
@@ -579,25 +524,29 @@ export function ForgeChip({
       )}
       {card && status
         ? createPortal(
-            <Suspense fallback={null}>
-              <ForgeHoverCard
-                status={status}
-                anchor={card}
-                onEnter={() => clearTimeout(timer.current)}
-                onLeave={hide}
-                onRefresh={
-                  chat?.client
-                    ? () => forgeStore.refresh(chat.client, forgeRef)
-                    : undefined
-                }
-                refreshing={entry.loading}
-                onReview={
-                  canReview
-                    ? () => void openForgeReview(chat, request.url, root)
-                    : undefined
-                }
-              />
-            </Suspense>,
+            <ForgeHoverCard
+              status={status}
+              anchor={card}
+              onEnter={() => clearTimeout(timer.current)}
+              onLeave={hide}
+              onRefresh={
+                chat?.client
+                  ? () =>
+                      forgeStore.refresh(
+                        chat.client,
+                        forgeRef,
+                        chat.workspaceId,
+                        root ?? chat.path ?? "",
+                      )
+                  : undefined
+              }
+              refreshing={entry.loading}
+              onReview={
+                canReview
+                  ? () => void openForgeReview(chat, request.url, root)
+                  : undefined
+              }
+            />,
             document.body,
           )
         : null}

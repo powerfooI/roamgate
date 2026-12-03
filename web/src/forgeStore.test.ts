@@ -128,8 +128,13 @@ describe("the request cache", () => {
     const { client, calls } = fakeClient([
       async () => ready("open", "success"),
     ]);
-    const a = store.hold(client, ref, "/src/gst");
-    const b = store.hold(client, { ...ref, host: "GitLab.freedesktop.org" });
+    const a = store.hold(client, ref, "w1", "/src/gst");
+    const b = store.hold(
+      client,
+      { ...ref, host: "GitLab.freedesktop.org" },
+      "w1",
+      "/src/gst",
+    );
     expect(calls).toHaveLength(0);
     a.setVisible(true);
     b.setVisible(true);
@@ -137,11 +142,40 @@ describe("the request cache", () => {
     expect(calls).toEqual([
       {
         method: "forge.status",
-        params: { ref, path: "/src/gst" },
+        params: { ref, workspace_id: "w1", path: "/src/gst" },
         lane: "background",
       },
     ]);
-    expect(store.get(client, ref).status?.request?.state).toBe("open");
+    expect(
+      store.get(client, ref, "w1", "/src/gst").status?.request?.state,
+    ).toBe("open");
+    a.release();
+    b.release();
+    store.clear();
+  });
+
+  test("keeps requests for different workspace credentials separate", async () => {
+    const store = createForgeStore({ pageVisible: () => true });
+    const { client, calls } = fakeClient([
+      async () => ready("open", "success"),
+      async () => ({ ref, state: "not_signed_in", fetchedAt: "" }),
+    ]);
+    const a = store.hold(client, ref, "w1");
+    const b = store.hold(client, ref, "w2");
+    a.setVisible(true);
+    b.setVisible(true);
+    await settle();
+    expect(calls.map((call) => call.params)).toEqual([
+      { ref, workspace_id: "w1" },
+      { ref, workspace_id: "w2" },
+    ]);
+    expect(store.get(client, ref, "w1").status?.state).toBe("ready");
+    expect(store.get(client, ref, "w2").status?.state).toBe("not_signed_in");
+    // What one checkout's credentials could not read is no other's answer.
+    store.applyPush({ ref, state: "not_signed_in", fetchedAt: "" });
+    expect(store.get(client, ref, "w1").status?.state).toBe("ready");
+    store.applyPush(ready("merged", null));
+    expect(store.get(client, ref, "w2").status?.request?.state).toBe("merged");
     a.release();
     b.release();
     store.clear();

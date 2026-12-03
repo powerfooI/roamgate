@@ -9,7 +9,8 @@ import { type ConnectionClient, bridge } from "./api";
 
 /**
  * One cache of merge and pull request statuses for every chip, header and
- * list: one entry per (connection, host, project, number), asked in the
+ * list: one entry per (connection, workspace, checkout, host, project,
+ * number), asked in the
  * background lane, only while something showing it is on screen and the
  * page is visible, again at a pace that follows what can still change.
  */
@@ -44,6 +45,9 @@ type Slot = {
   key: string;
   ref: ForgeRef;
   client: ConnectionClient;
+  /** The workspace whose checkout glab and gh run in. */
+  workspaceId: string;
+  /** A checkout of its own (a session's repository), else the workspace's. */
   path: string;
   entry: ForgeEntry;
   /** When it was last asked (answered or not). */
@@ -85,8 +89,13 @@ export function createForgeStore(
     (() => typeof document === "undefined" || !document.hidden);
   const slots = new Map<string, Slot>();
 
-  function slotKey(client: ConnectionClient, ref: ForgeRef) {
-    return `${client.connectionId}\u0000${forgeRefKey(ref)}`;
+  function slotKey(
+    client: ConnectionClient,
+    ref: ForgeRef,
+    workspaceId: string,
+    path: string,
+  ) {
+    return `${client.connectionId}\u0000${workspaceId}\u0000${path}\u0000${forgeRefKey(ref)}`;
   }
 
   function publish(slot: Slot, entry: ForgeEntry) {
@@ -122,6 +131,7 @@ export function createForgeStore(
         "forge.status",
         {
           ref: slot.ref,
+          ...(slot.workspaceId ? { workspace_id: slot.workspaceId } : {}),
           ...(slot.path ? { path: slot.path } : {}),
           ...(fresh ? { fresh: true } : {}),
         },
@@ -158,14 +168,20 @@ export function createForgeStore(
     }
   }
 
-  function slotFor(client: ConnectionClient, ref: ForgeRef, path = "") {
-    const key = slotKey(client, ref);
+  function slotFor(
+    client: ConnectionClient,
+    ref: ForgeRef,
+    workspaceId = "",
+    path = "",
+  ) {
+    const key = slotKey(client, ref, workspaceId, path);
     let slot = slots.get(key);
     if (!slot) {
       slot = {
         key,
         ref,
         client,
+        workspaceId,
         path,
         entry: { status: null, loading: false, failures: 0 },
         askedAt: 0,
@@ -178,22 +194,30 @@ export function createForgeStore(
     } else {
       // The newest client of the connection asks from now on.
       slot.client = client;
-      if (path) slot.path = path;
     }
     return slot;
   }
 
   return {
     /** What is known of a request now. */
-    get(client: ConnectionClient, ref: ForgeRef): ForgeEntry {
-      return slots.get(slotKey(client, ref))?.entry ?? NOTHING;
+    get(
+      client: ConnectionClient,
+      ref: ForgeRef,
+      workspaceId = "",
+      path = "",
+    ): ForgeEntry {
+      return (
+        slots.get(slotKey(client, ref, workspaceId, path))?.entry ?? NOTHING
+      );
     },
     subscribe(
       client: ConnectionClient,
       ref: ForgeRef,
       listener: () => void,
+      workspaceId = "",
+      path = "",
     ): () => void {
-      const slot = slotFor(client, ref);
+      const slot = slotFor(client, ref, workspaceId, path);
       slot.listeners.add(listener);
       return () => slot.listeners.delete(listener);
     },
@@ -201,9 +225,9 @@ export function createForgeStore(
      * Something showing the request: while it is visible, the request is
      * kept fresh. Returns the holder's setter and its release.
      */
-    hold(client: ConnectionClient, ref: ForgeRef, path = "") {
+    hold(client: ConnectionClient, ref: ForgeRef, workspaceId = "", path = "") {
       if (typeof document !== "undefined") followForgePushes();
-      const slot = slotFor(client, ref, path);
+      const slot = slotFor(client, ref, workspaceId, path);
       const holder: Holder = { visible: false };
       slot.holders.add(holder);
       return {
@@ -224,8 +248,16 @@ export function createForgeStore(
     /**
      * The server learned a newer answer (it read the forge for someone,
      * perhaps on another device): every slot of that request shows it.
+     * What one checkout's credentials could not read says nothing of
+     * another's.
      */
     applyPush(status: ForgeStatus) {
+      if (
+        status.state === "not_signed_in" ||
+        status.state === "unavailable" ||
+        status.state === "error"
+      )
+        return;
       const key = forgeRefKey(status.ref);
       for (const slot of slots.values()) {
         if (forgeRefKey(slot.ref) !== key || slot.entry.loading) continue;
@@ -245,8 +277,13 @@ export function createForgeStore(
       for (const slot of slots.values()) schedule(slot);
     },
     /** Asks again now (a click on refresh). */
-    refresh(client: ConnectionClient, ref: ForgeRef) {
-      const slot = slots.get(slotKey(client, ref));
+    refresh(
+      client: ConnectionClient,
+      ref: ForgeRef,
+      workspaceId = "",
+      path = "",
+    ) {
+      const slot = slots.get(slotKey(client, ref, workspaceId, path));
       if (!slot || slot.entry.loading) return;
       void ask(slot, true);
     },
@@ -296,23 +333,27 @@ export function useForgeStatus(
   client: ConnectionClient | null,
   ref: ForgeRef | null,
   visible: boolean,
+  workspaceId = "",
   path = "",
 ): ForgeEntry {
   const key =
     client && ref ? `${client.connectionId}\u0000${forgeRefKey(ref)}` : "";
   const entry = useSyncExternalStore(
     (listener) =>
-      client && ref ? forgeStore.subscribe(client, ref, listener) : () => {},
-    () => (client && ref ? forgeStore.get(client, ref) : EMPTY),
+      client && ref
+        ? forgeStore.subscribe(client, ref, listener, workspaceId, path)
+        : () => {},
+    () =>
+      client && ref ? forgeStore.get(client, ref, workspaceId, path) : EMPTY,
   );
   useEffect(() => {
     if (!client || !ref) return;
-    const held = forgeStore.hold(client, ref, path);
+    const held = forgeStore.hold(client, ref, workspaceId, path);
     held.setVisible(visible);
     return () => held.release();
     // The key names the request.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, client, visible, path]);
+  }, [key, client, visible, workspaceId, path]);
   return entry;
 }
 
@@ -323,14 +364,17 @@ export function useForgeStatus(
  */
 export function useForgePipelines(
   client: ConnectionClient | null,
-  refs: ForgeRef[],
+  refs: { ref: ForgeRef; path?: string }[],
+  workspaceId = "",
 ): string[] {
-  const key = refs.map(forgeRefKey).join("\u0000");
+  const key = refs
+    .map(({ ref, path }) => `${forgeRefKey(ref)}\u0001${path ?? ""}`)
+    .join("\u0000");
   const joined = useSyncExternalStore(
     (listener) => {
       if (!client) return () => {};
-      const offs = refs.map((ref) =>
-        forgeStore.subscribe(client, ref, listener),
+      const offs = refs.map(({ ref, path }) =>
+        forgeStore.subscribe(client, ref, listener, workspaceId, path),
       );
       return () => {
         for (const off of offs) off();
@@ -340,9 +384,9 @@ export function useForgePipelines(
       client
         ? refs
             .map(
-              (ref) =>
-                forgeStore.get(client, ref).status?.request?.pipeline?.status ??
-                "",
+              ({ ref, path }) =>
+                forgeStore.get(client, ref, workspaceId, path).status?.request
+                  ?.pipeline?.status ?? "",
             )
             .join(",")
         : "",
@@ -356,6 +400,7 @@ export function useForgeHolds(
   client: ConnectionClient | null,
   refs: { ref: ForgeRef; path?: string }[],
   visible: boolean,
+  workspaceId = "",
 ) {
   const key = refs
     .map(({ ref, path }) => `${forgeRefKey(ref)}\u0001${path ?? ""}`)
@@ -363,7 +408,7 @@ export function useForgeHolds(
   useEffect(() => {
     if (!client) return;
     const held = refs.map(({ ref, path }) =>
-      forgeStore.hold(client, ref, path),
+      forgeStore.hold(client, ref, workspaceId, path),
     );
     for (const hold of held) hold.setVisible(visible);
     return () => {
@@ -371,7 +416,7 @@ export function useForgeHolds(
     };
     // The key names them.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [client, key, visible]);
+  }, [client, key, visible, workspaceId]);
 }
 
 /** A session's repositories and their branches' requests, per pane. */

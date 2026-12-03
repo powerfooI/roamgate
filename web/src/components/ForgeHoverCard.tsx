@@ -1,13 +1,65 @@
-import { ExternalLink, RefreshCw } from "lucide-react";
+import {
+  CircleCheck,
+  CircleMinus,
+  CirclePause,
+  CircleSlash,
+  CircleX,
+  Clock,
+  ExternalLink,
+  LoaderCircle,
+  RefreshCw,
+} from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import {
+  type ForgePipelineStatus,
   type ForgeStatus,
   forgeKind,
   forgeRefLabel,
 } from "../../../shared/forge";
 import { forgeAgeLabel } from "../forgeStore";
 import { formatUiDateTime } from "../uiLocale";
-import { PipelineIcon, pipelineLabel } from "./ForgeChip";
+
+export function pipelineLabel(status: ForgePipelineStatus): string {
+  return {
+    running: "Pipeline running",
+    pending: "Pipeline pending",
+    success: "Pipeline passed",
+    failed: "Pipeline failed",
+    canceled: "Pipeline canceled",
+    skipped: "Pipeline skipped",
+    manual: "Pipeline waiting for a manual job",
+  }[status];
+}
+
+export function PipelineIcon({
+  status,
+  size = 13,
+}: {
+  status: ForgePipelineStatus;
+  size?: number;
+}) {
+  const props = {
+    size,
+    "aria-label": pipelineLabel(status),
+    className: `forge-pipeline is-${status}`,
+  };
+  switch (status) {
+    case "running":
+      return <LoaderCircle {...props} />;
+    case "pending":
+      return <Clock {...props} />;
+    case "success":
+      return <CircleCheck {...props} />;
+    case "failed":
+      return <CircleX {...props} />;
+    case "canceled":
+      return <CircleSlash {...props} />;
+    case "skipped":
+      return <CircleMinus {...props} />;
+    default:
+      return <CirclePause {...props} />;
+  }
+}
 
 const WIDTH = 340;
 const EDGE = 12;
