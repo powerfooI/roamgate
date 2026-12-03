@@ -137,7 +137,8 @@ sockets (`web/src/routedBridge.ts`, each an ordinary `Bridge`):
   `public_origin`), when it has one.
 - A browser on a node's machine that opens the home's page is sent to the
   node's page, which serves its machine's own connection from there: a
-  home with `ROAMGATE_NODE_ORIGINS` answers a page navigation (`GET`, HTML
+  home with node origins (its settings' `node_pages`, which `roamgate setup
+  node` records, and `ROAMGATE_NODE_ORIGINS`) answers a page navigation (`GET`, HTML
   accepted, a document; never `/api/`, `/ws`, rendered pages, the login, the
   preferences frame nor a fetch or a frame, so a node page's own requests
   never loop) with a 302 to the node page's origin with the same path and
@@ -161,7 +162,7 @@ sockets (`web/src/routedBridge.ts`, each an ordinary `Bridge`):
   scales, fonts, terminal themes, panel modes, terminal keys, review and
   speech preferences...) are the home origin's, read, followed and written
   through a hidden frame of the home, `/node-preferences`, which only the
-  `ROAMGATE_NODE_ORIGINS` may frame and which answers only them. The
+  node origins may frame and which answers only them. The
   preferences the server keeps (shortcuts, Vim keys, wide diffs, overlay
   tabs) come from the home over its socket.
 - The page starts from everything else the home's page kept in the same
@@ -178,7 +179,7 @@ sockets (`web/src/routedBridge.ts`, each an ordinary `Bridge`):
   per tab on the home too.
 - HTTP routes follow the same split (`web/src/httpRoute.ts`): the node's
   connection's scoped routes go to the node, every other `/api/` route to the
-  home, which answers the origins in `ROAMGATE_NODE_ORIGINS` with CORS.
+  home, which answers its node origins with CORS.
 
 Pages without a node advertisement keep one socket and their own origin.
 

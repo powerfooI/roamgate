@@ -286,30 +286,24 @@ environment file. `roamgate --help` lists everything.
 | `--profile-dir <path>`                  | `ROAMGATE_PROFILE_DIR`         | `<data dir>/profiles`                             |
 | `--open`                                | `OPEN_BROWSER=1`               | Disabled                                          |
 
-| Other environment variable                             | Purpose                                                                                         |
-| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
-| `ROAMGATE_UPDATE_BASE_URL`                             | HTTPS update mirror directory                                                                   |
-| `ROAMGATE_DISABLE_UPDATE_CHECK=1`                      | Disable update checks                                                                           |
-| `ROAMGATE_RESTART_SUPERVISOR=0\|1`                     | Override supervisor detection                                                                   |
-| `ROAMGATE_DISABLE_ENDPOINT=1`                          | Force legacy terminal mode                                                                      |
-| `ROAMGATE_DISABLE_SSH_MASTER=1`                        | Give every SSH host command its own login; see [SSH transport](./ARCHITECTURE.md#ssh-transport) |
-| `ROAMGATE_ALLOW_SSH=1`                                 | Connect SSH profiles even with a `$HOME` other than the account's (a test server's own HOME)    |
-| `ROAMGATE_ALLOW_FILE_REVEAL=1`                         | Enable [host file reveal](#host-file-reveal)                                                    |
-| `ROAMGATE_UPLOAD_MAX_BYTES`                            | Max terminal upload size (default 100 MiB)                                                      |
-| `ROAMGATE_UPLOAD_RETENTION_HOURS`                      | Upload retention (default 24)                                                                   |
-| `ROAMGATE_SETTINGS_PATH`                               | GUI settings file (one per bridge)                                                              |
-| `ROAMGATE_CONNECTIONS_PATH`                            | Connection profiles file                                                                        |
-| `ROAMGATE_ASSISTANT_DIR`                               | Ranger data directory                                                                           |
-| `ROAMGATE_REVIEW_DIR`                                  | Review sessions and agent sockets                                                               |
-| `ROAMGATE_WEB_PUSH_PATH` / `ROAMGATE_WEB_PUSH_SUBJECT` | [Web Push](#web-push-notifications)                                                             |
-| `ROAMGATE_NOTIFICATIONS_PATH`                          | [Notification feed](#android-notification-feed) (default `notifications.json`)                  |
-| `ROAMGATE_NODE_ORIGINS`                                | Node page origins (comma separated) allowed to fetch `/api/` with CORS                          |
-
-A node page reaches its home with the home's cookie, so open it on the home's
-site (`https://mac-roamgate.<tailnet>.ts.net` beside
-`https://roamgate.<tailnet>.ts.net`), not at `http://127.0.0.1:8787`; start
-the node with `--public-origin https://mac-roamgate.<tailnet>.ts.net` and a
-page opened at its loopback address offers that one.
+| Other environment variable                             | Purpose                                                                                                                                             |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ROAMGATE_UPDATE_BASE_URL`                             | HTTPS update mirror directory                                                                                                                       |
+| `ROAMGATE_DISABLE_UPDATE_CHECK=1`                      | Disable update checks                                                                                                                               |
+| `ROAMGATE_RESTART_SUPERVISOR=0\|1`                     | Override supervisor detection                                                                                                                       |
+| `ROAMGATE_DISABLE_ENDPOINT=1`                          | Force legacy terminal mode                                                                                                                          |
+| `ROAMGATE_DISABLE_SSH_MASTER=1`                        | Give every SSH host command its own login; see [SSH transport](./ARCHITECTURE.md#ssh-transport)                                                     |
+| `ROAMGATE_ALLOW_SSH=1`                                 | Connect SSH profiles even with a `$HOME` other than the account's (a test server's own HOME)                                                        |
+| `ROAMGATE_ALLOW_FILE_REVEAL=1`                         | Enable [host file reveal](#host-file-reveal)                                                                                                        |
+| `ROAMGATE_UPLOAD_MAX_BYTES`                            | Max terminal upload size (default 100 MiB)                                                                                                          |
+| `ROAMGATE_UPLOAD_RETENTION_HOURS`                      | Upload retention (default 24)                                                                                                                       |
+| `ROAMGATE_SETTINGS_PATH`                               | GUI settings file (one per bridge)                                                                                                                  |
+| `ROAMGATE_CONNECTIONS_PATH`                            | Connection profiles file                                                                                                                            |
+| `ROAMGATE_ASSISTANT_DIR`                               | Ranger data directory                                                                                                                               |
+| `ROAMGATE_REVIEW_DIR`                                  | Review sessions and agent sockets                                                                                                                   |
+| `ROAMGATE_WEB_PUSH_PATH` / `ROAMGATE_WEB_PUSH_SUBJECT` | [Web Push](#web-push-notifications)                                                                                                                 |
+| `ROAMGATE_NOTIFICATIONS_PATH`                          | [Notification feed](#android-notification-feed) (default `notifications.json`)                                                                      |
+| `ROAMGATE_NODE_ORIGINS`                                | Node page origins (comma separated) allowed to fetch `/api/` with CORS, added to those [`roamgate setup node`](#node-pages) records in the settings |
 
 Legacy `HERDR_GUI_*` names still work; the `ROAMGATE_*` name wins, even when
 empty.
@@ -583,23 +577,24 @@ connection per bridged socket client and has no command master. GUI preferences 
 Give each bridge on the same account its own `ROAMGATE_SETTINGS_PATH` (an
 absolute, stable path; changing it requires logging in again).
 
-**Node link (`"node": true`):** an SSH profile on a Linux/macOS host (the node
-does not run on Windows) may add
-`"node": true` in `connections.json` (there is no form field for it; edits in
-the connection form keep it). The server then runs
-`~/.local/share/roamgate-node/bin/roamgate node --stdio` on the host over the
-profile's command master and sends Herdr's control calls, its event
-subscription, its terminals and host commands (Git, files, transcripts) through
-that one link, where they run as local calls on the host. The host's agent
-socket (`roamgate-review`, conversation mode's holders) is the node's too,
-instead of the master's reverse forward. The node installs nothing: the deploy
-puts it on the host, separately from anything else. When the node is missing,
-fails to start, does not answer within 8 seconds or speaks another node
-contract, the server logs `node unavailable, using the SSH tunnel` once and the
-profile works as one without `node`; a link that drops mid-connection falls
-back the same way (terminals reconnect through the tunnel, the agent socket is
-forwarded by the master again) and is brought back in the background. The
-link's contract is [contract/wire/node-link.md](../contract/wire/node-link.md).
+**Node link:** an SSH profile on a Linux/macOS host can be served through the
+host's own Roamgate node (the **Node link** switch in the connection form,
+`"node": true` in `connections.json`; the node does not run on Windows). The
+server then runs `~/.local/share/roamgate-node/bin/roamgate node --stdio` on
+the host over the profile's command master and sends Herdr's control calls,
+its event subscription, its terminals and host commands (Git, files,
+transcripts) through that one link, where they run as local calls on the host.
+The host's agent socket (`roamgate-review`, conversation mode's holders) is
+the node's too, instead of the master's reverse forward. When the node is
+missing, fails to start, does not answer within 8 seconds or speaks another
+node contract, the server logs `node unavailable, using the SSH tunnel` once
+and the profile works as one without the link; a link that drops
+mid-connection falls back the same way (terminals reconnect through the
+tunnel, the agent socket is forwarded by the master again) and is brought back
+in the background. The connection form shows the link's state: up with the
+node's version, or why it uses the tunnel. [`roamgate setup node`](#node-pages)
+installs the node. The link's contract is
+[contract/wire/node-link.md](../contract/wire/node-link.md).
 
 Connection flags or variables such as `--ssh-host` create a read-only
 `legacy-default` profile:
@@ -611,6 +606,76 @@ roamgate --ssh-host user@host
 Explicit socket flags/variables override the SSH tunnel paths. See
 [isolation](./ARCHITECTURE.md#connection-isolation) and
 [SSH transport](./ARCHITECTURE.md#ssh-transport).
+
+## Node pages
+
+A node page is Roamgate served by an SSH host's own node, beside the home: a
+browser on that machine uses it (terminals and Herdr stay local there) while
+the home keeps the shared state (Work, reviews, settings), and a browser on
+that machine that opens the home is sent to it
+([architecture](./ARCHITECTURE.md#node-pages)). One command on the home sets
+it up:
+
+```bash
+roamgate setup node <profile or host> --tailscale
+roamgate setup node <profile or host> --public-origin https://box.example.net
+```
+
+The connection form's **Set up node page** (an SSH profile's edit form) runs
+the same setup on the server and shows its steps. It:
+
+1. finds the host's system and architecture over SSH (macOS or Linux, arm64 or
+   x86_64; a Windows host is refused);
+2. installs this home's version of `roamgate` there, as
+   `~/.local/share/roamgate-node/versions/<version>/` with one `bin` symlink
+   switched in a rename: this home's own executable when the host has the same
+   platform (with its web app), else the release of this home's version for
+   the host's platform (checked against its manifest's sha256). `--binary
+   <file> [--web <dir>]` installs a build of your own for the host instead,
+   `--keep-binary` keeps the one it has. Three older versions are kept for a
+   rollback;
+3. copies this home's `auth-token` and `session-secret.json` to the node's
+   `~/.config/roamgate-node/` once, so the same password and cookies work on
+   both;
+4. gives the page an HTTPS address on the home's site: `--tailscale` runs
+   `tailscale serve` on the host (its tailnet name, `https://<host>.<tailnet>.ts.net`),
+   `--public-origin <url>` takes the address of a reverse proxy you set up to
+   the host's `127.0.0.1:<port>` (`--port`, default 8787). The page needs to
+   be on the home's site: opened at its loopback address it offers this one;
+5. writes and starts `roamgate node --listen 127.0.0.1:<port> --home <this
+   home> --public-origin <address>` as a user service: a launchd agent on
+   macOS (`~/Library/LaunchAgents/dev.roamgate.node.plist`, its log
+   `~/Library/Logs/roamgate-node.log`), a systemd user unit on Linux
+   (`~/.config/systemd/user/roamgate-node.service`; `loginctl enable-linger`
+   keeps it up while you are logged out). A changed unit is loaded again
+   (bootout and bootstrap, or daemon-reload); a new binary restarts it;
+6. turns the profile's node link on (adding an SSH profile for a host that has
+   none) and records the page in this home's settings (`node_pages` in
+   `settings.json`), which lets the page read this home's `/api/` (CORS) and
+   send its browsers there; `--home-origin` gives the address browsers open
+   this home at, when the host's node was not given one already;
+7. checks it end to end: the page's `/healthz` on the host and at its address
+   from this home, the node link and the page it reports, that a browser on
+   the host would be sent there, and that Claude starts signed in on the host
+   (`--no-probe` skips it). When a check fails after a new binary, the host
+   goes back to the version before.
+
+Run it again at any time: it changes only what differs from what it would set
+up, and says what it changed; a node installed by hand with the same layout is
+recognised and adopted. `--check` changes nothing and says what a run would
+change. `--remove` stops and deletes the service, the versions and the copied
+secrets (the node's data stays), turns off the `tailscale serve` it set up,
+turns the node link off and drops the page from the settings. With a server
+of this home running, the command asks it to run the setup (it holds
+`settings.json` and `connections.json`); otherwise it writes them itself.
+
+`roamgate update` updates the node pages it set up to the same version after
+the home, with the same checks and rollback, one node at a time. On the host,
+`~/.local/share/roamgate-node/roamgate-node status`, `versions`, `rollback
+[<version>]` and `restart` look after the node by hand.
+
+`ROAMGATE_NODE_ORIGINS` still adds node page origins of its own, for a node
+not set up by this command.
 
 ## PWA instance names
 

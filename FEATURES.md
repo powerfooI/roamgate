@@ -2745,6 +2745,11 @@ search the same way. See
   and reopens the connection it was last on, or the default if it is gone.
   Linux/macOS bridges can reach Unix or Windows SSH hosts. See
   [connection setup](docs/DEPLOYMENT.md#multiple-and-remote-herdr-connections).
+- Give a macOS or Linux SSH host a node page of its own: a browser on that
+  machine uses its local Roamgate, the home keeping the shared state.
+  `roamgate setup node <host>`, or **Set up node page** in the connection
+  form, installs and checks it; `roamgate update` keeps it on the home's
+  version. See [node pages](docs/DEPLOYMENT.md#node-pages).
 - Task notifications when an agent needs input or a review asks for you, and
   for finished agents when you turn that on, delivered by
   [Web Push](docs/DEPLOYMENT.md#web-push-notifications) even with the page
