@@ -116,6 +116,8 @@ Stable releases use separate prepare and publish phases:
    finds and verifies the matching release commit on `main`, creates the
    annotated `vX.Y.Z` tag there, and starts `.github/workflows/release.yml` on
    that tag, which publishes the GitHub release with generated notes.
+   To retry a tagged release after fixing the packaging workflow, run
+   **Release** from `main` with the existing tag as its `tag` input.
 
 For local preparation, `bun run release:prepare <X.Y.Z | patch | minor | major>`
 updates the release files without committing, tagging, or pushing. Submit those
