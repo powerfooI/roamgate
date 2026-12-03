@@ -3895,10 +3895,9 @@ A host can also keep a connection's sessions taken for good: macOS's sshd
 has been seen to stop reaping its session processes, which stay zombies,
 so every session of that connection stays counted while new connections
 are served. When the master's host refuses eight sessions in a row over at
-least fifteen seconds, none served in between, the master is closed and
-opened again at once (at most once a minute), and commands go straight to
-a connection of their own instead of retrying over it until it is back.
-Commands in flight over it end with it; read-only ones run again cold.
+least fifteen seconds, none served in between, new commands go straight to
+their own connection. After the active commands finish, the old master is
+closed and restarted immediately, at most once a minute.
 
 A command run with a deadline (the `*Timeout` process helpers) ends on the
 host as well as here. sshd keeps a session until its command exits, and a

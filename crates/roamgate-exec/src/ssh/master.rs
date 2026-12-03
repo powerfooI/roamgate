@@ -377,8 +377,10 @@ impl SshMaster {
         (self.inner.deps.run_check)(argv).await == 0
     }
 
-    /// Closes `child`, the ready master, and opens a new one as soon as it
-    /// is gone: its host refuses every session it asks for.
+    /// Routes new commands away from `child`, the ready master whose host
+    /// refuses every session it asks for, while the commands in flight
+    /// over it finish; then closes it, to be opened again as soon as it is
+    /// gone.
     fn recycle(&self, child: &SupervisedSsh) {
         {
             let mut state = self.lock();
@@ -391,13 +393,27 @@ impl SshMaster {
             state.recycling = Some(child.id());
         }
         self.inner.sessions.unregister_master(self.inner.owner);
-        tracing::info!(
-            connection = self.connection(),
-            "SSH command master recycled: the host refuses its sessions"
-        );
         let master = self.clone();
         let child = child.clone();
         tokio::spawn(async move {
+            if let Ok(argv) = ssh_master_stop_argv(&master.inner.config.destination, master.path())
+            {
+                let _ = (master.inner.deps.run_check)(argv).await;
+            }
+            tokio::select! {
+                () = master.inner.sessions.mux_sessions_idle(master.path()) => {}
+                _ = child.exited() => {}
+            }
+            {
+                let state = master.lock();
+                if state.stopped || state.proc.as_ref() != Some(&child) {
+                    return;
+                }
+            }
+            tracing::info!(
+                connection = master.connection(),
+                "SSH command master recycled: the host refuses its sessions"
+            );
             if let Err(error) = master.stop_process(&child).await {
                 tracing::debug!(connection = master.connection(), %error, "SSH command master did not stop for its recycle");
             }

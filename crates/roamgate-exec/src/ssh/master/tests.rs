@@ -267,6 +267,17 @@ async fn recycles_a_master_whose_host_keeps_refusing_its_sessions() {
     let ready = h.master.ensure();
     h.listen();
     assert!(ready.await);
+    let upload = h
+        .sessions
+        .hold(
+            &h.sessions
+                .command_argv("dev-box", "upload", &[], None)
+                .unwrap(),
+            &SshSessionWait::default(),
+            false,
+        )
+        .await
+        .unwrap();
     // The host took every session of this connection and never gives them
     // back: each multiplexed command is refused, then runs on its own.
     let mux_runs = Arc::new(AtomicUsize::new(0));
@@ -311,14 +322,22 @@ async fn recycles_a_master_whose_host_keeps_refusing_its_sessions() {
         SSH_REFUSED_RETRY_DELAYS_MS.len() + 1
     );
     assert_eq!(h.signals(0), []);
-    // Refused for long enough: the master is closed, and opened again at
-    // once rather than after the crash restart delay.
+    // Refused for long enough: new commands go on their own at once, the
+    // master is closed once the commands over it finish, and opened again
+    // at once rather than after the crash restart delay.
     advance(SSH_MASTER_RECYCLE_AFTER_MS as u64).await;
     assert_eq!(command().await.code, 0);
     assert_eq!(
         mux_runs.load(Ordering::SeqCst),
         SSH_MASTER_RECYCLE_REFUSALS as usize
     );
+    flush().await;
+    assert_eq!(h.signals(0), []);
+    assert!(!h.routed());
+    let last = h.controls.lock().unwrap().last().unwrap().clone();
+    assert!(last.contains(&"stop".to_owned()));
+    upload.release();
+    flush().await;
     assert_eq!(h.signals(0), [KillSignal::Term]);
     flush().await;
     advance(0).await;
