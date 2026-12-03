@@ -75,6 +75,21 @@ pub async fn handle_work_rpc(
         "bridge.work.link_target" => {
             json!({"target": service.link_target(params).await?.to_json()})
         }
+        // The items ids written in a text name (a chat's "item 1a2b3c4d"),
+        // for the page to link them.
+        "bridge.work.locate" => {
+            let ids: Vec<String> = params
+                .get("ids")
+                .and_then(Value::as_array)
+                .map(|list| {
+                    list.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default();
+            json!({"found": service.locate(&ids)})
+        }
         "bridge.work.adopt" => json!({"item": service.adopt(params, &meta).await?}),
         "bridge.work.check" => serde_json::to_value(service.check().await?).expect("JSON"),
         other => {

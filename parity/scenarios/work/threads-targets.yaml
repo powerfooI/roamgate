@@ -41,6 +41,10 @@ steps:
           },
       }
     save: { thread: /result/snapshot/threads/0/id }
+  - call: bridge.work.locate
+    params: { ids: ["${first}", nope, "00000000"] }
+    golden: locate
+    normalize: [hex-id]
   - call: bridge.work.add
     params: { title: Already here }
     save: { second: /result/item/id }

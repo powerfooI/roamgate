@@ -3290,3 +3290,41 @@ fn a_board_counts_its_subprojects_live_items() {
         BoardCounts::default()
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn an_item_id_written_in_a_text_is_located_by_its_whole_id_or_a_prefix_naming_one_item() {
+    let kit = setup();
+    let service = &kit.service;
+    let item = service
+        .add(&p(json!({"title": "Link item ids"})), &user())
+        .await
+        .unwrap();
+    // Two items sharing a prefix: that prefix names neither.
+    for id in ["abcdef0011111111", "abcdef0022222222"] {
+        let mut twin = item.clone();
+        twin.id = id.to_owned();
+        service
+            .write(|store| store.save_item(twin, None, None))
+            .unwrap();
+    }
+    let short = item.id[..8].to_owned();
+    let upper = item.id[..10].to_ascii_uppercase();
+    let asked = json!({"ids": [
+        short, upper, item.id, "abcdef00", "abcdef0022222222",
+        "00000000", "abc", "zzzzzzzz", 7,
+    ]});
+    let found = handle_work_rpc(service, "bridge.work.locate", &p(asked))
+        .await
+        .unwrap();
+    let place = json!({"item": item.id, "title": "Link item ids"});
+    assert_eq!(
+        found,
+        json!({"found": {
+            short: place,
+            upper: place,
+            item.id.clone(): place,
+            "abcdef0022222222": {"item": "abcdef0022222222", "title": "Link item ids"},
+        }})
+    );
+    assert!(is_work_method("bridge.work.locate"));
+}

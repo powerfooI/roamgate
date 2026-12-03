@@ -55,6 +55,10 @@ pub const WORK_DEPLOYED_MS: u64 = 60_000;
 pub const WORK_PLACE_MS: u64 = 3_000;
 /// The most images an item is added with.
 pub const WORK_ADD_IMAGES: usize = 8;
+/// The shortest id [`WorkService::locate`] looks for.
+pub const LOCATE_MIN_ID: usize = 8;
+/// The most ids one [`WorkService::locate`] call looks for.
+pub const LOCATE_MAX_IDS: usize = 200;
 
 /// What an agent is told when it leaves the user nothing to do.
 pub const WORK_ASK_REQUIRED: &str = "an item in For you (you) or Verify (verify) says what the user has to do: give ask, one or two sentences from the item and its thread (\"Choose: media to the car with the phone mic, or no music on car links\", \"Dictate once after 10 idle minutes; text should appear\"), and for a decision answers, a few short one-tap choices";
@@ -2459,6 +2463,29 @@ impl WorkService {
             connection_id: place.connection_id.or(fallback),
             root: place.path,
             path: Some(path.clone()),
+        })
+    }
+
+    /// `bridge.work.locate`: the items the given ids (whole, or prefixes
+    /// of at least [`LOCATE_MIN_ID`] hex digits naming one item) name, by
+    /// id: the item's whole id and its title. An id naming nothing, or
+    /// several items, is left out.
+    pub fn locate(&self, ids: &[String]) -> Map<String, Value> {
+        self.read(|store| {
+            let mut found = Map::new();
+            for id in ids.iter().take(LOCATE_MAX_IDS) {
+                if id.len() < LOCATE_MIN_ID
+                    || id.len() > 64
+                    || !id.bytes().all(|byte| byte.is_ascii_hexdigit())
+                    || found.contains_key(id)
+                {
+                    continue;
+                }
+                if let Some(item) = store.find(id) {
+                    found.insert(id.clone(), json!({"item": item.id, "title": item.title}));
+                }
+            }
+            found
         })
     }
 

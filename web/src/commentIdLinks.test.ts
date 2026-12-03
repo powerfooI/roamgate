@@ -2,11 +2,17 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { Window as BrowserWindow } from "happy-dom";
 import {
   askCommentIds,
+  askItemIds,
   type CommentPlace,
   commentIdsIn,
   commentLinkPlace,
   commentPlace,
   findCommentIdRefs,
+  findIdRefs,
+  type ItemPlace,
+  itemIdsIn,
+  itemLinkId,
+  itemPlace,
   linkCommentIds,
   setCommentLinkDeps,
 } from "./commentIdLinks";
@@ -113,6 +119,7 @@ test("ids are asked once, together, and an unknown one stays text", async () => 
       asked.push(list);
       return { "9f9f9f9f": PLACE };
     },
+    locateItems: async () => ({}),
   });
   const done = Promise.withResolvers<void>();
   let calls = 0;
@@ -137,9 +144,104 @@ test("a failed lookup leaves the ids as text", async () => {
     locate: async () => {
       throw new Error("unknown review method: review.locate");
     },
+    locateItems: async () => {
+      throw new Error("unknown method bridge.work.locate");
+    },
   });
   const done = Promise.withResolvers<void>();
   askCommentIds("local", ["9f9f9f9f"], () => done.resolve());
   await done.promise;
   expect(commentPlace("local", "9f9f9f9f")).toBeNull();
+  const items = Promise.withResolvers<void>();
+  askItemIds(["1a521a47"], () => items.resolve());
+  await items.promise;
+  expect(itemPlace("1a521a47")).toBeNull();
+});
+
+/*
+ * Work item ids: after the word item (lists too), or any bare id of 8 to
+ * 16 hex digits with a digit, linked to the board once the server named
+ * the item (bridge.work.locate).
+ */
+
+const kinds = (text: string) =>
+  findIdRefs(text).map((ref) => `${ref.kind}:${ref.id}`);
+
+test("ids after the word item, in lists, and bare ones with a digit", () => {
+  expect(kinds("pick one on item 1a521a47")).toEqual(["item:1a521a47"]);
+  expect(kinds("items 1a2b3c4d, 5E6F7A8B and deadbeef")).toEqual([
+    "item:1a2b3c4d",
+    "item:5e6f7a8b",
+    "item:deadbeef",
+  ]);
+  expect(kinds("Work item #abcdefab, item id: b672e09b44be3df3.")).toEqual([
+    "item:abcdefab",
+    "item:b672e09b44be3df3",
+  ]);
+  // Bare: with a digit, 8 to 16 hex digits, a word of its own.
+  expect(kinds("see 1a2b3c4d; also deadbeef")).toEqual(["item:1a2b3c4d"]);
+  expect(
+    kinds("sha 81176fb0b09e0ac58805fbe220699d6ce2610a68, path a/1a2b3c4d"),
+  ).toEqual([]);
+  expect(kinds("1a2b3c4dzz x-1a2b3c4d 1a2b3c4")).toEqual([]);
+  // A thread's or a comment's id is not asked as an item.
+  expect(kinds("thread 1a2b3c4d, [5e6f7a8b], item 9f9f9f9f")).toEqual([
+    "comment:1a2b3c4d",
+    "comment:5e6f7a8b",
+    "item:9f9f9f9f",
+  ]);
+});
+
+const ITEM: ItemPlace = { item: "1a521a47aaaabbbb", title: "Pick a voice" };
+
+test("an item id with an item becomes a link to the board, its title on hover", () => {
+  const html =
+    "<p>pick one on item 1a521a47 (not 00000000a), <code>1a521a47</code>, item <code>abcdefab</code></p><pre>1a521a47</pre>";
+  const root = rootWith(html);
+  expect(itemIdsIn(root)).toEqual(["1a521a47", "00000000a", "abcdefab"]);
+  expect(commentIdsIn(root)).toEqual([]);
+  const undo = linkCommentIds(
+    root,
+    () => null,
+    (id) => (id === "1a521a47" || id === "abcdefab" ? ITEM : null),
+  );
+  const links = [...root.querySelectorAll("a.comment-id-link")];
+  expect(links.map((link) => link.textContent)).toEqual([
+    "1a521a47",
+    "1a521a47",
+    "abcdefab",
+  ]);
+  expect(links[0]!.getAttribute("href")).toBe(
+    "#roamgate-work=1a521a47aaaabbbb",
+  );
+  expect(links[0]!.getAttribute("title")).toBe("Pick a voice");
+  expect(itemLinkId(links[0]!)).toBe("1a521a47aaaabbbb");
+  expect(commentLinkPlace(links[0]!)).toBeNull();
+  expect(root.querySelector("pre")!.innerHTML).toBe("1a521a47");
+  undo();
+  expect(root.innerHTML).toBe(rootWith(html).innerHTML);
+});
+
+test("item ids are asked together, machine-wide, an unknown one stays text", async () => {
+  const asked: string[][] = [];
+  setCommentLinkDeps({
+    connection: () => "local",
+    locate: async () => ({}),
+    locateItems: async (list) => {
+      asked.push(list);
+      return { "1a521a47": ITEM };
+    },
+  });
+  const done = Promise.withResolvers<void>();
+  let calls = 0;
+  const both = () => {
+    if (++calls === 2) done.resolve();
+  };
+  expect(askItemIds(["1a521a47", "00000000a"], both)).toBe(true);
+  expect(askItemIds(["1a521a47"], both)).toBe(true);
+  await done.promise;
+  expect(asked).toEqual([["1a521a47", "00000000a"]]);
+  expect(itemPlace("1a521a47")).toEqual(ITEM);
+  expect(itemPlace("00000000a")).toBeNull();
+  expect(askItemIds(["1a521a47"], () => {})).toBe(false);
 });

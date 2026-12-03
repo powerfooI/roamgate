@@ -6,6 +6,18 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.77
+
+inventory: 0fcd6937d1cb762ae22346dfc95375a2ecc4db18b159b697c740c2e1cff31e5c
+
+A page links the Work item ids a text names.
+
+- rpc `bridge.work.locate` (new): `{ids}` gives `{found}`, by each id
+  (8 hex digits or more, a whole id or a prefix naming one item) that
+  names a Work item: its whole `item` id and its `title`. An id naming
+  nothing, or several items, is left out. Scenario:
+  `parity/scenarios/work/threads-targets.yaml`. Family: work.
+
 ## 1.76
 
 inventory: 64897ed23bd7784c4713cb0503f2e7e844d238c378e9286d217976e225a25c39
