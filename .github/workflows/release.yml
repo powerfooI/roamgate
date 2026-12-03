@@ -6,21 +6,32 @@ on:
   # Allows the Publish Release workflow (or a maintainer) to dispatch a run
   # on an existing tag ref.
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to rebuild using the workflow on main
+        required: false
+        type: string
+
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
   validate:
     name: Validate release
+    outputs:
+      sha: ${{ steps.metadata.outputs.sha }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -29,6 +40,7 @@ jobs:
           no-cache: true
       - run: bun install --frozen-lockfile
       - name: Verify release metadata
+        id: metadata
         shell: bash
         run: |
           package_version="$(bun -e 'console.log(require("./package.json").version)')"
@@ -36,10 +48,14 @@ jobs:
           server_version="$(bun -e 'console.log(require("./server/package.json").version)')"
 
           [[ "$package_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          test "$GITHUB_REF_NAME" = "v$package_version"
+          test "$RELEASE_TAG" = "v$package_version"
           test "$web_version" = "$package_version"
           test "$server_version" = "$package_version"
-          git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+          sha="$(git rev-parse HEAD)"
+          test "$(git cat-file -t "refs/tags/$RELEASE_TAG")" = tag
+          test "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" = "$sha"
+          git merge-base --is-ancestor "$sha" origin/main
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - run: bun run precommit
 
   package:
@@ -59,6 +75,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ needs.validate.outputs.sha }}
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
@@ -70,7 +87,7 @@ jobs:
       - name: Verify release package
         shell: bash
         run: |
-          version="${GITHUB_REF_NAME#v}"
+          version="${RELEASE_TAG#v}"
           platform="${{ matrix.platform }}"
           package_dir="roamgate-$platform"
           versioned_archive="roamgate-v$version-$platform.tar.xz"
@@ -118,11 +135,22 @@ jobs:
             darwin-arm64)
               file "$binary" | grep -Eq 'Mach-O 64-bit.*arm64'
               ;;
-            windows-x64)
-              file "$binary" | grep -Eq 'PE32\+ executable.*x86-64.*MS Windows'
-              ;;
-            windows-arm64)
-              file "$binary" | grep -Eq 'PE32\+ executable.*Aarch64.*MS Windows'
+            windows-*)
+              python3 - "$binary" "$platform" <<'PYTHON'
+          import struct
+          import sys
+
+          # Read the PE signature, COFF machine, and PE32+ optional-header magic.
+          with open(sys.argv[1], "rb") as binary:
+              if binary.read(2) != b"MZ":
+                  sys.exit("Missing DOS signature")
+              binary.seek(0x3c)
+              binary.seek(struct.unpack("<I", binary.read(4))[0])
+              signature, machine, flags, magic = struct.unpack("<4sH16xHH", binary.read(26))
+          expected = {"windows-x64": 0x8664, "windows-arm64": 0xaa64}[sys.argv[2]]
+          if (signature, machine, magic) != (b"PE\0\0", expected, 0x20b) or flags & 0x2002 != 2:
+              sys.exit(f"Invalid {sys.argv[2]} executable: {signature!r}, {machine:#x}, {flags:#x}, {magic:#x}")
+          PYTHON
               ;;
           esac
       - name: Build debug executable
@@ -137,7 +165,7 @@ jobs:
       - name: Retain debug executable and source map
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: debug-roamgate-${{ github.ref_name }}-${{ matrix.platform }}
+          name: debug-roamgate-${{ env.RELEASE_TAG }}-${{ matrix.platform }}
           path: ${{ runner.temp }}/debug-roamgate-${{ matrix.platform }}.tar
           if-no-files-found: error
           retention-days: 30
@@ -152,13 +180,14 @@ jobs:
 
   publish:
     name: Publish GitHub Release
-    needs: package
+    needs: [validate, package]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ needs.validate.outputs.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -166,12 +195,12 @@ jobs:
           pattern: roamgate-*
           merge-multiple: true
       - name: Reject missing assets and legacy update aliases
-        run: node scripts/check-release-assets.mjs "${GITHUB_REF_NAME#v}"
+        run: node scripts/check-release-assets.mjs "${RELEASE_TAG#v}"
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: >-
-          gh release create "$GITHUB_REF_NAME"
+          gh release create "$RELEASE_TAG"
           dist/roamgate-*.tar.xz
           dist/roamgate-*.tar.xz.sha256
           dist/roamgate-*.update.json
@@ -179,4 +208,4 @@ jobs:
           --verify-tag
           --latest
           --generate-notes
-          --title "Roamgate $GITHUB_REF_NAME"
+          --title "Roamgate $RELEASE_TAG"
