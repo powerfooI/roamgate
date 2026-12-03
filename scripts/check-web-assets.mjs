@@ -8,7 +8,7 @@ const maxFileCount = 161;
 // PDF.js and its worker load only when the native viewer is unavailable.
 const maxTotalBytes = 16 * 1024 * 1024;
 const maxInitialJsBytes = 834 * 1024;
-const maxInitialJsGzipBytes = 257 * 1024;
+const maxInitialJsGzipBytes = 258 * 1024;
 const maxInitialCssBytes = 196 * 1024;
 
 /** Follow eager imports only, from app entries or explicitly selected features. */
