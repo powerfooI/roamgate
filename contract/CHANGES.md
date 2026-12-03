@@ -24,6 +24,11 @@ Agent chats' merge and pull request statuses are kept per checkout.
   (`GH_TOKEN`, `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN`,
   `GITHUB_ENTERPRISE_TOKEN`), here and over SSH (where the host's own
   `GH_HOST` decides). Family: forge.
+- rpc `git.pull_request`: a remote's push URL names the source project
+  (a fork) and its fetch URL the project its requests go to; the tracked
+  upstream branch names the request's source branch only when the tracked
+  remote fetches from the source project itself. The reply is typed as
+  `PullRequestStatus`. Family: git.
 
 ## 1.82
 

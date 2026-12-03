@@ -18,6 +18,7 @@ use std::time::Duration;
 
 use futures_util::FutureExt;
 use futures_util::future::{BoxFuture, Shared};
+use indexmap::IndexMap;
 use regex::Regex;
 use roamgate_base::clock::SharedClock;
 use roamgate_base::settings::MrCacheSettings;
@@ -1540,15 +1541,42 @@ impl PullRequests {
             return Err(status_error("git remote -v failed"));
         }
         static REMOTE: LazyLock<Regex> =
-            LazyLock::new(|| Regex::new(r"^(\S+)\s+(.+)\s+\(fetch\)$").unwrap());
-        let mut remotes: Vec<ReviewRemote> = Vec::new();
+            LazyLock::new(|| Regex::new(r"^(\S+)\s+(.+)\s+\((fetch|push)\)$").unwrap());
+        // A remote's requests come from where it pushes (a fork), and its
+        // fetch URL names where they go (the upstream project); the first
+        // URL of each kind counts.
+        let mut fetch_remotes: IndexMap<String, Option<ReviewRemote>> = IndexMap::new();
+        let mut push_remotes: IndexMap<String, Option<ReviewRemote>> = IndexMap::new();
         for line in remotes_out.stdout.split('\n') {
             let line = line.strip_suffix('\r').unwrap_or(line);
             let Some(captures) = REMOTE.captures(line) else {
                 continue;
             };
-            if let Some(remote) = parse_review_remote(&captures[1], &captures[2]) {
-                remotes.push(remote);
+            let destinations = if &captures[3] == "push" {
+                &mut push_remotes
+            } else {
+                &mut fetch_remotes
+            };
+            destinations
+                .entry(captures[1].to_owned())
+                .or_insert_with(|| parse_review_remote(&captures[1], &captures[2]));
+        }
+        let mut remotes: Vec<ReviewRemote> = Vec::new();
+        let names: Vec<&String> = fetch_remotes
+            .keys()
+            .chain(
+                push_remotes
+                    .keys()
+                    .filter(|name| !fetch_remotes.contains_key(*name)),
+            )
+            .collect();
+        for name in names {
+            let remote = match push_remotes.get(name) {
+                Some(remote) => remote,
+                None => &fetch_remotes[name],
+            };
+            if let Some(remote) = remote {
+                remotes.push(remote.clone());
             }
         }
         result.insert(
@@ -1637,6 +1665,9 @@ impl PullRequests {
             }
         }
         let tracked = named(upstream.as_ref().map(|(remote, _)| remote.as_str()));
+        let tracked_fetch: Option<ReviewRemote> = upstream
+            .as_ref()
+            .and_then(|(remote, _)| fetch_remotes.get(remote).cloned().flatten());
 
         // The source is where the branch is pushed, chosen as `git push`
         // does: its push remote, then the default push remote, then a
@@ -1697,8 +1728,11 @@ impl PullRequests {
         // A checkout may use a local alias (e.g. pr-299). Only the source
         // remote's upstream names the provider-side branch, and not when it
         // is the default branch the local one was started from.
-        let upstream_branch = match (&tracked, &upstream) {
-            (Some(tracked), Some((_, reference))) if *tracked == selected => reference
+        let same_project = |remote: &ReviewRemote| {
+            remote.host == selected.host && remote.repository == selected.repository
+        };
+        let upstream_branch = match (&tracked_fetch, &upstream) {
+            (Some(tracked), Some((_, reference))) if same_project(tracked) => reference
                 .strip_prefix("refs/heads/")
                 .filter(|branch| !branch.is_empty())
                 .map(str::to_owned),
@@ -1738,8 +1772,8 @@ impl PullRequests {
         // The tracked remote's project is a target too, when it is on the
         // same instance: a fork's requests usually go there.
         let mut tracked_target: Option<String> = None;
-        if let Some(tracked) = &tracked
-            && *tracked != selected
+        if let Some(tracked) = &tracked_fetch
+            && !same_project(tracked)
             && let Ok(ForgeOf::Found {
                 provider: target_provider,
                 api_host: target_host,

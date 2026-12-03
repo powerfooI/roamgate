@@ -1,0 +1,81 @@
+name: a fork's merge request is found from the remote's push URL, in the project its fetch URL names
+family: git
+description: >
+  origin fetches the upstream project (team/project) and pushes to a fork
+  (alice/project), and the branch tracks another upstream branch. The PR
+  card takes the fork (the push URL) as the source, lists the merge
+  requests of the branch's own name (not the tracked upstream branch's) in
+  the fork and in the fetch URL's project, and finds the request there.
+server:
+  herdr:
+    workspaces: [{ workspace_id: w1, label: repo }]
+    panes:
+      [
+        {
+          pane_id: p1,
+          workspace_id: w1,
+          cwd: "${ROOT}/repo",
+          focused: true,
+        },
+      ]
+  fakes:
+    glab:
+      rules:
+        - { args: [--version], stdout: "glab 1.80.0\n" }
+        - { args_prefix: [config, get, host], stdout: "gitlab.com\n" }
+        - { args_prefix: [auth, status], stdout: "ok\n" }
+        - args_match: "projects/alice%2Fproject$"
+          http_headers: { content-type: application/json }
+          body: { id: 1, path_with_namespace: alice/project }
+        - args_match: "projects/1/merge_requests\\?"
+          http_headers: { content-type: application/json }
+          body: []
+        - args_match: "projects/team%2Fproject/merge_requests\\?"
+          http_headers: { content-type: application/json }
+          body:
+            - {
+                iid: 7,
+                title: Add card,
+                author: { username: alice },
+                source_branch: feature/card,
+                target_branch: main,
+                source_project_id: 1,
+                target_project_id: 2,
+                state: opened,
+                draft: false,
+                web_url: "https://gitlab.com/team/project/-/merge_requests/7",
+              }
+        - args_match: "merge_requests/7/approvals$"
+          http_headers: { content-type: application/json }
+          body: { approved: false, approved_by: [] }
+        - args_match: "merge_requests/7$"
+          http_headers: { content-type: application/json }
+          body: { head_pipeline: { status: success } }
+steps:
+  - sh: |
+      git init -q repo && cd repo && git commit -q --allow-empty -m one &&
+      git checkout -q -b feature/card &&
+      git remote add origin https://gitlab.com/team/project.git &&
+      git remote set-url --push origin https://gitlab.com/alice/project.git &&
+      git config branch.feature/card.remote origin &&
+      git config branch.feature/card.merge refs/heads/different-branch
+  - login: {}
+  - connect: {}
+  - call: git.pull_request
+    params: { workspace_id: w1 }
+    reply:
+      state: ready
+      provider: gitlab
+      remote: origin
+      remotes:
+        [{ name: origin, host: gitlab.com, repository: alice/project }]
+      request: { number: 7 }
+  - fake_calls:
+      program: glab
+      argv_match: "source_branch="
+      count: 2
+      calls:
+        - { argv: { $contains: ["{{contains:source_branch=feature%2Fcard}}"] } }
+        - { argv: { $contains: ["{{contains:source_branch=feature%2Fcard}}"] } }
+  - fake_calls:
+      { program: glab, argv_match: "source_branch=different", count: 0 }

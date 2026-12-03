@@ -13,49 +13,7 @@
     "required": ["workspace_id"]
   },
   "reply": {
-    "type": "object",
-    "properties": {
-      "branch": {
-        "type": "string"
-      },
-      "cached": {
-        "type": "object",
-        "properties": {
-          "fetchedAt": {
-            "type": "string"
-          },
-          "stale": {
-            "type": "boolean"
-          }
-        },
-        "required": ["fetchedAt", "stale"]
-      },
-      "message": {
-        "type": "string"
-      },
-      "refreshedAt": {
-        "type": "string"
-      },
-      "remotes": {
-        "type": "array"
-      },
-      "root": {
-        "type": "string"
-      },
-      "state": {
-        "type": "string"
-      }
-    },
-    "required": [
-      "branch",
-      "cached",
-      "message",
-      "refreshedAt",
-      "remotes",
-      "root",
-      "state"
-    ]
+    "$ref": "../../schemas/shared/pullRequest.schema.json#/$defs/PullRequestStatus"
   },
-  "status": "typed",
-  "x-typed-from": "parity recordings"
+  "status": "typed"
 }

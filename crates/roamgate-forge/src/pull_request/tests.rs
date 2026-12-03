@@ -1598,6 +1598,63 @@ async fn the_source_is_name() {
 }
 
 #[tokio::test]
+async fn uses_the_push_url_for_the_source_and_the_fetch_url_for_the_target() {
+    let f = fixture(
+        "gitlab",
+        Options {
+            remote_output: Some(
+                "origin\tgit@gitlab.com:team/project.git (fetch)\norigin\tgit@gitlab.com:alice/project.git (push)"
+                    .into(),
+            ),
+            over: over(|command| {
+                if command.contains("'for-each-ref'") {
+                    return Some(ok_text(
+                        "refs/heads/feature/card\0origin\0refs/heads/different-branch\0\n",
+                    ));
+                }
+                if command.contains("'projects/alice%2Fproject'") {
+                    return Some(ok(
+                        json!({ "id": 1, "path_with_namespace": "alice/project" }),
+                    ));
+                }
+                if command.contains("'projects/team%2Fproject/merge_requests?") {
+                    return Some(ok(json!([gl_mr()])));
+                }
+                if command.contains("'projects/team%2Fproject'") {
+                    return Some(ok(
+                        json!({ "id": 2, "path_with_namespace": "team/project" }),
+                    ));
+                }
+                None
+            }),
+            ..Options::default()
+        },
+    );
+    let result = f.read(json!({})).await;
+    assert_eq!(state(&result), "ready", "{result}");
+    assert_eq!(result["remote"], "origin");
+    assert_eq!(
+        result["remotes"],
+        json!([{ "name": "origin", "host": "gitlab.com", "repository": "alice/project" }])
+    );
+    assert_eq!(result["request"]["number"], 7);
+    // The tracked upstream's branch is not the fork's: the local name is.
+    let sources: Vec<String> = f
+        .commands()
+        .into_iter()
+        .map(|seen| seen.command)
+        .filter(|command| command.contains("source_branch="))
+        .collect();
+    assert!(!sources.is_empty());
+    assert!(
+        sources
+            .iter()
+            .all(|command| command.contains("source_branch=feature%2Fcard")),
+        "{sources:?}"
+    );
+}
+
+#[tokio::test]
 async fn a_branch_specific_push_remote_wins_over_the_default_one() {
     let result = fork_fixture(
         None,
