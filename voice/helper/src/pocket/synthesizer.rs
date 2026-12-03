@@ -103,7 +103,7 @@ impl Entry {
 
     fn speaks(&self, code: &str) -> bool {
         let code = super::primary(code);
-        self.languages.iter().any(|language| *language == code)
+        self.languages.contains(&code)
     }
 }
 

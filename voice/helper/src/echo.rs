@@ -414,7 +414,7 @@ impl Delay {
             if self.far.get(frame).is_some_and(|p| p > FAR_AUDIBLE) {
                 audible_at = Some(frame);
             }
-            if !audible_at.is_some_and(|at| frame - at <= MAX_DELAY as u64) {
+            if audible_at.is_none_or(|at| frame - at > MAX_DELAY as u64) {
                 continue;
             }
             let near = self.near.get(frame).unwrap_or(0.0);

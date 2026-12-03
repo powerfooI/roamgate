@@ -817,6 +817,7 @@ pub struct User {
 
 impl User {
     /// A name in this call's voices, as told before profiles were kept.
+    #[cfg(test)]
     pub fn named(voices: u64, id: &str) -> Self {
         Self {
             voices: Some(voices),

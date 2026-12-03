@@ -963,9 +963,7 @@ impl Speaker {
             SpeakerKind::Kokoro => {
                 return Err("Voices need tts_models: Kokoro alone has one voice".into());
             }
-            SpeakerKind::Pocket
-                if !split_pocket(models).is_some_and(|(_, rest)| rest.is_none()) =>
-            {
+            SpeakerKind::Pocket if split_pocket(models).is_none_or(|(_, rest)| rest.is_some()) => {
                 return Err("Pocket TTS reads only its own models".into());
             }
             SpeakerKind::AnyTts

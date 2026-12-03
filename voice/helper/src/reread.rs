@@ -388,7 +388,7 @@ mod tests {
     fn whisper_reads_again_what_was_said_in_french() {
         let var = |name| std::env::var(name).unwrap();
         let whisper =
-            WhisperContext::new_with_params(&var("WHISPER_MODEL"), Default::default()).unwrap();
+            WhisperContext::new_with_params(var("WHISPER_MODEL"), Default::default()).unwrap();
         let bytes = std::fs::read(var("SPEECH_WAV")).unwrap();
         let audio: Vec<f32> = bytes[44..]
             .chunks_exact(2)

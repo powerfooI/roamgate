@@ -2170,6 +2170,7 @@ mod tests {
         assert_eq!(pending(&call), 0);
     }
 
+    #[cfg(target_os = "macos")]
     fn write_wav(path: &std::path::Path, stereo: &[f32]) {
         let mut out = Vec::with_capacity(44 + stereo.len() * 4);
         let data = (stereo.len() * 4) as u32;

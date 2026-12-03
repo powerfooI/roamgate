@@ -405,7 +405,7 @@ impl Tube {
                 .bus()
                 .and_then(|bus| bus.pop_filtered(&[gst::MessageType::Error]))
                 .and_then(|message| match message.view() {
-                    gst::MessageView::Error(err) => Some(reason(&err, url)),
+                    gst::MessageView::Error(err) => Some(reason(err, url)),
                     _ => None,
                 })
                 .unwrap_or_else(|| "it did not start".into());
@@ -665,7 +665,7 @@ impl Tube {
             {
                 Some(message) => match message.view() {
                     gst::MessageView::Eos(_) => Some(("ended", "the video ended".to_string())),
-                    gst::MessageView::Error(err) => Some(("error", reason(&err, &url))),
+                    gst::MessageView::Error(err) => Some(("error", reason(err, &url))),
                     _ => None,
                 },
                 None => None,
