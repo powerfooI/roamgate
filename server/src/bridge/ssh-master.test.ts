@@ -218,6 +218,8 @@ describe("SSH command master lifecycle", () => {
       jest.advanceTimersByTime(1);
       expect(await ready).toBeTrue();
 
+      const upload = await holdSshSession(sshCommandArgv("dev-box", "upload"));
+
       // The host took every session of this connection and never gives
       // them back (an sshd that stopped reaping them): each multiplexed
       // command is refused, then runs on a connection of its own.
@@ -256,8 +258,11 @@ describe("SSH command master lifecycle", () => {
       jest.advanceTimersByTime(SSH_MASTER_RECYCLE_AFTER_MS);
       expect((await command()).code).toBe(0);
       expect(muxRuns()).toBe(SSH_MASTER_RECYCLE_REFUSALS);
-      expect(spawned[0].signals).toEqual([undefined]);
+      expect(spawned[0].signals).toEqual([]);
       expect(sshCommandArgv("dev-box", "true")).not.toContain("-S");
+      upload.release();
+      await flushMicrotasks();
+      expect(spawned[0].signals).toEqual([undefined]);
       await flushMicrotasks();
       jest.advanceTimersByTime(0);
       expect(spawned).toHaveLength(2);

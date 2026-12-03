@@ -544,8 +544,8 @@ async function masterDied(controlPath: string): Promise<boolean> {
 /**
  * Runs argv from sshCommandArgv inside the destination's session limit.
  *
- * Over a master it runs the command's mux-only form: when the host refuses
- * the session (sshd's MaxSessions) the command has not run, so it waits
+ * Over a master it runs the mux-only form for retry-safe commands. When
+ * the host refuses the session (sshd's MaxSessions), it waits
  * SSH_REFUSED_RETRY_DELAYS_MS and runs again over the master, holding its
  * slot, while the destination gives no new slot (SSH_REFUSED_COOLDOWN_MS);
  * past the last wait, and when the master's socket is gone, it runs on a

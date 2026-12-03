@@ -112,20 +112,28 @@ export function createSshMaster(args: {
   // The master being closed to be opened again at once.
   let recycling: SshMasterProcess | null = null;
 
-  /**
-   * Closes `child`, the ready master, and opens a new one as soon as it is
-   * gone: its host refuses every session it asks for. Commands in flight
-   * over it end (read-only ones run again on their own connection), and new
-   * ones log in on their own until the new master is ready.
-   */
+  /** Route new commands away while existing commands finish. */
   function recycle(child: SshMasterProcess) {
     if (stopped || proc !== child || recycling === child) return;
     recycling = child;
     unregisterSshMaster(owner);
-    logger.info("SSH command master recycled: the host refuses its sessions", {
-      connection,
-    });
-    void stopProcess(child).catch((error: unknown) => {
+    void (async () => {
+      await runCheck(
+        sshMasterStopArgv(args.destination, args.controlPath),
+      ).catch(() => undefined);
+      await Promise.race([
+        muxSessionsIdle(args.controlPath),
+        child.exited.catch(() => undefined),
+      ]);
+      if (stopped || proc !== child) return;
+      logger.info(
+        "SSH command master recycled: the host refuses its sessions",
+        {
+          connection,
+        },
+      );
+      await stopProcess(child);
+    })().catch((error: unknown) => {
       logger.debug("SSH command master did not stop for its recycle", {
         connection,
         error: error instanceof Error ? error.message : String(error),
