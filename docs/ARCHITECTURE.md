@@ -35,6 +35,7 @@ commands in the background lane (see [SSH transport](#ssh-transport)).
 `ConnectionManager` owns the shared profiles and one `ConnectionRuntime` per
 profile. Each runtime owns its transport, viewers, subscriptions, caches, and
 reconnect lifecycle. Disconnecting stops the runtime and SSH tunnel, never Herdr.
+
 - Every downstream request carries a connection ID and runtime generation and
   holds a lease on a ready runtime. Replies, events, and frames carry the same
   identity; mismatched or stale identities fail without fallback.
@@ -100,6 +101,7 @@ shown.
 `terminal.attach` sends the pane's `cols`/`rows` and optionally the tab's
 `surface_cols`/`surface_rows`. Terminals cancel the UI's CSS zoom and scale the
 xterm font instead, so mouse and IME coordinates stay correct.
+
 - Input waits for readiness, revalidates its lease, and is never replayed into a
   replacement terminal.
 - Endpoint keyboard input uses basic CSI-u for ambiguous modified keys
@@ -270,6 +272,7 @@ The bridge runs one Pi Durable assistant service, independent of the selected
 connection and shared by all authenticated browsers through bridge-global
 `bridge.assistant.*` RPC and revisioned snapshot pushes. Reconnecting fetches
 state; sends are never replayed.
+
 - **Drivers:** `ranger-driver.ts` sends the Claude Code provider's turns to
   `claude-driver.ts` and every other provider's to Pi. A Claude Code turn is
   one `claude -p` run resumed from the session the last turn saved, with
@@ -416,7 +419,6 @@ command: a freed session goes to the oldest interactive waiter first. Its own
 queue holds at most 64 commands; past that a background command is shed at
 once. The RPC log treats that error as expected, a shed Git status read keeps
 the previous status like any transport failure, and the next round asks again.
-
 
 At startup, orphaned command masters are stopped only in private, user-owned
 runtime directories whose recorded Roamgate owner process is gone. A failed
