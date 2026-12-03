@@ -309,6 +309,28 @@ describe("GitHub pull request status", () => {
 });
 
 describe("the shared cache", () => {
+  test("does not share GitLab access or batches across checkout roots", async () => {
+    const cache = createForgeCache();
+    const { context } = fakeGlab(fullAnswers);
+    const run = context.runProcessWithCodeTimeout;
+    let isolatedAccessChecks = 0;
+    context.runProcessWithCodeTimeout = async (argv, timeout, options) => {
+      if (argv.some((arg) => arg.includes("cd '/isolated'"))) {
+        isolatedAccessChecks += 1;
+        return { code: 0, stdout: "glab https://other.example\n", stderr: "" };
+      }
+      return run(argv, timeout, options);
+    };
+    const first = await cache.status(context, gitlabRef);
+    expect(first.state).toBe("ready");
+    const isolated = await cache.status(
+      { ...context, root: "/isolated" },
+      gitlabRef,
+    );
+    expect(isolated.state).toBe("not_signed_in");
+    expect(isolatedAccessChecks).toBe(1);
+  });
+
   test("coalesces identical requests and keeps an answer a few seconds", async () => {
     let now = 0;
     const cache = createForgeCache(() => now);
@@ -427,6 +449,54 @@ describe("chips asked together", () => {
     // A click on refresh asks anyway.
     await cache.status(context, gitlabRef, { fresh: true });
     expect(queries).toHaveLength(3);
+  });
+
+  test("counts later GitHub review threads in single and batched reads", async () => {
+    const firstPage = {
+      nodes: Array.from({ length: 100 }, () => ({ isResolved: true })),
+      pageInfo: { hasNextPage: true, endCursor: "first" },
+    };
+    const ref: ForgeRef = {
+      provider: "github",
+      host: "github.com",
+      project: "cli/cli",
+      number: 7,
+    };
+    const pr = {
+      url: "https://github.com/cli/cli/pull/7",
+      reviewThreads: firstPage,
+    };
+    const finishPage = {
+      nodes: [{ isResolved: false }],
+      pageInfo: { hasNextPage: false },
+    };
+    let failLater = false;
+    const context: ForgeContext = {
+      root: "/repo",
+      shQuote: (value) => "'" + value + "'",
+      runProcessWithCodeTimeout: async (argv) => {
+        const later = argv.includes("after=first");
+        const batch = argv.some((arg) => arg.includes("r0: repository"));
+        const data = later
+          ? { repository: { pullRequest: { reviewThreads: finishPage } } }
+          : batch
+            ? { r0: { n7: pr } }
+            : { repository: { pullRequest: pr } };
+        return {
+          code: later && failLater ? 1 : 0,
+          stdout: JSON.stringify({ data }),
+          stderr: "",
+        };
+      },
+    };
+    expect((await readGithubStatus(context, ref)).request?.unresolved).toBe(1);
+    expect(
+      (await createForgeCache().status(context, ref)).request?.unresolved,
+    ).toBe(1);
+    failLater = true;
+    expect(
+      (await readGithubStatus(context, ref)).request?.unresolved,
+    ).toBeNull();
   });
 
   test("GitHub pull requests of a repository share one query", async () => {

@@ -35,6 +35,7 @@ commands in the background lane (see [SSH transport](#ssh-transport)).
 `ConnectionManager` owns the shared profiles and one `ConnectionRuntime` per
 profile. Each runtime owns its transport, viewers, subscriptions, caches, and
 reconnect lifecycle. Disconnecting stops the runtime and SSH tunnel, never Herdr.
+
 - Every downstream request carries a connection ID and runtime generation and
   holds a lease on a ready runtime. Replies, events, and frames carry the same
   identity; mismatched or stale identities fail without fallback.
@@ -100,6 +101,7 @@ shown.
 `terminal.attach` sends the pane's `cols`/`rows` and optionally the tab's
 `surface_cols`/`surface_rows`. Terminals cancel the UI's CSS zoom and scale the
 xterm font instead, so mouse and IME coordinates stay correct.
+
 - Input waits for readiness, revalidates its lease, and is never replayed into a
   replacement terminal.
 - Endpoint keyboard input uses basic CSI-u for ambiguous modified keys
@@ -151,7 +153,9 @@ snapshots do not prove which agent made a change.
 Git resource keys combine `worktree.gui_settings_key` with the normalized
 checkout path, per connection. Workspaces on the same checkout may share caches.
 Actions remember their originating checkout and never fall back to a sibling.
-Terminals stay mounted while the Inspector changes.
+Terminals stay mounted while the Inspector changes. Whether the Inspector is
+shown belongs to the workspace (`inspectorShown.v1`, per browser, connection and
+workspace); its view, dock and expansion stay the checkout's.
 
 Browser preferences live in namespaced `localStorage` and sync across tabs on the
 same origin. Navigation, open files, live draft edits, and focus stay per tab.
@@ -250,7 +254,9 @@ or stylesheet, 5 MiB per image/font, 64 resources and 10 MiB per preview
 ## Agent activity
 
 `agent.list` adds `last_activity_at` from the session file's mtime, with a
-1.5-second budget; missing data never hides an agent.
+1.5-second budget; missing data never hides an agent. Over SSH, the time is
+reused for 30 seconds while the agent's state stays, and session file stats
+asked together go out as one SSH command.
 [History synchronization](./HISTORY.md) covers transcript projection and caching.
 
 ## Merge and pull requests in chats
@@ -296,6 +302,7 @@ The bridge runs one Pi Durable assistant service, independent of the selected
 connection and shared by all authenticated browsers through bridge-global
 `bridge.assistant.*` RPC and revisioned snapshot pushes. Reconnecting fetches
 state; sends are never replayed.
+
 - **Drivers:** `ranger-driver.ts` sends the Claude Code provider's turns to
   `claude-driver.ts` and every other provider's to Pi. A Claude Code turn is
   one `claude -p` run resumed from the session the last turn saved, with
@@ -357,6 +364,17 @@ state; sends are never replayed.
   boot ID), an interrupted run does not resume; a new run reads its workspaces
   again, keeps one whose ID still holds the same path and checkout under the
   new boot ID, and skips and names one whose ID now holds another workspace.
+  Each saved workspace is compared with the boot ID of now, so a task can keep
+  workspaces of one connection checked on two boots.
+- **Unreachable connections:** a new run (scheduled or Run now) waits up to
+  five minutes, woken by connection state changes, for a connection that is
+  connecting, reconnecting, or failed and retrying; one the user disconnected
+  is not waited for. It then runs without the workspaces of a connection still
+  down and names it with its state in the notice, or fails naming the
+  connections when nothing can be reached. An interrupted run resumes only
+  over all of its workspaces. A run that cannot start names the workspace,
+  connection, provider or step that failed; messages that may carry transport
+  or credential details stay masked.
 
 ## Task notifications
 
@@ -431,7 +449,6 @@ command: a freed session goes to the oldest interactive waiter first. Its own
 queue holds at most 64 commands; past that a background command is shed at
 once. The RPC log treats that error as expected, a shed Git status read keeps
 the previous status like any transport failure, and the next round asks again.
-
 
 At startup, orphaned command masters are stopped only in private, user-owned
 runtime directories whose recorded Roamgate owner process is gone. A failed

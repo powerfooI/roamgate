@@ -47,7 +47,7 @@ describe("Roamgate release boundary", () => {
     );
     const publish = workflow.slice(workflow.indexOf("  publish:"));
     expect(publish).toContain(
-      'node scripts/check-release-assets.mjs "${GITHUB_REF_NAME#v}"',
+      'node scripts/check-release-assets.mjs "${RELEASE_TAG#v}"',
     );
     expect(publish).toContain("scripts/install-roamgate.sh");
     expect(publish).not.toContain("herdr-gui");

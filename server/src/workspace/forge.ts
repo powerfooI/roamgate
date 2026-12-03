@@ -497,7 +497,7 @@ export function ghHostLogin(context: ForgeContext, host: string) {
     known = new Map();
     ghLogins.set(context.runProcessWithCodeTimeout, known);
   }
-  const key = `${context.host ?? ""}\n${host}`;
+  const key = JSON.stringify([context.host, context.root, host]);
   const entry = known.get(key);
   if (entry && entry.until > Date.now()) return entry.answer;
   const answer = gh(context, ["auth", "status", "--hostname", host]).then(
@@ -509,7 +509,52 @@ export function ghHostLogin(context: ForgeContext, host: string) {
   return answer;
 }
 
-const GITHUB_QUERY = `query($o: String!, $r: String!, $n: Int!) { repository(owner: $o, name: $r) { nameWithOwner pullRequest(number: $n) { number title url state isDraft updatedAt baseRefName headRefName author { login } reviewDecision reviews(states: APPROVED) { totalCount } reviewThreads(first: 100) { nodes { isResolved } } commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 100) { nodes { __typename ... on CheckRun { name status conclusion } ... on StatusContext { context state } } } } } } } } } }`;
+const GITHUB_QUERY = `query($o: String!, $r: String!, $n: Int!) { repository(owner: $o, name: $r) { nameWithOwner pullRequest(number: $n) { number title url state isDraft updatedAt baseRefName headRefName author { login } reviewDecision reviews(states: APPROVED) { totalCount } reviewThreads(first: 100) { nodes { isResolved } pageInfo { hasNextPage endCursor } } commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 100) { nodes { __typename ... on CheckRun { name status conclusion } ... on StatusContext { context state } } } } } } } } } }`;
+
+const GITHUB_THREAD_PAGE = `query($o: String!, $r: String!, $n: Int!, $after: String!) { repository(owner: $o, name: $r) { pullRequest(number: $n) { reviewThreads(first: 100, after: $after) { nodes { isResolved } pageInfo { hasNextPage endCursor } } } } }`;
+
+async function countGithubUnresolved(
+  context: ForgeContext,
+  ref: ForgeRef,
+  threads: any,
+): Promise<number | null> {
+  const [owner, repo] = ref.project.split("/");
+  let count = 0;
+  const seen = new Set<string>();
+  try {
+    for (;;) {
+      if (!Array.isArray(threads?.nodes)) return null;
+      count += threads.nodes.filter(
+        (thread: any) => thread?.isResolved === false,
+      ).length;
+      if (!threads.pageInfo?.hasNextPage) return count;
+      const after = threads.pageInfo.endCursor;
+      if (typeof after !== "string" || seen.has(after)) return null;
+      seen.add(after);
+      const page = await gh(context, [
+        "api",
+        "--hostname",
+        ref.host,
+        "graphql",
+        "-f",
+        `query=${GITHUB_THREAD_PAGE}`,
+        "-f",
+        `o=${owner}`,
+        "-f",
+        `r=${repo}`,
+        "-F",
+        `n=${ref.number}`,
+        "-f",
+        `after=${after}`,
+      ]);
+      if (page.code !== 0) return null;
+      threads = JSON.parse(page.stdout)?.data?.repository?.pullRequest
+        ?.reviewThreads;
+    }
+  } catch {
+    return null;
+  }
+}
 
 /** A GitHub pull request, its checks, approvals and open threads. */
 export async function readGithubStatus(
@@ -570,19 +615,22 @@ export async function readGithubStatus(
       fetchedAt: now(),
     };
   }
+  const repoData = data?.data?.repository;
   return githubStatusOf(
+    context,
     ref,
-    data?.data?.repository?.nameWithOwner,
-    data?.data?.repository?.pullRequest,
+    repoData?.nameWithOwner,
+    repoData?.pullRequest,
   );
 }
 
 /** What GraphQL says of a pull request, as a chip shows it. */
-function githubStatusOf(
+async function githubStatusOf(
+  context: ForgeContext,
   ref: ForgeRef,
   nameWithOwner: unknown,
   pr: any,
-): ForgeStatus {
+): Promise<ForgeStatus> {
   const url = pr ? ownRequestUrl(ref, pr.url) : null;
   if (!pr || !url) return { ref, state: "not_found", fetchedAt: now() };
   const rollup = pr.commits?.nodes?.[0]?.commit?.statusCheckRollup ?? null;
@@ -602,9 +650,6 @@ function githubStatusOf(
     )
     .slice(0, FAILED_JOBS_SHOWN)
     .map((check) => ({ name: text(check.name ?? check.context, 200) }));
-  const threads: any[] = Array.isArray(pr.reviewThreads?.nodes)
-    ? pr.reviewThreads.nodes
-    : [];
   return {
     ref,
     state: "ready",
@@ -638,8 +683,7 @@ function githubStatusOf(
           ? pr.reviews.totalCount
           : 0,
       },
-      unresolved: threads.filter((thread) => thread?.isResolved === false)
-        .length,
+      unresolved: await countGithubUnresolved(context, ref, pr.reviewThreads),
     },
   };
 }
@@ -707,21 +751,29 @@ export async function readGithubStatuses(
     });
   if (repos.some((_, index) => !(`r${index}` in data)))
     throw new Error("GitHub: unexpected GraphQL answer");
-  repos.forEach((group, index) => {
-    const repo = data[`r${index}`];
-    for (const ref of group)
-      statuses.set(
-        forgeRefKey(ref),
-        githubStatusOf(ref, repo?.nameWithOwner, repo?.[`n${ref.number}`]),
-      );
-  });
+  await Promise.all(
+    repos.flatMap((group, index) => {
+      const repo = data[`r${index}`];
+      return group.map(async (ref) => {
+        statuses.set(
+          forgeRefKey(ref),
+          await githubStatusOf(
+            context,
+            ref,
+            repo?.nameWithOwner,
+            repo?.[`n${ref.number}`],
+          ),
+        );
+      });
+    }),
+  );
   return statuses;
 }
 
 type Cached<T> = { until: number; value: Promise<T> };
 
 /**
- * Shares answers: one request per (checkout host, forge host, project,
+ * Shares answers: one request per (checkout root and host, forge host, project,
  * number) in flight, and each answer for a few seconds, whichever chips
  * and browsers ask.
  */
@@ -848,7 +900,13 @@ export function createForgeCache(clock: () => number = Date.now) {
     const host = { host: ref.host, ownLogin: access.ownLogin };
     try {
       return await batched(
-        `gitlab\n${context.host ?? ""}\n${ref.host}\n${access.ownLogin}`,
+        JSON.stringify([
+          "gitlab",
+          context.host,
+          context.root,
+          ref.host,
+          access.ownLogin,
+        ]),
         ref,
         fresh,
         (refs) => readGitlabStatuses(context, host, refs),
@@ -870,7 +928,7 @@ export function createForgeCache(clock: () => number = Date.now) {
     if (login !== 0) return readGithubStatus(context, ref);
     try {
       return await batched(
-        `github\n${context.host ?? ""}\n${ref.host}`,
+        JSON.stringify(["github", context.host, context.root, ref.host]),
         ref,
         fresh,
         (refs) => readGithubStatuses(context, ref.host, refs),
@@ -891,7 +949,11 @@ export function createForgeCache(clock: () => number = Date.now) {
       ref: ForgeRef,
       options: { fresh?: boolean } = {},
     ): Promise<ForgeStatus> {
-      const key = `${context.host ?? ""}\n${forgeRefKey(ref)}`;
+      const key = JSON.stringify([
+        context.host,
+        context.root,
+        forgeRefKey(ref),
+      ]);
       const fresh = options.fresh === true;
       if (fresh && statuses.get(key)?.until !== Number.POSITIVE_INFINITY)
         statuses.delete(key);

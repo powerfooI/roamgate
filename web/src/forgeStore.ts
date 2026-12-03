@@ -9,7 +9,7 @@ import type { ConnectionClient } from "./api";
 
 /**
  * One cache of merge and pull request statuses for every chip, header and
- * list: one entry per (connection, host, project, number), asked in the
+ * list: one entry per (connection, workspace, host, project, number), asked in the
  * background lane, only while something showing it is on screen and the
  * page is visible, again at a pace that follows what can still change.
  */
@@ -83,8 +83,12 @@ export function createForgeStore(
     (() => typeof document === "undefined" || !document.hidden);
   const slots = new Map<string, Slot>();
 
-  function slotKey(client: ConnectionClient, ref: ForgeRef) {
-    return `${client.connectionId}\u0000${forgeRefKey(ref)}`;
+  function slotKey(
+    client: ConnectionClient,
+    ref: ForgeRef,
+    workspaceId: string,
+  ) {
+    return `${client.connectionId}\u0000${workspaceId}\u0000${forgeRefKey(ref)}`;
   }
 
   function publish(slot: Slot, entry: ForgeEntry) {
@@ -157,7 +161,7 @@ export function createForgeStore(
   }
 
   function slotFor(client: ConnectionClient, ref: ForgeRef, workspaceId = "") {
-    const key = slotKey(client, ref);
+    const key = slotKey(client, ref, workspaceId);
     let slot = slots.get(key);
     if (!slot) {
       slot = {
@@ -176,22 +180,22 @@ export function createForgeStore(
     } else {
       // The newest client of the connection asks from now on.
       slot.client = client;
-      if (workspaceId) slot.workspaceId = workspaceId;
     }
     return slot;
   }
 
   return {
     /** What is known of a request now. */
-    get(client: ConnectionClient, ref: ForgeRef): ForgeEntry {
-      return slots.get(slotKey(client, ref))?.entry ?? NOTHING;
+    get(client: ConnectionClient, ref: ForgeRef, workspaceId = ""): ForgeEntry {
+      return slots.get(slotKey(client, ref, workspaceId))?.entry ?? NOTHING;
     },
     subscribe(
       client: ConnectionClient,
       ref: ForgeRef,
       listener: () => void,
+      workspaceId = "",
     ): () => void {
-      const slot = slotFor(client, ref);
+      const slot = slotFor(client, ref, workspaceId);
       slot.listeners.add(listener);
       return () => slot.listeners.delete(listener);
     },
@@ -223,8 +227,8 @@ export function createForgeStore(
       for (const slot of slots.values()) schedule(slot);
     },
     /** Asks again now (a click on refresh). */
-    refresh(client: ConnectionClient, ref: ForgeRef) {
-      const slot = slots.get(slotKey(client, ref));
+    refresh(client: ConnectionClient, ref: ForgeRef, workspaceId = "") {
+      const slot = slots.get(slotKey(client, ref, workspaceId));
       if (!slot || slot.entry.loading) return;
       void ask(slot, true);
     },
@@ -258,8 +262,10 @@ export function useForgeStatus(
     client && ref ? `${client.connectionId}\u0000${forgeRefKey(ref)}` : "";
   const entry = useSyncExternalStore(
     (listener) =>
-      client && ref ? forgeStore.subscribe(client, ref, listener) : () => {},
-    () => (client && ref ? forgeStore.get(client, ref) : EMPTY),
+      client && ref
+        ? forgeStore.subscribe(client, ref, listener, workspaceId)
+        : () => {},
+    () => (client && ref ? forgeStore.get(client, ref, workspaceId) : EMPTY),
   );
   useEffect(() => {
     if (!client || !ref) return;
@@ -280,13 +286,14 @@ export function useForgeStatus(
 export function useForgePipelines(
   client: ConnectionClient | null,
   refs: ForgeRef[],
+  workspaceId = "",
 ): string[] {
   const key = refs.map(forgeRefKey).join("\u0000");
   const joined = useSyncExternalStore(
     (listener) => {
       if (!client) return () => {};
       const offs = refs.map((ref) =>
-        forgeStore.subscribe(client, ref, listener),
+        forgeStore.subscribe(client, ref, listener, workspaceId),
       );
       return () => {
         for (const off of offs) off();
@@ -297,8 +304,8 @@ export function useForgePipelines(
         ? refs
             .map(
               (ref) =>
-                forgeStore.get(client, ref).status?.request?.pipeline?.status ??
-                "",
+                forgeStore.get(client, ref, workspaceId).status?.request
+                  ?.pipeline?.status ?? "",
             )
             .join(",")
         : "",

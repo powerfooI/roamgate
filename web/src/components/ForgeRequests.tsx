@@ -1,3 +1,4 @@
+import { PipelineIcon } from "./ForgeHoverCard";
 import { ChevronDown, GitPullRequest } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
@@ -18,7 +19,6 @@ import {
 import {
   ForgeChip,
   forgeChipState,
-  PipelineIcon,
   useForgeChat,
   useOnScreen,
 } from "./ForgeChip";
@@ -159,7 +159,11 @@ const PIPELINE_RANK: ForgePipelineStatus[] = [
 /** The pipeline to show for several requests: the worst of them. */
 function WorstPipeline({ refs }: { refs: ForgeRef[] }) {
   const chat = useForgeChat();
-  const statuses = useForgePipelines(chat?.client ?? null, refs);
+  const statuses = useForgePipelines(
+    chat?.client ?? null,
+    refs,
+    chat?.workspaceId,
+  );
   const worst = PIPELINE_RANK.find((status) => statuses.includes(status));
   return worst ? <PipelineIcon status={worst} /> : null;
 }

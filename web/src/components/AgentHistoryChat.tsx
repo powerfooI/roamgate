@@ -44,6 +44,7 @@ import {
 import { formatBytes } from "./agentSession";
 import { MarkdownPreview } from "./markdown";
 import { useForgeSlotsContext } from "../forgeSlots";
+import { looksLikeMarkdown } from "../userMarkdown";
 import {
   attachedImagePieces,
   type MessagePiece,
@@ -141,7 +142,7 @@ const ChatBubble = memo(function ChatBubble({
           imageUrl || images?.length ? (
             <UserText text={preview} imageUrl={imageUrl} images={images} />
           ) : (
-            <p>{preview}</p>
+            <UserMessageText text={preview} />
           )
         ) : (
           <MarkdownPreview
@@ -225,8 +226,6 @@ export function UserText({
   images?: readonly string[];
 }) {
   const [shown, setShown] = useState<MessageImage | null>(null);
-  // Merge and pull requests it names, as chips.
-  const forge = useForgeSlotsContext();
   const pieces = (
     images?.length
       ? attachedImagePieces(text, images)
@@ -238,7 +237,7 @@ export function UserText({
       : [piece],
   );
   if (!pieces.some((piece) => "image" in piece))
-    return <p>{forge?.renderText(text) ?? text}</p>;
+    return <UserMessageText text={text} />;
   const nameOf = (path: string) => path.split(/[\\/]/).pop() ?? path;
   const urlOf = (piece: MessageImage) => piece.url ?? imageUrl!(piece.image);
   return (
@@ -276,7 +275,7 @@ export function UserText({
             <img src={urlOf(piece)} alt={nameOf(piece.image)} loading="lazy" />
           </a>
         ) : (
-          <p key={index}>{forge?.renderText(piece.text) ?? piece.text}</p>
+          <UserMessageText key={index} text={piece.text} />
         ),
       )}
       {shown ? (
@@ -287,6 +286,23 @@ export function UserText({
         />
       ) : null}
     </>
+  );
+}
+
+/**
+ * What the user typed: as typed, unless written in Markdown (a code fence,
+ * inline code, a list, a link), which renders as the agent's replies do,
+ * sanitised the same way.
+ */
+export function UserMessageText({ text }: { text: string }) {
+  const forge = useForgeSlotsContext();
+  if (!looksLikeMarkdown(text)) return <p>{forge?.renderText(text) ?? text}</p>;
+  return (
+    <MarkdownPreview
+      text={text}
+      className="agent-history-chat-markdown"
+      breaks
+    />
   );
 }
 
@@ -309,7 +325,7 @@ function OutboxBubble({
       data-outbox-id={message.id}
     >
       <div className="agent-history-chat-bubble">
-        <p>{message.text.slice(0, HISTORY_PREVIEW_CHARS)}</p>
+        <UserMessageText text={message.text.slice(0, HISTORY_PREVIEW_CHARS)} />
       </div>
       <div className="agent-history-chat-meta">
         {failed ? (
