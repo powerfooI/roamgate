@@ -112,6 +112,11 @@ export interface ServerSessionState {
   recentPaneIds: string[];
   /** A plugin's session-modal floating pane (e.g. Herdr Float), if open. */
   popup: PopupInfo | null;
+  /**
+   * Asked to open or close, Herdr not having said so yet: the overlay shows
+   * the move at once.
+   */
+  popupMoving: "opening" | "closing" | null;
   error: string | null;
   pendingFocusWorkspaceId: string | null;
   pendingFocusWorkspaceSeq: number;
@@ -261,6 +266,7 @@ export function emptyServerSessionState(
     selectedPaneId: null,
     recentPaneIds: [],
     popup: null,
+    popupMoving: null,
     error: null,
     pendingFocusWorkspaceId: null,
     pendingFocusWorkspaceSeq: 0,
@@ -430,6 +436,7 @@ function serverSessionFromState(snapshot: State): ServerSessionState {
     selectedPaneId: snapshot.selectedPaneId,
     recentPaneIds: snapshot.recentPaneIds,
     popup: snapshot.popup,
+    popupMoving: null,
     error: snapshot.error,
     pendingFocusWorkspaceId: snapshot.pendingFocusWorkspaceId,
     pendingFocusWorkspaceSeq: snapshot.pendingFocusWorkspaceSeq,
@@ -775,11 +782,14 @@ function reloadWhenUpdatedServerIsReady(
 
 export function terminalNavigationLoading(s: State): boolean {
   return (
-    s.status === "connected" &&
     !s.connectionPaused &&
     !s.error &&
-    (!!s.pendingFocusWorkspaceId ||
-      (!s.layout && s.panes.some((pane) => pane.pane_id === s.selectedPaneId)))
+    (s.status === "connecting" ||
+      (s.status === "connected" &&
+        (!s.lastRefresh ||
+          !!s.pendingFocusWorkspaceId ||
+          (!s.layout &&
+            s.panes.some((pane) => pane.pane_id === s.selectedPaneId)))))
   );
 }
 
@@ -2381,8 +2391,37 @@ function handlePopupPush(push: PopupStatePush) {
       push.connection_generation,
     )
   ) {
-    set({ popup: push.popup });
+    set({ popup: push.popup, popupMoving: null });
   }
+}
+
+let popupMoveTimer: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * Runs a popup action, showing its move at once; Herdr's popup push, the
+ * action failing or not running, or 5 s ends it.
+ */
+async function movePopup(
+  move: "opening" | "closing",
+  fn: (lease: StoreConnectionLease) => Promise<void>,
+) {
+  const settle = () => {
+    if (state.popupMoving === move) set({ popupMoving: null });
+  };
+  clearTimeout(popupMoveTimer);
+  set({ popupMoving: move });
+  popupMoveTimer = setTimeout(settle, 5000);
+  let ran = false;
+  await action(async (lease) => {
+    ran = true;
+    try {
+      await fn(lease);
+    } catch (error) {
+      settle();
+      throw error;
+    }
+  });
+  if (!ran) settle();
 }
 
 function handleHerdrEvent(event: HerdrEventMsg) {
@@ -2538,6 +2577,7 @@ function navigateBrowser(workspaceId: string, tabId?: string, paneId?: string) {
           ),
           state.panes,
           activeTabId,
+          projected.selectedPaneId,
         );
   set({
     ...projected,
@@ -4466,7 +4506,9 @@ export const store = {
 
   /** Close the open popup, if any (Herdr's generic popup.close method). */
   closePopup() {
-    return action((lease) => lease.client.call("popup.close", {}));
+    return movePopup("closing", async (lease) => {
+      await lease.client.call("popup.close", {});
+    });
   },
 
   /**
@@ -4484,7 +4526,7 @@ export const store = {
     actionId: string,
     context: Record<string, unknown> = {},
   ) {
-    return action(async (lease) => {
+    return movePopup(state.popup ? "closing" : "opening", async (lease) => {
       try {
         await lease.client.call("popup.close", {});
         return;

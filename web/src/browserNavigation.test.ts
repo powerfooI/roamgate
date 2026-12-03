@@ -206,6 +206,7 @@ function browserState(): State {
       topology.panes,
     ),
     layout: navigationLayout(topology.panes[0], topology.panes),
+    lastRefresh: 1,
   };
   return {
     ...store.get(),
@@ -749,8 +750,10 @@ describe("store browser-local navigation", () => {
       });
       const pending = store.focusTab("a1");
       try {
-        expect(store.get().layout).toBeNull();
-        expect(terminalNavigationLoading(store.get())).toBe(true);
+        // The pane gone to fills the tab alone until the split arrives.
+        expect(store.get().layout?.panes.map((pane) => pane.pane_id)).toEqual([
+          "a1p",
+        ]);
       } finally {
         release();
         await pending;
@@ -792,6 +795,23 @@ describe("store browser-local navigation", () => {
       expect(empty).toContain("Select a workspace");
       expect(empty).not.toContain("Loading terminal");
     });
+  });
+
+  test("initial connection and first workspace refresh stay in loading state", () => {
+    expect(
+      terminalNavigationLoading({ ...browserState(), status: "connecting" }),
+    ).toBe(true);
+    const firstRefresh = {
+      ...browserState(),
+      layout: null,
+      panes: [],
+      selectedPaneId: null,
+      lastRefresh: 0,
+    };
+    expect(terminalNavigationLoading(firstRefresh)).toBe(true);
+    expect(terminalNavigationLoading({ ...firstRefresh, lastRefresh: 1 })).toBe(
+      false,
+    );
   });
 
   test("empty, removed, paused, disconnected and failed targets do not spin", () => {
