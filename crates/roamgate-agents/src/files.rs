@@ -28,6 +28,10 @@ const KEPT_TEXT_OVERLAP: usize = 4096;
 /// How long stats wait for others to share one SSH command with.
 pub const STAT_BATCH_WINDOW_MS: u64 = 25;
 const STAT_BATCH_PATHS: usize = 64;
+/// How many recent Codex transcripts a lookup lists at most.
+pub const CODEX_RECENT_LIMIT: usize = 32;
+/// The slack a recent listing allows a remote host's whole-second times.
+const REMOTE_MTIME_SLACK_MS: f64 = 1000.0;
 /// How long a remote transcript search that found nothing (or failed: a
 /// loaded host timing it out) is not run again: an id with no transcript
 /// on the host (another host's, one gone, one not written yet) was
@@ -83,6 +87,17 @@ pub trait SessionFiles: Send + Sync {
         &'a self,
         id: &'a str,
     ) -> BoxFut<'a, io::Result<Option<SessionFile>>>;
+    /// Codex's transcripts in these day folders (`YYYY/MM/DD` under its
+    /// sessions) changed at `since_ms` or later, newest first, at most
+    /// [`CODEX_RECENT_LIMIT`]: where a session started or resumed lately
+    /// writes, read without walking the tree.
+    fn list_recent_codex_sessions<'a>(
+        &'a self,
+        _days: &'a [String],
+        _since_ms: f64,
+    ) -> BoxFut<'a, io::Result<Vec<SessionFile>>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
     /// Every Claude transcript of a working directory's project folder
     /// (the user's own and the account profiles' on this machine), in no
     /// order: what Claude Code's /resume picks from.
@@ -221,6 +236,112 @@ pub fn session_file_of(path: &str, meta: &std::fs::Metadata) -> SessionFile {
 pub fn local_stat(path: &str) -> Option<SessionFile> {
     let meta = std::fs::metadata(path).ok()?;
     meta.is_file().then(|| session_file_of(path, &meta))
+}
+
+/// Where this machine's Codex keeps sessions: the user's own (`sessions`,
+/// `archived_sessions`), then the account profiles' that keep theirs.
+fn local_codex_roots(env: &AgentEnv) -> Vec<PathBuf> {
+    let home = env.codex_home();
+    ["sessions", "archived_sessions"]
+        .into_iter()
+        .map(|directory| home.join(directory))
+        .chain(roamgate_accounts::codex_session_dirs(&env.data_root()))
+        .collect()
+}
+
+/// The files of a folder (not below it) whose name `keep` takes.
+fn files_in(dir: &Path, keep: &dyn Fn(&str) -> bool) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    entries
+        .filter_map(Result::ok)
+        .filter(|entry| keep(&entry.file_name().to_string_lossy()))
+        .map(|entry| entry.path())
+        .filter(|path| path.is_file())
+        .collect()
+}
+
+/// The folders exactly three levels below a root (Codex's `YYYY/MM/DD`).
+fn day_dirs(root: &Path) -> Vec<PathBuf> {
+    let mut level = vec![root.to_path_buf()];
+    for _ in 0..3 {
+        level = level
+            .iter()
+            .filter_map(|dir| std::fs::read_dir(dir).ok())
+            .flat_map(|entries| entries.filter_map(Result::ok))
+            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+            .map(|entry| entry.path())
+            .collect();
+    }
+    level
+}
+
+fn newest_path(paths: Vec<PathBuf>) -> Option<PathBuf> {
+    paths.into_iter().max_by(|a, b| {
+        let at = |path: &PathBuf| {
+            std::fs::metadata(path)
+                .map(|meta| crate::paths::mtime_ms(&meta))
+                .unwrap_or(0.0)
+        };
+        at(a).total_cmp(&at(b))
+    })
+}
+
+/// A Codex session's transcript under these roots: first in the day
+/// folders its id's time names (a UUIDv7 id), then flat (archived), then in
+/// every day folder, three levels down and never deeper.
+pub fn find_local_codex_session(roots: &[PathBuf], id: &str) -> Option<PathBuf> {
+    let named = |name: &str| crate::codex_layout::is_rollout_of(name, id);
+    if let Some(ms) = crate::codex_layout::uuid_v7_ms(id) {
+        let days = crate::codex_layout::days_around(ms);
+        let found: Vec<PathBuf> = roots
+            .iter()
+            .flat_map(|root| {
+                days.iter()
+                    .flat_map(move |day| files_in(&root.join(day), &named))
+            })
+            .collect();
+        if let Some(found) = newest_path(found) {
+            return Some(found);
+        }
+    }
+    let flat: Vec<PathBuf> = roots
+        .iter()
+        .flat_map(|root| files_in(root, &named))
+        .collect();
+    if let Some(found) = newest_path(flat) {
+        return Some(found);
+    }
+    newest_path(
+        roots
+            .iter()
+            .flat_map(|root| day_dirs(root))
+            .flat_map(|dir| files_in(&dir, &named))
+            .collect(),
+    )
+}
+
+/// The rollouts of these day folders under the session roots changed at
+/// `since_ms` or later, newest first.
+pub fn list_local_recent_codex(
+    roots: &[PathBuf],
+    days: &[String],
+    since_ms: f64,
+) -> Vec<SessionFile> {
+    let rollout = |name: &str| name.starts_with("rollout-") && name.ends_with(".jsonl");
+    let mut found: Vec<SessionFile> = roots
+        .iter()
+        .flat_map(|root| {
+            days.iter()
+                .flat_map(move |day| files_in(&root.join(day), &rollout))
+        })
+        .filter_map(|path| local_stat(&path.to_string_lossy()))
+        .filter(|file| file.mtime_ms >= since_ms)
+        .collect();
+    found.sort_by(|a, b| b.mtime_ms.total_cmp(&a.mtime_ms));
+    found.truncate(CODEX_RECENT_LIMIT);
+    found
 }
 
 /// This machine's transcripts.
@@ -381,44 +502,25 @@ impl SessionFiles for LocalSessionFiles {
         id: &'a str,
     ) -> BoxFut<'a, io::Result<Option<SessionFile>>> {
         let id = id.to_owned();
-        let home = self.env.codex_home();
-        let accounts = self.env.data_root();
+        let roots = local_codex_roots(&self.env);
         blocking(move || {
             validate_codex_session_id(&id)?;
-            let suffix = format!("-{id}.jsonl");
-            let mut found: Option<PathBuf> = None;
-            // The user's own, then those of the accounts that keep theirs.
-            let roots = ["sessions", "archived_sessions"]
-                .into_iter()
-                .map(|directory| home.join(directory))
-                .chain(roamgate_accounts::codex_session_dirs(&accounts));
-            for root in roots {
-                let mut stack = vec![root];
-                while let Some(dir) = stack.pop() {
-                    let Ok(entries) = std::fs::read_dir(&dir) else {
-                        continue;
-                    };
-                    for entry in entries.filter_map(Result::ok) {
-                        let Ok(kind) = entry.file_type() else {
-                            continue;
-                        };
-                        if kind.is_dir() {
-                            stack.push(entry.path());
-                        } else if kind.is_file()
-                            && entry.file_name().to_string_lossy().ends_with(&suffix)
-                        {
-                            if found.is_some() {
-                                return Err(other(
-                                    "Multiple transcripts match this Codex session ID.",
-                                ));
-                            }
-                            found = Some(entry.path());
-                        }
-                    }
-                }
-            }
-            Ok(found.and_then(|p| local_stat(&p.to_string_lossy())))
+            Ok(find_local_codex_session(&roots, &id.to_ascii_lowercase())
+                .and_then(|p| local_stat(&p.to_string_lossy())))
         })
+    }
+
+    fn list_recent_codex_sessions<'a>(
+        &'a self,
+        days: &'a [String],
+        since_ms: f64,
+    ) -> BoxFut<'a, io::Result<Vec<SessionFile>>> {
+        let roots: Vec<PathBuf> = local_codex_roots(&self.env)
+            .into_iter()
+            .filter(|root| root.file_name().is_some_and(|name| name == "sessions"))
+            .collect();
+        let days = days.to_vec();
+        blocking(move || Ok(list_local_recent_codex(&roots, &days, since_ms)))
     }
     fn list_claude_sessions_for_cwd<'a>(
         &'a self,
@@ -992,18 +1094,77 @@ impl SessionFiles for RemoteSessionFiles {
     ) -> BoxFut<'a, io::Result<Option<SessionFile>>> {
         Box::pin(async move {
             validate_codex_session_id(id)?;
-            let quote = roamgate_exec::quote::shell_quote;
-            let command = format!(
-                "python3 -c {} {}",
-                quote(assets::CODEX_SESSION_FIND_PY),
-                quote(id)
-            );
-            let path = self.run_remote(command, SESSION_FILE_TIMEOUT_MS).await?;
-            let path = js::trim(&String::from_utf8_lossy(&path)).to_owned();
-            if path.is_empty() {
-                return Ok(None);
+            let id = id.to_ascii_lowercase();
+            let root = "${CODEX_HOME:-$HOME/.codex}";
+            // The day folders its id's time names first (a UUIDv7 id): a
+            // glob of three folders.
+            if let Some(ms) = crate::codex_layout::uuid_v7_ms(&id) {
+                let globs = crate::codex_layout::days_around(ms)
+                    .iter()
+                    .map(|day| format!("\"$root\"/sessions/{day}/rollout-*-\"$id\".jsonl"))
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                if let Some(found) = self.find_remote(&id, root, &globs, "Codex").await? {
+                    return Ok(Some(found));
+                }
             }
-            self.stat_file(&path).await
+            // Then archived (flat) and every day folder, three levels down:
+            // globs, never a walk of the tree.
+            self.find_remote(
+                &id,
+                root,
+                "\"$root\"/archived_sessions/rollout-*-\"$id\".jsonl \
+                 \"$root\"/sessions/*/*/*/rollout-*-\"$id\".jsonl",
+                "Codex",
+            )
+            .await
+        })
+    }
+
+    fn list_recent_codex_sessions<'a>(
+        &'a self,
+        days: &'a [String],
+        since_ms: f64,
+    ) -> BoxFut<'a, io::Result<Vec<SessionFile>>> {
+        Box::pin(async move {
+            // One listing of each day folder, in a subshell of its own (a
+            // missing folder ends only its own).
+            let mut parts = Vec::new();
+            for day in days {
+                if !day.bytes().all(|b| b.is_ascii_digit() || b == b'/') {
+                    continue;
+                }
+                let listing = assets::fill_template(
+                    assets::LIST_SESSIONS_SH,
+                    &[
+                        (
+                            "dir",
+                            TemplateValue::from(format!(
+                                "${{CODEX_HOME:-$HOME/.codex}}/sessions/{day}"
+                            )),
+                        ),
+                        ("suffix", TemplateValue::from(".jsonl".to_owned())),
+                    ],
+                )
+                .map_err(|e| other(e.to_string()))?;
+                parts.push(format!("(\n{listing}\n)"));
+            }
+            if parts.is_empty() {
+                return Ok(Vec::new());
+            }
+            let listed = self
+                .run_remote(parts.join("\n"), SESSION_FILE_TIMEOUT_MS)
+                .await?;
+            let mut found: Vec<SessionFile> = String::from_utf8_lossy(&listed)
+                .lines()
+                .filter_map(parse_remote_metadata)
+                .filter(|file| basename(&file.path).starts_with("rollout-"))
+                // Whole seconds there.
+                .filter(|file| file.mtime_ms + REMOTE_MTIME_SLACK_MS >= since_ms)
+                .collect();
+            found.sort_by(|a, b| b.mtime_ms.total_cmp(&a.mtime_ms));
+            found.truncate(CODEX_RECENT_LIMIT);
+            Ok(found)
         })
     }
 

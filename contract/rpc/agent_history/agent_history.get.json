@@ -22,6 +22,22 @@
         },
         "required": ["epoch", "revision"],
         "type": "object"
+      },
+      "awaiting": {
+        "description": "The chat's messages sent to the pane and not yet in its transcript (at most 8 are used): a Codex pane whose session Herdr does not know, or whose known transcript has not changed for 4 s after the oldest send, resolves to the transcript of Codex's day folders around the send where the user said one of these texts after it, and Herdr is told it (pane.report_agent_session).",
+        "items": {
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "sent_at_ms": {
+              "type": "number"
+            }
+          },
+          "required": ["text", "sent_at_ms"],
+          "type": "object"
+        },
+        "type": "array"
       }
     },
     "required": ["pane_id"],

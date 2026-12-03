@@ -445,3 +445,149 @@ fn pi_names_a_directory_s_sessions_after_its_path() {
     assert_eq!(pi_session_directory_name("/a/\"b"), None);
     assert_eq!(pi_session_directory_name("/a/$(rm)"), None);
 }
+
+/// This machine as the host, with Codex's home at `.0`.
+#[cfg(unix)]
+struct CodexHome(PathBuf);
+
+#[cfg(unix)]
+impl HostRunner for CodexHome {
+    fn run(&self, argv: Vec<String>, _timeout_ms: u64) -> BoxFut<'_, Result<RunOutput, String>> {
+        Box::pin(async move {
+            let output = tokio::process::Command::new("bash")
+                .arg("-c")
+                .args(&argv[2..])
+                .env("CODEX_HOME", &self.0)
+                .output()
+                .await
+                .map_err(|e| e.to_string())?;
+            Ok(RunOutput {
+                code: output.status.code().unwrap_or(-1),
+                stdout: output.stdout,
+                stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+            })
+        })
+    }
+}
+
+/// A UUIDv7 id made on 2026-12-03, and one of another version.
+const CODEX_V7: &str = "01a23cff-d163-7603-bc3f-75cfa4512992";
+const CODEX_V4: &str = "00000000-0000-4000-8000-000000000001";
+
+fn rollout(root: &Path, dir: &str, id: &str) -> PathBuf {
+    let path = root
+        .join(dir)
+        .join(format!("rollout-2026-12-03T14-42-07-{id}.jsonl"));
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, "{}\n").unwrap();
+    path
+}
+
+#[test]
+fn finds_a_local_codex_session_by_its_day_flat_or_three_levels_down() {
+    let home = tempfile::tempdir().unwrap();
+    let sessions = home.path().join("sessions");
+    let archived = home.path().join("archived_sessions");
+    let roots = vec![sessions.clone(), archived.clone()];
+    // Its id's day.
+    let by_day = rollout(&sessions, "2026/12/03", CODEX_V7);
+    assert_eq!(find_local_codex_session(&roots, CODEX_V7), Some(by_day));
+    // Another version: every day folder, three levels down.
+    let other_day = rollout(&sessions, "2025/01/02", CODEX_V4);
+    assert_eq!(
+        find_local_codex_session(&roots, CODEX_V4),
+        Some(other_day.clone())
+    );
+    std::fs::remove_file(&other_day).unwrap();
+    // Archived, flat.
+    let flat = rollout(&archived, "", CODEX_V4);
+    assert_eq!(
+        find_local_codex_session(&roots, CODEX_V4),
+        Some(flat.clone())
+    );
+    std::fs::remove_file(&flat).unwrap();
+    // Never deeper than a day folder.
+    rollout(&sessions, "2025/01/02/nested", CODEX_V4);
+    assert_eq!(find_local_codex_session(&roots, CODEX_V4), None);
+}
+
+#[test]
+fn lists_the_recent_local_codex_rollouts_of_given_days() {
+    let home = tempfile::tempdir().unwrap();
+    let sessions = home.path().join("sessions");
+    let today = rollout(&sessions, "2026/12/03", CODEX_V7);
+    rollout(&sessions, "2026/11/06", CODEX_V4);
+    std::fs::write(sessions.join("2026/12/03/notes.jsonl"), "{}\n").unwrap();
+    let days = vec!["2026/12/03".to_owned(), "2026/12/02".to_owned()];
+    let listed = list_local_recent_codex(std::slice::from_ref(&sessions), &days, 0.0);
+    assert_eq!(
+        listed.iter().map(|f| f.path.clone()).collect::<Vec<_>>(),
+        vec![today.to_string_lossy().into_owned()]
+    );
+    // Changed before the time asked for: left out.
+    let later = js::now_ms() + 60_000.0;
+    assert!(list_local_recent_codex(&[sessions], &days, later).is_empty());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn finds_a_remote_codex_session_by_its_day_then_three_levels_down() {
+    let home = tempfile::tempdir().unwrap();
+    let files = RemoteSessionFiles::new(Arc::new(CodexHome(home.path().to_path_buf())));
+    let sessions = home.path().join("sessions");
+    let by_day = rollout(&sessions, "2026/12/03", CODEX_V7);
+    let found = files
+        .find_codex_session_by_id(CODEX_V7)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(found.path, by_day.to_string_lossy());
+    let archived = rollout(&home.path().join("archived_sessions"), "", CODEX_V4);
+    let found = files
+        .find_codex_session_by_id(CODEX_V4)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(found.path, archived.to_string_lossy());
+    // Deeper than a day folder: not searched.
+    let deeper = "11111111-0000-4000-8000-000000000001";
+    rollout(&sessions, "2025/01/02/nested", deeper);
+    assert_eq!(files.find_codex_session_by_id(deeper).await.unwrap(), None);
+    let three = "22222222-0000-4000-8000-000000000002";
+    let path = rollout(&sessions, "2025/01/02", three);
+    let found = files
+        .find_codex_session_by_id(three)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(found.path, path.to_string_lossy());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn lists_the_recent_remote_codex_rollouts_of_given_days() {
+    let home = tempfile::tempdir().unwrap();
+    let files = RemoteSessionFiles::new(Arc::new(CodexHome(home.path().to_path_buf())));
+    let sessions = home.path().join("sessions");
+    let today = rollout(&sessions, "2026/12/03", CODEX_V7);
+    rollout(&sessions, "2026/11/06", CODEX_V4);
+    let days = vec![
+        "2026/12/04".to_owned(),
+        "2026/12/03".to_owned(),
+        // Never a path: left out.
+        "../x".to_owned(),
+    ];
+    let listed = files.list_recent_codex_sessions(&days, 0.0).await.unwrap();
+    assert_eq!(
+        listed.iter().map(|f| f.path.clone()).collect::<Vec<_>>(),
+        vec![today.to_string_lossy().into_owned()]
+    );
+    let later = js::now_ms() + 60_000.0;
+    assert!(
+        files
+            .list_recent_codex_sessions(&days, later)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}

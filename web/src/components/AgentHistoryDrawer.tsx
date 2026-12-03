@@ -168,6 +168,7 @@ import {
   type ChatApiKeyQuestion,
   type ChatCutOff,
   type ChatDelivery,
+  type ChatSessionUnknown,
   type ChatItem,
   type ChatModelNotice,
 } from "./AgentHistoryChat";
@@ -293,6 +294,11 @@ const PROMPT_KEYS: [string, string, string][] = [
 
 /** How long a pane's chat waits for its transcript before saying why. */
 const UNAVAILABLE_QUIET_MS = 20_000;
+/** How long a message sent while no session of the agent is known says it
+ * is on its way before the chat says why it is not seen. */
+const SENT_UNSEEN_MS = 20_000;
+/** How many sent messages a history read names as awaited. */
+const AWAITED_LIMIT = 8;
 
 /** How often the history is read while the bridge pushes its changes. */
 const PUSHED_POLL_MS = 30_000;
@@ -576,6 +582,10 @@ export function AgentHistoryDrawer({
   const loadSeqRef = useRef(0);
   const previewSeqRef = useRef(0);
   const historyRef = useRef<AgentHistory | null>(history);
+  // The messages sent from the box the transcript does not show yet, named
+  // in each history read: a Codex pane whose session Herdr does not know is
+  // found by what was sent to it (agent_history.get `awaiting`).
+  const awaitingRef = useRef<{ text: string; sent_at_ms: number }[]>([]);
   // What scrolling up read before the window (agent_history.older).
   const [older, setOlder] = useState<OlderHistory | null>(null);
   const olderRef = useRef<OlderHistory | null>(null);
@@ -623,6 +633,7 @@ export function AgentHistoryDrawer({
       workspace_id: pane.workspace_id,
       tab_id: pane.tab_id,
       agent: pane.agent,
+      ...(awaitingRef.current.length ? { awaiting: awaitingRef.current } : {}),
     };
     const historyRead = retryOnceOnTimeout(
       () => connectionClient.call("agent_history.get", params),
@@ -1869,6 +1880,42 @@ export function AgentHistoryDrawer({
   const visibleOutbox = useMemo(
     () => outboxNotShown(paneOutbox, chatShownUuids),
     [chatShownUuids, paneOutbox],
+  );
+  awaitingRef.current = visibleOutbox
+    .filter((each) => each.state === "sent" && !each.uuid)
+    .slice(-AWAITED_LIMIT)
+    .map((each) => ({ text: each.text, sent_at_ms: each.sentAtMs }));
+  // Sent while no session of the agent is known (Herdr was never told it,
+  // and none was found from what was sent): past a while, the chat says why
+  // its messages do not show and what to do, instead of waiting on.
+  const oldestSent =
+    visibleOutbox.find((each) => each.state === "sent")?.sentAtMs ?? null;
+  const [, setUnseenTick] = useState(0);
+  useEffect(() => {
+    if (oldestSent === null) return;
+    const wait = oldestSent + SENT_UNSEEN_MS - Date.now();
+    if (wait <= 0) return;
+    const timer = window.setTimeout(
+      () => setUnseenTick((tick) => tick + 1),
+      wait + 100,
+    );
+    return () => window.clearTimeout(timer);
+  }, [oldestSent]);
+  const unseenDue =
+    !!paneChat &&
+    !inConversation &&
+    unavailable &&
+    oldestSent !== null &&
+    Date.now() - oldestSent >= SENT_UNSEEN_MS;
+  const sessionUnknown = useMemo<ChatSessionUnknown | null>(
+    () =>
+      unseenDue
+        ? {
+            detail: unavailableDetail,
+            ...(unavailableCommand ? { command: unavailableCommand } : {}),
+          }
+        : null,
+    [unseenDue, unavailableDetail, unavailableCommand],
   );
   useEffect(() => {
     if (visibleOutbox === paneOutbox) return;
@@ -3386,6 +3433,7 @@ export function AgentHistoryDrawer({
       ) : paneChat &&
         !owns &&
         !promptShown &&
+        !sessionUnknown &&
         pane.agent_status.toLowerCase() === "working" ? (
         <div className="agent-chat-activity" role="status">
           <span className="agent-chat-activity-mark" aria-hidden="true" />
@@ -3627,6 +3675,7 @@ export function AgentHistoryDrawer({
                 cutOff={cutOff}
                 modelNotice={modelNotice}
                 delivery={delivery}
+                sessionUnknown={sessionUnknown}
                 apiKeyQuestion={apiKeyQuestion}
                 notices={limitNotice}
                 placeKey={placeKey}
@@ -3686,6 +3735,7 @@ export function AgentHistoryDrawer({
               cutOff={cutOff}
               modelNotice={modelNotice}
               delivery={delivery}
+              sessionUnknown={sessionUnknown}
               apiKeyQuestion={apiKeyQuestion}
               notices={limitNotice}
               placeKey={placeKey}

@@ -40,7 +40,27 @@ pub struct ResolverContext {
     claude_walk_misses: Mutex<HashMap<String, f64>>,
     successor_checked: Mutex<HashMap<String, f64>>,
     muse_metadata: Mutex<Vec<MuseMetadata>>,
+    /// The Codex session searches of chats' sends (see
+    /// [`crate::codex_recovery`]).
+    pub(crate) codex_recoveries: crate::codex_recovery::Recoveries,
     pub env: AgentEnv,
+}
+
+impl ResolverContext {
+    /// Where a Codex session's transcript was found, for its next lookup.
+    pub(crate) fn remember_codex_path(&self, files: &dyn SessionFiles, id: &str, path: &str) {
+        let key = codex_cache_key(files, self, id);
+        self.path_cache.lock().unwrap().insert(key, path.to_owned());
+    }
+}
+
+fn codex_cache_key(files: &dyn SessionFiles, context: &ResolverContext, id: &str) -> String {
+    let home = if files.remote() {
+        "remote".to_owned()
+    } else {
+        context.env.codex_home().to_string_lossy().into_owned()
+    };
+    format!("codex:{home}:{id}")
 }
 
 impl ResolverContext {
@@ -309,12 +329,7 @@ async fn find_codex_session(
     files: &dyn SessionFiles,
     context: &ResolverContext,
 ) -> io::Result<Option<SessionFile>> {
-    let home = if files.remote() {
-        "remote".to_owned()
-    } else {
-        context.env.codex_home().to_string_lossy().into_owned()
-    };
-    let key = format!("codex:{home}:{id}");
+    let key = codex_cache_key(files, context, id);
     let cached = context.path_cache.lock().unwrap().get(&key).cloned();
     if let Some(cached) = cached {
         if let Some(file) = files.stat_file(&cached).await? {
@@ -702,7 +717,17 @@ pub async fn resolve_agent_session(
         .await
         .map_err(io::Error::other)?;
     let agent = result.get("agent").and_then(Value::as_object).cloned();
-    resolve_agent_session_info(params, agent.as_ref(), files, context).await
+    let resolved = resolve_agent_session_info(params, agent.as_ref(), files, context).await?;
+    // A Codex pane whose session Herdr does not know (or knows from before
+    // a new thread): the session the chat's messages went to.
+    match crate::codex_recovery::recover(params, &resolved, herdr, files, context).await {
+        Some(session) => {
+            let mut agent = agent.unwrap_or_default();
+            agent.insert("agent_session".into(), session);
+            resolve_agent_session_info(params, Some(&agent), files, context).await
+        }
+        None => Ok(resolved),
+    }
 }
 
 /// Resolves an agent snapshot without another Herdr request.

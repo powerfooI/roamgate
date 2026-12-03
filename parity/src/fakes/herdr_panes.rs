@@ -21,8 +21,9 @@
 //!   run's, with HERDR_PANE_ID, HERDR_WORKSPACE_ID, HERDR_SOCKET_PATH): the
 //!   pane holder Roamgate types there runs for real. Its output goes to
 //!   `<herdr dir>/pane-<id>.log`.
-//! - `pane.report_agent` and `pane.release_agent` update the pane's agent
-//!   record as Herdr does; `pane.send_keys` is acknowledged.
+//! - `pane.report_agent`, `pane.report_agent_session` and
+//!   `pane.release_agent` update the pane's agent record as Herdr does;
+//!   `pane.send_keys` is acknowledged.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -182,6 +183,17 @@ impl Panes {
                         }))
                         .ok();
                     }
+                }
+                Some(ResponseResult::Ok {})
+            }
+            Method::PaneReportAgentSession(params) => {
+                if let (Some(agent), Some(session)) =
+                    (find_agent(model, &params.pane_id), &params.agent_session_id)
+                {
+                    agent.agent_session = serde_json::from_value(serde_json::json!({
+                        "source": params.source, "agent": params.agent, "kind": "id", "value": session
+                    }))
+                    .ok();
                 }
                 Some(ResponseResult::Ok {})
             }

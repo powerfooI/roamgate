@@ -516,6 +516,13 @@ impl SessionFiles for PrefixFiles<'_> {
     ) -> BoxFut<'a, io::Result<Option<SessionFile>>> {
         self.files.find_codex_session_by_id(id)
     }
+    fn list_recent_codex_sessions<'a>(
+        &'a self,
+        days: &'a [String],
+        since_ms: f64,
+    ) -> BoxFut<'a, io::Result<Vec<SessionFile>>> {
+        self.files.list_recent_codex_sessions(days, since_ms)
+    }
 }
 
 /// A conservative estimate of what a value retains (`estimateRetainedBytes`).

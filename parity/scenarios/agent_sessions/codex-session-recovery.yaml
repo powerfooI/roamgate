@@ -1,0 +1,65 @@
+name: codex-session-recovery
+family: agent_sessions
+description: >
+  A Codex pane whose session Herdr was never told (Codex's SessionStart
+  hook did not run for it): a chat read naming the message it sent and
+  waits for finds the transcript of Codex's day folders where the user
+  said it after the send, tells Herdr (pane.report_agent_session), and
+  reads it; a read without it, after, has Herdr's session.
+server:
+  env:
+    CODEX_HOME: "${ROOT}/codex"
+  herdr:
+    workspaces: [{ workspace_id: w1, label: work }]
+    panes:
+      - { pane_id: codex, workspace_id: w1, cwd: /work }
+    agents:
+      - {
+          "pane_id": "codex",
+          "agent": "codex",
+          "agent_status": "idle",
+          "cwd": "/work",
+        }
+  files:
+    # Another session of the same day, where the user said something else.
+    "${ROOT}/codex/sessions/2026/01/01/rollout-2026-01-01T00-00-00-00000000-0000-4000-8000-000000000002.jsonl": "{\"timestamp\": \"2026-01-01T00:00:00.000Z\", \"type\": \"session_meta\", \"payload\": {\"id\": \"00000000-0000-4000-8000-000000000002\", \"cwd\": \"/work\"}}\n{\"timestamp\": \"2026-01-01T00:00:01.000Z\", \"type\": \"response_item\", \"payload\": {\"type\": \"message\", \"role\": \"user\", \"content\": [{\"type\": \"input_text\", \"text\": \"Something else\"}]}}\n"
+    "${ROOT}/codex/sessions/2026/01/01/rollout-2026-01-01T00-00-00-00000000-0000-4000-8000-000000000001.jsonl": "{\"timestamp\": \"2026-01-01T00:00:00.000Z\", \"type\": \"session_meta\", \"payload\": {\"id\": \"00000000-0000-4000-8000-000000000001\", \"cwd\": \"/work\"}}\n{\"timestamp\": \"2026-01-01T00:00:01.000Z\", \"type\": \"response_item\", \"payload\": {\"type\": \"message\", \"role\": \"user\", \"content\": [{\"type\": \"input_text\", \"text\": \"Hello\"}]}}\n{\"timestamp\": \"2026-01-01T00:00:02.000Z\", \"type\": \"response_item\", \"payload\": {\"type\": \"message\", \"role\": \"assistant\", \"content\": [{\"type\": \"output_text\", \"text\": \"Hello! What can I help you with?\"}]}}\n"
+steps:
+  - login: {}
+  - connect: {}
+  # Nothing waited for: the session stays missing, with what to do.
+  - call: agent_history.get
+    params: { pane_id: codex, history_version: 2 }
+    reply:
+      {
+        status: missing_session,
+        detail: "{{contains:Herdr has not received this pane's Codex session}}",
+        session: null,
+      }
+  # The chat sent "Hello" at 2026-01-01T00:00:00Z and waits for it.
+  - call: agent_history.get
+    params:
+      {
+        pane_id: codex,
+        history_version: 2,
+        awaiting: [{ text: "Hello", sent_at_ms: 1767225600000 }],
+      }
+    normalize: [run-paths]
+    reply:
+      {
+        status: ok,
+        session:
+          {
+            source: "roamgate:codex",
+            agent: codex,
+            kind: id,
+            value: 00000000-0000-4000-8000-000000000001,
+          },
+        path: "{{contains:rollout-2026-01-01T00-00-00-00000000-0000-4000-8000-000000000001.jsonl}}",
+        entries: { "$len": 2 },
+      }
+  # Herdr has it now: every read finds it.
+  - call: agent_session.get
+    params: { pane_id: codex }
+    reply:
+      { status: ok, session: { value: 00000000-0000-4000-8000-000000000001 } }

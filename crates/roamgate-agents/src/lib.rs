@@ -13,6 +13,8 @@ pub mod activity;
 pub mod antigravity;
 pub mod artifacts;
 pub mod codex_injected;
+pub mod codex_layout;
+pub mod codex_recovery;
 pub mod commands;
 pub mod compaction;
 pub mod cwd_sessions;

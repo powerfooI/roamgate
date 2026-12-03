@@ -898,10 +898,13 @@ function OutboxBubble({
   message,
   onRetry,
   onDiscard,
+  unseen,
 }: {
   message: OutboxMessage;
   onRetry?: (message: OutboxMessage) => void;
   onDiscard?: (message: OutboxMessage) => void;
+  /** Why the agent's session cannot show it: no session is known. */
+  unseen?: string;
 }) {
   const failed = message.state === "failed";
   return (
@@ -951,14 +954,20 @@ function OutboxBubble({
             title={
               message.state === "sending"
                 ? "Sending it to the agent"
-                : "Sent: waiting for the agent's session to show it"
+                : unseen
+                  ? `Sent, but no session of the agent is known to show it: ${unseen}`
+                  : "Sent: waiting for the agent's session to show it"
             }
           >
             <span
               className="agent-history-chat-sending-mark"
               aria-hidden="true"
             />
-            {message.state === "sending" ? "Sending…" : "On its way"}
+            {message.state === "sending"
+              ? "Sending…"
+              : unseen
+                ? "Sent, not seen"
+                : "On its way"}
           </span>
         )}
         <button
@@ -1050,6 +1059,29 @@ export type ChatDelivery = {
   stuck?: "silent" | "stop_unanswered";
   onInterrupt?: () => void;
 };
+
+/** Why a chat's sent messages do not show: no session of the agent is
+ * known (Herdr was never told it), and what to do. */
+export type ChatSessionUnknown = { detail: string; command?: string };
+
+function SessionUnknownNotice({ unknown }: { unknown: ChatSessionUnknown }) {
+  return (
+    <div
+      className="agent-history-chat-cut-off agent-history-chat-lost"
+      role="status"
+    >
+      <span>
+        <strong>The agent's session is not known</strong>
+        <span className="agent-history-chat-lost-detail">{unknown.detail}</span>
+        {unknown.command ? (
+          <code className="agent-history-chat-lost-detail">
+            {unknown.command}
+          </code>
+        ) : null}
+      </span>
+    </div>
+  );
+}
 
 function DeliveryNotice({ delivery }: { delivery: ChatDelivery }) {
   const restart = !!delivery.stuck;
@@ -1984,6 +2016,7 @@ export const AgentHistoryChat = memo(function AgentHistoryChat({
   cutOff = null,
   modelNotice = null,
   delivery = null,
+  sessionUnknown = null,
   apiKeyQuestion = null,
   notices = null,
   placeKey = null,
@@ -2037,6 +2070,8 @@ export const AgentHistoryChat = memo(function AgentHistoryChat({
   modelNotice?: ChatModelNotice | null;
   /** Nothing sent goes out (a lost process, a stalled queue): Recover. */
   delivery?: ChatDelivery | null;
+  /** No session of the agent is known to show what was sent: why. */
+  sessionUnknown?: ChatSessionUnknown | null;
   /** Claude waits to start until the user says which account pays. */
   apiKeyQuestion?: ChatApiKeyQuestion | null;
   /** Roamgate's own notices after the last message (a usage limit pause). */
@@ -2537,8 +2572,12 @@ export const AgentHistoryChat = memo(function AgentHistoryChat({
             message={message}
             onRetry={onRetrySend}
             onDiscard={onDiscardSend}
+            unseen={sessionUnknown?.detail}
           />
         ))}
+        {sessionUnknown && outbox.length ? (
+          <SessionUnknownNotice unknown={sessionUnknown} />
+        ) : null}
         {cutOff ? <CutOffNotice cutOff={cutOff} /> : null}
         {modelNotice ? <ModelNotice notice={modelNotice} /> : null}
         {delivery ? <DeliveryNotice delivery={delivery} /> : null}

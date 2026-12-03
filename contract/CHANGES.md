@@ -6,6 +6,32 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.84
+
+inventory: 36f33eb19e78972ba83e00a97ad667a1e289157977a39fe9e9c50b3c5bc7d378
+
+A Codex pane whose session Herdr was never told (Codex's SessionStart hook
+did not run for it), or that started a new thread after Herdr was told,
+no longer leaves its chat's messages on their way forever.
+
+- rpc `agent_history.get`: new param `awaiting` (the chat's sent messages
+  the transcript does not show yet: `text`, `sent_at_ms`; at most 8 used).
+  For a Codex pane with no known session, or whose known transcript has
+  not changed 4 s after the oldest send, the rollouts of Codex's day
+  folders around the send (`sessions/YYYY/MM/DD`, the day before and after
+  too, changed since) are read at their end, and the one where the user
+  said one of those texts after the send, and that no other pane has, is
+  the pane's: Herdr is told (`pane.report_agent_session`, source
+  `roamgate:codex`) and the read resolves to it. One search runs at a time
+  for a pane's texts, its callers sharing its answer; one that found
+  nothing is not run again for 5 s. Family: agent_sessions.
+- A Codex session looked up by id (local or remote) is searched in the day
+  folders its UUIDv7 id's time names, then in `archived_sessions/` and
+  every `sessions/*/*/*/` day folder, never deeper: on a remote host through
+  `sh/find-session.sh` (globs, its single flight and 15 s miss cache)
+  instead of a Python `glob("**")` of the whole tree. Family:
+  agent_sessions.
+
 ## 1.83
 
 inventory: 36f33eb19e78972ba83e00a97ad667a1e289157977a39fe9e9c50b3c5bc7d378
