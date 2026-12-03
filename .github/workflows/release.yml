@@ -25,22 +25,24 @@ concurrency:
 jobs:
   validate:
     name: Validate release
+    if: github.ref_type == 'tag' || github.ref == 'refs/heads/main'
     outputs:
-      sha: ${{ steps.metadata.outputs.sha }}
+      sha: ${{ steps.source.outputs.sha }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Check out the release commit
+        id: source
+        run: bash .github/scripts/checkout-release.sh
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: "1.4.4"
           no-cache: true
       - run: bun install --frozen-lockfile
       - name: Verify release metadata
-        id: metadata
         shell: bash
         run: |
           package_version="$(bun -e 'console.log(require("./package.json").version)')"
@@ -51,11 +53,6 @@ jobs:
           test "$RELEASE_TAG" = "v$package_version"
           test "$web_version" = "$package_version"
           test "$server_version" = "$package_version"
-          sha="$(git rev-parse HEAD)"
-          test "$(git cat-file -t "refs/tags/$RELEASE_TAG")" = tag
-          test "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" = "$sha"
-          git merge-base --is-ancestor "$sha" origin/main
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - run: bun run precommit
 
   package:
@@ -75,8 +72,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ needs.validate.outputs.sha }}
+          fetch-depth: 0
           persist-credentials: false
+      - name: Check out the validated release commit
+        env:
+          EXPECTED_SHA: ${{ needs.validate.outputs.sha }}
+        run: bash .github/scripts/checkout-release.sh
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: "1.4.4"
@@ -187,8 +188,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ needs.validate.outputs.sha }}
+          fetch-depth: 0
           persist-credentials: false
+      - name: Check out the validated release commit
+        env:
+          EXPECTED_SHA: ${{ needs.validate.outputs.sha }}
+        run: bash .github/scripts/checkout-release.sh
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           path: dist
