@@ -65,6 +65,7 @@ import { AutoSyncRepositoriesDialog } from "./AutoSyncRepositoriesDialog";
 import { CloseButton } from "./CloseButton";
 import { TerminalTransportSettings } from "./TerminalTransportSettings";
 import { ConfigurationLoadingDialog } from "./ConfigurationLoadingDialog";
+import { HomeCopySettings } from "./HomeCopySettings";
 import { HistorySettings } from "./HistorySettings";
 import { InstanceNameSettings } from "./InstanceNameSettings";
 import { SitesWeWorkOnSettings } from "./SitesWeWorkOnSettings";
@@ -775,6 +776,7 @@ export function ConfigurationDialog({
                   <WorktreeCommandSettings />
                   <SitesWeWorkOnSettings />
                   <HistorySettings />
+                  <HomeCopySettings />
                 </>
               ) : null}
             </section>

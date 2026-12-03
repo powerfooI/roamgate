@@ -144,6 +144,18 @@ sockets (`web/src/routedBridge.ts`, each an ordinary `Bridge`):
   `ROAMGATE_NODE_ORIGINS` may frame and which answers only them. The
   preferences the server keeps (shortcuts, Vim keys, wide diffs, overlay
   tabs) come from the home over its socket.
+- The page starts from everything else the home's page kept in the same
+  browser (`web/src/homeCopy.ts`): on its first visit the same frame
+  exports the home origin's whole storage and the page's IndexedDB
+  databases (draft images, agent history and review list caches), which
+  the page takes once where it has no value of its own (an object gaining
+  the entries it lacks), records (`homeCopy.v1`) and reloads from. Settings
+  (Instance) copy again on demand, the home's values then replacing the
+  page's. Never copied: the preferences shared live above, this origin's
+  push subscription state (`taskNotificationTransport`), the home's logout
+  and migration markers, the server-kept settings' unsent changes, a
+  devtools switch, the Android app's note, and sessionStorage, which is
+  per tab on the home too.
 - HTTP routes follow the same split (`web/src/httpRoute.ts`): the node's
   connection's scoped routes go to the node, every other `/api/` route to the
   home, which answers the origins in `ROAMGATE_NODE_ORIGINS` with CORS.

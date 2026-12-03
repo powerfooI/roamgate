@@ -185,6 +185,11 @@
       }
     },
     {
+      "files": ["crates/roamgate-http/src/node_preferences_frame.js"],
+      "globals": { "__ORIGINS__": "readonly" },
+      "env": { "browser": true, "es2024": true }
+    },
+    {
       "files": ["site/**/*.js"],
       "globals": {
         "AsyncDisposableStack": "readonly",

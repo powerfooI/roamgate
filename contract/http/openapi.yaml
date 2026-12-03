@@ -3050,8 +3050,9 @@ paths:
         A home's preferences frame for its node pages (ROAMGATE_NODE_ORIGINS):
         an HTML page, framed by those origins only, that answers their
         postMessage reads and writes of the home page's browser preferences
-        (web/src/homePreferences.ts); 401 without a session, the page's
-        static route without node origins
+        (web/src/homePreferences.ts) and their one-time export of the home
+        page's whole browser storage and databases (web/src/homeCopy.ts);
+        401 without a session, the page's static route without node origins
       x-status: inventoried
       responses:
         default:

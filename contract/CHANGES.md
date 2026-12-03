@@ -6,6 +6,19 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.79
+
+inventory: 4061d343f9819866af306b4677ad6495468f2fe1581a3b902e4fbb6881831926
+
+A node's page starts, once, from everything the home's page kept in the
+same browser.
+
+- http: `GET /node-preferences`'s frame also answers a node origin's
+  `export`: every key of the home origin's storage with its value and the
+  entries of the page's IndexedDB databases (`roamgate-draft-images`,
+  `roamgate-agent-history`, `roamgate-review-list`), as `[key, value]`
+  pairs. Family: front.
+
 ## 1.78
 
 inventory: 4061d343f9819866af306b4677ad6495468f2fe1581a3b902e4fbb6881831926

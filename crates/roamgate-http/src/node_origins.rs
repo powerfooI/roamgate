@@ -13,64 +13,17 @@ pub struct NodeOrigins(Vec<String>);
 const ALLOWED_METHODS: &str = "GET, HEAD, POST, PUT, PATCH, DELETE";
 
 /// The frame a node's page opens on the home to share the home page's
-/// browser preferences (`web/src/homePreferences.ts`).
+/// browser preferences (`web/src/homePreferences.ts`) and to take, once,
+/// everything else the home's page kept in the browser
+/// (`web/src/homeCopy.ts`).
 pub const PREFERENCES_PATH: &str = "/node-preferences";
 
 /// The frame's script: it answers the node origins' reads and writes of
-/// the `roamgate:` keys of the home's storage (as `browserStorage.ts`
-/// keeps them) and forwards the keys they read when another tab changes
-/// them. `__ORIGINS__` is the JSON list of the node origins.
-const PREFERENCES_SCRIPT: &str = r#"(() => {
-  const allowed = new Set(__ORIGINS__);
-  const PREFIX = "roamgate:";
-  const DELETED = "roamgate:deleted:";
-  const watched = new Map();
-  const read = (key) => {
-    const current = localStorage.getItem(PREFIX + key);
-    if (current !== null) return current;
-    if (localStorage.getItem(DELETED + encodeURIComponent(key)) !== null) return null;
-    return localStorage.getItem(key);
-  };
-  const write = (key, value) => {
-    if (value === null) {
-      localStorage.setItem(DELETED + encodeURIComponent(key), "1");
-      localStorage.removeItem(PREFIX + key);
-    } else {
-      localStorage.removeItem(DELETED + encodeURIComponent(key));
-      localStorage.setItem(PREFIX + key, value);
-    }
-  };
-  const valid = (key) => typeof key === "string" && key.length > 0 && key.length < 200;
-  addEventListener("message", (event) => {
-    if (!allowed.has(event.origin) || event.source !== parent) return;
-    const message = event.data;
-    if (!message || message.roamgate !== "node-preferences") return;
-    try {
-      if (message.type === "read" && Array.isArray(message.keys)) {
-        const keys = message.keys.filter(valid).slice(0, 200);
-        watched.set(event.origin, new Set(keys));
-        const values = {};
-        for (const key of keys) values[key] = read(key);
-        parent.postMessage({ roamgate: "node-preferences", type: "values", values }, event.origin);
-      } else if (message.type === "write" && message.values && typeof message.values === "object") {
-        const keys = watched.get(event.origin);
-        for (const [key, value] of Object.entries(message.values)) {
-          if (keys && keys.has(key) && (value === null || typeof value === "string")) write(key, value);
-        }
-      }
-    } catch {}
-  });
-  addEventListener("storage", (event) => {
-    if (event.storageArea !== localStorage || !event.key) return;
-    let key = event.key;
-    if (key.startsWith(DELETED)) key = decodeURIComponent(key.slice(DELETED.length));
-    else if (key.startsWith(PREFIX)) key = key.slice(PREFIX.length);
-    for (const [origin, keys] of watched) {
-      if (!keys.has(key)) continue;
-      parent.postMessage({ roamgate: "node-preferences", type: "values", values: { [key]: read(key) } }, origin);
-    }
-  });
-})();"#;
+/// the `roamgate:` keys of the home's storage (as `browserStorage.ts` keeps
+/// them), forwards the keys they read when another tab changes them, and
+/// exports the whole storage and the page's databases. `__ORIGINS__` is
+/// the JSON list of the node origins.
+const PREFERENCES_SCRIPT: &str = include_str!("node_preferences_frame.js");
 
 impl NodeOrigins {
     /// The origins of `raw`, each `http(s)://host[:port]` without a path;
@@ -208,6 +161,8 @@ mod tests {
         assert!(csp.ends_with("frame-ancestors https://mac.example.ts.net"));
         assert!(page.contains(r#"new Set(["https://mac.example.ts.net"])"#));
         assert!(!page.contains("__ORIGINS__"));
+        // The node page's one-time copy of the home page's browser state.
+        assert!(page.contains(r#"message.type === "export""#));
     }
 
     #[test]
