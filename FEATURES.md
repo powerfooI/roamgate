@@ -29,7 +29,8 @@ A Web/PWA client for a running [Herdr](https://herdr.dev) server.
   it on a pane's edge to place it on that side. Running programs keep going.
 - The command menu searches workspaces, worktrees, files, tabs, panes, and
   agents, and opens typed file paths.
-- Desktop **Zen mode** hides app chrome so the terminal fills the window.
+- **Zen mode** hides app chrome so the terminal fills the window. On a phone
+  it hides the top bar and keeps the bottom bar; **⋮** offers **Exit Zen mode**.
 - **Configuration > Integrations > Automatic tab renaming** names default tabs
   from the focused agent's bound session title, or its own terminal title.
   Existing custom labels are preserved. After a bridge restart, previously named
@@ -161,11 +162,14 @@ Inspector state is scoped to each checkout; see
   pane's host through the file download, instead of its path; a click shows
   it over the app fitted to the window (a click on it gives its own size;
   Esc, the backdrop or the close button put it away), and Cmd, Ctrl or a
-  middle click opens it in a tab. In a Claude session, typing `/` lists the
-  commands that match what follows (Claude Code's own, then the session's
-  skills and custom commands, read from its transcript); a click, or the
-  arrows and Tab or Enter, fill in `/name`, Enter on a whole name sends it,
-  and Esc closes the list. **Vim keys in agent chats** in Configuration >
+  middle click opens it in a tab. Your own messages written in Markdown (a
+  code fence, inline code, a list, a link, emphasis) render as the agent's
+  replies do; plain text, and text that only holds Markdown's characters (an
+  `_` or a `*` in a path), shows as typed. In a Claude session, typing `/`
+  lists the commands that match what follows (Claude Code's own, then the
+  session's skills and custom commands, read from its transcript); a click,
+  or the arrows and Tab or Enter, fill in `/name`, Enter on a whole name
+  sends it, and Esc closes the list. **Vim keys in agent chats** in Configuration >
   Behavior (off by default) makes chat message boxes Vim editors: insert mode
   first, `:w` sends, PageUp/PageDown scroll the conversation, and on touch
   screens an **Esc** button stands in for the missing key. Enter sends and
@@ -206,7 +210,7 @@ Inspector state is scoped to each checkout; see
   status, the pages the session published with Claude Code's Artifact tool
   (a list to open or copy each link; each publish also links under the tool
   calls that made it), search, **Stop** (Esc in the terminal) and the way back
-  to the terminal; on a phone that row stands for the top bar, which hides,
+  to the terminal; on a phone in Zen mode that row stands for the top bar,
   and the message box sits in the bottom bar, taking the whole width while
   you write. Below the conversation, a working agent shows its own word for
   what it does, read from its screen (Claude Code's "Sublimating... (1m 5s)"),
@@ -220,6 +224,10 @@ Inspector state is scoped to each checkout; see
   remembers its view; **Open agents as a chat** in Configuration > Behavior
   (off by default) opens agent panes as a chat until switched. Review
   feedback sent to a pane shown as a chat is pre-filled in its message box.
+  Switched to, a chat loading its first messages fills the pane, its message
+  box at the bottom; one showing what it had last draws a thin moving line
+  across its top until its first read answers, and its row names the
+  workspace, dimmed, until the session's title is read.
 - A message sent from a chat's message box (in a pane or in Agent History)
   shows at once at the end of the conversation, dimmed with **Sending...**,
   then **On its way** once the pane took it, until the transcript's own entry
@@ -361,6 +369,8 @@ Drafts stay in this browser and re-anchor to changed files on refresh.
 
 - **Configuration > Appearance > Layout** selects Automatic, Mobile, or Desktop
   (`?layout=mobile|desktop|auto` overrides it).
+  Automatic also gives a touch screen at most 500px tall, a phone on its side,
+  the mobile layout however wide it is.
 - Agent panes have a **Chat** button immediately to the right of **Direct**
   in the bottom bar. It opens Agent History for reading and replying in a
   conversation, without adding a row above the content. Chat is the default
@@ -391,6 +401,10 @@ Drafts stay in this browser and re-anchor to changed files on refresh.
   File and image uploads in Direct paste their paths into the terminal without
   Enter; in Message they insert into the draft. If the original Direct target
   changes during an upload, its paths stay in that pane's draft with a warning.
+  Several files (or a chat's images) upload three at a time, keep the order
+  they were picked in, and show "Uploading 3/8" over a thin bar; a chat shows
+  each image's thumbnail once it is up. A file that fails is named in the
+  error and the others are kept.
   While editing a multiline draft (including visual wraps), Message expands
   and temporarily hides Direct, Chat, Tabs, and **⋮**. Leaving the field restores
   the single-line preview and navigation; tapping Message resumes editing.
