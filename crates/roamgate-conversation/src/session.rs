@@ -154,8 +154,8 @@ pub struct SessionOptions {
     /// The permission reviewer of a reviewed mode
     /// ([`crate::reviewer`]); None: the user is asked.
     pub review_permission: Option<crate::reviewer::ReviewPermission>,
-    /// How long the reviewer has before the user is asked.
-    pub review_timeout_ms: u64,
+    /// How long each reviewer stage has before the user is asked.
+    pub review_timeouts_ms: (u64, u64),
 }
 
 impl SessionOptions {
@@ -203,7 +203,10 @@ impl SessionOptions {
             read_transcript: None,
             driver,
             review_permission: None,
-            review_timeout_ms: crate::reviewer::REVIEW_TIMEOUT_MS,
+            review_timeouts_ms: (
+                crate::reviewer::STAGE1_TIMEOUT_MS,
+                crate::reviewer::STAGE2_TIMEOUT_MS,
+            ),
         }
     }
 }
@@ -579,26 +582,44 @@ impl ConversationSession {
         }
     }
 
-    /// A turn the permission reviewer reads: the user's messages as they
-    /// are written to the agent, its answers as they end.
-    fn note_turn(st: &mut St, role: &'static str, text: &str) {
-        if text.trim().is_empty() {
-            return;
+    /// An entry the permission reviewer reads: the user's messages as
+    /// they are written to the agent, its tool calls as they come (a call
+    /// said again, its input complete, replaces itself). Never the agent's
+    /// words nor a tool's output.
+    fn note_turn(st: &mut St, turn: crate::reviewer::ReviewTurn) {
+        match &turn {
+            crate::reviewer::ReviewTurn::User(text) if text.trim().is_empty() => return,
+            crate::reviewer::ReviewTurn::Tool { id, .. } if !id.is_empty() => {
+                if let Some(at) = st.turns.iter().position(|each| {
+                    matches!(each, crate::reviewer::ReviewTurn::Tool { id: other, .. } if other == id)
+                }) {
+                    st.turns[at] = turn;
+                    return;
+                }
+            }
+            _ => {}
         }
-        st.turns.push_back(crate::reviewer::ReviewTurn {
-            role,
-            text: text.to_owned(),
-        });
+        st.turns.push_back(turn);
         while st.turns.len() > crate::reviewer::REVIEW_TURNS {
             st.turns.pop_front();
         }
     }
 
     fn emit(&self, st: &mut St, fx: &mut Fx, event: Value) {
-        if event.get("type").and_then(Value::as_str) == Some("result")
-            && let Some(text) = event.get("text").and_then(Value::as_str)
+        if event.get("type").and_then(Value::as_str) == Some("tool_use")
+            && let Some(name) = event.get("name").and_then(Value::as_str)
         {
-            Self::note_turn(st, "agent", text);
+            Self::note_turn(
+                st,
+                crate::reviewer::ReviewTurn::tool(
+                    event
+                        .get("tool_use_id")
+                        .and_then(Value::as_str)
+                        .unwrap_or(""),
+                    name,
+                    event.get("input").unwrap_or(&Value::Null),
+                ),
+            );
         }
         let events = st.reply.emit(obj(event), st.muted);
         self.send_events(fx, events);
@@ -775,7 +796,7 @@ impl ConversationSession {
             .build_driver_message(text, images, uuid, prelude, steer)
             .await?;
         Ok(self.with(|st, _| {
-            Self::note_turn(st, "user", text);
+            Self::note_turn(st, crate::reviewer::ReviewTurn::User(text.to_owned()));
             st.codec.message(&message)
         }))
     }
@@ -831,7 +852,7 @@ impl ConversationSession {
                 fx.push(commit);
             }
             Self::remember(st, uuid, text, images);
-            Self::note_turn(st, "user", text);
+            Self::note_turn(st, crate::reviewer::ReviewTurn::User(text.to_owned()));
             Ok(())
         })
     }
@@ -1142,15 +1163,17 @@ impl ConversationSession {
         }
     }
 
-    /// In a reviewed mode, the reviewer's approval of a permission
+    /// In a reviewed mode, the permission reviewer's approval of a
     /// request (the answer to give the agent); None: the user is asked,
     /// the chat having said why when the reviewer judged it.
     async fn review_permission(
         &self,
+        item: &DriverEvent,
         tool: &str,
         input: &Value,
         token: &CancellationToken,
     ) -> Option<Value> {
+        use crate::reviewer::{ReviewClass, Stage, Verdict};
         let review = self.o().review_permission.clone()?;
         let key = crate::reviewer::cache_key(tool, input);
         let (mode, turns, again) = self.with(|st, _| {
@@ -1161,6 +1184,21 @@ impl ConversationSession {
             )
         });
         let mode = mode?;
+        // Reads and edits inside the working directory run unreviewed.
+        let unreviewed = match self.o().driver.review_class(item) {
+            ReviewClass::ReadOnly => Some("read-only"),
+            ReviewClass::Edit(paths) if crate::reviewer::edits_inside(&paths, &self.o().cwd) => {
+                Some("an edit inside the working directory")
+            }
+            _ => None,
+        };
+        if let Some(why) = unreviewed {
+            self.log_now(
+                "permission not reviewed",
+                obj(json!({"tool": tool, "decision": "allow", "why": why})),
+            );
+            return Some(json!("allow"));
+        }
         if again {
             self.with(|st, fx| {
                 self.log(
@@ -1185,52 +1223,71 @@ impl ConversationSession {
             turns,
         };
         let started = self.o().clock.now();
-        let timeout_ms = self.o().review_timeout_ms;
-        let answer = tokio::select! {
-            answer = review(
-                crate::reviewer::SYSTEM_PROMPT.to_owned(),
-                crate::reviewer::prompt(&request),
-            ) => Some(answer),
-            () = crate::time::sleep_ms(&*self.o().clock, timeout_ms) => None,
+        let (fast_ms, careful_ms) = self.o().review_timeouts_ms;
+        // One stage: its text; Err: no verdict (said why); Ok(None): off.
+        let run = |stage: Stage, timeout_ms: u64| {
+            let review = review.clone();
+            let prompt = crate::reviewer::prompt(&request, stage);
+            let clock = self.o().clock.clone();
+            async move {
+                tokio::select! {
+                    answer = review(stage, prompt) => answer.map_err(|error| format!("it failed: {error}")),
+                    () = crate::time::sleep_ms(&*clock, timeout_ms) => {
+                        Err(format!("it did not answer within {} s", timeout_ms.div_ceil(1000)))
+                    }
+                }
+            }
+        };
+        let mut stages = 1;
+        let verdict = tokio::select! {
             () = token.cancelled() => return None,
+            verdict = async {
+                match run(Stage::Fast, fast_ms).await {
+                    Ok(None) => None,
+                    Err(why) => Some(Verdict::Undecided(why)),
+                    Ok(Some(text)) if crate::reviewer::stage1_allows(&text) => Some(Verdict::Allow(None)),
+                    Ok(Some(_)) => {
+                        stages = 2;
+                        Some(match run(Stage::Careful, careful_ms).await {
+                            Ok(None) => return None,
+                            Err(why) => Verdict::Undecided(why),
+                            Ok(Some(text)) => crate::reviewer::parse_stage2(&text),
+                        })
+                    }
+                }
+            } => verdict?,
         };
         let ms = self.o().clock.now() - started;
-        let verdict = match answer {
-            Some(Ok(None)) => return None,
-            Some(Ok(Some(text))) => crate::reviewer::parse_verdict(&text),
-            Some(Err(error)) => {
-                crate::reviewer::Verdict::Ask(format!("the reviewer failed: {error}"))
-            }
-            None => crate::reviewer::Verdict::Ask(format!(
-                "it did not answer within {} s",
-                timeout_ms.div_ceil(1000)
-            )),
-        };
         self.with(|st, fx| {
-            let (decision, reason, text) = match &verdict {
-                crate::reviewer::Verdict::Allow(reason) => {
+            let (decision, category, reason) = match &verdict {
+                Verdict::Allow(reason) => {
                     st.approved.insert(key.clone());
-                    ("allow", reason, crate::reviewer::approved_text(reason))
+                    ("allow", None, reason.clone())
                 }
-                crate::reviewer::Verdict::Ask(reason) => {
-                    ("ask", reason, crate::reviewer::not_approved_text(reason))
+                Verdict::Block { category, reason } => {
+                    ("block", category.clone(), Some(reason.clone()))
                 }
+                Verdict::Undecided(why) => ("undecided", None, Some(why.clone())),
             };
             self.log(
                 fx,
                 "permission reviewed",
-                obj(json!({"tool": tool, "decision": decision, "reason": reason, "ms": ms})),
+                obj(json!({
+                    "tool": tool,
+                    "decision": decision,
+                    "category": category,
+                    "reason": reason,
+                    "stages": stages,
+                    "ms": ms,
+                })),
             );
             self.emit(
                 st,
                 fx,
-                json!({"type": "notice", "kind": "reviewer", "text": text}),
+                json!({"type": "notice", "kind": "reviewer", "text": crate::reviewer::verdict_text(&verdict)}),
             );
         });
-        match verdict {
-            crate::reviewer::Verdict::Allow(_) => Some(json!("allow")),
-            crate::reviewer::Verdict::Ask(_) => None,
-        }
+        matches!(verdict, Verdict::Allow(_)).then(|| json!("allow"))
     }
 
     async fn answer_permission(&self, item: DriverEvent) {
@@ -1258,7 +1315,7 @@ impl ConversationSession {
         let reviewed = if question {
             None
         } else {
-            self.review_permission(&prompt.tool, &prompt.input, &token)
+            self.review_permission(&item, &prompt.tool, &prompt.input, &token)
                 .await
         };
         let asked_at = self.o().clock.now();

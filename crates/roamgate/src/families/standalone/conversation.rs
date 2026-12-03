@@ -379,37 +379,59 @@ async fn host(layer: &Arc<Layer>, cx: &FamilyContext, args: &Value) -> Result<Va
     }
 }
 
-/// The permission reviewer's model: Opus at low effort. Its judgment is
-/// the strongest for a safety call, and at low effort it answers a short
-/// JSON object as fast as Haiku (the voice front's measurements).
-const REVIEWER_MODEL: &str = "opus";
-/// The core gives up at 20 s ([`roamgate_conversation::reviewer`]); the
-/// process is not left running past that by much.
-const REVIEWER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(25);
+/// The permission reviewer's model: Sonnet 5, the one Claude Code's own
+/// auto mode classifier runs on (2.1.319 picks Sonnet 5 for its Opus main
+/// model), fast enough for a fast first stage and reliable at this
+/// judgment.
+const REVIEWER_MODEL: &str = "claude-sonnet-5";
+/// Each stage's process is given a little longer than the core waits for
+/// it ([`roamgate_conversation::reviewer`]: 60 s, then 120 s).
+const STAGE1_PROCESS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(70);
+const STAGE2_PROCESS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(130);
 
-/// `conversation.host {op: review_permission, system, prompt}`: the
-/// reviewer model's answer, `{text}`, or null when the
-/// `conversation.permission_reviewer` setting is off.
+/// `conversation.host {op: review_permission, stage, prompt}`: the
+/// permission reviewer model's answer for that stage, `{text}`, under the
+/// system prompt with the user's rules (`conversation.reviewer_rules`);
+/// null when the `conversation.permission_reviewer` setting is off. Stage
+/// 1 runs without thinking and a short answer, stage 2 with thinking.
 async fn review_permission(cx: &FamilyContext, args: &Value) -> Result<Value, RpcError> {
-    if !super::super::settings::read_shared(cx)
-        .await
-        .conversation_permission_reviewer()
-    {
+    let settings = super::super::settings::read_shared(cx).await;
+    if !settings.conversation_permission_reviewer() {
         return Ok(Value::Null);
     }
-    let (Some(system), Some(prompt)) = (text(args, "system"), text(args, "prompt")) else {
+    let Some(prompt) = text(args, "prompt") else {
         return Err(RpcError::new(
-            "review_permission needs a system and a prompt",
+            "review_permission needs a stage and a prompt",
         ));
+    };
+    let rules = roamgate_conversation::reviewer::ReviewerRules {
+        environment: settings.conversation_reviewer_rules("environment"),
+        allow: settings.conversation_reviewer_rules("allow"),
+        soft_deny: settings.conversation_reviewer_rules("soft_deny"),
+        hard_deny: settings.conversation_reviewer_rules("hard_deny"),
+    };
+    let system = roamgate_conversation::reviewer::system_prompt(&rules);
+    let careful = args.get("stage").and_then(Value::as_u64) == Some(2);
+    let (env, timeout): (&[(&str, &str)], _) = if careful {
+        (&[("MAX_THINKING_TOKENS", "16000")], STAGE2_PROCESS_TIMEOUT)
+    } else {
+        (
+            &[
+                ("MAX_THINKING_TOKENS", "0"),
+                ("CLAUDE_CODE_MAX_OUTPUT_TOKENS", "64"),
+            ],
+            STAGE1_PROCESS_TIMEOUT,
+        )
     };
     let answer = super::one_shot::run(
         cx,
         &super::one_shot::OneShot {
             model: REVIEWER_MODEL,
-            system,
+            system: &system,
             prompt,
-            effort: Some("low"),
-            timeout: REVIEWER_TIMEOUT,
+            effort: None,
+            env,
+            timeout,
         },
     )
     .await

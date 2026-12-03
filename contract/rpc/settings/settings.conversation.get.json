@@ -23,13 +23,45 @@
       },
       "permission_reviewer": {
         "type": "boolean"
+      },
+      "reviewer_rules": {
+        "type": "object",
+        "properties": {
+          "environment": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "allow": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "soft_deny": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "hard_deny": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": ["environment", "allow", "soft_deny", "hard_deny"]
       }
     },
     "additionalProperties": false,
     "required": [
       "idle_stop_minutes",
       "permission_timeout_seconds",
-      "permission_reviewer"
+      "permission_reviewer",
+      "reviewer_rules"
     ]
   },
   "status": "typed"

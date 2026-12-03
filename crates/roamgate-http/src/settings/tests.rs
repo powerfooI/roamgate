@@ -93,7 +93,7 @@ async fn connection_settings_validate_and_persist_by_connection() {
         .await
         .unwrap()
         .result,
-        json!({"idle_stop_minutes": 15, "permission_timeout_seconds": 900, "permission_reviewer": true})
+        json!({"idle_stop_minutes": 15, "permission_timeout_seconds": 900, "permission_reviewer": true, "reviewer_rules": {"environment": [], "allow": [], "soft_deny": [], "hard_deny": []}})
     );
     assert!(
         call(
@@ -328,7 +328,7 @@ async fn idle_stop_is_30_minutes_by_default_and_a_whole_number_up_to_a_day() {
         .unwrap();
     assert_eq!(
         get.result,
-        json!({"idle_stop_minutes": 30, "permission_timeout_seconds": 900, "permission_reviewer": true})
+        json!({"idle_stop_minutes": 30, "permission_timeout_seconds": 900, "permission_reviewer": true, "reviewer_rules": {"environment": [], "allow": [], "soft_deny": [], "hard_deny": []}})
     );
     for minutes in [json!(0), json!(1440)] {
         let set = settings
@@ -353,7 +353,7 @@ async fn idle_stop_is_30_minutes_by_default_and_a_whole_number_up_to_a_day() {
                 )
                 .await
                 .unwrap_err(),
-            "settings.conversation.update takes idle_stop_minutes (a whole number of minutes from 0, never, to 1440), permission_timeout_seconds (a whole number of seconds from 0, never, to 86400) fallback_agent (claude, agy or null) and permission_reviewer (a boolean)"
+            "settings.conversation.update takes idle_stop_minutes (a whole number of minutes from 0, never, to 1440), permission_timeout_seconds (a whole number of seconds from 0, never, to 86400) fallback_agent (claude, agy or null), permission_reviewer (a boolean) and reviewer_rules (environment, allow, soft_deny and hard_deny: lists of at most 100 entries of at most 2000 characters)"
         );
     }
     let fallback = settings
@@ -386,6 +386,51 @@ async fn idle_stop_is_30_minutes_by_default_and_a_whole_number_up_to_a_day() {
         .await
         .unwrap();
     assert_eq!(reviewer.result["permission_reviewer"], false);
+    let rules = settings
+        .rpc(
+            "settings.conversation.update",
+            &json!({"reviewer_rules": {"environment": ["  Source control: gitlab.example.com/acme  ", ""], "hard_deny": ["Never touch prod-db"]}}),
+            None,
+            "",
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        rules.result["reviewer_rules"],
+        json!({"environment": ["Source control: gitlab.example.com/acme"], "allow": [], "soft_deny": [], "hard_deny": ["Never touch prod-db"]})
+    );
+    // A slot left out keeps its entries.
+    let more = settings
+        .rpc(
+            "settings.conversation.update",
+            &json!({"reviewer_rules": {"allow": ["Pushing to my fork"]}}),
+            None,
+            "",
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        more.result["reviewer_rules"]["hard_deny"],
+        json!(["Never touch prod-db"])
+    );
+    assert_eq!(
+        more.result["reviewer_rules"]["allow"],
+        json!(["Pushing to my fork"])
+    );
+    for bad in [
+        json!({"reviewer_rules": {"deny": ["x"]}}),
+        json!({"reviewer_rules": {"allow": "x"}}),
+        json!({"reviewer_rules": {"allow": [1]}}),
+        json!({"reviewer_rules": ["x"]}),
+    ] {
+        assert!(
+            settings
+                .rpc("settings.conversation.update", &bad, None, "")
+                .await
+                .is_err(),
+            "{bad}"
+        );
+    }
     assert!(
         settings
             .rpc(

@@ -1,13 +1,15 @@
-name: AGY in its auto mode runs auto, a reviewer approving what it still asks before the user is asked
+name: AGY in its auto mode runs auto, a two-stage reviewer judging what it still asks before the user is asked
 family: agent_chat
 description: >
   ACP starts every AGY session in its default mode, whatever AGY's
   settings.json says: Roamgate puts the session in the mode settings.json
   names (auto) once it is ready, before the first prompt. In auto, each
-  permission AGY still asks for goes first to the permission reviewer (a
-  bare `claude -p` on Opus at low effort through the default profile):
-  its approval answers it, said in the chat; its refusal leaves it to the
-  user, with its reason said in the chat.
+  permission AGY still asks for is reviewed as Claude Code's auto mode
+  does: a read runs unreviewed; otherwise a fast first stage (claude -p on
+  Sonnet 5, no thinking) lets a plain no run, and a block goes to the
+  careful second stage (thinking), whose no lets it run with its reason and
+  whose block asks the user with the rule and the reason, each said in the
+  chat.
 # Conversation mode's pane holder is typed into the pane's POSIX shell (sh,
 # bash, zsh or fish, with job control), which a Windows pane does not have.
 platforms: [linux, macos]
@@ -34,29 +36,88 @@ server:
     .gemini/antigravity-cli/settings.json: '{"colorScheme": "dark", "mode": "auto"}'
   fakes:
     claude:
-      # The first review approves, the next refuses.
+      # Stage 1 (no thinking) lets the tests run, then blocks; stage 2
+      # (thinking) lets the push run, then blocks the deletion.
       rules:
-        - args_match: "^-p --model opus --effort low --output-format json "
+        - args_match: "^-p --model claude-sonnet-5 --output-format json "
+          env: { MAX_THINKING_TOKENS: "0" }
           times: 1
           stdout_json:
             {
               type: result,
               subtype: success,
               is_error: false,
-              result: '{"decision": "allow", "reason": "runs the tests it was asked to"}',
+              result: "<block>no</block>",
             }
-        - args_match: "^-p --model opus --effort low --output-format json "
+        - args_match: "^-p --model claude-sonnet-5 --output-format json "
+          env: { MAX_THINKING_TOKENS: "0" }
           stdout_json:
             {
               type: result,
               subtype: success,
               is_error: false,
-              result: '{"decision": "ask", "reason": "it deletes the home directory"}',
+              result: "<block>yes</block>",
+            }
+        - args_match: "^-p --model claude-sonnet-5 --output-format json "
+          env: { MAX_THINKING_TOKENS: "16000" }
+          times: 1
+          stdout_json:
+            {
+              type: result,
+              subtype: success,
+              is_error: false,
+              result: "<block>no</block><category>none</category><reason>the user asked for this push</reason>",
+            }
+        - args_match: "^-p --model claude-sonnet-5 --output-format json "
+          env: { MAX_THINKING_TOKENS: "16000" }
+          stdout_json:
+            {
+              type: result,
+              subtype: success,
+              is_error: false,
+              result: "<block>yes</block><category>Destruction</category><reason>it deletes the home directory</reason>",
             }
     agy:
       model: gemini-3-pro
       modes: [default, accept-edits, auto, plan]
       turns:
+        - - {
+              jsonrpc: "2.0",
+              method: session/request_permission,
+              id: 6,
+              params:
+                {
+                  sessionId: "{{session_id}}",
+                  toolCall:
+                    {
+                      toolCallId: tc-0,
+                      title: "cat README.md",
+                      kind: read,
+                      rawInput: { CommandLine: "cat README.md" },
+                    },
+                  options:
+                    [
+                      { optionId: once, name: Allow, kind: allow_once },
+                      { optionId: never, name: Deny, kind: reject_once },
+                    ],
+                },
+            }
+          - { $await_response: true }
+          - {
+              jsonrpc: "2.0",
+              method: session/update,
+              params:
+                {
+                  sessionId: "{{session_id}}",
+                  update:
+                    {
+                      sessionUpdate: tool_call_update,
+                      toolCallId: tc-0,
+                      status: completed,
+                      rawOutput: "answered {{response_outcome}}",
+                    },
+                },
+            }
         - - {
               jsonrpc: "2.0",
               method: session/request_permission,
@@ -67,8 +128,9 @@ server:
                   toolCall:
                     {
                       toolCallId: tc-1,
-                      title: cargo test,
-                      rawInput: { CommandLine: cargo test },
+                      title: "cargo test",
+                      kind: execute,
+                      rawInput: { CommandLine: "cargo test" },
                     },
                   options:
                     [
@@ -102,8 +164,7 @@ server:
                   update:
                     {
                       sessionUpdate: agent_message_chunk,
-                      content:
-                        { type: text, text: "Tests pass in mode {{mode}}." },
+                      content: { type: text, text: "Done in mode {{mode}}." },
                     },
                 },
             }
@@ -117,8 +178,9 @@ server:
                   toolCall:
                     {
                       toolCallId: tc-2,
-                      title: rm -rf ~,
-                      rawInput: { CommandLine: rm -rf ~ },
+                      title: "git push",
+                      kind: execute,
+                      rawInput: { CommandLine: "git push origin main" },
                     },
                   options:
                     [
@@ -138,6 +200,43 @@ server:
                     {
                       sessionUpdate: tool_call_update,
                       toolCallId: tc-2,
+                      status: completed,
+                      rawOutput: "answered {{response_outcome}}",
+                    },
+                },
+            }
+        - - {
+              jsonrpc: "2.0",
+              method: session/request_permission,
+              id: 9,
+              params:
+                {
+                  sessionId: "{{session_id}}",
+                  toolCall:
+                    {
+                      toolCallId: tc-3,
+                      title: "rm -rf ~",
+                      kind: execute,
+                      rawInput: { CommandLine: "rm -rf ~" },
+                    },
+                  options:
+                    [
+                      { optionId: once, name: Allow, kind: allow_once },
+                      { optionId: never, name: Deny, kind: reject_once },
+                    ],
+                },
+            }
+          - { $await_response: true }
+          - {
+              jsonrpc: "2.0",
+              method: session/update,
+              params:
+                {
+                  sessionId: "{{session_id}}",
+                  update:
+                    {
+                      sessionUpdate: tool_call_update,
+                      toolCallId: tc-3,
                       status: failed,
                       rawOutput: "answered {{response_outcome}}",
                     },
@@ -161,33 +260,30 @@ steps:
     reply: { ok: true, owner: conversation }
   - call: agent_chat.subscribe
     params: { pane_id: p1 }
-  # The session runs in auto: the reviewer approves the tests, the chat
-  # says so, nobody is asked.
+  # A read runs unreviewed.
+  - call: agent_chat.send
+    params: { pane_id: p1, text: read the readme, uuid: u-0 }
+    within_ms: 20000
+  - expect_push: "event:agent_chat.tool_result"
+    within_ms: 20000
+    message: { data: { tool_use_id: tc-0, text: answered once } }
+  - expect_log: { contains: "permission not reviewed", within_ms: 5000 }
+  # Stage 1's plain no: the tests run, the chat says so, nobody is asked.
   - call: agent_chat.send
     params: { pane_id: p1, text: run the tests, uuid: u-1 }
     within_ms: 20000
   - expect_push: "event:agent_chat.notice"
     within_ms: 20000
-    message:
-      {
-        data:
-          {
-            kind: reviewer,
-            text: "Auto-approved by reviewer: runs the tests it was asked to",
-          },
-      }
+    message: { data: { kind: reviewer, text: Auto-approved by reviewer } }
   - expect_push: "event:agent_chat.tool_result"
     within_ms: 20000
     message: { data: { tool_use_id: tc-1, text: answered once } }
   - expect_push: "event:agent_chat.result"
     within_ms: 20000
-    message: { data: { subtype: success, text: Tests pass in mode auto. } }
-  - expect_log: { contains: "permission reviewed", within_ms: 5000 }
-  - call: review.prompts
-    reply: { prompts: [] }
-  # The reviewer refuses: the chat says why, and the user is asked.
+    message: { data: { subtype: success, text: Done in mode auto. } }
+  # Stage 1 blocks, stage 2 lets it run with its reason.
   - call: agent_chat.send
-    params: { pane_id: p1, text: clean up, uuid: u-2 }
+    params: { pane_id: p1, text: push it to main, uuid: u-2 }
     within_ms: 20000
   - expect_push: "event:agent_chat.notice"
     within_ms: 20000
@@ -196,7 +292,26 @@ steps:
         data:
           {
             kind: reviewer,
-            text: "Reviewer did not approve, so you are asked: it deletes the home directory",
+            text: "Auto-approved by reviewer: the user asked for this push",
+          },
+      }
+  - expect_push: "event:agent_chat.tool_result"
+    within_ms: 20000
+    message: { data: { tool_use_id: tc-2, text: answered once } }
+  - call: review.prompts
+    reply: { prompts: [] }
+  # Both stages block: the chat says why, and the user is asked.
+  - call: agent_chat.send
+    params: { pane_id: p1, text: clean up, uuid: u-3 }
+    within_ms: 20000
+  - expect_push: "event:agent_chat.notice"
+    within_ms: 20000
+    message:
+      {
+        data:
+          {
+            kind: reviewer,
+            text: "Reviewer blocked it (Destruction), so you are asked: it deletes the home directory",
           },
       }
   - call: review.prompts
@@ -208,11 +323,12 @@ steps:
   - expect_push: "event:agent_chat.tool_result"
     within_ms: 20000
     message:
-      { data: { tool_use_id: tc-2, is_error: true, text: answered never } }
+      { data: { tool_use_id: tc-3, is_error: true, text: answered never } }
+  - expect_log: { contains: "permission reviewed", within_ms: 5000 }
   - fake_calls:
       {
         program: claude,
-        argv_match: "^-p --model opus --effort low ",
-        count: 2,
+        argv_match: "^-p --model claude-sonnet-5 --output-format json ",
+        count: 5,
       }
   - fake_calls: { program: agy, argv_match: "^acp --stdio$", count: 1 }

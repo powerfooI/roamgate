@@ -280,6 +280,36 @@ pub fn is_fallback_agent(value: Option<&Value>) -> bool {
     }
 }
 
+/// The permission reviewer's rule slots the user adds to
+/// (`conversation.reviewer_rules`): what is trusted, exceptions to the soft
+/// blocks, blocks the user's explicit intent clears, blocks nothing clears.
+pub const REVIEWER_RULE_SLOTS: [&str; 4] = ["environment", "allow", "soft_deny", "hard_deny"];
+/// At most this many entries per slot.
+pub const MAX_REVIEWER_RULES: usize = 100;
+/// Each entry at most this many characters.
+pub const MAX_REVIEWER_RULE_CHARS: usize = 2000;
+
+/// A reviewer rule slot's entries as an update sets them: a list of
+/// prose strings, each trimmed, empty ones dropped; None when it is not a
+/// list of strings within the limits.
+pub fn reviewer_rule_entries(value: &Value) -> Option<Vec<String>> {
+    let list = value.as_array()?;
+    if list.len() > MAX_REVIEWER_RULES {
+        return None;
+    }
+    let mut entries = Vec::new();
+    for entry in list {
+        let text = entry.as_str()?.trim();
+        if text.chars().count() > MAX_REVIEWER_RULE_CHARS {
+            return None;
+        }
+        if !text.is_empty() {
+            entries.push(text.to_owned());
+        }
+    }
+    Some(entries)
+}
+
 fn normalize_conversation(raw: Option<&Value>) -> Option<Value> {
     let object = raw?.as_object()?;
     let mut kept = Map::new();
@@ -298,6 +328,15 @@ fn normalize_conversation(raw: Option<&Value>) -> Option<Value> {
     }
     if let Some(reviewer) = object.get("permission_reviewer").and_then(Value::as_bool) {
         kept.insert("permission_reviewer".into(), Value::Bool(reviewer));
+    }
+    if let Some(rules) = object.get("reviewer_rules").and_then(Value::as_object) {
+        let mut slots = Map::new();
+        for slot in REVIEWER_RULE_SLOTS {
+            if let Some(entries) = rules.get(slot).and_then(reviewer_rule_entries) {
+                slots.insert(slot.into(), json!(entries));
+            }
+        }
+        kept.insert("reviewer_rules".into(), Value::Object(slots));
     }
     Some(Value::Object(kept))
 }
@@ -820,6 +859,17 @@ impl Settings {
             .and_then(|conversation| conversation.get("permission_reviewer"))
             .and_then(Value::as_bool)
             .unwrap_or(true)
+    }
+
+    /// The user's entries of a permission reviewer rule slot
+    /// ([`REVIEWER_RULE_SLOTS`]), added to the built-in ones.
+    pub fn conversation_reviewer_rules(&self, slot: &str) -> Vec<String> {
+        self.0
+            .get("conversation")
+            .and_then(|conversation| conversation.get("reviewer_rules"))
+            .and_then(|rules| rules.get(slot))
+            .and_then(reviewer_rule_entries)
+            .unwrap_or_default()
     }
 
     /// The agent a conversation that hit its usage limit moves to, if

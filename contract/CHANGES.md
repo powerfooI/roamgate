@@ -6,6 +6,35 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.86
+
+inventory: 36f33eb19e78972ba83e00a97ad667a1e289157977a39fe9e9c50b3c5bc7d378
+
+The permission reviewer of an AGY chat in auto mode reviews as Claude
+Code's auto mode does.
+
+- rpc `settings.conversation.get` and `settings.conversation.update`: new
+  `reviewer_rules` (`environment`, `allow`, `soft_deny`, `hard_deny`: lists
+  of at most 100 prose entries of at most 2000 characters, trimmed, blank
+  ones dropped; an update replaces the slots it names; settings.json
+  `conversation.reviewer_rules`), added to the reviewer's built-in rules.
+  Family: settings.
+- wire `conversation.host` op `review_permission`: now `{stage, prompt}`
+  (stage 1 or 2; the front adds the system prompt with the user's rules),
+  run on `claude-sonnet-5`: stage 1 with `MAX_THINKING_TOKENS=0` and
+  `CLAUDE_CODE_MAX_OUTPUT_TOKENS=64` (70 s), stage 2 with
+  `MAX_THINKING_TOKENS=16000` (130 s). Family: conversation.
+- The reviewer reads the user's messages and the agent's tool calls only
+  (`{"<tool>": <input>}` lines), never the agent's words nor tool output.
+  Read-only requests and edits inside the working directory run unreviewed.
+  Stage 1 lets only a plain `<block>no</block>` run; stage 2 answers
+  `<block>yes|no</block><category>...</category><reason>...</reason>`. No
+  verdict (an error, an unreadable answer, 60 s for stage 1, 120 s for
+  stage 2) asks the user. The `reviewer` notices read "Auto-approved by
+  reviewer[: reason]", "Reviewer blocked it (category), so you are asked:
+  reason" and "Reviewer could not decide (why), so you are asked". Family:
+  conversation.
+
 ## 1.85
 
 inventory: 36f33eb19e78972ba83e00a97ad667a1e289157977a39fe9e9c50b3c5bc7d378

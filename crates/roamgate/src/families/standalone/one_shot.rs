@@ -22,6 +22,8 @@ pub(super) struct OneShot<'a> {
     pub prompt: &'a str,
     /// `--effort`, when given.
     pub effort: Option<&'a str>,
+    /// Variables set over the profile's (`MAX_THINKING_TOKENS`...).
+    pub env: &'a [(&'a str, &'a str)],
     pub timeout: Duration,
 }
 
@@ -82,6 +84,9 @@ pub(super) async fn run(cx: &FamilyContext, ask: &OneShot<'_>) -> Result<OneShot
         .timeout(ask.timeout);
     for (key, value) in env {
         process = process.env(key, value);
+    }
+    for (key, value) in ask.env {
+        process = process.env(*key, *value);
     }
     let output = roamgate_exec::process::ProcessRunner::new(cx.clock.clone())
         .run(&process)

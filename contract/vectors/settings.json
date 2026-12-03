@@ -495,7 +495,15 @@
                 "idle_stop_minutes": 45,
                 "permission_timeout_seconds": 120,
                 "fallback_agent": "agy",
-                "permission_reviewer": false
+                "permission_reviewer": false,
+                "reviewer_rules": {
+                  "environment": [
+                    "  Source control: gitlab.example.com/acme  ",
+                    ""
+                  ],
+                  "hard_deny": "not a list",
+                  "other": ["x"]
+                }
               },
               "mr_cache": {
                 "running_seconds": 60,
@@ -537,7 +545,10 @@
               "idle_stop_minutes": 45,
               "permission_timeout_seconds": 120,
               "fallback_agent": "agy",
-              "permission_reviewer": false
+              "permission_reviewer": false,
+              "reviewer_rules": {
+                "environment": ["Source control: gitlab.example.com/acme"]
+              }
             },
             "mr_cache": {
               "running_seconds": 60,

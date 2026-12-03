@@ -818,23 +818,25 @@ async fn build_connection(
     {
         let cx = cx.clone();
         let id = id.clone();
-        options.review_permission = Some(Arc::new(move |system: String, prompt: String| {
-            let cx = cx.clone();
-            let id = id.clone();
-            Box::pin(async move {
-                let answer = cx
+        options.review_permission = Some(Arc::new(
+            move |stage: roamgate_conversation::reviewer::Stage, prompt: String| {
+                let cx = cx.clone();
+                let id = id.clone();
+                Box::pin(async move {
+                    let answer = cx
                     .reverse(
                         "conversation.host",
-                        json!({"op": "review_permission", "connection_id": id, "system": system, "prompt": prompt}),
+                        json!({"op": "review_permission", "connection_id": id, "stage": stage.number(), "prompt": prompt}),
                     )
                     .await
                     .map_err(|error| error.message)?;
-                Ok(answer
-                    .get("text")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned))
-            })
-        }));
+                    Ok(answer
+                        .get("text")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned))
+                })
+            },
+        ));
     }
     {
         let ssh = ssh_argv.clone();

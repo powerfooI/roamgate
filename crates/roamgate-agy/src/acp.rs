@@ -3,6 +3,7 @@
 
 use roamgate_agents::js::{self, Obj};
 use roamgate_agents::obj;
+use roamgate_conversation::reviewer::ReviewClass;
 use serde_json::{Value, json};
 
 use roamgate_conversation::driver::{
@@ -576,6 +577,18 @@ impl AgyAcpCodec {
             "options" => options,
             "suggestions" => allow_always,
             "requires_user_interaction" => false,
+            "tool_kind" => tool_call.and_then(|tc| tc.get("kind")).and_then(Value::as_str),
+            "locations" => tool_call
+                .and_then(|tc| tc.get("locations"))
+                .and_then(Value::as_array)
+                .map(|locations| {
+                    locations
+                        .iter()
+                        .filter_map(|location| location.get("path").and_then(Value::as_str))
+                        .map(|path| Value::String(path.to_owned()))
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default(),
         }]
     }
 }
@@ -1032,6 +1045,27 @@ impl ProtocolDriver for AgyProtocolDriver {
         }
     }
 
+    /// ACP's tool kinds: reads, searches and thinking are read-only; an
+    /// edit names the files it touches (its locations).
+    fn review_class(&self, request: &DriverEvent) -> ReviewClass {
+        match request.get("tool_kind").and_then(Value::as_str) {
+            Some("read" | "search" | "think") => ReviewClass::ReadOnly,
+            Some("edit") => ReviewClass::Edit(
+                request
+                    .get("locations")
+                    .and_then(Value::as_array)
+                    .map(|paths| {
+                        paths
+                            .iter()
+                            .filter_map(|path| path.as_str().map(str::to_owned))
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+            ),
+            _ => ReviewClass::Other,
+        }
+    }
+
     fn input_kind(&self, text: &str) -> InputKind {
         let other = InputKind {
             kind: "other".into(),
@@ -1216,6 +1250,38 @@ mod tests {
         // An agent that lists no modes is asked all the same.
         let (_, written) = ready_with(Some("auto"), "");
         assert!(written[0].contains("session/set_mode"));
+    }
+
+    #[test]
+    fn reads_and_edits_are_told_from_the_rest_for_the_reviewer() {
+        let mut codec = AgyAcpCodec::default();
+        let mut request = |kind: &str, locations: &str| {
+            let line = format!(
+                r#"{{"jsonrpc":"2.0","id":9,"method":"session/request_permission","params":{{"toolCall":{{"toolCallId":"t","title":"x","kind":"{kind}","locations":{locations}}},"options":[]}}}}"#
+            );
+            codec.line(&line).remove(0)
+        };
+        let driver = AgyProtocolDriver;
+        assert_eq!(
+            driver.review_class(&request("read", "[]")),
+            ReviewClass::ReadOnly
+        );
+        assert_eq!(
+            driver.review_class(&request("search", "[]")),
+            ReviewClass::ReadOnly
+        );
+        assert_eq!(
+            driver.review_class(&request("edit", r#"[{"path":"/w/a.rs"},{"path":"b.rs"}]"#)),
+            ReviewClass::Edit(vec!["/w/a.rs".into(), "b.rs".into()])
+        );
+        assert_eq!(
+            driver.review_class(&request("execute", "[]")),
+            ReviewClass::Other
+        );
+        assert_eq!(
+            driver.review_class(&request("delete", "[]")),
+            ReviewClass::Other
+        );
     }
 
     #[test]

@@ -57,11 +57,63 @@ export function idleStopOptions(current: number | null): ThemedSelectOption[] {
 
 const PERMISSION_REVIEWER_DESCRIPTION =
   "In an agent's automatic mode (AGY's auto), each permission it still asks " +
-  "for is first judged by a reviewer model (Opus, through your default " +
-  "profile) against the conversation's task and safety rules. Routine, " +
-  "in-scope work is approved, with a line in the chat saying why; anything " +
-  "destructive, out of scope or public, or a reviewer in doubt or too slow, " +
-  "asks you. Other modes always ask you.";
+  "for is judged first, as Claude Code's auto mode does: reads and edits " +
+  "in the working directory run; anything else goes to a reviewer model " +
+  "(Sonnet 5, through your default profile) that sees your messages and " +
+  "the agent's tool calls, never its words nor tool output. A fast check " +
+  "lets routine work run; what it flags gets a careful second look. What " +
+  "the reviewer blocks, or cannot decide in time, asks you, the chat " +
+  "saying why. Other modes always ask you.";
+
+/** The reviewer's rule slots, as settings.json names them. */
+export const REVIEWER_RULE_SLOTS = [
+  {
+    slot: "environment",
+    label: "Trusted environment",
+    hint: "Repositories, hosts, buckets and services the agent may use, one per line",
+  },
+  {
+    slot: "allow",
+    label: "Allowed exceptions",
+    hint: "Routine actions to let through despite a soft block, one per line",
+  },
+  {
+    slot: "soft_deny",
+    label: "Block unless asked",
+    hint: "Actions to block unless your message asks for them, one per line",
+  },
+  {
+    slot: "hard_deny",
+    label: "Always block",
+    hint: "Actions to block even when you ask for them, one per line",
+  },
+] as const;
+
+export type ReviewerRuleSlot = (typeof REVIEWER_RULE_SLOTS)[number]["slot"];
+export type ReviewerRules = Record<ReviewerRuleSlot, string[]>;
+
+/** A slot's text area as its entries: one per line, blank lines dropped. */
+export function reviewerRuleLines(text: string): string[] {
+  return text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
+function reviewerRulesOf(value: unknown): ReviewerRules | null {
+  if (!value || typeof value !== "object") return null;
+  const rules = {} as ReviewerRules;
+  for (const { slot } of REVIEWER_RULE_SLOTS) {
+    const entries = (value as Record<string, unknown>)[slot];
+    if (
+      !Array.isArray(entries) ||
+      !entries.every((entry) => typeof entry === "string")
+    )
+      return null;
+    rules[slot] = entries;
+  }
+  return rules;
+}
 
 const PERMISSION_TIMEOUT_DESCRIPTION =
   "A permission an agent in conversation mode asks for that nobody " +
@@ -110,6 +162,8 @@ export function ConversationIdleSettings() {
     null,
   );
   const [reviewer, setReviewer] = useState<boolean | null>(null);
+  const [rules, setRules] = useState<ReviewerRules | null>(null);
+  const [ruleDrafts, setRuleDrafts] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const sequence = useRef(0);
@@ -143,6 +197,18 @@ export function ConversationIdleSettings() {
         typeof result?.permission_reviewer === "boolean"
           ? result.permission_reviewer
           : null,
+      );
+      const loaded = reviewerRulesOf(result?.reviewer_rules);
+      setRules(loaded);
+      setRuleDrafts(
+        loaded
+          ? Object.fromEntries(
+              REVIEWER_RULE_SLOTS.map(({ slot }) => [
+                slot,
+                loaded[slot].join("\n"),
+              ]),
+            )
+          : {},
       );
       setError(null);
     } catch (e) {
@@ -261,6 +327,45 @@ export function ConversationIdleSettings() {
       if (typeof result?.permission_reviewer !== "boolean")
         throw new Error("Invalid permission reviewer setting");
       setReviewer(result.permission_reviewer);
+    } catch (e) {
+      if (
+        !mounted.current ||
+        !client.isCurrent() ||
+        request !== sequence.current
+      )
+        return;
+      setError((e as Error).message);
+    } finally {
+      if (mounted.current && request === sequence.current) {
+        pending.current = false;
+        setSaving(false);
+      }
+    }
+  };
+
+  const saveRules = async (slot: ReviewerRuleSlot, entries: string[]) => {
+    if (pending.current || !client.isCurrent()) return;
+    pending.current = true;
+    setSaving(true);
+    setError(null);
+    const request = ++sequence.current;
+    try {
+      const result = await client.call("settings.conversation.update", {
+        reviewer_rules: { [slot]: entries },
+      });
+      if (
+        !mounted.current ||
+        !client.isCurrent() ||
+        request !== sequence.current
+      )
+        return;
+      const saved = reviewerRulesOf(result?.reviewer_rules);
+      if (!saved) throw new Error("Invalid reviewer rules");
+      setRules(saved);
+      setRuleDrafts((drafts) => ({
+        ...drafts,
+        [slot]: saved[slot].join("\n"),
+      }));
     } catch (e) {
       if (
         !mounted.current ||
@@ -472,6 +577,35 @@ export function ConversationIdleSettings() {
           <span />
         </button>
       </div>
+      {reviewer && rules ? (
+        <div className="config-preference-row">
+          <span className="config-item-icon" />
+          <div className="config-item-copy">
+            {REVIEWER_RULE_SLOTS.map(({ slot, label, hint }) => (
+              <label className="form-field" key={slot}>
+                <span>{label}</span>
+                <textarea
+                  rows={2}
+                  placeholder={hint}
+                  value={ruleDrafts[slot] ?? ""}
+                  disabled={saving || !client.isCurrent()}
+                  onChange={(event) =>
+                    setRuleDrafts((drafts) => ({
+                      ...drafts,
+                      [slot]: event.target.value,
+                    }))
+                  }
+                  onBlur={() => {
+                    const entries = reviewerRuleLines(ruleDrafts[slot] ?? "");
+                    if (entries.join("\n") !== rules[slot].join("\n"))
+                      void saveRules(slot, entries);
+                  }}
+                />
+              </label>
+            ))}
+          </div>
+        </div>
+      ) : null}
       <div className="config-preference-row">
         <span className="config-item-icon">
           <ArrowLeftRight size={15} />

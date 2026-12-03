@@ -532,6 +532,7 @@ async fn run_model(cx: &FamilyContext, args: &Value) -> Result<Value, RpcError> 
             system,
             prompt,
             effort: None,
+            env: &[],
             timeout: MODEL_TIMEOUT,
         },
     )

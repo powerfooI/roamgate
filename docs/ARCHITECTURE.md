@@ -3195,22 +3195,36 @@ once the session is ready, before any prompt, when the mode differs from
 own; a refusal leaves the mode the session started in).
 
 In a reviewed mode (`DriverCodec::reviewed_mode`: AGY's `auto`), each
-permission request the agent still sends is first judged by the permission
-reviewer (crates/roamgate-conversation `reviewer`): a bare `claude -p` on Opus
-at low effort through the default profile (the front's `conversation.host` op
-`review_permission`, the one-shot run `mr_reviews.run_model` also uses), given
-the agent, mode, cwd, the tool and its input and the conversation's last six
-turns, under rules that allow routine in-scope work and leave anything
-destructive, out of scope, leaving the machine, public under the user's name,
-system-wide or about the agent's own configuration to the user. Its one JSON
-object's `allow` answers the request (`allow_once`), reused for the same tool
-and input within the session; anything else (`ask`, an answer that does not
-parse, an error, no answer in 20 s) puts the card to the user as in every
-other mode. Each decision is an `agent_chat.notice` of kind `reviewer` (the
-chat's live line "Auto-approved by reviewer: ..." or "Reviewer did not
-approve, so you are asked: ...") and a `permission reviewed` log line.
-`conversation.permission_reviewer` (default on) turns it off: the op answers
-null and the user is asked.
+permission request the agent still sends is reviewed as Claude Code's auto
+mode does (crates/roamgate-conversation `reviewer`). The agent's own deny
+rules apply first (it never asks for what they refuse). A read-only request
+and an edit whose paths are all inside the working directory run unreviewed
+(`ProtocolDriver::review_class`: ACP's tool `kind` and `locations`). Anything
+else goes to the reviewer model, `claude -p --model claude-sonnet-5` through
+the default profile (the front's `conversation.host` op `review_permission`,
+the one-shot run `mr_reviews.run_model` also uses), with a system prompt of
+context, threat model (prompt injection, scope creep, accidental damage),
+environment, hard and soft block rules, allow exceptions, evaluation rules
+(the action's real effect: scripts written earlier, decoded payloads, every
+part of a composite command; default allow; explicit user intent clears soft
+blocks only) and the output `<block>yes|no</block><category>...</category>
+<reason>...</reason>`; the user's `conversation.reviewer_rules` entries
+(`environment`, `allow`, `soft_deny`, `hard_deny`) follow the built-in ones.
+Its prompt is the stripped transcript: the user's messages and the agent's
+tool calls (one `{"<tool>": <input>}` JSON line each, the last 40), never the
+agent's words nor tool output, then the action. Stage 1 runs without thinking
+(`MAX_THINKING_TOKENS=0`, 64 output tokens) and errs toward blocking: only a
+plain `<block>no</block>` lets the action run. Otherwise stage 2 (the same
+prompt with another final instruction, with thinking) decides: no runs it
+(with its reason), yes blocks it. It fails closed: an error, an answer that
+does not read, or no answer in 60 s (stage 1) or 120 s (stage 2) asks the
+user. An approval is reused for the same tool and input within the session.
+Each decision is an `agent_chat.notice` of kind `reviewer` (the chat's live
+line "Auto-approved by reviewer[: reason]", "Reviewer blocked it (category),
+so you are asked: reason" or "Reviewer could not decide (why), so you are
+asked") and a `permission reviewed` log line (decision, category, reason,
+stages, ms). `conversation.permission_reviewer` (default on) turns it off:
+the op answers null and the user is asked.
 
 ### Idle stop
 

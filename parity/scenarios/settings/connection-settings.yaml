@@ -37,6 +37,8 @@ steps:
         idle_stop_minutes: 15,
         permission_timeout_seconds: 900,
         permission_reviewer: true,
+        reviewer_rules:
+          { environment: [], allow: [], soft_deny: [], hard_deny: [] },
         $exact: true,
       }
   - call: settings.conversation.update
@@ -53,6 +55,8 @@ steps:
         idle_stop_minutes: 15,
         permission_timeout_seconds: 900,
         permission_reviewer: true,
+        reviewer_rules:
+          { environment: [], allow: [], soft_deny: [], hard_deny: [] },
         fallback_agent: agy,
         $exact: true,
       }
@@ -62,6 +66,8 @@ steps:
         idle_stop_minutes: 15,
         permission_timeout_seconds: 900,
         permission_reviewer: true,
+        reviewer_rules:
+          { environment: [], allow: [], soft_deny: [], hard_deny: [] },
         fallback_agent: agy,
         $exact: true,
       }
@@ -72,6 +78,8 @@ steps:
         idle_stop_minutes: 15,
         permission_timeout_seconds: 900,
         permission_reviewer: true,
+        reviewer_rules:
+          { environment: [], allow: [], soft_deny: [], hard_deny: [] },
         $exact: true,
       }
   # How long a permission waits before it is denied: seconds, 0 never.
@@ -100,6 +108,39 @@ steps:
   - call: settings.conversation.update
     params: { permission_reviewer: true }
     reply: { permission_reviewer: true }
+  # The reviewer's rules: the user's entries added to the built-in ones.
+  - call: settings.conversation.update
+    params:
+      {
+        reviewer_rules:
+          {
+            environment: ["  Source control: gitlab.example.com/acme  "],
+            hard_deny: [Never touch prod-db],
+          },
+      }
+    reply:
+      {
+        reviewer_rules:
+          {
+            environment: ["Source control: gitlab.example.com/acme"],
+            allow: [],
+            soft_deny: [],
+            hard_deny: [Never touch prod-db],
+          },
+      }
+  - call: settings.conversation.update
+    params: { reviewer_rules: { allow: x } }
+    error:
+      {
+        message: "{{contains:reviewer_rules (environment, allow, soft_deny and hard_deny}}",
+      }
+  - call: settings.conversation.update
+    params: { reviewer_rules: { environment: [], hard_deny: [] } }
+    reply:
+      {
+        reviewer_rules:
+          { environment: [], allow: [], soft_deny: [], hard_deny: [] },
+      }
   - call: settings.limit_resume.update
     params: { enabled: false, message: "  go on  ", margin_seconds: 30 }
     reply: { enabled: false, message: go on, margin_seconds: 30 }

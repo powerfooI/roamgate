@@ -7,6 +7,8 @@ import {
   idleStopOptions,
   permissionTimeoutLabel,
   permissionTimeoutOptions,
+  REVIEWER_RULE_SLOTS,
+  reviewerRuleLines,
 } from "./ConversationIdleSettings";
 
 test("the idle stop choices read as durations, a custom value kept", () => {
@@ -66,4 +68,19 @@ test("a waking conversation says so, and its sleep follows the bridge", () => {
   expect(
     applyStateEvent(asleep, { type: "asleep", asleep: null })?.asleep,
   ).toBeNull();
+});
+
+test("the reviewer's rules are one entry per line, in settings.json's slots", () => {
+  expect(
+    reviewerRuleLines(
+      "  Source control: gitlab.example.com/acme \n\n  Never touch prod-db",
+    ),
+  ).toEqual(["Source control: gitlab.example.com/acme", "Never touch prod-db"]);
+  expect(reviewerRuleLines("   ")).toEqual([]);
+  expect(REVIEWER_RULE_SLOTS.map(({ slot }) => slot)).toEqual([
+    "environment",
+    "allow",
+    "soft_deny",
+    "hard_deny",
+  ]);
 });

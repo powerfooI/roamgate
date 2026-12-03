@@ -442,6 +442,12 @@ pub trait ProtocolDriver: Send + Sync {
     fn create_codec(&self) -> Box<dyn DriverCodec>;
     /// What the user is asked for a prompt request.
     fn prompt_of(&self, request: &DriverEvent) -> DriverPrompt;
+    /// What a permission request is, for whether the permission reviewer
+    /// judges it ([`crate::reviewer::ReviewClass`]): every request is
+    /// reviewed unless the driver can tell a read-only one or a file edit.
+    fn review_class(&self, _request: &DriverEvent) -> crate::reviewer::ReviewClass {
+        crate::reviewer::ReviewClass::Other
+    }
     /// What the holder notes of a line written to the process: a user
     /// message (kind "user"), an answer to a request (`answer_kind`, with
     /// its request id), or anything else.

@@ -16,10 +16,10 @@ use roamgate_base::settings::sections::{
     limit_resume_settings_error, normalize_site_list, normalize_site_roots,
 };
 use roamgate_base::settings::{
-    LEGACY_DEFAULT_CONNECTION_ID, MAX_IDLE_STOP_MINUTES, MAX_PERMISSION_TIMEOUT_SECONDS, Settings,
-    SettingsError, SettingsStore, is_fallback_agent, is_idle_stop_minutes,
-    is_permission_timeout_seconds, js_trim, normalize_title_suffix, ui_setting_key_is_valid,
-    ui_setting_value_error,
+    LEGACY_DEFAULT_CONNECTION_ID, MAX_IDLE_STOP_MINUTES, MAX_PERMISSION_TIMEOUT_SECONDS,
+    MAX_REVIEWER_RULE_CHARS, MAX_REVIEWER_RULES, REVIEWER_RULE_SLOTS, Settings, SettingsError,
+    SettingsStore, is_fallback_agent, is_idle_stop_minutes, is_permission_timeout_seconds, js_trim,
+    normalize_title_suffix, reviewer_rule_entries, ui_setting_key_is_valid, ui_setting_value_error,
 };
 use roamgate_connections::usage_limit::limit_resume_settings_of;
 use serde_json::{Map, Value, json};
@@ -252,6 +252,7 @@ impl SettingsService {
                             | "permission_timeout_seconds"
                             | "fallback_agent"
                             | "permission_reviewer"
+                            | "reviewer_rules"
                     )
                 };
                 let valid = !params_map.is_empty()
@@ -267,16 +268,28 @@ impl SettingsService {
                         .is_none_or(|agent| is_fallback_agent(Some(agent)))
                     && params_map
                         .get("permission_reviewer")
-                        .is_none_or(Value::is_boolean);
+                        .is_none_or(Value::is_boolean)
+                    && params_map.get("reviewer_rules").is_none_or(|rules| {
+                        rules.as_object().is_some_and(|rules| {
+                            rules.iter().all(|(slot, entries)| {
+                                REVIEWER_RULE_SLOTS.contains(&slot.as_str())
+                                    && reviewer_rule_entries(entries).is_some()
+                            })
+                        })
+                    });
                 if !valid {
                     return Err(format!(
-                        "settings.conversation.update takes idle_stop_minutes (a whole number of minutes from 0, never, to {MAX_IDLE_STOP_MINUTES}), permission_timeout_seconds (a whole number of seconds from 0, never, to {MAX_PERMISSION_TIMEOUT_SECONDS}) fallback_agent (claude, agy or null) and permission_reviewer (a boolean)"
+                        "settings.conversation.update takes idle_stop_minutes (a whole number of minutes from 0, never, to {MAX_IDLE_STOP_MINUTES}), permission_timeout_seconds (a whole number of seconds from 0, never, to {MAX_PERMISSION_TIMEOUT_SECONDS}) fallback_agent (claude, agy or null), permission_reviewer (a boolean) and reviewer_rules (environment, allow, soft_deny and hard_deny: lists of at most {MAX_REVIEWER_RULES} entries of at most {MAX_REVIEWER_RULE_CHARS} characters)"
                     ));
                 }
                 let minutes = params_map.get("idle_stop_minutes").cloned();
                 let seconds = params_map.get("permission_timeout_seconds").cloned();
                 let fallback = params_map.get("fallback_agent").cloned();
                 let reviewer = params_map.get("permission_reviewer").cloned();
+                let rules = params_map
+                    .get("reviewer_rules")
+                    .and_then(Value::as_object)
+                    .cloned();
                 let written = self
                     .write(|current| {
                         let mut conversation = current
@@ -292,6 +305,20 @@ impl SettingsService {
                         }
                         if let Some(reviewer) = reviewer {
                             conversation.insert("permission_reviewer".into(), reviewer);
+                        }
+                        if let Some(rules) = rules {
+                            let mut kept = conversation
+                                .get("reviewer_rules")
+                                .and_then(Value::as_object)
+                                .cloned()
+                                .unwrap_or_default();
+                            for (slot, entries) in rules {
+                                kept.insert(
+                                    slot,
+                                    json!(reviewer_rule_entries(&entries).unwrap_or_default()),
+                                );
+                            }
+                            conversation.insert("reviewer_rules".into(), Value::Object(kept));
                         }
                         if let Some(fallback) = fallback {
                             if fallback.is_null() {
@@ -491,6 +518,10 @@ fn conversation_reply(settings: &Settings) -> Value {
         "idle_stop_minutes": settings.conversation_idle_stop_minutes(),
         "permission_timeout_seconds": settings.conversation_permission_timeout_seconds(),
         "permission_reviewer": settings.conversation_permission_reviewer(),
+        "reviewer_rules": REVIEWER_RULE_SLOTS
+            .iter()
+            .map(|slot| ((*slot).to_owned(), json!(settings.conversation_reviewer_rules(slot))))
+            .collect::<serde_json::Map<_, _>>(),
     });
     if let Some(fallback) = settings.conversation_fallback_agent() {
         result["fallback_agent"] = json!(fallback);
