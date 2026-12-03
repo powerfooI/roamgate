@@ -808,7 +808,7 @@ export function createPiDriver(
                   tool.call(params, toolContext.abortSignal),
                   toolContext,
                 );
-                const details: import("@earendil-works/chord").JsonValue =
+                const details: import("@earendil-works/chord/json").JsonValue =
                   result.sources?.length ? { sources: result.sources } : {};
                 return {
                   output: [
@@ -1172,7 +1172,9 @@ export function createPiDriver(
         };
         watch = await root.watch(context);
         await render(watch.value);
-        watch.start(async (view) => render(view));
+        watch.start(async (call) => {
+          if (call.kind === "value") await render(call.value);
+        });
         const observe = <T>(value: Promise<T>) =>
           Promise.race([
             value,
