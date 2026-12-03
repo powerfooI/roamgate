@@ -476,6 +476,7 @@ switch to one it does not have is refused before the running agent stops.
   start: ...") instead of always claude. Family: agent_chat.
 
 ||||||| parent of d07b47b40f (accounts: log the contract changes as 1.59, and check that a ready account launches locally)
+
 ## 1.58
 
 inventory: 03238ac03bba417704ef9f480b1a1dc3afd81d153f1c4c241ed7ed86f64b5255

@@ -58,7 +58,7 @@
     "lucide-react": "^1.65.0",
     "marked": "^18.0.14",
     "mermaid": "12.3.0",
-    "minimatch": "10.2.6",
+    "minimatch": "11.0.8",
     "pdfjs-dist": "6.4.299",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

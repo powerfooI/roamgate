@@ -2670,6 +2670,7 @@ route and never counts as a failed login. Cookies are signed by a separate
 secret in the same directory (`session-secret.json`, or
 `session-secret-<sha256>.json` when `ROAMGATE_SETTINGS_PATH` is set). Protect
 both like passwords.
+
 - `roamgate auth rotate` replaces the token, signs out every browser, and
   restarts the service. **Do not just delete `auth-token`**: after a migration,
   the legacy token is copied back on the next start. To rotate by hand, stop

@@ -3,6 +3,7 @@
 ## Project overview
 
 Roamgate is an independent community Web and PWA client for Herdr. It has two parts:
+
 - `crates/`: the Rust server (HTTP + WebSocket), a front holding the port and
   a core serving every family, that talks to Herdr; `parity/` drives it from
   outside against `contract/`.
@@ -20,6 +21,7 @@ build artifacts; they must not be edited or committed.
 ## Review priorities
 
 When reviewing pull requests, focus on:
+
 - Correctness of the server: HTTP/WebSocket message handling, socket
   lifecycle, reconnection and error paths, and cleanup of listeners, timers,
   and subprocesses.

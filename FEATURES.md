@@ -1156,7 +1156,7 @@ Inspector state is scoped to each checkout; see
   in the terminal when something is typed in its prompt box first, for
   `ROAMGATE_CLAUDE_START=terminal claude`, and for a session just handed
   back. See [Starting claude in conversation
-  mode](docs/DEPLOYMENT.md#starting-claude-in-conversation-mode).
+mode](docs/DEPLOYMENT.md#starting-claude-in-conversation-mode).
   **Agent profiles** (Configuration > Integrations): run Claude Code
   against another backend (an Anthropic-compatible gateway, its models in
   each of Claude Code's model slots, its token in a secret file), picked
@@ -1208,8 +1208,8 @@ Inspector state is scoped to each checkout; see
   header, and a link to the Usage view. Coming from clauth, the settings offer to import its
   accounts, chain and lines; their sign-ins stay clauth's until you
   **Take over** each. See [Agent
-  profiles](docs/DEPLOYMENT.md#agent-profiles) and [Account
-  profiles](docs/DEPLOYMENT.md#account-profiles).
+profiles](docs/DEPLOYMENT.md#agent-profiles) and [Account
+profiles](docs/DEPLOYMENT.md#account-profiles).
   With Roamgate's Claude Code mod the chip's title and menu also show the
   session's context and plan usage ("Context 34% · 5-hour 61% · weekly
   15%").
@@ -1226,7 +1226,7 @@ Inspector state is scoped to each checkout; see
   session to you (**Resume at the reset** undoes it). Ranger sees the pause
   too. The switch, the margin and the message are in Configuration >
   Integrations; see [Resuming after a usage
-  limit](docs/DEPLOYMENT.md#resuming-after-a-usage-limit).
+limit](docs/DEPLOYMENT.md#resuming-after-a-usage-limit).
   A message queued in a Claude chat can be taken back before the agent
   reads it (the cross beside **Queued**) or into the box to edit (the
   pencil); Up in the empty box takes the whole queue back to edit, as in
@@ -1335,7 +1335,7 @@ Inspector state is scoped to each checkout; see
   Roamgate's review of the branch (or `worktree`, `BASE..HEAD`, `compare OLD
   NEW`, a merge request URL) and `/threads` lists the threads waiting for
   that session's answer. See [Claude Code
-  mod](docs/DEPLOYMENT.md#claude-code-mod).
+mod](docs/DEPLOYMENT.md#claude-code-mod).
 - **Menu > Configuration > Integrations** installs, updates, or removes Herdr's
   bundled agent integrations (not the agents themselves). See
   [version lookup](docs/ARCHITECTURE.md#agent-integrations).

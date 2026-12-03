@@ -585,7 +585,7 @@ var roamgateRenderedHelper = (function() {
 		let followTimer = 0;
 		const cardLinkAt = (x, y) => {
 			let best = null;
-			let bestArea = Infinity;
+			let bestArea = 1e400;
 			const links = d.querySelectorAll("a:empty[href]");
 			for (let i = 0; i < links.length; i++) {
 				const rect = links[i].getBoundingClientRect();
