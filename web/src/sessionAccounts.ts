@@ -54,6 +54,29 @@ export function accountTag(account: SessionAccount | undefined): string {
     : account.account;
 }
 
+/** An agent's name as the interface says it ("Claude", "Codex", "Agy"). */
+export function agentName(agent: string): string {
+  if (agent === "agy") return "Agy";
+  return agent ? agent[0]!.toUpperCase() + agent.slice(1) : "Agent";
+}
+
+/** What a session runs, in two parts: the agent it runs now (Herdr's, or
+ * conversation mode's after a switch to another agent) and the account,
+ * left out when it only repeats the agent (the user's own agy: "Agy"). */
+export function runningWords(account: SessionAccount | undefined): {
+  agent: string;
+  account: string;
+} | null {
+  if (!account) return null;
+  const agent = agentName(account.agent);
+  const tag = accountTag(account);
+  const repeats =
+    !!account.account &&
+    account.account.toLowerCase() === agent.toLowerCase() &&
+    account.via !== "clauth";
+  return { agent, account: repeats ? "" : tag };
+}
+
 /** Its tooltip: where the account comes from. */
 export function accountTitle(account: SessionAccount | undefined): string {
   if (!account?.account) return "";

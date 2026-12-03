@@ -156,4 +156,97 @@ if (
       row.container.remove();
     }
   });
+
+  const chipAndHeader = async (
+    entry: Record<string, unknown>,
+    session: Record<string, unknown>,
+  ) => {
+    const board = profileMenuFixture(Date.parse("2026-11-27T12:00:00Z")).board;
+    const panes = {
+      panes: [
+        { connection_id: "local", pane_id: "p9", session_id: "s9", ...entry },
+      ],
+    };
+    await React.act(async () => setSessionAccountsForTest(panes));
+    const sessionClient = {
+      ...(client as object),
+      call: async () => session,
+    } as unknown as typeof client;
+    const chip = await render(
+      <ProfileChip
+        client={sessionClient}
+        paneId="p9"
+        enabled
+        agentStatus="idle"
+      />,
+    );
+    await React.act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    const text =
+      chip.container.querySelector(".profile-chip-account")?.textContent ?? "";
+    await React.act(async () => chip.root.unmount());
+    chip.container.remove();
+    const { header } = profileMenu({
+      data: session as never,
+      current: (session.profile as string) ?? "Claude",
+      usage: "",
+      account: sessionAccountOf(parseSessionAccounts(panes), "local", "p9"),
+      limitResets: null,
+      switching: false,
+      board,
+      close: () => {},
+      actions: {
+        retry: () => {},
+        run: () => {},
+        pin: () => {},
+        move: () => {},
+        openUsage: () => {},
+      },
+      now: new Date("2026-11-27T12:00:00Z"),
+    });
+    return { chip: text, header };
+  };
+
+  test("the chip and the header say the agent the pane runs, never the profile's", async () => {
+    // The user's own agy: just "Agy".
+    const agy = await chipAndHeader(
+      { agent: "agy", account: "Agy" },
+      { ...data, profile: "Claude" },
+    );
+    expect(agy.chip).toBe("Agy");
+    expect(agy.header.subtitle).toBe("Now: Agy");
+
+    // Codex on its account.
+    const codex = await chipAndHeader(
+      { agent: "codex", account: "codex" },
+      { ...data, profile: "codex" },
+    );
+    expect(codex.chip).toBe("Codex");
+    expect(codex.header.subtitle).toBe("Now: Codex");
+    const codexWork = await chipAndHeader(
+      { agent: "codex", account: "codex-work" },
+      { ...data, profile: "Claude" },
+    );
+    expect(codexWork.chip).toBe("Codex · codex-work");
+
+    // Claude on its account, with its bars.
+    const work = await chipAndHeader(
+      { agent: "claude", account: "work" },
+      { ...data, profile: "work" },
+    );
+    expect(work.chip).toBe("Claude · work");
+    expect(work.header.subtitle).toBe("Now: Claude on work");
+    expect(work.header.extra).toBeTruthy();
+
+    // A Claude session moved to agy (switch_agent): its profile is still
+    // work, but it runs agy: "Agy", and no Claude account's bars.
+    const moved = await chipAndHeader(
+      { agent: "agy", account: "Agy" },
+      { ...data, profile: "work", label: "Claude" },
+    );
+    expect(moved.chip).toBe("Agy");
+    expect(moved.header.subtitle).toBe("Now: Agy");
+    expect(moved.header.extra).toBeUndefined();
+  });
 }

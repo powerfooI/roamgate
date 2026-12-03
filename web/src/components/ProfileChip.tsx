@@ -21,8 +21,8 @@ import type { SessionProfile } from "../sessionProfiles";
 import { useLimitPause } from "../limitPauses";
 import { shortcutLabel } from "../shortcutPreferences";
 import {
-  accountTag,
   accountTitle,
+  runningWords,
   type SessionAccount,
   sessionAccountOf,
   useSessionAccounts,
@@ -108,11 +108,13 @@ export function ProfileChip({
   const limitTitle = limit
     ? `${limit.message}${resets ? `\nResets ${resets} here.` : ""}`
     : "";
+  // Said when it names an account, or an agent the profile does not (agy).
+  const saysRunning = !!account?.account || account?.agent === "agy";
   const shown = profileParts(
     room,
     !!limit && !paused,
     !!next,
-    notDefault || !!profile.switching || !!model || !!account?.account,
+    notDefault || !!profile.switching || !!model || saysRunning,
   );
   const label = !shown.chipLabel
     ? null
@@ -121,9 +123,10 @@ export function ProfileChip({
       : (model ?? (notDefault ? (data.label ?? current) : null));
   // The account it runs on: "Claude · work" (just the account at phone
   // width), when no switch or model says something else.
+  const running = runningWords(account);
   const accountShown =
-    shown.chipLabel && !profile.switching && !model && account?.account
-      ? accountTag(account)
+    shown.chipLabel && !profile.switching && !model && running && saysRunning
+      ? running.agent
       : "";
   const menuInput: Omit<ProfileMenuInput, "board"> = {
     data,
@@ -188,14 +191,15 @@ export function ProfileChip({
         onClick={open}
       >
         <Gauge size={14} aria-hidden="true" />
-        {accountShown ? (
-          <span className="profile-chip-account">
-            <span className="profile-chip-agent">
-              {notDefault ? (data.label ?? current) : agentName(account!.agent)}
-              {" · "}
+        {accountShown && running ? (
+          running.account ? (
+            <span className="profile-chip-account">
+              <span className="profile-chip-agent">{running.agent} · </span>
+              {running.account}
             </span>
-            {accountShown}
-          </span>
+          ) : (
+            <span className="profile-chip-account">{running.agent}</span>
+          )
         ) : label ? (
           <ModelLabel label={label} />
         ) : null}
@@ -458,29 +462,31 @@ export function profileMenu({
   const onAccount = account?.account
     ? data.profiles.find((each) => each.name === account.account)
     : undefined;
-  const own = currentProfile?.account
-    ? usageOf(currentProfile)
-    : onAccount
+  // When the server says what it runs on, that account's bars only (an
+  // agy session never shows a Claude account's); else its profile's.
+  const own = account
+    ? onAccount
       ? usageOf(onAccount)
+      : {}
+    : currentProfile?.account
+      ? usageOf(currentProfile)
       : {};
-  const on =
-    account?.account && account.account !== current
-      ? ` on ${accountTag(account)}`
-      : "";
+  // What runs now, said from the pane's running agent (not the profile:
+  // a conversation moved to agy runs agy whatever its profile).
+  const running = runningWords(account);
+  const runs = running
+    ? running.account
+      ? `${running.agent} on ${running.account}`
+      : running.agent
+    : current;
   return {
     header: {
       title: "Profile",
-      subtitle: `Now: ${current}${on}${usage ? ` · ${usage}` : ""}`,
+      subtitle: `Now: ${runs}${usage ? ` · ${usage}` : ""}`,
       ...(own.extra ? { extra: own.extra } : {}),
     },
     groups,
   };
-}
-
-/** An agent's name as the chip says it. */
-function agentName(agent: string): string {
-  if (agent === "agy") return "Agy";
-  return agent ? agent[0]!.toUpperCase() + agent.slice(1) : "Agent";
 }
 
 /** Rough widths (px) of what the profile adds to the pane's toolbar. */
