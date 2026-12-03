@@ -6,6 +6,7 @@ import {
   checkQueued,
   copyKey,
   type HomeReader,
+  nodeKeepsCopyKey,
   type Outbox,
   type OutboxEntry,
   parseOutbox,
@@ -134,6 +135,7 @@ export class NodeOfflineLayer {
     } catch {
       return;
     }
+    if (!nodeKeepsCopyKey(key)) return;
     const last = this.put.get(key);
     if (last?.text === text) return;
     const wait = last ? last.at + COPY_PUT_INTERVAL_MS - at : 0;

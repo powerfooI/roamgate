@@ -4,6 +4,8 @@ import {
   boardWithQueued,
   checkQueued,
   copyKey,
+  COPY_KEY_MAX_CHARS,
+  nodeKeepsCopyKey,
   type HomeReader,
   type OutboxEntry,
   queuedByItem,
@@ -51,6 +53,12 @@ describe("the copy's keys", () => {
     );
     expect(copyKey("pane.list", "d", { since: 4 })).toBe("pane.list|d|{}");
     expect(copyKey("pane.list", "d")).not.toBe(copyKey("pane.list", "e"));
+    // A read with long params is not handed to the node, which refuses it.
+    expect(nodeKeepsCopyKey(copyKey("pane.list", "d"))).toBe(true);
+    const long = copyKey("review.get", "d", {
+      paths: ["x".repeat(COPY_KEY_MAX_CHARS)],
+    });
+    expect(nodeKeepsCopyKey(long)).toBe(false);
   });
 });
 

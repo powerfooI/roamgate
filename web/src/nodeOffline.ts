@@ -94,6 +94,18 @@ export function copyKey(
   return `${method}|${connectionId ?? ""}|${stable(rest)}`;
 }
 
+/**
+ * The longest key the node keeps a copy for (`bridge.node.copy.put`
+ * refuses longer ones): a read with larger params is kept in the page's
+ * memory only.
+ */
+export const COPY_KEY_MAX_CHARS = 4096;
+
+/** Whether the node keeps a copy for `key`. */
+export function nodeKeepsCopyKey(key: string): boolean {
+  return key.length > 0 && [...key].length <= COPY_KEY_MAX_CHARS;
+}
+
 /** A queued write, as the node keeps it (`bridge.node.outbox.*`). */
 export type OutboxEntry = {
   id: string;
