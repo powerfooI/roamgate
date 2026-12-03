@@ -29,7 +29,8 @@ A Web/PWA client for a running [Herdr](https://herdr.dev) server.
   it on a pane's edge to place it on that side. Running programs keep going.
 - The command menu searches workspaces, worktrees, files, tabs, panes, and
   agents, and opens typed file paths.
-- Desktop **Zen mode** hides app chrome so the terminal fills the window.
+- **Zen mode** hides app chrome so the terminal fills the window. On a phone
+  it hides the top bar and keeps the bottom bar; **⋮** offers **Exit Zen mode**.
 - **Configuration > Integrations > Automatic tab renaming** names default tabs
   from the focused agent's bound session title, or its own terminal title.
   Existing custom labels are preserved. After a bridge restart, previously named
@@ -101,6 +102,7 @@ Herdr 0.9.1+ resolves URLs that wrap across lines. See
 
 Open **Files**, **Changes**, **Commits**, or **Agent History** from the
 Inspector button, shortcuts, or workspace/agent menus.
+
 - Dock right or bottom, resize, or expand. Narrow layouts use drill-down views.
 - Single-click opens a temporary preview tab; double-click keeps it. Open files
   are restored per connection and checkout.
@@ -170,17 +172,21 @@ Inspector state is scoped to each checkout; see
   pane's host through the file download, instead of its path; a click shows
   it over the app fitted to the window (a click on it gives its own size;
   Esc, the backdrop or the close button put it away), and Cmd, Ctrl or a
-  middle click opens it in a tab. In a Claude session, typing `/` lists the
-  commands that match what follows (Claude Code's own, then the session's
-  skills and custom commands, read from its transcript); a click, or the
-  arrows and Tab or Enter, fill in `/name`, Enter on a whole name sends it,
-  and Esc closes the list. **Vim keys in agent chats** in Configuration >
+  middle click opens it in a tab. Your own messages written in Markdown (a
+  code fence, inline code, a list, a link, emphasis) render as the agent's
+  replies do; plain text, and text that only holds Markdown's characters (an
+  `_` or a `*` in a path), shows as typed. In a Claude session, typing `/`
+  lists the commands that match what follows (Claude Code's own, then the
+  session's skills and custom commands, read from its transcript); a click,
+  or the arrows and Tab or Enter, fill in `/name`, Enter on a whole name
+  sends it, and Esc closes the list. **Vim keys in agent chats** in Configuration >
   Behavior (off by default) makes chat message boxes Vim editors: insert mode
   first, `:w` sends, PageUp/PageDown scroll the conversation, and on touch
-  screens an **Esc** button stands in for the missing key. Enter sends and Shift+Enter adds a line; on
-  touch keyboards Enter adds a line and the Send
-  button sends. On phones the box replaces the terminal composer dock while
-  the chat is open. Sending to an agent that is working, blocked, or in an
+  screens an **Esc** button stands in for the missing key. Enter sends and
+  Shift+Enter adds a line; on touch keyboards Enter adds a line and the Send
+  button sends. Messages are submitted in the terminal with the agent's
+  submit key (see **Agent submit keys** below). On phones the box replaces the terminal composer dock while the
+  chat is open. Sending to an agent that is working, blocked, or in an
   unknown state first shows where the text will land and needs **Send
   anyway**. The timeline view adds User/Agent/Tool filters. Exports are always
   complete. **Session Inspector** adds metadata, a timeline, raw/ATIF
@@ -214,7 +220,7 @@ Inspector state is scoped to each checkout; see
   status, the pages the session published with Claude Code's Artifact tool
   (a list to open or copy each link; each publish also links under the tool
   calls that made it), search, **Stop** (Esc in the terminal) and the way back
-  to the terminal; on a phone that row stands for the top bar, which hides,
+  to the terminal; on a phone in Zen mode that row stands for the top bar,
   and the message box sits in the bottom bar, taking the whole width while
   you write. Below the conversation, a working agent shows its own word for
   what it does, read from its screen (Claude Code's "Sublimating... (1m 5s)"),
@@ -263,6 +269,7 @@ Inspector state is scoped to each checkout; see
 Ranger is an **experimental** assistant that answers questions about your
 workspaces and can manage them. Open it from the topbar, the mobile **⋮** menu,
 or its shortcut.
+
 - **Setup:** connect a model provider in **Settings** (or pick Claude Code,
   which uses the bridge's `claude` sign-in) and choose which
   workspaces Ranger may access (none by default). See
@@ -301,6 +308,7 @@ has the same [full authority](SECURITY.md#trust-model) as any Roamgate user.
 ## Git Worktree Lifecycle
 
 Open **Worktree Lifecycle** from a workspace menu or the command menu to:
+
 - Create a worktree from `origin`'s freshly fetched default branch without
   touching the current checkout. Creation stops if the remote is unavailable.
   An optional [worktree command](docs/DEPLOYMENT.md#worktree-command), such
@@ -343,6 +351,7 @@ conflicts are aborted, and nothing is ever pushed.
 ## Review Annotations
 
 Open **Annotations** independently of the Inspector.
+
 1. Comment on diff lines, source lines, rendered Markdown, or selected terminal
    text.
 2. Edit and reorder comments, then copy them or pre-fill an agent's input.
@@ -366,6 +375,8 @@ Drafts stay in this browser and re-anchor to changed files on refresh.
 
 - **Configuration > Appearance > Layout** selects Automatic, Mobile, or Desktop
   (`?layout=mobile|desktop|auto` overrides it).
+  Automatic also gives a touch screen at most 500px tall, a phone on its side,
+  the mobile layout however wide it is.
 - Agent panes have a **Chat** button immediately to the right of **Direct**
   in the bottom bar. It opens Agent History for reading and replying in a
   conversation, without adding a row above the content. Chat is the default
@@ -390,11 +401,16 @@ Drafts stay in this browser and re-anchor to changed files on refresh.
   dictation, images, and multiline input. Tapping it raises the keyboard and
   reveals **Attachment**, **Keyboard shortcuts**, and **Commands**, in that
   order. Tools expand above the same field, without a separate Composer dock.
-  **Insert** adds text without Enter; **Send** adds Enter. The terminal button
-  beside Message activates **Direct** (keys go straight to the terminal).
+  **Insert** adds text without submitting it; **Send** submits it with the
+  agent's submit key (Enter by default). The terminal button beside Message
+  activates **Direct** (keys go straight to the terminal).
   File and image uploads in Direct paste their paths into the terminal without
   Enter; in Message they insert into the draft. If the original Direct target
   changes during an upload, its paths stay in that pane's draft with a warning.
+  Several files (or a chat's images) upload three at a time, keep the order
+  they were picked in, and show "Uploading 3/8" over a thin bar; a chat shows
+  each image's thumbnail once it is up. A file that fails is named in the
+  error and the others are kept.
   While editing a multiline draft (including visual wraps), Message expands
   and temporarily hides Direct, Chat, Tabs, and **⋮**. Leaving the field restores
   the single-line preview and navigation; tapping Message resumes editing.
@@ -416,6 +432,12 @@ Drafts stay in this browser and re-anchor to changed files on refresh.
   executable, even when its default command is not detected on the server.
   Commands are saved in this browser per connection and agent; **Reset** restores
   the detected command. Agent status reporting uses its existing Herdr integration.
+- **Agent submit keys**: **Configuration > Integrations** sets each agent's
+  **Submit key** (Enter, Shift+Enter, Alt+Enter, Ctrl+Enter or
+  Cmd/Super+Enter), the key composer and chat messages to it end with,
+  kept in this browser. Shells and other agents keep Enter. A modified key
+  only submits if the agent binds it (oh-my-pi: `super+enter` to
+  `tui.input.submit`).
 - The **Commands** button in the input toolbar offers slash commands for
   Claude Code, Codex, Pi, Kimi Code, Grok Build, and Antigravity CLI.
 - Install as a PWA for an app-style window; see
