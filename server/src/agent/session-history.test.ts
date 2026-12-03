@@ -231,44 +231,6 @@ test("Claude messages still in its queue show as queued until they land", () => 
   ).toEqual([["third", true]]);
 });
 
-test("Claude queue acknowledgements distinguish popAll from normal execution", () => {
-  const op = (operation: string, content?: string) => ({
-    type: "queue-operation",
-    operation,
-    content,
-  });
-  const queued = [op("enqueue", "same"), op("enqueue", "same")];
-  const project = (...extra: Record<string, unknown>[]) =>
-    projectAgentTrajectory("claude", file, [...queued, ...extra]);
-  expect(project().extra?.claude_queue).toEqual({
-    pending: [0, 1],
-    recalled: [],
-  });
-  expect(
-    historyEntriesFromTrajectory(file, project()).map(
-      (entry) => entry.queue_index,
-    ),
-  ).toEqual([0, 1]);
-  expect(project(op("popAll", "same")).extra?.claude_queue).toEqual({
-    pending: [1],
-    recalled: [0],
-  });
-  expect(
-    project(op("popAll", "same"), op("popAll", "same")).extra?.claude_queue,
-  ).toEqual({ pending: [], recalled: [0, 1] });
-  expect(
-    project(
-      op("dequeue"),
-      { type: "user", message: { role: "user", content: "same" } },
-      op("popAll", "same"),
-    ).extra?.claude_queue,
-  ).toEqual({ pending: [], recalled: [1] });
-  expect(
-    project(op("popAll", "same"), op("popAll", "same"), op("enqueue", "same"))
-      .extra?.claude_queue,
-  ).toEqual({ pending: [4], recalled: [] });
-});
-
 test("a hidden Claude queue item keeps its place for the next dequeue", () => {
   const op = (operation: string, content?: string) => ({
     type: "queue-operation",

@@ -259,6 +259,36 @@ reused for 30 seconds while the agent's state stays, and session file stats
 asked together go out as one SSH command.
 [History synchronization](./HISTORY.md) covers transcript projection and caching.
 
+## Merge and pull requests in chats
+
+Agent chats show merge and pull requests through two connection-scoped,
+read-only methods, called in the background lane against the workspace's
+checkout. `forge.status` reads one request (`{provider, host, project,
+number}`, checked before anything runs). GitLab goes through `glab api` on
+the checkout's host: a token goes only to glab's default host or to a host
+glab has a login of its own for (with the environment's tokens removed); any
+other host is refused before glab runs and answered `not_signed_in`. GitHub
+goes through gh's own login for each host (`gh auth status --hostname`, then
+one GraphQL query). Only the request's own https page is linked: a `web_url`
+on another host, without https, or naming another request shows nothing.
+`forge.session` gives the workspace's branch's request (the PR/MR badge's
+lookup) and what `!N` and `#N` mean there. The server shares answers across
+browsers (one request in flight per checkout host and request, kept 15 s;
+sessions 5 minutes) and reads the requests of one forge host asked within
+100 ms of each other, with those asked in the last 5 minutes, in one GraphQL
+query (aliases per project and request; GitLab's REST reads when it answers
+no data), keeping each answer 45 s while a pipeline runs, 2.5 minutes while
+open and 30 minutes once merged or closed; a refresh click (`fresh`) asks
+anyway. Browsers keep one cache entry per request and connection, ask only
+while a chip, row or header showing it is on screen and the page is visible,
+and refresh every 60 s while a pipeline runs, three minutes while open, six
+hours once merged or closed, ten minutes when not signed in, with errors
+backing off from 30 s to ten minutes. Chips are drawn into slots
+put in the sanitized Markdown after it renders (never in code); what the
+forge says is not selectable message text and never goes to an agent. The
+history marks a `glab mr create` or `gh pr create` result with the URL it
+printed (`created_request`), kept when the payload is redacted.
+
 ## Agent integrations
 
 `integration.list` uses Herdr's RPC as the source of truth. Missing versions are
@@ -410,6 +440,45 @@ session reads, workspace path checks, the HOME probe) are rerun once cold. File 
 output itself and is not rerun. Every other command, including worktree, hook,
 upload, write, delete, and Git actions, reports that failure instead of risking
 a second run. A 255 from a live master is the remote command's status.
+
+sshd counts a session until the remote command ends, a moment after its
+client exits (and longer when a command killed here on a timeout still runs
+there), so the host may refuse a session (`Session open refused by peer`)
+below eight. The process helpers run retry-safe multiplexed commands with
+`-o ProxyCommand=false` ahead of the user's config, so OpenSSH cannot fall
+back to a login of its own. A refusal triggers retries over the master after
+0.2, 0.5, 1 and 2 seconds, keeping the slot, followed by a cold connection.
+For five seconds after a refusal the destination gives no new slot past the
+ones then in use, less one. When the socket is gone, reads go directly to the
+cold path. Writes and callers that spawn the argv themselves keep OpenSSH's
+own pre-execution fallback. The bridge never replays a write based on its
+exit code or stderr, which could contain the same diagnostics after it ran.
+
+A host can also keep a connection's sessions taken for good: macOS's sshd
+has been seen to stop reaping its session processes, which stay zombies,
+so every session of that connection stays counted while new connections
+are served. When the master's host refuses eight sessions in a row over at
+least fifteen seconds, none served in between, new commands go straight to
+their own connection. After the active commands finish, the old master is
+closed and restarted immediately, at most once a minute.
+
+A command run with a deadline (the `*Timeout` process helpers) ends on the
+host as well as here. sshd keeps a session until its command exits, and a
+command waiting on nothing it reads (a locked macOS keychain under
+`glab auth status`, a stalled network call) never notices its client is
+gone, so each one killed here used to hold one of the host's MaxSessions
+for good. The remote line runs the command under `/bin/sh`, which the
+commands sent to hosts are written for (`$SHELL` may name a shell, such as
+fish, that sshd does not run them in), with a watchdog that kills the
+session's process group (sshd gives each session its own) two seconds past
+the deadline, and goes away when the command ends; PowerShell commands for
+Windows hosts run as they are. A client killed here frees its slot at once,
+but the host's session is still counted against the destination's slots
+until that remote deadline.
+
+Port forwards (the Herdr tunnel) are not sessions. One master per runtime is
+kept: a second would add a login and its lifecycle for sessions that the
+retry already covers.
 
 Commands run in one of two lanes. Interactive work, the default, is what the
 user waits on. Background work (the Git status refresh, and requests the

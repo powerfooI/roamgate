@@ -15,7 +15,6 @@ import {
   Copy,
   ExternalLink,
   RotateCw,
-  Pencil,
   Square,
   Volume2,
   Wrench,
@@ -44,6 +43,7 @@ import {
 } from "./agentHistoryView";
 import { formatBytes } from "./agentSession";
 import { MarkdownPreview } from "./markdown";
+import { useForgeSlotsContext } from "../forgeSlots";
 import { looksLikeMarkdown } from "../userMarkdown";
 import {
   attachedImagePieces,
@@ -67,8 +67,6 @@ type BubbleProps = {
   highlighted: boolean;
   speech: ReturnType<typeof useChatSpeech>;
   onOpen: (entry: HistoryEntry) => void;
-  onRemoveQueued?: (entry: HistoryEntry) => void;
-  onEditQueued?: (entry: HistoryEntry) => void;
   imageUrl?: (path: string) => string;
   /** The images the message carried, loaded. */
   images?: readonly string[];
@@ -83,8 +81,6 @@ function sameBubble(a: BubbleProps, b: BubbleProps): boolean {
     a.highlighted === b.highlighted &&
     a.speech === b.speech &&
     a.onOpen === b.onOpen &&
-    a.onRemoveQueued === b.onRemoveQueued &&
-    a.onEditQueued === b.onEditQueued &&
     a.imageUrl === b.imageUrl &&
     a.images === b.images &&
     (x === y ||
@@ -106,8 +102,6 @@ const ChatBubble = memo(function ChatBubble({
   highlighted,
   speech,
   onOpen,
-  onRemoveQueued,
-  onEditQueued,
   imageUrl,
   images,
 }: BubbleProps) {
@@ -176,28 +170,6 @@ const ChatBubble = memo(function ChatBubble({
             Queued
           </span>
         ) : null}
-        {entry.queued && onEditQueued ? (
-          <button
-            type="button"
-            className="agent-history-copy agent-history-chat-edit-queued"
-            onClick={() => onEditQueued(entry)}
-            aria-label="Edit this queued message"
-            title="Take it back into the box to edit (Up in the empty box takes them all)"
-          >
-            <Pencil size={14} aria-hidden="true" />
-          </button>
-        ) : null}
-        {entry.queued && onRemoveQueued ? (
-          <button
-            type="button"
-            className="agent-history-copy agent-history-chat-unqueue"
-            onClick={() => onRemoveQueued(entry)}
-            aria-label="Take this message out of the queue"
-            title="Take it out of the queue: the agent never gets it"
-          >
-            <X size={14} aria-hidden="true" />
-          </button>
-        ) : null}
         <time dateTime={entry.sent_at} title={entry.sent_at}>
           {formatUiDateTime(entry.sent_at)}
         </time>
@@ -244,7 +216,7 @@ const ChatBubble = memo(function ChatBubble({
 type MessageImage = Extract<MessagePiece, { image: string }>;
 
 /** A message of the user's, with the images it sent shown, not their paths. */
-function UserText({
+export function UserText({
   text,
   imageUrl,
   images,
@@ -323,7 +295,8 @@ function UserText({
  * sanitised the same way.
  */
 export function UserMessageText({ text }: { text: string }) {
-  if (!looksLikeMarkdown(text)) return <p>{text}</p>;
+  const forge = useForgeSlotsContext();
+  if (!looksLikeMarkdown(text)) return <p>{forge?.renderText(text) ?? text}</p>;
   return (
     <MarkdownPreview
       text={text}
@@ -761,8 +734,6 @@ export const AgentHistoryChat = memo(function AgentHistoryChat({
   onDiscardSend,
   imageUrl,
   attachedImages,
-  onRemoveQueued,
-  onEditQueued,
 }: {
   items: HistoryChatItem[];
   listRef: RefObject<HTMLDivElement | null>;
@@ -784,10 +755,6 @@ export const AgentHistoryChat = memo(function AgentHistoryChat({
   imageUrl?: (path: string) => string;
   /** The images messages carried, loaded, by entry id. */
   attachedImages?: ReadonlyMap<string, readonly string[]>;
-  /** Takes a queued message back before the agent reads it. */
-  onRemoveQueued?: (entry: HistoryEntry) => void;
-  /** Takes a queued message back into the box to edit. */
-  onEditQueued?: (entry: HistoryEntry) => void;
 }) {
   const speech = useChatSpeech(speechActive, speechScopeKey);
   const followRef = useRef(true);
@@ -887,8 +854,6 @@ export const AgentHistoryChat = memo(function AgentHistoryChat({
               highlighted={highlightedSequence === item.sequence}
               speech={speech}
               onOpen={onOpen}
-              onRemoveQueued={onRemoveQueued}
-              onEditQueued={onEditQueued}
               imageUrl={imageUrl}
               images={attachedImages?.get(item.entry.id)}
             />

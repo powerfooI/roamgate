@@ -69,11 +69,6 @@ export type AtifStep = {
   extra?: Record<string, unknown>;
 };
 
-export type ClaudeQueueState = {
-  pending: number[];
-  recalled: number[];
-};
-
 export type AtifTrajectory = {
   schema_version: "ATIF-v1.7";
   session_id?: string;

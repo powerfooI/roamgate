@@ -32,17 +32,18 @@ import { store, useStoreSelector } from "../store";
 import { copyTextWithFeedback } from "../copyText";
 import { useConnectionClient } from "../useConnectionClient";
 import {
-  beginTerminalComposerSubmission,
-  finishTerminalComposerSubmission,
   readTerminalComposerDraft,
   TerminalComposerSubmitKeyError,
   terminalComposerDraftKey,
-  writeTerminalComposerDraft,
 } from "../terminalComposer";
 import { sendTerminalComposerText } from "../terminalComposerSend";
 import { uploadTerminalImage } from "../terminalImageUpload";
 import type { AgentActivity, AgentPrompt } from "../agentPrompt";
 import { AgentArtifactsMenu } from "./AgentArtifactsMenu";
+import { branchRequests, conversationRequests } from "../forgeRefs";
+import { useForgeSession } from "../forgeStore";
+import { type ForgeChat, ForgeChatProvider } from "./ForgeChip";
+import { ForgeHeaderChips, ForgeRequestsMenu } from "./ForgeRequests";
 import { useAgentArtifacts } from "../agentArtifacts";
 import { useAgentCommands } from "../claudeCommands";
 import type { Pane } from "../types";
@@ -90,7 +91,6 @@ import {
   formatOptionalCompact,
   formatTokenTotal,
   agentPromptWarning,
-  agentStateKind,
   tokenUsage,
 } from "./agentSession";
 import {
@@ -451,6 +451,34 @@ export function AgentHistoryDrawer({
   );
 
   const messages = useMemo(() => history?.messages ?? [], [history?.messages]);
+  // Merge and pull requests: the workspace's branch's (the header), every
+  // request the conversation names or created (the list), and chips in its
+  // messages.
+  const forgeSession = useForgeSession(
+    connectionClient,
+    { workspaceId: pane.workspace_id },
+    open,
+  );
+  const forgeDefault = forgeSession?.defaultProject ?? null;
+  const forgeDefaultKey = forgeDefault ? JSON.stringify(forgeDefault) : "";
+  const forgeChat = useMemo<ForgeChat>(
+    () => ({
+      client: connectionClient,
+      workspaceId: pane.workspace_id,
+      defaultProject: forgeDefault,
+    }),
+    // Keyed by its value: a refreshed session does not redraw every chip.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [connectionClient, pane.workspace_id, forgeDefaultKey],
+  );
+  const forgeGroups = useMemo(
+    () => conversationRequests(messages, forgeSession),
+    [messages, forgeSession],
+  );
+  const forgeBranches = useMemo(
+    () => branchRequests(forgeSession),
+    [forgeSession],
+  );
   // The images the user's messages carried (Claude Code keeps a pasted image
   // in the message): their data comes with the entry, fetched once.
   const fetchEntryImages = useCallback(
@@ -1119,175 +1147,12 @@ export function AgentHistoryDrawer({
     pane.pane_id,
     pane.terminal_id,
   );
-  // Claude returns the entire queue on Up. A missing entry is not an
-  // acknowledgement: the agent can dequeue it for execution at any time.
-  const agentStatusRef = useRef(pane.agent_status);
-  agentStatusRef.current = pane.agent_status;
-  const takeQueued = useCallback(
-    async (only: AgentHistoryEntry | null, drop: boolean) => {
-      if (!beginTerminalComposerSubmission(composerDraftKey)) return;
-      const scope = pollScopeRef.current;
-      const checkCurrent = () => {
-        if (
-          !connectionClient.isCurrent() ||
-          pollScopeRef.current !== scope ||
-          paneIdRef.current !== pane.pane_id ||
-          agentStateKind(agentStatusRef.current) !== "working"
-        )
-          throw new Error("Claude's queue changed. Check its terminal prompt.");
-      };
-      const readQueue = async () => {
-        checkCurrent();
-        const response = (await connectionClient.call("agent_history.get", {
-          history_version: 2,
-          pane_id: pane.pane_id,
-          workspace_id: pane.workspace_id,
-          tab_id: pane.tab_id,
-          agent: pane.agent,
-        })) as AgentHistoryResponse;
-        checkCurrent();
-        return response;
-      };
-      const sendKeys = async (text: string) => {
-        checkCurrent();
-        await connectionClient.call("pane.send_text", {
-          pane_id: pane.pane_id,
-          text,
-        });
-      };
-      const sleep = (ms: number) =>
-        new Promise((resolve) => window.setTimeout(resolve, ms));
-      try {
-        const shown = historyRef.current;
-        const before = await readQueue();
-        if (
-          before.mode !== "snapshot" ||
-          !before.claude_queue ||
-          before.cursor.epoch !== shown?.cursor.epoch
-        )
-          throw new Error(
-            "Cannot verify Claude's queue. Check its terminal prompt.",
-          );
-        const queued = before.entries.filter(
-          (entry) => entry.queued && entry.role === "user",
-        );
-        const ids = before.claude_queue.pending;
-        if (
-          !ids.length ||
-          ids.length !== queued.length ||
-          queued.some((entry, index) => entry.queue_index !== ids[index]) ||
-          (only &&
-            !queued.some(
-              (entry) =>
-                entry.queue_index === only.queue_index &&
-                entry.text === only.text,
-            ))
-        )
-          throw new Error("Claude's queue changed. Check its terminal prompt.");
-
-        await sendKeys("\x1b[A");
-        const deadline = Date.now() + 4000;
-        let confirmed = false;
-        while (Date.now() < deadline) {
-          const after = await readQueue();
-          if (
-            Date.now() >= deadline ||
-            after.cursor.epoch !== before.cursor.epoch ||
-            !after.claude_queue
-          )
-            break;
-          const { pending, recalled } = after.claude_queue;
-          if (
-            pending.length === 0 &&
-            recalled.length === ids.length &&
-            ids.every((id) => recalled.includes(id))
-          ) {
-            confirmed = true;
-            break;
-          }
-          if (pending.some((id) => !ids.includes(id))) break;
-          await sleep(250);
-        }
-        if (!confirmed)
-          throw new Error(
-            "Claude did not confirm returning this queue. Check its terminal prompt.",
-          );
-
-        // Clear the confirmed queue from the prompt without interrupting the
-        // agent. Keep Delete escape sequences together even on vim prompts.
-        const length = queued.reduce(
-          (total, entry) => total + entry.text.length + 1,
-          16,
-        );
-        for (let sent = 0; sent < length; sent += 4)
-          await sendKeys("\x7f\x1b[3~".repeat(4));
-
-        const picked = queued.filter(
-          (entry) => !only || entry.queue_index === only.queue_index,
-        );
-        const keep = queued.filter((entry) => !picked.includes(entry));
-        const restore = (entries: AgentHistoryEntry[]) => {
-          if (!entries.length) return;
-          const draft = readTerminalComposerDraft(composerDraftKey);
-          const text = entries.map((entry) => entry.text).join("\n");
-          writeTerminalComposerDraft(
-            composerDraftKey,
-            draft ? text + "\n" + draft : text,
-          );
-        };
-        if (!drop) restore(picked);
-        for (const [index, entry] of keep.entries()) {
-          try {
-            checkCurrent();
-            await sendMessage(entry.text);
-          } catch (error) {
-            restore(keep.slice(index));
-            throw error;
-          }
-        }
-      } catch (error) {
-        notifyComposerError(
-          error instanceof Error ? error.message : String(error),
-        );
-      } finally {
-        finishTerminalComposerSubmission(composerDraftKey);
-        loadHistory();
-      }
-    },
-    [
-      composerDraftKey,
-      connectionClient,
-      loadHistory,
-      notifyComposerError,
-      pane.agent,
-      pane.pane_id,
-      pane.tab_id,
-      pane.workspace_id,
-      sendMessage,
-    ],
-  );
-  const removeQueued = useCallback(
-    (entry: AgentHistoryEntry) => void takeQueued(entry, true),
-    [takeQueued],
-  );
-  const editQueued = useCallback(
-    (entry: AgentHistoryEntry) => void takeQueued(entry, false),
-    [takeQueued],
-  );
-  const hasQueued = messages.some(
-    (entry) => entry.queued && entry.role === "user",
-  );
   const historyComposer = (
     <AgentHistoryComposer
       // A pane or connection switch must never render, or send, the
       // previous draft before the new one loads.
       key={composerDraftKey}
       draftKey={composerDraftKey}
-      onRecallQueued={
-        hasQueued && pane.agent === "claude"
-          ? () => void takeQueued(null, false)
-          : undefined
-      }
       agent={pane.agent}
       status={pane.agent_status}
       stateSeq={pane.state_change_seq}
@@ -1633,16 +1498,32 @@ export function AgentHistoryDrawer({
             outbox={paneOutbox}
             onRetrySend={retrySend}
             onDiscardSend={discardSend}
-            onRemoveQueued={
-              paneChat && pane.agent === "claude" ? removeQueued : undefined
-            }
-            onEditQueued={
-              paneChat && pane.agent === "claude" ? editQueued : undefined
-            }
           />
           {historyMinimap("auto")}
         </div>
       )}
+      {paneChat &&
+      pane.agent === "claude" &&
+      messages.some((entry) => entry.role === "user" && entry.queued) ? (
+        <div className="agent-chat-activity">
+          <button
+            type="button"
+            className="secondary-btn"
+            onClick={() => {
+              paneChat.onShowTerminal();
+              store.notify({
+                kind: "info",
+                message: "Manage Claude's queue",
+                detail:
+                  "Press Up from the first line of Claude's input to take back queued messages for editing or removal.",
+              });
+            }}
+          >
+            <SquareTerminal size={13} aria-hidden="true" />
+            Manage queue in terminal
+          </button>
+        </div>
+      ) : null}
       {chatStatus}
       {paneComposer}
     </div>
@@ -1737,8 +1618,10 @@ export function AgentHistoryDrawer({
     </div>
   );
 
+  // The chat's chips, its header's and its list of requests share one
+  // context: where to ask, and what `!12` means here.
   return (
-    <>
+    <ForgeChatProvider chat={forgeChat}>
       <aside
         ref={drawerRef}
         className={`agent-history-drawer ${open ? "is-open" : ""} ${
@@ -1842,6 +1725,7 @@ export function AgentHistoryDrawer({
               </div>
             </div>
           )}
+          <ForgeHeaderChips branches={forgeBranches} />
           <span
             className={`agent-history-status is-${pane.agent_status.toLowerCase()}`}
           >
@@ -1851,6 +1735,7 @@ export function AgentHistoryDrawer({
             {paneChat ? (
               <>
                 <AgentArtifactsMenu artifacts={artifacts} />
+                <ForgeRequestsMenu groups={forgeGroups} />
                 <button
                   type="button"
                   className="agent-history-icon"
@@ -1888,6 +1773,7 @@ export function AgentHistoryDrawer({
             ) : (
               <>
                 {!mobile ? chatViewToggle : null}
+                <ForgeRequestsMenu groups={forgeGroups} />
                 <button
                   type="button"
                   className="agent-history-icon"
@@ -2086,7 +1972,7 @@ export function AgentHistoryDrawer({
         error={previewError}
         onClose={closeSessionPreview}
       />
-    </>
+    </ForgeChatProvider>
   );
 }
 

@@ -45,25 +45,10 @@ if (process.env.ROAMGATE_PANE_CHAT_DOM_TEST !== "1") {
         writable: true,
       });
     const terminalCalls: string[] = [];
-    const queueKeys: string[] = [];
-    let queueState: "ordinary" | "queued" | "consumed" | "recalled" =
-      "ordinary";
-    let queueRevision = 1;
-    let returnQueue = false;
-    let now = Date.now();
+    let hasQueue = false;
     const client = {
       isCurrent: () => true,
-      call: async (method: string, params?: { text: string }) => {
-        if (method === "pane.send_text" && params) {
-          queueKeys.push(params.text);
-          if (params.text === "\x1b[A" && queueState === "queued") {
-            queueState = returnQueue ? "recalled" : "consumed";
-            queueRevision += 1;
-          }
-          return {};
-        }
-        if (method === "agent_history.get" && queueState === "consumed")
-          now += 5000;
+      call: async (method: string) => {
         if (!method.startsWith("agent_")) terminalCalls.push(method);
         return !method.startsWith("agent_")
           ? Promise.reject(new Error("pane closed"))
@@ -79,27 +64,18 @@ if (process.env.ROAMGATE_PANE_CHAT_DOM_TEST !== "1") {
                 updated_at: "2026-01-01T00:00:00Z",
                 history_version: 2,
                 mode: "snapshot",
-                cursor: { epoch: "e", revision: queueRevision },
-                claude_queue: {
-                  pending: queueState === "queued" ? [1] : [],
-                  recalled: queueState === "recalled" ? [1] : [],
-                },
+                cursor: { epoch: "e", revision: 1 },
                 window_limit: 200,
-                entries:
-                  queueState === "recalled"
-                    ? []
-                    : [
-                        {
-                          id: "m1",
-                          role: "user",
-                          kind: "message",
-                          text: "Run the tests",
-                          ...(queueState === "queued"
-                            ? { queued: true, queue_index: 1 }
-                            : {}),
-                          sent_at: "2026-01-01T00:00:00Z",
-                        },
-                      ],
+                entries: [
+                  {
+                    id: "m1",
+                    role: "user",
+                    kind: "message",
+                    text: "Run the tests",
+                    queued: hasQueue,
+                    sent_at: "2026-01-01T00:00:00Z",
+                  },
+                ],
               };
       },
     };
@@ -148,8 +124,13 @@ if (process.env.ROAMGATE_PANE_CHAT_DOM_TEST !== "1") {
       );
     const click = (element: HTMLElement) =>
       React.act(async () => element.click());
+    const manageQueue = () =>
+      Array.from(container.querySelectorAll("button")).find(
+        (item) => item.textContent?.trim() === "Manage queue in terminal",
+      );
     try {
       await render("working");
+      expect(manageQueue()).toBeUndefined();
       expect(container.textContent).toContain("Run the tests");
       expect(container.querySelector(".is-pane-chat")).not.toBeNull();
       // The History drawer's own controls stay in the History drawer.
@@ -180,29 +161,19 @@ if (process.env.ROAMGATE_PANE_CHAT_DOM_TEST !== "1") {
       expect(container.querySelector(".agent-chat-prompt")).toBeNull();
       expect(container.querySelector(".agent-chat-activity")).toBeNull();
 
-      const realNow = Date.now;
-      Date.now = () => now;
-      try {
-        queueState = "queued";
-        queueRevision += 1;
-        await render("working", "queue-timeout");
-        await click(button("Edit this queued message")!);
-        // An executed message also disappears. No deletion or resubmission.
-        expect(queueKeys).toEqual(["\x1b[A"]);
-
-        returnQueue = true;
-        queueState = "queued";
-        queueRevision += 1;
-        await render("working", "queue-recalled");
-        await click(button("Edit this queued message")!);
-        expect(queueKeys[1]).toBe("\x1b[A");
-        expect(queueKeys[2]).toBe("\x7f\x1b[3~".repeat(4));
-        expect(container.querySelector("textarea")?.value).toBe(
-          "Run the tests",
-        );
-      } finally {
-        Date.now = realNow;
-      }
+      hasQueue = true;
+      await render("working", "queued");
+      expect(container.textContent).toContain("Queued");
+      onKeys.mockClear();
+      onShowTerminal.mockClear();
+      terminalCalls.length = 0;
+      await click(manageQueue()!);
+      expect(onShowTerminal).toHaveBeenCalledTimes(1);
+      expect(onKeys).not.toHaveBeenCalled();
+      expect(terminalCalls).toEqual([]);
+      hasQueue = false;
+      await render("working", "queue-empty");
+      expect(manageQueue()).toBeUndefined();
 
       // Two blocked agents side by side: their questions show as buttons,
       // and a key typed with nothing focused answers the active pane only.

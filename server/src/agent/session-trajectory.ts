@@ -329,12 +329,7 @@ function projectCodexTrajectory(
   return createTrajectory("codex", file, records, steps);
 }
 
-type ClaudeQueued = {
-  content: string;
-  timestamp: string;
-  shown: boolean;
-  record: number;
-};
+type ClaudeQueued = { content: string };
 
 /**
  * A queued message as Claude Code may write it again when it takes it out:
@@ -347,14 +342,16 @@ function queuedKey(content: string) {
     : content;
 }
 
-/** Takes the queued message written as content out. */
-function takeQueued(queue: ClaudeQueued[], content: string) {
+/** Takes the queued message written as `content` out; false if none is. */
+function takeQueued(queue: ClaudeQueued[], content: string): boolean {
   let at = queue.findIndex((queued) => queued.content === content);
   if (at < 0) {
     const key = queuedKey(content);
     at = queue.findIndex((queued) => queuedKey(queued.content) === key);
   }
-  return at < 0 ? undefined : queue.splice(at, 1)[0];
+  if (at < 0) return false;
+  queue.splice(at, 1);
+  return true;
 }
 
 /**
@@ -387,34 +384,25 @@ function projectClaudeTrajectory(
   // waits. Task notifications and other sessions' messages queue too: kept,
   // not shown. A dequeue does not say which it takes, nor always the
   // oldest: the turn's user record that follows does (dequeueQueued).
-  const queue: ClaudeQueued[] = [];
-  let recalled: number[] = [];
+  const queue: { content: string; timestamp: string; shown: boolean }[] = [];
   let dequeued = 0;
   records.forEach((record, index) => {
     const timestamp = messageTime(record, file.mtimeMs, index);
     const type = stringValue(record.type);
     if (type === "queue-operation") {
       const content = stringValue(record.content);
-      const operation = stringValue(record.operation);
-      if (operation !== "popAll") recalled = [];
-      switch (operation) {
+      switch (stringValue(record.operation)) {
         case "enqueue":
           queue.push({
             content,
             timestamp,
-            record: index,
             shown: !!content.trim() && !/^\s*<[a-z-]+[\s>]/i.test(content),
           });
           break;
         case "remove":
+        case "popAll":
           takeQueued(queue, content);
           break;
-        case "popAll": {
-          const entry = takeQueued(queue, content);
-          if (entry) recalled.push(entry.record);
-          else recalled = [];
-          break;
-        }
         case "dequeue":
           dequeued += 1;
           break;
@@ -429,7 +417,6 @@ function projectClaudeTrajectory(
       const origin = isRecord(attachment.origin) ? attachment.origin : {};
       if (attachment.type !== "queued_command" || origin.kind !== "human")
         return;
-      recalled = [];
       const text = cleanMessageText(textFromContent(attachment.prompt));
       if (text)
         steps.push({
@@ -440,7 +427,6 @@ function projectClaudeTrajectory(
         });
       return;
     }
-    if (type === "user") recalled = [];
     if (type !== "user" && type !== "assistant" && type !== "system") return;
     const message = isRecord(record.message) ? record.message : record;
     const role = stringValue(message.role) || type;
@@ -568,26 +554,17 @@ function projectClaudeTrajectory(
   });
   // Taken for a turn not written yet: the oldest, as a guess, until it is.
   queue.splice(0, dequeued);
-  for (const { content, timestamp, shown, record } of queue) {
+  for (const { content, timestamp, shown } of queue) {
     const text = shown ? cleanMessageText(content) : "";
     if (text)
       steps.push({
         timestamp,
         source: "user",
         message: text,
-        extra: {
-          record_type: "queue-operation",
-          queued: true,
-          queue_index: record,
-        },
+        extra: { record_type: "queue-operation", queued: true },
       });
   }
-  const trajectory = createTrajectory("claude", file, records, steps);
-  trajectory.extra = {
-    ...trajectory.extra,
-    claude_queue: { pending: queue.map((entry) => entry.record), recalled },
-  };
-  return trajectory;
+  return createTrajectory("claude", file, records, steps);
 }
 
 function projectKimiTrajectory(

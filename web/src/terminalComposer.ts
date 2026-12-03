@@ -200,6 +200,22 @@ export function terminalComposerDraftKey(
   ]);
 }
 
+/** Include drafts whose composer is currently closed or unmounted. */
+export function hasUnsavedTerminalComposerDraft(): boolean {
+  synchronizeDraftLogout();
+  for (const [key, text] of drafts) {
+    const saved = draftStorageKeys.get(key);
+    // Session storage shadows local storage after a reload.
+    if (
+      !saved ||
+      (roamgateSessionStorage.getItem(saved) ??
+        roamgateLocalStorage.getItem(saved)) !== text
+    )
+      return true;
+  }
+  return false;
+}
+
 export function readTerminalComposerDraft(key: string): string {
   synchronizeDraftLogout();
   return drafts.get(key) ?? "";
