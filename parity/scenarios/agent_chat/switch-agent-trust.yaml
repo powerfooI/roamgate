@@ -1,0 +1,150 @@
+name: switching agents in a folder trusted in one shares the trust with the other
+family: agent_chat
+description: >
+  The work folder is trusted in Claude Code (.claude.json), not in AGY.
+  The chat switches from Claude to AGY: before AGY starts, Roamgate gives
+  AGY's settings.json the folder in trustedWorkspaces (its other keys
+  kept, Claude's file untouched), so AGY does not ask; the folder is on
+  Roamgate's list of this machine, from Claude. Removed from the list in
+  Settings, it is untrusted in Claude's store too. Codex's config keeps
+  its comments.
+# Conversation mode's pane holder is typed into the pane's POSIX shell (sh,
+# bash, zsh or fish, with job control), which a Windows pane does not have.
+platforms: [linux, macos]
+server:
+  herdr:
+    workspaces: [{ workspace_id: w1, label: work }]
+    panes: [{ pane_id: p1, workspace_id: w1, cwd: "${ROOT}/work" }]
+    agents:
+      - pane_id: p1
+        agent: claude
+        agent_status: idle
+        cwd: "${ROOT}/work"
+        agent_session:
+          {
+            source: claude,
+            agent: claude,
+            kind: id,
+            value: 11111111-2222-4333-8444-555555555555,
+          }
+    terminals:
+      p1: { args: [--model, opus] }
+  files:
+    "${ROOT}/work/.keep": ""
+    .claude.json:
+      json:
+        {
+          hasCompletedOnboarding: true,
+          numStartups: 3,
+          projects:
+            {
+              "${ROOT}/work":
+                { hasTrustDialogAccepted: true, allowedTools: [] },
+            },
+        }
+    .gemini/antigravity-cli/settings.json:
+      json: { colorScheme: dark, model: "Gemini 4 Neon (High)" }
+    .codex/config.toml: "# mine\nmodel = \"gpt-5.5\"\n"
+  fakes:
+    claude:
+      default_turn:
+        - {
+            type: result,
+            subtype: success,
+            is_error: false,
+            result: Claude answered,
+            session_id: "{{session_id}}",
+          }
+    agy:
+      session_id: 22222222-3333-4444-8555-666666666666
+      default_turn:
+        - {
+            jsonrpc: "2.0",
+            method: session/update,
+            params:
+              {
+                sessionId: "{{session_id}}",
+                update:
+                  {
+                    sessionUpdate: agent_message_chunk,
+                    content: { type: text, text: AGY answered },
+                  },
+              },
+          }
+steps:
+  - login: {}
+  - connect: {}
+  - expect_log:
+      { contains: "agent socket listening key=@local", within_ms: 10000 }
+  - call: agent_chat.handover
+    id: handover
+    no_wait: true
+    params: { pane_id: p1, to: conversation }
+  - await: handover
+    advance_every: 200
+    within_ms: 30000
+    reply: { ok: true, owner: conversation }
+  - call: agent_chat.switch_agent
+    id: to-agy
+    no_wait: true
+    params: { pane_id: p1, agent: agy, reason: manual }
+  - await: to-agy
+    advance_every: 200
+    within_ms: 30000
+    reply: { ok: true, from_agent: claude, agent: agy }
+  - expect_log: { contains: "trusted folders shared", within_ms: 10000 }
+  # AGY's own settings got the folder (its real path), the rest kept.
+  - assert_file:
+      path: .gemini/antigravity-cli/settings.json
+      json:
+        $exact: true
+        colorScheme: dark
+        model: "Gemini 4 Neon (High)"
+        trustedWorkspaces: { $len: 1 }
+  - sh: python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); p=d["projects"][sys.argv[2]]; print(d["hasCompletedOnboarding"], d["numStartups"], p["hasTrustDialogAccepted"], p["allowedTools"])' "${HOME}/.claude.json" "${ROOT}/work"
+    expect: { exit: 0, stdout: "True 3 True []\n" }
+  - assert_file:
+      { path: .codex/config.toml, text: "# mine\nmodel = \"gpt-5.5\"\n" }
+  - fake_calls: { program: agy, argv_match: "^acp --stdio$", count: 1 }
+  # Roamgate's list of this machine: the folder, first seen in Claude (and,
+  # where the folder's real path differs, that path from AGY).
+  - call: settings.trusted_folders.get
+    params: {}
+    reply:
+      folders:
+        {
+          $contains:
+            [{ path: "${ROOT}/work", from: claude, added_at: "{{integer}}" }],
+        }
+      pending_removal: []
+  # Turned off: nothing is shared any more, the list stays.
+  - call: settings.conversation.update
+    params: { share_trust: false }
+    reply: { share_trust: false }
+  - call: settings.conversation.update
+    params: { share_trust: true }
+    reply: { share_trust: true }
+  - call: settings.trusted_folders.remove
+    params: { path: 3 }
+    error: { message: settings.trusted_folders.remove takes only a path }
+  - call: settings.trusted_folders.remove
+    params: { path: "${ROOT}/work" }
+    reply: { folders: "{{array}}", pending_removal: [] }
+  - sh: python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["hasCompletedOnboarding"], d["projects"][sys.argv[2]]["hasTrustDialogAccepted"])' "${HOME}/.claude.json" "${ROOT}/work"
+    expect: { exit: 0, stdout: "True False\n" }
+  - call: settings.trusted_folders.get
+    params: { extra: 1 }
+    error: { message: settings.trusted_folders.get takes no parameters }
+contract_exceptions:
+  - {
+      surface: rpc.request,
+      name: settings.trusted_folders.remove,
+      kind: mismatch,
+      reason: "a refused remove on purpose: its path is not a string",
+    }
+  - {
+      surface: rpc.request,
+      name: settings.trusted_folders.get,
+      kind: mismatch,
+      reason: "a refused get on purpose: it takes no parameters",
+    }

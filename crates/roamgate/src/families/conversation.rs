@@ -248,14 +248,14 @@ struct ReverseCalls {
 
 /// The front's SSH argv for a connection's host, with the command where
 /// `PLACEHOLDER` stands.
-struct SshArgv {
+pub(crate) struct SshArgv {
     template: Vec<String>,
 }
 
 const PLACEHOLDER: &str = "__roamgate_conversation_command__";
 
 impl SshArgv {
-    fn argv(&self, command: &str) -> Vec<String> {
+    pub(crate) fn argv(&self, command: &str) -> Vec<String> {
         self.template
             .iter()
             .map(|word| word.replace(PLACEHOLDER, command))
@@ -263,16 +263,79 @@ impl SshArgv {
     }
 }
 
+/// A connection's host as the front describes it (`conversation.host
+/// {op: "connection"}`), and its SSH argv when it is reached over SSH.
+pub(crate) async fn connection_host(
+    cx: &FamilyContext,
+    connection_id: Option<&str>,
+) -> Result<(Value, Option<Arc<SshArgv>>), RpcError> {
+    let mut args = json!({"op": "connection"});
+    if let Some(id) = connection_id {
+        args["connection_id"] = json!(id);
+    }
+    let info = cx.reverse("conversation.host", args).await?;
+    let id = str_of(&info, "connection_id").to_owned();
+    if !info["ssh"].as_bool().unwrap_or(false) {
+        return Ok((info, None));
+    }
+    let argv = cx
+        .reverse(
+            "conversation.host",
+            json!({"op": "ssh_argv", "connection_id": id, "command": PLACEHOLDER, "tag": "agent_chat"}),
+        )
+        .await?;
+    let template: Vec<String> = argv
+        .as_array()
+        .map(|words| {
+            words
+                .iter()
+                .filter_map(|word| word.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok((info, Some(Arc::new(SshArgv { template }))))
+}
+
 async fn run_argv(argv: Vec<String>, timeout: Duration) -> Result<(i32, Vec<u8>), String> {
+    run_argv_input(argv, None, timeout).await
+}
+
+/// Runs a command, `input` its stdin (none: closed): its exit code and
+/// output.
+pub(crate) async fn run_argv_input(
+    argv: Vec<String>,
+    input: Option<Vec<u8>>,
+    timeout: Duration,
+) -> Result<(i32, Vec<u8>), String> {
+    use tokio::io::AsyncWriteExt;
     let (program, args) = argv.split_first().ok_or("empty command")?;
     let mut command = tokio::process::Command::new(program);
     command
         .args(args)
-        .stdin(std::process::Stdio::null())
+        .stdin(if input.is_some() {
+            std::process::Stdio::piped()
+        } else {
+            std::process::Stdio::null()
+        })
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
         .kill_on_drop(true);
-    match tokio::time::timeout(timeout, command.output()).await {
+    let run = async {
+        let mut child = command.spawn().map_err(|error| error.to_string())?;
+        if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
+            stdin
+                .write_all(&input)
+                .await
+                .map_err(|error| error.to_string())?;
+        }
+        child
+            .wait_with_output()
+            .await
+            .map_err(|error| error.to_string())
+    };
+    match tokio::time::timeout(timeout, run).await {
         Ok(Ok(output)) => Ok((output.status.code().unwrap_or(-1), output.stdout)),
-        Ok(Err(error)) => Err(error.to_string()),
+        Ok(Err(error)) => Err(error),
         Err(_) => Err("timed out".into()),
     }
 }
@@ -526,33 +589,9 @@ async fn build_connection(
     cx: &FamilyContext,
     connection_id: Option<&str>,
 ) -> Result<(String, Arc<Connection>), RpcError> {
-    let mut args = json!({"op": "connection"});
-    if let Some(id) = connection_id {
-        args["connection_id"] = json!(id);
-    }
-    let info = cx.reverse("conversation.host", args).await?;
+    let (info, ssh_argv) = connection_host(cx, connection_id).await?;
     let id = str_of(&info, "connection_id").to_owned();
-    let ssh = info["ssh"].as_bool().unwrap_or(false);
-    let ssh_argv = if ssh {
-        let argv = cx
-            .reverse(
-                "conversation.host",
-                json!({"op": "ssh_argv", "connection_id": id, "command": PLACEHOLDER, "tag": "agent_chat"}),
-            )
-            .await?;
-        let template: Vec<String> = argv
-            .as_array()
-            .map(|words| {
-                words
-                    .iter()
-                    .filter_map(|word| word.as_str().map(str::to_owned))
-                    .collect()
-            })
-            .unwrap_or_default();
-        Some(Arc::new(SshArgv { template }))
-    } else {
-        None
-    };
+    let ssh = ssh_argv.is_some();
     let generation = info["generation"].as_u64();
     let slot: Arc<Mutex<Option<ConversationService>>> = Arc::new(Mutex::new(None));
     let teller = Teller::new(cx.clone(), id.clone(), slot.clone());
@@ -985,6 +1024,17 @@ async fn build_connection(
         }));
     }
     {
+        let cx = cx.clone();
+        let id = id.clone();
+        options.ensure_trust = Some(Arc::new(
+            move |agent: String, cwd: String, env: Vec<(String, String)>| {
+                let cx = cx.clone();
+                let id = id.clone();
+                Box::pin(async move { ensure_trust(&cx, &id, &agent, &cwd, env).await })
+            },
+        ));
+    }
+    {
         let connection = id.clone();
         options.log = Some(Arc::new(move |message: &str, fields: Obj| {
             let fields = Value::Object(fields);
@@ -1002,6 +1052,43 @@ async fn build_connection(
             teller,
         }),
     ))
+}
+
+/// The longest an agent's start waits for its folder's trust.
+const TRUST_WAIT: Duration = Duration::from_secs(20);
+
+/// Shares the folder's trust with the agent about to start there
+/// ([`super::trust::pass`]), when sharing is on; logs what it did.
+pub(crate) async fn ensure_trust(
+    cx: &FamilyContext,
+    connection_id: &str,
+    agent: &str,
+    cwd: &str,
+    env: Vec<(String, String)>,
+) {
+    let Some(start) = super::trust::start_request(agent, cwd, env) else {
+        return;
+    };
+    if !super::trust::sharing(cx).await {
+        return;
+    }
+    let pass = tokio::time::timeout(
+        TRUST_WAIT,
+        super::trust::pass(cx, connection_id, Some(start)),
+    );
+    match pass.await {
+        Ok(Ok(report)) => {
+            if let Some(fields) = super::trust::describe(&report) {
+                tracing::info!(target: "bridge", connection = %connection_id, agent, cwd, fields = %fields, "trusted folders shared");
+            }
+        }
+        Ok(Err(error)) => {
+            tracing::info!(target: "bridge", connection = %connection_id, agent, cwd, error = %error, "trusted folders not shared");
+        }
+        Err(_) => {
+            tracing::info!(target: "bridge", connection = %connection_id, agent, cwd, "trusted folders not shared: too slow");
+        }
+    }
 }
 
 fn local_of(info: &Value) -> Option<LocalHolder> {
@@ -1209,6 +1296,32 @@ async fn internal(
             str_of(params, "data"),
         ),
         "holder_handback" => Value::Object(service.holder_handback(pane).await),
+        "ensure_trust" => {
+            // A profile's terminal launch: the pane's folder, as Herdr says.
+            let id = str_of(params, "connection_id");
+            let cwd = cx
+                .reverse(
+                    "herdr.call",
+                    json!({
+                        "connection_id": id,
+                        "method": "pane.get",
+                        "params": {"pane_id": pane},
+                        "timeout_ms": 2000,
+                    }),
+                )
+                .await
+                .ok()
+                .and_then(|result| result["pane"]["cwd"].as_str().map(str::to_owned))
+                .unwrap_or_default();
+            let env: Vec<(String, String)> = params["env"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .filter_map(|(key, value)| Some((key.clone(), value.as_str()?.to_owned())))
+                .collect();
+            ensure_trust(cx, id, str_of(params, "agent"), &cwd, env).await;
+            json!({"ok": true})
+        }
         "prompt" => json!(
             service
                 .prompt(

@@ -58,6 +58,7 @@ import { ClaudeModSettings } from "./ClaudeModSettings";
 import { AgentAutoRenameSettings } from "./AgentAutoRenameSettings";
 import { ClaudeStartSettings } from "./ClaudeStartSettings";
 import { ConversationIdleSettings } from "./ConversationIdleSettings";
+import { TrustedFoldersSettings } from "./TrustedFoldersSettings";
 import { useNodeHome } from "./NodeHomeStatus";
 import { LimitResumeSettings } from "./LimitResumeSettings";
 import { AgentProfilesSettings } from "./AgentProfilesSettings";
@@ -868,6 +869,12 @@ export function ConfigurationDialog({
                   />
                   <ConversationIdleSettings
                     key={`idle-stop-${connectionClientScopeKey(
+                      connectionClient,
+                      connectionClient.serverRuntimeGeneration,
+                    )}`}
+                  />
+                  <TrustedFoldersSettings
+                    key={`trusted-folders-${connectionClientScopeKey(
                       connectionClient,
                       connectionClient.serverRuntimeGeneration,
                     )}`}

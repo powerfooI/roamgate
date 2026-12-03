@@ -92,6 +92,7 @@ steps:
         idle_stop_minutes: 45,
         permission_timeout_seconds: 900,
         permission_reviewer: true,
+        share_trust: true,
         reviewer_rules:
           { environment: [], allow: [], soft_deny: [], hard_deny: [] },
         $exact: true,

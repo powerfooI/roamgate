@@ -233,11 +233,29 @@ async fn socket(layer: &Arc<Layer>, cx: &FamilyContext, args: &Value) -> Result<
                 .map_err(|error| status_error(error.message, error.status))
         }
         "claudeStart" => claude_start(layer, cx, &input).await,
-        "launch" => Ok(super::launch_registry()
-            .take(&connection_id, &pane_id, &arg(&input, "token"))
-            .map_or(Value::Null, |spec| {
-                serde_json::to_value(spec).unwrap_or(Value::Null)
-            })),
+        "launch" => {
+            let Some(spec) =
+                super::launch_registry().take(&connection_id, &pane_id, &arg(&input, "token"))
+            else {
+                return Ok(Value::Null);
+            };
+            // The folder's trust shared with the agent before it starts
+            // (a failure is the core's to log; the launch goes on).
+            if !spec.agent.is_empty() {
+                let _ = call(
+                    cx,
+                    "internal.conversation.ensure_trust",
+                    json!({
+                        "connection_id": connection_id,
+                        "pane_id": pane_id,
+                        "agent": spec.agent,
+                        "env": spec.env,
+                    }),
+                )
+                .await;
+            }
+            Ok(serde_json::to_value(spec).unwrap_or(Value::Null))
+        }
         "hold" => {
             runtime()?;
             let form = form();

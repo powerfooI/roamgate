@@ -48,6 +48,7 @@ roamgate-protocol = { path = "../roamgate-protocol" }
 roamgate-http = { path = "../roamgate-http" }
 roamgate-notify = { path = "../roamgate-notify" }
 roamgate-review = { path = "../roamgate-review" }
+roamgate-trust = { path = "../roamgate-trust" }
 roamgate-channel = { path = "../roamgate-channel" }
 roamgate-voice-server = { path = "../roamgate-voice-server" }
 roamgate-work = { path = "../roamgate-work" }

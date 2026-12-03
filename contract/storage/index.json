@@ -211,6 +211,13 @@
       "description": "GUI and server settings (ROAMGATE_SETTINGS_PATH), with the node pages `roamgate setup node` set up (node_pages); single writer per process",
       "status": "inventoried"
     },
+    "data:trusted-folders.json": {
+      "kind": "data",
+      "used_in": ["crates/roamgate-trust/src/list.rs"],
+      "format": "json",
+      "description": "the folders the user trusted in any agent, shared between them, version 1: {version, hosts: {<connection id>: {folders: [{path, from (claude, codex, agy, pi or roamgate), added_at (epoch ms)}], removed: [<path still to untrust in that machine's agent stores>]}}}; written by the settings family's calls and the conversation family's agent starts in the core process, one change at a time, through a rename; 0600",
+      "status": "inventoried"
+    },
     "data:voice": {
       "kind": "data",
       "used_in": ["server/src/voice/voice-models.ts"],

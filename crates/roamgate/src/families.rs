@@ -25,6 +25,7 @@ pub mod review_socket;
 pub mod settings;
 pub mod standalone;
 pub mod time_report;
+pub mod trust;
 pub mod update;
 pub mod voice;
 pub mod voice_socket;

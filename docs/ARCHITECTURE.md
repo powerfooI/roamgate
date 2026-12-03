@@ -3226,6 +3226,47 @@ asked") and a `permission reviewed` log line (decision, category, reason,
 stages, ms). `conversation.permission_reviewer` (default on) turns it off:
 the op answers null and the user is asked.
 
+### Trusted folders shared between agents
+
+Each agent asks once whether to trust a folder and keeps the answer in its
+own store: Claude Code's `.claude.json` (`projects["<path>"]
+.hasTrustDialogAccepted`; trust is looked up the tree), Codex's
+`config.toml` (`[projects."<path>"] trust_level = "trusted"`; also a
+repository's root, a worktree by its main repository), AGY's
+`.gemini/antigravity-cli/settings.json` (`trustedWorkspaces`; the folder
+itself) and Pi's `trust.json` (`{"<path>": true}`; the nearest entry up the
+tree decides). Roamgate keeps one list per machine (connection id) of the
+folders trusted in any of them, `<data>/trusted-folders.json`
+(crates/roamgate-trust).
+
+A pass over a machine's stores (`roamgate_trust::plan`) first untrusts there
+the folders the user removed in Settings, then adds every folder a store
+trusts to that machine's list, and, for an agent about to start in a folder
+the list covers (the folder, a parent, or a worktree's main repository),
+writes the folder's real path into that agent's stores that do not trust it
+yet: the user's own (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`,
+`PI_CODING_AGENT_DIR` respected), each local account's (Claude's copies,
+so json_sync never drops it; an account's missing store is never made) and
+the starting profile's. Only the entry concerned changes: JSON keeps its
+keys and their order, Codex's TOML its comments and layout (toml_edit), Pi's
+file its sorted layout under Pi's own lock; Claude Code's file is never
+created, and a store that does not parse is neither read nor written. A
+write goes through a temporary file renamed over the file (a link's
+target), its mode kept, and only if the file still holds what was read.
+
+The pass runs before every agent process the conversation service starts
+(`ServiceOptions::ensure_trust`, in the holder spawn: a chat's start,
+switch, resume and restart), before a profile's terminal launch
+(`internal.conversation.ensure_trust`), and when Settings lists the
+connection's folders (`settings.trusted_folders.get`, `.remove`). On this
+machine it reads and writes the files; on an SSH connection it runs over the
+connection's SSH command under `/bin/sh`: one command prints the home, the
+cwd's real path (`pwd -P`), its repository and every store, length-prefixed;
+each write is one more, the new text on stdin, refused (exit 3) unless the
+file's `cksum` is still that of the text read. A pass waits at most 20 s; a
+failure is logged and the start goes on. `conversation.share_trust` (on by
+default) turns it all off but the list itself.
+
 ### Idle stop
 
 `conversation.idle_stop_minutes` (default 30, 0 off) stops idle headless

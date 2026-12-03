@@ -37,6 +37,7 @@ steps:
         idle_stop_minutes: 15,
         permission_timeout_seconds: 900,
         permission_reviewer: true,
+        share_trust: true,
         reviewer_rules:
           { environment: [], allow: [], soft_deny: [], hard_deny: [] },
         $exact: true,
@@ -55,6 +56,7 @@ steps:
         idle_stop_minutes: 15,
         permission_timeout_seconds: 900,
         permission_reviewer: true,
+        share_trust: true,
         reviewer_rules:
           { environment: [], allow: [], soft_deny: [], hard_deny: [] },
         fallback_agent: agy,
@@ -66,6 +68,7 @@ steps:
         idle_stop_minutes: 15,
         permission_timeout_seconds: 900,
         permission_reviewer: true,
+        share_trust: true,
         reviewer_rules:
           { environment: [], allow: [], soft_deny: [], hard_deny: [] },
         fallback_agent: agy,
@@ -78,6 +81,7 @@ steps:
         idle_stop_minutes: 15,
         permission_timeout_seconds: 900,
         permission_reviewer: true,
+        share_trust: true,
         reviewer_rules:
           { environment: [], allow: [], soft_deny: [], hard_deny: [] },
         $exact: true,
@@ -104,10 +108,24 @@ steps:
     reply: { permission_reviewer: false }
   - call: settings.conversation.update
     params: { permission_reviewer: "no" }
-    error: { message: "{{contains:permission_reviewer (a boolean)}}" }
+    error:
+      { message: "{{contains:permission_reviewer and share_trust (booleans)}}" }
   - call: settings.conversation.update
     params: { permission_reviewer: true }
     reply: { permission_reviewer: true }
+  # Folders trusted in one agent are given to the others before they start
+  # there; it can be turned off.
+  - call: settings.conversation.update
+    params: { share_trust: false }
+    reply: { share_trust: false }
+  - call: settings.conversation.get
+    reply: { share_trust: false }
+  - call: settings.conversation.update
+    params: { share_trust: 1 }
+    error: { message: "{{contains:share_trust (booleans)}}" }
+  - call: settings.conversation.update
+    params: { share_trust: true }
+    reply: { share_trust: true }
   # The reviewer's rules: the user's entries added to the built-in ones.
   - call: settings.conversation.update
     params:

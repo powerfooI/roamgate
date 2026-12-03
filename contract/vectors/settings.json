@@ -496,6 +496,7 @@
                 "permission_timeout_seconds": 120,
                 "fallback_agent": "agy",
                 "permission_reviewer": false,
+                "share_trust": false,
                 "reviewer_rules": {
                   "environment": [
                     "  Source control: gitlab.example.com/acme  ",
@@ -548,7 +549,8 @@
               "permission_reviewer": false,
               "reviewer_rules": {
                 "environment": ["Source control: gitlab.example.com/acme"]
-              }
+              },
+              "share_trust": false
             },
             "mr_cache": {
               "running_seconds": 60,

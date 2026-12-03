@@ -171,7 +171,16 @@ pub struct ServiceOptions {
     /// The permission reviewer of a session in a reviewed mode; None:
     /// every permission goes to the user.
     pub review_permission: Option<crate::reviewer::ReviewPermission>,
+    /// Before a new agent process starts in a folder: the folder's trust
+    /// shared with that agent ([`EnsureTrust`]); None: nothing is done.
+    pub ensure_trust: Option<EnsureTrust>,
 }
+
+/// Shares a folder's trust with an agent about to start there: its id,
+/// the folder, and the environment its profile sets. Never fails the
+/// start: it only logs.
+pub type EnsureTrust =
+    Arc<dyn Fn(String, String, Vec<(String, String)>) -> BoxFuture<'static, ()> + Send + Sync>;
 
 /// Reads `path` (relative to the home) on the pane's host, under `home`
 /// when given (an account's own), else the user's: its text, or None
@@ -245,6 +254,7 @@ impl ServiceOptions {
             keep_awake: None,
             read_home_file: None,
             review_permission: None,
+            ensure_trust: None,
         }
     }
 }

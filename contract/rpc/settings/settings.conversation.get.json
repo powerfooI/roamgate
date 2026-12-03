@@ -24,6 +24,9 @@
       "permission_reviewer": {
         "type": "boolean"
       },
+      "share_trust": {
+        "type": "boolean"
+      },
       "reviewer_rules": {
         "type": "object",
         "properties": {
@@ -61,6 +64,7 @@
       "idle_stop_minutes",
       "permission_timeout_seconds",
       "permission_reviewer",
+      "share_trust",
       "reviewer_rules"
     ]
   },

@@ -110,6 +110,60 @@
   background: transparent;
 }
 
+.configuration-modal .trusted-folders {
+  display: grid;
+  gap: 2px;
+  margin: 0 8px 8px 45px;
+  padding: 0;
+  list-style: none;
+}
+
+.configuration-modal .trusted-folder {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.configuration-modal .trusted-folder-path {
+  overflow: hidden;
+  font-family: var(--diff-code-font);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+}
+
+.configuration-modal .trusted-folder-from,
+.configuration-modal .trusted-folders-empty {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.configuration-modal .trusted-folders-empty {
+  margin: 0 8px 8px 45px;
+}
+
+.configuration-modal .trusted-folder-remove {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.configuration-modal .trusted-folder-remove:hover:not(:disabled) {
+  background: var(--border-soft);
+  color: inherit;
+}
+
 .configuration-modal .config-menu-item:hover {
   background: var(--border-soft);
 }

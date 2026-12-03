@@ -6,6 +6,40 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.87
+
+inventory: 1a1592256e6a2dd3b957d347b9da100483a53d947daa2c82dbaf2d8fc6c0c6f9
+
+Folders trusted in one agent are shared with the others, so switching
+agents in a folder never asks to trust it again.
+
+- rpc `settings.trusted_folders.get` (new, connection scope): the
+  connection's machine's trusted folders (`folders: [{path, from, added_at}]`,
+  `from` the agent a folder was first seen trusted in, or `roamgate`), the
+  folders removed and still to be untrusted there (`pending_removal`), and
+  `error` when the pass over its stores failed (the list as it was kept).
+  When `conversation.share_trust` is on, a pass over the machine's stores
+  (locally, or over the connection's SSH command) first brings the list up
+  to date. No parameters. Family: settings.
+- rpc `settings.trusted_folders.remove {path}` (new): the folder off the
+  list and untrusted in every agent store of that machine (now when sharing
+  is on and the machine is reachable, else at its next pass); the same
+  reply. Family: settings.
+- rpc `settings.conversation.get` / `.update`: new `share_trust` (boolean,
+  on by default; off: no agent store is read or written). Family: settings.
+- storage `data:trusted-folders.json` (new): the list, per connection.
+- wire `internal.conversation.ensure_trust {connection_id, pane_id, agent,
+  env}` (new): before a profile's terminal launch, the pane's folder shared
+  with the agent's stores. Before every agent process the conversation
+  service starts (start, switch, resume, restart), the same pass runs for
+  the session's folder: when the list covers it (the folder, a parent, or a
+  worktree's main repository), its real path is written into the starting
+  agent's stores that do not trust it yet (Claude Code's `.claude.json`
+  `projects[path].hasTrustDialogAccepted`, every local account's copy too;
+  Codex's `config.toml` `[projects."<path>"] trust_level`, comments kept;
+  AGY's settings.json `trustedWorkspaces`; Pi's `trust.json`), only if the
+  file still holds what was read. Family: conversation.
+
 ## 1.86
 
 inventory: 36f33eb19e78972ba83e00a97ad667a1e289157977a39fe9e9c50b3c5bc7d378

@@ -1253,7 +1253,13 @@ limit](docs/DEPLOYMENT.md#resuming-after-a-usage-limit).
   session resumed. Messages sent meanwhile go to it after; each agent keeps
   its own terminal flags. An agent the session's host does not have is
   shown as **Not installed on** that host and cannot be picked; the
-  running agent is never stopped for it. **At a usage limit** (Configuration >
+  running agent is never stopped for it. **Share trusted folders between
+  agents** (Configuration > Integrations, on by default): a folder you
+  trusted in Claude, Codex, AGY or Pi (or a folder above it, or a
+  worktree's main repository) is marked trusted in the agent Roamgate starts
+  or switches to there, so it does not ask again, on every machine; the
+  list of each machine's trusted folders is there too, and **Remove**
+  untrusts one in every agent of that machine. **At a usage limit** (Configuration >
   Integrations, **Wait** by default): a conversation that hits its usage
   limit continues on the agent chosen there instead of waiting for the
   reset, which is then not resumed (an agent the host does not have is

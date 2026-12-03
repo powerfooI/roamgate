@@ -338,6 +338,9 @@ fn normalize_conversation(raw: Option<&Value>) -> Option<Value> {
         }
         kept.insert("reviewer_rules".into(), Value::Object(slots));
     }
+    if let Some(share) = object.get("share_trust").and_then(Value::as_bool) {
+        kept.insert("share_trust".into(), Value::Bool(share));
+    }
     Some(Value::Object(kept))
 }
 
@@ -870,6 +873,16 @@ impl Settings {
             .and_then(|rules| rules.get(slot))
             .and_then(reviewer_rule_entries)
             .unwrap_or_default()
+    }
+
+    /// Whether the folders trusted in one agent are given to the others
+    /// before they start there (on by default).
+    pub fn conversation_share_trust(&self) -> bool {
+        self.0
+            .get("conversation")
+            .and_then(|conversation| conversation.get("share_trust"))
+            .and_then(Value::as_bool)
+            .unwrap_or(true)
     }
 
     /// The agent a conversation that hit its usage limit moves to, if

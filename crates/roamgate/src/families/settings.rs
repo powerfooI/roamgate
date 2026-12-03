@@ -171,6 +171,15 @@ impl CoreFamily for SettingsFamily {
         let writer = self.writer(&cx);
         Box::pin(async move {
             let method = call.method.as_str();
+            if method.starts_with("settings.trusted_folders.") {
+                return super::trust::rpc(
+                    &cx,
+                    method,
+                    &call.params,
+                    call.ctx.connection_id.as_deref(),
+                )
+                .await;
+            }
             let service = writer?;
             if !RPC_METHODS.contains(&method) {
                 return Err(RpcError::with_code(

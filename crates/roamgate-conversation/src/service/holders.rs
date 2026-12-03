@@ -315,6 +315,15 @@ impl Inner {
             .resume_profile_for(&spawn.session_id, agent)
             .and_then(|command| command.model.clone());
         let profile = self.profile_of_for(&spawn.pane_id, &spawn.session_id, agent)?;
+        if !spawn.attach_only
+            && let Some(ensure) = &self.options.ensure_trust
+        {
+            let env = profile
+                .as_ref()
+                .map(|profile| profile.env.clone())
+                .unwrap_or_default();
+            ensure(agent.to_owned(), spawn.cwd.clone(), env).await;
+        }
         let hints = if spawn.attach_only {
             CodecHints::default()
         } else {
