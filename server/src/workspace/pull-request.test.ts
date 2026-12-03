@@ -876,6 +876,39 @@ describe("PR/MR status", () => {
         expect(result.request?.number).toBe(7);
       });
     }
+    test("uses the push URL for the source and the fetch URL for the target", async () => {
+      const f = fixture("gitlab", {
+        remoteOutput: [
+          "origin\tgit@gitlab.com:team/project.git (fetch)",
+          "origin\tgit@gitlab.com:alice/project.git (push)",
+        ].join("\n"),
+        override: (command) => {
+          if (command.includes("'for-each-ref'"))
+            return ok(
+              "refs/heads/feature/card\0origin\0refs/heads/different-branch\0\n",
+            );
+          if (command.includes("'projects/alice%2Fproject'"))
+            return ok({ id: 1, path_with_namespace: "alice/project" });
+          if (command.includes("'projects/team%2Fproject/merge_requests?"))
+            return ok([glMR]);
+          if (command.includes("'projects/team%2Fproject'"))
+            return ok({ id: 2, path_with_namespace: "team/project" });
+        },
+      });
+      const result = await f.read();
+      expect(result.state).toBe("ready");
+      expect(result.remote).toBe("origin");
+      expect(result.remotes).toEqual([
+        { name: "origin", host: "gitlab.com", repository: "alice/project" },
+      ]);
+      expect(result.request?.number).toBe(7);
+      expect(
+        f.commands
+          .flat()
+          .filter((arg) => arg.includes("source_branch="))
+          .every((arg) => arg.includes("source_branch=feature%2Fcard")),
+      ).toBe(true);
+    });
     test("a branch-specific push remote wins over the default one", async () => {
       const result = await forkFixture({
         config:

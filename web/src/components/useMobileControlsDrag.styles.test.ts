@@ -26,7 +26,7 @@ test("built mobile controls translate only the outer pills or compact stack", as
   if (!css || css.type !== "asset") throw new Error("Missing built stylesheet");
   for (const compact of [false, true]) {
     const browser = new JSDOM(`<html data-layout="mobile"><body>
-    <div class="app"${compact ? " data-mobile-controls-compact" : ""}><div class="mobile-controls-stack">
+    <div class="app" style="--mobile-controls-drag-x: 17px; --mobile-controls-drag-y: 9px"${compact ? " data-mobile-controls-compact" : ""}><div class="mobile-controls-stack">
       <nav class="mobile-nav"></nav>
       <nav class="mobile-nav mobile-workspace-tools"></nav>
       <div class="mobile-terminal-controls">
@@ -51,10 +51,10 @@ test("built mobile controls translate only the outer pills or compact stack", as
       for (const pill of pills) {
         const translate = getComputedStyle(pill).getPropertyValue("translate");
         if (compact) expect(translate).toBe("none");
-        else expect(translate).toContain("--mobile-controls-drag-x");
+        else expect(translate).toBe("17px 9px");
       }
       const translate = getComputedStyle(stack).getPropertyValue("translate");
-      if (compact) expect(translate).toContain("--mobile-controls-drag-x");
+      if (compact) expect(translate).toBe("17px");
       else expect(translate).toBe("none");
     } finally {
       browser.window.close();

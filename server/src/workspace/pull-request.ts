@@ -295,10 +295,23 @@ export async function readPullRequestStatus(
       );
     const remotes = await run(["git", "remote", "-v"]);
     if (remotes.code !== 0) throw new StatusError("git remote -v failed");
+    const fetchRemotes = new Map<string, ReviewRemote | null>();
+    const pushRemotes = new Map<string, ReviewRemote | null>();
     for (const line of remotes.stdout.split(/\r?\n/)) {
-      const match = line.match(/^(\S+)\s+(.+)\s+\(fetch\)$/);
+      const match = line.match(/^(\S+)\s+(.+)\s+\((fetch|push)\)$/);
       if (!match) continue;
-      const remote = parseReviewRemote(match[1], match[2]);
+      const [, name, url, direction] = match;
+      const destinations = direction === "push" ? pushRemotes : fetchRemotes;
+      if (!destinations.has(name))
+        destinations.set(name, parseReviewRemote(name, url));
+    }
+    for (const name of new Set([
+      ...fetchRemotes.keys(),
+      ...pushRemotes.keys(),
+    ])) {
+      const remote = pushRemotes.has(name)
+        ? pushRemotes.get(name)
+        : fetchRemotes.get(name);
       if (remote) result.remotes.push(remote);
     }
     if (!result.remotes.length)
@@ -444,6 +457,7 @@ export async function readPullRequestStatus(
       if (space > 0) settings.set(line.slice(0, space), line.slice(space + 1));
     }
     const tracked = remoteNamed(upstream?.remote);
+    const trackedFetch = upstream ? fetchRemotes.get(upstream.remote) : null;
 
     // The source is where the branch is pushed, chosen as `git push` does:
     // its push remote, then the default push remote, then a remote that has
@@ -489,7 +503,9 @@ export async function readPullRequestStatus(
     // remote's upstream names the provider-side branch, and not when it is
     // the default branch the local one was started from.
     const upstreamBranch =
-      tracked === selected && upstream?.ref.startsWith("refs/heads/")
+      trackedFetch?.host === selected.host &&
+      trackedFetch.repository === selected.repository &&
+      upstream?.ref.startsWith("refs/heads/")
         ? upstream.ref.slice("refs/heads/".length)
         : undefined;
     const sourceBranch =
@@ -519,15 +535,19 @@ export async function readPullRequestStatus(
     // The tracked remote's project is a target too, when it is on the same
     // instance: a fork's requests usually go there.
     let trackedTarget: string | undefined;
-    if (tracked && tracked !== selected) {
-      const target = await forgeFor(tracked.host).catch(() => null);
+    if (
+      trackedFetch &&
+      (trackedFetch.host !== selected.host ||
+        trackedFetch.repository !== selected.repository)
+    ) {
+      const target = await forgeFor(trackedFetch.host).catch(() => null);
       if (
         target &&
         target !== "ambiguous" &&
         target.provider === provider &&
         target.apiHost === apiHost
       )
-        trackedTarget = tracked.repository;
+        trackedTarget = trackedFetch.repository;
     }
     const cli = provider === "github" ? "gh" : "glab";
     const version = await run([cli, "--version"]);

@@ -73,6 +73,11 @@ import {
   SHORTCUT_SETTING_KEY,
 } from "./shortcutPreferences";
 import { isReconnectRetryableError } from "./reconnectRetry";
+import { readableConnections, topologyIsStale } from "./connectionSessions";
+import {
+  showAllConnections,
+  subscribeShowAllConnections,
+} from "./showAllConnections";
 import { publishLastStepCompletion } from "./lastStepCompletionStore";
 import { timeLatency } from "./latencyDebug";
 import {
@@ -112,6 +117,11 @@ export interface ServerSessionState {
   recentPaneIds: string[];
   /** A plugin's session-modal floating pane (e.g. Herdr Float), if open. */
   popup: PopupInfo | null;
+  /**
+   * Asked to open or close, Herdr not having said so yet: the overlay shows
+   * the move at once.
+   */
+  popupMoving: "opening" | "closing" | null;
   error: string | null;
   pendingFocusWorkspaceId: string | null;
   pendingFocusWorkspaceSeq: number;
@@ -261,6 +271,7 @@ export function emptyServerSessionState(
     selectedPaneId: null,
     recentPaneIds: [],
     popup: null,
+    popupMoving: null,
     error: null,
     pendingFocusWorkspaceId: null,
     pendingFocusWorkspaceSeq: 0,
@@ -430,6 +441,7 @@ function serverSessionFromState(snapshot: State): ServerSessionState {
     selectedPaneId: snapshot.selectedPaneId,
     recentPaneIds: snapshot.recentPaneIds,
     popup: snapshot.popup,
+    popupMoving: null,
     error: snapshot.error,
     pendingFocusWorkspaceId: snapshot.pendingFocusWorkspaceId,
     pendingFocusWorkspaceSeq: snapshot.pendingFocusWorkspaceSeq,
@@ -775,11 +787,14 @@ function reloadWhenUpdatedServerIsReady(
 
 export function terminalNavigationLoading(s: State): boolean {
   return (
-    s.status === "connected" &&
     !s.connectionPaused &&
     !s.error &&
-    (!!s.pendingFocusWorkspaceId ||
-      (!s.layout && s.panes.some((pane) => pane.pane_id === s.selectedPaneId)))
+    (s.status === "connecting" ||
+      (s.status === "connected" &&
+        (!s.lastRefresh ||
+          !!s.pendingFocusWorkspaceId ||
+          (!s.layout &&
+            s.panes.some((pane) => pane.pane_id === s.selectedPaneId)))))
   );
 }
 
@@ -1659,6 +1674,146 @@ async function refreshBridgeStatus() {
   }
 }
 
+/**
+ * Keeps every other connection's topology (workspaces, tabs, panes, agents)
+ * in its own `sessionsByConnectionId` entry, the same shape the displayed
+ * connection keeps at the top level, so views can treat all connections
+ * alike. Only while the "show all connections" view is on: with it off,
+ * nothing reads another connection and nothing is fetched. Layout,
+ * selection, and terminals stay with the displayed connection; switching to
+ * another one restores its session and the regular refresh fills the rest.
+ */
+const topologyRefreshing = new Set<string>();
+const topologyQueued = new Set<string>();
+const topologyTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function readingAllConnections() {
+  return (
+    showAllConnections() &&
+    !state.connectionPaused &&
+    state.status === "connected"
+  );
+}
+
+function readableConnection(connectionId: string) {
+  return readableConnections(state.connections, state.activeConnectionId).find(
+    (connection) => connection.id === connectionId,
+  );
+}
+
+async function refreshConnectionTopology(connectionId: string) {
+  if (!readingAllConnections()) return;
+  const connection = readableConnection(connectionId);
+  if (!connection) return;
+  if (topologyRefreshing.has(connectionId)) {
+    topologyQueued.add(connectionId);
+    return;
+  }
+  topologyRefreshing.add(connectionId);
+  const generation = connection.generation;
+  // Only publish into the runtime this read was issued against, and never
+  // over the displayed connection, whose top-level state is authoritative.
+  const stillReadable = () =>
+    readingAllConnections() &&
+    readableConnection(connectionId)?.generation === generation;
+  try {
+    let error: string | null = null;
+    let topology: Pick<
+      ServerSessionState,
+      "navigationMode" | "workspaces" | "tabs" | "panes"
+    > | null = null;
+    try {
+      const [wsRes, tabRes, paneRes, agentRes] = await Promise.all([
+        bridge.readConnection(connectionId, "workspace.list"),
+        bridge.readConnection(connectionId, "tab.list"),
+        bridge.readConnection(connectionId, "pane.list"),
+        // Older servers may omit agent metadata; topology still works.
+        bridge.readConnection(connectionId, "agent.list").catch(() => null),
+      ]);
+      topology = {
+        navigationMode:
+          wsRes?.navigation_mode === "browser-local"
+            ? "browser-local"
+            : "shared",
+        workspaces: wsRes?.workspaces ?? [],
+        tabs: tabRes?.tabs ?? [],
+        panes: withAgentActivity(paneRes?.panes ?? [], agentRes),
+      };
+    } catch (readError) {
+      error =
+        readError instanceof Error ? readError.message : String(readError);
+    }
+    if (!stillReadable()) return;
+    const previous = state.sessionsByConnectionId[connectionId];
+    const base =
+      previous && previous.serverRuntimeGeneration === generation
+        ? previous
+        : emptyServerSessionState(generation);
+    // A failed read keeps what the connection last reported: it is usually a
+    // transient reconnect, and blanking it would make a live connection look
+    // as if it had lost every workspace.
+    const next: ServerSessionState = topology
+      ? { ...base, ...topology, error: null, lastRefresh: Date.now() }
+      : { ...base, error };
+    if (
+      previous &&
+      jsonDeepEqual(
+        { ...previous, lastRefresh: 0 },
+        { ...next, lastRefresh: 0 },
+      ) &&
+      previous.lastRefresh > 0
+    ) {
+      return;
+    }
+    set({
+      sessionsByConnectionId: {
+        ...state.sessionsByConnectionId,
+        [connectionId]: next,
+      },
+    });
+  } finally {
+    topologyRefreshing.delete(connectionId);
+    if (topologyQueued.delete(connectionId)) {
+      void refreshConnectionTopology(connectionId);
+    }
+  }
+}
+
+/** Coalesces a burst of Herdr events on one connection into a single read. */
+function scheduleConnectionTopologyRefresh(connectionId: string) {
+  if (!readingAllConnections()) return;
+  const pending = topologyTimers.get(connectionId);
+  if (pending) clearTimeout(pending);
+  topologyTimers.set(
+    connectionId,
+    setTimeout(() => {
+      topologyTimers.delete(connectionId);
+      void refreshConnectionTopology(connectionId);
+    }, 150),
+  );
+}
+
+/**
+ * Reads other connections: all of them, or with `staleOnly` just those whose
+ * stored session does not describe their current runtime yet (never read, or
+ * invalidated by a reconnect).
+ */
+function refreshConnectionTopologies(staleOnly = false) {
+  if (!readingAllConnections()) return;
+  for (const connection of readableConnections(
+    state.connections,
+    state.activeConnectionId,
+  )) {
+    if (
+      staleOnly &&
+      !topologyIsStale(connection, state.sessionsByConnectionId[connection.id])
+    ) {
+      continue;
+    }
+    void refreshConnectionTopology(connection.id);
+  }
+}
+
 let metadataTimer: ReturnType<typeof setInterval> | null = null;
 let updateTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -1678,6 +1833,9 @@ function startMetadataPolling() {
     if (state.status === "connected") {
       if (catalogReadyForConnection) scheduleRefresh();
       void refreshBridgeStatus();
+      // Other connections follow their Herdr events; this is only the
+      // backstop, the same one the displayed connection gets.
+      refreshConnectionTopologies();
     }
   }, METADATA_POLL_MS);
 }
@@ -2044,6 +2202,7 @@ function applyConnectionCatalog(result: unknown, requestSeq: number) {
   ) {
     if (!nextActive)
       selectConnectionNow(preferredConnectionId(defaultConnectionId));
+    refreshConnectionTopologies(true);
     return;
   }
 
@@ -2057,6 +2216,9 @@ function applyConnectionCatalog(result: unknown, requestSeq: number) {
   emit();
   if (!nextActive)
     selectConnectionNow(preferredConnectionId(defaultConnectionId));
+  // A connection that just became ready, or reconnected into a new runtime
+  // (which invalidated its stored session), is read right away.
+  refreshConnectionTopologies(true);
 }
 
 async function refreshConnectionCatalog(): Promise<boolean> {
@@ -2362,6 +2524,7 @@ function handleBridgeStatus(s: ConnectionStatus) {
       rearmTerminalAttachmentsAfterCatalog(true);
       void refreshNow();
       void refreshBridgeStatus();
+      refreshConnectionTopologies();
       // Popup state is pushed only on change, so ask once per
       // settled connection.
       void store.watchPopup();
@@ -2381,8 +2544,37 @@ function handlePopupPush(push: PopupStatePush) {
       push.connection_generation,
     )
   ) {
-    set({ popup: push.popup });
+    set({ popup: push.popup, popupMoving: null });
   }
+}
+
+let popupMoveTimer: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * Runs a popup action, showing its move at once; Herdr's popup push, the
+ * action failing or not running, or 5 s ends it.
+ */
+async function movePopup(
+  move: "opening" | "closing",
+  fn: (lease: StoreConnectionLease) => Promise<void>,
+) {
+  const settle = () => {
+    if (state.popupMoving === move) set({ popupMoving: null });
+  };
+  clearTimeout(popupMoveTimer);
+  set({ popupMoving: move });
+  popupMoveTimer = setTimeout(settle, 5000);
+  let ran = false;
+  await action(async (lease) => {
+    ran = true;
+    try {
+      await fn(lease);
+    } catch (error) {
+      settle();
+      throw error;
+    }
+  });
+  if (!ran) settle();
 }
 
 function handleHerdrEvent(event: HerdrEventMsg) {
@@ -2411,6 +2603,18 @@ function handleHerdrEvent(event: HerdrEventMsg) {
       publishLastStepCompletion(event.connection_id, event.data.workspace_id);
     }
     scheduleRefresh();
+    return;
+  }
+  // Every connection's events reach this browser. The displayed one's drive
+  // the refresh above; another's keep its topology current while the
+  // all-connections view reads it, and are dropped otherwise.
+  const connection = readableConnection(event.connection_id);
+  if (
+    connection &&
+    (event.connection_generation === undefined ||
+      event.connection_generation === connection.generation)
+  ) {
+    scheduleConnectionTopologyRefresh(event.connection_id);
   }
 }
 
@@ -2538,6 +2742,7 @@ function navigateBrowser(workspaceId: string, tabId?: string, paneId?: string) {
           ),
           state.panes,
           activeTabId,
+          projected.selectedPaneId,
         );
   set({
     ...projected,
@@ -2720,6 +2925,9 @@ export const store = {
     bridge.onEvent(handleHerdrEvent);
     bridge.onAssistantNotification(notifyRangerTask);
     bridge.onPopup(handlePopupPush);
+    // Turning the all-connections view on reads every other connection now
+    // rather than on its next event; turning it off simply stops reading.
+    subscribeShowAllConnections(() => refreshConnectionTopologies());
     bridge.onControl((control) => {
       if (control.type === "pause_connection") {
         store.pauseConnection(
@@ -2739,6 +2947,7 @@ export const store = {
       bridge.probeConnectionNow();
       void refreshNow();
       void refreshBridgeStatus();
+      refreshConnectionTopologies();
     };
     if (typeof document !== "undefined") {
       document.addEventListener("visibilitychange", () => {
@@ -3184,6 +3393,16 @@ export const store = {
       }
     }
     void store.focusWorkspace(workspaceId);
+  },
+
+  /** Like `jumpToConnectionWorkspace`, landing on one pane of it. */
+  async jumpToConnectionPane(connectionId: string, paneId: string) {
+    if (state.activeConnectionId !== connectionId) {
+      if (!selectConnectionNow(connectionId)) return;
+      await refreshNow(captureConnectionLease());
+      if (state.activeConnectionId !== connectionId) return;
+    }
+    void store.focusPane(paneId);
   },
 
   focusTaskNotificationTarget(target: TaskNotificationTarget) {
@@ -4466,7 +4685,9 @@ export const store = {
 
   /** Close the open popup, if any (Herdr's generic popup.close method). */
   closePopup() {
-    return action((lease) => lease.client.call("popup.close", {}));
+    return movePopup("closing", async (lease) => {
+      await lease.client.call("popup.close", {});
+    });
   },
 
   /**
@@ -4484,7 +4705,7 @@ export const store = {
     actionId: string,
     context: Record<string, unknown> = {},
   ) {
-    return action(async (lease) => {
+    return movePopup(state.popup ? "closing" : "opening", async (lease) => {
       try {
         await lease.client.call("popup.close", {});
         return;
@@ -4536,6 +4757,7 @@ export const __storeTesting = {
   handleBridgeHello,
   handleBridgeStatus,
   handleHerdrEvent,
+  refreshConnectionTopology,
   startUpdatePolling,
   handlePreferenceStorageChange,
   updatePollingActive: () => updateTimer !== null,
@@ -4552,6 +4774,10 @@ export const __storeTesting = {
     refreshingConnectionKeys.clear();
     queuedConnectionKeys.clear();
     gitStatusPushesDuringRefresh.clear();
+    for (const timer of topologyTimers.values()) clearTimeout(timer);
+    topologyTimers.clear();
+    topologyRefreshing.clear();
+    topologyQueued.clear();
     focusActionChain = Promise.resolve();
     taskCompletionTracker.clear();
     state = snapshot;
