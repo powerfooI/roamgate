@@ -342,6 +342,7 @@ pub async fn glab(
                     retry_safe,
                     tag: "review.gitlab",
                     unset: if own_login { &TOKEN_VARIABLES } else { &[] },
+                    guard: "",
                 },
             )
             .await

@@ -387,6 +387,33 @@ async fn counts_later_github_review_threads_in_single_and_batched_reads() {
 }
 
 #[tokio::test]
+async fn an_environment_token_goes_only_to_gh_s_configured_host() {
+    let fake = Fake::sync(|_| fail(1, ""));
+    let local = tools(fake.clone()).context("/repo", None);
+    let remote = tools(fake.clone()).context("/repo", Some("builder".into()));
+    let other = with(&gh_ref(), |r| r.host = "other.example".into());
+    read_github_status(&local, &other).await;
+    read_github_status(&remote, &other).await;
+    let processes = fake.processes.lock().unwrap();
+    let ForgeProcess::Cli { unset, .. } = &processes[0] else {
+        panic!("a CLI on this machine");
+    };
+    assert_eq!(
+        *unset,
+        crate::github_auth::github_cli_unset(Some("other.example"))
+    );
+    // Over SSH, the host's own GH_HOST decides.
+    let ForgeProcess::Ssh { command, .. } = &processes[1] else {
+        panic!("a command over SSH");
+    };
+    assert!(command.contains(&format!(
+        "&& {{ {} ",
+        crate::github_auth::github_cli_token_guard(Some("other.example"))
+    )));
+    assert!(command.ends_with("'auth' 'status' '--hostname' 'other.example'; }"));
+}
+
+#[tokio::test]
 async fn a_host_gh_is_not_logged_in_to_is_never_asked() {
     let (context, calls) = fake_gh(false);
     let status = read_github_status(

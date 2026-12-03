@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use tokio::sync::oneshot;
 
-use super::cli::{ForgeContext, run_forge_script, spawn_gh, truthy};
+use super::cli::{ForgeContext, run_forge_script, spawn_gh_for, truthy};
 use super::gitlab::{
     GlabCall, GlabHost, ReviewCheckout, enter_checkout, find_branch_merge_request, gitlab_host_for,
     glab, glab_host_access, host_name, is_security_project, merge_request_source, read_checkout,
@@ -670,7 +670,8 @@ pub async fn read_gitlab_statuses(
 }
 
 /// gh on the checkout's host for a chip; its own login answers for each
-/// host. The chips' gh calls only read.
+/// host, and a token of the environment only goes to gh's configured host.
+/// The chips' gh calls only read.
 async fn gh(
     context: &ForgeContext,
     argv: Vec<String>,
@@ -689,9 +690,11 @@ async fn gh(
         ..ForgeCall::default()
     };
     let spawn_context = context.clone();
+    let auth_host = host.to_owned();
     let spawn: Spawn = Arc::new(move |full: Vec<String>| {
         let context = spawn_context.clone();
-        Box::pin(async move { spawn_gh(&context, full, true).await })
+        let host = auth_host.clone();
+        Box::pin(async move { spawn_gh_for(&context, &host, full, true).await })
     });
     let mut full = vec!["gh".to_owned()];
     full.extend(argv);

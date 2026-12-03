@@ -237,6 +237,9 @@ pub struct CliOptions<'a> {
     pub retry_safe: bool,
     pub tag: &'a str,
     pub unset: &'a [&'a str],
+    /// Over SSH, a shell guard run before the command (the remote
+    /// environment's own `unset`s; see [`crate::github_auth`]).
+    pub guard: &'a str,
 }
 
 /// A forge CLI on the checkout's host, with `env` set and `unset` removed;
@@ -273,10 +276,18 @@ pub async fn run_forge_cli(
             .collect::<Vec<_>>()
             .join(" ");
         // `glab api` names its project: a removed checkout runs it from home.
-        let command = format!(
-            "{{ cd {} 2>/dev/null || cd; }} && {without}{env} {words}",
-            shell_quote(&context.root)
-        );
+        let command = if options.guard.is_empty() {
+            format!(
+                "{{ cd {} 2>/dev/null || cd; }} && {without}{env} {words}",
+                shell_quote(&context.root)
+            )
+        } else {
+            format!(
+                "{{ cd {} 2>/dev/null || cd; }} && {{ {} {without}{env} {words}; }}",
+                shell_quote(&context.root),
+                options.guard
+            )
+        };
         return runner
             .run(
                 ForgeProcess::Ssh {
@@ -338,6 +349,41 @@ pub async fn spawn_gh(
             retry_safe,
             tag: "forge.github",
             unset: &[],
+            guard: "",
+        },
+    )
+    .await
+}
+
+/// gh on the checkout's host for a call to `host`: a token of the
+/// environment only reaches gh when `host` is its configured one
+/// (`GH_HOST`, else github.com) on the host gh runs on.
+pub async fn spawn_gh_for(
+    context: &ForgeContext,
+    host: &str,
+    argv: Vec<String>,
+    retry_safe: bool,
+) -> Result<ProcessOutput, String> {
+    let unset = if context.host.is_some() {
+        Vec::new()
+    } else {
+        crate::github_auth::github_cli_unset(Some(host))
+    };
+    let unset: Vec<&str> = unset.iter().map(String::as_str).collect();
+    let guard = crate::github_auth::github_cli_token_guard(Some(host));
+    run_forge_cli(
+        context,
+        argv,
+        CliOptions {
+            env: &[
+                ("GH_PROMPT_DISABLED", "1"),
+                ("GIT_TERMINAL_PROMPT", "0"),
+                ("NO_COLOR", "1"),
+            ],
+            retry_safe,
+            tag: "forge.github",
+            unset: &unset,
+            guard: &guard,
         },
     )
     .await

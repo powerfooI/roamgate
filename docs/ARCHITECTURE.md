@@ -1434,7 +1434,10 @@ glab runs and answered `not_signed_in`), and the same fail-closed security
 guard (a security project, a `web_url` not on the asked host, without https,
 or naming another request shows nothing). GitHub goes through gh's own login
 for each host (`gh auth status --hostname`, then one GraphQL query, and the
-review threads past the first hundred a page at a time). Only the
+review threads past the first hundred a page at a time); the environment's
+GitHub tokens (`GH_TOKEN`, `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN`,
+`GITHUB_ENTERPRISE_TOKEN`) are removed unless the request's host is gh's
+configured one (`GH_HOST` where gh runs, else github.com). Only the
 request's own https page is linked. `forge.session` finds the repositories a
 pane's session works in with the review's repository scan (its checkout,
 `subprojects/` on a branch, repositories its agent's record shows it worked

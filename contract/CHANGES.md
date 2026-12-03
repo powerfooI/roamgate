@@ -8,7 +8,7 @@ Rust owner of that family can take it over.
 
 ## 1.83
 
-inventory: 5df98dad8d8f5bb780f3726e6a38b4e73859a0191eeff7f5de0bdcbe4c32803d
+inventory: 36f33eb19e78972ba83e00a97ad667a1e289157977a39fe9e9c50b3c5bc7d378
 
 Agent chats' merge and pull request statuses are kept per checkout.
 
@@ -19,6 +19,11 @@ Agent chats' merge and pull request statuses are kept per checkout.
   workspace's answer is never another's. A GitHub request's `unresolved`
   counts its review threads past the first hundred (read a page at a
   time), and is `null` when a later page cannot be read. Family: forge.
+- env `GH_HOST`: gh's configured host (github.com when unset); a chip's gh
+  call for another host runs without the environment's GitHub tokens
+  (`GH_TOKEN`, `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN`,
+  `GITHUB_ENTERPRISE_TOKEN`), here and over SSH (where the host's own
+  `GH_HOST` decides). Family: forge.
 
 ## 1.82
 
