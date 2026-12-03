@@ -25,7 +25,10 @@ import type {
 } from "./api";
 import { setHttpRouter } from "./httpRoute";
 import {
+  conversationHolds,
   homeSocketUrl,
+  missesSession,
+  paneAgentRead,
   sharesSiteWithHome,
   type NodeAdvertisement,
   nodeServesEvent,
@@ -186,6 +189,13 @@ export class RoutedBridge {
   /** The generation the page sees for the node's connection. */
   private localGeneration = 1;
   private localKey = "";
+  /**
+   * The node's panes conversation mode holds, as the home said: their agent
+   * session reads are the home's.
+   */
+  private readonly heldPanes = new Set<string>();
+  /** The node's panes whose history the page follows, with their params. */
+  private readonly historyWatches = new Map<string, Record<string, unknown>>();
   private homeFailed = false;
   private homeReach: HomeReach = "connecting";
   private homeProbing = false;
@@ -468,27 +478,28 @@ export class RoutedBridge {
           return Promise.reject(new Error("bridge hello is unavailable"));
         if (!leaseHeld())
           return Promise.reject(new Error("connection changed during request"));
-        const target = this.socketFor(connectionId, method);
-        // The home serves it and the page only has the node: from the
-        // node's copy, queued, or refused as the home's, not as a
-        // generation missing.
-        if (this._mode === "node" && target !== this.page)
-          return this.whileHomeAway(method, connectionId, params);
-        if (!runtimeHeld())
-          return Promise.reject(
-            new Error("connection runtime generation is unavailable"),
-          );
-        const real = this.realGeneration(target, connectionId);
-        if (real === null)
-          return Promise.reject(
-            new Error("connection runtime generation is unavailable"),
-          );
-        const answer = target
-          .connection(connectionId, real)
-          .call(method, params, timeoutMs, options);
-        return target === this.home
-          ? this.keepCopy(answer, method, connectionId, params)
-          : answer;
+        return this.sendScoped(connectionId, method, params, (target) => {
+          // The home serves it and the page only has the node: from the
+          // node's copy, queued, or refused as the home's, not as a
+          // generation missing.
+          if (this._mode === "node" && target !== this.page)
+            return this.whileHomeAway(method, connectionId, params);
+          if (!runtimeHeld())
+            return Promise.reject(
+              new Error("connection runtime generation is unavailable"),
+            );
+          const real = this.realGeneration(target, connectionId);
+          if (real === null)
+            return Promise.reject(
+              new Error("connection runtime generation is unavailable"),
+            );
+          const answer = target
+            .connection(connectionId, real)
+            .call(method, params, timeoutMs, options);
+          return target === this.home
+            ? this.keepCopy(answer, method, connectionId, params)
+            : answer;
+        });
       },
       isCurrent: () => this._mode !== "none" && leaseHeld() && runtimeHeld(),
       acceptsServerGeneration: (value: unknown) =>
@@ -529,19 +540,20 @@ export class RoutedBridge {
       );
     if (this._mode === "none")
       return Promise.reject(new Error("bridge hello is unavailable"));
-    const target = this.socketFor(connectionId, method);
-    if (this._mode === "node" && target !== this.page)
-      return this.whileHomeAway(method, connectionId, params);
-    const answer = target.callConnection(
-      connectionId,
-      method,
-      params,
-      timeoutMs,
-      options,
-    );
-    return target === this.home
-      ? this.keepCopy(answer, method, connectionId, params)
-      : answer;
+    return this.sendScoped(connectionId, method, params, (target) => {
+      if (this._mode === "node" && target !== this.page)
+        return this.whileHomeAway(method, connectionId, params);
+      const answer = target.callConnection(
+        connectionId,
+        method,
+        params,
+        timeoutMs,
+        options,
+      );
+      return target === this.home
+        ? this.keepCopy(answer, method, connectionId, params)
+        : answer;
+    });
   }
 
   call(
@@ -751,10 +763,108 @@ export class RoutedBridge {
     return this.nodeGeneration !== null;
   }
 
-  private socketFor(connectionId: string, method: string): Bridge {
+  private socketFor(
+    connectionId: string,
+    method: string,
+    params?: Record<string, unknown>,
+  ): Bridge {
     const home = this.home ?? this.page;
     if (!this.node || connectionId !== this.node.connection_id) return home;
-    return this.nodeRouteUp() && nodeServesMethod(method) ? this.page : home;
+    if (!this.nodeRouteUp() || !nodeServesMethod(method)) return home;
+    const pane = paneAgentRead(method, params);
+    return pane && this.homeHoldsPane(pane) ? home : this.page;
+  }
+
+  /**
+   * Whether the home answers the agent session reads of the node's pane
+   * `pane`: conversation mode holds it, and the page reaches the home.
+   */
+  private homeHoldsPane(pane: string): boolean {
+    return this._mode === "home" && !!this.home && this.heldPanes.has(pane);
+  }
+
+  /**
+   * Sends a call of a connection to the socket that serves it (`send`
+   * sends it to one). On the node's connection, it also learns which panes
+   * conversation mode holds: from the home's chat states, and from an agent
+   * session read the node found no session for and the home did.
+   */
+  private sendScoped(
+    connectionId: string,
+    method: string,
+    params: Record<string, unknown>,
+    send: (target: Bridge) => Promise<any>,
+  ): Promise<any> {
+    const target = this.socketFor(connectionId, method, params);
+    const answer = send(target);
+    if (!this.node || connectionId !== this.node.connection_id) return answer;
+    const pane =
+      typeof params.pane_id === "string" && params.pane_id.length > 0
+        ? params.pane_id
+        : null;
+    if (method === "agent_history.subscribe" && pane)
+      this.historyWatches.set(pane, params);
+    else if (method === "agent_history.unsubscribe" && pane)
+      this.historyWatches.delete(pane);
+    if (method === "agent_chat.state" && pane)
+      return answer.then((state) => {
+        this.setHeld(pane, conversationHolds(state));
+        return state;
+      });
+    const read = paneAgentRead(method, params);
+    const home = this.home;
+    if (!read || target !== this.page || this._mode !== "home" || !home)
+      return answer;
+    return answer.then((value) => {
+      if (!missesSession(value) || this._mode !== "home") return value;
+      return send(home).then(
+        (fromHome) => {
+          if (missesSession(fromHome)) return value;
+          this.setHeld(read, true);
+          return fromHome;
+        },
+        () => value,
+      );
+    });
+  }
+
+  /**
+   * Records whether conversation mode holds the node's pane `pane`. When
+   * that changes, the pane's history subscription moves to the socket that
+   * now serves it, and its chat reads its history again from there.
+   */
+  private setHeld(pane: string, held: boolean | null): void {
+    if (held === null || !this.node) return;
+    if (held === this.heldPanes.has(pane)) return;
+    const before = this.homeHoldsPane(pane);
+    if (held) this.heldPanes.add(pane);
+    else this.heldPanes.delete(pane);
+    const after = this.homeHoldsPane(pane);
+    if (before === after || !this.home || !this.nodeRouteUp()) return;
+    const local = this.node.connection_id;
+    const watch = this.historyWatches.get(pane);
+    if (watch) {
+      const [from, to] = after
+        ? [this.page, this.home]
+        : [this.home, this.page];
+      const call = (socket: Bridge, method: string, params: object) => {
+        const real = this.realGeneration(socket, local);
+        if (real === null) return;
+        void socket
+          .connection(local, real)
+          .call(method, { ...params })
+          .catch(() => {});
+      };
+      call(to, "agent_history.subscribe", watch);
+      call(from, "agent_history.unsubscribe", { pane_id: pane });
+    }
+    const changed: HerdrEventMsg = {
+      connection_id: local,
+      connection_generation: this.localGeneration,
+      event: "agent_history.changed",
+      data: { pane_id: pane },
+    };
+    this.eventHandlers.forEach((handler) => handler(changed));
   }
 
   private realGeneration(target: Bridge, connectionId: string): number | null {
@@ -962,6 +1072,19 @@ export class RoutedBridge {
         if (shown) handlers.forEach((handler) => handler(shown));
       };
     socket.onEvent(scoped(this.eventHandlers, (push) => push.event));
+    // The home's lease events say which of the node's panes conversation
+    // mode holds (or no longer does).
+    if (role === "home")
+      socket.onEvent((push) => {
+        if (
+          !this.node ||
+          push.connection_id !== this.node.connection_id ||
+          push.event !== "agent_chat.lease" ||
+          typeof push.data?.pane_id !== "string"
+        )
+          return;
+        this.setHeld(push.data.pane_id, conversationHolds(push.data));
+      });
     socket.onTerminal(scoped(this.terminalHandlers, () => null));
     socket.onTerminalClipboard(
       scoped(this.terminalClipboardHandlers, () => null),
@@ -1000,7 +1123,14 @@ export class RoutedBridge {
     if (!this.node) return push;
     const local = this.node.connection_id;
     if (push.connection_id !== local) return role === "home" ? push : null;
-    const nodeFamily = event === null || nodeServesEvent(event);
+    // A held pane's history changes are the home's, as its reads are.
+    const heldHistory =
+      event === "agent_history.changed" &&
+      this.homeHoldsPane(
+        String((push as { data?: { pane_id?: unknown } }).data?.pane_id ?? ""),
+      );
+    const nodeFamily =
+      event === null || (nodeServesEvent(event) && !heldHistory);
     const fromNode = this.nodeRouteUp() && nodeFamily;
     if ((role === "page") !== fromNode) return null;
     const real =

@@ -6,7 +6,9 @@
  *
  * Only the latency-critical families of the node's connection are served by
  * the node: its terminals, its Herdr topology and actions, its files, the
- * git reads Changes and Files make, and its agent session reads. Everything
+ * git reads Changes and Files make, and its agent session reads (but those
+ * of a pane conversation mode holds, whose session the home knows and its
+ * Herdr does not). Everything
  * else on that connection (git writes, worktrees, conversations, reviews,
  * profiles, forwards, settings) and everything shared stays on the home,
  * which remains the single writer of shared state.
@@ -73,6 +75,54 @@ export function nodeServesMethod(method: string): boolean {
   if (HOME_METHODS_UNDER_NODE_PREFIX.has(method)) return false;
   if (NODE_METHODS.has(method)) return true;
   return NODE_METHOD_PREFIXES.some((prefix) => method.startsWith(prefix));
+}
+
+/**
+ * A pane's agent session reads. The node answers them from its Herdr, which
+ * knows nothing of a pane conversation mode holds: that session is the
+ * home's (its conversation leases), so the home answers them for such a
+ * pane (paneAgentRead, conversationHolds, missesSession).
+ */
+const PANE_AGENT_READS = new Set([
+  "agent.get",
+  "agent_session.get",
+  "agent_task.get",
+  "agent_tasks.get",
+  "agent_commands.get",
+  "agent_artifacts.get",
+]);
+
+/** The pane an agent session read of `method` is about, or null. */
+export function paneAgentRead(
+  method: string,
+  params: Record<string, unknown> | undefined,
+): string | null {
+  if (!PANE_AGENT_READS.has(method) && !method.startsWith("agent_history."))
+    return null;
+  const pane = params?.pane_id ?? params?.target;
+  return typeof pane === "string" && pane.length > 0 ? pane : null;
+}
+
+/** Whether an agent session read's answer found no session for the pane. */
+export function missesSession(answer: unknown): boolean {
+  return (
+    !!answer &&
+    typeof answer === "object" &&
+    (answer as { status?: unknown }).status === "missing_session"
+  );
+}
+
+/**
+ * Whether conversation mode holds the pane, as the home's chat state
+ * (`agent_chat.state`) or lease event (`agent_chat.lease`) says it; null
+ * when it does not say.
+ */
+export function conversationHolds(state: unknown): boolean | null {
+  if (!state || typeof state !== "object") return null;
+  const owner = (state as { owner?: unknown }).owner;
+  if (owner === "conversation") return true;
+  if (owner === "terminal") return false;
+  return null;
 }
 
 /**

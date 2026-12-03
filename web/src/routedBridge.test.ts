@@ -3,8 +3,11 @@ import { Bridge, type ConnectionStatus, type TerminalPush } from "./api";
 import { routeHttpUrl, setHttpRouter } from "./httpRoute";
 import { copyKey } from "./nodeOffline";
 import {
+  conversationHolds,
+  missesSession,
   nodeServesEvent,
   nodeServesMethod,
+  paneAgentRead,
   parseNodeAdvertisement,
   sharesSiteWithHome,
 } from "./nodeRouting";
@@ -366,6 +369,109 @@ describe("a node page", () => {
     node.receive({ work: push });
     home.receive({ work: push });
     expect(work).toHaveLength(1);
+  });
+
+  test("reads the session of a pane conversation mode holds from the home, which knows it", async () => {
+    const { bridge, node, home, local } = await nodePage();
+    bridge.setActiveConnection("local");
+    const client = bridge.connection("local", local);
+    const missing = {
+      status: "missing_session",
+      detail: "Herdr has not received an agent session id for this pane.",
+    };
+    const found = { status: "ok", session: { value: "s1" } };
+    node.answers.set("agent_session.get", () => missing);
+    node.answers.set("agent_history.get", () => missing);
+    node.answers.set("agent_history.subscribe", () => ({ ok: true }));
+    node.answers.set("agent_history.unsubscribe", () => ({ ok: true }));
+    home.answers.set("agent_session.get", () => found);
+    home.answers.set("agent_history.get", () => ({ ...found, entries: [] }));
+    home.answers.set("agent_history.subscribe", () => ({ ok: true }));
+    const changed: string[] = [];
+    bridge.onEvent((push) => {
+      if (push.event === "agent_history.changed")
+        changed.push(`${push.data.pane_id}@${push.connection_generation}`);
+    });
+    await client.call("agent_history.subscribe", { pane_id: "p1" });
+    expect(node.last("agent_history.subscribe")).toBeDefined();
+    // The node finds no session; the home does: its answer is shown, and
+    // the pane is the home's from then on.
+    expect(await client.call("agent_session.get", { pane_id: "p1" })).toEqual(
+      found,
+    );
+    expect(home.last("agent_session.get")?.connection_generation).toBe(3);
+    expect(changed).toEqual([`p1@${local}`]);
+    expect(home.last("agent_history.subscribe")?.params).toEqual({
+      pane_id: "p1",
+    });
+    expect(node.last("agent_history.unsubscribe")?.params).toEqual({
+      pane_id: "p1",
+    });
+    const nodeReads = node.sent.filter(
+      (call) => call.method === "agent_history.get",
+    ).length;
+    expect(await client.call("agent_history.get", { pane_id: "p1" })).toEqual({
+      ...found,
+      entries: [],
+    });
+    expect(
+      node.sent.filter((call) => call.method === "agent_history.get"),
+    ).toHaveLength(nodeReads);
+    // Its history changes come from the home, no longer from the node.
+    const pushed = (socket: FakeSocket, generation: number) =>
+      socket.receive({
+        connection_id: "local",
+        connection_generation: generation,
+        event: "agent_history.changed",
+        data: { pane_id: "p1" },
+      });
+    pushed(node, 7);
+    pushed(home, 3);
+    expect(changed).toEqual([`p1@${local}`, `p1@${local}`]);
+    // Another pane's reads stay on the node.
+    fire(client.call("agent_session.get", { pane_id: "p2" }));
+    expect(node.last("agent_session.get")?.params).toEqual({ pane_id: "p2" });
+    // Handed back to its terminal: the node again.
+    home.receive({
+      connection_id: "local",
+      connection_generation: 3,
+      event: "agent_chat.lease",
+      data: { pane_id: "p1", owner: "terminal", session_id: "s1" },
+    });
+    node.answers.set("agent_session.get", () => found);
+    expect(await client.call("agent_session.get", { pane_id: "p1" })).toEqual(
+      found,
+    );
+    expect(node.last("agent_session.get")?.params).toEqual({ pane_id: "p1" });
+    expect(node.last("agent_history.subscribe")?.params).toEqual({
+      pane_id: "p1",
+    });
+  });
+
+  test("takes a held pane from the home's chat state before reading its session", async () => {
+    const { bridge, node, home, local } = await nodePage();
+    bridge.setActiveConnection("local");
+    const client = bridge.connection("local", local);
+    home.answers.set("agent_chat.state", (params) => ({
+      pane_id: params.pane_id,
+      owner: "conversation",
+      session_id: "s1",
+    }));
+    await client.call("agent_chat.state", { pane_id: "p1" });
+    fire(client.call("agent.get", { target: "p1" }));
+    fire(client.call("agent_tasks.get", { pane_id: "p1" }));
+    expect(home.last("agent.get")).toBeDefined();
+    expect(home.last("agent_tasks.get")).toBeDefined();
+    expect(node.last("agent.get")).toBeUndefined();
+    // A pane the node finds no session for, nor the home: the node's answer.
+    const missing = { status: "missing_session" };
+    node.answers.set("agent_session.get", () => missing);
+    home.answers.set("agent_session.get", () => missing);
+    expect(await client.call("agent_session.get", { pane_id: "p3" })).toEqual(
+      missing,
+    );
+    fire(client.call("agent_session.get", { pane_id: "p3" }));
+    expect(node.last("agent_session.get")?.params).toEqual({ pane_id: "p3" });
   });
 
   test("falls back to the home for the node's connection while the node's socket is down, and back", async () => {
@@ -1031,6 +1137,20 @@ describe("the routing table", () => {
       "settings.get",
     ])
       expect(nodeServesMethod(method)).toBe(false);
+  });
+
+  test("names the pane of an agent session read, and a read with no session", () => {
+    expect(paneAgentRead("agent_session.get", { pane_id: "p1" })).toBe("p1");
+    expect(paneAgentRead("agent.get", { target: "p1" })).toBe("p1");
+    expect(paneAgentRead("agent_history.older", { pane_id: "p1" })).toBe("p1");
+    expect(paneAgentRead("agent.list", {})).toBeNull();
+    expect(paneAgentRead("terminal.input", { pane_id: "p1" })).toBeNull();
+    expect(missesSession({ status: "missing_session" })).toBe(true);
+    expect(missesSession({ status: "ok" })).toBe(false);
+    expect(missesSession(null)).toBe(false);
+    expect(conversationHolds({ owner: "conversation" })).toBe(true);
+    expect(conversationHolds({ owner: "terminal" })).toBe(false);
+    expect(conversationHolds({})).toBeNull();
   });
 
   test("takes Herdr events from the node and the home's own events from the home", () => {

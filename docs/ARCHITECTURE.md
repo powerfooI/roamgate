@@ -102,6 +102,15 @@ sockets (`web/src/routedBridge.ts`, each an ordinary `Bridge`):
   from the node's socket only. `web/src/nodeRouting.ts` is the one list; the
   rest of that connection (git writes, worktrees, conversations, reviews)
   stays on the home's path.
+- A pane conversation mode holds is the exception: its headless Claude's
+  session is in the home's conversation leases, which the node's Herdr
+  never hears of, so the node answers its agent session reads
+  `status: missing_session`. The page learns such panes from the home's
+  chat state and `agent_chat.lease` events (`owner: conversation`), and
+  from a node answer `missing_session` the home answers with a session;
+  their agent session reads, history subscription and
+  `agent_history.changed` pushes then come from the home, back to the node
+  once the pane is handed back to its terminal.
 - Each socket keeps its own runtime generations. The page sees one
   generation for the node's connection, which changes with the socket that
   serves it: when the node's socket drops (or its hello is incompatible) the
