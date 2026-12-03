@@ -26,7 +26,7 @@ use serde_json::Value;
 use tokio::sync::{mpsc, watch};
 
 use crate::auth::{Auth, unauthenticated_login_redirect};
-use crate::node_origins::{self, NodeOrigins};
+use crate::node_origins::{self, NodeOrigins, NodeOriginsSource};
 use crate::node_redirect;
 use crate::response::{self, header};
 use crate::static_files::{StaticFiles, StaticRequest};
@@ -258,8 +258,9 @@ pub struct Front {
     /// How long a request waits for the core to connect (its start, a
     /// restart) before a 503.
     pub core_wait: std::time::Duration,
-    /// The node pages that may fetch `/api/` routes (`ROAMGATE_NODE_ORIGINS`).
-    pub node_origins: NodeOrigins,
+    /// The node pages that may fetch `/api/` routes (settings.json's
+    /// `node_pages` and `ROAMGATE_NODE_ORIGINS`).
+    pub node_origins: NodeOriginsSource,
     next_socket: AtomicU64,
 }
 
@@ -335,7 +336,7 @@ impl Front {
             core,
             sockets,
             core_wait: std::time::Duration::from_secs(30),
-            node_origins: NodeOrigins::default(),
+            node_origins: NodeOriginsSource::default(),
             next_socket: AtomicU64::new(1),
         }
     }
@@ -361,7 +362,13 @@ impl Front {
 
     /// The node pages that may fetch the home's `/api/` routes.
     pub fn with_node_origins(mut self, origins: NodeOrigins) -> Self {
-        self.node_origins = origins;
+        self.node_origins = NodeOriginsSource::fixed(origins);
+        self
+    }
+
+    /// The node pages, read from where they come from.
+    pub fn with_node_origins_source(mut self, source: NodeOriginsSource) -> Self {
+        self.node_origins = source;
         self
     }
 
@@ -371,7 +378,7 @@ impl Front {
         request: http::Request<Body>,
         client_ip: String,
     ) -> http::Response<Body> {
-        let node = self.node_origins.matching(
+        let node = self.node_origins.current().matching(
             header(request.headers(), "origin").as_deref(),
             request.uri().path(),
         );
@@ -473,11 +480,9 @@ impl Front {
             drain_refused_body(body).await;
             return plain(401, "unauthorized");
         }
-        if path == node_origins::PREFERENCES_PATH
-            && method == "GET"
-            && !self.node_origins.is_empty()
-        {
-            let (headers, page) = self.node_origins.preferences_page();
+        let origins = self.node_origins.current();
+        if path == node_origins::PREFERENCES_PATH && method == "GET" && !origins.is_empty() {
+            let (headers, page) = origins.preferences_page();
             let mut builder = http::Response::builder().status(200);
             for (name, value) in headers {
                 builder = builder.header(name, value);
@@ -504,7 +509,8 @@ impl Front {
     /// only to one of them, and only when the core says the browser's
     /// machine runs that node and its page is up now.
     async fn node_redirect(&self, parts: &Parts, client_ip: &str) -> Option<http::Response<Body>> {
-        if self.node_origins.is_empty()
+        let origins = self.node_origins.current();
+        if origins.is_empty()
             || !node_redirect::is_page_navigation(
                 parts.method.as_str(),
                 parts.uri.path(),
@@ -556,7 +562,7 @@ impl Front {
             .ok()
             .flatten()?;
         let origin = answer.get("origin")?.as_str()?;
-        if !self.node_origins.contains(origin) {
+        if !origins.contains(origin) {
             return None;
         }
         http::Response::builder()

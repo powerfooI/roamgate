@@ -309,6 +309,7 @@ pub async fn run(args: &[String], overrides: BTreeMap<String, String>) -> u8 {
     }
     let settings_path = roamgate_base::settings::settings_path(env.as_ref(), &data)
         .unwrap_or_else(|_| data.data_root().join(DataFile::Settings.name()));
+    let node_settings_path = settings_path.clone();
     // A node's title is its own (`roamgate node --title-suffix`): it has
     // no settings of its own.
     let node_title = env
@@ -544,9 +545,12 @@ pub async fn run(args: &[String], overrides: BTreeMap<String, String>) -> u8 {
             core,
             sockets,
         )
-        .with_node_origins(roamgate_http::node_origins::NodeOrigins::parse(
-            roamgate_env(env.as_ref(), "NODE_ORIGINS").as_deref(),
-        )),
+        .with_node_origins_source(
+            roamgate_http::node_origins::NodeOriginsSource::settings(
+                node_settings_path,
+                roamgate_env(env.as_ref(), "NODE_ORIGINS"),
+            ),
+        ),
     );
     let _ = front_cell.set(Arc::downgrade(&front));
     // A core that never comes: listening all the same, its requests 503.

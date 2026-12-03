@@ -4,7 +4,9 @@
 //! with the home's cookie. The home answers those origins, and only those,
 //! with CORS headers that let the page read the answers, and their
 //! preflights before any login (a preflight carries no cookie). Configured
-//! by `ROAMGATE_NODE_ORIGINS`: origins separated by commas or spaces.
+//! by settings.json's `node_pages` section (`roamgate setup node` writes
+//! it) and `ROAMGATE_NODE_ORIGINS`: origins separated by commas or spaces,
+//! added to the settings' ones.
 
 /// The node origins the home answers.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -29,27 +31,13 @@ impl NodeOrigins {
     /// The origins of `raw`, each `http(s)://host[:port]` without a path;
     /// anything else is ignored.
     pub fn parse(raw: Option<&str>) -> Self {
-        let Some(raw) = raw else {
-            return Self::default();
-        };
-        let mut origins = Vec::new();
-        for item in raw.split([',', ' ', '\n', '\t']) {
-            let item = item.trim().trim_end_matches('/');
-            let Some((scheme, rest)) = item.split_once("://") else {
-                continue;
-            };
-            if !matches!(scheme, "https" | "http")
-                || rest.is_empty()
-                || rest.contains(['/', '?', '#', '@'])
-            {
-                continue;
-            }
-            let origin = format!("{scheme}://{}", rest.to_ascii_lowercase());
-            if !origins.contains(&origin) {
-                origins.push(origin);
-            }
-        }
-        Self(origins)
+        Self(roamgate_base::node_pages::origins(None, raw))
+    }
+
+    /// The origins of the settings' `node_pages` section, then those of
+    /// `env` (`ROAMGATE_NODE_ORIGINS`).
+    pub fn from_settings(settings: Option<&serde_json::Value>, env: Option<&str>) -> Self {
+        Self(roamgate_base::node_pages::origins(settings, env))
     }
 
     pub fn is_empty(&self) -> bool {
@@ -118,6 +106,81 @@ impl NodeOrigins {
     }
 }
 
+/// The settings file's stamp (modified time and length) the origins were
+/// read at, and the origins.
+type Cached = (
+    Option<(std::time::SystemTime, u64)>,
+    std::sync::Arc<NodeOrigins>,
+);
+
+/// Where a home's node origins come from: settings.json's `node_pages`
+/// (read again when the file changes) and `ROAMGATE_NODE_ORIGINS`, or a
+/// fixed list.
+pub struct NodeOriginsSource {
+    settings: Option<std::path::PathBuf>,
+    env: Option<String>,
+    cache: std::sync::Mutex<Cached>,
+}
+
+impl NodeOriginsSource {
+    /// Always these origins.
+    pub fn fixed(origins: NodeOrigins) -> Self {
+        Self {
+            settings: None,
+            env: None,
+            cache: std::sync::Mutex::new((None, std::sync::Arc::new(origins))),
+        }
+    }
+
+    /// The settings file's pages and `env`'s origins.
+    pub fn settings(path: std::path::PathBuf, env: Option<String>) -> Self {
+        let initial = NodeOrigins::parse(env.as_deref());
+        let source = Self {
+            settings: Some(path),
+            env,
+            cache: std::sync::Mutex::new((None, std::sync::Arc::new(initial))),
+        };
+        source.refresh();
+        source
+    }
+
+    fn refresh(&self) -> std::sync::Arc<NodeOrigins> {
+        let Some(path) = &self.settings else {
+            return self.cache.lock().unwrap().1.clone();
+        };
+        let stamp = std::fs::metadata(path)
+            .ok()
+            .map(|meta| (meta.modified().unwrap_or(std::time::UNIX_EPOCH), meta.len()));
+        let mut cache = self.cache.lock().unwrap();
+        if cache.0.is_some() && cache.0 == stamp {
+            return cache.1.clone();
+        }
+        let section = stamp.and_then(|_| {
+            let text = std::fs::read_to_string(path).ok()?;
+            let raw: serde_json::Value = serde_json::from_str(&text).ok()?;
+            raw.get(roamgate_base::node_pages::SECTION).cloned()
+        });
+        let origins = std::sync::Arc::new(NodeOrigins::from_settings(
+            section.as_ref(),
+            self.env.as_deref(),
+        ));
+        // A missing file is read again next time (it may come).
+        *cache = (stamp, origins.clone());
+        origins
+    }
+
+    /// The origins now.
+    pub fn current(&self) -> std::sync::Arc<NodeOrigins> {
+        self.refresh()
+    }
+}
+
+impl Default for NodeOriginsSource {
+    fn default() -> Self {
+        Self::fixed(NodeOrigins::default())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -177,5 +240,28 @@ mod tests {
             NodeOrigins::preflight_headers("https://mac.example.ts.net", Some("content-type"));
         assert!(headers.contains(&("access-control-allow-headers", "content-type".to_owned())));
         assert!(headers.contains(&("access-control-allow-credentials", "true".to_owned())));
+    }
+
+    #[test]
+    fn the_settings_file_is_read_again_when_it_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let source =
+            NodeOriginsSource::settings(path.clone(), Some("http://127.0.0.1:8787".into()));
+        assert!(source.current().contains("http://127.0.0.1:8787"));
+        assert!(!source.current().contains("https://mac.example.ts.net"));
+        std::fs::write(
+            &path,
+            r#"{"node_pages": {"mac": {"origin": "https://mac.example.ts.net"}}}"#,
+        )
+        .unwrap();
+        assert!(source.current().contains("https://mac.example.ts.net"));
+        assert!(source.current().contains("http://127.0.0.1:8787"));
+        std::fs::write(
+            &path,
+            r#"{"node_pages": {}, "title_suffix": "a longer file"}"#,
+        )
+        .unwrap();
+        assert!(!source.current().contains("https://mac.example.ts.net"));
     }
 }

@@ -1,0 +1,64 @@
+name: a home's node origins come from its settings' node pages, read again when settings.json changes
+family: standalone
+description: >
+  `roamgate setup node` records each node page in settings.json's
+  `node_pages` (connection id to its origin); the home answers those
+  origins' /api/ requests with CORS and lets them frame the preferences
+  frame, beside the origins of ROAMGATE_NODE_ORIGINS, which add to them. A
+  change of the file takes effect without a restart (docs/DEPLOYMENT.md,
+  Node pages).
+server:
+  env:
+    ROAMGATE_SETTINGS_PATH: "${ROOT}/settings.json"
+    ROAMGATE_NODE_ORIGINS: "http://127.0.0.1:8787"
+  files:
+    "${ROOT}/settings.json":
+      mode: "0600"
+      json:
+        version: 1
+        node_pages:
+          mac:
+            { origin: "https://Mac.example.ts.net/", managed: true, port: 8787 }
+          bad: { origin: "https://bad.example/with/a/path" }
+steps:
+  - http: GET /api/health
+    cookie: false
+    headers: { origin: "https://mac.example.ts.net" }
+    expect:
+      status: 401
+      headers:
+        {
+          access-control-allow-origin: "https://mac.example.ts.net",
+          access-control-allow-credentials: "true",
+        }
+  - http: GET /api/health
+    cookie: false
+    headers: { origin: "https://bad.example" }
+    expect:
+      { status: 401, headers: { access-control-allow-origin: "{{absent}}" } }
+  - login: {}
+  - http: GET /node-preferences
+    expect:
+      status: 200
+      headers:
+        {
+          content-security-policy: "default-src 'none'; script-src 'unsafe-inline'; frame-ancestors https://mac.example.ts.net http://127.0.0.1:8787",
+        }
+  # Another node page set up: answered at once, the first one no more.
+  - sh: >
+      printf '{"version":1,"node_pages":{"box":{"origin":"https://box.example.ts.net"}}}\n' > "$S"
+    env: { S: "${ROOT}/settings.json" }
+  - http: GET /api/health
+    headers: { origin: "https://box.example.ts.net" }
+    expect:
+      status: 200
+      headers: { access-control-allow-origin: "https://box.example.ts.net" }
+  - http: GET /api/health
+    headers: { origin: "https://mac.example.ts.net" }
+    expect:
+      { status: 200, headers: { access-control-allow-origin: "{{absent}}" } }
+  - http: GET /api/health
+    headers: { origin: "http://127.0.0.1:8787" }
+    expect:
+      status: 200
+      headers: { access-control-allow-origin: "http://127.0.0.1:8787" }

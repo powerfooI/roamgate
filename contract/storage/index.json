@@ -208,7 +208,7 @@
         "server/src/history/area.ts"
       ],
       "format": "json",
-      "description": "GUI and server settings (ROAMGATE_SETTINGS_PATH); single writer per process",
+      "description": "GUI and server settings (ROAMGATE_SETTINGS_PATH), with the node pages `roamgate setup node` set up (node_pages); single writer per process",
       "status": "inventoried"
     },
     "data:voice": {

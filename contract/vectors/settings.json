@@ -2109,6 +2109,90 @@
           }
         }
       ]
+    },
+    {
+      "name": "node_pages keeps each connection's valid node page",
+      "group": ["normalizeGuiSettings", "node_pages"],
+      "calls": [
+        {
+          "fn": "guiSettings.normalizeGuiSettings",
+          "args": [
+            {
+              "node_pages": {
+                "mac": {
+                  "origin": "https://MAC.example.ts.net/",
+                  "managed": true,
+                  "platform": "darwin-arm64",
+                  "port": 8787,
+                  "tailscale": true,
+                  "home": "https://home.example.ts.net",
+                  "extra": 1
+                },
+                "box": {
+                  "origin": "http://box:9000",
+                  "managed": "yes",
+                  "port": 0
+                },
+                "bad": {
+                  "origin": "https://a/b"
+                },
+                "worse": "https://x"
+              }
+            }
+          ],
+          "result": {
+            "version": 1,
+            "title_suffix": "",
+            "auto_rename_agent_tabs": true,
+            "repositories": {},
+            "workspace_auto_sync": {},
+            "terminal_transport": {},
+            "custom": {},
+            "ui": {},
+            "node_pages": {
+              "box": {
+                "origin": "http://box:9000"
+              },
+              "mac": {
+                "origin": "https://mac.example.ts.net",
+                "managed": true,
+                "platform": "darwin-arm64",
+                "port": 8787,
+                "tailscale": true,
+                "home": "https://home.example.ts.net"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "node_pages with no valid page is dropped",
+      "group": ["normalizeGuiSettings", "node_pages"],
+      "calls": [
+        {
+          "fn": "guiSettings.normalizeGuiSettings",
+          "args": [
+            {
+              "node_pages": {
+                "bad": {
+                  "origin": "ftp://x"
+                }
+              }
+            }
+          ],
+          "result": {
+            "version": 1,
+            "title_suffix": "",
+            "auto_rename_agent_tabs": true,
+            "repositories": {},
+            "workspace_auto_sync": {},
+            "terminal_transport": {},
+            "custom": {},
+            "ui": {}
+          }
+        }
+      ]
     }
   ]
 }

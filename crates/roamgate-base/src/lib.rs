@@ -41,6 +41,7 @@ pub mod lock;
 pub mod log;
 pub mod loop_stall;
 pub mod node;
+pub mod node_pages;
 pub mod paths;
 pub mod posix_shell;
 pub mod private;

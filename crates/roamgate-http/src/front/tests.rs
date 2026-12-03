@@ -132,7 +132,7 @@ async fn setup_with(with_core: bool, node_origins: NodeOrigins) -> Setup {
         sockets,
     );
     front.core_wait = std::time::Duration::from_millis(50);
-    front.node_origins = node_origins;
+    front.node_origins = crate::node_origins::NodeOriginsSource::fixed(node_origins);
     let front = Arc::new(front);
     Setup {
         front,

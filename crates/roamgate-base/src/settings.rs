@@ -640,6 +640,11 @@ fn normalize_ordered(
     if let Some(history) = normalize_history(object.get("history")) {
         out.insert("history".into(), history);
     }
+    if let Some(pages) =
+        crate::node_pages::normalize_section(object.get(crate::node_pages::SECTION))
+    {
+        out.insert(crate::node_pages::SECTION.into(), pages);
+    }
     out
 }
 
