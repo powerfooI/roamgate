@@ -43,6 +43,7 @@ import {
 } from "./agentHistoryView";
 import { formatBytes } from "./agentSession";
 import { MarkdownPreview } from "./markdown";
+import { useForgeSlotsContext } from "../forgeSlots";
 import { looksLikeMarkdown } from "../userMarkdown";
 import {
   attachedImagePieces,
@@ -215,7 +216,7 @@ const ChatBubble = memo(function ChatBubble({
 type MessageImage = Extract<MessagePiece, { image: string }>;
 
 /** A message of the user's, with the images it sent shown, not their paths. */
-function UserText({
+export function UserText({
   text,
   imageUrl,
   images,
@@ -294,7 +295,8 @@ function UserText({
  * sanitised the same way.
  */
 export function UserMessageText({ text }: { text: string }) {
-  if (!looksLikeMarkdown(text)) return <p>{text}</p>;
+  const forge = useForgeSlotsContext();
+  if (!looksLikeMarkdown(text)) return <p>{forge?.renderText(text) ?? text}</p>;
   return (
     <MarkdownPreview
       text={text}
