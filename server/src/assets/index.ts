@@ -96,6 +96,9 @@ import LIST_DIRECTORY_SH from "../../../contract/assets/sh/list-directory.sh" wi
 import LIST_FILES_SH from "../../../contract/assets/sh/list-files.sh" with {
   type: "text",
 };
+import LIST_SESSIONS_SH from "../../../contract/assets/sh/list-sessions.sh" with {
+  type: "text",
+};
 import MUTATE_FILE_SH from "../../../contract/assets/sh/mutate-file.sh" with {
   type: "text",
 };
@@ -199,6 +202,7 @@ export {
   LAST_STEP_REFS_SH,
   LIST_DIRECTORY_SH,
   LIST_FILES_SH,
+  LIST_SESSIONS_SH,
   MUTATE_FILE_SH,
   PROCESS_CWDS_SH,
   READ_FILE_SH,
@@ -253,6 +257,7 @@ export const ASSET_TEXTS: Record<string, string> = {
   "sh/last-step-refs.sh": LAST_STEP_REFS_SH,
   "sh/list-directory.sh": LIST_DIRECTORY_SH,
   "sh/list-files.sh": LIST_FILES_SH,
+  "sh/list-sessions.sh": LIST_SESSIONS_SH,
   "sh/mutate-file.sh": MUTATE_FILE_SH,
   "sh/process-cwds.sh": PROCESS_CWDS_SH,
   "sh/read-file.sh": READ_FILE_SH,
