@@ -29,6 +29,13 @@ Agent chats' merge and pull request statuses are kept per checkout.
   upstream branch names the request's source branch only when the tracked
   remote fetches from the source project itself. The reply is typed as
   `PullRequestStatus`. Family: git.
+- rpc `git.pull_request`: the PR card's gh calls get the environment's
+  GitHub tokens only for gh's configured host (`GH_HOST`, else
+  github.com), and none for the host listing; its glab calls get the
+  environment's GitLab tokens (`GITLAB_TOKEN`, `GITLAB_ACCESS_TOKEN`,
+  `OAUTH_TOKEN`) only when they ask glab's default host (`glab config get
+  host`, which also counts as a configured GitLab host), never for the
+  version or the host listing. Family: git.
 
 ## 1.82
 

@@ -226,9 +226,21 @@ impl Runner for FakeHost {
             let cd = format!("cd {} && ", shell_quote(ROOT));
             assert!(command.starts_with(&cd), "{command}");
             if !command.contains("'--symbolic-full-name'") {
+                // A forge CLI's token guard comes first, in one group.
+                let line = match command[cd.len()..].strip_prefix("{ ") {
+                    Some(grouped) => {
+                        assert!(grouped.ends_with("; }"), "{command}");
+                        let at = grouped.find("GH_PROMPT_DISABLED=").expect("the switches");
+                        assert!(
+                            grouped[..at].starts_with("unset ") || grouped[..at].starts_with("if "),
+                            "{command}"
+                        );
+                        &grouped[at..]
+                    }
+                    None => &command[cd.len()..],
+                };
                 assert!(
-                    command[cd.len()..]
-                        .starts_with("GH_PROMPT_DISABLED=1 GIT_TERMINAL_PROMPT=0 NO_COLOR=1 "),
+                    line.starts_with("GH_PROMPT_DISABLED=1 GIT_TERMINAL_PROMPT=0 NO_COLOR=1 "),
                     "{command}"
                 );
             }
@@ -1457,7 +1469,10 @@ async fn glab_without_all_lists_its_hosts_through_plain_auth_status() {
                 if command.contains("'glab' 'auth' 'status' '--all'") {
                     return Some(Ok(Ran::new(1, "", "ERROR: unknown flag: --all")));
                 }
-                if command.ends_with("'glab' 'auth' 'status'") {
+                if command
+                    .trim_end_matches("; }")
+                    .ends_with("'glab' 'auth' 'status'")
+                {
                     return Some(Ok(Ran::new(
                         0,
                         "",
@@ -1473,6 +1488,77 @@ async fn glab_without_all_lists_its_hosts_through_plain_auth_status() {
     .await;
     assert_eq!(state(&result), "ready");
     assert_eq!(result["provider"], "gitlab");
+}
+
+#[tokio::test]
+async fn glab_discovery_and_secondary_hosts_cannot_inherit_the_default_host_s_token() {
+    for host in ["gitlab.example", "secondary.example"] {
+        let f = fixture(
+            "gitlab",
+            Options {
+                host: Some(host),
+                over: over(|command| {
+                    command
+                        .contains("'config' 'get' 'host'")
+                        .then(|| ok_text("https://gitlab.example/"))
+                }),
+                ..Options::default()
+            },
+        );
+        assert_eq!(state(&f.read(json!({})).await), "ready");
+        // The environment's GitLab token is kept from a call unless it asks
+        // glab's default host.
+        let glab: Vec<(String, bool)> = f
+            .commands()
+            .into_iter()
+            .map(|seen| seen.command)
+            .filter(|command| command.contains("'glab'"))
+            .map(|command| {
+                let token =
+                    !command.contains("unset GITLAB_TOKEN GITLAB_ACCESS_TOKEN OAUTH_TOKEN;");
+                (command, token)
+            })
+            .collect();
+        let discovery: Vec<_> = glab
+            .iter()
+            .filter(|(command, _)| !command.contains("'--hostname'"))
+            .collect();
+        assert!(!discovery.is_empty());
+        assert!(discovery.iter().all(|(_, token)| !token), "{discovery:?}");
+        let targeted: Vec<_> = glab
+            .iter()
+            .filter(|(command, _)| command.contains("'--hostname'"))
+            .collect();
+        assert!(targeted.len() > 1);
+        assert!(
+            targeted
+                .iter()
+                .all(|(_, token)| *token == (host == "gitlab.example")),
+            "{host}: {targeted:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn gh_calls_see_the_environment_s_github_token_only_for_their_host() {
+    let f = fixture("github", Options::default());
+    assert_eq!(state(&f.read(json!({})).await), "ready");
+    let gh: Vec<String> = f
+        .commands()
+        .into_iter()
+        .map(|seen| seen.command)
+        .filter(|command| command.contains("'gh'"))
+        .collect();
+    let listing = crate::github_auth::github_cli_token_guard(None);
+    let targeted = crate::github_auth::github_cli_token_guard(Some("github.com"));
+    for command in &gh {
+        if command.contains("'--json' 'hosts'") || command.contains("'--version'") {
+            assert!(command.contains(&format!("{{ {listing} ")), "{command}");
+        } else {
+            assert!(command.contains(&format!("{{ {targeted} ")), "{command}");
+        }
+    }
+    assert!(gh.iter().any(|command| command.contains("'pr' 'view'")));
 }
 
 #[tokio::test]

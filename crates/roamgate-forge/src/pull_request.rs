@@ -499,12 +499,12 @@ impl Checkout {
     }
 
     /// The command line of `argv` in the checkout; `env`: with the prompt
-    /// and colour switches the CLIs read.
-    fn invocation(&self, argv: &[String], env: bool) -> Res<Invocation> {
+    /// and colour switches the CLIs read; `guard`: shell run before it in
+    /// the same group (the token variables it may not see unset).
+    fn invocation(&self, argv: &[String], env: bool, guard: &str) -> Res<Invocation> {
         let words: Vec<String> = argv.iter().map(|word| shell_quote(word)).collect();
-        let command = format!(
-            "cd {} && {}{}",
-            shell_quote(&self.root),
+        let line = format!(
+            "{}{}",
             if env {
                 "GH_PROMPT_DISABLED=1 GIT_TERMINAL_PROMPT=0 NO_COLOR=1 "
             } else {
@@ -512,6 +512,11 @@ impl Checkout {
             },
             words.join(" ")
         );
+        let command = if guard.is_empty() {
+            format!("cd {} && {line}", shell_quote(&self.root))
+        } else {
+            format!("cd {} && {{ {guard} {line}; }}", shell_quote(&self.root))
+        };
         match self.host() {
             Some(host) => Ok(Invocation::ssh(host, &command, Some("git.pull_request"))),
             None => roamgate_git::shell::git_only_command(&command, None).map_err(Failure::Other),
@@ -521,11 +526,26 @@ impl Checkout {
 
 /// A forge call's scope and kind, as the gate files it.
 struct CallKind<'a> {
+    /// The forge host it asks; `*`: none in particular (a listing).
     host: &'a str,
     kind: &'a str,
     conditional: bool,
     include: bool,
     reuse_ms: Option<i64>,
+    /// glab may see the environment's GitLab token: the call asks glab's
+    /// default host, the one such a token is for.
+    glab_token: bool,
+}
+
+/// Which of the environment's tokens a CLI may see (see
+/// [`crate::github_auth`]): gh only its configured host's, for `host`;
+/// glab its default host's, when `glab_token`. Any other program, all.
+fn token_guard(argv: &[String], host: Option<&str>, glab_token: bool) -> String {
+    match argv.first().map(String::as_str) {
+        Some("gh") => crate::github_auth::github_cli_token_guard(host),
+        Some("glab") if !glab_token => crate::github_auth::gitlab_cli_token_guard(),
+        _ => String::new(),
+    }
 }
 
 /// One lookup's runner: its checkout, deadline and feature.
@@ -545,6 +565,18 @@ impl Lookup {
     }
 
     async fn run(&self, argv: Vec<String>, limit_ms: i64) -> Res<ProcessOutput> {
+        self.run_for(argv, limit_ms, None, false).await
+    }
+
+    /// [`Lookup::run`] of a call for `host` (none: a listing), glab with
+    /// the environment's token when `glab_token`.
+    async fn run_for(
+        &self,
+        argv: Vec<String>,
+        limit_ms: i64,
+        host: Option<&str>,
+        glab_token: bool,
+    ) -> Res<ProcessOutput> {
         let remaining = self.deadline - self.now();
         if remaining <= 0 {
             return Err(status_error(format!(
@@ -553,7 +585,8 @@ impl Lookup {
             )));
         }
         let timeout = limit_ms.min(remaining);
-        let invocation = self.checkout.invocation(&argv, true)?;
+        let guard = token_guard(&argv, host, glab_token);
+        let invocation = self.checkout.invocation(&argv, true, &guard)?;
         match self
             .checkout
             .git
@@ -593,7 +626,9 @@ impl Lookup {
             conditional,
             include,
             reuse_ms,
+            glab_token,
         } = ask;
+        let auth_host = (host != "*").then(|| host.to_owned());
         let call = ForgeCall {
             checkout: Some(self.checkout.host().unwrap_or("").to_owned()),
             host: host.to_owned(),
@@ -607,9 +642,10 @@ impl Lookup {
         let lookup = self.clone();
         let spawn: Spawn = Arc::new(move |argv: Vec<String>| {
             let lookup = lookup.clone();
+            let auth_host = auth_host.clone();
             Box::pin(async move {
                 lookup
-                    .run(argv, timeout_ms)
+                    .run_for(argv, timeout_ms, auth_host.as_deref(), glab_token)
                     .await
                     .map_err(|failure| match failure {
                         Failure::Status(message) => format!("{STATUS_MARK}{message}"),
@@ -783,6 +819,7 @@ struct Hosts {
     lookup: Lookup,
     gh: OnceCell<Listing>,
     glab: OnceCell<Listing>,
+    glab_default: OnceCell<Option<String>>,
     logins: Mutex<HashMap<String, Shared<BoxFuture<'static, bool>>>>,
 }
 
@@ -808,6 +845,7 @@ impl Hosts {
                                 conditional: false,
                                 include: false,
                                 reuse_ms: Some(HOSTS_REUSE_MS),
+                                glab_token: false,
                             },
                             argv,
                             15_000,
@@ -856,6 +894,29 @@ impl Hosts {
         login.await
     }
 
+    /// glab's default host in the checkout (`glab config get host`), the
+    /// host a GitLab token of the environment is for; none when glab
+    /// cannot say. Asked without network, remembered as the version is.
+    async fn glab_default(&self) -> Option<String> {
+        self.glab_default
+            .get_or_init(|| async {
+                let lookup = self.lookup.clone();
+                let place = lookup.checkout.host().unwrap_or("").to_owned();
+                let key = format!("{place}\nglab-default\n{}", lookup.checkout.root);
+                let load = {
+                    let lookup = lookup.clone();
+                    let argv = words(&["glab", "config", "get", "host"]);
+                    async move { lookup.run(argv, 15_000).await }.boxed()
+                };
+                match lookup.remember(key, load).await {
+                    Ok(output) if output.code == 0 => Some(glab_host_name(&output.stdout)),
+                    _ => None,
+                }
+            })
+            .await
+            .clone()
+    }
+
     /// Asked once per connection, not per checkout, within
     /// HOSTS_TIMEOUT_MS (a keyring can keep it waiting forever), and an
     /// answer that ran out of time is not asked again for HOSTS_REUSE_MS.
@@ -876,6 +937,7 @@ impl Hosts {
                                         conditional: false,
                                         include: false,
                                         reuse_ms: Some(HOSTS_REUSE_MS),
+                                        glab_token: false,
                                     },
                                     argv,
                                     HOSTS_TIMEOUT_MS,
@@ -944,7 +1006,10 @@ impl Hosts {
         let gh = self.gh_hosts().await;
         for api_host in &hosts {
             let github = gh.has(api_host);
-            let gitlab = self.glab_login(api_host).await;
+            // glab's default host is configured even without a login of
+            // its own there (an environment token is for it).
+            let gitlab = self.glab_default().await.as_deref() == Some(api_host.as_str())
+                || self.glab_login(api_host).await;
             if let Some(found) = choose(github, gitlab, api_host) {
                 return Ok(found);
             }
@@ -961,6 +1026,22 @@ impl Hosts {
             )));
         }
         Ok(ForgeOf::None)
+    }
+}
+
+/// A host as `glab config get host` prints it: no scheme, no trailing
+/// slash, lower case; empty is glab's own default, gitlab.com.
+fn glab_host_name(output: &str) -> String {
+    let host = output.trim().to_lowercase();
+    let host = host
+        .strip_prefix("https://")
+        .or_else(|| host.strip_prefix("http://"))
+        .unwrap_or(&host);
+    let host = host.strip_suffix('/').unwrap_or(host);
+    if host.is_empty() {
+        "gitlab.com".to_owned()
+    } else {
+        host.to_owned()
     }
 }
 
@@ -1075,7 +1156,7 @@ impl PullRequests {
     /// Where HEAD is, as one cheap command: its ref and commit.
     async fn read_head(&self, checkout: &Checkout) -> Option<String> {
         let argv = words(&["git", "rev-parse", "--symbolic-full-name", "HEAD", "HEAD"]);
-        let invocation = checkout.invocation(&argv, false).ok()?;
+        let invocation = checkout.invocation(&argv, false, "").ok()?;
         match checkout
             .git
             .run(invocation, Duration::from_millis(15_000))
@@ -1597,6 +1678,7 @@ impl PullRequests {
             lookup: lookup.clone(),
             gh: OnceCell::new(),
             glab: OnceCell::new(),
+            glab_default: OnceCell::new(),
             logins: Mutex::default(),
         };
 
@@ -1804,6 +1886,10 @@ impl PullRequests {
                 version.code
             )));
         }
+        // An environment token is glab's default host's: only calls to
+        // that host may see it.
+        let include_glab_token = provider == "gitlab"
+            && hosts.glab_default().await.as_deref() == Some(api_host.as_str());
         let mut auth_argv = words(&[cli, "auth", "status", "--hostname", &api_host]);
         if provider == "github" {
             auth_argv.push("--active".into());
@@ -1816,6 +1902,7 @@ impl PullRequests {
                     conditional: false,
                     include: false,
                     reuse_ms: Some(HOSTS_REUSE_MS),
+                    glab_token: include_glab_token,
                 },
                 auth_argv,
                 15_000,
@@ -1844,6 +1931,7 @@ impl PullRequests {
                             conditional: true,
                             include: false,
                             reuse_ms,
+                            glab_token: include_glab_token,
                         },
                         argv.clone(),
                         15_000,
@@ -2026,6 +2114,7 @@ impl PullRequests {
                                                 conditional: false,
                                                 include: true,
                                                 reuse_ms: None,
+                                                glab_token: include_glab_token,
                                             },
                                             argv.clone(),
                                             15_000,
@@ -2148,6 +2237,7 @@ impl PullRequests {
                                 conditional: false,
                                 include: false,
                                 reuse_ms: Some(DETAIL_REUSE_MS),
+                                glab_token: false,
                             },
                             argv.clone(),
                             15_000,

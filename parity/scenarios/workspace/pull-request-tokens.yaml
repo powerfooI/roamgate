@@ -1,0 +1,84 @@
+name: the PR card gives the environment's GitLab token only to glab's default host
+family: git
+description: >
+  The server's environment has a GITLAB_TOKEN, which is for glab's default
+  host (gitlab.example.com). A checkout on another instance glab lists
+  (code.example.com) is looked up with the token removed from every glab
+  call; one on the default host gets it for the calls that ask that host,
+  never for the discovery calls (version, default host, host listing).
+server:
+  env:
+    GITLAB_TOKEN: glpat-parity-env
+    PARITY_FAKE_ENV_KEYS: GITLAB_TOKEN
+  herdr:
+    workspaces:
+      [{ workspace_id: w1, label: other }, { workspace_id: w2, label: main }]
+    panes:
+      [
+        {
+          pane_id: p1,
+          workspace_id: w1,
+          cwd: "${ROOT}/other",
+          focused: true,
+        },
+        { pane_id: p2, workspace_id: w2, cwd: "${ROOT}/main" },
+      ]
+  fakes:
+    glab:
+      rules:
+        - { args: [--version], stdout: "glab 1.80.0\n" }
+        - { args_prefix: [config, get, host], stdout: "gitlab.example.com\n" }
+        - { args_prefix: [config, get, token], exit: 1 }
+        - {
+            args: [auth, status, --all],
+            stdout: "code.example.com\n  authenticated\n",
+          }
+        - { args_prefix: [auth, status, --hostname], stdout: "ok\n" }
+        - args_match: "projects/team%2Fproject$"
+          http_headers: { content-type: application/json }
+          body: { id: 2, path_with_namespace: team/project }
+        - args_match: "projects/2/merge_requests\\?"
+          http_headers: { content-type: application/json }
+          body: []
+steps:
+  - sh: |
+      for name in other main; do
+        git init -q $name && git -C $name commit -q --allow-empty -m one &&
+        git -C $name checkout -q -b feature
+      done
+      git -C other remote add origin https://code.example.com/team/project.git
+      git -C main remote add origin https://gitlab.example.com/team/project.git
+  - login: {}
+  - connect: {}
+  - call: git.pull_request
+    params: { workspace_id: w1 }
+    reply: { state: no_match, provider: gitlab }
+  - fake_calls:
+      program: glab
+      argv_match: "--hostname code.example.com"
+      count: 3
+  - fake_calls:
+      program: glab
+      argv_match: "--hostname code.example.com"
+      where: { env: { GITLAB_TOKEN: "{{present}}" } }
+      count: 0
+  - call: git.pull_request
+    params: { workspace_id: w2 }
+    reply: { state: no_match, provider: gitlab }
+  - fake_calls:
+      program: glab
+      argv_match: "--hostname gitlab.example.com"
+      count: 3
+      calls:
+        - { env: { GITLAB_TOKEN: glpat-parity-env } }
+        - { env: { GITLAB_TOKEN: glpat-parity-env } }
+        - { env: { GITLAB_TOKEN: glpat-parity-env } }
+  - fake_calls:
+      program: glab
+      argv_match: "^(--version|config get host|auth status --all)"
+      min: 3
+  - fake_calls:
+      program: glab
+      argv_match: "^(--version|config get host|auth status --all)"
+      where: { env: { GITLAB_TOKEN: "{{present}}" } }
+      count: 0
