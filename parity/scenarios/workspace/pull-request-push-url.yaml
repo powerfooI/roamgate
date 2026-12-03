@@ -10,14 +10,7 @@ server:
   herdr:
     workspaces: [{ workspace_id: w1, label: repo }]
     panes:
-      [
-        {
-          pane_id: p1,
-          workspace_id: w1,
-          cwd: "${ROOT}/repo",
-          focused: true,
-        },
-      ]
+      [{ pane_id: p1, workspace_id: w1, cwd: "${ROOT}/repo", focused: true }]
   fakes:
     glab:
       rules:
@@ -67,8 +60,7 @@ steps:
       state: ready
       provider: gitlab
       remote: origin
-      remotes:
-        [{ name: origin, host: gitlab.com, repository: alice/project }]
+      remotes: [{ name: origin, host: gitlab.com, repository: alice/project }]
       request: { number: 7 }
   - fake_calls:
       program: glab

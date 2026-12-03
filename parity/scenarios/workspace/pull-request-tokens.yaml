@@ -15,12 +15,7 @@ server:
       [{ workspace_id: w1, label: other }, { workspace_id: w2, label: main }]
     panes:
       [
-        {
-          pane_id: p1,
-          workspace_id: w1,
-          cwd: "${ROOT}/other",
-          focused: true,
-        },
+        { pane_id: p1, workspace_id: w1, cwd: "${ROOT}/other", focused: true },
         { pane_id: p2, workspace_id: w2, cwd: "${ROOT}/main" },
       ]
   fakes:

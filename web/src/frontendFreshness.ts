@@ -151,7 +151,8 @@ function unsavedText(typed: WeakSet<Element>): boolean {
   return [
     ...document.querySelectorAll("input, textarea, [contenteditable]"),
   ].some((field) => {
-    if (!typed.has(field) || field.closest("[data-composer-draft]")) return false;
+    if (!typed.has(field) || field.closest("[data-composer-draft]"))
+      return false;
     if (
       field instanceof HTMLInputElement ||
       field instanceof HTMLTextAreaElement
