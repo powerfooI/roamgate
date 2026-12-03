@@ -210,6 +210,32 @@ describe("GitHub pull request status", () => {
     project: "cli/cli",
     number: 7,
   };
+  test("passes an environment token only to its configured GitHub host", async () => {
+    const previousHost = process.env.GH_HOST;
+    const previousToken = process.env.GH_ENTERPRISE_TOKEN;
+    process.env.GH_HOST = "primary.example";
+    process.env.GH_ENTERPRISE_TOKEN = "test-placeholder";
+    try {
+      const observed: Array<string | undefined> = [];
+      const context: ForgeContext = {
+        root: "/repo",
+        shQuote: (value) => "'" + value + "'",
+        runProcessWithCodeTimeout: async (_argv, _timeout, options) => {
+          observed.push(options?.env?.GH_ENTERPRISE_TOKEN);
+          return { code: 1, stdout: "", stderr: "" };
+        },
+      };
+      await readGithubStatus(context, { ...ghRef, host: "other.example" });
+      await readGithubStatus(context, { ...ghRef, host: "primary.example" });
+      expect(observed).toEqual([undefined, "test-placeholder"]);
+    } finally {
+      if (previousHost === undefined) delete process.env.GH_HOST;
+      else process.env.GH_HOST = previousHost;
+      if (previousToken === undefined) delete process.env.GH_ENTERPRISE_TOKEN;
+      else process.env.GH_ENTERPRISE_TOKEN = previousToken;
+    }
+  });
+
   function fakeGh(loggedIn: boolean) {
     const calls: string[][] = [];
     const context: ForgeContext = {

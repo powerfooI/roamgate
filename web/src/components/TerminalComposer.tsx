@@ -676,6 +676,8 @@ export function TerminalComposer({
       <div
         ref={composerRef}
         className="terminal-composer"
+        // Its draft outlives a reload: a newer build need not wait for it.
+        data-composer-draft=""
         data-expanded={
           (expanded &&
             (editorFocused || toolPointerPending) &&

@@ -1,3 +1,4 @@
+import { githubCliEnvironment, githubCliTokenGuard } from "./github-auth";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import {
@@ -453,6 +454,7 @@ export async function readGitlabStatuses(
 /** gh on the checkout's host; its own login answers for each host. */
 async function gh(
   context: ForgeContext,
+  host: string,
   argv: string[],
 ): Promise<{ code: number; stdout: string; stderr: string }> {
   const env = {
@@ -462,11 +464,11 @@ async function gh(
   };
   const full = ["gh", ...argv];
   if (context.host) {
-    const command = `{ cd ${context.shQuote(context.root)} 2>/dev/null || cd; } && ${Object.entries(
+    const command = `{ cd ${context.shQuote(context.root)} 2>/dev/null || cd; } && { ${githubCliTokenGuard(host, context.shQuote)} ${Object.entries(
       env,
     )
       .map(([key, value]) => `${key}=${value}`)
-      .join(" ")} ${full.map(context.shQuote).join(" ")}`;
+      .join(" ")} ${full.map(context.shQuote).join(" ")}; }`;
     return context.runProcessWithCodeTimeout(
       sshReadCommandArgv(context.host, command, [], "forge.github"),
       TIMEOUT_MS,
@@ -475,7 +477,7 @@ async function gh(
   try {
     return await context.runProcessWithCodeTimeout(full, TIMEOUT_MS, {
       cwd: existsSync(context.root) ? context.root : homedir(),
-      env: { ...process.env, ...env },
+      env: { ...githubCliEnvironment(host), ...env },
     });
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT")
@@ -500,7 +502,7 @@ export function ghHostLogin(context: ForgeContext, host: string) {
   const key = JSON.stringify([context.host, context.root, host]);
   const entry = known.get(key);
   if (entry && entry.until > Date.now()) return entry.answer;
-  const answer = gh(context, ["auth", "status", "--hostname", host]).then(
+  const answer = gh(context, host, ["auth", "status", "--hostname", host]).then(
     (result) => result.code,
   );
   const next = { until: Date.now() + 5 * 60_000, answer };
@@ -531,7 +533,7 @@ async function countGithubUnresolved(
       const after = threads.pageInfo.endCursor;
       if (typeof after !== "string" || seen.has(after)) return null;
       seen.add(after);
-      const page = await gh(context, [
+      const page = await gh(context, ref.host, [
         "api",
         "--hostname",
         ref.host,
@@ -581,7 +583,7 @@ export async function readGithubStatus(
     };
   let data: any;
   try {
-    const result = await gh(context, [
+    const result = await gh(context, ref.host, [
       "api",
       "--hostname",
       ref.host,
@@ -720,7 +722,7 @@ export async function readGithubStatuses(
     const [owner, name, ...rest] = group[0]!.project.split("/");
     return owner && name && !rest.length;
   });
-  const result = await gh(context, [
+  const result = await gh(context, host, [
     "api",
     "--hostname",
     host,
@@ -1055,7 +1057,7 @@ export async function readDefaultProject(
   if (github) {
     // The fork's parent, where its pull requests go.
     if (name !== "upstream") {
-      const repo = await gh(context, [
+      const repo = await gh(context, host, [
         "api",
         "--hostname",
         host,
