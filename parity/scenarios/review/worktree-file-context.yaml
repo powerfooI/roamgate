@@ -1,0 +1,64 @@
+name: a linked worktree's file read for its hidden lines, as it reads now
+family: review
+description: >
+  Changes reveals the lines hidden around a hunk from the file as the view
+  shows it. All the changes of a branch (its Branch scope, or a review of
+  it) read the checkout as it reads now: `review.file` with an empty `rev`,
+  by the review or by the scope's target with no review made, in a linked
+  worktree and under a nested path. A revision that is not a commit's sha
+  (`HEAD`) is refused: "invalid revision".
+server:
+  herdr:
+    workspaces: [{ workspace_id: w1, label: topic }]
+    panes: [{ pane_id: "w1:p1", workspace_id: w1, cwd: "${ROOT}/topic" }]
+steps:
+  - sh: |
+      export GIT_AUTHOR_DATE=2025-12-31T12:00:00Z GIT_COMMITTER_DATE=2025-12-31T12:00:00Z
+      git init -q -b main repo && cd repo
+      mkdir -p subprojects/base/lib
+      printf 'one\ntwo\nthree\n' > subprojects/base/lib/format.c
+      git add . && git commit -qm init
+      git worktree add -q -b topic ../topic
+      cd ../topic
+      printf 'one\nTWO\nthree\n' > subprojects/base/lib/format.c
+      git commit -qam change
+      printf 'one\nTWO\nthree\nfour\n' > subprojects/base/lib/format.c
+  - login: {}
+  - connect: {}
+  - call: review.file
+    params:
+      {
+        workspace_id: w1,
+        checkout: "${ROOT}/topic",
+        target: { kind: range, base: main, head: HEAD },
+        path: subprojects/base/lib/format.c,
+        rev: "",
+      }
+    reply: { text: "one\nTWO\nthree\nfour\n" }
+  - call: review.file
+    params:
+      {
+        workspace_id: w1,
+        checkout: "${ROOT}/topic",
+        target: { kind: range, base: main, head: HEAD },
+        path: subprojects/base/lib/format.c,
+        rev: HEAD,
+      }
+    error: { message: "{{contains:invalid revision}}" }
+  - call: review.open
+    params:
+      {
+        workspace_id: w1,
+        path: "${ROOT}/topic",
+        target: { kind: range, base: main, head: HEAD },
+      }
+    reply: { session: { root: "${ROOT}/topic" } }
+    save: { session: /result/session/id }
+  - call: review.file
+    params:
+      {
+        session_id: "${session}",
+        path: subprojects/base/lib/format.c,
+        rev: "",
+      }
+    reply: { text: "one\nTWO\nthree\nfour\n" }

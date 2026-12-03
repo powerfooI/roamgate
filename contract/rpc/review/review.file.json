@@ -21,6 +21,10 @@
       "path": {
         "type": "string"
       },
+      "rev": {
+        "type": "string",
+        "description": "The commit to read the file at (a sha); empty or absent: the checkout as it reads now."
+      },
       "side": {
         "type": "string"
       },

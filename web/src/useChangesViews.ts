@@ -738,8 +738,10 @@ export function useChangesViews({
     loadNearby,
     placePending,
     readFile: async (path) => {
-      // The view's head: a commit's own, else the review's head.
-      const rev = diff?.diff.headSha ?? (sha || "HEAD");
+      // The view's head: a commit's own, else the review's head; with no
+      // head read (Changes' own files, or a review of the working tree)
+      // the checkout as it reads now, as Changes' own files are.
+      const rev = diff?.diff.headSha ?? sha ?? "";
       const { text } = await call<{ text: string }>("review.file", {
         path,
         rev,

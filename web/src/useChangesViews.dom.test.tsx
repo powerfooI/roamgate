@@ -116,4 +116,26 @@ if (
     expect(asked().filter((each) => each === "diff b")).toEqual(["diff b"]);
     await act(async () => root.unmount());
   });
+
+  test("all the changes of the Branch scope reveal lines from the checkout as it reads now", async () => {
+    writeReviewPlace("changes:desktop:/repo:all", { commit: null });
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    await act(async () =>
+      root.render(<Probe placeKey="changes:desktop:/repo:all" />),
+    );
+    await answerAll();
+    await answerAll();
+    expect(seen!.sha).toBeNull();
+    // Changes' own files: no head read, and no pseudo-revision the
+    // server refuses ("invalid revision"), but the working tree's file.
+    calls.length = 0;
+    const read = seen!.readFile("sub/dir/file.c");
+    await answerAll();
+    await read;
+    const asked = calls.filter((call) => call.method === "review.file");
+    expect(asked.map((call) => call.params.rev)).toEqual([""]);
+    expect(asked[0]!.params.path).toBe("sub/dir/file.c");
+    await act(async () => root.unmount());
+  });
 }
