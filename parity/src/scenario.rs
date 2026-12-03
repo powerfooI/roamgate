@@ -1301,7 +1301,12 @@ impl Runner {
             .map(str::to_owned)
             .unwrap_or_else(|| format!("p{}", self.next_id));
         let mut request = json!({"id": id, "method": method, "params": get(step, "params").cloned().unwrap_or(json!({}))});
-        for key in ["connection_id", "connection_generation", "lane"] {
+        for key in [
+            "connection_id",
+            "connection_generation",
+            "lane",
+            "idempotency_key",
+        ] {
             if let Some(value) = get(step, key) {
                 request[key] = value.clone();
             }

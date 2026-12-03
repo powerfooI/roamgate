@@ -713,7 +713,32 @@ impl Inner {
                     &json!({"by": "user", "via": "chat"}),
                 );
             }
-            return match standalone.call_reply(method, request.params, ctx).await {
+            // A keyed call (a node's queued write) runs once.
+            let key = match crate::idempotency::key_of(&request.envelope) {
+                Ok(key) => key,
+                Err(error) => {
+                    return send(publisher.error(
+                        &error.message,
+                        error.code.as_deref(),
+                        "core-error",
+                    ));
+                }
+            };
+            let reply = match key {
+                Some(key) => {
+                    let clock = cx.clock.clone();
+                    crate::idempotency::server()
+                        .run(
+                            &key,
+                            method,
+                            move || clock.now(),
+                            standalone.call_reply(method, request.params, ctx),
+                        )
+                        .await
+                }
+                None => standalone.call_reply(method, request.params, ctx).await,
+            };
+            return match reply {
                 // A large read written once by its family.
                 Ok(Reply::Text(text)) => send(publisher.result_text(&text, "core")),
                 Ok(Reply::Value(result)) => {

@@ -5,9 +5,12 @@
 //!   and standalone core as the server, serving the browser this
 //!   machine's own connection only ([`listen`]); its core's families are
 //!   [`families`]'.
+//! - [`offline`]: the node's copy of its home and its outbox, for the
+//!   page while the home is unreachable.
 
 pub mod families;
 pub mod listen;
+pub mod offline;
 pub mod stdio;
 
 pub use families::{home_method, node_families, served_by_home};

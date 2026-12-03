@@ -8,6 +8,7 @@ pub mod debug_cmd;
 pub mod families;
 pub mod front;
 pub mod front_tls;
+pub mod idempotency;
 pub mod node;
 pub mod reviews_cmd;
 

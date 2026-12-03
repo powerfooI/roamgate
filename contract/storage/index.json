@@ -61,6 +61,20 @@
       "description": "conversation mode's work sessions, kept across agent switches: <id>.json (the session, its agents' native sessions and the switch in progress, version 1) and <id>.events.jsonl (its numbered events, appended); a work session no lease names is deleted at start",
       "status": "inventoried"
     },
+    "data:home-copy": {
+      "kind": "data",
+      "used_in": ["crates/roamgate/src/node/offline.rs"],
+      "format": "dir",
+      "description": "a node's copy of its home's reads: home-copy/<sha256 prefix>.json, {key, at, value}; 4 MB per read, 256 MB in all, the least recently written dropped first",
+      "status": "typed"
+    },
+    "data:idempotency.json": {
+      "kind": "data",
+      "used_in": ["crates/roamgate/src/idempotency.rs"],
+      "format": "json",
+      "description": "the results of browser calls sent with an idempotency_key: {version, keys: {<key>: {method, at, result}}}, 30 days, at most 2000 keys",
+      "status": "typed"
+    },
     "data:limit-resume.json": {
       "kind": "data",
       "used_in": ["server/src/limit-resume/store.ts"],
@@ -102,6 +116,13 @@
       "format": "json",
       "description": "the notification feed: version 1, last id, events (ROAMGATE_NOTIFICATIONS_PATH)",
       "status": "inventoried"
+    },
+    "data:outbox.json": {
+      "kind": "data",
+      "used_in": ["crates/roamgate/src/node/offline.rs"],
+      "format": "json",
+      "description": "a node's writes waiting for its home, in order: {version, seq, entries: [{id, seq, method, connection_id?, params, base, target?, work_item?, label, state, error?, force?, attempts, created_at, updated_at}]}",
+      "status": "typed"
     },
     "data:profiles": {
       "kind": "data",

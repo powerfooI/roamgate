@@ -6,6 +6,41 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.78
+
+inventory: 4061d343f9819866af306b4677ad6495468f2fe1581a3b902e4fbb6881831926
+
+A node page keeps working with its home away (Mac node phase 4): the
+home's reads from a copy on the node, the writes made meanwhile queued
+there and sent once each when the home is back.
+
+- rpc `bridge.node.copy.put`, `.copy.get` (new): a node keeps the home's
+  answer to a read its page shows (`{key, value, at?}`, at most 4 MB;
+  `{kept: false}` past it) and gives it back with the time it was read
+  (`{found, value, at}`). Family: node_offline.
+- rpc `bridge.node.outbox.add`, `.list`, `.claim`, `.release`, `.settle`,
+  `.retry`, `.discard` (new): the writes a node page queued for its home,
+  in order, each id once (`review.thread.add`, `review.reply`,
+  `review.resolve`, `bridge.work.update`, `.done`, `.reopen`,
+  `agent_chat.send` only); one page sends them under a lease (`claim`
+  answers `{held: true}` to the others), settles each `sent`, `conflict`
+  or `failed` (kept with its reason) or `queued`, and `retry` (with
+  `force`, sent without its check) or `discard` them. A home answers every
+  `bridge.node.*` `not_a_node`. Family: node_offline.
+- push `node_outbox` (new): `{entries, lease}` to every page of the node
+  when its queue changes. Family: node_offline.
+- storage `data:home-copy`, `data:outbox.json` (new, a node's) and
+  `data:idempotency.json` (new, the server's).
+- behaviour: a `/ws` request whose envelope has an `idempotency_key` (8 to
+  64 letters, digits, `-` or `_`; else `invalid`) runs its family method
+  once: the result is recorded (30 days, 2000 keys, a result over 16 KiB as
+  `{idempotent: true}`) and the same key answered with it without running
+  the call, across restarts; a key used for another method is refused; a
+  failed call is not recorded.
+
+Scenarios: `parity/scenarios/standalone/node-offline.yaml`,
+`parity/scenarios/work/idempotent-replay.yaml`.
+
 ## 1.77
 
 inventory: 0fcd6937d1cb762ae22346dfc95375a2ecc4db18b159b697c740c2e1cff31e5c

@@ -6,7 +6,7 @@ info:
 channels:
   bridge:
     address: /ws
-    description: "Hello with bridge_protocol_version 2 and capabilities; requests {id, method, params, connection_id?, connection_generation?, lane?}; replies {id, result} or {id, error: {message, code?}}, enveloped per connection; chunks marked with \\u0001 and {\"ack\": n} flow-control windows of 64 KiB to 8 MiB; per-message deflate from 1 KiB with a dedicated compressor; backpressure 8 and 64 MiB, a 30 s stall closes the socket; close 4001 on logout."
+    description: "Hello with bridge_protocol_version 2 and capabilities; requests {id, method, params, connection_id?, connection_generation?, lane?, idempotency_key?} (a family method sent with an idempotency_key, 8 to 64 letters, digits, - or _, runs once: the same key again is answered with the result recorded in idempotency.json, 30 days, without running it); replies {id, result} or {id, error: {message, code?}}, enveloped per connection; chunks marked with \\u0001 and {\"ack\": n} flow-control windows of 64 KiB to 8 MiB; per-message deflate from 1 KiB with a dedicated compressor; backpressure 8 and 64 MiB, a 30 s stall closes the socket; close 4001 on logout."
   notifications:
     address: /api/notifications/ws
     description: "The Android app's notification feed."

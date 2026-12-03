@@ -1,0 +1,129 @@
+{
+  "method": "bridge.node.outbox.claim",
+  "family": "bridge.node",
+  "scope": "bridge",
+  "handler": "crates/roamgate/src/node/offline.rs",
+  "params": {
+    "type": "object",
+    "properties": {
+      "owner": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "lease_ms": {
+        "type": "integer"
+      }
+    },
+    "required": ["owner"],
+    "additionalProperties": false
+  },
+  "reply": {
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "held": {
+            "const": true
+          },
+          "entries": {
+            "type": "array",
+            "maxItems": 0
+          }
+        },
+        "required": ["held", "entries"],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "held": {
+            "const": false
+          },
+          "until": {
+            "type": "integer"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "seq": {
+                  "type": "integer"
+                },
+                "method": {
+                  "type": "string"
+                },
+                "connection_id": {
+                  "type": "string"
+                },
+                "params": {
+                  "type": "object"
+                },
+                "base": {},
+                "target": {
+                  "type": "string"
+                },
+                "work_item": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "state": {
+                  "enum": ["queued", "conflict", "failed"]
+                },
+                "error": {
+                  "type": "string"
+                },
+                "force": {
+                  "type": "boolean"
+                },
+                "attempts": {
+                  "type": "integer"
+                },
+                "created_at": {
+                  "type": "integer"
+                },
+                "updated_at": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "id",
+                "seq",
+                "method",
+                "params",
+                "base",
+                "label",
+                "state",
+                "attempts",
+                "created_at",
+                "updated_at"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["held", "until", "entries"],
+        "additionalProperties": false
+      }
+    ]
+  },
+  "error": {
+    "type": "object",
+    "required": ["message"],
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "code": {
+        "type": "string"
+      }
+    }
+  },
+  "status": "typed"
+}

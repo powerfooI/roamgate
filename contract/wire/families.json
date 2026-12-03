@@ -182,6 +182,12 @@
       "http": ["/api/history", "/api/history/commit"],
       "files": ["file:roamgate-status.json", "file:roamgate-pass.lock"]
     },
+    "node_offline": {
+      "note": "a node's copy of its home's reads and its outbox of writes for the home (Mac node phase 4), in the node's data root; the home answers every method not_a_node",
+      "rpc": ["bridge.node."],
+      "http": [],
+      "files": ["data:home-copy", "data:outbox.json"]
+    },
     "test.echo": {
       "test": true,
       "note": "the channel's own cross-language test: only with ROAMGATE_CORE_TEST=1 on a server from source and a debug core",

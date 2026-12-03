@@ -62,6 +62,7 @@ fn families(host: Option<std::sync::Arc<dyn roamgate_channel::family::CoreFamily
         workspace::family(),
         review::family(),
         history::family(),
+        crate::node::offline::family(),
     ]
     .into_iter()
     .flatten()

@@ -1,0 +1,39 @@
+{
+  "method": "bridge.node.outbox.discard",
+  "family": "bridge.node",
+  "scope": "bridge",
+  "handler": "crates/roamgate/src/node/offline.rs",
+  "params": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      }
+    },
+    "required": ["id"],
+    "additionalProperties": false
+  },
+  "reply": {
+    "type": "object",
+    "properties": {
+      "ok": {
+        "const": true
+      }
+    },
+    "required": ["ok"],
+    "additionalProperties": false
+  },
+  "error": {
+    "type": "object",
+    "required": ["message"],
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "code": {
+        "type": "string"
+      }
+    }
+  },
+  "status": "typed"
+}

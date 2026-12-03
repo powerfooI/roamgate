@@ -141,6 +141,7 @@ pub fn node_families() -> Families {
     let mut all: Families = vec![front::family(handle), host];
     all.extend(workspace::family());
     all.extend(agent_sessions::family());
+    all.extend(super::offline::family());
     all.extend(
         HOME_FAMILIES
             .iter()
@@ -157,7 +158,14 @@ mod tests {
     /// home's: a new family must choose.
     #[test]
     fn every_declared_family_is_the_node_s_or_the_home_s() {
-        let node = ["front", "host", "workspace", "agent_sessions", "test.echo"];
+        let node = [
+            "front",
+            "host",
+            "workspace",
+            "agent_sessions",
+            "node_offline",
+            "test.echo",
+        ];
         for name in declared_families().keys() {
             assert!(
                 node.contains(&name.as_str()) || HOME_FAMILIES.contains(&name.as_str()),
