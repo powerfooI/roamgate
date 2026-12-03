@@ -3165,6 +3165,7 @@ dependencies = [
 name = "roamgate-cli"
 version = "0.0.0"
 dependencies = [
+ "base64 0.22.1",
  "futures-util",
  "hex",
  "if-addrs 0.15.0",
@@ -3177,6 +3178,7 @@ dependencies = [
  "roamgate-agents",
  "roamgate-archive",
  "roamgate-base",
+ "roamgate-channel",
  "roamgate-connections",
  "roamgate-exec",
  "roamgate-herdr",

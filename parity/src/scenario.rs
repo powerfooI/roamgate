@@ -452,6 +452,10 @@ impl Runner {
             "FAKE_HTTP".into(),
             Value::String(self.run.http.base.clone()),
         );
+        if let Some((_, port)) = self.run.http.base.rsplit_once(':') {
+            self.vars
+                .insert("FAKE_HTTP_PORT".into(), Value::String(port.to_owned()));
+        }
         if let Some(password) = &self.run.password {
             self.vars
                 .insert("PASSWORD".into(), Value::String(password.clone()));
@@ -460,6 +464,10 @@ impl Runner {
             self.vars.insert("BASE".into(), Value::String(base));
         }
         if let Ok(address) = self.run.address() {
+            if let Some((_, port)) = address.rsplit_once(':') {
+                self.vars
+                    .insert("SERVER_PORT".into(), Value::String(port.to_owned()));
+            }
             self.vars.insert("ADDRESS".into(), Value::String(address));
         }
     }

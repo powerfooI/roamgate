@@ -6,7 +6,7 @@ Usage: roamgate [options]              run the server
 Commands:
   service      install and manage the Roamgate user service
   herdr        install, start and check the local Herdr server
-  setup        set up voice chat: detect the hardware, download its models
+  setup        set up voice chat or a node page on an SSH host
   voice        voice profiles: the low-GPU set while a game runs
   doctor       diagnose the installation and suggest fixes
   url          print login URLs, optionally as a QR code

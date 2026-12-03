@@ -240,6 +240,51 @@ struct NodeRuntime {
     render_task: Mutex<Option<tokio::task::JoinHandle<()>>>,
     /// The link's watcher (it reconnects a link that went down).
     watcher: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    /// What the link is now, for the connection form.
+    status: Mutex<NodeLinkStatus>,
+}
+
+/// A node link's state as the connection form shows it
+/// (`connections.node_status`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct NodeLinkStatus {
+    /// `starting` (not tried yet), `up`, or `fallback` (on the tunnel).
+    pub state: &'static str,
+    /// The node's version, while up.
+    pub version: Option<String>,
+    /// Why the link is not up (the last attempt's error).
+    pub reason: Option<String>,
+    /// When the state began, in ms since the epoch.
+    pub since: i64,
+}
+
+impl NodeLinkStatus {
+    pub fn to_value(&self) -> Value {
+        json!({
+            "state": self.state,
+            "version": self.version,
+            "reason": self.reason,
+            "since": self.since,
+        })
+    }
+}
+
+fn epoch_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_millis() as i64)
+}
+
+impl NodeRuntime {
+    fn set_status(&self, state: &'static str, version: Option<String>, reason: Option<String>) {
+        let mut status = self.status.lock().unwrap();
+        if status.state != state || status.version != version {
+            status.since = epoch_ms();
+        }
+        status.state = state;
+        status.version = version;
+        status.reason = reason;
+    }
 }
 
 /// The longest wait between two attempts to bring back a link that was up.
@@ -330,8 +375,10 @@ impl Inner {
                 Self::link_up(inner, node, link);
             }
             Err(reason) => {
+                let reason = sanitize_connection_error(&reason);
+                node.set_status("fallback", None, Some(reason.clone()));
                 let mut fields = inner.node_fields();
-                fields.insert("error".into(), json!(sanitize_connection_error(&reason)));
+                fields.insert("error".into(), json!(reason));
                 inner
                     .logger
                     .warn("node unavailable, using the SSH tunnel", Some(&fields));
@@ -343,6 +390,7 @@ impl Inner {
         let mut fields = inner.node_fields();
         fields.insert("version".into(), json!(link.identity().version));
         inner.logger.info("node link up", Some(&fields));
+        node.set_status("up", Some(link.identity().version.clone()), None);
         node.slot.set(Some(link.clone()));
         node.options.routes.insert(&link);
         // The agent socket moves to the link: the front sets it up again.
@@ -363,6 +411,7 @@ impl Inner {
         link.closed().await;
         node.slot.clear(&link);
         node.options.routes.remove(&link);
+        node.set_status("fallback", None, Some("the node link closed".into()));
         if inner.disposed.load(Ordering::SeqCst) {
             return;
         }
@@ -387,6 +436,7 @@ impl Inner {
                     let mut fields = inner.node_fields();
                     fields.insert("version".into(), json!(next.identity().version));
                     inner.logger.info("node link up", Some(&fields));
+                    node.set_status("up", Some(next.identity().version.clone()), None);
                     node.slot.set(Some(next.clone()));
                     node.options.routes.insert(&next);
                     inner.master_ready.ready();
@@ -394,6 +444,7 @@ impl Inner {
                     next.closed().await;
                     node.slot.clear(&next);
                     node.options.routes.remove(&next);
+                    node.set_status("fallback", None, Some("the node link closed".into()));
                     if inner.disposed.load(Ordering::SeqCst) {
                         return;
                     }
@@ -405,8 +456,10 @@ impl Inner {
                     delay = std::time::Duration::from_secs(1);
                 }
                 Err(reason) => {
+                    let reason = sanitize_connection_error(&reason);
+                    node.set_status("fallback", None, Some(reason.clone()));
                     let mut fields = inner.node_fields();
-                    fields.insert("error".into(), json!(sanitize_connection_error(&reason)));
+                    fields.insert("error".into(), json!(reason));
                     inner.logger.debug("node link retry failed", Some(&fields));
                     delay = (delay * 2).min(NODE_RETRY_MAX);
                 }
@@ -500,6 +553,11 @@ impl HostRuntime {
                     render,
                     render_task: Mutex::new(None),
                     watcher: Mutex::new(None),
+                    status: Mutex::new(NodeLinkStatus {
+                        state: "starting",
+                        since: epoch_ms(),
+                        ..NodeLinkStatus::default()
+                    }),
                 })
             }
             _ => None,
@@ -731,6 +789,20 @@ impl HostRuntime {
 
     pub fn ssh_host(&self) -> Option<&str> {
         self.inner.config.ssh_host.as_deref()
+    }
+
+    /// The node link's state, for a profile with `node: true` (None for
+    /// the others).
+    pub fn node_status(&self) -> Option<NodeLinkStatus> {
+        self.inner
+            .node
+            .as_ref()
+            .map(|node| node.status.lock().unwrap().clone())
+    }
+
+    /// The node link while it is up.
+    pub fn node_link(&self) -> Option<NodeLink> {
+        self.inner.node.as_ref().and_then(|node| node.slot.get())
     }
 
     pub fn remote_platform(&self) -> Option<RemotePlatform> {

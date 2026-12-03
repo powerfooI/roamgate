@@ -15,6 +15,7 @@
 //! | [`auth_token`] | the generated login token | config/auth-token |
 //! | [`voice`] | `roamgate voice` | cli/voice |
 //! | [`setup_voice`] | `roamgate setup voice` | cli/setup |
+//! | [`setup_node`] | `roamgate setup node`: a node page on an SSH host, installed, started and checked | (none) |
 //! | [`output`] | what a command prints | console.log and console.error |
 
 use std::future::Future;
@@ -47,6 +48,7 @@ pub mod service;
 pub mod service_context;
 pub mod service_logs;
 pub mod service_manager;
+pub mod setup_node;
 pub mod setup_voice;
 pub mod update;
 pub mod update_http;

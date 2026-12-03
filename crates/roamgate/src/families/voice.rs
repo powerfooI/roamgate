@@ -976,12 +976,18 @@ pub fn cli(args: &[String]) -> u8 {
 }
 
 /// `roamgate setup ...` (`args` after `setup`); returns the exit code. Its
-/// output is written as it goes: a download shows its progress. Only
-/// `setup voice` is the voice family's (families.json); setup's other
-/// words, or none, are refused as the Bun CLI did.
+/// output is written as it goes: a download shows its progress.
+/// `setup voice` is the voice family's (families.json), `setup node` the
+/// host family's; setup's other words, or none, are refused.
 pub async fn setup_cli(args: &[String]) -> u8 {
-    if args.first().map(String::as_str) == Some("voice") {
-        roamgate_channel::core::note_served(&ProcessEnv, "voice", "cli setup voice");
+    match args.first().map(String::as_str) {
+        Some("voice") => {
+            roamgate_channel::core::note_served(&ProcessEnv, "voice", "cli setup voice");
+        }
+        Some("node") => {
+            roamgate_channel::core::note_served(&ProcessEnv, "host", "cli setup node");
+        }
+        _ => {}
     }
     let runtime = cli_runtime(Arc::new(ProcessEnv));
     let deps = roamgate_cli::setup_voice::SetupCommandDeps::system();

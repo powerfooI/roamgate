@@ -47,6 +47,7 @@ fn flag_of(component: &str) -> &'static str {
 /// newline).
 pub fn setup_help() -> &'static str {
     "Usage: roamgate setup voice [list | remove-unused] [options]
+       roamgate setup node <profile or host> [options]
 
 Set up voice chat's models: detect the GPU, memory and CPU, propose models
 for each part of the voice helper, download them (resumed, checksums
@@ -81,7 +82,35 @@ Options:
   --yes, -y            no questions: the choices as given
   --json               list as JSON
 
-`roamgate setup voice list` shows each part's model ids."
+`roamgate setup voice list` shows each part's model ids.
+
+roamgate setup node: run a node page on an SSH host (macOS or Linux), so a
+browser on that machine uses its own Roamgate beside this home. It installs
+this home's version of roamgate on the host (this executable for a host of
+the same platform, else the release for the host's), runs `roamgate node
+--listen` there as a launchd agent or systemd user unit, gives the page an
+HTTPS address, turns the profile's node link on, records the page in this
+home's settings and checks it end to end. Run it again to converge; it
+changes only what differs. A new SSH profile is added for a host that has
+none.
+
+Node options:
+  --public-origin URL  the page's HTTPS address (a reverse proxy to the
+                       host's 127.0.0.1 port)
+  --tailscale          serve the page with `tailscale serve` on the host,
+                       at its tailnet name
+  --home-origin URL    the address browsers open this home at (default:
+                       what the host's node was given)
+  --port N             the port the page listens on, on the host's
+                       loopback (default 8787)
+  --binary FILE        a roamgate built for the host, instead (with
+                       --web DIR, its web app)
+  --keep-binary        keep the roamgate the host has
+  --check              change nothing: say what a run would change
+  --remove             stop and delete the node's service and binaries,
+                       turn the node link off and drop the page
+  --no-probe           skip the check that Claude starts signed in there
+  --json               the progress as JSON lines"
 }
 
 /// Asks a question on the terminal: the answer's line.
@@ -877,8 +906,14 @@ pub async fn setup(
     }
     let result = match args.first().map(String::as_str) {
         Some("voice") => run_setup(runtime, deps, &args[1..], out).await,
+        Some("node") => crate::setup_node::cli::run(runtime, &args[1..], out)
+            .await
+            .map_err(|failure| match failure {
+                crate::args::Failure::Usage(message) => Failure::Usage(message),
+                crate::args::Failure::Failed(message) => Failure::Failed(message),
+            }),
         Some(other) if !other.is_empty() => Err(Failure::Usage(format!("unknown setup: {other}"))),
-        _ => Err(Failure::Usage("what to set up: voice".into())),
+        _ => Err(Failure::Usage("what to set up: voice or node".into())),
     };
     match result {
         Ok(code) => code,

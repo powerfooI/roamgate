@@ -1,0 +1,104 @@
+name: connections.node_status says whether a profile's node link is up, its node's version, and its node page
+family: connections
+description: >
+  The connection form's Node link status: for an SSH profile with
+  `node: true`, the link's state (`up` with the node's version, else
+  `fallback` with why), the node page the home's settings record for the
+  connection (`node_pages`) and whether its /healthz answers from the home
+  now (docs/DEPLOYMENT.md, Node pages).
+# Its SSH host is this machine playing a POSIX host (the fake ssh runs its
+# commands here), which Windows is not.
+platforms: [linux, macos]
+server:
+  start: false
+  herdr: false
+  herdrs:
+    mac:
+      workspaces: [{ workspace_id: w1, label: on-the-mac }]
+  env:
+    ROAMGATE_CONNECTIONS_PATH: "${ROOT}/connections.json"
+    ROAMGATE_SETTINGS_PATH: "${ROOT}/settings.json"
+    ROAMGATE_ALLOW_SSH: "1"
+  files:
+    "${ROOT}/connections.json":
+      mode: "0600"
+      json:
+        version: 2
+        default_connection_id: mac
+        profiles:
+          - {
+              id: mac,
+              label: MAC,
+              type: ssh,
+              ssh_destination: mac.example.test,
+              remote_control_socket_path: "${HERDR_mac_CONTROL}",
+              remote_client_socket_path: "${HERDR_mac_CLIENT}",
+              auto_connect: true,
+              node: true,
+            }
+    "${ROOT}/settings.json":
+      mode: "0600"
+      json:
+        version: 1
+        node_pages:
+          mac: { origin: "${FAKE_HTTP}", managed: true, port: 8787 }
+steps:
+  # The node and its page (played by the fake HTTP server).
+  - sh: >
+      mkdir -p "$D" "$C" && ln -s "$B" "$D/roamgate" &&
+      printf '{"public_origin":"%s","listen":"127.0.0.1:%s"}\n' "$O" "$P" > "$C/page.json"
+    env:
+      D: "${ROOT}/remote-home/.local/share/roamgate-node/bin"
+      C: "${ROOT}/remote-home/.config/roamgate-node"
+      B: "${SERVER_BIN}"
+      O: "${FAKE_HTTP}"
+      P: "${FAKE_HTTP_PORT}"
+  - start: {}
+  - login: {}
+  - connect: {}
+  - call: connections.connect
+    id: up
+    no_wait: true
+    params: { id: mac }
+  - await: up
+    advance_every: 50
+    reply: { state: ready, type: ssh }
+  - expect_log: { contains: ["node link up"] }
+  - call: connections.node_status
+    params: { id: mac }
+    reply:
+      id: mac
+      node_capable: true
+      node: true
+      link: { state: up, version: "{{string}}", reason: null }
+      page: { origin: "${FAKE_HTTP}", managed: true, port: 8787 }
+      page_up: true
+  - call: connections.node_status
+    params: { id: nowhere }
+    error: { message: "unknown connection: nowhere" }
+  # The connection form's "Set up node page": the setup runs on the server,
+  # its steps streamed. Without the custom header (a cross-site form), no.
+  - http: POST /api/node-setup
+    body: { target: mac, check: true, no_probe: true }
+    expect: { status: 403 }
+  - http: POST /api/node-setup
+    headers: { x-roamgate-node-setup: "1", content-type: application/json }
+    body:
+      {
+        target: mac,
+        check: true,
+        keep_binary: true,
+        no_probe: true,
+        port: "${FAKE_HTTP_PORT}",
+        home_origin: "https://home.example.test",
+      }
+    within_ms: 60000
+    expect:
+      status: 200
+      headers: { content-type: application/x-ndjson }
+      text_contains:
+        - '{"step":"profile","state":"ok","detail":"mac (mac.example.test)"}'
+        - '"step":"detect","state":"ok"'
+        - "would change: write ~/.config/systemd/user/roamgate-node.service"
+        - '"the node link is up'
+        - '{"summary":{"ok":true,"connection_id":"mac"'

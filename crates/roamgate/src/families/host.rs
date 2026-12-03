@@ -6,7 +6,9 @@
 //! roamgate-connections.
 //!
 //! - Browser calls: `connections.list`, `.create`, `.update`, `.remove`,
-//!   `.set_default`, `.connect`, `.disconnect`, `.test`.
+//!   `.set_default`, `.connect`, `.disconnect`, `.test`, `.node_status`;
+//!   `POST /api/node-setup` ([`node_setup`]: `roamgate setup node` run
+//!   here, for the connection form and the CLI while a server runs).
 //! - The front's own calls: `internal.host.start` (the front stopped its
 //!   connections: the core starts its own; nothing runs before it) and
 //!   `internal.host.stop` (before the front takes them back, and at its
@@ -59,6 +61,8 @@ use roamgate_exec::ssh::sessions::SshSessions;
 use roamgate_exec::ssh::tunnel::{SshTunnelConfig, TunnelDeps};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
+
+mod node_setup;
 
 pub const FAMILY: &str = "host";
 
@@ -854,6 +858,9 @@ impl CoreFamily for HostFamily {
                 method => {
                     let running = inner.running_or_wait().await?;
                     let service = &running.service;
+                    if method == "connections.node_status" {
+                        return node_setup::node_status(&running, &cx, &params).await;
+                    }
                     let result = match method {
                         "connections.list" => Ok(Inner::list(&running)),
                         "connections.create" => service.create(profile_value(&params)).await,
@@ -906,6 +913,15 @@ impl CoreFamily for HostFamily {
                 }
             }
         })
+    }
+
+    fn http(
+        &self,
+        cx: &FamilyContext,
+        request: roamgate_channel::peer::HttpRequest,
+        body: Option<roamgate_channel::peer::BodyReceiver>,
+    ) -> BoxFuture<Result<roamgate_channel::peer::HttpResponse, RpcError>> {
+        node_setup::http(self.0.clone(), cx.clone(), request, body)
     }
 
     fn owned(&self, _cx: &FamilyContext, owned: bool) {

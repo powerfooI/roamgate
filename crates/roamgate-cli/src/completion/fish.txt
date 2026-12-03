@@ -28,8 +28,8 @@ complete -c roamgate -n __fish_use_subcommand -a herdr -d 'install, start and ch
 complete -c roamgate -n '__fish_seen_subcommand_from herdr' -a 'setup status'
 complete -c roamgate -n '__fish_seen_subcommand_from herdr' -l no-service
 complete -c roamgate -n '__fish_seen_subcommand_from herdr' -l help
-complete -c roamgate -n __fish_use_subcommand -a setup -d 'set up voice chat: detect the hardware, download its models'
-complete -c roamgate -n '__fish_seen_subcommand_from setup' -a 'voice'
+complete -c roamgate -n __fish_use_subcommand -a setup -d 'set up voice chat or a node page on an SSH host'
+complete -c roamgate -n '__fish_seen_subcommand_from setup' -a 'voice node'
 complete -c roamgate -n '__fish_seen_subcommand_from setup' -l tier
 complete -c roamgate -n '__fish_seen_subcommand_from setup' -l speech
 complete -c roamgate -n '__fish_seen_subcommand_from setup' -l reread
@@ -42,6 +42,16 @@ complete -c roamgate -n '__fish_seen_subcommand_from setup' -l helper
 complete -c roamgate -n '__fish_seen_subcommand_from setup' -l verify
 complete -c roamgate -n '__fish_seen_subcommand_from setup' -l yes
 complete -c roamgate -n '__fish_seen_subcommand_from setup' -l json
+complete -c roamgate -n '__fish_seen_subcommand_from setup' -l public-origin
+complete -c roamgate -n '__fish_seen_subcommand_from setup' -l tailscale
+complete -c roamgate -n '__fish_seen_subcommand_from setup' -l home-origin
+complete -c roamgate -n '__fish_seen_subcommand_from setup' -l port
+complete -c roamgate -n '__fish_seen_subcommand_from setup' -l binary
+complete -c roamgate -n '__fish_seen_subcommand_from setup' -l web
+complete -c roamgate -n '__fish_seen_subcommand_from setup' -l keep-binary
+complete -c roamgate -n '__fish_seen_subcommand_from setup' -l check
+complete -c roamgate -n '__fish_seen_subcommand_from setup' -l remove
+complete -c roamgate -n '__fish_seen_subcommand_from setup' -l no-probe
 complete -c roamgate -n '__fish_seen_subcommand_from setup' -l help
 complete -c roamgate -n __fish_use_subcommand -a voice -d 'voice profiles: the low-GPU set while a game runs'
 complete -c roamgate -n '__fish_seen_subcommand_from voice' -a 'profile gaming'

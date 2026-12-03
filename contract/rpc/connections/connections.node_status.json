@@ -1,0 +1,105 @@
+{
+  "method": "connections.node_status",
+  "family": "connections",
+  "scope": "bridge",
+  "handler": "crates/roamgate/src/families/host/node_setup.rs",
+  "params": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      }
+    },
+    "required": ["id"]
+  },
+  "reply": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "node_capable": {
+        "type": "boolean"
+      },
+      "node": {
+        "type": "boolean"
+      },
+      "link": {
+        "oneOf": [
+          {
+            "type": "null"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "state": {
+                "enum": ["starting", "up", "fallback"]
+              },
+              "version": {
+                "type": ["string", "null"]
+              },
+              "reason": {
+                "type": ["string", "null"]
+              },
+              "since": {
+                "type": "integer"
+              }
+            },
+            "required": ["state", "version", "reason", "since"],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "page": {
+        "oneOf": [
+          {
+            "type": "null"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "origin": {
+                "type": "string"
+              },
+              "managed": {
+                "type": "boolean"
+              },
+              "platform": {
+                "type": "string"
+              },
+              "port": {
+                "type": "integer"
+              },
+              "tailscale": {
+                "type": "boolean"
+              },
+              "home": {
+                "type": "string"
+              }
+            },
+            "required": ["origin"],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "page_up": {
+        "type": ["boolean", "null"]
+      }
+    },
+    "required": ["id", "node_capable", "node", "link", "page", "page_up"],
+    "additionalProperties": false
+  },
+  "error": {
+    "type": "object",
+    "required": ["message"],
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "code": {
+        "type": "string"
+      }
+    }
+  },
+  "status": "typed"
+}

@@ -20,9 +20,9 @@
       "flags": ["--no-service"]
     },
     "setup": {
-      "summary": "set up voice chat: detect the hardware, download its models",
+      "summary": "set up voice chat or a node page on an SSH host",
       "help": "help/setup.txt",
-      "actions": ["voice"],
+      "actions": ["voice", "node"],
       "flags": [
         "--tier",
         "--speech",
@@ -35,7 +35,17 @@
         "--helper",
         "--verify",
         "--yes",
-        "--json"
+        "--json",
+        "--public-origin",
+        "--tailscale",
+        "--home-origin",
+        "--port",
+        "--binary",
+        "--web",
+        "--keep-binary",
+        "--check",
+        "--remove",
+        "--no-probe"
       ]
     },
     "voice": {

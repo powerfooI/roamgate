@@ -10,6 +10,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+base64 = "0.22"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 hex = "0.4"
 if-addrs = "0.15"
@@ -21,6 +22,7 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 roamgate-activity = { path = "../roamgate-activity" }
 roamgate-archive = { path = "../roamgate-archive" }
 roamgate-base = { path = "../roamgate-base" }
+roamgate-channel = { path = "../roamgate-channel" }
 roamgate-connections = { path = "../roamgate-connections" }
 roamgate-exec = { path = "../roamgate-exec" }
 roamgate-herdr = { path = "../roamgate-herdr" }

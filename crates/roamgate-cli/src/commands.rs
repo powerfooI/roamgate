@@ -34,6 +34,8 @@ verified before the executable is replaced in place. The previous executable is
 kept as roamgate.previous, and the Pi sidecar roamgate-pi beside it as
 roamgate-pi.previous; `roamgate rollback` restores them. When the executable is
 already the latest release but its roamgate-pi is missing, update installs it.
+The node pages `roamgate setup node` installed on SSH hosts get the same
+version, each checked and rolled back on its own when its checks fail.
 A running managed service that uses this executable is restarted afterwards.
 On Windows the files are .exe, and the running executable is renamed aside
 rather than replaced.
@@ -279,6 +281,9 @@ async fn update_inner(
         manifest.version
     ));
     printed.log(&format!("Previous executable: {target_path}.previous"));
+    // The node pages `roamgate setup node` installed get the same version,
+    // checked and rolled back one by one, before the home restarts.
+    crate::setup_node::cli::update_nodes(runtime, &manifest.version, printed).await;
     restart_service_using(runtime, effects, &runtime.exec_path, printed)
 }
 

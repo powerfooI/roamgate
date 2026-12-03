@@ -12,6 +12,8 @@
 //!   aes128gcm body (RFC 8291) with the subscription's keys, which
 //!   `subscribe` made, and keeps the message.
 //!
+//! - `GET /healthz` answers `Ok`, as a node page does.
+//!
 //! Every request is kept for the scenario's assertions.
 
 use std::collections::BTreeMap;
@@ -692,6 +694,8 @@ impl FakeHttp {
         }));
         let app = Router::new()
             .route("/files/{*path}", get(files).head(files))
+            // A node page's health, for the node setup's checks.
+            .route("/healthz", get(|| async { "Ok" }))
             .route("/v1/models", get(openai_models))
             .route("/v1/chat/completions", post(openai_chat))
             .route("/v1/messages", post(anthropic_messages))

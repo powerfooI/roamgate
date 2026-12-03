@@ -273,7 +273,8 @@ paths:
     get:
       summary: >-
         Where a page navigation from this client goes (the front asks before
-        serving the web app, on a home with ROAMGATE_NODE_ORIGINS): to the
+        serving the web app, on a home with node origins: settings.json's
+        `node_pages` or ROAMGATE_NODE_ORIGINS): to the
         node page of the machine the client is on (the last X-Forwarded-For
         address behind a proxy on this machine, else the peer's), when one of
         the node links that are up says that machine's page answers now;
@@ -301,6 +302,66 @@ paths:
                       ]
                 additionalProperties: false
         "4XX": { description: "Not logged in, or a node." }
+  /api/node-setup:
+    post:
+      summary: >-
+        Runs `roamgate setup node` on the server (the connection form's "Set up
+        node page", and the CLI while a server holds the home's files): the
+        request is its options (`target`, the profile's id or an SSH
+        destination; `public_origin`, `tailscale`, `home_origin`, `port`,
+        `binary`, `web`, `keep_binary`, `check`, `remove`, `no_probe`), sent
+        with `x-roamgate-node-setup: 1`. The answer streams one JSON line per
+        step (`{step, state, detail}`, state run, ok, changed, skip, warn or
+        fail), then `{summary: {ok, connection_id, origin, version, changed,
+        message}}`. 409 while that connection's setup runs.
+      x-status: typed
+      parameters:
+        - name: x-roamgate-node-setup
+          in: header
+          required: true
+          schema: { const: "1" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [target]
+              properties:
+                target: { type: string }
+                public_origin: { type: [string, "null"] }
+                tailscale: { type: boolean }
+                home_origin: { type: [string, "null"] }
+                port: { type: [integer, string, "null"] }
+                binary: { type: [string, "null"] }
+                web: { type: [string, "null"] }
+                keep_binary: { type: boolean }
+                check: { type: boolean }
+                remove: { type: boolean }
+                no_probe: { type: boolean }
+      responses:
+        "200":
+          description: The steps, then the summary, as JSON lines.
+          content:
+            application/x-ndjson:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [step, state, detail]
+                    properties:
+                      step: { type: string }
+                      state: { enum: [run, ok, changed, skip, warn, fail] }
+                      detail: { type: string }
+                  - type: object
+                    required: [summary]
+                    properties:
+                      summary:
+                        type: object
+                        required: [ok, connection_id, changed, message]
+        "4XX":
+          {
+            description: "Not logged in, bad options, or a setup of that connection runs.",
+          }
   /api/notifications/push:
     get:
       summary: The Web Push state, VAPID public key

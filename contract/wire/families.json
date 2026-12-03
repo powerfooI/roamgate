@@ -80,9 +80,10 @@
         "connections.set_default",
         "connections.connect",
         "connections.disconnect",
-        "connections.test"
+        "connections.test",
+        "connections.node_status"
       ],
-      "http": [],
+      "http": ["/api/node-setup"],
       "files": ["data:connections.json"]
     },
     "workspace": {

@@ -6,6 +6,44 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.82
+
+inventory: 5df98dad8d8f5bb780f3726e6a38b4e73859a0191eeff7f5de0bdcbe4c32803d
+
+Node pages are set up by Roamgate itself: `roamgate setup node`, the
+connection form's Node link, and `roamgate update` (docs/DEPLOYMENT.md,
+Node pages).
+
+- cli `roamgate setup node <profile or host>` (new action of `setup`, flags
+  `--public-origin`, `--tailscale`, `--home-origin`, `--port`, `--binary`,
+  `--web`, `--keep-binary`, `--check`, `--remove`, `--no-probe`): installs
+  this home's version of roamgate on an SSH host (versions/ and one `bin`
+  symlink under `~/.local/share/roamgate-node`), its launchd agent or
+  systemd user unit for `roamgate node --listen`, the page's HTTPS address
+  (`tailscale serve` or a given one), `node: true` on the profile and the
+  page in settings.json; then checks it (healthz on the host and at the
+  origin, the node link and its `node.page`, Claude's sign-in) and rolls
+  back to the previous version when a check fails after a switch. With a
+  server of this home running (a core in its data root's runtime
+  directory), it runs there through `POST /api/node-setup`. Windows hosts
+  are refused. Family: host.
+- cli `roamgate update`: after installing a release, each node page
+  `roamgate setup node` installed (`node_pages` entries with `managed`)
+  gets the same version, checked and rolled back on its own. Family:
+  update.
+- http `POST /api/node-setup` (new): the setup run on the server, its
+  steps streamed as JSON lines, then its summary; requires
+  `x-roamgate-node-setup: 1`; 409 while that connection's setup runs.
+  Family: host.
+- rpc `connections.node_status` (new): a profile's node link (`starting`,
+  `up` with the node's version, `fallback` with why), its node page from
+  the settings and whether its /healthz answers now. Family: host.
+- storage `data:settings.json`: a `node_pages` section (connection id to
+  `{origin, managed, platform, port, tailscale, home}`); the home's node
+  origins (CORS, the preferences frame, the page redirect) are its
+  origins and those of `ROAMGATE_NODE_ORIGINS`, read again when the file
+  changes. Family: settings, front.
+
 ## 1.81
 
 inventory: 4ac5d50f1af20b8bef7d0ad45991d035cb187dcd2ecc6d54fb5b09187812c6ed
