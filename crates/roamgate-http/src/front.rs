@@ -27,6 +27,7 @@ use tokio::sync::{mpsc, watch};
 
 use crate::auth::{Auth, unauthenticated_login_redirect};
 use crate::node_origins::{self, NodeOrigins};
+use crate::node_redirect;
 use crate::response::{self, header};
 use crate::static_files::{StaticFiles, StaticRequest};
 
@@ -241,6 +242,10 @@ impl Handler for FrontHandler {
         })
     }
 }
+
+/// How long a page navigation waits for the core to say where it goes
+/// before the home's page is served.
+const NODE_REDIRECT_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// What the router needs.
 pub struct Front {
@@ -487,7 +492,79 @@ impl Front {
         if path.starts_with("/api/") || path == "/api" || path == "/ws" {
             return self.forward(parts, body, client_ip).await;
         }
+        if let Some(redirect) = self.node_redirect(&parts, &client_ip).await {
+            return redirect;
+        }
         self.serve_static(&parts).await
+    }
+
+    /// A page navigation from a node's machine goes to that node's page
+    /// ([`node_redirect`]), its path and query kept; `?stay=home` keeps
+    /// the browser here for its session. Only on a home with node origins,
+    /// only to one of them, and only when the core says the browser's
+    /// machine runs that node and its page is up now.
+    async fn node_redirect(&self, parts: &Parts, client_ip: &str) -> Option<http::Response<Body>> {
+        if self.node_origins.is_empty()
+            || !node_redirect::is_page_navigation(
+                parts.method.as_str(),
+                parts.uri.path(),
+                &parts.headers,
+            )
+        {
+            return None;
+        }
+        let path_and_query = path_and_query(parts);
+        if let Some(kept) = node_redirect::without_stay(&path_and_query) {
+            return http::Response::builder()
+                .status(302)
+                .header("location", kept)
+                .header("set-cookie", node_redirect::stay_cookie())
+                .header("cache-control", "no-store")
+                .body(Body::empty())
+                .ok();
+        }
+        if node_redirect::stays_home(&parts.headers) {
+            return None;
+        }
+        let peer = match &*self.core.borrow() {
+            CoreState::Up(peer) if !peer.is_closed() => peer.clone(),
+            _ => return None,
+        };
+        let request = HttpRequest {
+            method: "GET".into(),
+            url: node_redirect::REDIRECT_PATH.into(),
+            headers: channel_headers(parts),
+            ctx: self.ctx(parts, client_ip.to_owned(), None),
+        };
+        let answer = async {
+            let reply = peer.http(request, None).await.ok()?;
+            if reply.status != 200 {
+                return None;
+            }
+            let mut body = reply.body?;
+            let mut bytes = Vec::new();
+            while let Some(chunk) = body.chunk().await {
+                bytes.extend_from_slice(&chunk);
+                if bytes.len() > 64 * 1024 {
+                    return None;
+                }
+            }
+            serde_json::from_slice::<serde_json::Value>(&bytes).ok()
+        };
+        let answer = tokio::time::timeout(NODE_REDIRECT_WAIT, answer)
+            .await
+            .ok()
+            .flatten()?;
+        let origin = answer.get("origin")?.as_str()?;
+        if !self.node_origins.contains(origin) {
+            return None;
+        }
+        http::Response::builder()
+            .status(302)
+            .header("location", node_redirect::location(origin, &path_and_query))
+            .header("cache-control", "no-store")
+            .body(Body::empty())
+            .ok()
     }
 
     async fn serve_static(&self, parts: &Parts) -> http::Response<Body> {

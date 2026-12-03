@@ -269,6 +269,38 @@ paths:
       responses:
         default:
           description: See the handler.
+  /api/node-redirect:
+    get:
+      summary: >-
+        Where a page navigation from this client goes (the front asks before
+        serving the web app, on a home with ROAMGATE_NODE_ORIGINS): to the
+        node page of the machine the client is on (the last X-Forwarded-For
+        address behind a proxy on this machine, else the peer's), when one of
+        the node links that are up says that machine's page answers now;
+        `reason` says why not otherwise. 404 on a node.
+      x-status: typed
+      responses:
+        "200":
+          description: The decision.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [origin, reason]
+                properties:
+                  origin: { type: [string, "null"] }
+                  reason:
+                    enum:
+                      [
+                        node_machine,
+                        not_a_node_machine,
+                        node_page_down,
+                        no_node_link,
+                        no_client_address,
+                        "off",
+                      ]
+                additionalProperties: false
+        "4XX": { description: "Not logged in, or a node." }
   /api/notifications/push:
     get:
       summary: The Web Push state, VAPID public key
@@ -3086,7 +3118,13 @@ paths:
           description: See the handler.
   "/{static}":
     get:
-      summary: "/{static}"
+      summary: >-
+        The web app. On a home with ROAMGATE_NODE_ORIGINS a page navigation
+        (HTML accepted, a document) from a node's machine is answered 302 to
+        that node's page with the same path and query (/api/node-redirect
+        decides); `?stay=home` is answered 302 to the same address without it
+        and the session cookie `roamgate_stay_home=1`, which keeps the browser
+        on the home.
       x-status: inventoried
       responses:
         default:

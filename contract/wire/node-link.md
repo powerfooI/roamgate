@@ -142,3 +142,31 @@ something else replaced them, when the link closes. The home uses it for
 the host's review socket (`~/.cache/roamgate/review.sock`, which
 `roamgate-review` and `roamgate-hold` connect to), after the review client
 setup, which still runs as an ssh command.
+
+### `node.page`
+
+The host's addresses and its node page, when one is up there: no params.
+The result is
+
+```json
+{
+  "addresses": ["100.106.195.58", "192.168.1.82"],
+  "page": { "public_origin": "https://mac.example.ts.net" }
+}
+```
+
+- `addresses`: the host's network interfaces' addresses, loopback left
+  out, and those `ROAMGATE_NODE_ADDRESSES` adds in the node's environment.
+- `page`: the node page `roamgate node --listen --public-origin` runs on
+  the host, or `null`. That page writes `page.json` in its config
+  directory (`ROAMGATE_NODE_CONFIG_DIR`, else `~/.config/roamgate-node`):
+  `{"public_origin": ..., "listen": "host:port"}`, removed when it has no
+  public origin. The node reads it at each call and gives the page only
+  when `GET /healthz` at `listen` (a wildcard host is loopback) answers a
+  success within 1.5 s.
+
+Added within contract 2: a node that does not know it answers
+`unknown_method`, which the home reads as no page. The home asks it when a
+page navigation needs it (docs/ARCHITECTURE.md, Node pages): it keeps a
+host's addresses a minute and whether its page is up 5 s, and waits 2 s at
+most.

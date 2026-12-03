@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
+import { Monitor } from "lucide-react";
 import { bridge } from "../api";
+import { desktopPageUrl } from "../nodeRedirect";
 import type { OutboxEntry } from "../nodeOffline";
 import type { NodeHomeState } from "../routedBridge";
 import { formatUiDateTime } from "../uiLocale";
@@ -33,8 +35,10 @@ export function nodePageOnHomeSite(
  * (the page's socket to the home retries by itself once signed in); on a
  * page opened at an address the home's sign-in never reaches (not its
  * site), it offers the node's own address on the home's site; when the
- * home does not answer, it says the page shows this machine only. Nothing
- * on any other page.
+ * home does not answer, it says the page shows this machine only. While
+ * the home is there, it offers the same page on the home ("Open on the
+ * desktop", which keeps that browser there: the home would send it back
+ * here otherwise). Nothing on any other page.
  */
 export function NodeHomeStatus() {
   const state = useNodeHome();
@@ -72,7 +76,22 @@ export function NodeHomeStatus() {
       </span>
     );
   }
-  return <NodeOfflineStatus state={state} />;
+  return (
+    <>
+      <NodeOfflineStatus state={state} />
+      {state.reach === "ok" && !state.offline ? (
+        <a
+          className="topbar-button node-home-status is-desktop"
+          href={desktopPageUrl(state.home, window.location)}
+          title="Open this page on the desktop, and stay there in this browser until it closes"
+          aria-label="Open on the desktop"
+        >
+          <Monitor size={14} aria-hidden="true" />
+          <span className="node-home-status-label">Open on the desktop</span>
+        </a>
+      ) : null}
+    </>
+  );
 }
 
 /** How long ago `at` was, in words: "just now", "12 min ago", "3 h ago". */

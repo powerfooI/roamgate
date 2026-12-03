@@ -3,7 +3,8 @@
 //!
 //! A pure executor: it answers the home's calls on this machine (host
 //! commands as local spawns through [`Local`], byte streams to the local
-//! Herdr sockets, a socket listened on for the home as `ssh -R` would) and
+//! Herdr sockets, a socket listened on for the home as `ssh -R` would, the
+//! machine's addresses and node page, [`super::page`]) and
 //! writes nothing global of its own: no install, no Herdr lifecycle, no
 //! hooks, no pane environment, no log file. Its diagnostics
 //! go to stderr, which ssh hands to the home; stdout carries only the
@@ -17,7 +18,7 @@ use base64::Engine as _;
 #[cfg(unix)]
 use roamgate_channel::node::{AGENT_PREFIX, ListenParams, bridge};
 use roamgate_channel::node::{
-    CLIENT_SOCKET, CONNECT, CONTROL_SOCKET, LISTEN, PREAMBLE, RUN, RunParams, RunReply,
+    CLIENT_SOCKET, CONNECT, CONTROL_SOCKET, LISTEN, PAGE, PREAMBLE, RUN, RunParams, RunReply,
     serve_stream,
 };
 use roamgate_channel::peer::{
@@ -224,6 +225,10 @@ impl Handler for NodeHandler {
             match call.method.as_str() {
                 RUN => this.run(call.params).await,
                 LISTEN => this.listen(&peer, call.params),
+                PAGE => Ok(serde_json::to_value(
+                    super::page::page_reply(&roamgate_base::env::ProcessEnv).await,
+                )
+                .unwrap_or(Value::Null)),
                 _ => Err(RpcError::with_code(
                     format!("unknown method {}", call.method),
                     "unknown_method",

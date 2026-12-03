@@ -68,6 +68,7 @@ import { ConfigurationLoadingDialog } from "./ConfigurationLoadingDialog";
 import { HomeCopySettings } from "./HomeCopySettings";
 import { HistorySettings } from "./HistorySettings";
 import { InstanceNameSettings } from "./InstanceNameSettings";
+import { NodeRedirectSettings } from "./NodeRedirectSettings";
 import { SitesWeWorkOnSettings } from "./SitesWeWorkOnSettings";
 import { SpeechSettings } from "./SpeechSettings";
 import { WorktreeCommandSettings } from "./WorktreeCommandSettings";
@@ -777,6 +778,7 @@ export function ConfigurationDialog({
                   <SitesWeWorkOnSettings />
                   <HistorySettings />
                   <HomeCopySettings />
+                  <NodeRedirectSettings />
                 </>
               ) : null}
             </section>

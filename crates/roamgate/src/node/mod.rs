@@ -11,6 +11,8 @@
 pub mod families;
 pub mod listen;
 pub mod offline;
+pub mod page;
+pub mod redirect;
 pub mod stdio;
 
 pub use families::{home_method, node_families, served_by_home};

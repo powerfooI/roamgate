@@ -1,0 +1,158 @@
+name: a page opened on the home from a node's machine goes to that node's page, its path kept
+family: connections
+description: >
+  The home links to its SSH host's node (`node: true`); the host runs a
+  node page (`roamgate node --listen --public-origin`), which wrote its
+  origin and address in `~/.config/roamgate-node/page.json`. A page
+  navigation whose client (behind a proxy on the home's machine, the last
+  X-Forwarded-For address) is one of the host's addresses is sent there
+  with its path and query (302), once the link's `node.page` says the
+  page answers its /healthz; `/api/`, `/ws` and fetches never are, and
+  another machine's browser stays. `?stay=home` keeps the browser on the
+  home for its session (a cookie, the address without it). A page that
+  stops answering is not sent to any more (contract/wire/node-link.md,
+  node.page; docs/ARCHITECTURE.md, Node pages).
+# Its SSH host is this machine playing a POSIX host (the fake ssh runs its
+# commands here, its paths are the run's), which Windows is not.
+platforms: [linux, macos]
+covers:
+  - env:ROAMGATE_NODE_ADDRESSES
+server:
+  start: false
+  herdr: false
+  herdrs:
+    mac:
+      workspaces: [{ workspace_id: w1, label: on-the-mac }]
+  env:
+    ROAMGATE_CONNECTIONS_PATH: "${ROOT}/connections.json"
+    ROAMGATE_ALLOW_SSH: "1"
+    ROAMGATE_NODE_ORIGINS: "https://mac.example.ts.net"
+    # The host's tailnet address, beside its interfaces' (the fake ssh
+    # runs the node with the server's environment).
+    ROAMGATE_NODE_ADDRESSES: "100.64.0.9"
+  files:
+    "${ROOT}/connections.json":
+      mode: "0600"
+      json:
+        version: 2
+        default_connection_id: mac
+        profiles:
+          - {
+              id: mac,
+              label: MAC,
+              type: ssh,
+              ssh_destination: mac.example.test,
+              remote_control_socket_path: "${HERDR_mac_CONTROL}",
+              remote_client_socket_path: "${HERDR_mac_CLIENT}",
+              auto_connect: true,
+              node: true,
+            }
+steps:
+  - sh: mkdir -p "$D" && ln -s "$B" "$D/roamgate"
+    env:
+      D: "${ROOT}/remote-home/.local/share/roamgate-node/bin"
+      B: "${SERVER_BIN}"
+  - start: {}
+  # The host's node page: this server plays it (it answers /healthz).
+  - sh: >
+      mkdir -p "$C" && printf '{"public_origin":"https://mac.example.ts.net","listen":"%s"}\n'
+      "${ADDRESS}" > "$C/page.json"
+    env:
+      C: "${ROOT}/remote-home/.config/roamgate-node"
+  - login: {}
+  - connect: {}
+  - call: connections.connect
+    id: up
+    no_wait: true
+    params: { id: mac }
+  - await: up
+    advance_every: 50
+    reply: { state: ready, type: ssh }
+  - expect_log: { contains: ["node link up"] }
+  # A browser on the host, through the home's proxy: to the node's page,
+  # the path and query kept (the fragment stays with the browser).
+  - http: GET /work?item=abc
+    headers:
+      {
+        accept: "text/html,application/xhtml+xml",
+        sec-fetch-dest: document,
+        sec-fetch-mode: navigate,
+        x-forwarded-for: "100.64.0.9",
+      }
+    expect:
+      status: 302
+      headers:
+        {
+          location: "https://mac.example.ts.net/work?item=abc",
+          cache-control: no-store,
+        }
+  - http: GET /api/node-redirect
+    headers: { x-forwarded-for: "100.64.0.9" }
+    expect:
+      status: 200
+      json: { origin: "https://mac.example.ts.net", reason: node_machine }
+  # Its /api/ requests, its socket's path and its fetches stay here.
+  - http: GET /api/health
+    headers: { accept: "text/html", x-forwarded-for: "100.64.0.9" }
+    expect: { status: 200 }
+  - http: GET /ws
+    headers: { accept: "text/html", x-forwarded-for: "100.64.0.9" }
+    expect: { status: 400 }
+  - http: GET /
+    headers:
+      {
+        accept: "text/html",
+        sec-fetch-dest: iframe,
+        x-forwarded-for: "100.64.0.9",
+      }
+    expect: { status: 200 }
+  # Another machine's browser stays.
+  - http: GET /
+    headers:
+      {
+        accept: "text/html",
+        sec-fetch-dest: document,
+        sec-fetch-mode: navigate,
+        x-forwarded-for: "100.76.190.105",
+      }
+    expect: { status: 200 }
+  - http: GET /api/node-redirect
+    headers: { x-forwarded-for: "100.76.190.105" }
+    expect:
+      status: 200
+      json: { origin: null, reason: not_a_node_machine }
+  # ?stay=home: the same address without it, and this browser stays.
+  - http: GET /work?stay=home&item=abc
+    headers:
+      {
+        accept: "text/html",
+        sec-fetch-dest: document,
+        x-forwarded-for: "100.64.0.9",
+      }
+    save_cookies: true
+    expect:
+      status: 302
+      headers:
+        {
+          location: "/work?item=abc",
+          set-cookie: "{{contains:roamgate_stay_home=1}}",
+        }
+  - http: GET /work?item=abc
+    headers:
+      {
+        accept: "text/html",
+        sec-fetch-dest: document,
+        x-forwarded-for: "100.64.0.9",
+      }
+    expect: { status: 200 }
+  # The page stops answering: once the link's answer is old, the host's
+  # browser stays too.
+  - sh: printf '{"public_origin":"https://mac.example.ts.net","listen":"127.0.0.1:1"}\n' > "$C/page.json"
+    env:
+      C: "${ROOT}/remote-home/.config/roamgate-node"
+  - advance: 6000
+  - http: GET /api/node-redirect
+    headers: { x-forwarded-for: "100.64.0.9" }
+    expect:
+      status: 200
+      json: { origin: null, reason: node_page_down }

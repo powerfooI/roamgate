@@ -20,6 +20,7 @@ base64 = "0.22"
 bytes = "1"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 http = "1"
+if-addrs = "0.15"
 # 0.1.52 (mimalloc 3.3.2) at least: before it, an acquire load built by an
 # MSVC-compatible compiler for ARM64 was a compare-exchange, which wrote to
 # the read-only empty heap as each thread exited (windows-arm64 crashed

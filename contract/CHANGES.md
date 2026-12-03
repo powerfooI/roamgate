@@ -6,6 +6,39 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.81
+
+inventory: 4ac5d50f1af20b8bef7d0ad45991d035cb187dcd2ecc6d54fb5b09187812c6ed
+
+A browser on a node's machine that opens the home's page is sent to that
+node's page (docs/ARCHITECTURE.md, Node pages).
+
+- http `GET /api/node-redirect` (new): where a page navigation from the
+  client goes, `{origin, reason}`: the node page's origin when the client
+  (the last X-Forwarded-For address behind a proxy on the home's machine,
+  else the peer) is on the machine of a node link that is up and that
+  machine's page answers now; else `origin: null` and `not_a_node_machine`,
+  `node_page_down`, `no_node_link`, `no_client_address` or `off` (the
+  interface setting `nodePageRedirect` is false). 404 on a node. Family:
+  front.
+- http `GET /{static}`: on a home with `ROAMGATE_NODE_ORIGINS`, a page
+  navigation (HTML accepted, a document; never `/api/`, `/ws`, rendered
+  pages, the login or the preferences frame) that endpoint sends is
+  answered 302 to the node origin with the same path and query;
+  `?stay=home` is answered 302 to the address without it with the session
+  cookie `roamgate_stay_home=1`, which keeps the browser on the home.
+  Family: front (roamgate-http).
+- node link `node.page` (new, within contract 2): the host's addresses
+  and its node page when `page.json` in the node's config directory names
+  one that answers its `/healthz`; `roamgate node --listen` writes that
+  file (`{public_origin, listen}`) when given `--public-origin`.
+- env `ROAMGATE_NODE_ADDRESSES` (new): addresses a node's machine has
+  besides its interfaces', reported by `node.page`; `ROAMGATE_NODE_CONFIG_DIR`
+  (listed now): a node's config directory, where `node.page` reads
+  `page.json`.
+- storage `data:page.json` (new, a node's): its public origin and listen
+  address, read by its link's `node.page`.
+
 ## 1.80
 
 inventory: 4061d343f9819866af306b4677ad6495468f2fe1581a3b902e4fbb6881831926

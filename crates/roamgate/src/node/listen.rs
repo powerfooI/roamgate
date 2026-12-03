@@ -292,7 +292,16 @@ fn prepare(options: &ListenOptions) -> Result<(), String> {
         ..roamgate_base::paths::DataContext::from_env(&roamgate_base::env::ProcessEnv)
     };
     data.replace_data_file(&file, text.as_bytes(), 0o600)
-        .map_err(|error| format!("cannot write {}: {error}", file.display()))
+        .map_err(|error| format!("cannot write {}: {error}", file.display()))?;
+    // Where the home's link finds this page, to send a browser on this
+    // machine here (node.page).
+    super::page::write_page_file(
+        &options.config_dir,
+        options.public_origin.as_deref(),
+        &options.host,
+        options.port,
+    )
+    .map_err(|error| format!("cannot write the page file: {error}"))
 }
 
 /// Runs the node's server; returns the exit code.

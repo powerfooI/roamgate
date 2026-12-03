@@ -124,6 +124,13 @@
       "description": "a node's writes waiting for its home, in order: {version, seq, entries: [{id, seq, method, connection_id?, params, base, target?, work_item?, label, state, error?, force?, attempts, created_at, updated_at}]}",
       "status": "typed"
     },
+    "data:page.json": {
+      "kind": "data",
+      "used_in": ["crates/roamgate/src/node/page.rs"],
+      "format": "json",
+      "description": "a node page's own origin and address, for its home's link (node.page): {public_origin, listen}; written by roamgate node --listen with --public-origin, removed without",
+      "status": "typed"
+    },
     "data:profiles": {
       "kind": "data",
       "used_in": ["server/src/config/server-config.ts"],

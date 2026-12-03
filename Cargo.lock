@@ -2898,6 +2898,7 @@ dependencies = [
  "bytes",
  "futures-util",
  "http",
+ "if-addrs 0.15.0",
  "indexmap",
  "mimalloc",
  "reqwest",

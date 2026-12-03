@@ -56,6 +56,12 @@ impl NodeOrigins {
         self.0.is_empty()
     }
 
+    /// Whether `origin` is one of them.
+    pub fn contains(&self, origin: &str) -> bool {
+        let origin = origin.trim_end_matches('/').to_ascii_lowercase();
+        self.0.contains(&origin)
+    }
+
     /// The preferences frame (`PREFERENCES_PATH`): its headers and page.
     /// Only the node origins may frame it, and only they are answered.
     pub fn preferences_page(&self) -> (Vec<(&'static str, String)>, String) {

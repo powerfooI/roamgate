@@ -25,6 +25,22 @@ button.node-home-status.is-unreachable {
   font-size: 12px;
 }
 
+.node-home-status.is-desktop {
+  gap: 4px;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.node-home-status.is-desktop:hover {
+  color: var(--text-strong);
+}
+
+@media (max-width: 720px) {
+  .node-home-status.is-desktop .node-home-status-label {
+    display: none;
+  }
+}
+
 .node-home-status.is-attention {
   font-weight: 600;
 }

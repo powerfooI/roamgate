@@ -23,8 +23,8 @@ use base64::Engine as _;
 use futures_util::FutureExt;
 use roamgate_base::clock::SharedClock;
 use roamgate_channel::node::{
-    AGENT_PREFIX, CONNECT, FAMILY, LISTEN, ListenParams, RUN, RunParams, RunReply, open_stream,
-    serve_stream, skip_preamble,
+    AGENT_PREFIX, CONNECT, FAMILY, LISTEN, ListenParams, PAGE, PageReply, RUN, RunParams, RunReply,
+    open_stream, serve_stream, skip_preamble,
 };
 use roamgate_channel::peer::{
     BodyReceiver, Handler, HttpRequest, HttpResponse, Peer, PeerOptions, say_hello,
@@ -285,6 +285,20 @@ impl NodeLink {
         &self.inner.destination
     }
 
+    /// The host's addresses and its node page when one is up there
+    /// (`node.page`); a node that does not know the call has none.
+    pub async fn page(&self, timeout: Duration) -> Result<PageReply, String> {
+        let call = self
+            .inner
+            .peer
+            .call(PAGE, serde_json::json!({}), Default::default());
+        match tokio::time::timeout(timeout, call).await {
+            Ok(Ok(value)) => serde_json::from_value(value).map_err(|error| error.to_string()),
+            Ok(Err(error)) => Err(error.message),
+            Err(_) => Err("node.page: no answer in time".into()),
+        }
+    }
+
     /// What the node said it runs.
     pub fn identity(&self) -> &NodeIdentity {
         &self.inner.identity
@@ -481,6 +495,17 @@ impl NodeSlot {
 pub struct NodeRoutes(Arc<Mutex<HashMap<String, NodeLink>>>);
 
 impl NodeRoutes {
+    /// Every link that is up.
+    pub fn links(&self) -> Vec<NodeLink> {
+        self.0
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|link| !link.is_closed())
+            .cloned()
+            .collect()
+    }
+
     pub fn get(&self, destination: &str) -> Option<NodeLink> {
         self.0
             .lock()

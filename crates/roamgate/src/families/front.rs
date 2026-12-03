@@ -863,6 +863,30 @@ impl Inner {
                 None => HttpResponse::status(404),
             });
         }
+        // Where a page navigation from this client goes: a node machine's
+        // browser to its node's page (the front asks, before serving the
+        // page).
+        if path == roamgate_http::node_redirect::REDIRECT_PATH {
+            if roamgate_base::node::active() {
+                return Ok(HttpResponse::status(404));
+            }
+            let settings = super::settings::read_shared(cx).await;
+            let decision = if crate::node::redirect::enabled(settings.get("ui")) {
+                let client = roamgate_http::node_redirect::client_address(
+                    request.ctx.client_ip.as_deref(),
+                    header(&request.headers, "x-forwarded-for"),
+                );
+                crate::node::redirect::target(self.host.ops().nodes.links(), client, cx.clock.now())
+                    .await
+            } else {
+                crate::node::redirect::Decision::Stay("off")
+            };
+            return Ok(json_response(
+                200,
+                &decision.to_json(),
+                vec![("cache-control".into(), "no-store".into())],
+            ));
+        }
         // The rendered reviews are the home's.
         if path.starts_with("/rendered/")
             && !roamgate_base::node::active()

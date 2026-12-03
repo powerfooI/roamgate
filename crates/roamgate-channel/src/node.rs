@@ -12,6 +12,8 @@
 //! - [`LISTEN`]: the node listens on a socket and streams each of its
 //!   connections back to the home (`agent:<id>`): the agent socket of a
 //!   connection, as `ssh -R` would forward it.
+//! - [`PAGE`]: the node's machine addresses and its page (`roamgate node
+//!   --listen`), when one is up there ([`PageReply`]).
 
 use std::io;
 
@@ -43,6 +45,40 @@ pub const LISTEN: &str = "node.listen";
 /// The URL prefix of a stream the node opens to the home for a connection
 /// to a socket it listens on: `agent:<id>`.
 pub const AGENT_PREFIX: &str = "agent:";
+
+/// The node's machine addresses and its page, when one is up: no
+/// parameters, the result [`PageReply`].
+pub const PAGE: &str = "node.page";
+/// The file a node page (`roamgate node --listen`) writes in its config
+/// directory, where the link's node finds it: [`PageFile`].
+pub const PAGE_FILE: &str = "page.json";
+
+/// What a node page says of itself in [`PAGE_FILE`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PageFile {
+    /// Its own origin on the home's site (`--public-origin`).
+    pub public_origin: String,
+    /// Where it listens (`host:port`), probed for `/healthz`.
+    pub listen: String,
+}
+
+/// A node page that answered its `/healthz` just now.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NodePage {
+    pub public_origin: String,
+}
+
+/// A [`PAGE`] call's result.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PageReply {
+    /// The machine's addresses: its network interfaces' (loopback left
+    /// out), and those `ROAMGATE_NODE_ADDRESSES` adds.
+    #[serde(default)]
+    pub addresses: Vec<String>,
+    /// The node page, when one has a public origin and is up.
+    #[serde(default)]
+    pub page: Option<NodePage>,
+}
 
 /// A [`LISTEN`] call's parameters.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

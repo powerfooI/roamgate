@@ -135,6 +135,26 @@ sockets (`web/src/routedBridge.ts`, each an ordinary `Bridge`):
   gets it: it shows the node's connection alone and offers the node's own
   address on the home's site, `roamgate node --public-origin` (its
   `public_origin`), when it has one.
+- A browser on a node's machine that opens the home's page is sent to the
+  node's page, which serves its machine's own connection from there: a
+  home with `ROAMGATE_NODE_ORIGINS` answers a page navigation (`GET`, HTML
+  accepted, a document; never `/api/`, `/ws`, rendered pages, the login, the
+  preferences frame nor a fetch or a frame, so a node page's own requests
+  never loop) with a 302 to the node page's origin with the same path and
+  query; the browser keeps the fragment across it. The core decides
+  (`GET /api/node-redirect`): the client is the last `X-Forwarded-For`
+  address behind a proxy on the home's machine (`tailscale serve`), the
+  peer's otherwise, and it goes to a node whose link is up when that link's
+  `node.page` lists the address among its machine's and says the machine's
+  page (`roamgate node --listen --public-origin`, which writes `page.json`
+  in its config directory) answers its `/healthz` now
+  (contract/wire/node-link.md); the target must be one of the node
+  origins. Anywhere else, or while the page is down, the home's page is
+  served as usual. `?stay=home` keeps a browser on the home for its session
+  (a session cookie, `roamgate_stay_home`, and the address again without
+  it); the node page's "Open on the desktop" link opens the same page on the
+  home that way. The interface setting `nodePageRedirect` (Configuration,
+  Instance) turns it off for every browser.
 - The page looks and behaves like the home's page in the same browser: the
   appearance and behaviour preferences a page keeps in its browser storage
   (`HOME_PREFERENCE_KEYS` in `web/src/homePreferences.ts`: theme, accent,
