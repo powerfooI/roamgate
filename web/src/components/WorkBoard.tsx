@@ -133,6 +133,9 @@ import { ResizeSeparator } from "./ResizeSeparator";
 import { ThreadEditor, type ThreadBox } from "./ThreadEditor";
 import { WorkAddForm } from "./WorkAddForm";
 import { peekReviewDraft } from "../reviewDrafts";
+import { queuedByItem } from "../nodeOffline";
+import { useNodeOutbox } from "../useNodeOutbox";
+import { CopyAge } from "./NodeHomeStatus";
 import {
   useWorkDraftItems,
   workAddDraft,
@@ -776,6 +779,9 @@ export function useWorkMode({
     ? workAddDraft(addProject, workspace)
     : undefined;
   const draftItems = useWorkDraftItems();
+  // A node page's writes queued for the desktop, by item: "Queued" on its card.
+  const outbox = useNodeOutbox();
+  const queuedItems = useMemo(() => queuedByItem(outbox), [outbox]);
   const addHasDraft =
     !!plainAddDraft &&
     peekReviewDraft(plainAddDraft.session, plainAddDraft.key) !== undefined;
@@ -1651,6 +1657,13 @@ export function useWorkMode({
           }
         />
       ) : null}
+      <CopyAge
+        methods={
+          showsDetail
+            ? ["bridge.work.board", "bridge.work.threads"]
+            : ["bridge.work.board"]
+        }
+      />
       <button
         type="button"
         className="assistant-icon-button"
@@ -1945,6 +1958,7 @@ export function useWorkMode({
                           }
                           selected={item.id === selected}
                           drafted={draftItems.has(item.id)}
+                          queued={queuedItems.get(item.id)}
                           dragging={drag?.item.id === item.id}
                           onDragStart={dragStart(item)}
                           onSelect={() => select(item.id)}
@@ -2221,6 +2235,7 @@ function WorkCard({
   project,
   selected,
   drafted = false,
+  queued,
   dragging,
   onDragStart,
   onSelect,
@@ -2235,6 +2250,12 @@ function WorkCard({
   selected: boolean;
   /** A box of it has words not sent yet: "Draft" says so. */
   drafted?: boolean;
+  /**
+   * Writes on it queued for the desktop (a node page while the desktop is
+   * away): "Queued" says so until they are sent, "Not sent" when one
+   * waits for the user.
+   */
+  queued?: { count: number; held: boolean };
   /** Being dragged to another column. */
   dragging?: boolean;
   onDragStart?: (event: ReactPointerEvent<HTMLElement>) => void;
@@ -2290,6 +2311,19 @@ function WorkCard({
         <strong>{item.title}</strong>
         <WorkAsk item={item} />
         <span className="mr-reviews-dense-chips" aria-label="Tags and owner">
+          {queued ? (
+            <span
+              className={`mr-reviews-chip is-wait work-queued${queued.held ? " is-held" : ""}`}
+              title={
+                queued.held
+                  ? "A write on it waits for you: open the desktop's status at the top to send it anyway or discard it"
+                  : "Written while the desktop was away: sent when it is back"
+              }
+            >
+              {queued.held ? "Not sent" : "Queued"}
+              {queued.count > 1 ? ` (${queued.count})` : ""}
+            </span>
+          ) : null}
           {drafted ? (
             <span
               className="mr-reviews-chip is-wait work-draft"

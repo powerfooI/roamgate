@@ -153,13 +153,17 @@ and queued; `web/src/nodeOfflineLayer.ts` does it for the routed bridge.
   256 MB in all). While the home is away those reads are answered from the
   copy (`copy.get`), the board with the queued changes applied, the home's
   other connections added to the node's catalog; the status bar says the
-  desktop is unreachable and the age of the oldest copy shown.
+  desktop is unreachable and the age of the oldest copy shown, and each view
+  drawn from the copy (the Work board and an item, Reviews, a chat) says
+  "Desktop's copy as of" the oldest copy it was drawn from (`CopyAge`).
 - **Outbox.** While the home is away, comments, replies and resolving in
   reviews and on Work items, a Work item's state and tags, done and reopen,
   and chat messages are queued on the node (`outbox.add`, `outbox.json`,
   written before the page is answered `{queued: true}`), with their target
-  and what the copy showed of it (their base). Threads draw them as queued;
-  the status bar's panel lists them with Send anyway and Discard. A comment
+  and what the copy showed of it (their base). Threads draw them as queued
+  (and why one was not sent), a Work card says Queued (Not sent when one
+  waits for the user) until they are sent; the status bar's panel lists
+  them with Send anyway and Discard. A comment
   on an item with no review yet carries the item, whose review is made when
   it is sent. Nothing else is queued: starting agents, terminals and git on
   other connections, settings, connections, voice and MR review actions
@@ -168,7 +172,9 @@ and queued; `web/src/nodeOfflineLayer.ts` does it for the routed bridge.
   page of the node (the holder of a 30 s lease, `outbox.claim`) sends the
   queue oldest first. Each write is checked against the home first: a Work
   item's field changed on the home since the base, a thread resolved or
-  gone, an item gone, is a conflict (`outbox.settle` `conflict`, with why)
+  gone, an item gone, a chat whose pane is gone, which switched agent or
+  moved to another conversation (its work session, else its session) is a
+  conflict (`outbox.settle` `conflict`, with why)
   and holds that target's later writes; a write the home already has is
   settled without being sent. The home unreachable again stops the replay,
   the write still queued; an error of the home makes it `failed`. Conflicts

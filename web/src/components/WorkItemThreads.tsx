@@ -28,7 +28,7 @@ import {
 } from "../reviewPending";
 import { workDescriptionIsDocument } from "../../../shared/work";
 import { bridge } from "../api";
-import { useQueuedReviewWrites } from "../useNodeOutbox";
+import { useWithQueuedWrites } from "../useNodeOutbox";
 import { workCall } from "../work";
 import { reviewImageMarkdown } from "../workspaceFeedback";
 import {
@@ -194,15 +194,10 @@ export function useWorkItemThreads(item: string): WorkItemThreadsApi {
     });
   }, [snapshot]);
   // A node page's comments queued for its home, wherever they were written.
-  const queued = useQueuedReviewWrites({
+  const shownWrites = useWithQueuedWrites(pendingWrites, {
     ...(snapshot ? { sessionId: snapshot.session.id } : {}),
     workItem: item,
   });
-  const shownWrites = useMemo(() => {
-    if (!queued.length) return pendingWrites;
-    const ids = new Set(queued.map((write) => write.id));
-    return [...pendingWrites.filter((write) => !ids.has(write.id)), ...queued];
-  }, [pendingWrites, queued]);
   const threads = useMemo(
     () =>
       withPendingWrites(snapshot?.threads ?? [], shownWrites).sort((a, b) =>

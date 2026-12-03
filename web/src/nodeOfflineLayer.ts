@@ -39,6 +39,11 @@ export type OfflineState = {
   queued: number;
   /** Conflicts and failures, waiting for the user. */
   attention: number;
+  /**
+   * The oldest copy the page was answered from, per read method, since
+   * the home was lost: a view says the age of what it shows.
+   */
+  views: Record<string, number>;
 };
 
 export class NodeOfflineLayer {
@@ -49,6 +54,7 @@ export class NodeOfflineLayer {
   private readonly trailing = new Map<string, ReturnType<typeof setTimeout>>();
   private outbox: Outbox = { entries: [], lease: null };
   private copyAt: number | null = null;
+  private views: Record<string, number> = {};
   private replaying = false;
   private replayAgain = false;
   private readonly owner = `page-${newClientId()}`;
@@ -78,7 +84,7 @@ export class NodeOfflineLayer {
     for (const entry of this.outbox.entries)
       if (entry.state === "queued") queued += 1;
       else attention += 1;
-    return { copyAt: this.copyAt, queued, attention };
+    return { copyAt: this.copyAt, queued, attention, views: this.views };
   }
 
   get entries(): readonly OutboxEntry[] {
@@ -111,6 +117,7 @@ export class NodeOfflineLayer {
   /** The home is back (or lost): the copy's age starts again. */
   homeChanged(): void {
     this.copyAt = null;
+    this.views = {};
     this.emit();
     if (this.home()) this.replay();
   }
@@ -180,8 +187,17 @@ export class NodeOfflineLayer {
   async serve(key: string): Promise<{ value: unknown } | null> {
     const kept = await this.read(key);
     if (!kept) return null;
-    if (this.copyAt === null || kept.at < this.copyAt) {
-      this.copyAt = kept.at;
+    const method = key.slice(0, key.indexOf("|"));
+    const seen = this.views[method];
+    if (
+      this.copyAt === null ||
+      kept.at < this.copyAt ||
+      seen === undefined ||
+      kept.at < seen
+    ) {
+      if (this.copyAt === null || kept.at < this.copyAt) this.copyAt = kept.at;
+      if (seen === undefined || kept.at < seen)
+        this.views = { ...this.views, [method]: kept.at };
       this.emit();
     }
     const value =
@@ -209,6 +225,10 @@ export class NodeOfflineLayer {
     if (typeof sessionId === "string")
       needed.push(
         copyKey("review.get", connectionId, { session_id: sessionId }),
+      );
+    if (method === "agent_chat.send" && typeof params.pane_id === "string")
+      needed.push(
+        copyKey("agent_chat.state", connectionId, { pane_id: params.pane_id }),
       );
     await Promise.all(needed.map((key) => this.read(key)));
     const reader: CopyReader = (key) => this.memory.get(key)?.value;

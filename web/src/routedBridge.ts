@@ -237,7 +237,12 @@ export class RoutedBridge {
       reach: this.homeReach,
       ...(publicOrigin ? { publicOrigin } : {}),
       offline: this._mode === "node",
-      copy: this.offline?.state ?? { copyAt: null, queued: 0, attention: 0 },
+      copy: this.offline?.state ?? {
+        copyAt: null,
+        queued: 0,
+        attention: 0,
+        views: {},
+      },
     };
   }
 

@@ -6,6 +6,7 @@ import {
   copyKey,
   type HomeReader,
   type OutboxEntry,
+  queuedByItem,
   queuedReviewWrites,
   queuedWrite,
   transientFailure,
@@ -233,5 +234,130 @@ describe("queued writes shown meanwhile", () => {
       ["q2", undefined, "gone"],
     ]);
     expect(writes.every((write) => write.queued)).toBe(true);
+  });
+});
+
+describe("a queued chat message", () => {
+  const state = (over: Record<string, unknown> = {}) => ({
+    pane_id: "p1",
+    session_id: "sess-1",
+    agent: "claude",
+    ...over,
+  });
+  const message = (base: unknown, force = false) =>
+    entry({
+      method: "agent_chat.send",
+      connection_id: "desktop",
+      params: { pane_id: "p1", text: "go on" },
+      base,
+      ...(force ? { force } : {}),
+    });
+
+  test("keeps the conversation it was written to", () => {
+    const write = queuedWrite(
+      "agent_chat.send",
+      "desktop",
+      { pane_id: "p1", text: "go on" },
+      (key) =>
+        key === copyKey("agent_chat.state", "desktop", { pane_id: "p1" })
+          ? state({ work_session_id: "w1" })
+          : undefined,
+    );
+    expect(write.base).toEqual({
+      session_id: "sess-1",
+      agent: "claude",
+      work_session_id: "w1",
+    });
+    expect(write.target).toBe("chat:desktop/p1");
+  });
+
+  test("is sent to the same conversation", async () => {
+    expect(
+      await checkQueued(
+        message({ session_id: "sess-1", agent: "claude" }),
+        reader({ "agent_chat.state": state() }),
+      ),
+    ).toEqual({ send: true });
+  });
+
+  test("is held when the chat switched agent, moved to another conversation, or its pane is gone", async () => {
+    expect(
+      await checkQueued(
+        message({ session_id: "sess-1", agent: "claude" }),
+        reader({ "agent_chat.state": state({ agent: "codex" }) }),
+      ),
+    ).toEqual({
+      conflict: "The chat switched to codex on the desktop meanwhile",
+    });
+    expect(
+      await checkQueued(
+        message({ session_id: "sess-1", agent: "claude" }),
+        reader({ "agent_chat.state": state({ session_id: "sess-2" }) }),
+      ),
+    ).toEqual({
+      conflict:
+        "The chat moved to another conversation on the desktop meanwhile",
+    });
+    // A switch within one work session is the same conversation.
+    expect(
+      await checkQueued(
+        message({
+          session_id: "sess-1",
+          agent: "claude",
+          work_session_id: "w1",
+        }),
+        reader({
+          "agent_chat.state": state({
+            session_id: "sess-2",
+            work_session_id: "w1",
+          }),
+        }),
+      ),
+    ).toEqual({ send: true });
+    const gone: HomeReader = async () => {
+      throw new Error("no such pane");
+    };
+    expect(await checkQueued(message({ session_id: "sess-1" }), gone)).toEqual({
+      conflict: "The chat's pane is gone on the desktop",
+    });
+    // The home away again: not a conflict, it waits.
+    const away: HomeReader = async () => {
+      throw new Error("not connected to bridge");
+    };
+    await expect(
+      checkQueued(message({ session_id: "sess-1" }), away),
+    ).rejects.toThrow("not connected to bridge");
+  });
+
+  test("sent anyway once the user says so", async () => {
+    expect(
+      await checkQueued(
+        message({ session_id: "sess-1", agent: "claude" }, true),
+        reader({ "agent_chat.state": state({ agent: "codex" }) }),
+      ),
+    ).toEqual({ send: true });
+  });
+});
+
+describe("the writes queued on each Work item", () => {
+  test("count a change, a comment and a reply on it, held when one waits for the user", () => {
+    const byItem = queuedByItem([
+      entry({ params: { item: "i1", state: "done" } }),
+      entry({
+        method: "review.thread.add",
+        params: { anchor: { work: { item: "i1" } }, text: "a" },
+      }),
+      entry({
+        method: "review.reply",
+        params: { session_id: "s", comment_id: "t", text: "b" },
+        base: { thread: "t", resolved: false, item: "i2" },
+        state: "conflict",
+      }),
+      entry({ method: "agent_chat.send", params: { pane_id: "p" } }),
+    ]);
+    expect([...byItem]).toEqual([
+      ["i1", { count: 2, held: false }],
+      ["i2", { count: 1, held: true }],
+    ]);
   });
 });

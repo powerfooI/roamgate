@@ -31,6 +31,7 @@ import {
   withPendingWrites,
   writeLanded,
 } from "../reviewPending";
+import { useWithQueuedWrites } from "../useNodeOutbox";
 import {
   ThreadEditor,
   undeliveredComments,
@@ -191,7 +192,7 @@ export function useEffortThreads(
   );
   const snapshotRef = useRef(snapshot);
   snapshotRef.current = snapshot;
-  const [pendingWrites, setPendingWrites] = useState<PendingWrite[]>([]);
+  const [ownWrites, setPendingWrites] = useState<PendingWrite[]>([]);
   useEffect(() => {
     const landed = snapshot?.threads ?? [];
     setPendingWrites((writes) => {
@@ -199,6 +200,11 @@ export function useEffortThreads(
       return left.length === writes.length ? writes : left;
     });
   }, [snapshot]);
+  // A node page's comments queued for its home are drawn too, marked.
+  const pendingWrites = useWithQueuedWrites(
+    ownWrites,
+    snapshot ? { sessionId: snapshot.session.id } : {},
+  );
   const threads = useMemo(
     () =>
       withPendingWrites(snapshot?.threads ?? [], pendingWrites).filter(

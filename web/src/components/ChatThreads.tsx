@@ -40,6 +40,7 @@ import {
   withPendingWrites,
   writeLanded,
 } from "../reviewPending";
+import { useWithQueuedWrites } from "../useNodeOutbox";
 import type { HistoryEntry } from "./agentHistory";
 import { type MessageParts, NoteBody } from "./ReviewNoteBody";
 import {
@@ -583,8 +584,12 @@ function ChatThreadsScope({
    * the review sent back has them; failed, marked so while the box keeps
    * the text to send again.
    */
-  const pendingWrites = view.pendingWrites;
   const setPendingWrites = useKeptField(keep, "pendingWrites");
+  // A node page's comments queued for its home are drawn too, marked.
+  const pendingWrites = useWithQueuedWrites(
+    view.pendingWrites,
+    snapshot ? { sessionId: snapshot.session.id } : {},
+  );
   const shownThreads = useMemo(
     () => withPendingWrites(snapshot?.threads ?? [], pendingWrites),
     [snapshot, pendingWrites],

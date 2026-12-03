@@ -188,3 +188,42 @@ function OutboxPanel({ entries }: { entries: readonly OutboxEntry[] }) {
     </div>
   );
 }
+
+/**
+ * When a view shows the desktop's data from the node's copy (a node page
+ * while the desktop is away): how old it is, the oldest of `methods`
+ * served since. Null when none of them came from the copy.
+ */
+export function copiedViewAt(
+  state: NodeHomeState | null,
+  methods: readonly string[],
+): number | null {
+  if (!state?.offline) return null;
+  let at: number | null = null;
+  for (const method of methods) {
+    const seen = state.copy.views[method];
+    if (seen !== undefined && (at === null || seen < at)) at = seen;
+  }
+  return at;
+}
+
+/**
+ * "Desktop's copy as of 14:02" on a view drawn from the node's copy while
+ * the desktop is away; nothing otherwise.
+ */
+export function CopyAge({ methods }: { methods: readonly string[] }) {
+  const state = useNodeHome();
+  const at = copiedViewAt(state, methods);
+  if (at === null) return null;
+  const now = Date.now();
+  return (
+    <span
+      className="node-copy-age"
+      role="status"
+      title={`Read-only: the desktop's data as this Mac last saw it (${copyAge(at, now)}); it comes back live with the desktop`}
+    >
+      Desktop's copy as of{" "}
+      {formatUiDateTime(new Date(at).toISOString(), new Date(now))}
+    </span>
+  );
+}

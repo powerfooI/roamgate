@@ -44,3 +44,20 @@ export const queuedWriteActions = {
   retry: (id: string) => bridge.retryQueued(id, true),
   discard: (id: string) => bridge.discardQueued(id),
 };
+
+/**
+ * The writes on their way with a review's queued ones in them (a queued
+ * one replaces the page's own write of the same id): what its threads
+ * draw, each queued one marked so until it is sent.
+ */
+export function useWithQueuedWrites(
+  pending: readonly PendingWrite[],
+  where: { sessionId?: string; workItem?: string },
+): PendingWrite[] {
+  const queued = useQueuedReviewWrites(where);
+  return useMemo(() => {
+    if (!queued.length) return pending as PendingWrite[];
+    const ids = new Set(queued.map((write) => write.id));
+    return [...pending.filter((write) => !ids.has(write.id)), ...queued];
+  }, [pending, queued]);
+}

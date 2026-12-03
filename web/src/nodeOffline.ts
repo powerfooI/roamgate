@@ -243,7 +243,11 @@ export function queuedWrite(
           : `Comment${where}: ${short(params.text, 40)}`;
     return {
       ...write,
-      base: { thread: thread?.id ?? null, resolved: thread?.resolved ?? null },
+      base: {
+        thread: thread?.id ?? null,
+        resolved: thread?.resolved ?? null,
+        ...(workItem ? { item: workItem } : {}),
+      },
       target: thread
         ? `thread:${thread.id}`
         : workItem
@@ -253,10 +257,24 @@ export function queuedWrite(
       label,
     };
   }
-  // A message to an agent's chat.
+  // A message to an agent's chat: the conversation it was written to.
+  const pane = str(params.pane_id);
+  const chat = (
+    pane
+      ? read(copyKey("agent_chat.state", connectionId, { pane_id: pane }))
+      : undefined
+  ) as
+    | { session_id?: string | null; agent?: string; work_session_id?: string }
+    | undefined;
   return {
     ...write,
-    base: null,
+    base: chat
+      ? {
+          session_id: chat.session_id ?? null,
+          agent: chat.agent ?? null,
+          work_session_id: chat.work_session_id ?? null,
+        }
+      : null,
     target: `chat:${connectionId ?? ""}/${str(params.pane_id) ?? ""}`,
     label: `Message to ${str(params.pane_id) ?? "an agent"}: ${short(params.text, 40)}`,
   };
@@ -365,6 +383,42 @@ export async function checkQueued(
       return { conflict: "The thread was resolved on the desktop meanwhile" };
     return { send: true, ...located };
   }
+  if (entry.method === "agent_chat.send") {
+    const pane = str(params.pane_id);
+    type Chat = {
+      session_id?: string | null;
+      agent?: string;
+      work_session_id?: string;
+    };
+    let chat: Chat | null;
+    try {
+      chat = (await read("agent_chat.state", connection, {
+        pane_id: pane,
+      })) as Chat | null;
+    } catch (error) {
+      if (transientFailure(error)) throw error;
+      return { conflict: "The chat's pane is gone on the desktop" };
+    }
+    if (!chat) return { conflict: "The chat's pane is gone on the desktop" };
+    if (entry.force) return { send: true };
+    const base = entry.base as {
+      session_id?: string | null;
+      agent?: string | null;
+      work_session_id?: string | null;
+    } | null;
+    if (base?.agent && chat.agent && chat.agent !== base.agent)
+      return {
+        conflict: `The chat switched to ${chat.agent} on the desktop meanwhile`,
+      };
+    const before = base?.work_session_id ?? base?.session_id;
+    const now = base?.work_session_id ? chat.work_session_id : chat.session_id;
+    if (before && now && before !== now)
+      return {
+        conflict:
+          "The chat moved to another conversation on the desktop meanwhile",
+      };
+    return { send: true };
+  }
   return { send: true };
 }
 
@@ -459,4 +513,34 @@ export function boardWithQueued(
       return next;
     }),
   };
+}
+
+/** The Work item a queued write is on, when it is on one. */
+export function queuedItem(entry: OutboxEntry): string | undefined {
+  if (entry.method.startsWith("bridge.work.")) return str(entry.params.item);
+  return (
+    entry.work_item ??
+    str((entry.base as { item?: unknown } | null)?.item) ??
+    str(
+      (entry.params.anchor as { work?: { item?: unknown } } | undefined)?.work
+        ?.item,
+    )
+  );
+}
+
+/** The writes queued on each Work item, and whether one waits for the user. */
+export function queuedByItem(
+  entries: readonly OutboxEntry[],
+): Map<string, { count: number; held: boolean }> {
+  const out = new Map<string, { count: number; held: boolean }>();
+  for (const entry of entries) {
+    const item = queuedItem(entry);
+    if (!item) continue;
+    const known = out.get(item) ?? { count: 0, held: false };
+    out.set(item, {
+      count: known.count + 1,
+      held: known.held || entry.state !== "queued",
+    });
+  }
+  return out;
 }

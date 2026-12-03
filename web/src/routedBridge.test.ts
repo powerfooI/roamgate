@@ -238,7 +238,7 @@ describe("a node page", () => {
       connectionId: "local",
       reach: "ok",
       offline: false,
-      copy: { copyAt: null, queued: 0, attention: 0 },
+      copy: { copyAt: null, queued: 0, attention: 0, views: {} },
     });
   });
 
@@ -819,6 +819,79 @@ describe("a node page whose home is away", () => {
     });
     const shown = await bridge.call("bridge.work.board", {});
     expect(shown.items[0].state).toBe("done");
+  });
+
+  test("says the age of each view's copy, again from nothing once the home is back", async () => {
+    const { bridge, node, home } = await nodePage();
+    fakeNodeStore(node);
+    const board = bridge.call("bridge.work.board", {});
+    home.reply("bridge.work.board", { projects: [], items: [] });
+    await board;
+    home.close();
+    await settle();
+    expect(bridge.nodeHome?.copy.views).toEqual({});
+    await bridge.call("bridge.work.board", {});
+    const views = bridge.nodeHome?.copy.views ?? {};
+    expect(Object.keys(views)).toEqual(["bridge.work.board"]);
+    expect(views["bridge.work.board"]).toBe(
+      bridge.nodeHome?.copy.copyAt as number,
+    );
+    bridge.connect();
+    const back = FakeSocket.all[FakeSocket.all.length - 1]!;
+    back.hello();
+    await settle();
+    expect(bridge.nodeHome?.offline).toBe(false);
+    expect(bridge.nodeHome?.copy.views).toEqual({});
+  });
+
+  test("holds a chat message whose chat switched agent meanwhile", async () => {
+    const { bridge, node, home } = await nodePage();
+    const store = fakeNodeStore(node);
+    const state = bridge.callConnection("desktop", "agent_chat.state", {
+      pane_id: "p1",
+    });
+    home.reply("agent_chat.state", {
+      pane_id: "p1",
+      session_id: "sess-1",
+      agent: "claude",
+    });
+    await state;
+    home.close();
+    await settle();
+    expect(
+      await bridge.callConnection("desktop", "agent_chat.send", {
+        pane_id: "p1",
+        text: "go on",
+        uuid: "chat-message-0001",
+      }),
+    ).toMatchObject({ queued: true, status: "queued" });
+    expect(store.entries[0]).toMatchObject({
+      target: "chat:desktop/p1",
+      base: { session_id: "sess-1", agent: "claude" },
+    });
+    bridge.connect();
+    const back = FakeSocket.all[FakeSocket.all.length - 1]!;
+    back.answers.set("agent_chat.state", () => ({
+      pane_id: "p1",
+      session_id: "sess-9",
+      agent: "codex",
+    }));
+    back.answers.set("agent_chat.send", () => ({ status: "sent" }));
+    back.hello();
+    const catalog = bridge.call("connections.list");
+    back.reply("connections.list", {
+      connections: [
+        { id: "desktop", generation: 5 },
+        { id: "local", generation: 3 },
+      ],
+    });
+    bridge.setConnectionRuntimeGenerations((await catalog).connections);
+    await settle();
+    expect(back.last("agent_chat.send")).toBeUndefined();
+    expect(store.entries[0]).toMatchObject({
+      state: "conflict",
+      error: "The chat switched to codex on the desktop meanwhile",
+    });
   });
 
   test("refuses the writes it does not queue, without sending them", async () => {

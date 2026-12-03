@@ -2497,4 +2497,67 @@ if (
       await act(async () => updateLayoutPreferences({ mode: "auto" }));
     }
   });
+
+  test("a card says the writes on it queued for the desktop, and one held for the user", async () => {
+    localStorage.clear();
+    sessionStorage.clear();
+    let entries: unknown[] = [
+      {
+        id: "q-1",
+        seq: 1,
+        method: "bridge.work.update",
+        params: { item: "1500000000000000", state: "doing" },
+        base: null,
+        target: "work:1500000000000000",
+        label: "x",
+        state: "queued",
+        attempts: 0,
+        created_at: 0,
+        updated_at: 0,
+      },
+      {
+        id: "q-2",
+        seq: 2,
+        method: "review.reply",
+        params: { session_id: "s", comment_id: "t", text: "hi" },
+        base: { thread: "t", resolved: false, item: "1600000000000000" },
+        target: "thread:t",
+        label: "y",
+        state: "conflict",
+        error: "resolved",
+        attempts: 1,
+        created_at: 0,
+        updated_at: 0,
+      },
+    ];
+    const told = new Set<() => void>();
+    Object.defineProperty(bridge, "nodeOutbox", {
+      configurable: true,
+      get: () => entries,
+    });
+    const onNodeOutbox = bridge.onNodeOutbox;
+    bridge.onNodeOutbox = ((cb: () => void) => {
+      told.add(cb);
+      return () => told.delete(cb);
+    }) as typeof bridge.onNodeOutbox;
+    const view = await mount();
+    try {
+      const chip = (id: string) =>
+        view.panel.querySelector(`[data-work-item="${id}"] .work-queued`)
+          ?.textContent ?? null;
+      expect(chip("1500000000000000")).toBe("Queued");
+      expect(chip("1600000000000000")).toBe("Not sent");
+      expect(chip("1400000000000000")).toBeNull();
+      // Sent: the marker goes.
+      entries = [];
+      await act(async () => {
+        for (const cb of told) cb();
+      });
+      expect(chip("1500000000000000")).toBeNull();
+    } finally {
+      await view.unmount();
+      delete (bridge as unknown as Record<string, unknown>).nodeOutbox;
+      bridge.onNodeOutbox = onNodeOutbox;
+    }
+  });
 }

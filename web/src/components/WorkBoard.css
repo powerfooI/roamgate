@@ -575,6 +575,16 @@ button.work-link-open:focus-visible {
   font-style: italic;
 }
 
+/* Writes on the item queued for the desktop (a node page). */
+.work-queued {
+  font-style: italic;
+}
+
+.work-queued.is-held {
+  color: var(--danger-text);
+  font-style: normal;
+}
+
 /* The add button, when the new item form has words not sent yet. */
 .assistant-icon-button:has(> .work-draft-dot) {
   position: relative;

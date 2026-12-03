@@ -90,3 +90,14 @@ button.node-home-status.is-unreachable {
   margin: 0;
   color: var(--muted);
 }
+
+.node-copy-age {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border: 1px solid var(--danger-border);
+  border-radius: 5px;
+  color: var(--danger-text);
+  font-size: 11px;
+  white-space: nowrap;
+}

@@ -18,6 +18,7 @@ import {
   RefreshCw,
   Settings,
 } from "lucide-react";
+import { CopyAge } from "./NodeHomeStatus";
 import {
   type CSSProperties,
   type DragEvent,
@@ -3673,6 +3674,15 @@ export function MrReviewsPanel({
         fallback={(controls) => (
           <header ref={headRef} className="assistant-panel-head">
             {controls}
+            {mode === "work" ? null : (
+              <CopyAge
+                methods={[
+                  "bridge.mr_reviews.inbox",
+                  "review.list",
+                  "review.get",
+                ]}
+              />
+            )}
           </header>
         )}
       >

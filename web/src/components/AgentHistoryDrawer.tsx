@@ -1,4 +1,5 @@
 import { useRenderTrace } from "../renderTrace";
+import { CopyAge } from "./NodeHomeStatus";
 import { shellLine } from "../../../shared/bashMode";
 import {
   type AgentChatAgents,
@@ -301,6 +302,14 @@ const POLL_MS = 4000;
 const OLDER_PAGE_SIZE = 50;
 // How close to the top of the list counts as scrolled to it.
 const OLDER_TRIGGER_PX = 48;
+
+/** The reads a chat of another connection is drawn from while the desktop is away. */
+const CHAT_COPY_METHODS = [
+  "agent_chat.state",
+  "agent_history.get",
+  "agent_history.older",
+  "agent_session.get",
+];
 
 export function AgentHistoryDrawer({
   pane,
@@ -3959,6 +3968,7 @@ export function AgentHistoryDrawer({
               >
                 {pane.agent_status}
               </span>
+              <CopyAge methods={CHAT_COPY_METHODS} />
               {mobileProfileChip}
               {chatViewToggle}
               <button
@@ -4008,6 +4018,7 @@ export function AgentHistoryDrawer({
               </div>
             )}
           >
+            <CopyAge methods={CHAT_COPY_METHODS} />
             {paneChat ? (
               <>
                 {inConversation ? (
