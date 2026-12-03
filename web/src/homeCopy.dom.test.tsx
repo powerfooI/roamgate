@@ -73,6 +73,9 @@ test("settings offer the copy again on a node page, and reload after it", async 
   });
   expect(asked).toEqual([[HOME, true]]);
   expect(reloaded).toBe(1);
+  expect(container.querySelector("details")?.textContent).toContain(
+    "Replaced: paneViewDefault",
+  );
   await act(async () =>
     root.render(React.createElement(HomeCopySettings, { home: null })),
   );

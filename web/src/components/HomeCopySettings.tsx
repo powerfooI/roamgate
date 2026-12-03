@@ -54,6 +54,7 @@ export function HomeCopySettings({
             )} saved entries.`
           : "Not copied yet."}
       </p>
+      {last ? <HomeCopyDetails report={last} /> : null}
       <button type="button" disabled={busy} onClick={() => void copyAgain()}>
         {busy ? "Copying..." : "Copy again from the desktop page"}
       </button>
@@ -62,5 +63,42 @@ export function HomeCopySettings({
       </p>
       {error ? <p role="alert">{error}</p> : null}
     </div>
+  );
+}
+
+/** What the last copy took, kept and left, key by key. */
+function HomeCopyDetails({ report }: { report: HomeCopyReport }) {
+  const groups: Array<[string, string[]]> = [
+    ["Copied", report.copied],
+    ["Merged (entries this page lacked)", report.merged],
+    ["Replaced", report.replaced],
+    ["Kept this page's own", report.kept],
+  ];
+  return (
+    <details className="instance-name-hint">
+      <summary>What was copied</summary>
+      {groups.map(([label, keys]) =>
+        keys.length ? (
+          <p key={label}>
+            {label}: {keys.join(", ")}
+          </p>
+        ) : null,
+      )}
+      <p>
+        Saved entries:{" "}
+        {Object.entries(report.databases)
+          .map(([name, count]) => `${name} ${count}`)
+          .join(", ") || "none"}
+      </p>
+      {report.skipped.length ? (
+        <ul>
+          {report.skipped.map(([key, reason]) => (
+            <li key={key}>
+              Not copied, {key}: {reason}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </details>
   );
 }
