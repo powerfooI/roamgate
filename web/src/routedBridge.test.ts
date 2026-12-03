@@ -479,6 +479,7 @@ describe("a node page", () => {
 
   test("shows the panes conversation mode holds in the node's lists as the home does", async () => {
     const { bridge, node, home, local } = await nodePage();
+    bridge.homeHeldSpacingMs = 0;
     bridge.setActiveConnection("local");
     const headless = {
       source: "roamgate:headless",
@@ -629,6 +630,51 @@ describe("a node page", () => {
     ]);
     fire(bridge.connection("local", returned).call("terminal.input", {}));
     expect(again.last("terminal.input")?.connection_generation).toBe(8);
+  });
+
+  test("reads the home's lists for held panes at most once per spacing, however often the page reads its own", async () => {
+    const { bridge, node, home } = await nodePage();
+    bridge.homeHeldSpacingMs = 40;
+    bridge.setActiveConnection("local");
+    let status = 0;
+    // A held pane whose status changes on every read of the home's list:
+    // read at once each time, the page and the home read in a loop.
+    home.answers.set("agent.list", () => ({
+      agents: [
+        {
+          pane_id: "p1",
+          agent: "claude",
+          agent_status: `s${status++}`,
+          agent_session: { source: "roamgate:headless", value: "s1" },
+        },
+      ],
+    }));
+    home.answers.set("pane.list", () => ({ panes: [] }));
+    node.answers.set("agent.list", () => ({ agents: [] }));
+    node.answers.set("pane.list", () => ({ panes: [] }));
+    let told = 0;
+    bridge.onEvent((push) => {
+      if (push.event !== "roamgate.held_panes_changed") return;
+      told++;
+      // The page reads its lists again, as it does on this event.
+      fire(bridge.readConnection("local", "agent.list"));
+      fire(bridge.readConnection("local", "pane.list"));
+    });
+    const homeReads = () =>
+      home.sent.filter((call) => call.method === "agent.list").length;
+    for (let i = 0; i < 10; i++)
+      fire(bridge.readConnection("local", "agent.list"));
+    await flush();
+    await flush();
+    expect(homeReads()).toBe(1);
+    expect(told).toBe(1);
+    // Within the spacing, the page's reads ask for no other.
+    await flush();
+    expect(homeReads()).toBe(1);
+    // Past it, one more read for all those asked for.
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    await flush();
+    expect(homeReads()).toBe(2);
   });
 
   test("keeps serving the node's connection from the node while the home is down, without sending the home's calls", async () => {

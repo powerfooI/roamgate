@@ -119,7 +119,7 @@ async fn returns_null_when_a_remote_session_file_is_missing() {
 }
 
 #[tokio::test]
-async fn finds_a_remote_claude_session_by_id_following_linked_project_folders() {
+async fn finds_a_remote_claude_session_by_id_in_its_project_folder_without_a_walk() {
     let host = Fake::new(|_| out(44, ""));
     let files = RemoteSessionFiles::new(host.clone());
     assert_eq!(
@@ -130,21 +130,136 @@ async fn finds_a_remote_claude_session_by_id_following_linked_project_folders() 
         None
     );
     let commands = host.lasts();
-    assert!(commands[0].contains("find -L "));
+    // Globs of the project folders, never a `find` of the whole tree.
+    assert!(!commands[0].contains("find "));
+    assert!(commands[0].contains("\"$root\"/*/\"$id.jsonl\""));
     assert!(commands[0].contains("CLAUDE_CONFIG_DIR"));
     assert_eq!(files.find_claude_session_by_id("../x").await.unwrap(), None);
     assert_eq!(host.lasts().len(), 1);
 }
 
-#[tokio::test]
-async fn finds_a_claude_session_in_a_project_folder_that_is_a_link() {
+#[tokio::test(start_paused = true)]
+async fn a_remote_search_that_found_nothing_is_not_run_again_for_a_while() {
     let host = Fake::new(|_| out(44, ""));
     let files = RemoteSessionFiles::new(host.clone());
-    files
-        .find_claude_session_by_id("8b7109b8-e5d2-4744-ac9a-9a8c7d2dd3dc")
-        .await
-        .unwrap();
-    assert!(host.lasts()[0].contains("find -L "));
+    let id = "8b7109b8-e5d2-4744-ac9a-9a8c7d2dd3dc";
+    assert_eq!(files.find_claude_session_by_id(id).await.unwrap(), None);
+    assert_eq!(files.find_claude_session_by_id(id).await.unwrap(), None);
+    assert_eq!(host.lasts().len(), 1);
+    // Another id is its own search.
+    let other_id = "9b7109b8-e5d2-4744-ac9a-9a8c7d2dd3dc";
+    assert_eq!(
+        files.find_claude_session_by_id(other_id).await.unwrap(),
+        None
+    );
+    assert_eq!(host.lasts().len(), 2);
+    tokio::time::advance(REMOTE_FIND_MISS).await;
+    assert_eq!(files.find_claude_session_by_id(id).await.unwrap(), None);
+    assert_eq!(host.lasts().len(), 3);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_remote_search_is_not_run_again_for_a_while_either() {
+    let host = Fake::new(|_| out(1, "timed out"));
+    let files = RemoteSessionFiles::new(host.clone());
+    let id = "8b7109b8-e5d2-4744-ac9a-9a8c7d2dd3dc";
+    assert!(files.find_claude_session_by_id(id).await.is_err());
+    assert_eq!(files.find_claude_session_by_id(id).await.unwrap(), None);
+    assert_eq!(host.lasts().len(), 1);
+}
+
+#[tokio::test]
+async fn a_found_remote_session_is_searched_for_again() {
+    // Found, its path is the resolver's to keep: no answer is kept here.
+    let host = Fake::new(|_| out(0, &metadata()));
+    let files = RemoteSessionFiles::new(host.clone());
+    let id = "8b7109b8-e5d2-4744-ac9a-9a8c7d2dd3dc";
+    assert!(files.find_claude_session_by_id(id).await.unwrap().is_some());
+    assert!(files.find_claude_session_by_id(id).await.unwrap().is_some());
+    assert_eq!(host.lasts().len(), 2);
+}
+
+/// A host answering after `delay`, counting the commands it ran.
+struct Slow {
+    delay: std::time::Duration,
+    runs: AtomicUsize,
+}
+
+impl HostRunner for Slow {
+    fn run(&self, _argv: Vec<String>, _timeout_ms: u64) -> BoxFut<'_, Result<RunOutput, String>> {
+        self.runs.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async move {
+            tokio::time::sleep(self.delay).await;
+            Ok(out(0, &metadata()))
+        })
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn concurrent_searches_for_one_session_share_one_command() {
+    let host = Arc::new(Slow {
+        delay: std::time::Duration::from_secs(2),
+        runs: AtomicUsize::new(0),
+    });
+    let files = RemoteSessionFiles::new(host.clone());
+    let id = "8b7109b8-e5d2-4744-ac9a-9a8c7d2dd3dc";
+    let answers =
+        futures_util::future::join_all((0..20).map(|_| files.find_claude_session_by_id(id))).await;
+    assert!(
+        answers
+            .iter()
+            .all(|a| a.as_ref().unwrap().as_ref().unwrap().path == REMOTE)
+    );
+    assert_eq!(host.runs.load(Ordering::SeqCst), 1);
+    // Done: the next search is a command of its own.
+    files.find_claude_session_by_id(id).await.unwrap();
+    assert_eq!(host.runs.load(Ordering::SeqCst), 2);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn finds_a_claude_session_in_a_linked_project_folder_but_not_deeper() {
+    let home = tempfile::tempdir().unwrap();
+    let projects = home.path().join("claude/projects");
+    let elsewhere = home.path().join("elsewhere");
+    std::fs::create_dir_all(&projects).unwrap();
+    std::fs::create_dir_all(elsewhere.join("deep/er")).unwrap();
+    let id = "8b7109b8-e5d2-4744-ac9a-9a8c7d2dd3dc";
+    std::fs::write(elsewhere.join(format!("{id}.jsonl")), "{}\n").unwrap();
+    std::os::unix::fs::symlink(&elsewhere, projects.join("-linked")).unwrap();
+    let deeper = "9b7109b8-e5d2-4744-ac9a-9a8c7d2dd3dc";
+    std::fs::write(elsewhere.join(format!("deep/er/{deeper}.jsonl")), "{}\n").unwrap();
+    let files = RemoteSessionFiles::new(Arc::new(ClaudeHome(home.path().join("claude"))));
+    let found = files.find_claude_session_by_id(id).await.unwrap().unwrap();
+    assert_eq!(
+        found.path,
+        format!("{}/-linked/{id}.jsonl", projects.display())
+    );
+    assert_eq!(files.find_claude_session_by_id(deeper).await.unwrap(), None);
+}
+
+/// This machine as the host, with Claude's config folder at `.0`.
+#[cfg(unix)]
+struct ClaudeHome(PathBuf);
+
+#[cfg(unix)]
+impl HostRunner for ClaudeHome {
+    fn run(&self, argv: Vec<String>, _timeout_ms: u64) -> BoxFut<'_, Result<RunOutput, String>> {
+        Box::pin(async move {
+            let output = tokio::process::Command::new("bash")
+                .arg("-c")
+                .args(&argv[2..])
+                .env("CLAUDE_CONFIG_DIR", &self.0)
+                .output()
+                .await
+                .map_err(|e| e.to_string())?;
+            Ok(RunOutput {
+                code: output.status.code().unwrap_or(-1),
+                stdout: output.stdout,
+                stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+            })
+        })
+    }
 }
 
 /// This machine as the host, its outputs' sizes kept.

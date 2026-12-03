@@ -6,6 +6,27 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.80
+
+inventory: 4061d343f9819866af306b4677ad6495468f2fe1581a3b902e4fbb6881831926
+
+A host command can no longer leave processes running behind it, and a
+burst of transcript reads no longer forks a process per read on a host.
+
+- node `node.run`: the command runs in a group of its own (a process group,
+  a job object on Windows), killed whole past its timeout, when the home
+  cancels the call or when the link closes; the node runs at most 8 at
+  once and the home sends at most 6 at once per link, the others waiting
+  their turn within their deadline (`contract/wire/node-link.md`). Every
+  command the process runner starts is killed with its group when its run
+  is dropped. Family: connections, node.
+- asset `sh/find-session.sh`: a remote transcript search by session id
+  globs the agent's folders two levels down (`<root>/*/<id>.jsonl`; Pi's
+  `*_<id>.jsonl` too) instead of a `find -L` walk of the whole tree; one
+  search runs at a time for an id, its callers sharing its answer, and a
+  search that found nothing or failed is not run again for 15 s. Family:
+  agent_sessions.
+
 ## 1.79
 
 inventory: 4061d343f9819866af306b4677ad6495468f2fe1581a3b902e4fbb6881831926

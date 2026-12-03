@@ -257,8 +257,8 @@
   "sh/find-session.sh": {
     "kind": "POSIX shell run on a host, a template when it has tags",
     "tags": [
+      "globs",
       "id",
-      "names",
       "root"
     ],
     "used_by": [

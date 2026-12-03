@@ -139,6 +139,12 @@ export const probeHomeWithImages: HomeProbe = (home) => {
   });
 };
 
+/**
+ * The least time between two reads of the home's lists for a node page's
+ * held panes: a burst of the page's list reads is one read of the home's.
+ */
+export const HOME_HELD_SPACING_MS = 3_000;
+
 export class RoutedBridge {
   private readonly page: Bridge;
   private home: Bridge | null = null;
@@ -206,6 +212,13 @@ export class RoutedBridge {
   /** The home's lists being read for them, and whether to read again. */
   private homeHeldRead: Promise<void> | null = null;
   private homeHeldAgain = false;
+  /**
+   * The least time between two reads of the home's lists for the held
+   * panes (`HOME_HELD_SPACING_MS`; a test shortens it).
+   */
+  homeHeldSpacingMs = HOME_HELD_SPACING_MS;
+  /** Set while the next read of them waits out that spacing. */
+  private homeHeldCooling: ReturnType<typeof setTimeout> | null = null;
   private homeFailed = false;
   private homeReach: HomeReach = "connecting";
   private homeProbing = false;
@@ -558,10 +571,18 @@ export class RoutedBridge {
     );
   }
 
-  /** Reads the home's lists of the node's connection for its held panes. */
+  /**
+   * Reads the home's lists of the node's connection for its held panes:
+   * one read at a time, at most one per `homeHeldSpacingMs`, those asked
+   * for meanwhile made one after it. Each of the page's list reads asks for
+   * one, and a change they show makes the page read its lists again: read
+   * at once each time, a held pane's changing status kept the page and the
+   * home reading their lists in a loop, the home's reads of the node's
+   * transcripts with them.
+   */
   private readHomeHeld(): void {
     if (!this.node || this._mode !== "home" || !this.home) return;
-    if (this.homeHeldRead) {
+    if (this.homeHeldRead || this.homeHeldCooling) {
       this.homeHeldAgain = true;
       return;
     }
@@ -583,10 +604,13 @@ export class RoutedBridge {
       .catch(() => {})
       .finally(() => {
         this.homeHeldRead = null;
-        if (this.homeHeldAgain) {
-          this.homeHeldAgain = false;
-          this.readHomeHeld();
-        }
+        this.homeHeldCooling = setTimeout(() => {
+          this.homeHeldCooling = null;
+          if (this.homeHeldAgain) {
+            this.homeHeldAgain = false;
+            this.readHomeHeld();
+          }
+        }, this.homeHeldSpacingMs);
       });
   }
 
@@ -698,6 +722,8 @@ export class RoutedBridge {
   }
 
   disconnect(reason?: string): void {
+    if (this.homeHeldCooling) clearTimeout(this.homeHeldCooling);
+    this.homeHeldCooling = null;
     this.page.disconnect(reason);
     this.home?.disconnect(reason);
   }

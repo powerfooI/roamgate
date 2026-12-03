@@ -28,6 +28,21 @@ const KEPT_TEXT_OVERLAP: usize = 4096;
 /// How long stats wait for others to share one SSH command with.
 pub const STAT_BATCH_WINDOW_MS: u64 = 25;
 const STAT_BATCH_PATHS: usize = 64;
+/// How long a remote transcript search that found nothing (or failed: a
+/// loaded host timing it out) is not run again: an id with no transcript
+/// on the host (another host's, one gone, one not written yet) was
+/// searched for on every read of its pane, a burst of them at once.
+pub const REMOTE_FIND_MISS: std::time::Duration = std::time::Duration::from_secs(15);
+
+type FindAnswer = Result<Option<SessionFile>, String>;
+
+/// The remote transcript searches in flight (one per search, its callers
+/// sharing its answer) and those that found nothing lately.
+#[derive(Default)]
+struct Finds {
+    in_flight: HashMap<String, Arc<tokio::sync::OnceCell<FindAnswer>>>,
+    misses: HashMap<String, tokio::time::Instant>,
+}
 
 /// How a transcript is read (`AgentSessionFileAccess`).
 pub trait SessionFiles: Send + Sync {
@@ -336,20 +351,26 @@ impl SessionFiles for LocalSessionFiles {
             if cfg!(windows) || !valid_claude_session_id(&id) {
                 return Ok(None);
             }
-            let output = tokio::time::timeout(
-                std::time::Duration::from_millis(SESSION_FILE_TIMEOUT_MS),
-                tokio::process::Command::new("sh")
-                    .arg("-c")
-                    .arg(assets::CLAUDE_SUCCESSOR_SH)
-                    .env("f", &path)
-                    .env("id", &id)
-                    .stdin(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null())
-                    .kill_on_drop(true)
-                    .output(),
-            )
-            .await
-            .map_err(|_| other("claude successor search timed out"))??;
+            // Through the runner: at its deadline the shell's pipeline
+            // (its find and greps) goes with it.
+            let output = roamgate_exec::process::ProcessRunner::system()
+                .run(
+                    &roamgate_exec::process::Command::new([
+                        "sh",
+                        "-c",
+                        assets::CLAUDE_SUCCESSOR_SH,
+                    ])
+                    .env("f", path.as_str())
+                    .env("id", id.as_str())
+                    .timeout(std::time::Duration::from_millis(SESSION_FILE_TIMEOUT_MS)),
+                )
+                .await
+                .map_err(|error| match error {
+                    roamgate_exec::process::ExecError::TimedOut { .. } => {
+                        other("claude successor search timed out")
+                    }
+                    error => other(error.to_string()),
+                })?;
             let found = js::trim(&String::from_utf8_lossy(&output.stdout)).to_owned();
             Ok((!found.is_empty()).then_some(found))
         })
@@ -533,6 +554,7 @@ pub struct RemoteSessionFiles {
     batch: Arc<Mutex<Option<StatBatch>>>,
     batches: std::sync::atomic::AtomicU64,
     kept: Mutex<(Vec<(String, Kept)>, usize)>,
+    finds: Mutex<Finds>,
 }
 
 impl RemoteSessionFiles {
@@ -548,6 +570,7 @@ impl RemoteSessionFiles {
             batch: Arc::new(Mutex::new(None)),
             batches: std::sync::atomic::AtomicU64::new(0),
             kept: Mutex::new((Vec::new(), 0)),
+            finds: Mutex::default(),
         })
     }
 
@@ -613,11 +636,63 @@ impl RemoteSessionFiles {
         }
     }
 
+    /// The newest transcript of `globs` under `root` (a search the host
+    /// runs once for all its callers at a time, not again for
+    /// [`REMOTE_FIND_MISS`] when it found nothing).
     async fn find_remote(
         &self,
         id: &str,
         root: &str,
-        names: &str,
+        globs: &str,
+        label: &str,
+    ) -> io::Result<Option<SessionFile>> {
+        let key = format!("{root}\0{globs}\0{id}");
+        let cell = {
+            let mut finds = self.finds.lock().unwrap();
+            let now = tokio::time::Instant::now();
+            finds
+                .misses
+                .retain(|_, at| now.duration_since(*at) < REMOTE_FIND_MISS);
+            if finds.misses.contains_key(&key) {
+                return Ok(None);
+            }
+            finds.in_flight.entry(key.clone()).or_default().clone()
+        };
+        let answer = cell
+            .get_or_init(|| async {
+                let answer = self
+                    .search_remote(id, root, globs, label)
+                    .await
+                    .map_err(|error| error.to_string());
+                if !matches!(answer, Ok(Some(_))) {
+                    self.finds
+                        .lock()
+                        .unwrap()
+                        .misses
+                        .insert(key.clone(), tokio::time::Instant::now());
+                }
+                answer
+            })
+            .await
+            .clone();
+        {
+            let mut finds = self.finds.lock().unwrap();
+            if finds
+                .in_flight
+                .get(&key)
+                .is_some_and(|current| Arc::ptr_eq(current, &cell))
+            {
+                finds.in_flight.remove(&key);
+            }
+        }
+        answer.map_err(other)
+    }
+
+    async fn search_remote(
+        &self,
+        id: &str,
+        root: &str,
+        globs: &str,
         label: &str,
     ) -> io::Result<Option<SessionFile>> {
         let quote = roamgate_exec::quote::shell_quote;
@@ -626,7 +701,7 @@ impl RemoteSessionFiles {
             &[
                 ("id", TemplateValue::from(quote(id))),
                 ("root", TemplateValue::from(root.to_owned())),
-                ("names", TemplateValue::from(names.to_owned())),
+                ("globs", TemplateValue::from(globs.to_owned())),
             ],
         )
         .map_err(|e| other(e.to_string()))?;
@@ -848,7 +923,7 @@ impl SessionFiles for RemoteSessionFiles {
         Box::pin(self.find_remote(
             id,
             "${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/sessions",
-            "-name \"$id.jsonl\" -o -name \"*_$id.jsonl\"",
+            "\"$root\"/*/\"$id.jsonl\" \"$root\"/*/*_\"$id.jsonl\"",
             "Pi",
         ))
     }
@@ -864,7 +939,7 @@ impl SessionFiles for RemoteSessionFiles {
             self.find_remote(
                 "",
                 &format!("${{PI_CODING_AGENT_DIR:-$HOME/.pi/agent}}/sessions/{name}"),
-                "-name \"*.jsonl\"",
+                "\"$root\"/*.jsonl",
                 "Pi",
             )
             .await
@@ -882,7 +957,7 @@ impl SessionFiles for RemoteSessionFiles {
             self.find_remote(
                 id,
                 "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects",
-                "-name \"$id.jsonl\"",
+                "\"$root\"/*/\"$id.jsonl\"",
                 "Claude",
             )
             .await

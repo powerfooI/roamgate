@@ -13,6 +13,7 @@
 //! | [`ssh`] | SSH command lines, session slots, masters, tunnels, forwards, supervised children, Windows hosts, the `Ssh` and `WindowsSsh` hosts | bridge/ssh-* |
 
 pub mod gamemode;
+pub mod group;
 pub mod host;
 pub mod host_spawn;
 pub mod install;

@@ -5,8 +5,10 @@
 //!
 //! - A command never goes through a shell: its words are passed as they
 //!   are.
-//! - It runs in a process group of its own (on Unix), so a timeout or an
-//!   output past its cap ends whatever it started too.
+//! - It runs in a group of its own (a process group on Unix, a job object
+//!   on Windows, see [`crate::group`]), so a timeout, an output past its
+//!   cap, or its run dropped before its end (a cancelled call) ends
+//!   whatever it started too.
 //! - A program that does not exist exits [`NOT_FOUND_EXIT`] (127, as a
 //!   shell says), with a line on stderr, rather than failing to spawn.
 //! - Output may be capped: cut (the rest read and dropped) or fatal (the
@@ -158,8 +160,7 @@ impl Command {
         }
         command.stdin(stdin).stdout(stdout).stderr(stderr);
         command.kill_on_drop(true);
-        #[cfg(unix)]
-        command.process_group(0);
+        crate::group::own_group(&mut command);
         command
     }
 }
@@ -389,21 +390,6 @@ pub fn exit_code(status: ExitStatus) -> i32 {
     -1
 }
 
-/// Signals the process group led by `pid` (Unix), or nothing.
-fn signal_group(pid: Option<u32>, kill: bool) {
-    #[cfg(unix)]
-    if let Some(pid) = pid.and_then(|pid| rustix::process::Pid::from_raw(pid as i32)) {
-        let signal = if kill {
-            rustix::process::Signal::KILL
-        } else {
-            rustix::process::Signal::TERM
-        };
-        let _ = rustix::process::kill_process_group(pid, signal);
-    }
-    #[cfg(not(unix))]
-    let _ = (pid, kill);
-}
-
 /// Spawns `command`, again when the program is a file another thread had
 /// open for writing as it forked (ETXTBSY: a script just written, whose
 /// descriptor a concurrent fork inherited for a moment).
@@ -566,6 +552,9 @@ impl ProcessRunner {
             Err(source) => return Err(ExecError::Spawn { program, source }),
         };
         let pid = child.id();
+        // Dropped before the child is reaped (this future dropped), the
+        // whole group goes.
+        let mut group = crate::group::ProcessGroup::contain(&child);
         let info = self.info(command, pid);
         self.started(&info);
         let input = command.stdin.clone();
@@ -611,6 +600,7 @@ impl ProcessRunner {
             Finish::Done(_, (_, stdout_cut), (_, stderr_cut))
                 if command.overflow == Overflow::Fail && (stdout_cut || stderr_cut) =>
             {
+                group.release();
                 let error = ExecError::TooMuchOutput {
                     program,
                     cap: command.output_cap.unwrap_or(0),
@@ -619,6 +609,7 @@ impl ProcessRunner {
                 Err(error)
             }
             Finish::Done(status, (stdout, stdout_cut), (stderr, stderr_cut)) => {
+                group.release();
                 let status = status.map_err(|source| ExecError::Io {
                     program: program.clone(),
                     source,
@@ -634,14 +625,14 @@ impl ProcessRunner {
                 })
             }
             Finish::TimedOut => {
-                self.stop(&mut child, pid, command.kill_signal).await;
+                self.stop(&mut child, &group, command.kill_signal).await;
                 let ms = command.timeout.map_or(0, roamgate_base::clock::ceil_ms);
                 let error = ExecError::TimedOut { program, ms };
                 self.report(&info, started, None, Some(&error));
                 Err(error)
             }
             Finish::Overflowed => {
-                self.stop(&mut child, pid, command.kill_signal).await;
+                self.stop(&mut child, &group, command.kill_signal).await;
                 let error = ExecError::TooMuchOutput {
                     program,
                     cap: command.output_cap.unwrap_or(0),
@@ -658,19 +649,26 @@ impl ProcessRunner {
         output.checked(command.program())
     }
 
-    /// Ends a child and its group, and reaps it.
-    async fn stop(&self, child: &mut tokio::process::Child, pid: Option<u32>, signal: KillSignal) {
+    /// Ends a child and its group, and reaps it. What of the group
+    /// outlives a SIGTERM its leader died of is killed all the same.
+    async fn stop(
+        &self,
+        child: &mut tokio::process::Child,
+        group: &crate::group::ProcessGroup,
+        signal: KillSignal,
+    ) {
         if signal == KillSignal::Term {
-            signal_group(pid, false);
+            group.term();
             #[cfg(not(unix))]
             let _ = child.start_kill();
             let reaped =
                 roamgate_base::clock::timeout(&*self.clock, TERM_GRACE, child.wait()).await;
             if reaped.is_ok() {
+                group.kill();
                 return;
             }
         }
-        signal_group(pid, true);
+        group.kill();
         let _ = child.start_kill();
         let _ = child.wait().await;
     }
@@ -712,7 +710,9 @@ impl ProcessRunner {
         })?;
         let info = self.info(command, child.id());
         self.started(&info);
+        let group = crate::group::ProcessGroup::contain(&child);
         Ok(Spawned {
+            group,
             child,
             info,
             started,
@@ -733,6 +733,8 @@ pub struct Pipes {
 
 /// A process started by [`ProcessRunner::spawn`]. Dropped, it is killed.
 pub struct Spawned {
+    /// Dropped before the child is reaped, the whole group goes.
+    group: crate::group::ProcessGroup,
     child: tokio::process::Child,
     info: RunInfo,
     started: f64,
@@ -768,7 +770,11 @@ impl Spawned {
 
     /// Signals it and its group: SIGTERM, or SIGKILL with `force`.
     pub fn kill(&mut self, force: bool) {
-        signal_group(self.info.pid, force);
+        if force {
+            self.group.kill();
+        } else {
+            self.group.term();
+        }
         if force || cfg!(not(unix)) {
             let _ = self.child.start_kill();
         }
@@ -777,6 +783,9 @@ impl Spawned {
     /// Waits for its end, reported to the observer once.
     pub async fn wait(&mut self) -> io::Result<i32> {
         let status = self.child.wait().await;
+        if status.is_ok() {
+            self.group.release();
+        }
         if !self.reported {
             self.reported = true;
             match &status {
@@ -961,6 +970,71 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         assert!(state.is_empty() || state.contains(") Z"), "{state}");
+    }
+
+    /// Waits for `pid` to be gone or a zombie; whether it was.
+    #[allow(clippy::disallowed_methods)] // real time: the kernel handles the signal
+    async fn ended(pid: i32) -> bool {
+        for _ in 0..150 {
+            let state = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+            if state.is_empty() || state.contains(") Z") {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        false
+    }
+
+    #[allow(clippy::disallowed_methods)] // real time: the shell writes it
+    async fn pid_in(file: &std::path::Path) -> i32 {
+        for _ in 0..150 {
+            if let Ok(text) = std::fs::read_to_string(file)
+                && let Ok(pid) = text.trim().parse()
+            {
+                return pid;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("no pid in {}", file.display());
+    }
+
+    #[tokio::test]
+    #[allow(clippy::disallowed_methods)] // real time: the kernel handles the signal
+    async fn a_run_dropped_before_its_end_kills_the_whole_group() {
+        // A cancelled call drops its run: the shell's children (the `find`
+        // of a transcript search) must not outlive it, reparented to init.
+        let dir = tempfile::tempdir().unwrap();
+        let pidfile = dir.path().join("grandchild");
+        let script = format!("sleep 30 & echo $! > '{}'; wait", pidfile.display());
+        let runner = ProcessRunner::system();
+        let command = Command::new(["sh", "-c", &script]).timeout(Duration::from_secs(60));
+        let run = tokio::spawn(async move { runner.run(&command).await });
+        let pid = pid_in(&pidfile).await;
+        run.abort();
+        let _ = run.await;
+        assert!(ended(pid).await, "the grandchild outlived its dropped run");
+    }
+
+    #[tokio::test]
+    #[allow(clippy::disallowed_methods)] // real time: the kernel handles the signal
+    async fn a_timeout_kills_a_grandchild_that_ignores_sigterm() {
+        let dir = tempfile::tempdir().unwrap();
+        let pidfile = dir.path().join("grandchild");
+        let script = format!(
+            "sh -c 'trap \"\" TERM; echo $$ > \"$0\"; while :; do sleep 1; done' '{}' & wait",
+            pidfile.display()
+        );
+        let runner = ProcessRunner::system();
+        let error = runner
+            .run(&Command::new(["sh", "-c", &script]).timeout(Duration::from_millis(300)))
+            .await
+            .unwrap_err();
+        assert!(matches!(error, ExecError::TimedOut { .. }));
+        let pid = pid_in(&pidfile).await;
+        assert!(
+            ended(pid).await,
+            "a SIGTERM-proof grandchild outlived its timeout"
+        );
     }
 
     #[tokio::test]

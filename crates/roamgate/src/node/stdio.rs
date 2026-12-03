@@ -34,6 +34,10 @@ use tokio::io::AsyncWriteExt;
 /// How long the home has to say `hello`.
 const HELLO_WAIT: Duration = Duration::from_secs(30);
 
+/// How many host commands run at once on this machine: a burst of the
+/// home's reads queues here rather than forking a process per read.
+const RUNS_AT_ONCE: usize = 8;
+
 /// Serves the link until stdin closes; returns the exit code.
 pub async fn run_stdio(_args: &[String]) -> u8 {
     let mut stdout = tokio::io::stdout();
@@ -68,6 +72,7 @@ pub async fn run_stdio(_args: &[String]) -> u8 {
         host: Local::new(ProcessRunner::new(clock.clone())),
         home,
         listeners: Arc::default(),
+        runs: Arc::new(tokio::sync::Semaphore::new(RUNS_AT_ONCE)),
     });
     let listeners = handler.listeners.clone();
     let peer = Peer::start(stream, handler, PeerOptions::core(clock));
@@ -78,6 +83,9 @@ pub async fn run_stdio(_args: &[String]) -> u8 {
             let _ = std::fs::remove_file(path);
         }
     }
+    // The commands still running go with the link: exiting drops no task,
+    // so their groups would outlive it.
+    roamgate_exec::group::kill_every_group();
     // A read of stdin may still wait on its blocking thread: leave now.
     std::process::exit(0)
 }
@@ -108,6 +116,8 @@ struct NodeHandler {
     home: Option<PathBuf>,
     /// The sockets listened on for the home, by path.
     listeners: Arc<std::sync::Mutex<std::collections::HashMap<PathBuf, Listening>>>,
+    /// The host commands that may run at once ([`RUNS_AT_ONCE`]).
+    runs: Arc<tokio::sync::Semaphore>,
 }
 
 impl NodeHandler {
@@ -186,6 +196,12 @@ impl NodeHandler {
         if let Some(ms) = params.timeout_ms {
             command = command.timeout(Duration::from_millis(ms));
         }
+        // Queued behind the others; a call cancelled meanwhile never runs.
+        let _permit = self
+            .runs
+            .acquire()
+            .await
+            .map_err(|error| RpcError::new(error.to_string()))?;
         let output = self
             .host
             .run(&command)

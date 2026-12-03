@@ -75,7 +75,14 @@ struct LinkInner {
     clock: SharedClock,
     /// The local sockets the node's `agent:<id>` streams connect to.
     agents: Agents,
+    /// The host commands in flight on the node at once ([`RUNS_AT_ONCE`]).
+    runs: Arc<tokio::sync::Semaphore>,
 }
+
+/// How many host commands a link runs on its node at once: a burst of
+/// reads (a page's, for every pane) waits its turn, within its deadline,
+/// rather than forking a process per read on the host.
+pub const RUNS_AT_ONCE: usize = 6;
 
 type Agents = Arc<Mutex<HashMap<String, std::path::PathBuf>>>;
 
@@ -244,6 +251,7 @@ impl NodeLink {
                 hold,
                 clock: start.clock,
                 agents,
+                runs: Arc::new(tokio::sync::Semaphore::new(RUNS_AT_ONCE)),
             }),
         })
     }
@@ -312,11 +320,22 @@ impl NodeLink {
             stdin: stdin.map(|bytes| base64::engine::general_purpose::STANDARD.encode(bytes)),
             timeout_ms,
         };
-        let call = self.inner.peer.call(
-            RUN,
-            serde_json::to_value(params).unwrap_or_default(),
-            Default::default(),
-        );
+        // Waiting for a turn counts in the deadline; dropped meanwhile, the
+        // call is never sent.
+        let runs = self.inner.runs.clone();
+        let peer = self.inner.peer.clone();
+        let call = async move {
+            let _turn = runs
+                .acquire_owned()
+                .await
+                .map_err(|error| roamgate_channel::protocol::RpcError::new(error.to_string()))?;
+            peer.call(
+                RUN,
+                serde_json::to_value(params).unwrap_or_default(),
+                Default::default(),
+            )
+            .await
+        };
         let answer = match timeout_ms {
             Some(ms) => tokio::time::timeout(Duration::from_millis(ms) + RUN_GRACE, call)
                 .await

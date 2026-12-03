@@ -79,7 +79,14 @@ A host command run whole on the node, as a local spawn: `/bin/sh -c
 | `timeout_ms` | optional: the process is killed past it and the call fails |
 
 The result is `{"code": <exit code>, "stdout": <base64>, "stderr": <text>}`.
-The home gives up `timeout_ms` plus 5 s after the call. While a link is up,
+The home gives up `timeout_ms` plus 5 s after the call.
+
+The command runs in a group of its own (a process group on Unix, a job object
+on Windows): past its timeout, when the home cancels the call, or when the
+link closes, the whole group is killed, so nothing the command started (a
+shell's `find`) outlives it. The node runs at most 8 commands at once and the
+home sends at most 6 at once per link; the others wait their turn within their
+deadline, and a call cancelled while waiting never runs. While a link is up,
 every host command of the profile's destination that would have run whole over
 ssh (`HostOps::run`) runs this way; commands the home spawns itself (streams,
 uploads, bridges) and the master's own commands (the review client setup)

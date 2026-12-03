@@ -5,13 +5,17 @@ root="{{root}}"
 [ -d "$root" ] || exit 44
 latest=""
 latest_mtime=0
-while IFS= read -r -d '' candidate; do
+# Where agents keep their transcripts, at most two levels down (a project
+# or working directory's folder, a link followed as any path is): globs,
+# never a walk of the whole tree.
+for candidate in {{globs}}; do
+  [ -f "$candidate" ] || continue
   mtime="$(stat -c %Y "$candidate" 2>/dev/null || stat -f %m "$candidate")"
   if [ "$mtime" -ge "$latest_mtime" ]; then
     latest="$candidate"
     latest_mtime="$mtime"
   fi
-done < <(find -L "$root" -type f \( {{names}} \) -print0)
+done
 [ -n "$latest" ] || exit 44
 size="$(stat -c %s "$latest" 2>/dev/null || stat -f %z "$latest")"
 path64="$(printf '%s' "$latest" | base64 | tr -d '\n')"
