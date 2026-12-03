@@ -1,6 +1,7 @@
 //! review/forge.test.ts: the chips' request statuses through fake glab
 //! and gh.
 
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -290,6 +291,98 @@ async fn reads_state_checks_approvals_and_open_threads_through_gh() {
     assert_eq!(
         calls.lock().unwrap().last().unwrap()[..5],
         ["gh", "api", "--hostname", "github.com", "graphql"]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn does_not_share_gitlab_access_or_batches_across_checkout_roots() {
+    let cache = ForgeCache::in_memory(clock());
+    let isolated_probes = Arc::new(AtomicUsize::new(0));
+    let probes = isolated_probes.clone();
+    let fake = Fake::sync(move |process| {
+        if crate::review::testkit::is_host_probe(process)
+            && words(process).join(" ").contains("'/isolated'")
+        {
+            probes.fetch_add(1, Ordering::SeqCst);
+            return crate::review::testkit::ok("glab https://other.example\n");
+        }
+        if let Some(probe) = host_probe(process, &[]) {
+            return probe;
+        }
+        let command = words(process).join(" ");
+        let mut answers = full_answers();
+        answers.sort_by_key(|a| std::cmp::Reverse(a.0.len()));
+        match answers
+            .iter()
+            .find(|(key, _)| command.contains(key.as_str()))
+        {
+            Some((_, value)) => answer_json(value),
+            None => fail(1, "404 Not Found"),
+        }
+    });
+    let context = tools(fake).context("/repo", None);
+    let first = cache.status(&context, &gitlab_ref(), false).await.unwrap();
+    assert_eq!(first["state"], "ready");
+    let isolated = cache
+        .status(&context.at("/isolated"), &gitlab_ref(), false)
+        .await
+        .unwrap();
+    assert_eq!(isolated["state"], "not_signed_in");
+    assert_eq!(isolated_probes.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn counts_later_github_review_threads_in_single_and_batched_reads() {
+    let first_page = json!({
+        "nodes": vec![json!({"isResolved": true}); 100],
+        "pageInfo": {"hasNextPage": true, "endCursor": "first"},
+    });
+    let pr = json!({
+        "url": "https://github.com/cli/cli/pull/7",
+        "reviewThreads": first_page,
+    });
+    let finish_page = json!({
+        "nodes": [{"isResolved": false}],
+        "pageInfo": {"hasNextPage": false},
+    });
+    let fail_later = Arc::new(AtomicBool::new(false));
+    let failing = fail_later.clone();
+    let fake = Fake::sync(move |process| {
+        let argv = words(process);
+        if argv[1] == "auth" {
+            return fail(0, "");
+        }
+        let later = argv.iter().any(|arg| arg == "after=first");
+        let batch = argv.iter().any(|arg| arg.contains("r0: repository"));
+        let data = if later {
+            json!({"repository": {"pullRequest": {"reviewThreads": finish_page}}})
+        } else if batch {
+            json!({"r0": {"n7": pr}})
+        } else {
+            json!({"repository": {"pullRequest": pr}})
+        };
+        Ok(crate::gate::ProcessOutput {
+            code: if later && failing.load(Ordering::SeqCst) {
+                1
+            } else {
+                0
+            },
+            stdout: json!({ "data": data }).to_string(),
+            stderr: String::new(),
+        })
+    });
+    let context = tools(fake).context("/repo", None);
+    let unresolved = |status: Value| status["request"]["unresolved"].clone();
+    assert_eq!(unresolved(read_github_status(&context, &gh_ref()).await), 1);
+    let cached = ForgeCache::in_memory(clock())
+        .status(&context, &gh_ref(), false)
+        .await
+        .unwrap();
+    assert_eq!(unresolved(cached), 1);
+    fail_later.store(true, Ordering::SeqCst);
+    assert_eq!(
+        unresolved(read_github_status(&context, &gh_ref()).await),
+        Value::Null
     );
 }
 

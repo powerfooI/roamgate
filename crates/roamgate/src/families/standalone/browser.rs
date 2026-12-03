@@ -449,29 +449,44 @@ async fn forge(
     let host = lease.runtime.ssh_host();
     let fresh = params.get("fresh") == Some(&Value::Bool(true));
     let cache = super::forge::forge_cache(layer);
-    if method == "forge.status" {
-        let reference = roamgate_forge::review::status::parse_forge_ref_param(&params["ref"])
-            .ok_or_else(|| RpcError::new("invalid merge request reference"))?;
-        return cache
-            .status(&super::forge::context(layer, path, host), &reference, fresh)
-            .await
-            .map_err(RpcError::new);
-    }
-    let root = if path.is_empty() {
+    let reference = if method == "forge.status" {
+        Some(
+            roamgate_forge::review::status::parse_forge_ref_param(&params["ref"])
+                .ok_or_else(|| RpcError::new("invalid merge request reference"))?,
+        )
+    } else {
+        None
+    };
+    // The checkout whose credentials a chip is read with: the path asked,
+    // else its workspace's (a chip asked with neither reads from home).
+    let workspace = params.get("workspace_id").filter(|id| !id.is_null());
+    let root = if !path.is_empty() {
+        path.to_owned()
+    } else if method == "forge.status" && workspace.is_none() {
+        String::new()
+    } else {
         let runtime = super::super::workspace::ranger_runtime(&lease.connection_id)
             .filter(|runtime| runtime.generation() == lease.generation)
             .ok_or_else(|| {
                 RpcError::new(format!("connection not ready: {}", lease.connection_id))
             })?;
         let mut query = serde_json::Map::new();
-        if let Some(workspace) = params.get("workspace_id") {
+        if let Some(workspace) = workspace {
             query.insert("workspace_id".into(), workspace.clone());
         }
         let resolved = runtime.git_root(&Value::Object(query)).await?;
         resolved["root"].as_str().unwrap_or("").to_owned()
-    } else {
-        path.to_owned()
     };
+    if let Some(reference) = reference {
+        return cache
+            .status(
+                &super::forge::context(layer, &root, host),
+                &reference,
+                fresh,
+            )
+            .await
+            .map_err(RpcError::new);
+    }
     let agent_path =
         text(params, "agent_path").filter(|path| roamgate_git::review::is_host_path(path));
     cache

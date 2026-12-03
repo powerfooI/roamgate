@@ -1428,19 +1428,20 @@ unchanged, reading them again at least every 5 minutes.
 Agent chats show merge and pull requests through two connection-scoped,
 read-only methods, called in the background lane. `forge.status` reads one
 request (`{provider, host, project, number}`, checked before anything runs)
-with the review's GitLab plumbing: the same host rule (tokens only to glab's
+in the checkout of the chat's workspace (`workspace_id`, or a `path`), with the review's GitLab plumbing: the same host rule (tokens only to glab's
 default host or a host with its own login, any other host refused before
 glab runs and answered `not_signed_in`), and the same fail-closed security
 guard (a security project, a `web_url` not on the asked host, without https,
 or naming another request shows nothing). GitHub goes through gh's own login
-for each host (`gh auth status --hostname`, then one GraphQL query). Only the
+for each host (`gh auth status --hostname`, then one GraphQL query, and the
+review threads past the first hundred a page at a time). Only the
 request's own https page is linked. `forge.session` finds the repositories a
 pane's session works in with the review's repository scan (its checkout,
 `subprojects/` on a branch, repositories its agent's record shows it worked
 in), each branch's request (`findBranchMergeRequest` for GitLab, the PR
 card's lookup for GitHub) and what `!N` and `#N` mean there. The server
-shares answers across browsers (one request in flight per checkout host and
-request, kept 15 s; sessions 5 minutes) and reads the requests of one forge
+shares answers across browsers (one request in flight per checkout host,
+checkout root and request, kept 15 s; sessions 5 minutes) and reads the requests of one forge
 host asked within 100 ms of each other, with those asked in the last 5
 minutes, in one GraphQL query (aliases per project and request; the REST
 reads when GitLab answers no data), keeping each answer 45 s while a

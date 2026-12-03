@@ -705,7 +705,7 @@ async fn gh(
 
 /// gh's exit code for `auth status` on that host: 0 when logged in.
 pub async fn gh_host_login(context: &ForgeContext, host: &str) -> Result<i32, String> {
-    let key = format!("{}\n{host}", context.checkout_key());
+    let key = format!("{}\0{}\0{host}", context.checkout_key(), context.root);
     let owned = context.clone();
     let asked = host.to_owned();
     context
@@ -735,7 +735,68 @@ pub async fn gh_host_login(context: &ForgeContext, host: &str) -> Result<i32, St
         .await
 }
 
-const GITHUB_QUERY: &str = "query($o: String!, $r: String!, $n: Int!) { repository(owner: $o, name: $r) { nameWithOwner pullRequest(number: $n) { number title url state isDraft updatedAt baseRefName headRefName author { login } reviewDecision reviews(states: APPROVED) { totalCount } reviewThreads(first: 100) { nodes { isResolved } } commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 100) { nodes { __typename ... on CheckRun { name status conclusion } ... on StatusContext { context state } } } } } } } } } }";
+const GITHUB_QUERY: &str = "query($o: String!, $r: String!, $n: Int!) { repository(owner: $o, name: $r) { nameWithOwner pullRequest(number: $n) { number title url state isDraft updatedAt baseRefName headRefName author { login } reviewDecision reviews(states: APPROVED) { totalCount } reviewThreads(first: 100) { nodes { isResolved } pageInfo { hasNextPage endCursor } } commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 100) { nodes { __typename ... on CheckRun { name status conclusion } ... on StatusContext { context state } } } } } } } } } }";
+
+/// A pull request's later review threads, a page at a time.
+const GITHUB_THREAD_PAGE: &str = "query($o: String!, $r: String!, $n: Int!, $after: String!) { repository(owner: $o, name: $r) { pullRequest(number: $n) { reviewThreads(first: 100, after: $after) { nodes { isResolved } pageInfo { hasNextPage endCursor } } } } }";
+
+/// The open review threads of a pull request, from its first page of
+/// threads on, reading the later pages; none when a page cannot be read
+/// (or GitHub hands back a cursor already followed).
+async fn count_github_unresolved(
+    context: &ForgeContext,
+    reference: &ForgeRef,
+    threads: Option<&Value>,
+) -> Option<usize> {
+    let (owner, repo) = owner_repo(&reference.project)?;
+    let mut threads = threads.cloned();
+    let mut count = 0;
+    let mut seen: Vec<String> = Vec::new();
+    loop {
+        let page = threads.as_ref()?;
+        let nodes = page.get("nodes")?.as_array()?;
+        count += nodes
+            .iter()
+            .filter(|thread| thread.get("isResolved") == Some(&Value::Bool(false)))
+            .count();
+        if !truthy(at(page, &["pageInfo", "hasNextPage"])) {
+            return Some(count);
+        }
+        let after = at(page, &["pageInfo", "endCursor"])?.as_str()?.to_owned();
+        if seen.contains(&after) {
+            return None;
+        }
+        seen.push(after.clone());
+        let argv = vec![
+            "api".to_owned(),
+            "--hostname".to_owned(),
+            reference.host.clone(),
+            "graphql".to_owned(),
+            "-f".to_owned(),
+            format!("query={GITHUB_THREAD_PAGE}"),
+            "-f".to_owned(),
+            format!("o={owner}"),
+            "-f".to_owned(),
+            format!("r={repo}"),
+            "-F".to_owned(),
+            format!("n={}", reference.number),
+            "-f".to_owned(),
+            format!("after={after}"),
+        ];
+        let result = gh(context, argv, &reference.host, "graphql", true, None)
+            .await
+            .ok()?;
+        if result.code != 0 {
+            return None;
+        }
+        let data: Value = serde_json::from_str(&result.stdout).ok()?;
+        threads = at(
+            &data,
+            &["data", "repository", "pullRequest", "reviewThreads"],
+        )
+        .cloned();
+    }
+}
 
 fn github_request_fields() -> &'static str {
     static FIELDS: LazyLock<String> = LazyLock::new(|| {
@@ -829,15 +890,19 @@ pub async fn read_github_status(context: &ForgeContext, reference: &ForgeRef) ->
         Err(error) => return status(reference, "error", Some(js::head16(&error, 300)), clock),
     };
     github_status_of(
+        context,
         reference,
         at(&data, &["data", "repository", "nameWithOwner"]),
         at(&data, &["data", "repository", "pullRequest"]),
         clock,
     )
+    .await
 }
 
-/// What GraphQL says of a pull request, as a chip shows it.
-fn github_status_of(
+/// What GraphQL says of a pull request, as a chip shows it; its review
+/// threads past the first page are read too.
+async fn github_status_of(
+    context: &ForgeContext,
     reference: &ForgeRef,
     name_with_owner: Option<&Value>,
     pr: Option<&Value>,
@@ -881,10 +946,7 @@ fn github_status_of(
             json!({"name": text(name, 200)})
         })
         .collect();
-    let threads: &[Value] = at(pr, &["reviewThreads", "nodes"])
-        .and_then(Value::as_array)
-        .map(Vec::as_slice)
-        .unwrap_or(&[]);
+    let unresolved = count_github_unresolved(context, reference, pr.get("reviewThreads")).await;
     let project = text(name_with_owner, 300);
     let decision = pr.get("reviewDecision");
     json!({
@@ -919,7 +981,7 @@ fn github_status_of(
                 },
                 "count": safe_int(at(pr, &["reviews", "totalCount"])).unwrap_or(0),
             },
-            "unresolved": threads.iter().filter(|thread| thread.get("isResolved") == Some(&Value::Bool(false))).count(),
+            "unresolved": unresolved,
         },
     })
 }
@@ -1021,19 +1083,24 @@ pub async fn read_github_statuses(
     if (0..repos.len()).any(|index| data.get(format!("r{index}")).is_none()) {
         return Err("GitHub: unexpected GraphQL answer".into());
     }
-    for (index, group) in repos.iter().enumerate() {
+    let read = repos.iter().enumerate().flat_map(|(index, group)| {
         let repo = &data[format!("r{index}").as_str()];
-        for reference in group {
-            statuses.insert(
+        group.iter().map(move |reference| async move {
+            (
                 forge_ref_key(reference),
                 github_status_of(
+                    context,
                     reference,
                     repo.get("nameWithOwner"),
                     repo.get(format!("n{}", reference.number).as_str()),
                     clock,
-                ),
-            );
-        }
+                )
+                .await,
+            )
+        })
+    });
+    for (key, value) in futures_util::future::join_all(read).await {
+        statuses.insert(key, value);
     }
     Ok(statuses.into_iter().collect())
 }
@@ -1081,8 +1148,8 @@ struct Group {
     read: Reader,
 }
 
-/// Shares answers: one request per (checkout host, forge host, project,
-/// number) in flight, and each answer for a few seconds, whichever chips
+/// Shares answers: one request per (checkout host and root, forge host,
+/// project, number) in flight, and each answer for a few seconds, whichever chips
 /// and browsers ask; chips of one forge host asked together, and those
 /// asked lately, are read with one GraphQL query.
 #[derive(Clone)]
@@ -1274,8 +1341,9 @@ impl ForgeCache {
             Box::pin(async move { read_gitlab_statuses(&context, &host, &refs).await })
         });
         let key = format!(
-            "gitlab\n{}\n{}\n{own_login}",
+            "gitlab\0{}\0{}\0{}\0{own_login}",
             context.checkout_key(),
+            context.root,
             reference.host
         );
         match self.batched(key, reference, fresh, read).await {
@@ -1305,7 +1373,12 @@ impl ForgeCache {
             let host = host.clone();
             Box::pin(async move { read_github_statuses(&context, &host, &refs).await })
         });
-        let key = format!("github\n{}\n{}", context.checkout_key(), reference.host);
+        let key = format!(
+            "github\0{}\0{}\0{}",
+            context.checkout_key(),
+            context.root,
+            reference.host
+        );
         match self.batched(key, reference, fresh, read).await {
             Ok(status) => status,
             Err(error) => status(
@@ -1327,8 +1400,9 @@ impl ForgeCache {
         fresh: bool,
     ) -> Result<Value, String> {
         let key = format!(
-            "chip\0{}\0{}",
+            "chip\0{}\0{}\0{}",
             context.checkout_key(),
+            context.root,
             forge_ref_key(reference)
         );
         let paused = context.tools.gate.paused_until(

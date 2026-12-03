@@ -6,6 +6,20 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.83
+
+inventory: 5df98dad8d8f5bb780f3726e6a38b4e73859a0191eeff7f5de0bdcbe4c32803d
+
+Agent chats' merge and pull request statuses are kept per checkout.
+
+- rpc `forge.status`: takes `workspace_id`; without a `path`, the request
+  is read in that workspace's checkout (its git root), with that
+  checkout's glab and gh credentials. Answers, gh logins and the batches
+  of chips asked together are kept per checkout host and root, so one
+  workspace's answer is never another's. A GitHub request's `unresolved`
+  counts its review threads past the first hundred (read a page at a
+  time), and is `null` when a later page cannot be read. Family: forge.
+
 ## 1.82
 
 inventory: 5df98dad8d8f5bb780f3726e6a38b4e73859a0191eeff7f5de0bdcbe4c32803d
