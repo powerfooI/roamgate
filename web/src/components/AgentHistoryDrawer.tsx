@@ -33,9 +33,10 @@ import { copyTextWithFeedback } from "../copyText";
 import { useConnectionClient } from "../useConnectionClient";
 import {
   readTerminalComposerDraft,
-  sendTerminalComposerText,
+  TerminalComposerSubmitKeyError,
   terminalComposerDraftKey,
 } from "../terminalComposer";
+import { sendTerminalComposerText } from "../terminalComposerSend";
 import { uploadTerminalImage } from "../terminalImageUpload";
 import type { AgentActivity, AgentPrompt } from "../agentPrompt";
 import { AgentArtifactsMenu } from "./AgentArtifactsMenu";
@@ -219,6 +220,9 @@ export function AgentHistoryDrawer({
   const [expandedMessage, setExpandedMessage] =
     useState<AgentHistoryEntry | null>(null);
   const [loading, setLoading] = useState(false);
+  // Whether a load answered since the pane was switched to: until then what
+  // shows is what it had last, and the chat says it is catching up.
+  const [caughtUp, setCaughtUp] = useState(false);
   const [error, setError] = useState("");
   const [highlightedSequence, setHighlightedSequence] = useState<number | null>(
     null,
@@ -337,6 +341,7 @@ export function AgentHistoryDrawer({
         if (inFlightRef.current === seq) inFlightRef.current = null;
         if (connectionClient.isCurrent() && loadSeqRef.current === seq) {
           setLoading(false);
+          setCaughtUp(true);
         }
       });
   }, [
@@ -377,6 +382,7 @@ export function AgentHistoryDrawer({
     setPreviewLoading(false);
     setPreviewError("");
     setLoading(false);
+    setCaughtUp(false);
     setError("");
   }, [
     connectionClient,
@@ -955,7 +961,7 @@ export function AgentHistoryDrawer({
       );
       await sendTerminalComposerText(
         connectionClient,
-        pane.pane_id,
+        { paneId: pane.pane_id, agent: pane.agent },
         text,
         answering?.checked === undefined,
       );
@@ -975,7 +981,7 @@ export function AgentHistoryDrawer({
       };
       refresh(1000);
     },
-    [connectionClient, loadHistory, pane.pane_id, paneChat?.prompt],
+    [connectionClient, loadHistory, pane.agent, pane.pane_id, paneChat?.prompt],
   );
   // Messages sent from the box that the transcript does not show yet
   // (chatOutbox): shown on their way, then replaced by their entries. Kept
@@ -1046,6 +1052,11 @@ export function AgentHistoryDrawer({
         await sendMessage(text);
         update({ state: "sent", sentAtMs: Date.now() });
       } catch (error) {
+        if (error instanceof TerminalComposerSubmitKeyError) {
+          // The text is in the terminal: kept as sent, never sent again.
+          update({ state: "sent", sentAtMs: Date.now() });
+          throw error;
+        }
         // Kept in the chat, marked, rather than put back in the box.
         update({
           state: "failed",
@@ -1069,14 +1080,27 @@ export function AgentHistoryDrawer({
   useEffect(() => {
     if (retryConfirmation?.context !== retryContext) setRetryConfirmation(null);
   }, [retryConfirmation, retryContext]);
+  const notifyComposerError = useCallback((detail: string) => {
+    store.notify({ kind: "error", message: "Message input failed", detail });
+  }, []);
+  const resendMessage = useCallback(
+    (message: OutboxMessage) => {
+      void sendFromBox(message.text, message.id).catch((error) =>
+        notifyComposerError(
+          error instanceof Error ? error.message : String(error),
+        ),
+      );
+    },
+    [notifyComposerError, sendFromBox],
+  );
   const retryWarning = agentPromptWarning(pane.agent, pane.agent_status);
   const retrySend = useCallback(
     (message: OutboxMessage) => {
       if (retryWarning)
         setRetryConfirmation({ message, context: retryContext });
-      else void sendFromBox(message.text, message.id);
+      else resendMessage(message);
     },
-    [retryWarning, retryContext, sendFromBox],
+    [retryWarning, retryContext, resendMessage],
   );
   const discardSend = useCallback(
     (message: OutboxMessage) =>
@@ -1085,9 +1109,6 @@ export function AgentHistoryDrawer({
       ),
     [outboxKey],
   );
-  const notifyComposerError = useCallback((detail: string) => {
-    store.notify({ kind: "error", message: "Message input failed", detail });
-  }, []);
   const composerDraftKey = terminalComposerDraftKey(
     activeConnectionId,
     connectionGeneration,
@@ -1146,7 +1167,13 @@ export function AgentHistoryDrawer({
     event.preventDefault();
     event.stopPropagation();
     if (input === "box") focusChatBox();
-    else paneChat.onKeys(input);
+    else
+      paneChat.onKeys(
+        // A number answers as its choice does: on an editable rule, the
+        // arrows and Enter rather than the digit itself.
+        paneChat.prompt?.options.find((option) => option.key === input)
+          ?.input ?? input,
+      );
   };
   // The message box is hidden while a question only takes a choice; an
   // answer of one's own ("Type something.") is written in it.
@@ -1175,9 +1202,18 @@ export function AgentHistoryDrawer({
         requestAnimationFrame(() =>
           promptRef.current?.focus({ preventScroll: true }),
         );
-    } else if (!active || active === document.body)
+    } else if ((!active || active === document.body) && !mobile)
+      // Not on a phone: the box's focus brings its keyboard up over the
+      // chat, after an answer tapped on the card.
       requestAnimationFrame(focusChatBox);
-  }, [promptShown, promptTyping, composerDraftKey, focusChatBox, paneActive]);
+  }, [
+    promptShown,
+    promptTyping,
+    composerDraftKey,
+    focusChatBox,
+    paneActive,
+    mobile,
+  ]);
   // With nothing focused (the hidden box had the keys, say), they still go
   // to the question.
   const onPromptKeyRef = useRef(onPromptKey);
@@ -1400,6 +1436,14 @@ export function AgentHistoryDrawer({
       }}
     >
       {!paneChat || searchOpen || query ? historySearch : null}
+      {paneChat && open && !caughtUp && messages.length > 0 ? (
+        <div
+          className="agent-chat-catching-up"
+          role="status"
+          aria-label="Updating the conversation"
+          title="Updating the conversation"
+        />
+      ) : null}
       {(paneOutbox.length ? null : (paneWaiting ?? historyEmptyState)) ?? (
         <div className="agent-history-chat-frame">
           <AgentHistoryChat
@@ -1592,11 +1636,13 @@ export function AgentHistoryDrawer({
           {paneChat ? (
             <>
               <AgentIcon agent={pane.agent} />
-              {sessionTitle ? (
-                <span className="agent-chat-title" title={sessionTitle}>
-                  {sessionTitle}
-                </span>
-              ) : null}
+              {/* The workspace names it until its title is read. */}
+              <span
+                className={`agent-chat-title${sessionTitle ? "" : " is-placeholder"}`}
+                title={sessionTitle ?? workspaceLabel}
+              >
+                {sessionTitle ?? workspaceLabel}
+              </span>
             </>
           ) : (
             <div className="agent-history-identity">
@@ -1848,7 +1894,7 @@ export function AgentHistoryDrawer({
               each.id === retryConfirmation.message.id &&
               each.state === "failed",
           );
-          if (message) void sendFromBox(message.text, message.id);
+          if (message) resendMessage(message);
           setRetryConfirmation(null);
         }}
       />

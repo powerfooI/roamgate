@@ -25,6 +25,7 @@ Do not downgrade a live Herdr server. The [plugin](#herdr-plugin) and tab
 reordering need Herdr 0.7.2+. `ROAMGATE_DISABLE_ENDPOINT=1` forces legacy mode.
 
 Known limitations:
+
 - Endpoint mode shares pane focus, layout, and terminal size between clients;
   only workspace/tab selection is per browser. Legacy mode shares everything and
   may take over the terminal from another client.
@@ -105,6 +106,7 @@ or `%APPDATA%\roamgate\herdr-task.ps1`).
 **Herdr Studio / herdr-gui 0.6.2 and earlier cannot auto-update to Roamgate.**
 Their update channel no longer receives fixes. Service, data, and plugin
 migration needs Roamgate **0.7.1+**.
+
 1. Back up the executable, service definition, and config, keeping permissions:
    `~/.config/herdr-gui/`, plus `%APPDATA%\herdr-gui\` on Windows (Windows
    also keeps settings and connections in `~/.config/herdr-gui/`).
@@ -289,6 +291,7 @@ certificates; services need absolute paths.
 Open **Ranger > Settings**, choose a **Provider**, and **Sign in** or **Enter API
 key**. Then pick a model, allow workspaces under **Workspace access**, and
 **Save settings**.
+
 - **Claude Code** runs Ranger's turns on the bridge's `claude` command, signed
   in as it is (a Claude subscription or API key), with the Opus, Sonnet or
   Haiku model; its effort follows the thinking level. It is listed when
@@ -473,7 +476,9 @@ worktree location in the worktree dialog (**Worktree location**) to make every
 new worktree land in `<directory>/<branch>` instead, with `/` and other unsafe
 characters in the branch name replaced by `-`. The directory must be absolute.
 It is stored per repository as `worktree_directory` in `settings.json`; clear it
-to return to Herdr's default.
+to return to Herdr's default. Every checkout of the repository, the main one
+and its linked worktrees, shares it: when Herdr does not name a workspace's
+repository, Roamgate asks git for its common directory, the key Herdr uses.
 
 ## Worktree command
 
@@ -619,6 +624,7 @@ curl -fsS http://127.0.0.1:8787/healthz
 URL logs in and sets a cookie. Cookies are signed by a separate secret in the
 same directory (`session-secret.json`, or `session-secret-<sha256>.json` when
 `ROAMGATE_SETTINGS_PATH` is set). Protect both like passwords.
+
 - `roamgate auth rotate` replaces the token, signs out every browser, and
   restarts the service. **Do not just delete `auth-token`**: after a migration,
   the legacy token is copied back on the next start. To rotate by hand, stop

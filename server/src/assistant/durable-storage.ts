@@ -1,5 +1,5 @@
-import type { Context } from "@earendil-works/chord";
 import {
+  type Context,
   awaitWithContext,
   BACKGROUND_CONTEXT,
 } from "@earendil-works/chord/context";

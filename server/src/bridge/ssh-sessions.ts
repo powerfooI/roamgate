@@ -608,6 +608,11 @@ export async function runSshCommand<T extends { code: number; stderr: string }>(
     }
   };
   try {
+    wait.signal?.throwIfAborted();
+    // A command can exit 255 after running and print the same stderr as
+    // OpenSSH itself. Let OpenSSH handle connection setup for writes and
+    // return its result verbatim without any application-level replay.
+    if (!route.retrySafe) return await attempt(argv);
     const muxOnly = route.muxOnly;
     if (muxOnly) copySshAnnotation(argv, muxOnly);
     for (let tries = 0; ; tries += 1) {
@@ -640,14 +645,13 @@ export async function runSshCommand<T extends { code: number; stderr: string }>(
         result.code === 255 &&
         MUX_FALLBACK_STDERR.test(result.stderr)
       ) {
-        // The socket is gone: the command never started.
+        // Read-only command: retry without depending on the control socket.
         releaseMux();
         wait.signal?.throwIfAborted();
         return clean(await attempt(route.cold));
       }
       if (muxOnly && route.controlPath) noteMasterServed(route.controlPath);
       if (
-        route.retrySafe &&
         route.controlPath &&
         result.code === 255 &&
         !MUX_FALLBACK_STDERR.test(result.stderr) &&

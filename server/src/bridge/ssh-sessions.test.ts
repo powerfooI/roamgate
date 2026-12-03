@@ -220,7 +220,7 @@ describe("SSH command execution", () => {
 
   test("runs over the master without OpenSSH's own fallback login", async () => {
     fakeMaster("muxonly-box");
-    const argv = sshCommandArgv("muxonly-box", "true");
+    const argv = sshReadCommandArgv("muxonly-box", "true");
     const runs: string[][] = [];
     await runSshCommand(argv, async (attempt) => {
       runs.push(attempt);
@@ -235,30 +235,30 @@ describe("SSH command execution", () => {
     expect(argv).not.toContain("ProxyCommand=false");
   });
 
-  test("runs a command whose master socket is gone on its own connection", async () => {
-    fakeMaster("gone-box");
-    const argv = sshCommandArgv("gone-box", "git worktree add ../next");
-    const runs: string[][] = [];
-    const result = await runSshCommand(argv, async (attempt) => {
-      runs.push(attempt);
-      return runs.length === 1
-        ? {
-            code: 255,
-            stderr:
-              "Control socket connect(/tmp/x/m.ctl): No such file or directory\nkex_exchange_identification: Connection closed by remote host\nConnection closed by UNKNOWN port 65535",
-          }
-        : { code: 0, stderr: "" };
-    });
-    expect(result).toEqual({ code: 0, stderr: "" });
-    expect(runs).toHaveLength(2);
-    expect(runs[1]).not.toContain("-S");
+  test("never replays a write that exits 255 with mux diagnostics", async () => {
+    fakeMaster("write-box");
+    const argv = sshCommandArgv("write-box", "git worktree add ../next");
+    for (const stderr of [
+      REFUSED,
+      "Control socket connect(/tmp/x/m.ctl): No such file or directory",
+    ]) {
+      const runs: string[][] = [];
+      const result = await runSshCommand(argv, async (attempt) => {
+        runs.push(attempt);
+        return { code: 255, stderr };
+      });
+      expect(runs).toEqual([argv]);
+      expect(argv).toContain("-S");
+      expect(argv).not.toContain("ProxyCommand=false");
+      expect(result).toEqual({ code: 255, stderr });
+    }
   });
 
   test("retries a refused session over the master after a short wait", async () => {
     jest.useFakeTimers();
     try {
       fakeMaster("refuse-box");
-      const argv = sshCommandArgv("refuse-box", "touch made");
+      const argv = sshReadCommandArgv("refuse-box", "true");
       const runs: string[][] = [];
       const done = runSshCommand(argv, async (attempt) => {
         runs.push(attempt);
@@ -285,7 +285,7 @@ describe("SSH command execution", () => {
     jest.useFakeTimers();
     try {
       fakeMaster("always-refused-box");
-      const argv = sshCommandArgv("always-refused-box", "true");
+      const argv = sshReadCommandArgv("always-refused-box", "true");
       const runs: string[][] = [];
       const done = runSshCommand(argv, async (attempt) => {
         runs.push(attempt);
@@ -316,7 +316,7 @@ describe("SSH command execution", () => {
       );
       let refusals = 0;
       const refused = runSshCommand(
-        sshCommandArgv("cooldown-box", "true"),
+        sshReadCommandArgv("cooldown-box", "true"),
         async () => {
           refusals += 1;
           return refusals === 1

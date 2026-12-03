@@ -35,6 +35,7 @@ commands in the background lane (see [SSH transport](#ssh-transport)).
 `ConnectionManager` owns the shared profiles and one `ConnectionRuntime` per
 profile. Each runtime owns its transport, viewers, subscriptions, caches, and
 reconnect lifecycle. Disconnecting stops the runtime and SSH tunnel, never Herdr.
+
 - Every downstream request carries a connection ID and runtime generation and
   holds a lease on a ready runtime. Replies, events, and frames carry the same
   identity; mismatched or stale identities fail without fallback.
@@ -100,6 +101,7 @@ shown.
 `terminal.attach` sends the pane's `cols`/`rows` and optionally the tab's
 `surface_cols`/`surface_rows`. Terminals cancel the UI's CSS zoom and scale the
 xterm font instead, so mouse and IME coordinates stay correct.
+
 - Input waits for readiness, revalidates its lease, and is never replayed into a
   replacement terminal.
 - Endpoint keyboard input uses basic CSI-u for ambiguous modified keys
@@ -151,7 +153,9 @@ snapshots do not prove which agent made a change.
 Git resource keys combine `worktree.gui_settings_key` with the normalized
 checkout path, per connection. Workspaces on the same checkout may share caches.
 Actions remember their originating checkout and never fall back to a sibling.
-Terminals stay mounted while the Inspector changes.
+Terminals stay mounted while the Inspector changes. Whether the Inspector is
+shown belongs to the workspace (`inspectorShown.v1`, per browser, connection and
+workspace); its view, dock and expansion stay the checkout's.
 
 Browser preferences live in namespaced `localStorage` and sync across tabs on the
 same origin. Navigation, open files, live draft edits, and focus stay per tab.
@@ -250,7 +254,9 @@ or stylesheet, 5 MiB per image/font, 64 resources and 10 MiB per preview
 ## Agent activity
 
 `agent.list` adds `last_activity_at` from the session file's mtime, with a
-1.5-second budget; missing data never hides an agent.
+1.5-second budget; missing data never hides an agent. Over SSH, the time is
+reused for 30 seconds while the agent's state stays, and session file stats
+asked together go out as one SSH command.
 [History synchronization](./HISTORY.md) covers transcript projection and caching.
 
 ## Agent integrations
@@ -266,6 +272,7 @@ The bridge runs one Pi Durable assistant service, independent of the selected
 connection and shared by all authenticated browsers through bridge-global
 `bridge.assistant.*` RPC and revisioned snapshot pushes. Reconnecting fetches
 state; sends are never replayed.
+
 - **Drivers:** `ranger-driver.ts` sends the Claude Code provider's turns to
   `claude-driver.ts` and every other provider's to Pi. A Claude Code turn is
   one `claude -p` run resumed from the session the last turn saved, with
@@ -327,6 +334,17 @@ state; sends are never replayed.
   boot ID), an interrupted run does not resume; a new run reads its workspaces
   again, keeps one whose ID still holds the same path and checkout under the
   new boot ID, and skips and names one whose ID now holds another workspace.
+  Each saved workspace is compared with the boot ID of now, so a task can keep
+  workspaces of one connection checked on two boots.
+- **Unreachable connections:** a new run (scheduled or Run now) waits up to
+  five minutes, woken by connection state changes, for a connection that is
+  connecting, reconnecting, or failed and retrying; one the user disconnected
+  is not waited for. It then runs without the workspaces of a connection still
+  down and names it with its state in the notice, or fails naming the
+  connections when nothing can be reached. An interrupted run resumes only
+  over all of its workspaces. A run that cannot start names the workspace,
+  connection, provider or step that failed; messages that may carry transport
+  or credential details stay masked.
 
 ## Task notifications
 
@@ -396,15 +414,15 @@ a second run. A 255 from a live master is the remote command's status.
 sshd counts a session until the remote command ends, a moment after its
 client exits (and longer when a command killed here on a timeout still runs
 there), so the host may refuse a session (`Session open refused by peer`)
-below eight. The process helpers run multiplexed commands with
+below eight. The process helpers run retry-safe multiplexed commands with
 `-o ProxyCommand=false` ahead of the user's config, so OpenSSH cannot fall
-back to a login of its own: a refused command has not run, and is run again
-over the master after 0.2, 0.5, 1 and 2 seconds, keeping its slot, then on a
-connection of its own. For five seconds after a refusal the destination
-gives no new slot past the ones then in use, less one. When the socket is
-gone the command runs cold at once, write or not, since it never started.
-OpenSSH's lines about the master are dropped from the stderr returned.
-Callers that spawn the argv themselves keep OpenSSH's own fallback.
+back to a login of its own. A refusal triggers retries over the master after
+0.2, 0.5, 1 and 2 seconds, keeping the slot, followed by a cold connection.
+For five seconds after a refusal the destination gives no new slot past the
+ones then in use, less one. When the socket is gone, reads go directly to the
+cold path. Writes and callers that spawn the argv themselves keep OpenSSH's
+own pre-execution fallback. The bridge never replays a write based on its
+exit code or stderr, which could contain the same diagnostics after it ran.
 
 A host can also keep a connection's sessions taken for good: macOS's sshd
 has been seen to stop reaping its session processes, which stay zombies,
@@ -441,7 +459,6 @@ command: a freed session goes to the oldest interactive waiter first. Its own
 queue holds at most 64 commands; past that a background command is shed at
 once. The RPC log treats that error as expected, a shed Git status read keeps
 the previous status like any transport failure, and the next round asks again.
-
 
 At startup, orphaned command masters are stopped only in private, user-owned
 runtime directories whose recorded Roamgate owner process is gone. A failed

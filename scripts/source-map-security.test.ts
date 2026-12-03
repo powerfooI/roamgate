@@ -7,7 +7,11 @@ const web = createRequire(new URL("../web/package.json", import.meta.url));
 test("build and DOM tooling reject excessive indexed source-map offsets", () => {
   const vite = createRequire(web.resolve("vite/package.json"));
   const jsdom = createRequire(root.resolve("jsdom/package.json"));
-  for (const entry of [vite.resolve("postcss"), jsdom.resolve("css-tree")]) {
+  const consumers = [vite.resolve("postcss")];
+  // jsdom 31 dropped css-tree from its runtime dependencies.
+  if ("css-tree" in jsdom("./package.json").dependencies)
+    consumers.push(jsdom.resolve("css-tree"));
+  for (const entry of consumers) {
     const { SourceMapConsumer } = createRequire(entry)("source-map-js");
     const map = (line: number) => ({
       version: 3,
