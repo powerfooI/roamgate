@@ -19,6 +19,7 @@ Browser / PWA -> Roamgate (HTTP + WebSocket) -> Herdr -> shell / agent
 Herdr owns the terminals, Roamgate is the browser UI, and agents remain CLIs.
 Roamgate does not provide models or install agents. Closing the browser leaves
 terminals running; sleeping or shutting down the host stops them.
+
 1. Start Herdr with a trusted project open ([herdr.dev](https://herdr.dev)), or
    run `roamgate herdr setup` after [installing Roamgate](./DEPLOYMENT.md#install-a-release).
 2. Run `roamgate` (`roamgate.exe` on Windows) on the same computer and leave it
@@ -121,6 +122,7 @@ Save wanted results before removing a worktree; a
 
 Set up [Tailscale + Serve](#tailscale) first: `127.0.0.1` on a phone means the
 phone itself.
+
 1. Open Roamgate's HTTPS URL on your phone, log in, and select your pane.
 2. Use the floating shortcuts for Ctrl and arrow keys, and open Changes to review
    the diff.
@@ -171,6 +173,7 @@ None of these need router port forwarding.
 
 Tailscale connects your devices privately; Serve gives Roamgate an HTTPS address
 reachable only inside your tailnet.
+
 1. Install [Tailscale](https://tailscale.com/download) on both devices, join the
    same tailnet, and check `tailscale status`.
 2. [Restrict access](https://tailscale.com/docs/features/access-control) to the
@@ -216,6 +219,7 @@ loopback.
 
 **Option A: local Roamgate, remote Herdr** (needs a Linux/macOS bridge; the
 remote host can be Unix or Windows).
+
 1. Make sure plain `ssh` works non-interactively, put keys, ports, and jump hosts
    in `~/.ssh/config` (for example alias `workbox`), and start Herdr remotely.
 2. In Roamgate's connection selector, add an SSH profile with destination
@@ -249,6 +253,7 @@ host's credential. Ctrl+C stops forwarding.
 Tailscale tool that connects two computers without a tailnet account. It has no
 access policies and this project has not verified it end to end. Use Tailscale
 for phones.
+
 1. Run Roamgate at `127.0.0.1:8787` on your work computer and check it locally.
 2. In another terminal there, run:
 
@@ -275,6 +280,7 @@ address as a secret: it contains a key. See Tailcat's
 <a id="troubleshooting"></a>
 
 Check in order:
+
 1. On the Roamgate host, run `curl -fsS http://127.0.0.1:8787/healthz`
    (`curl.exe` in PowerShell). If refused, check the process, port, or service.
 2. Open the page locally. If terminals fail, check Herdr, the selected

@@ -50,6 +50,7 @@ and the [release policy](AGENTS.md#release-notes).
 
 Automated tests do not launch browsers. For affected UI, check against a real
 backend and record the device/browser and results in the PR:
+
 - Dialog focus and keyboard navigation, scaled layouts, and HTML preview
   isolation (CSP, direct navigation).
 - iOS Safari and Android Chrome: keyboard open/close, IME, selecting while output
@@ -85,6 +86,7 @@ bun test server/src/connections/windows-ssh-live.test.ts
   Nothing auto-merges.
 
 When reviewing updates:
+
 - Review `@xterm/xterm` and `@xterm/addon-fit` together and check terminal
   rendering, sizing, input, and touch scrolling.
 - CodeMirror/Lezer, diff2html/highlight.js, and Radix/cmdk are coupled: check the
