@@ -120,7 +120,6 @@ import "./components/MobileTabSheet.css";
 import { requestClosePane, requestCloseTab, TabBar } from "./components/TabBar";
 import type { TerminalWorkspaceFileRequest } from "./components/TerminalView";
 import { WorkspaceTree } from "./components/WorkspaceTree";
-import { CreateWorkspaceDialog } from "./components/CreateWorkspaceDialog";
 import { AGENT_LIST_SCOPE_STORAGE_KEY } from "./workspaceAgentLayout";
 import { isIosDevice } from "./downloadFile";
 import { lazyWithReload } from "./lazyWithReload";
@@ -229,6 +228,11 @@ import "./styles/layout/mobile-nav.css";
 import "./components/AssistantPanel.css";
 import "./components/markdown.css";
 
+const CreateWorkspaceDialog = lazyWithReload("create-workspace", () =>
+  import("./components/CreateWorkspaceDialog").then((module) => ({
+    default: module.CreateWorkspaceDialog,
+  })),
+);
 const MobileTabSheet = lazyWithReload("mobile-tabs", () =>
   import("./components/MobileTabSheet").then((module) => ({
     default: module.MobileTabSheet,
@@ -288,7 +292,18 @@ function PopupOverlay({
   // Gate the dynamic import on popup presence, not just its content, so a
   // session that never opens one never fetches xterm.js for it.
   const hasPopup = useStoreSelector((s) => s.popup !== null);
-  if (!hasPopup) return null;
+  const moving = useStoreSelector((s) => s.popupMoving);
+  // Fetched once the page is idle, so the first popup does not wait for it.
+  useEffect(() => {
+    const timer = window.setTimeout(
+      () => void import("./components/PopupOverlay").catch(() => {}),
+      5000,
+    );
+    return () => window.clearTimeout(timer);
+  }, []);
+  // Asked to close: gone at once; asked to open: its frame, at once.
+  if (moving === "closing") return null;
+  if (!hasPopup) return moving === "opening" ? <PopupOpening /> : null;
   return (
     <Suspense fallback={null}>
       <LazyPopupOverlay
@@ -297,6 +312,18 @@ function PopupOverlay({
         terminalFontScale={terminalFontScale}
       />
     </Suspense>
+  );
+}
+
+/** The popup's frame while Herdr opens it, before its terminal comes. */
+function PopupOpening() {
+  return (
+    <div className="popup-overlay-backdrop is-opening" role="status">
+      <div className="popup-overlay-body">
+        <span className="terminal-loading-dot" />
+        Opening…
+      </div>
+    </div>
   );
 }
 
@@ -4731,11 +4758,15 @@ export default function App() {
           onMoreOpenChange={setMobileMoreOpen}
         />
       ) : null}
-      <CreateWorkspaceDialog
-        open={createWorkspaceScope !== null}
-        allServers={createWorkspaceScope === true}
-        onClose={() => setCreateWorkspaceScope(null)}
-      />
+      {createWorkspaceScope !== null ? (
+        <Suspense fallback={null}>
+          <CreateWorkspaceDialog
+            open
+            allServers={createWorkspaceScope === true}
+            onClose={() => setCreateWorkspaceScope(null)}
+          />
+        </Suspense>
+      ) : null}
       {/* Before the tooltip layer, which shares the modal z-index. */}
       {shortcutCheatSheetOpen && !mobile ? (
         <Suspense fallback={null}>
