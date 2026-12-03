@@ -226,6 +226,80 @@ if (
       }
     });
 
+    test("a move scrolls once: the cursor's row changing under it (its file gone, a reload) never scrolls the screen back to it", async () => {
+      const { spyOn } = await import("bun:test");
+      const diff = await mountChangesDiff({
+        entries: [a, b],
+        patches,
+        reviewCursor: true,
+        onCreateAnnotation: () => {},
+      });
+      const scrolls: unknown[] = [];
+      const scrollTo = spyOn(
+        HTMLElement.prototype,
+        "scrollTo",
+      ).mockImplementation(function (this: HTMLElement, ...args: unknown[]) {
+        if (this.classList.contains("pierre-diff-scroll")) scrolls.push(args);
+      });
+      try {
+        // G: the last line, b's, brought to the screen's bottom.
+        await press("G");
+        await diff.settle();
+        expect(cursorAt()).toStartWith("unstaged:b.ts:");
+        const asked = scrolls.length;
+        // b goes (a reload without it): the cursor's row is clamped, the
+        // screen stays where the reader left it.
+        await diff.update({ entries: [a] });
+        await diff.settle();
+        expect(scrolls.length).toBe(asked);
+      } finally {
+        scrollTo.mockRestore();
+        await diff.unmount();
+      }
+    });
+
+    test("Find goes to its first match when typed, and stays put as more files load", async () => {
+      const { spyOn } = await import("bun:test");
+      const diff = await mountChangesDiff({ entries: [a, b], patches });
+      const jumps: string[] = [];
+      const scrollIntoView = spyOn(
+        HTMLElement.prototype,
+        "scrollIntoView",
+      ).mockImplementation(function (this: HTMLElement) {
+        const key = this.dataset.diffEntryKey;
+        if (key) jumps.push(key);
+      });
+      try {
+        await press("f", { ctrlKey: true });
+        await diff.settle();
+        const input = document.activeElement as HTMLInputElement;
+        expect(input.getAttribute("placeholder")).toBe("Find loaded files");
+        await act(async () => {
+          Object.getOwnPropertyDescriptor(
+            HTMLInputElement.prototype,
+            "value",
+          )!.set!.call(input, "gamma");
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+        await diff.settle();
+        expect(jumps).toEqual(["unstaged:b.ts"]);
+        // a's patch read again with a match too (as files load while the
+        // reader scrolls), above: the count changes, the screen does not.
+        await diff.update({
+          patches: {
+            ...patches,
+            "unstaged:a.ts":
+              "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1,3 +1,3 @@\n one\n-two\n+gamma\n three\n",
+          },
+        });
+        await diff.settle();
+        expect(jumps).toEqual(["unstaged:b.ts"]);
+      } finally {
+        scrollIntoView.mockRestore();
+        await diff.unmount();
+      }
+    });
+
     test("the cursor's search marks its files in Changes' tree", async () => {
       const tree = await mountChangesTree({
         entries: { working: [a, b] },

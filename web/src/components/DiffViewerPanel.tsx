@@ -28,6 +28,7 @@ import type {
   GitDiffFile,
   GitDiffKind,
   GitDiffSummary,
+  LastStepTarget,
 } from "../types";
 import { useStoreSelector } from "../store";
 import { connectionClientScopeKey } from "../useConnectionClient";
@@ -1611,6 +1612,46 @@ export function DiffViewerPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shownSummary]);
 
+  /**
+   * The scope a selection reports, whatever it carries: the one shown, with
+   * its base (or its step) the last known while a summary is read again (a
+   * reconnect). A selection without them was read as the Working scope for
+   * a moment, which swapped the review's content and its place under the
+   * reader.
+   */
+  const scopeKnownRef = useRef<{
+    key: string;
+    base?: string;
+    step?: LastStepTarget;
+  } | null>(null);
+  const scopeFields = useCallback(
+    (
+      summary: { base?: string; step?: LastStepTarget } | null | undefined,
+    ): Pick<
+      ActiveDiffSelection,
+      "scopeMode" | "pickedBase" | "scopeBase" | "step"
+    > => {
+      const key = `${preferenceKey}\n${diffScope}\n${baseBranch}`;
+      const known =
+        scopeKnownRef.current?.key === key ? scopeKnownRef.current : null;
+      if (diffScope === "last-step") {
+        const step = summary?.step ?? known?.step;
+        if (step) scopeKnownRef.current = { key, step };
+        return { scopeMode: diffScope, ...(step ? { step } : {}) };
+      }
+      if (diffScope !== "branch-main") return { scopeMode: diffScope };
+      const base = baseBranch || summary?.base || known?.base || "";
+      if (base) scopeKnownRef.current = { key, base };
+      return {
+        scopeMode: diffScope,
+        ...(baseBranch
+          ? { pickedBase: comparisonBranchLabel(baseBranch) }
+          : {}),
+        ...(base ? { scopeBase: comparisonBranchLabel(base) } : {}),
+      };
+    },
+    [baseBranch, diffScope, preferenceKey],
+  );
   const diffSelection = useCallback(
     (
       source: DiffCache = cache,
@@ -1626,6 +1667,7 @@ export function DiffViewerPanel({
           ),
           selectionRevision: selectionRevisionRef.current,
           loadingKeys: [],
+          ...scopeFields(null),
         };
       const fileErrors = patch.fileErrors ?? source.fileErrors;
       const freshFiles = patch.files ?? source.files;
@@ -1661,17 +1703,7 @@ export function DiffViewerPanel({
         ),
         selectionRevision: selectionRevisionRef.current,
         loadingKeys,
-        ...(diffScope === "branch-main" && baseBranch
-          ? { pickedBase: comparisonBranchLabel(baseBranch) }
-          : {}),
-        scopeMode: diffScope,
-        ...(diffScope === "branch-main" && (baseBranch || source.summary?.base)
-          ? {
-              scopeBase: comparisonBranchLabel(
-                baseBranch || source.summary?.base || "",
-              ),
-            }
-          : {}),
+        ...scopeFields(source.summary),
         ...(source.summary?.repo_name
           ? { repoName: source.summary.repo_name }
           : {}),
@@ -1702,6 +1734,7 @@ export function DiffViewerPanel({
       loadingKeys,
       review,
       runtimeContextKey,
+      scopeFields,
       summaryLoading,
     ],
   );
@@ -2174,6 +2207,7 @@ export function DiffViewerPanel({
       files: cached.files,
       fileErrors: cached.fileErrors,
       summaryLoading: false,
+      ...scopeFields(cached.summary),
     });
     void loadSummary(preferredWorkingEntry ?? cached.selected);
     // Reopen against a fresh workspace snapshot.

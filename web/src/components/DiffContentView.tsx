@@ -1836,17 +1836,6 @@ function DiffContentViewInner({
   /** A scroll of the reader's, a key's or a jump's is about to come. */
   const intendScroll = useCallback(() => anchorKeeperRef.current.intend(), []);
   const scrollbarPointerActiveRef = useRef(false);
-  /** When the reader last turned the wheel or dragged on the diff. */
-  const wheelAtRef = useRef(Number.NEGATIVE_INFINITY);
-  /**
-   * A jump's scroll: smooth, unless the reader's own scroll is still
-   * going (a smooth scroll would fight it).
-   */
-  const jumpBehavior = useCallback(
-    (): ScrollBehavior =>
-      performance.now() - wheelAtRef.current < 400 ? "auto" : "smooth",
-    [],
-  );
   const lastNavigationRef = useRef<{ key: string; revision: number } | null>(
     null,
   );
@@ -1924,6 +1913,8 @@ function DiffContentViewInner({
     useState<DiffAnnotationRequest | null>(null);
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const [searchIndex, setSearchIndex] = useState(-1);
+  /** A search's jump asked for (its words typed, n / N): counted. */
+  const [searchJump, setSearchJump] = useState(0);
   const [hunkIndex, setHunkIndex] = useState(-1);
   const hunkIndexRef = useRef(-1);
   const hunkNavigationRevisionRef = useRef(0);
@@ -2876,7 +2867,7 @@ function DiffContentViewInner({
           : null;
         if (line) {
           intendScroll();
-          line.scrollIntoView({ behavior: jumpBehavior(), block: "center" });
+          line.scrollIntoView({ block: "center" });
           return;
         }
         attempts += 1;
@@ -2907,7 +2898,7 @@ function DiffContentViewInner({
       };
       requestAnimationFrame(reveal);
     },
-    [activeEntryKey, hunkTargets, intendScroll, jumpBehavior],
+    [activeEntryKey, hunkTargets, intendScroll],
   );
   const completeImagePreview = useCallback(
     (key: string, state: ImagePreviewState) => {
@@ -3020,10 +3011,21 @@ function DiffContentViewInner({
   // or when the review shows again. Read once the review's rows are drawn,
   // before any is written. The Branch scope's is kept with its commit
   // shown (its views' place), whether its review was opened yet or not.
+  // The scope's review, the last known while it is read again (a
+  // reconnect): a place read once is not read again as the view stays, so
+  // the reader is never sent back to the cursor's line by a reload.
+  const placeOwnRef = useRef<{ key: string; id: string } | null>(null);
+  if (ownSnapshot?.session.id && placeKey)
+    placeOwnRef.current = { key: placeKey, id: ownSnapshot.session.id };
   const placeId = reviewEditor
     ? reviewScope.kind === "branch" && placeKey
       ? placeKey
-      : (ownSnapshot?.session.id ?? placeKey ?? null)
+      : (ownSnapshot?.session.id ??
+        (placeOwnRef.current && placeOwnRef.current.key === placeKey
+          ? placeOwnRef.current.id
+          : undefined) ??
+        placeKey ??
+        null)
     : null;
   const placeRead = useRef<string | null>(null);
   const here = cursor.active ? cursor.where() : null;
@@ -5603,10 +5605,7 @@ function DiffContentViewInner({
     );
     for (const article of articles) observer.observe(article);
     const rememberUserScroll = intendScroll;
-    const onWheel = () => {
-      wheelAtRef.current = performance.now();
-      intendScroll();
-    };
+    const onWheel = () => intendScroll();
     const onPointerDown = (event: PointerEvent) => {
       if (event.target === scroller) {
         scrollbarPointerActiveRef.current = true;
@@ -5747,17 +5746,38 @@ function DiffContentViewInner({
     return () => cancelAnimationFrame(frame);
   }, [activeEntryKey, selectionRevision]);
 
+  // A search goes to its first match when its words change, or when its
+  // first match comes in after them; more files read as the reader
+  // scrolls change the count, never the match shown, nor the screen.
+  const searchShownRef = useRef<string | null>(null);
   useEffect(() => {
-    setSearchIndex(searchMatchCount ? 0 : -1);
+    const fresh = searchShownRef.current !== deferredSearchQuery;
+    if (!searchMatchCount) {
+      // Cleared: the same words typed again go to their first match.
+      if (!deferredSearchQuery) searchShownRef.current = null;
+      setSearchIndex(-1);
+      return;
+    }
+    setSearchIndex((index) =>
+      fresh || index < 0 ? 0 : Math.min(index, searchMatchCount - 1),
+    );
+    if (fresh) {
+      searchShownRef.current = deferredSearchQuery;
+      setSearchJump((jump) => jump + 1);
+    }
   }, [deferredSearchQuery, searchMatchCount]);
 
+  // The match a jump goes to, read when the jump is asked for.
+  const searchTargetRef = useRef({ key: currentSearchEntryKey, resourceKey });
+  searchTargetRef.current = { key: currentSearchEntryKey, resourceKey };
   useEffect(() => {
-    if (!currentSearchEntryKey || !sectionRef.current) return;
+    const { key, resourceKey: stateKey } = searchTargetRef.current;
+    if (!searchJump || !key || !sectionRef.current) return;
     setManualCollapseStates((current) => {
-      if (current.get(currentSearchEntryKey) === false) return current;
+      if (current.get(key) === false) return current;
       const next = new Map(current);
-      next.set(currentSearchEntryKey, false);
-      writeDiffCollapseState(resourceKey, next);
+      next.set(key, false);
+      writeDiffCollapseState(stateKey, next);
       return next;
     });
     requestAnimationFrame(() => {
@@ -5765,13 +5785,11 @@ function DiffContentViewInner({
         sectionRef.current?.querySelectorAll<HTMLElement>(
           "[data-diff-entry-key]",
         ) ?? [],
-      ).find(
-        (element) => element.dataset.diffEntryKey === currentSearchEntryKey,
-      );
+      ).find((element) => element.dataset.diffEntryKey === key);
       intendScroll();
-      target?.scrollIntoView({ block: "start", behavior: jumpBehavior() });
+      target?.scrollIntoView({ block: "start" });
     });
-  }, [currentSearchEntryKey, intendScroll, jumpBehavior, resourceKey]);
+  }, [intendScroll, searchJump]);
 
   const focusSearch = useCallback(() => {
     requestAnimationFrame(() => {
@@ -5787,6 +5805,7 @@ function DiffContentViewInner({
         const base = index < 0 ? 0 : index;
         return (base + delta + searchMatchCount) % searchMatchCount;
       });
+      setSearchJump((jump) => jump + 1);
     },
     [searchMatchCount],
   );

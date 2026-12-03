@@ -113,6 +113,8 @@ export interface ChangesTree {
   handle(): DiffViewerPanelHandle;
   /** Unmount and mount again, as a page reload or an inspector remount. */
   remount(): Promise<void>;
+  /** The connection comes back (its next generation), Changes still shown. */
+  reconnect(): Promise<void>;
   /** Let pending calls answer and React settle. */
   settle(): Promise<void>;
   unmount(): Promise<void>;
@@ -166,11 +168,13 @@ export async function mountChangesTree(
   }
   const calls: Call[] = [];
   const baselineMissing = new Set(options.noBaseline ?? []);
+  /** The connection up: false while it is away (reconnect()). */
+  let up = true;
   const client: ConnectionClient = {
     connectionId,
     generation: 1,
     serverRuntimeGeneration: 1,
-    isCurrent: () => true,
+    isCurrent: () => up,
     acceptsServerGeneration: () => true,
     call: async (method, params = {}) => {
       calls.push({ method, params });
@@ -258,9 +262,20 @@ export async function mountChangesTree(
       },
     ],
   } as ReturnType<typeof store.get>;
+  // The store's listeners, told when the connection goes and comes back.
+  const storeListeners = new Set<() => void>();
+  const subscribe = store.subscribe.bind(store);
   const spies = [
     spyOn(store, "get").mockImplementation(() => snapshot),
     spyOn(bridge, "connection").mockImplementation(() => client),
+    spyOn(store, "subscribe").mockImplementation((listener: () => void) => {
+      storeListeners.add(listener);
+      const off = subscribe(listener);
+      return () => {
+        storeListeners.delete(listener);
+        return off();
+      };
+    }),
   ];
   if (options.canReveal) {
     const hello = Object.getOwnPropertyDescriptor(bridge, "hello");
@@ -514,6 +529,15 @@ export async function mountChangesTree(
       selection = null;
       await render();
       await settle();
+    },
+    async reconnect() {
+      for (const next of [false, true]) {
+        up = next;
+        await act(async () => {
+          for (const listener of [...storeListeners]) listener();
+        });
+        await settle();
+      }
     },
     settle,
     async unmount() {

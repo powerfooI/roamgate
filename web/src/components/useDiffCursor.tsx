@@ -786,29 +786,48 @@ export function useDiffCursor({
     [insetFor, scroller, shadowOf],
   );
 
+  // A move's scroll, once: the move asked for it, nothing else does. The
+  // cursor's row changing under it (a reload, the rows clamped while the
+  // files come back) or the cursor coming back on never scrolls again to
+  // a line the reader has scrolled away from.
+  const placedRef = useRef<CursorState | null>(null);
   useEffect(() => {
-    if (!enabled || cursor.scroll === "none") return;
+    if (!enabled || cursor.scroll === "none" || placedRef.current === cursor)
+      return;
+    placedRef.current = cursor;
     const mode = cursor.scroll;
+    // Where the cursor's row is now (a new model finds it again).
+    const row = () => cursorRef.current.at;
     let frame = 0;
     let tries = 0;
+    let done = false;
     const settle = (frames: number) => {
-      frame = requestAnimationFrame(() =>
-        frames > 1 ? settle(frames - 1) : settleRow(at, mode),
-      );
+      frame = requestAnimationFrame(() => {
+        if (frames > 1) settle(frames - 1);
+        else {
+          done = true;
+          settleRow(row(), mode);
+        }
+      });
     };
     // A row of a file not drawn yet (n to a hit far off): the screen goes
     // near it, which draws it, then on it once it is drawn; a second at
     // most.
     const place = () => {
-      if (scrollToRow(at, mode) || ++tries > 60) settle(2);
+      if (scrollToRow(row(), mode) || ++tries > 60) settle(2);
       else
         frame = requestAnimationFrame(() => {
-          if (!settleRow(at, mode)) place();
+          if (!settleRow(row(), mode)) place();
         });
     };
     place();
-    return () => cancelAnimationFrame(frame);
-  }, [enabled, at, cursor, scrollToRow, settleRow]);
+    return () => {
+      cancelAnimationFrame(frame);
+      // Stopped before it got there (StrictMode's replay, the cursor
+      // turned off): asked again when the effect runs again.
+      if (!done && placedRef.current === cursor) placedRef.current = null;
+    };
+  }, [enabled, cursor, scrollToRow, settleRow]);
 
   // ---- Search -----------------------------------------------------------
 

@@ -140,6 +140,33 @@ if (process.env.ROAMGATE_CHANGES_TREE_DOM_TEST !== "1") {
   });
 
   describe("Changes scopes", () => {
+    test("a reconnect never hands the diff view another scope, not even for a moment", async () => {
+      const changes = await mountChangesTree({
+        entries: {
+          working: [entry("work.ts")],
+          "branch-main": [entry("branch.ts", "branch")],
+        },
+        scope: "branch-main",
+        automaticBase: "refs/remotes/origin/main",
+      });
+      try {
+        await changes.settle();
+        expect(changes.scope()).toBe("branch-main");
+        const before = changes.selections().length;
+        await changes.reconnect();
+        const after = changes.selections().slice(before);
+        expect(after.length).toBeGreaterThan(0);
+        // Each one the Branch scope against origin/main: a selection with no
+        // scope was read as Working, which swapped the review shown (and its
+        // place) under the reader while the connection came back.
+        expect(
+          after.map((selection) => [selection.scopeMode, selection.scopeBase]),
+        ).toEqual(after.map(() => ["branch-main", "origin/main"]));
+      } finally {
+        await changes.unmount();
+      }
+    });
+
     test("Working, Branch and Last step switch the listing, and the choice is kept across a remount", async () => {
       const changes = await mountChangesTree({
         entries: {
