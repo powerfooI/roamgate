@@ -16,8 +16,21 @@
 
 .agent-permission-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 8px;
+  gap: 4px 8px;
+}
+
+/* An agent whose tool is a whole command (AGY): two lines at most, the
+   command box below has it all, so the answers always stay in view. */
+.agent-permission-head strong {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
 }
 
 .agent-permission-time {

@@ -130,7 +130,7 @@ export function AgentPermissionCard({
       }}
     >
       <div className="agent-permission-head">
-        <strong>
+        <strong title={`${prompt.agent} asks to use ${prompt.tool}`}>
           {prompt.agent} asks to use {prompt.tool}
         </strong>
         {compact ? null : (
