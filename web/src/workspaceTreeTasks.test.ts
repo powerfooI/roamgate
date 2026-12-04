@@ -3,6 +3,7 @@ import type { Pane } from "./types";
 import {
   agentTasksReadDue,
   agentTaskVersion,
+  supportsAgentTasks,
   TREE_TASKS_ACTIVITY_MS,
 } from "./workspaceTreeTasks";
 
@@ -51,5 +52,12 @@ describe("Workspaces list side tasks", () => {
     );
     const old = { ...last, at: now - TREE_TASKS_ACTIVITY_MS * 2 };
     expect(agentTasksReadDue(old, busier, now)).toBe(now);
+  });
+
+  test("tracks side tasks for Claude and AGY panes", () => {
+    expect(supportsAgentTasks("claude")).toBe(true);
+    expect(supportsAgentTasks("agy")).toBe(true);
+    expect(supportsAgentTasks("codex")).toBe(false);
+    expect(supportsAgentTasks(undefined)).toBe(false);
   });
 });

@@ -1381,7 +1381,8 @@ export function TerminalView({
   // over the terminal this one. The shortcut asks whichever shows.
   const [tasksOpen, setTasksOpen] = useState(false);
   const [tasksTaskId, setTasksTaskId] = useState<string | null>(null);
-  const tasksPaneId = pane?.agent === "claude" ? pane.pane_id : null;
+  const tasksPaneId =
+    pane?.agent === "claude" || pane?.agent === "agy" ? pane.pane_id : null;
   useEffect(() => {
     if (!tasksPaneId || chatShown) {
       setTasksOpen(false);

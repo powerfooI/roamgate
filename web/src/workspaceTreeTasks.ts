@@ -155,16 +155,21 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener);
 }
 
+/** Agents whose sessions record subagents / background tasks in Roamgate. */
+export function supportsAgentTasks(agent: string | null | undefined): boolean {
+  return agent === "claude" || agent === "agy";
+}
+
 /**
- * Keeps the given Claude agents' side tasks current and re-renders when
- * they change. Returns a lookup by connection and pane.
+ * Keeps the given agents' side tasks current (Claude and AGY) and re-renders
+ * when they change. Returns a lookup by connection and pane.
  */
 export function useTreeAgentTasks(
   agents: readonly { connectionId: string; pane: Pane }[],
 ): (connectionId: string, paneId: string) => AgentTaskSummary[] {
   useSyncExternalStore(subscribe, () => revision);
   const wanted = agents
-    .filter(({ pane }) => pane.agent === "claude")
+    .filter(({ pane }) => supportsAgentTasks(pane.agent))
     .map(({ connectionId, pane }) => ({
       key: agentTaskKey(connectionId, pane.pane_id),
       version: agentTaskVersion(pane),

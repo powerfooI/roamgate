@@ -1060,3 +1060,498 @@ pub fn with_nested_tasks(
     }
     out
 }
+
+/// A pending `invoke_subagent` or `run_command` call in an Antigravity session.
+struct AgyPendingCall {
+    title: String,
+    detail: Option<String>,
+    started_at: Option<String>,
+}
+
+/// The tasks an Antigravity session's decoded records started: subagents
+/// (`invoke_subagent`, `send_message`, `manage_subagents`) and background
+/// commands (`run_command`, `manage_task`), with completions from system
+/// messages (`[Message] timestamp=... sender=... priority=... content=...`).
+pub fn parse_agy_session_tasks(records: &[Obj]) -> Vec<Value> {
+    static CONVERSATION_ID: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r#""conversationId"\s*:\s*"([A-Za-z0-9_-]+)""#).unwrap());
+    static BG_TASK_ID: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"Tool is running as a background task with task id:\s*([^\s\r\n]+)").unwrap()
+    });
+    static TASK_LOG_URI: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?:Task logs are available at|Log):\s*file://([^\s\r\n]+)").unwrap()
+    });
+    static SYSTEM_MSG: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+            r"(?s)\[Message\]\s+timestamp=(\S+)\s+sender=(\S+)\s+priority=\S+\s+content=(.*)",
+        )
+        .unwrap()
+    });
+    static EXIT_CODE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)Command exited with code (-?[0-9]+)").unwrap());
+
+    let mut arena = Arena { tasks: Vec::new() };
+    let mut tasks: Vec<(String, usize)> = Vec::new();
+    let mut pending_subagents: HashMap<String, AgyPendingCall> = HashMap::new();
+    let mut pending_commands: HashMap<String, AgyPendingCall> = HashMap::new();
+    let mut by_agent_id: HashMap<String, usize> = HashMap::new();
+    let mut by_task_id: HashMap<String, usize> = HashMap::new();
+
+    for record in records {
+        let kind = sv(record.get("type"));
+        let at = js::truthy(sv(record.get("timestamp"))).map(str::to_owned);
+        if kind == "assistant" {
+            let Some(calls) = record.get("tool_calls").and_then(Value::as_array) else {
+                continue;
+            };
+            for call in calls.iter().filter_map(Value::as_object) {
+                let id = sv(call.get("id")).to_owned();
+                let name = sv(call.get("name"));
+                let args = call.get("arguments").and_then(Value::as_object);
+                let arg_str = |key: &str| args.map(|a| sv(a.get(key))).unwrap_or("");
+                match name {
+                    "invoke_subagent" if !id.is_empty() => {
+                        let role = js::trim(arg_str("Role"));
+                        let type_name = js::trim(arg_str("TypeName"));
+                        let model = js::trim(arg_str("Model"));
+                        let title = js::truthy(role)
+                            .or(js::truthy(type_name))
+                            .unwrap_or("Subagent")
+                            .to_owned();
+                        let detail = match (
+                            js::truthy(type_name),
+                            js::truthy(model).filter(|m| *m != "inherit"),
+                        ) {
+                            (Some(t), Some(m)) => Some(format!("{t} · {m}")),
+                            (Some(t), None) => Some(t.to_owned()),
+                            (None, Some(m)) => Some(m.to_owned()),
+                            (None, None) => None,
+                        };
+                        pending_subagents.insert(
+                            id,
+                            AgyPendingCall {
+                                title,
+                                detail,
+                                started_at: at.clone(),
+                            },
+                        );
+                    }
+                    "send_message" => {
+                        let recipient = js::trim(arg_str("Recipient"));
+                        if let Some(&idx) = by_agent_id.get(recipient) {
+                            let t = &mut arena.tasks[idx];
+                            set(t, "status", "running");
+                            set(t, "resumedAt", at.clone());
+                            t.shift_remove("endedAt");
+                            t.shift_remove("exitCode");
+                            t.shift_remove("summary");
+                        }
+                    }
+                    "manage_subagents" => {
+                        let action = js::trim(arg_str("Action"));
+                        if action == "kill" {
+                            if let Some(ids) = args
+                                .and_then(|a| a.get("ConversationIds"))
+                                .and_then(Value::as_array)
+                            {
+                                for cid in ids.iter().filter_map(Value::as_str) {
+                                    if let Some(&idx) = by_agent_id.get(cid)
+                                        && status(&arena.tasks[idx]) == "running"
+                                    {
+                                        let t = &mut arena.tasks[idx];
+                                        set(t, "status", "stopped");
+                                        set(t, "endedAt", at.clone());
+                                    }
+                                }
+                            }
+                        } else if action == "kill_all" {
+                            for &(_, idx) in &tasks {
+                                let t = &mut arena.tasks[idx];
+                                if sv(t.get("kind")) == "agent" && status(t) == "running" {
+                                    set(t, "status", "stopped");
+                                    set(t, "endedAt", at.clone());
+                                }
+                            }
+                        }
+                    }
+                    "run_command" if !id.is_empty() => {
+                        let summary = js::trim(arg_str("toolSummary"));
+                        let cmd = arg_str("CommandLine");
+                        let title = js::truthy(summary)
+                            .map(str::to_owned)
+                            .unwrap_or_else(|| js::head16(cmd, 120));
+                        let detail = js::truthy(&js::head16(cmd, 2000)).map(str::to_owned);
+                        pending_commands.insert(
+                            id,
+                            AgyPendingCall {
+                                title,
+                                detail,
+                                started_at: at.clone(),
+                            },
+                        );
+                    }
+                    "manage_task" => {
+                        let action = js::trim(arg_str("Action"));
+                        let task_id = js::trim(arg_str("TaskId"));
+                        if action == "kill"
+                            && let Some(&idx) = by_task_id.get(task_id)
+                            && status(&arena.tasks[idx]) == "running"
+                        {
+                            let t = &mut arena.tasks[idx];
+                            set(t, "status", "stopped");
+                            set(t, "endedAt", at.clone());
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        } else if kind == "tool_result" {
+            let call_id = sv(record.get("tool_call_id")).to_owned();
+            let tool_name = sv(record.get("tool_name"));
+            let content = content_text(record.get("content"));
+            if tool_name == "invoke_subagent" {
+                let pending = pending_subagents.remove(&call_id);
+                let Some(caps) = CONVERSATION_ID.captures(&content) else {
+                    continue;
+                };
+                let conv_id = caps[1].to_owned();
+                let (title, detail, started_at) = match pending {
+                    Some(p) => (p.title, p.detail, p.started_at.or(at)),
+                    None => ("Subagent".to_owned(), None, at),
+                };
+                let task_obj = obj! {
+                    "id" => call_id.clone(),
+                    "kind" => "agent",
+                    "title" => title,
+                    "detail" => detail,
+                    "agentId" => conv_id.clone(),
+                    "status" => "running",
+                    "startedAt" => started_at,
+                };
+                let idx = push_task(&mut arena, &mut tasks, &call_id, task_obj);
+                by_agent_id.insert(conv_id, idx);
+            } else if tool_name == "run_command" {
+                let pending = pending_commands.remove(&call_id);
+                let Some(caps) = BG_TASK_ID.captures(&content) else {
+                    continue;
+                };
+                let bg_id = caps[1].to_owned();
+                let output_file = TASK_LOG_URI.captures(&content).map(|c| c[1].to_owned());
+                let (title, detail, started_at) = match pending {
+                    Some(p) => (p.title, p.detail, p.started_at.or(at)),
+                    None => (bg_id.clone(), None, at),
+                };
+                let task_obj = obj! {
+                    "id" => call_id.clone(),
+                    "kind" => "command",
+                    "title" => title,
+                    "detail" => detail,
+                    "taskId" => bg_id.clone(),
+                    "outputFile" => output_file,
+                    "status" => "running",
+                    "startedAt" => started_at,
+                };
+                let idx = push_task(&mut arena, &mut tasks, &call_id, task_obj);
+                by_task_id.insert(bg_id, idx);
+            }
+        } else if kind == "system" {
+            let text = content_text(record.get("content"));
+            let Some(caps) = SYSTEM_MSG.captures(&text) else {
+                continue;
+            };
+            let msg_at = js::truthy(&caps[1]).map(str::to_owned).or(at);
+            let sender = &caps[2];
+            let body = js::trim(&caps[3]);
+
+            if let Some(&idx) = by_agent_id.get(sender) {
+                let t = &mut arena.tasks[idx];
+                set(t, "status", "completed");
+                set(t, "endedAt", msg_at);
+                if !body.is_empty() {
+                    set(t, "summary", js::head16(body, 500));
+                }
+            } else if let Some(&idx) = by_task_id.get(sender) {
+                let t = &mut arena.tasks[idx];
+                let canceled = body.contains("was canceled") || body.contains("was cancelled");
+                let exit = EXIT_CODE
+                    .captures(body)
+                    .map(|c| js::number_from_text(&c[1]));
+                if canceled {
+                    set(t, "status", "stopped");
+                } else if let Some(code) = exit {
+                    set(t, "exitCode", code);
+                    set(
+                        t,
+                        "status",
+                        if code != 0.0 { "failed" } else { "completed" },
+                    );
+                } else {
+                    set(t, "status", "completed");
+                }
+                set(t, "endedAt", msg_at);
+                if let Some(log_path) = TASK_LOG_URI.captures(body).map(|c| c[1].to_owned()) {
+                    set(t, "outputFile", log_path);
+                }
+                if !body.is_empty() {
+                    set(t, "summary", js::head16(body, 500));
+                }
+            } else if sender == "system"
+                && body.contains("All your subagents and background tasks have been stopped")
+            {
+                for &(_, idx) in &tasks {
+                    let t = &mut arena.tasks[idx];
+                    if status(t) == "running" {
+                        set(t, "status", "stopped");
+                        set(t, "endedAt", msg_at.clone());
+                        set(t, "summary", "Stopped due to server restart.");
+                    }
+                }
+            }
+        }
+    }
+
+    let mut latest = f64::NAN;
+    for record in records.iter().rev() {
+        if latest.is_finite() {
+            break;
+        }
+        latest = js::date_parse(sv(record.get("timestamp")));
+    }
+
+    let mut running: Vec<usize> = Vec::new();
+    let mut done: Vec<usize> = Vec::new();
+    let mut lost_at: HashMap<usize, f64> = HashMap::new();
+    for &(_, task) in &tasks {
+        let t = &arena.tasks[task];
+        let since = t
+            .get("resumedAt")
+            .and_then(Value::as_str)
+            .or(t.get("startedAt").and_then(Value::as_str));
+        let started = since.map_or(f64::NAN, js::date_parse);
+        let old = started.is_finite() && latest.is_finite() && latest - started > LOST_AFTER_MS;
+        if status(t) == "running" && old {
+            lost_at.insert(task, started + LOST_AFTER_MS);
+            let t = &mut arena.tasks[task];
+            set(t, "status", "lost");
+            set(
+                t,
+                "summary",
+                "No end notice a day later: it probably ended with its session.",
+            );
+        }
+        if status(&arena.tasks[task]) == "running" {
+            running.push(task);
+        } else {
+            done.push(task);
+        }
+    }
+
+    let recent: Vec<usize> = done
+        .into_iter()
+        .filter(|task| {
+            let t = &arena.tasks[*task];
+            let at = lost_at.get(task).copied().unwrap_or_else(|| {
+                let when = t
+                    .get("endedAt")
+                    .and_then(Value::as_str)
+                    .or(t.get("startedAt").and_then(Value::as_str))
+                    .unwrap_or("");
+                js::date_parse(when)
+            });
+            !at.is_finite() || !latest.is_finite() || latest - at <= ENDED_KEPT_MS
+        })
+        .collect();
+    let recent = &recent[recent.len().saturating_sub(MAX_ENDED_TASKS)..];
+    let kept: HashSet<usize> = running.iter().chain(recent.iter()).copied().collect();
+    let mut seen_index = HashSet::new();
+    let listed: Vec<usize> = tasks
+        .iter()
+        .map(|(_, t)| *t)
+        .filter(|t| kept.contains(t) && seen_index.insert(*t))
+        .collect();
+    listed
+        .into_iter()
+        .rev()
+        .map(|task| Value::Object(arena.tasks[task].clone()))
+        .collect()
+}
+
+#[cfg(test)]
+mod agy_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn as_obj(v: Value) -> Obj {
+        match v {
+            Value::Object(m) => m,
+            _ => panic!("expected object"),
+        }
+    }
+
+    #[test]
+    fn tracks_agy_subagent_launch_completion_resume_and_kill() {
+        let records = vec![
+            as_obj(json!({
+                "type": "assistant",
+                "timestamp": "2026-12-04T15:19:09.000Z",
+                "tool_calls": [{
+                    "id": "call_1",
+                    "name": "invoke_subagent",
+                    "arguments": {
+                        "Role": "Profile Menu Designer",
+                        "TypeName": "self",
+                        "Model": "inherit",
+                        "Prompt": "Build it"
+                    }
+                }]
+            })),
+            as_obj(json!({
+                "type": "tool_result",
+                "timestamp": "2026-12-04T15:19:10.000Z",
+                "tool_call_id": "call_1",
+                "tool_name": "invoke_subagent",
+                "content": "Created the following subagent:\n{\n  \"conversationId\": \"dca16f8f-205e-4422-8614-88e49df79d4a\"\n}"
+            })),
+            as_obj(json!({
+                "type": "assistant",
+                "timestamp": "2026-12-04T15:19:12.000Z",
+                "tool_calls": [{
+                    "id": "call_err",
+                    "name": "invoke_subagent",
+                    "arguments": { "Role": "Broken", "TypeName": "self" }
+                }]
+            })),
+            as_obj(json!({
+                "type": "tool_result",
+                "timestamp": "2026-12-04T15:19:12.000Z",
+                "tool_call_id": "call_err",
+                "tool_name": "invoke_subagent",
+                "content": "Encountered error in tool execution: failed to resolve workspace"
+            })),
+        ];
+
+        // Running right after launch; failed launch is ignored.
+        let running = parse_agy_session_tasks(&records);
+        assert_eq!(running.len(), 1);
+        assert_eq!(running[0]["id"], "call_1");
+        assert_eq!(running[0]["kind"], "agent");
+        assert_eq!(running[0]["title"], "Profile Menu Designer");
+        assert_eq!(running[0]["detail"], "self");
+        assert_eq!(
+            running[0]["agentId"],
+            "dca16f8f-205e-4422-8614-88e49df79d4a"
+        );
+        assert_eq!(running[0]["status"], "running");
+
+        // System message from subagent completes it.
+        let mut with_done = records.clone();
+        with_done.push(as_obj(json!({
+            "type": "system",
+            "timestamp": "2026-12-04T15:33:21.000Z",
+            "content": "[Message] timestamp=2026-12-04T15:33:21Z sender=dca16f8f-205e-4422-8614-88e49df79d4a priority=MESSAGE_PRIORITY_HIGH content=Implemented profile menu redesign."
+        })));
+        let done = parse_agy_session_tasks(&with_done);
+        assert_eq!(done[0]["status"], "completed");
+        assert_eq!(done[0]["endedAt"], "2026-12-04T15:33:21Z");
+        assert_eq!(done[0]["summary"], "Implemented profile menu redesign.");
+
+        // send_message resumes it; manage_subagents kill stops it.
+        let mut resumed = with_done.clone();
+        resumed.push(as_obj(json!({
+            "type": "assistant",
+            "timestamp": "2026-12-04T15:35:00.000Z",
+            "tool_calls": [{
+                "id": "call_msg",
+                "name": "send_message",
+                "arguments": { "Recipient": "dca16f8f-205e-4422-8614-88e49df79d4a", "Message": "Fix typo" }
+            }]
+        })));
+        let after_resume = parse_agy_session_tasks(&resumed);
+        assert_eq!(after_resume[0]["status"], "running");
+        assert_eq!(after_resume[0]["resumedAt"], "2026-12-04T15:35:00.000Z");
+        assert!(after_resume[0].get("endedAt").is_none());
+
+        resumed.push(as_obj(json!({
+            "type": "assistant",
+            "timestamp": "2026-12-04T15:36:00.000Z",
+            "tool_calls": [{
+                "id": "call_kill",
+                "name": "manage_subagents",
+                "arguments": { "Action": "kill", "ConversationIds": ["dca16f8f-205e-4422-8614-88e49df79d4a"] }
+            }]
+        })));
+        let killed = parse_agy_session_tasks(&resumed);
+        assert_eq!(killed[0]["status"], "stopped");
+        assert_eq!(killed[0]["endedAt"], "2026-12-04T15:36:00.000Z");
+    }
+
+    #[test]
+    fn tracks_agy_background_commands_and_server_restart_notice() {
+        let records = vec![
+            as_obj(json!({
+                "type": "assistant",
+                "timestamp": "2026-12-04T15:50:00.000Z",
+                "tool_calls": [{
+                    "id": "call_cmd",
+                    "name": "run_command",
+                    "arguments": {
+                        "CommandLine": "cargo test -p roamgate-connections",
+                        "toolSummary": "Run Rust tests"
+                    }
+                }]
+            })),
+            as_obj(json!({
+                "type": "tool_result",
+                "timestamp": "2026-12-04T15:50:10.000Z",
+                "tool_call_id": "call_cmd",
+                "tool_name": "run_command",
+                "content": "Tool is running as a background task with task id: conv-1/task-85\nTask logs are available at: file:///tmp/brain/conv-1/.system_generated/tasks/task-85.log"
+            })),
+            as_obj(json!({
+                "type": "assistant",
+                "timestamp": "2026-12-04T15:50:15.000Z",
+                "tool_calls": [{
+                    "id": "call_sub",
+                    "name": "invoke_subagent",
+                    "arguments": { "Role": "Researcher", "TypeName": "research", "Model": "pro" }
+                }]
+            })),
+            as_obj(json!({
+                "type": "tool_result",
+                "timestamp": "2026-12-04T15:50:16.000Z",
+                "tool_call_id": "call_sub",
+                "tool_name": "invoke_subagent",
+                "content": "Created the following subagent:\n{\"conversationId\": \"sub-2\"}"
+            })),
+        ];
+
+        let running = parse_agy_session_tasks(&records);
+        assert_eq!(running.len(), 2);
+        assert_eq!(running[0]["kind"], "agent");
+        assert_eq!(running[0]["detail"], "research · pro");
+        assert_eq!(running[1]["kind"], "command");
+        assert_eq!(running[1]["title"], "Run Rust tests");
+        assert_eq!(running[1]["taskId"], "conv-1/task-85");
+        assert_eq!(
+            running[1]["outputFile"],
+            "/tmp/brain/conv-1/.system_generated/tasks/task-85.log"
+        );
+
+        let mut ended = records.clone();
+        ended.push(as_obj(json!({
+            "type": "system",
+            "timestamp": "2026-12-04T15:51:26.000Z",
+            "content": "[Message] timestamp=2026-12-04T15:51:26Z sender=conv-1/task-85 priority=MESSAGE_PRIORITY_HIGH content=Task id \"conv-1/task-85\" finished with result:\nCommand exited with code 1."
+        })));
+        ended.push(as_obj(json!({
+            "type": "system",
+            "timestamp": "2026-12-04T17:31:24.000Z",
+            "content": "[Message] timestamp=2026-12-04T17:31:24Z sender=system priority=MESSAGE_PRIORITY_LOW content=[Notice] All your subagents and background tasks have been stopped due to server restart."
+        })));
+        let finished = parse_agy_session_tasks(&ended);
+        assert_eq!(finished[0]["status"], "stopped");
+        assert_eq!(finished[0]["summary"], "Stopped due to server restart.");
+        assert_eq!(finished[1]["status"], "failed");
+        assert_eq!(finished[1]["exitCode"], 1.0);
+    }
+}

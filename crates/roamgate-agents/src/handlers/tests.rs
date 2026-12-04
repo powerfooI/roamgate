@@ -707,12 +707,12 @@ async fn a_background_command_runs_while_its_process_writes_and_is_lost_once_it_
     let (now, clock) = clock(start);
     let watch = TaskWatcher::new(Arc::new(Stats(false)), clock);
     let session = dir.join("session.jsonl").to_string_lossy().into_owned();
-    let running = watch.watch(&session, vec![task.clone()]).await;
+    let running = watch.watch("claude", &session, vec![task.clone()]).await;
     assert_eq!(running[0]["status"], json!("running"));
     child.kill().unwrap();
     child.wait().unwrap();
     now.fetch_add(10_000, std::sync::atomic::Ordering::SeqCst);
-    let lost = watch.watch(&session, vec![task.clone()]).await;
+    let lost = watch.watch("claude", &session, vec![task.clone()]).await;
     assert_eq!(lost[0]["status"], json!("lost"));
     assert_eq!(lost[0]["endedAt"], json!(js::iso(silent_since)));
     assert_eq!(task["status"], json!("running"));
@@ -735,12 +735,79 @@ async fn without_a_process_list_a_silent_command_is_lost_only_after_an_hour() {
         .to_string_lossy()
         .into_owned();
     assert_eq!(
-        watch.watch(&session, vec![task.clone()]).await[0]["status"],
+        watch.watch("claude", &session, vec![task.clone()]).await[0]["status"],
         json!("running")
     );
     now.fetch_add((31.0 * MINUTE) as u64, std::sync::atomic::Ordering::SeqCst);
     assert_eq!(
-        watch.watch(&session, vec![task]).await[0]["status"],
+        watch.watch("claude", &session, vec![task]).await[0]["status"],
         json!("lost")
+    );
+}
+
+#[tokio::test]
+async fn agy_subagents_are_listed_inspected_and_marked_completed() {
+    let dir = tempfile::tempdir().unwrap();
+    let parent_id = "f37e86de-63e4-4f05-9057-30966733a0d9";
+    let child_id = "dca16f8f-205e-4422-8614-88e49df79d4a";
+    let (parent_path, _) =
+        crate::antigravity::tests::synthetic_subagent_pair(dir.path(), parent_id, child_id, false);
+    let files = Arc::new(LocalSessionFiles {
+        env: crate::files::AgentEnv::default(),
+    });
+    let handlers = AgentSessionHandlers::new(
+        agent_call("agy", &parent_path.to_string_lossy()),
+        files.clone(),
+        Arc::new(ResolverContext::default()),
+        None,
+        Arc::new(js::now_ms),
+    );
+
+    let list = handlers
+        .read_tasks(&json!({ "pane_id": "p1" }))
+        .await
+        .unwrap();
+    let tasks = list["tasks"].as_array().unwrap();
+    assert_eq!(tasks.len(), 1);
+    assert_eq!(tasks[0]["id"], json!("call_sub_1"));
+    assert_eq!(tasks[0]["kind"], json!("agent"));
+    assert_eq!(tasks[0]["title"], json!("Profile Menu Designer"));
+    assert_eq!(tasks[0]["agentId"], json!(child_id));
+    assert_eq!(tasks[0]["status"], json!("running"));
+
+    let detail = handlers
+        .read_task(&json!({ "pane_id": "p1", "task_id": "call_sub_1" }))
+        .await
+        .unwrap();
+    let entries = detail["entries"].as_array().unwrap();
+    assert!(
+        entries.iter().any(|e| e["text"]
+            .as_str()
+            .is_some_and(|t| t.contains("Fix the bug in pult"))),
+        "expected subagent conversation entries, got {entries:?}"
+    );
+
+    // Rewrite parent with a completion system message and verify status updates.
+    let (done_path, _) = crate::antigravity::tests::synthetic_subagent_pair(
+        dir.path(),
+        "done-parent",
+        "done-child",
+        true,
+    );
+    let done_handlers = AgentSessionHandlers::new(
+        agent_call("agy", &done_path.to_string_lossy()),
+        files,
+        Arc::new(ResolverContext::default()),
+        None,
+        Arc::new(js::now_ms),
+    );
+    let done_list = done_handlers
+        .read_tasks(&json!({ "pane_id": "p1" }))
+        .await
+        .unwrap();
+    assert_eq!(done_list["tasks"][0]["status"], json!("completed"));
+    assert_eq!(
+        done_list["tasks"][0]["summary"],
+        json!("All checks passed.")
     );
 }

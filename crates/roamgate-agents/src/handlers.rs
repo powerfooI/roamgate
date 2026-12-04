@@ -27,8 +27,9 @@ use crate::resolver::{HerdrCall, ResolverContext, claude_successor_id, resolve_a
 use crate::session::SessionFile;
 use crate::tail::find_line_from_end;
 use crate::tasks::{
-    NESTED_DEPTH, agent_ids, command_outputs_to_watch, parse_session_tasks, subagents_to_watch,
-    with_command_activity, with_nested_tasks, with_subagent_activity,
+    NESTED_DEPTH, agent_ids, command_outputs_to_watch, parse_agy_session_tasks,
+    parse_session_tasks, subagents_to_watch, with_command_activity, with_nested_tasks,
+    with_subagent_activity,
 };
 
 const MAX_MESSAGES_PER_AGENT: usize = 200;
@@ -95,6 +96,26 @@ pub struct TaskWatcher {
     now: Arc<dyn Fn() -> f64 + Send + Sync>,
 }
 
+/// Where a subagent's own transcript lives for `agent`.
+fn subagent_path(agent: &str, session_path: &str, agent_id: &str) -> String {
+    if agent == "agy" {
+        let dir = std::path::Path::new(session_path)
+            .parent()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if dir.is_empty() {
+            format!("{agent_id}.db")
+        } else {
+            format!("{dir}/{agent_id}.db")
+        }
+    } else {
+        format!(
+            "{}/subagents/agent-{agent_id}.jsonl",
+            session_path.strip_suffix(".jsonl").unwrap_or(session_path)
+        )
+    }
+}
+
 impl TaskWatcher {
     pub fn new(files: Arc<dyn SessionFiles>, now: Arc<dyn Fn() -> f64 + Send + Sync>) -> Self {
         Self {
@@ -141,7 +162,7 @@ impl TaskWatcher {
 
     /// The tasks a subagent's own transcript lists, read again only once
     /// it grew and not more often than every few seconds.
-    async fn subagent_tasks(&self, path: &str, now: f64) -> Vec<Value> {
+    async fn subagent_tasks(&self, agent: &str, path: &str, now: f64) -> Vec<Value> {
         let every = if self.files.remote() {
             NESTED_READ_REMOTE_MS
         } else {
@@ -174,13 +195,28 @@ impl TaskWatcher {
             read.used_at = now;
             return read.tasks.clone();
         }
-        let Ok(text) = self.files.read_text(path).await else {
-            return Vec::new();
+        let tasks: Vec<Value> = if agent == "agy" {
+            if self.files.remote() {
+                return Vec::new();
+            }
+            let owned = path.to_owned();
+            let Ok(records) = tokio::task::spawn_blocking(move || {
+                crate::antigravity::read_antigravity_session_records(&owned)
+            })
+            .await
+            else {
+                return Vec::new();
+            };
+            parse_agy_session_tasks(&records)
+        } else {
+            let Ok(text) = self.files.read_text(path).await else {
+                return Vec::new();
+            };
+            parse_session_tasks(&crate::utils::parse_jsonl(&text), None)
+                .into_iter()
+                .filter(|task| !js::is_true(task.get("foreground")))
+                .collect()
         };
-        let tasks: Vec<Value> = parse_session_tasks(&crate::utils::parse_jsonl(&text), None)
-            .into_iter()
-            .filter(|task| !js::is_true(task.get("foreground")))
-            .collect();
         self.nested.lock().unwrap().insert(
             path.to_owned(),
             NestedRead {
@@ -212,8 +248,14 @@ impl TaskWatcher {
 
     /// The tasks with those the subagents started themselves, down to
     /// their own subagents', each under the agent that started it.
-    pub async fn with_nested(&self, session_path: &str, tasks: Vec<Value>) -> Vec<Value> {
+    pub async fn with_nested(
+        &self,
+        agent: &str,
+        session_path: &str,
+        tasks: Vec<Value>,
+    ) -> Vec<Value> {
         let now = (self.now)();
+        let claude = agent == "claude";
         let dir = format!(
             "{}/subagents",
             session_path.strip_suffix(".jsonl").unwrap_or(session_path)
@@ -229,10 +271,19 @@ impl TaskWatcher {
             }
             let read = futures_util::future::join_all(level.iter().map(|id| {
                 let dir = &dir;
+                let path = subagent_path(agent, session_path, id);
                 async move {
+                    let meta_fut = async {
+                        if claude {
+                            self.subagent_meta(&format!("{dir}/agent-{id}.meta.json"))
+                                .await
+                        } else {
+                            None
+                        }
+                    };
                     let (list, meta) = futures_util::future::join(
-                        self.subagent_tasks(&format!("{dir}/agent-{id}.jsonl"), now),
-                        self.subagent_meta(&format!("{dir}/agent-{id}.meta.json")),
+                        self.subagent_tasks(agent, &path, now),
+                        meta_fut,
                     )
                     .await;
                     (id.clone(), list, meta)
@@ -250,44 +301,52 @@ impl TaskWatcher {
                 }
             }
         }
-        // The parents named by meta files only: their names, for the rows.
-        let parents: Vec<String> = metas
-            .values()
-            .filter_map(|meta| js::truthy(sv(meta.get("parentAgentId"))).map(str::to_owned))
-            .filter(|id| !metas.contains_key(id))
-            .collect::<std::collections::HashSet<_>>()
-            .into_iter()
-            .collect();
-        for id in parents {
-            if let Some(meta) = self
-                .subagent_meta(&format!("{dir}/agent-{id}.meta.json"))
-                .await
-            {
-                metas.insert(id, meta);
+        if claude {
+            // The parents named by meta files only: their names, for the rows.
+            let parents: Vec<String> = metas
+                .values()
+                .filter_map(|meta| js::truthy(sv(meta.get("parentAgentId"))).map(str::to_owned))
+                .filter(|id| !metas.contains_key(id))
+                .collect::<std::collections::HashSet<_>>()
+                .into_iter()
+                .collect();
+            for id in parents {
+                if let Some(meta) = self
+                    .subagent_meta(&format!("{dir}/agent-{id}.meta.json"))
+                    .await
+                {
+                    metas.insert(id, meta);
+                }
             }
         }
         with_nested_tasks(&tasks, &children, &metas)
     }
 
     /// The tasks with what their files say.
-    pub async fn watch(&self, session_path: &str, tasks: Vec<Value>) -> Vec<Value> {
+    pub async fn watch(&self, agent: &str, session_path: &str, tasks: Vec<Value>) -> Vec<Value> {
         let now = (self.now)();
-        let ids = subagents_to_watch(&tasks, now, 16);
+        // For AGY, subagent resumes are recorded explicitly via `send_message`,
+        // while SQLite checkpoints can touch a finished subagent's `.db` later.
+        // Only watch running/lost AGY subagents so checkpoints never revive done ones.
+        let mut ids = subagents_to_watch(&tasks, now, 16);
+        if agent == "agy" {
+            ids.retain(|id| {
+                tasks.iter().filter_map(Value::as_object).any(|t| {
+                    sv(t.get("agentId")) == id && matches!(sv(t.get("status")), "running" | "lost")
+                })
+            });
+        }
         let outputs = command_outputs_to_watch(&tasks, now);
         if ids.is_empty() && outputs.is_empty() {
             return tasks;
         }
-        let dir = format!(
-            "{}/subagents",
-            session_path.strip_suffix(".jsonl").unwrap_or(session_path)
-        );
         self.seen
             .lock()
             .unwrap()
             .retain(|_, (at, _)| now - *at < SUBAGENT_STAT_MS);
         // Together, as Promise.all: a remote host's stats go as one command.
         let stats = futures_util::future::join_all(ids.iter().map(|id| {
-            let path = format!("{dir}/agent-{id}.jsonl");
+            let path = subagent_path(agent, session_path, id);
             async move { (id.clone(), self.stat(&path, now).await) }
         }))
         .await;
@@ -664,8 +723,14 @@ impl AgentSessionHandlers {
             .filter(|t| !foreground(t))
             .cloned()
             .collect();
-        let background = self.tasks.with_nested(&file.path, background).await;
-        let tasks = self.tasks.watch(&file.path, background).await;
+        let background = self
+            .tasks
+            .with_nested(&resolved.agent, &file.path, background)
+            .await;
+        let tasks = self
+            .tasks
+            .watch(&resolved.agent, &file.path, background)
+            .await;
         Ok(Value::Object(obj! {
             "tasks" => tasks,
             "running_now" => running_now,
@@ -674,14 +739,14 @@ impl AgentSessionHandlers {
         }))
     }
 
-    async fn conversation(&self, path: &str) -> Result<Vec<Value>> {
+    async fn conversation(&self, agent: &str, path: &str) -> Result<Vec<Value>> {
         let Some(file) = self.files.stat_file(path).await? else {
             return Ok(Vec::new());
         };
-        let entries = if reads_by_tail("claude", &file, self.files.as_ref()) {
+        let entries = if reads_by_tail(agent, &file, self.files.as_ref()) {
             read_tail_projection(&file, self.files.as_ref()).await?
         } else {
-            read_session_projection("claude", &file, self.files.as_ref(), None)
+            read_session_projection(agent, &file, self.files.as_ref(), None)
                 .await?
                 .0
                 .entries
@@ -719,7 +784,11 @@ impl AgentSessionHandlers {
             task = find(
                 &self
                     .tasks
-                    .with_nested(&file.path, projection.aggregates.tasks.clone())
+                    .with_nested(
+                        &resolved.agent,
+                        &file.path,
+                        projection.aggregates.tasks.clone(),
+                    )
                     .await,
             );
         }
@@ -728,7 +797,7 @@ impl AgentSessionHandlers {
         };
         let Some(task) = self
             .tasks
-            .watch(&file.path, vec![task])
+            .watch(&resolved.agent, &file.path, vec![task])
             .await
             .into_iter()
             .next()
@@ -770,7 +839,10 @@ impl AgentSessionHandlers {
                     return Err(HandlerError::new("Unknown workflow agent"));
                 }
                 let entries = self
-                    .conversation(&format!("{run_dir}/agent-{agent_id}.jsonl"))
+                    .conversation(
+                        &resolved.agent,
+                        &format!("{run_dir}/agent-{agent_id}.jsonl"),
+                    )
                     .await?;
                 return Ok(Value::Object(
                     obj! { "task" => task, "workflow" => workflow, "entries" => entries },
@@ -786,12 +858,19 @@ impl AgentSessionHandlers {
                 return Err(HandlerError::new("Unknown subagent"));
             }
             let entries = self
-                .conversation(&format!("{session_dir}/subagents/agent-{agent_id}.jsonl"))
+                .conversation(
+                    &resolved.agent,
+                    &subagent_path(&resolved.agent, &file.path, &agent_id),
+                )
                 .await?;
             return Ok(Value::Object(obj! { "task" => task, "entries" => entries }));
         }
         let output_file = sv(task.get("outputFile")).to_owned();
-        if !output_file.ends_with(".output") {
+        let allowed_output = output_file.ends_with(".output")
+            || (resolved.agent == "agy"
+                && output_file.ends_with(".log")
+                && output_file.contains("/.system_generated/tasks/"));
+        if !allowed_output {
             return Ok(Value::Object(obj! { "task" => task, "output" => "" }));
         }
         let bytes = self

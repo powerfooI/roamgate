@@ -185,6 +185,25 @@ pub fn extract_tool_output_text(val: Option<&ProtoVal>) -> String {
     CONTROL.replace_all(&text, "").into_owned()
 }
 
+/// A `step_type == 101` (`SYSTEM_MESSAGE`) payload's text: AGY stores a
+/// protobuf message in field 114 whose field 1 is the `[Message] ...` line;
+/// fall back to raw UTF-8 text when field 114 is already a plain string.
+fn extract_system_message_text(val: &ProtoVal) -> String {
+    let Some(bytes) = val.bytes() else {
+        return String::new();
+    };
+    if bytes.first() == Some(&0x0a) {
+        let fields = decode_proto(Some(bytes));
+        if let Some(f1) = find(&fields, 1)
+            && f1.wire == 2
+            && f1.val.truthy()
+        {
+            return js::trim(&to_utf8_string(&f1.val)).to_owned();
+        }
+    }
+    js::trim(&to_utf8_string(val)).to_owned()
+}
+
 /// A copy of the database (and its WAL and shared memory), opened, for
 /// `read`; the copy is removed after.
 fn with_temp_db<T>(db_path: &Path, read: impl FnOnce(&Connection) -> T) -> std::io::Result<T> {
@@ -732,7 +751,7 @@ fn step_record(
             records.push(obj! {
                 "type" => "system",
                 "timestamp" => timestamp,
-                "content" => js::trim(&to_utf8_string(&f114.val)).to_owned(),
+                "content" => extract_system_message_text(&f114.val),
             });
         }
     } else if step_type == 17.0
@@ -1076,6 +1095,92 @@ pub(crate) mod tests {
             "File Path: /dev/pult\nLine 1\tTabbedClean"
         );
         assert!(!CONTROL.is_match(result["content"].as_str().unwrap()));
+    }
+
+    #[test]
+    fn extracts_system_message_protobuf_field_1_and_falls_back_to_plain_text() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("system-messages.db");
+        let db = Connection::open(&path).unwrap();
+        db.execute_batch(SCHEMA).unwrap();
+        let msg = "[Message] timestamp=2026-12-04T15:33:21Z sender=sub-1 priority=MESSAGE_PRIORITY_HIGH content=Done.";
+        let mut proto_msg = field_bytes(1, msg.as_bytes());
+        proto_msg.extend(field_bytes(2, b"System Message"));
+        insert_step(
+            &db,
+            0,
+            101,
+            &step_meta(1796398401, None),
+            &field_bytes(114, &proto_msg),
+        );
+        insert_step(
+            &db,
+            1,
+            101,
+            &step_meta(1796398402, None),
+            &field_bytes(114, b"Plain notice"),
+        );
+        drop(db);
+        let records = read_antigravity_session_records(&path.to_string_lossy());
+        assert_eq!(records.len(), 2);
+        assert_eq!(records[0]["type"], "system");
+        assert_eq!(records[0]["content"], msg);
+        assert_eq!(records[1]["type"], "system");
+        assert_eq!(records[1]["content"], "Plain notice");
+    }
+
+    pub(crate) fn synthetic_subagent_pair(
+        root: &Path,
+        parent_id: &str,
+        child_id: &str,
+        completed: bool,
+    ) -> (PathBuf, PathBuf) {
+        std::fs::create_dir_all(root).unwrap();
+        let child_path = synthetic_db(root, child_id, "/tmp/project", 1796398010, "gemini-4");
+        let parent_path = root.join(format!("{parent_id}.db"));
+        let db = Connection::open(&parent_path).unwrap();
+        db.execute_batch(SCHEMA).unwrap();
+        db.execute(
+            "INSERT INTO trajectory_meta VALUES (?, ?, ?, ?)",
+            rusqlite::params![format!("traj-{parent_id}"), parent_id, 4, 17],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO trajectory_metadata_blob VALUES (?, ?)",
+            rusqlite::params!["main", field_bytes(7, b"file:///tmp/project")],
+        )
+        .unwrap();
+        let args = serde_json::json!({
+            "Role": "Profile Menu Designer",
+            "TypeName": "self",
+            "Prompt": "Build it"
+        })
+        .to_string();
+        let out = format!(
+            "Created the following subagent:\n{{\n  \"conversationId\": \"{child_id}\"\n}}"
+        );
+        insert_step(
+            &db,
+            0,
+            132,
+            &step_meta(1796398000, Some(("call_sub_1", "invoke_subagent", &args))),
+            &field_bytes(140, &field_bytes(2, &field_bytes(1, out.as_bytes()))),
+        );
+        if completed {
+            let msg = format!(
+                "[Message] timestamp=2026-12-04T15:33:21Z sender={child_id} priority=MESSAGE_PRIORITY_HIGH content=All checks passed."
+            );
+            let proto_msg = field_bytes(1, msg.as_bytes());
+            insert_step(
+                &db,
+                1,
+                101,
+                &step_meta(1796398401, None),
+                &field_bytes(114, &proto_msg),
+            );
+        }
+        drop(db);
+        (parent_path, child_path)
     }
 
     #[test]

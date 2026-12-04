@@ -235,7 +235,21 @@ pub fn session_file_of(path: &str, meta: &std::fs::Metadata) -> SessionFile {
 /// A local file's facts, or None when it is not a file.
 pub fn local_stat(path: &str) -> Option<SessionFile> {
     let meta = std::fs::metadata(path).ok()?;
-    meta.is_file().then(|| session_file_of(path, &meta))
+    if !meta.is_file() {
+        return None;
+    }
+    let mut file = session_file_of(path, &meta);
+    // Antigravity writes live turns into a SQLite WAL before checkpointing the
+    // main .db file; ignore empty 0-byte WAL files created on open/checkpoint.
+    if path.ends_with(".db")
+        && let Ok(wal) = std::fs::metadata(format!("{path}-wal"))
+        && wal.is_file()
+        && wal.len() > 0
+    {
+        file.mtime_ms = file.mtime_ms.max(crate::paths::mtime_ms(&wal));
+        file.size = Some(meta.len() as f64 + wal.len() as f64);
+    }
+    Some(file)
 }
 
 /// Where this machine's Codex keeps sessions: the user's own (`sessions`,

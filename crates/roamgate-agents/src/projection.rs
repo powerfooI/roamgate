@@ -201,6 +201,8 @@ pub async fn read_session_projection(
     let aggregates = Aggregates {
         tasks: if claude {
             tasks::parse_session_tasks(&read, rewound.as_ref())
+        } else if agent == "agy" {
+            tasks::parse_agy_session_tasks(&read)
         } else {
             Vec::new()
         },
