@@ -275,7 +275,7 @@ const ChatBubble = memo(function ChatBubble({
     const shown = body.slice(0, HISTORY_PREVIEW_CHARS);
     return (
       <div
-        className={`agent-history-chat-injected${entry.injected.kind === "session" ? " is-peer" : ""}`}
+        className={`agent-history-chat-injected${entry.injected.kind === "session" ? " is-peer" : ""}${more ? "" : " is-full"}`}
         data-sequence={sequence}
         data-bubble-id={entry.id}
         data-entry-id={entry.id}

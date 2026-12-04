@@ -684,6 +684,27 @@
   white-space: nowrap;
 }
 
+/* A standalone notice with no expandable body (e.g. a permission reviewer
+   verdict): wrap so long reasons stay readable on narrow screens. */
+.agent-history-chat-injected.is-full .agent-history-chat-compacted {
+  flex-wrap: nowrap;
+}
+
+.agent-history-chat-injected.is-full .agent-history-chat-compacted::before,
+.agent-history-chat-injected.is-full .agent-history-chat-compacted::after {
+  flex: 1 0 16px;
+}
+
+.agent-history-chat-injected.is-full .agent-history-chat-compacted span {
+  flex: 0 1 auto;
+  max-width: none;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
 /* A message between agent sessions: who it is from, or to, stands out. */
 .agent-history-chat-injected.is-peer .agent-history-chat-compacted span {
   color: var(--accent);

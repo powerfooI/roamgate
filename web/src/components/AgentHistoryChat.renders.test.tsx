@@ -569,4 +569,54 @@ if (process.env.ROAMGATE_CHAT_RENDERS_DOM_TEST !== "1") {
     expect(offered()).toEqual(["Run 3Background"]);
     await React.act(async () => root.unmount());
   });
+
+  test("standalone injected notices mark themselves full while expandable notices keep Show it", async () => {
+    const { AgentHistoryChat } = await import("./AgentHistoryChat");
+    const { groupHistoryChatItems } = await import("./agentHistoryView");
+    type Entry = import("./agentHistory").HistoryEntry;
+    const { createRoot } = await import("react-dom/client");
+
+    const noticeText =
+      "Reviewer could not decide (it failed: You've hit your limit), so you are asked";
+    const entries: Entry[] = [
+      {
+        id: "rev-1",
+        role: "user",
+        kind: "message",
+        text: noticeText,
+        sent_at: "2026-01-01T00:00:00Z",
+        injected: { kind: "reviewer", label: noticeText },
+      },
+      {
+        id: "exp-1",
+        role: "user",
+        kind: "message",
+        text: "Full expanded body",
+        sent_at: "2026-01-01T00:00:01Z",
+        injected: { kind: "task", label: "Short label" },
+      },
+    ];
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const listRef = React.createRef<HTMLDivElement>();
+    const contentRef = React.createRef<HTMLDivElement>();
+    await React.act(async () =>
+      root.render(
+        <AgentHistoryChat
+          items={groupHistoryChatItems(entries)}
+          listRef={listRef}
+          contentRef={contentRef}
+          onOpen={() => {}}
+        />,
+      ),
+    );
+    const reviewer = container.querySelector('[data-entry-id="rev-1"]')!;
+    const expandable = container.querySelector('[data-entry-id="exp-1"]')!;
+    expect(reviewer.classList.contains("is-full")).toBe(true);
+    expect(reviewer.querySelector("button")).toBeNull();
+    expect(expandable.classList.contains("is-full")).toBe(false);
+    expect(expandable.querySelector("button")?.textContent).toBe("Show it");
+    await React.act(async () => root.unmount());
+  });
 }

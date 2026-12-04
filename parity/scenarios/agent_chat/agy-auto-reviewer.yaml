@@ -51,12 +51,26 @@ server:
             }
         - args_match: "^-p --model claude-sonnet-5 --output-format json "
           env: { MAX_THINKING_TOKENS: "0" }
+          times: 2
           stdout_json:
             {
               type: result,
               subtype: success,
               is_error: false,
               result: "<block>yes</block>",
+            }
+        - args_match: "^-p --model claude-sonnet-5 --output-format json "
+          env: { MAX_THINKING_TOKENS: "0" }
+          exit: 1
+          stdout_json:
+            {
+              type: result,
+              subtype: success,
+              is_error: true,
+              result: "You've hit your limit",
+              api_error_status: 429,
+              api_error_origin: "first_party",
+              api_error: "usage_limit_reached",
             }
         - args_match: "^-p --model claude-sonnet-5 --output-format json "
           env: { MAX_THINKING_TOKENS: "16000" }
@@ -242,6 +256,43 @@ server:
                     },
                 },
             }
+        - - {
+              jsonrpc: "2.0",
+              method: session/request_permission,
+              id: 10,
+              params:
+                {
+                  sessionId: "{{session_id}}",
+                  toolCall:
+                    {
+                      toolCallId: tc-4,
+                      title: "adb install app.apk",
+                      kind: execute,
+                      rawInput: { CommandLine: "adb install app.apk" },
+                    },
+                  options:
+                    [
+                      { optionId: once, name: Allow, kind: allow_once },
+                      { optionId: never, name: Deny, kind: reject_once },
+                    ],
+                },
+            }
+          - { $await_response: true }
+          - {
+              jsonrpc: "2.0",
+              method: session/update,
+              params:
+                {
+                  sessionId: "{{session_id}}",
+                  update:
+                    {
+                      sessionUpdate: tool_call_update,
+                      toolCallId: tc-4,
+                      status: completed,
+                      rawOutput: "answered {{response_outcome}}",
+                    },
+                },
+            }
 steps:
   - login: {}
   - connect: {}
@@ -325,10 +376,32 @@ steps:
     message:
       { data: { tool_use_id: tc-3, is_error: true, text: answered never } }
   - expect_log: { contains: "permission reviewed", within_ms: 5000 }
+  # Non-zero exit with a JSON error envelope (e.g. 429 usage limit) surfaces its message, not raw JSON.
+  - call: agent_chat.send
+    params: { pane_id: p1, text: install the apk, uuid: u-4 }
+    within_ms: 20000
+  - expect_push: "event:agent_chat.notice"
+    within_ms: 20000
+    message:
+      {
+        data:
+          {
+            kind: reviewer,
+            text: "Reviewer could not decide (it failed: You've hit your limit), so you are asked",
+          },
+      }
+  - call: review.prompts
+    until: { prompts: [{ tool: adb install app.apk }] }
+    within_ms: 20000
+    reply: { prompts: [{ paneId: p1, agent: AGY, tool: adb install app.apk }] }
+  - advance: 30000
+  - expect_push: "event:agent_chat.tool_result"
+    within_ms: 20000
+    message: { data: { tool_use_id: tc-4, text: answered never } }
   - fake_calls:
       {
         program: claude,
         argv_match: "^-p --model claude-sonnet-5 --output-format json ",
-        count: 5,
+        count: 6,
       }
   - fake_calls: { program: agy, argv_match: "^acp --stdio$", count: 1 }
