@@ -21,8 +21,7 @@ export interface ConnectionResourceSelection {
 
 type StorageReader = Pick<Storage, "getItem">;
 type StorageWriter = Pick<Storage, "getItem" | "setItem" | "removeItem">;
-type EnumerableStorageWriter = StorageWriter &
-  Partial<Pick<Storage, "key" | "length">>;
+type EnumerableStorageWriter = StorageWriter & { keys(): string[] };
 
 const LEGACY_MIGRATION_MARKER_KEY = "connectionStorageLegacyMigration:v1";
 const DIFF_SELECTION_STORAGE_PREFIX = "diffViewerSelected:";
@@ -157,14 +156,8 @@ export function migrateLegacyConnectionStorage(
     WORKSPACE_PINS_STORAGE_KEY,
     COLLAPSED_WORKTREE_GROUPS_STORAGE_KEY,
   ]);
-  if (typeof storage.key === "function" && typeof storage.length === "number") {
-    // Snapshot before writing namespaced values changes Storage.length.
-    const existingKeys = Array.from({ length: storage.length }, (_, index) =>
-      storage.key?.(index),
-    );
-    for (const key of existingKeys) {
-      if (key?.startsWith(DIFF_SELECTION_STORAGE_PREFIX)) legacyKeys.add(key);
-    }
+  for (const key of storage.keys()) {
+    if (key.startsWith(DIFF_SELECTION_STORAGE_PREFIX)) legacyKeys.add(key);
   }
 
   for (const legacyKey of legacyKeys) {

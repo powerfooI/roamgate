@@ -5,7 +5,11 @@ const DELETED_PREFIX = "roamgate:deleted:";
  * `length` and `key()` rebuild the key list on every call, so an index loop
  * rescans the whole store on each step. Enumerate with `keys()` instead.
  */
-export type RoamgateStorage = Storage & { keys(): string[] };
+export type RoamgateStorage = Storage & {
+  keys(): string[];
+  /** Purge app-owned keys whose legacy values may also be discarded. */
+  removeItem(key: string, purgeLegacy?: true): void;
+};
 
 /** Keep legacy originals; deletion markers prevent removed values reappearing. */
 export function roamgateStorage(storage: Storage): RoamgateStorage {
@@ -47,8 +51,14 @@ export function roamgateStorage(storage: Storage): RoamgateStorage {
     setItem(key, value) {
       storage.setItem(PREFIX + key, value);
     },
-    removeItem(key) {
-      storage.setItem(DELETED_PREFIX + encodeURIComponent(key), "1");
+    removeItem(key: string, purgeLegacy?: true) {
+      const marker = DELETED_PREFIX + encodeURIComponent(key);
+      if (purgeLegacy) {
+        storage.removeItem(key);
+        storage.removeItem(marker);
+      } else {
+        storage.setItem(marker, "1");
+      }
       storage.removeItem(PREFIX + key);
     },
     clear() {
@@ -81,8 +91,8 @@ function browserStorage(
     setItem(key, value) {
       get().setItem(key, value);
     },
-    removeItem(key) {
-      get().removeItem(key);
+    removeItem(key: string, purgeLegacy?: true) {
+      get().removeItem(key, purgeLegacy);
     },
     clear() {
       get().clear();

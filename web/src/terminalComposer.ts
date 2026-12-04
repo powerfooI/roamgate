@@ -58,10 +58,22 @@ function clearStoredDrafts(storage: RoamgateStorage, keepEpoch?: string): void {
   }
 }
 
+function forgetStoredDraft(key: string): void {
+  savedDrafts.delete(key);
+  lastLocalWrites.delete(key);
+  for (const storage of [roamgateSessionStorage, roamgateLocalStorage]) {
+    try {
+      storage.removeItem(key, true);
+    } catch {
+      // Live draft retirement still works if storage is unavailable.
+    }
+  }
+}
+
 function retireDraft(key: string): void {
   retiredDraftKeys.add(key);
   const storageKey = draftStorageKeys.get(key);
-  if (storageKey) saveDraft(storageKey, "", true);
+  if (storageKey) forgetStoredDraft(storageKey);
   draftStorageKeys.delete(key);
   clearTerminalComposerDraft(key);
   finishTerminalComposerSubmission(key);
@@ -95,7 +107,7 @@ subscribeLocalStorage((key) => {
   if (key === null || key === DRAFT_LOGOUT_KEY) synchronizeDraftLogout();
 });
 
-function saveDraft(storageKey: string, text: string, forceClear = false): void {
+function saveDraft(storageKey: string, text: string): void {
   const previous = savedDrafts.get(storageKey) ?? "";
   savedDrafts.set(storageKey, text);
   for (const storage of [roamgateSessionStorage, roamgateLocalStorage]) {
@@ -104,7 +116,6 @@ function saveDraft(storageKey: string, text: string, forceClear = false): void {
       if (
         storage === roamgateLocalStorage &&
         !text &&
-        !forceClear &&
         (storage.getItem(storageKey) ?? "") !==
           (lastLocalWrites.get(storageKey) ?? previous)
       )
@@ -119,12 +130,17 @@ function saveDraft(storageKey: string, text: string, forceClear = false): void {
   }
 }
 
+function readStoredDraft(storageKey: string): string | null {
+  // Session storage shadows local storage after a reload.
+  return (
+    roamgateSessionStorage.getItem(storageKey) ??
+    roamgateLocalStorage.getItem(storageKey)
+  );
+}
+
 function restoreDraft(storageKey: string): string {
   if (savedDrafts.has(storageKey)) return savedDrafts.get(storageKey)!;
-  const text =
-    roamgateSessionStorage.getItem(storageKey) ??
-    roamgateLocalStorage.getItem(storageKey) ??
-    "";
+  const text = readStoredDraft(storageKey) ?? "";
   savedDrafts.set(storageKey, text);
   try {
     roamgateSessionStorage.setItem(storageKey, text);
@@ -205,13 +221,7 @@ export function hasUnsavedTerminalComposerDraft(): boolean {
   synchronizeDraftLogout();
   for (const [key, text] of drafts) {
     const saved = draftStorageKeys.get(key);
-    // Session storage shadows local storage after a reload.
-    if (
-      !saved ||
-      (roamgateSessionStorage.getItem(saved) ??
-        roamgateLocalStorage.getItem(saved)) !== text
-    )
-      return true;
+    if (!saved || readStoredDraft(saved) !== text) return true;
   }
   return false;
 }
@@ -488,7 +498,7 @@ export function activateTerminalComposerDraftScope(
         storageKey.startsWith(storagePrefix) &&
         !survivingStorageKeys.has(storageKey)
       )
-        saveDraft(storageKey, "", true);
+        forgetStoredDraft(storageKey);
     }
     for (const [key, storageKey] of targets) {
       if (retiredDraftKeys.has(key)) continue;

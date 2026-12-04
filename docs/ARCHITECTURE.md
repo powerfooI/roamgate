@@ -170,10 +170,10 @@ the saved text. Storage events immediately clear live drafts and old session
 copies on logout; a shared marker also invalidates copies in tabs that missed
 the event. Authentication-loss redirects clear drafts too, including a direct
 server redirect to login before the app loads. Successful closes and observed
-pane removals clear the shared backup
-even when another tab wrote it, and retire drafts from all connection
-generations. A fresh topology also clears saved copies of removed panes in a
-reloaded tab. Failed close requests preserve editable drafts.
+pane removals delete saved draft entries, including the shared backup written
+by another tab, and retire drafts from all connection generations. A fresh
+topology also removes copies of closed-pane drafts from a reloaded tab. Failed
+close requests preserve editable drafts.
 Paths retained after a partial upload failure are saved with the original
 destination's draft; reconnect callbacks append paths without replacing newer
 edits or sending input. Unsent input may contain sensitive information and
