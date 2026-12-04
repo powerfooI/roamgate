@@ -26,6 +26,7 @@
 .agent-permission-head strong {
   display: -webkit-box;
   min-width: 0;
+  max-height: 3em;
   overflow: hidden;
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
@@ -215,4 +216,28 @@
   color: var(--muted);
   font-size: 11px;
   text-align: right;
+}
+
+/* On a phone, keep permission cards bounded and their actions reachable
+   even with long commands, diffs, or expanded details, and hide keyboard
+   shortcut hints. */
+:where(html[data-layout="mobile"]) .agent-permission:not(.agent-questions) {
+  max-height: 55vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+:where(html[data-layout="mobile"])
+  .agent-permission:not(.agent-questions)
+  .agent-permission-actions {
+  position: sticky;
+  bottom: -8px;
+  margin: 0 -10px -8px;
+  padding: 8px 10px;
+  background: var(--shell-panel);
+  border-top: 1px solid var(--border-soft);
+}
+
+:where(html[data-layout="mobile"]) .agent-permission-keys {
+  display: none;
 }
