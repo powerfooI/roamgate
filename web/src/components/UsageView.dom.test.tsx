@@ -30,11 +30,25 @@ if (
       configurable: true,
       writable: true,
     });
-  const { UsageViewBody } = await import("./UsageView");
+  const { UsageView, UsageViewBody, clearUsageViewCache } = await import(
+    "./UsageView"
+  );
   const { UsageChipView } = await import("./UsageChip");
+  const { resetAccountUsageForTests } = await import("../accountUsage");
+  const { bridge } = await import("../api");
   const { usageFixture } = await import("../usageViewFixture");
-  const { chipText } = await import("../usageView");
+  const { chipText, periodStart } = await import("../usageView");
   const { createRoot } = await import("react-dom/client");
+
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    let reject!: (error: Error) => void;
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
 
   const mount = async (element: React.ReactElement) => {
     const container = document.createElement("div");
@@ -145,6 +159,392 @@ if (
       expect(container.textContent).toBe("");
     } finally {
       await React.act(async () => root.unmount());
+    }
+  });
+
+  test("opening UsageView renders accounts immediately without scanning sessions, and reopens from cache on frame 1", async () => {
+    const now = Date.parse("2026-11-27T12:00:00Z");
+    const fixture = usageFixture(now);
+    clearUsageViewCache();
+    resetAccountUsageForTests(fixture.board);
+
+    const calls: { method: string; params?: Record<string, unknown> }[] = [];
+    const originalCall = bridge.call.bind(bridge);
+    let holdMetadata = false;
+    let pendingProfiles = deferred<unknown>();
+    let pendingSwitches = deferred<unknown>();
+
+    bridge.call = ((method: string, params?: Record<string, unknown>) => {
+      calls.push({ method, params });
+      if (method === "settings.profiles.get") {
+        if (holdMetadata) return pendingProfiles.promise;
+        return Promise.resolve({
+          profiles: fixture.profiles,
+          default: fixture.defaultName,
+          return_after_reset: true,
+          chain: fixture.chain,
+        });
+      }
+      if (method === "agent_profile.account.switches") {
+        if (holdMetadata) return pendingSwitches.promise;
+        return Promise.resolve({ switches: fixture.switches });
+      }
+      if (method === "agent_profile.account.sessions") {
+        return Promise.reject(
+          new Error("sessions must not be scanned on open"),
+        );
+      }
+      return Promise.resolve({});
+    }) as typeof bridge.call;
+
+    try {
+      const first = await mount(<UsageView onClose={() => {}} />);
+      try {
+        // Initial open fetches only fast metadata, never per-session reports.
+        expect(
+          calls.filter((c) => c.method === "agent_profile.account.sessions"),
+        ).toEqual([]);
+        expect(
+          calls.filter((c) => c.method === "connections.agent_sessions"),
+        ).toEqual([]);
+        expect(calls.map((c) => c.method).sort()).toEqual([
+          "agent_profile.account.switches",
+          "settings.profiles.get",
+        ]);
+
+        const cards = [...first.container.querySelectorAll(".usage-card")];
+        expect(cards.map((card) => card.getAttribute("aria-label"))).toEqual([
+          "work",
+          "perso",
+          "codex",
+          "Agy 2",
+        ]);
+        const work = cards[0]!;
+        expect(work.querySelectorAll('[role="meter"]').length).toBe(3);
+        const toggle = work.querySelector(
+          ".usage-sessions-toggle",
+        ) as HTMLButtonElement;
+        expect(toggle.textContent?.trim()).toBe("Show sessions");
+        expect(toggle.getAttribute("aria-expanded")).toBe("false");
+        expect(first.container.textContent).not.toContain("Loading...");
+      } finally {
+        await React.act(async () => first.root.unmount());
+      }
+
+      // Reopen while fast refresh RPCs are still pending: frame 1 renders
+      // accounts, meters, chain, and switches immediately from module cache.
+      holdMetadata = true;
+      pendingProfiles = deferred<unknown>();
+      pendingSwitches = deferred<unknown>();
+      const second = await mount(<UsageView onClose={() => {}} />);
+      try {
+        expect(second.container.textContent).not.toContain("Loading...");
+        expect(second.container.querySelectorAll(".usage-card").length).toBe(4);
+        expect(
+          second.container.querySelector(".usage-summary")?.textContent,
+        ).toContain("work → perso → codex → Agy 2");
+        expect(
+          second.container.querySelector(".usage-switches")?.textContent,
+        ).toContain("perso → work");
+        await React.act(async () => {
+          pendingProfiles.resolve({
+            profiles: fixture.profiles,
+            default: fixture.defaultName,
+            return_after_reset: true,
+            chain: fixture.chain,
+          });
+          pendingSwitches.resolve({ switches: fixture.switches });
+        });
+      } finally {
+        await React.act(async () => second.root.unmount());
+      }
+    } finally {
+      bridge.call = originalCall;
+      clearUsageViewCache();
+      resetAccountUsageForTests();
+    }
+  });
+
+  test("Show sessions loads lazily with local status, caches across toggle/reopen/period, refreshes on demand, and handles errors", async () => {
+    const now = Date.parse("2026-11-27T12:00:00Z");
+    const fixture = usageFixture(now);
+    clearUsageViewCache();
+    resetAccountUsageForTests(fixture.board);
+
+    const sessionCalls: { profile: string; since: number }[] = [];
+    let currentDefault = fixture.defaultName;
+    const weekPending = deferred<{ sessions: unknown[] }>();
+    const todayPending = deferred<{ sessions: unknown[] }>();
+    const refreshPending = deferred<{ sessions: unknown[] }>();
+    const persoPending = deferred<{ sessions: unknown[] }>();
+    let workCallIndex = 0;
+    let persoAttempts = 0;
+    const originalCall = bridge.call.bind(bridge);
+
+    bridge.call = ((method: string, params?: Record<string, unknown>) => {
+      if (method === "settings.profiles.get") {
+        return Promise.resolve({
+          profiles: fixture.profiles,
+          default: currentDefault,
+          return_after_reset: true,
+          chain: fixture.chain,
+        });
+      }
+      if (method === "settings.profiles.update") {
+        currentDefault = String(params?.default ?? currentDefault);
+        return Promise.resolve({
+          profiles: fixture.profiles,
+          default: currentDefault,
+          return_after_reset: true,
+          chain: fixture.chain,
+        });
+      }
+      if (method === "agent_profile.account.switches") {
+        return Promise.resolve({ switches: fixture.switches });
+      }
+      if (method === "agent_profile.account.sessions") {
+        const profile = String(params?.profile ?? "");
+        const since = Number(params?.since ?? 0);
+        sessionCalls.push({ profile, since });
+        if (profile === "work") {
+          workCallIndex++;
+          if (workCallIndex === 1) return weekPending.promise;
+          if (workCallIndex === 2) return todayPending.promise;
+          return refreshPending.promise;
+        }
+        if (profile === "perso") {
+          persoAttempts++;
+          if (persoAttempts === 1)
+            return Promise.reject(new Error("transcript disk busy"));
+          return persoPending.promise;
+        }
+        return Promise.resolve({ sessions: [] });
+      }
+      return Promise.resolve({});
+    }) as typeof bridge.call;
+
+    const cardOf = (container: HTMLElement, name: string) =>
+      container.querySelector(`.usage-card[aria-label="${name}"]`)!;
+
+    try {
+      const first = await mount(<UsageView onClose={() => {}} />);
+      try {
+        expect(sessionCalls).toEqual([]);
+        const workCard = cardOf(first.container, "work");
+        const persoCard = cardOf(first.container, "perso");
+
+        // Expand work sessions: triggers fetch and displays local loading indicator.
+        const workToggle = workCard.querySelector(
+          ".usage-sessions-toggle",
+        ) as HTMLButtonElement;
+        await React.act(async () => workToggle.click());
+
+        expect(sessionCalls.length).toBe(1);
+        expect(sessionCalls[0]).toEqual({
+          profile: "work",
+          since: periodStart("week"),
+        });
+        expect(workToggle.getAttribute("aria-expanded")).toBe("true");
+        expect(workToggle.textContent?.trim()).toBe("Hide sessions");
+        expect(workCard.querySelector('[role="status"]')?.textContent).toBe(
+          "Loading sessions…",
+        );
+        // Other cards remain interactive and unaffected.
+        expect(persoCard.querySelector('[role="status"]')).toBeNull();
+        expect(
+          persoCard
+            .querySelector(".usage-sessions-toggle")
+            ?.getAttribute("aria-expanded"),
+        ).toBe("false");
+
+        // Resolve week sessions for work.
+        await React.act(async () => {
+          weekPending.resolve({
+            sessions: [
+              {
+                session_id: "s-small",
+                profile: "work",
+                started_at: now - 3_600_000,
+                ended_at: null,
+                tokens: { input_tokens: 182_000, output_tokens: 24_500 },
+                title: "Port the account chain",
+                cwd: "/src/roamgate",
+                pinned: true,
+              },
+              {
+                session_id: "s-big",
+                profile: "work",
+                started_at: now - 7_200_000,
+                ended_at: now - 1_800_000,
+                tokens: { input_tokens: 1_250_000, output_tokens: 98_000 },
+                title: "Review the usage view",
+                cwd: "/src/roamgate",
+              },
+            ],
+          });
+        });
+
+        expect(workCard.querySelector('[role="status"]')).toBeNull();
+        expect(
+          [...workCard.querySelectorAll(".usage-session-name")].map(
+            (el) => el.textContent,
+          ),
+        ).toEqual(["Review the usage view", "Port the account chain"]);
+
+        // Collapse and re-expand: reuses cached data with zero extra RPCs.
+        await React.act(async () => workToggle.click());
+        expect(workCard.querySelectorAll(".usage-session-name").length).toBe(0);
+        await React.act(async () => workToggle.click());
+        expect(sessionCalls.length).toBe(1);
+        expect(workCard.querySelectorAll(".usage-session-name").length).toBe(2);
+
+        // Switch period to Today while work is expanded: fetches Today sessions.
+        const todayRadio = [...first.container.querySelectorAll("label")]
+          .find((label) => label.textContent?.includes("Today"))!
+          .querySelector("input") as HTMLInputElement;
+        await React.act(async () => todayRadio.click());
+        expect(sessionCalls.length).toBe(2);
+        expect(sessionCalls[1]).toEqual({
+          profile: "work",
+          since: periodStart("today"),
+        });
+        expect(workCard.querySelector('[role="status"]')?.textContent).toBe(
+          "Loading sessions…",
+        );
+
+        await React.act(async () => {
+          todayPending.resolve({
+            sessions: [
+              {
+                session_id: "s-today",
+                profile: "work",
+                started_at: now - 600_000,
+                ended_at: null,
+                tokens: { input_tokens: 5_000, output_tokens: 1_000 },
+                title: "Morning triage",
+                cwd: "/src/roamgate",
+              },
+            ],
+          });
+        });
+        expect(
+          [...workCard.querySelectorAll(".usage-session-name")].map(
+            (el) => el.textContent,
+          ),
+        ).toEqual(["Morning triage"]);
+
+        // Switch back to This week: served from cache with zero extra RPCs.
+        const weekRadio = [...first.container.querySelectorAll("label")]
+          .find((label) => label.textContent?.includes("This week"))!
+          .querySelector("input") as HTMLInputElement;
+        await React.act(async () => weekRadio.click());
+        expect(sessionCalls.length).toBe(2);
+        expect(
+          [...workCard.querySelectorAll(".usage-session-name")].map(
+            (el) => el.textContent,
+          ),
+        ).toEqual(["Review the usage view", "Port the account chain"]);
+
+        // Explicit Refresh bypasses cache and updates the list.
+        const refreshBtn = workCard.querySelector(
+          ".usage-sessions-refresh",
+        ) as HTMLButtonElement;
+        await React.act(async () => refreshBtn.click());
+        expect(sessionCalls.length).toBe(3);
+        await React.act(async () => {
+          refreshPending.resolve({
+            sessions: [
+              {
+                session_id: "s-fresh",
+                profile: "work",
+                started_at: now - 60_000,
+                ended_at: null,
+                tokens: { input_tokens: 9_000, output_tokens: 2_000 },
+                title: "Refreshed session",
+                cwd: "/src/roamgate",
+              },
+            ],
+          });
+        });
+        expect(
+          [...workCard.querySelectorAll(".usage-session-name")].map(
+            (el) => el.textContent,
+          ),
+        ).toEqual(["Refreshed session"]);
+
+        // Make default updates metadata without scanning sessions.
+        const makeDefault = [...persoCard.querySelectorAll("button")].find(
+          (btn) => btn.textContent?.trim() === "Make default",
+        )!;
+        await React.act(async () => makeDefault.click());
+        expect(sessionCalls.length).toBe(3);
+        expect(persoCard.textContent).toContain("Default");
+
+        // Error on perso stays local to perso and supports Retry.
+        const persoToggle = persoCard.querySelector(
+          ".usage-sessions-toggle",
+        ) as HTMLButtonElement;
+        await React.act(async () => persoToggle.click());
+        expect(
+          persoCard.querySelector('[role="alert"]')?.textContent,
+        ).toContain("transcript disk busy");
+        expect(
+          [...workCard.querySelectorAll(".usage-session-name")].map(
+            (el) => el.textContent,
+          ),
+        ).toEqual(["Refreshed session"]);
+
+        const retryBtn = [...persoCard.querySelectorAll("button")].find(
+          (btn) => btn.textContent?.trim() === "Retry",
+        )!;
+        await React.act(async () => retryBtn.click());
+        await React.act(async () => {
+          persoPending.resolve({
+            sessions: [
+              {
+                session_id: "p-1",
+                profile: "perso",
+                started_at: now - 300_000,
+                ended_at: null,
+                tokens: { input_tokens: 12_000, output_tokens: 3_000 },
+                title: "Recovered run",
+                cwd: "/home/me/notes",
+              },
+            ],
+          });
+        });
+        expect(persoCard.querySelector('[role="alert"]')).toBeNull();
+        expect(
+          [...persoCard.querySelectorAll(".usage-session-name")].map(
+            (el) => el.textContent,
+          ),
+        ).toEqual(["Recovered run"]);
+      } finally {
+        await React.act(async () => first.root.unmount());
+      }
+
+      // Reopen dialog: expanding work reuses module cache with zero extra RPCs.
+      const callsBeforeReopen = sessionCalls.length;
+      const reopened = await mount(<UsageView onClose={() => {}} />);
+      try {
+        const workCard = cardOf(reopened.container, "work");
+        const workToggle = workCard.querySelector(
+          ".usage-sessions-toggle",
+        ) as HTMLButtonElement;
+        await React.act(async () => workToggle.click());
+        expect(sessionCalls.length).toBe(callsBeforeReopen);
+        expect(
+          [...workCard.querySelectorAll(".usage-session-name")].map(
+            (el) => el.textContent,
+          ),
+        ).toEqual(["Refreshed session"]);
+      } finally {
+        await React.act(async () => reopened.root.unmount());
+      }
+    } finally {
+      bridge.call = originalCall;
+      clearUsageViewCache();
+      resetAccountUsageForTests();
     }
   });
 }

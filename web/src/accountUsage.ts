@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from "react";
+import type { AccountChain } from "../../shared/agentProfiles";
 import { bridge } from "./api";
+import type { UsageProfile } from "./usageView";
 
 /** A usage window: `5h`, `7d` or a per-model week (`7d opus`). */
 export type UsageWindow = {
@@ -102,4 +104,30 @@ function subscribe(listener: () => void) {
 /** Every account's usage, kept current by the server's pushes. */
 export function useAccountUsage(): AccountUsageBoard {
   return useSyncExternalStore(subscribe, () => board);
+}
+
+/** Fast profile/chain snapshot from `settings.profiles.get`, shared between
+ * the header chip and the Usage dialog so opening Usage renders immediately. */
+export type CachedProfilesSnapshot = {
+  profiles: UsageProfile[];
+  defaultName: string;
+  chain?: AccountChain;
+};
+
+let cachedProfiles: CachedProfilesSnapshot | null = null;
+
+export function getCachedProfiles(): CachedProfilesSnapshot | null {
+  return cachedProfiles;
+}
+
+export function setCachedProfiles(snapshot: CachedProfilesSnapshot | null) {
+  cachedProfiles = snapshot;
+}
+
+/** Test helper: seed or reset the in-memory usage board. */
+export function resetAccountUsageForTests(
+  initial: AccountUsageBoard = new Map(),
+) {
+  set(initial);
+  cachedProfiles = null;
 }

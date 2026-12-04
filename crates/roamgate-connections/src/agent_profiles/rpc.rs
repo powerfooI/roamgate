@@ -279,6 +279,30 @@ pub async fn handle_profile_rpc(
     host: &dyn ProfileRpcHost,
     context: &ProfileRpcContext,
 ) -> Result<Value, ProfileRpcError> {
+    // Fast read-only account queries: neither depends on settings.json, so
+    // answer without a reverse settings read.
+    if method == "agent_profile.account.switches" {
+        let limit = params
+            .get("limit")
+            .and_then(Value::as_u64)
+            .unwrap_or(20)
+            .min(200) as usize;
+        let data_root = super::store::data_root_for(&context.home);
+        let entries = tokio::task::spawn_blocking(move || {
+            roamgate_accounts::sessions::SwitchLog::new(&data_root).recent(limit)
+        })
+        .await
+        .unwrap_or_default();
+        return Ok(json!({ "switches": entries }));
+    }
+    if method == "agent_profile.account.usage" {
+        let accounts = context
+            .usage
+            .as_ref()
+            .map(|usage| usage.snapshot())
+            .unwrap_or_default();
+        return Ok(json!({ "accounts": accounts }));
+    }
     let now = || (context.now)();
     let store = &context.store;
     let settings = host.read_settings().await.map_err(err)?;
@@ -631,28 +655,6 @@ async fn account_rpc(
     list: &[Value],
     context: &ProfileRpcContext,
 ) -> Result<Value, ProfileRpcError> {
-    if action == "switches" {
-        // The chain's last moves, newest first.
-        let limit = params
-            .get("limit")
-            .and_then(Value::as_u64)
-            .unwrap_or(20)
-            .min(200) as usize;
-        let entries = roamgate_accounts::sessions::SwitchLog::new(&super::store::data_root_for(
-            &context.home,
-        ))
-        .recent(limit);
-        return Ok(json!({ "switches": entries }));
-    }
-    if action == "usage" {
-        // Every account's last reading: the same snapshot for every client.
-        let accounts = context
-            .usage
-            .as_ref()
-            .map(|usage| usage.snapshot())
-            .unwrap_or_default();
-        return Ok(json!({ "accounts": accounts }));
-    }
     let wanted = params
         .get("profile")
         .and_then(Value::as_str)

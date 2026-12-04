@@ -1,15 +1,19 @@
-import { Settings2 } from "lucide-react";
+import { ChevronDown, ChevronRight, RefreshCw, Settings2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AccountChain } from "../../../shared/agentProfiles";
-import { bridge } from "../api";
 import {
   type AccountUsage,
   type AccountUsageBoard,
+  type CachedProfilesSnapshot,
+  getCachedProfiles,
+  setCachedProfiles,
   useAccountUsage,
 } from "../accountUsage";
+import { bridge } from "../api";
 import { openConfiguration } from "../configurationOpen";
 import { shortcutMatches } from "../shortcutPreferences";
 import {
+  hasUsage,
   type LivePane,
   type NamedSession,
   nameSession,
@@ -22,7 +26,6 @@ import {
   sourceWords,
   tightestWindow,
   type UsageProfile,
-  hasUsage,
   usageOf,
 } from "../usageView";
 import {
@@ -47,6 +50,14 @@ export type SwitchEntry = {
 };
 
 export type Period = "today" | "week";
+
+/** Per-account lazy session breakdown state. */
+export type AccountSessionsState = {
+  expanded: boolean;
+  status: "idle" | "loading" | "loaded" | "error";
+  sessions: NamedSession[];
+  error?: string;
+};
 
 const AUTH_WORDS: Record<string, string> = {
   signed_in: "Signed in",
@@ -73,8 +84,10 @@ export type UsageViewData = {
   defaultName: string;
   chain?: AccountChain;
   board: AccountUsageBoard;
-  /** Sessions by account profile name. */
+  /** Sessions by account profile name (used directly when `sessionStates` is omitted). */
   sessions: Record<string, NamedSession[]>;
+  /** Per-account lazy session state (expanded, loading, loaded, error). */
+  sessionStates?: Record<string, AccountSessionsState>;
   switches: SwitchEntry[];
   period: Period;
   now?: number;
@@ -85,7 +98,53 @@ export type UsageViewActions = {
   onMakeDefault: (name: string) => void;
   onOpenSession: (session: NamedSession) => void;
   onOpenSettings: () => void;
+  onToggleSessions?: (name: string) => void;
+  onRefreshSessions?: (name: string) => void;
 };
+
+function SessionList({
+  sessions,
+  onOpen,
+}: {
+  sessions: NamedSession[];
+  onOpen: (session: NamedSession) => void;
+}) {
+  return (
+    <ul>
+      {sessions.map((session) => (
+        <li key={`${session.session_id}-${session.started_at}`}>
+          <span className="usage-session-name">
+            {session.live ? (
+              <button
+                type="button"
+                className="usage-link"
+                title="Open it"
+                onClick={() => onOpen(session)}
+              >
+                {session.name}
+              </button>
+            ) : (
+              session.name
+            )}
+          </span>
+          <span className="usage-session-place">{session.place}</span>
+          <span className="usage-session-tokens">
+            {shortCount(session.tokensIn)} in, {shortCount(session.tokensOut)}{" "}
+            out
+          </span>
+          <span className="usage-session-when">
+            {new Date(session.started_at).toLocaleString(undefined, {
+              weekday: "short",
+              hour: "numeric",
+              minute: "2-digit",
+            })}
+            {session.pinned ? " · pinned" : ""}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 function AccountCard({
   profile,
@@ -93,6 +152,7 @@ function AccountCard({
   position,
   isDefault,
   sessions,
+  sessionState,
   actions,
 }: {
   profile: UsageProfile;
@@ -100,11 +160,22 @@ function AccountCard({
   position: number | null;
   isDefault: boolean;
   sessions: NamedSession[];
+  sessionState?: AccountSessionsState;
   actions: UsageViewActions;
 }) {
   const account = profile.account;
-  const tokensIn = sessions.reduce((sum, each) => sum + each.tokensIn, 0);
-  const tokensOut = sessions.reduce((sum, each) => sum + each.tokensOut, 0);
+  const lazySessions = !!actions.onToggleSessions;
+  const displayedSessions = lazySessions
+    ? (sessionState?.sessions ?? [])
+    : sessions;
+  const tokensIn = displayedSessions.reduce(
+    (sum, each) => sum + each.tokensIn,
+    0,
+  );
+  const tokensOut = displayedSessions.reduce(
+    (sum, each) => sum + each.tokensOut,
+    0,
+  );
   const signIn = account?.clauth
     ? "clauth manages this sign-in"
     : account
@@ -119,6 +190,9 @@ function AccountCard({
             {isDefault ? <span className="usage-badge">Default</span> : null}
             {position !== null ? (
               <span className="usage-badge is-quiet">#{position} in chain</span>
+            ) : null}
+            {usage?.usage?.limit_reached ? (
+              <span className="usage-badge is-limit">Limit reached</span>
             ) : null}
           </h3>
           <p>
@@ -166,51 +240,96 @@ function AccountCard({
           <p className="usage-note">No reading yet.</p>
         )}
       </div>
-      <div className="usage-sessions">
-        <h4>
-          Sessions{" "}
-          <small>
-            {sessions.length
-              ? `${sessions.length}, ${shortCount(tokensIn)} in, ${shortCount(tokensOut)} out`
-              : "none"}
-          </small>
-        </h4>
-        {sessions.length ? (
-          <ul>
-            {sessions.map((session) => (
-              <li key={`${session.session_id}-${session.started_at}`}>
-                <span className="usage-session-name">
-                  {session.live ? (
+      {lazySessions ? (
+        account ? (
+          <div className="usage-sessions">
+            <div className="usage-sessions-head">
+              <button
+                type="button"
+                className="usage-sessions-toggle"
+                aria-expanded={sessionState?.expanded ?? false}
+                onClick={() => actions.onToggleSessions?.(profile.name)}
+              >
+                {sessionState?.expanded ? (
+                  <ChevronDown size={14} aria-hidden="true" />
+                ) : (
+                  <ChevronRight size={14} aria-hidden="true" />
+                )}
+                <span>
+                  {sessionState?.expanded ? "Hide sessions" : "Show sessions"}
+                </span>
+              </button>
+              {sessionState?.expanded && sessionState.status === "loaded" ? (
+                <div className="usage-sessions-meta">
+                  <small className="usage-sessions-summary">
+                    {displayedSessions.length
+                      ? `${displayedSessions.length}, ${shortCount(tokensIn)} in, ${shortCount(tokensOut)} out`
+                      : "none"}
+                  </small>
+                  {actions.onRefreshSessions ? (
                     <button
                       type="button"
-                      className="usage-link"
-                      title="Open it"
-                      onClick={() => actions.onOpenSession(session)}
+                      className="usage-sessions-refresh"
+                      aria-label={`Refresh ${profile.name} sessions`}
+                      title="Refresh sessions"
+                      onClick={() => actions.onRefreshSessions?.(profile.name)}
                     >
-                      {session.name}
+                      <RefreshCw size={12} aria-hidden="true" />
+                      <span>Refresh</span>
                     </button>
-                  ) : (
-                    session.name
-                  )}
-                </span>
-                <span className="usage-session-place">{session.place}</span>
-                <span className="usage-session-tokens">
-                  {shortCount(session.tokensIn)} in,{" "}
-                  {shortCount(session.tokensOut)} out
-                </span>
-                <span className="usage-session-when">
-                  {new Date(session.started_at).toLocaleString(undefined, {
-                    weekday: "short",
-                    hour: "numeric",
-                    minute: "2-digit",
-                  })}
-                  {session.pinned ? " · pinned" : ""}
-                </span>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-      </div>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+            {sessionState?.expanded ? (
+              sessionState.status === "loading" ? (
+                <p className="usage-note usage-sessions-status" role="status">
+                  Loading sessions…
+                </p>
+              ) : sessionState.status === "error" ? (
+                <div className="usage-sessions-error" role="alert">
+                  <p className="usage-note">
+                    {sessionState.error ?? "Could not load sessions."}
+                  </p>
+                  {actions.onRefreshSessions ? (
+                    <button
+                      type="button"
+                      className="usage-button"
+                      onClick={() => actions.onRefreshSessions?.(profile.name)}
+                    >
+                      Retry
+                    </button>
+                  ) : null}
+                </div>
+              ) : displayedSessions.length ? (
+                <SessionList
+                  sessions={displayedSessions}
+                  onOpen={actions.onOpenSession}
+                />
+              ) : (
+                <p className="usage-note">No sessions in this period.</p>
+              )
+            ) : null}
+          </div>
+        ) : null
+      ) : (
+        <div className="usage-sessions">
+          <h4>
+            Sessions{" "}
+            <small>
+              {displayedSessions.length
+                ? `${displayedSessions.length}, ${shortCount(tokensIn)} in, ${shortCount(tokensOut)} out`
+                : "none"}
+            </small>
+          </h4>
+          {displayedSessions.length ? (
+            <SessionList
+              sessions={displayedSessions}
+              onOpen={actions.onOpenSession}
+            />
+          ) : null}
+        </div>
+      )}
     </article>
   );
 }
@@ -284,6 +403,7 @@ export function UsageViewBody({
         </button>
       </section>
       <fieldset className="usage-period" aria-label="Sessions of">
+        <span className="usage-period-label">Sessions:</span>
         {(["today", "week"] as const).map((period) => (
           <label key={period}>
             <input
@@ -308,6 +428,7 @@ export function UsageViewBody({
                 position={at >= 0 ? at + 1 : null}
                 isDefault={profile.name === data.defaultName}
                 sessions={data.sessions[profile.name] ?? []}
+                sessionState={data.sessionStates?.[profile.name]}
                 actions={actions}
               />
             );
@@ -352,65 +473,113 @@ export function UsageViewBody({
   );
 }
 
-type Loaded = {
+const SESSION_CACHE_MAX = 64;
+
+/** Module-level caches so reopening the Usage dialog renders immediately on
+ * frame 1 and collapsing/re-expanding sessions avoids rescanning transcripts. */
+let cachedSwitches: SwitchEntry[] | null = null;
+const sessionRunsCache = new Map<string, SessionRun[]>();
+const inFlightSessions = new Map<string, Promise<SessionRun[]>>();
+
+function sessionCacheKey(profile: string, period: Period, since: number) {
+  return `${profile}\0${period}\0${since}`;
+}
+
+function storeSessionRuns(key: string, runs: SessionRun[]) {
+  if (sessionRunsCache.size >= SESSION_CACHE_MAX && !sessionRunsCache.has(key))
+    sessionRunsCache.clear();
+  sessionRunsCache.set(key, runs);
+}
+
+/** Test helper: reset UsageView's in-memory caches between isolated runs. */
+export function clearUsageViewCache() {
+  cachedSwitches = null;
+  sessionRunsCache.clear();
+  inFlightSessions.clear();
+  setCachedProfiles(null);
+}
+
+type ProfilesReply = {
   profiles: UsageProfile[];
-  defaultName: string;
+  default: string;
   chain?: AccountChain;
-  runs: Record<string, SessionRun[]>;
-  switches: SwitchEntry[];
 };
 
-/** The Usage view: reads the profiles, sessions and switches once when it
- * opens (and when the period changes); usage comes from the shared store
- * the server's pushes keep current. */
+/** The Usage view: shows accounts, usage meters, and the chain immediately
+ * from the shared usage store + fast profile metadata (no transcript scans on
+ * open), and loads per-account session breakdowns lazily on demand. */
 export function UsageView({ onClose }: { onClose: () => void }) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const mountedRef = useRef(true);
   const board = useAccountUsage();
   const [period, setPeriod] = useState<Period>("week");
-  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [snapshot, setSnapshot] = useState<CachedProfilesSnapshot | null>(() =>
+    getCachedProfiles(),
+  );
+  const [switches, setSwitches] = useState<SwitchEntry[]>(
+    () => cachedSwitches ?? [],
+  );
   const [error, setError] = useState<string | null>(null);
-  const livePanes = useAllServerAgentSessions(true).panes;
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const [loadingKeys, setLoadingKeys] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const [errorByKey, setErrorByKey] = useState<ReadonlyMap<string, string>>(
+    () => new Map(),
+  );
+  const [cacheVersion, setCacheVersion] = useState(0);
 
-  const load = useCallback(async () => {
-    try {
-      const settings = (await bridge.call("settings.profiles.get")) as {
-        profiles: UsageProfile[];
-        default: string;
-        chain?: AccountChain;
-      };
-      const accounts = settings.profiles.filter((profile) => profile.account);
-      const since = periodStart(period);
-      const runs: Record<string, SessionRun[]> = {};
-      await Promise.all(
-        accounts.map(async (profile) => {
-          const reply = (await bridge.call("agent_profile.account.sessions", {
-            profile: profile.name,
-            since,
-          })) as { sessions: SessionRun[] };
-          runs[profile.name] = reply.sessions;
-        }),
-      );
-      const switches = (
-        (await bridge.call("agent_profile.account.switches", {
-          limit: 10,
-        })) as { switches: SwitchEntry[] }
-      ).switches;
-      setLoaded({
-        profiles: settings.profiles,
-        defaultName: settings.default,
-        chain: settings.chain,
-        runs,
-        switches,
-      });
-      setError(null);
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }, [period]);
+  // Only poll live panes across connections once at least one account's
+  // sessions panel is expanded.
+  const livePanes = useAllServerAgentSessions(expanded.size > 0).panes;
+  const since = useMemo(() => periodStart(period), [period]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const refreshMetadata = useCallback(() => {
+    const profilesCall = bridge
+      .call("settings.profiles.get")
+      .then((reply) => {
+        const settings = reply as ProfilesReply;
+        const next: CachedProfilesSnapshot = {
+          profiles: settings.profiles,
+          defaultName: settings.default,
+          chain: settings.chain,
+        };
+        setCachedProfiles(next);
+        if (!mountedRef.current) return;
+        setSnapshot(next);
+        setError(null);
+      })
+      .catch((e: Error) => {
+        if (!mountedRef.current) return;
+        setError(e.message);
+      });
+    const switchesCall = bridge
+      .call("agent_profile.account.switches", { limit: 10 })
+      .then((reply) => {
+        const entries = (reply as { switches: SwitchEntry[] }).switches ?? [];
+        cachedSwitches = entries;
+        if (!mountedRef.current) return;
+        setSwitches(entries);
+      })
+      .catch(() => {
+        // Non-fatal: accounts and chain stay visible even if switch log fails.
+      });
+    return Promise.all([profilesCall, switchesCall]);
+  }, []);
+
+  useEffect(() => {
+    void refreshMetadata();
+  }, [refreshMetadata]);
+
   useEffect(() => focusDialogElement(dialogRef.current), []);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -427,16 +596,146 @@ export function UsageView({ onClose }: { onClose: () => void }) {
     return () => window.removeEventListener("keydown", onKey, true);
   }, [onClose]);
 
+  const requestSessions = useCallback(
+    (profile: string, targetPeriod: Period, { force = false } = {}) => {
+      const targetSince = periodStart(targetPeriod);
+      const key = sessionCacheKey(profile, targetPeriod, targetSince);
+      if (!force && sessionRunsCache.has(key)) return;
+      setLoadingKeys((prev) => {
+        if (prev.has(key)) return prev;
+        const next = new Set(prev);
+        next.add(key);
+        return next;
+      });
+      setErrorByKey((prev) => {
+        if (!prev.has(key)) return prev;
+        const next = new Map(prev);
+        next.delete(key);
+        return next;
+      });
+      let pending = !force ? inFlightSessions.get(key) : undefined;
+      if (!pending) {
+        pending = (
+          bridge.call("agent_profile.account.sessions", {
+            profile,
+            since: targetSince,
+          }) as Promise<{ sessions: SessionRun[] }>
+        ).then((reply) => reply.sessions ?? []);
+        inFlightSessions.set(key, pending);
+      }
+      const current = pending;
+      void current
+        .then((runs) => {
+          storeSessionRuns(key, runs);
+          if (inFlightSessions.get(key) === current)
+            inFlightSessions.delete(key);
+          if (!mountedRef.current) return;
+          setLoadingKeys((prev) => {
+            if (!prev.has(key)) return prev;
+            const next = new Set(prev);
+            next.delete(key);
+            return next;
+          });
+          setCacheVersion((v) => v + 1);
+        })
+        .catch((e: Error) => {
+          if (inFlightSessions.get(key) === current)
+            inFlightSessions.delete(key);
+          if (!mountedRef.current) return;
+          setLoadingKeys((prev) => {
+            if (!prev.has(key)) return prev;
+            const next = new Set(prev);
+            next.delete(key);
+            return next;
+          });
+          setErrorByKey((prev) => {
+            const next = new Map(prev);
+            next.set(key, e.message);
+            return next;
+          });
+        });
+    },
+    [],
+  );
+
   const panes: LivePane[] = livePanes;
-  const sessions = useMemo(() => {
-    const named: Record<string, NamedSession[]> = {};
-    for (const [name, runs] of Object.entries(loaded?.runs ?? {}))
-      named[name] = sortSessions(runs.map((run) => nameSession(run, panes)));
-    return named;
-  }, [loaded, panes]);
+  const sessionStates = useMemo(() => {
+    void cacheVersion;
+    const states: Record<string, AccountSessionsState> = {};
+    for (const profile of snapshot?.profiles ?? []) {
+      if (!profile.account) continue;
+      const key = sessionCacheKey(profile.name, period, since);
+      const isExpanded = expanded.has(profile.name);
+      const cached = sessionRunsCache.get(key);
+      const isLoading = loadingKeys.has(key);
+      const err = errorByKey.get(key);
+      if (isLoading) {
+        states[profile.name] = {
+          expanded: isExpanded,
+          status: "loading",
+          sessions: cached
+            ? sortSessions(cached.map((run) => nameSession(run, panes)))
+            : [],
+        };
+      } else if (err) {
+        states[profile.name] = {
+          expanded: isExpanded,
+          status: "error",
+          sessions: [],
+          error: err,
+        };
+      } else if (cached) {
+        states[profile.name] = {
+          expanded: isExpanded,
+          status: "loaded",
+          sessions: sortSessions(cached.map((run) => nameSession(run, panes))),
+        };
+      } else {
+        states[profile.name] = {
+          expanded: isExpanded,
+          status: "idle",
+          sessions: [],
+        };
+      }
+    }
+    return states;
+  }, [
+    snapshot,
+    period,
+    since,
+    expanded,
+    loadingKeys,
+    errorByKey,
+    panes,
+    cacheVersion,
+  ]);
 
   const actions: UsageViewActions = {
-    onPeriod: setPeriod,
+    onPeriod: (nextPeriod) => {
+      setPeriod(nextPeriod);
+      for (const name of expanded) {
+        requestSessions(name, nextPeriod);
+      }
+    },
+    onToggleSessions: (name) => {
+      const opening = !expanded.has(name);
+      setExpanded((prev) => {
+        const next = new Set(prev);
+        if (next.has(name)) next.delete(name);
+        else next.add(name);
+        return next;
+      });
+      if (opening) requestSessions(name, period);
+    },
+    onRefreshSessions: (name) => {
+      setExpanded((prev) => {
+        if (prev.has(name)) return prev;
+        const next = new Set(prev);
+        next.add(name);
+        return next;
+      });
+      requestSessions(name, period, { force: true });
+    },
     onMakeDefault: (name) => {
       void bridge
         .call("settings.profiles.get")
@@ -454,8 +753,27 @@ export function UsageView({ onClose }: { onClose: () => void }) {
             ...(state.chain ? { chain: state.chain } : {}),
           });
         })
-        .then(() => load())
-        .catch((e: Error) => setError(e.message));
+        .then((updated) => {
+          const reply = updated as Partial<ProfilesReply> | null;
+          if (Array.isArray(reply?.profiles)) {
+            const next: CachedProfilesSnapshot = {
+              profiles: reply.profiles,
+              defaultName: reply.default ?? name,
+              chain: reply.chain,
+            };
+            setCachedProfiles(next);
+            if (mountedRef.current) {
+              setSnapshot(next);
+              setError(null);
+            }
+          } else {
+            return refreshMetadata();
+          }
+          return undefined;
+        })
+        .catch((e: Error) => {
+          if (mountedRef.current) setError(e.message);
+        });
     },
     onOpenSession: (session) => {
       if (!session.live) return;
@@ -503,15 +821,16 @@ export function UsageView({ onClose }: { onClose: () => void }) {
             {error}
           </p>
         ) : null}
-        {loaded ? (
+        {snapshot ? (
           <UsageViewBody
             data={{
-              profiles: loaded.profiles,
-              defaultName: loaded.defaultName,
-              chain: loaded.chain,
+              profiles: snapshot.profiles,
+              defaultName: snapshot.defaultName,
+              chain: snapshot.chain,
               board,
-              sessions,
-              switches: loaded.switches,
+              sessions: {},
+              sessionStates,
+              switches,
               period,
             }}
             actions={actions}

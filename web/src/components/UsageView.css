@@ -79,17 +79,24 @@
 
 .usage-period {
   display: flex;
-  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
   margin: 0;
   padding: 0;
   border: 0;
   font-size: 13px;
 }
 
+.usage-period-label {
+  color: var(--muted);
+}
+
 .usage-period label {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  cursor: pointer;
 }
 
 .usage-cards {
@@ -146,9 +153,96 @@
   font-weight: 500;
 }
 
+.usage-badge.is-limit {
+  background: color-mix(in srgb, var(--red) 16%, transparent);
+  color: var(--red);
+}
+
 .usage-meters {
   display: grid;
   gap: 6px;
+}
+
+.usage-sessions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.usage-sessions-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 8px;
+}
+
+.usage-sessions-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 2px 8px 2px 4px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.usage-sessions-toggle:hover,
+.usage-sessions-toggle:focus-visible {
+  border-color: var(--accent);
+}
+
+.usage-sessions-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.usage-sessions-summary {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-sessions-refresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.usage-sessions-refresh:hover,
+.usage-sessions-refresh:focus-visible {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.usage-sessions-status {
+  font-size: 12px;
+}
+
+.usage-sessions-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .usage-sessions h4,

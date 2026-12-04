@@ -720,3 +720,78 @@ async fn an_account_profile_signs_in_and_out() {
     assert_eq!(report["sessions"][0]["session_id"], "s-1");
     assert_eq!(report["sessions"][0]["tokens"], Value::Null);
 }
+
+#[tokio::test]
+async fn switches_and_usage_do_not_read_settings() {
+    struct FailSettingsHost;
+    impl ProfileRpcHost for FailSettingsHost {
+        fn read_settings(&self) -> HostFuture<'_, Result<Value, String>> {
+            Box::pin(async { Err("settings should not be read".into()) })
+        }
+        fn agent_get<'a>(&'a self, _: &'a str) -> HostFuture<'a, Option<Value>> {
+            Box::pin(async { None })
+        }
+        fn conversation_session<'a>(&'a self, _: &'a str) -> HostFuture<'a, Option<String>> {
+            Box::pin(async { None })
+        }
+        fn conversation_model<'a>(&'a self, _: &'a str) -> HostFuture<'a, Option<String>> {
+            Box::pin(async { None })
+        }
+        fn restart_process<'a>(&'a self, _: &'a str) -> HostFuture<'a, Restart> {
+            Box::pin(async { Restart::ok() })
+        }
+        fn restart_terminal<'a>(
+            &'a self,
+            _: &'a str,
+            _: Option<&'a str>,
+        ) -> HostFuture<'a, Restart> {
+            Box::pin(async { Restart::ok() })
+        }
+        fn transcript_tail<'a>(&'a self, _: &'a str) -> HostFuture<'a, Option<String>> {
+            Box::pin(async { None })
+        }
+        fn typed_launch<'a>(
+            &'a self,
+            _: &'a str,
+            _: LaunchSpec,
+        ) -> HostFuture<'a, Result<String, String>> {
+            Box::pin(async { Ok(String::new()) })
+        }
+        fn send_conversation<'a>(
+            &'a self,
+            _: &'a str,
+            _: &'a str,
+        ) -> HostFuture<'a, Result<(), String>> {
+            Box::pin(async { Ok(()) })
+        }
+        fn prompt_terminal<'a>(
+            &'a self,
+            _: &'a str,
+            _: &'a str,
+        ) -> HostFuture<'a, Result<(), String>> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let context = ProfileRpcContext {
+        store: store_with(None),
+        now: Arc::new(system_ms),
+        home: temp.path().to_path_buf(),
+        logins: Arc::new(roamgate_accounts::Logins::new(
+            roamgate_accounts::Endpoints::default(),
+            "agy",
+        )),
+        usage: None,
+        connection_id: None,
+    };
+    let host = FailSettingsHost;
+    let empty = Map::new();
+    let usage = handle_profile_rpc("agent_profile.account.usage", &empty, &host, &context)
+        .await
+        .unwrap();
+    assert_eq!(usage, json!({"accounts": []}));
+    let switches = handle_profile_rpc("agent_profile.account.switches", &empty, &host, &context)
+        .await
+        .unwrap();
+    assert_eq!(switches, json!({"switches": []}));
+}

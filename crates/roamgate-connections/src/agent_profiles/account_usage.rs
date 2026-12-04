@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::SystemTime;
 
-use roamgate_accounts::sessions::{RunPane, SessionRun, SessionRuns};
+use roamgate_accounts::sessions::{RunPane, SessionRuns};
 use roamgate_accounts::{AccountAgent, session_roots};
 use roamgate_agents::files::{AgentEnv, LocalSessionFiles, SessionFiles};
 use roamgate_agents::token_usage::{
@@ -213,40 +213,76 @@ fn digest_of(path: &Path) -> Option<Arc<Digest>> {
     Some(digest)
 }
 
-/// A Claude session's transcript: `<projects>/*/<id>.jsonl` under the
-/// user's projects or an account's own.
-fn claude_transcript(home: &Path, data_root: &Path, id: &str) -> Option<PathBuf> {
-    let name = format!("{id}.jsonl");
-    let config = std::env::var_os("CLAUDE_CONFIG_DIR")
-        .map(PathBuf::from)
+/// Resolved transcript paths, verified to still exist on each hit so moved
+/// or removed files fall back to discovery.
+type TranscriptKey = (PathBuf, PathBuf, Option<PathBuf>, String, String);
+
+static TRANSCRIPT_PATHS: LazyLock<Mutex<HashMap<TranscriptKey, PathBuf>>> =
+    LazyLock::new(Default::default);
+
+fn cached_transcript(key: &TranscriptKey) -> Option<PathBuf> {
+    let path = TRANSCRIPT_PATHS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(key)
+        .cloned()?;
+    if path.is_file() {
+        return Some(path);
+    }
+    TRANSCRIPT_PATHS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(key);
+    None
+}
+
+fn remember_transcript(key: TranscriptKey, path: PathBuf) {
+    let mut cache = TRANSCRIPT_PATHS.lock().unwrap_or_else(|e| e.into_inner());
+    if cache.len() >= 1024 {
+        cache.clear();
+    }
+    cache.insert(key, path);
+}
+
+/// Every Claude project directory under the user's config and the accounts'
+/// own session roots, listed once per report rather than once per session.
+fn claude_project_dirs(
+    home: &Path,
+    data_root: &Path,
+    claude_config_dir: Option<&Path>,
+) -> Vec<PathBuf> {
+    let config = claude_config_dir
+        .map(Path::to_path_buf)
         .unwrap_or_else(|| home.join(".claude"));
     std::iter::once(config.join("projects"))
         .chain(session_roots(data_root, AccountAgent::Claude))
         .filter_map(|root| std::fs::read_dir(root).ok())
         .flat_map(|entries| entries.filter_map(Result::ok))
-        .map(|entry| entry.path().join(&name))
+        .map(|entry| entry.path())
+        .collect()
+}
+
+fn claude_transcript_in(project_dirs: &[PathBuf], id: &str) -> Option<PathBuf> {
+    let name = format!("{id}.jsonl");
+    project_dirs
+        .iter()
+        .map(|dir| dir.join(&name))
         .find(|path| path.is_file())
 }
 
-async fn transcript(home: &Path, data_root: &Path, run: &SessionRun) -> Option<PathBuf> {
-    match run.agent.as_str() {
-        "claude" => claude_transcript(home, data_root, &run.session_id),
-        "codex" => {
-            let files = LocalSessionFiles {
-                env: AgentEnv {
-                    home: home.to_path_buf(),
-                    vars: std::env::vars().collect(),
-                },
-            };
-            files
-                .find_codex_session_by_id(&run.session_id)
-                .await
-                .ok()
-                .flatten()
-                .map(|file| PathBuf::from(file.path))
-        }
-        _ => None,
-    }
+async fn codex_transcript(home: &Path, session_id: &str) -> Option<PathBuf> {
+    let files = LocalSessionFiles {
+        env: AgentEnv {
+            home: home.to_path_buf(),
+            vars: std::env::vars().collect(),
+        },
+    };
+    files
+        .find_codex_session_by_id(session_id)
+        .await
+        .ok()
+        .flatten()
+        .map(|file| PathBuf::from(file.path))
 }
 
 fn timestamp(record: &Map<String, Value>) -> Option<i64> {
@@ -269,38 +305,132 @@ pub fn tokens_between(text: &str, from: i64, to: i64) -> Option<Value> {
 
 /// The sessions that ran on an account within `[from, to]`, each with the
 /// tokens its transcript records during its runs there. Each transcript is
-/// read once (and again only once it changed), off the async workers.
+/// located once and read once (and again only once it changed), off the
+/// async workers.
 pub async fn sessions_report(home: &Path, profile: &Value, from: i64, to: i64) -> Value {
     let data_root = data_root_for(home);
     let (Some(id), agent) = (profile_account_id(profile), profile_agent(profile)) else {
         return json!({"sessions": []});
     };
-    let runs = SessionRuns::new(&data_root).on_account(agent, id, from, to);
-    // Each session's transcript, found once for all its runs.
+    let (agent_owned, id_owned, runs_root) = (agent.to_owned(), id.to_owned(), data_root.clone());
+    let runs = tokio::task::spawn_blocking(move || {
+        SessionRuns::new(&runs_root).on_account(&agent_owned, &id_owned, from, to)
+    })
+    .await
+    .unwrap_or_default();
+    if runs.is_empty() {
+        return json!({"sessions": []});
+    }
+    let home_buf = home.to_path_buf();
+    let claude_config = std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from);
+    // Deduplicate `(agent, session_id)` pairs once across all runs.
     let mut paths: HashMap<(String, String), Option<PathBuf>> = HashMap::new();
+    let mut codex_ids: Vec<String> = Vec::new();
+    let mut claude_ids: Vec<String> = Vec::new();
     for run in &runs {
-        let key = (run.agent.clone(), run.session_id.clone());
-        if let std::collections::hash_map::Entry::Vacant(entry) = paths.entry(key) {
-            entry.insert(transcript(home, &data_root, run).await);
+        let pair = (run.agent.clone(), run.session_id.clone());
+        if paths.contains_key(&pair) {
+            continue;
+        }
+        paths.insert(pair, None);
+        match run.agent.as_str() {
+            "claude" => claude_ids.push(run.session_id.clone()),
+            "codex" => codex_ids.push(run.session_id.clone()),
+            _ => {}
         }
     }
-    let windows: Vec<(Option<PathBuf>, i64, i64)> = runs
+    // Check cached Codex paths off the async worker before falling back to
+    // directory search for cache misses.
+    if !codex_ids.is_empty() {
+        let (home_for_codex, root_for_codex, cfg_for_codex) =
+            (home_buf.clone(), data_root.clone(), claude_config.clone());
+        let (hits, misses) = tokio::task::spawn_blocking(move || {
+            let mut hits = Vec::new();
+            let mut misses = Vec::new();
+            for session_id in codex_ids {
+                let cache_key = (
+                    home_for_codex.clone(),
+                    root_for_codex.clone(),
+                    cfg_for_codex.clone(),
+                    "codex".to_owned(),
+                    session_id.clone(),
+                );
+                if let Some(hit) = cached_transcript(&cache_key) {
+                    hits.push((session_id, hit));
+                } else {
+                    misses.push(session_id);
+                }
+            }
+            (hits, misses)
+        })
+        .await
+        .unwrap_or_default();
+        for (session_id, hit) in hits {
+            paths.insert(("codex".to_owned(), session_id), Some(hit));
+        }
+        for session_id in misses {
+            let found = codex_transcript(home, &session_id).await;
+            if let Some(ref path) = found {
+                let cache_key = (
+                    home_buf.clone(),
+                    data_root.clone(),
+                    claude_config.clone(),
+                    "codex".to_owned(),
+                    session_id.clone(),
+                );
+                remember_transcript(cache_key, path.clone());
+            }
+            paths.insert(("codex".to_owned(), session_id), found);
+        }
+    }
+    let windows: Vec<(String, String, i64, i64)> = runs
         .iter()
         .map(|run| {
-            let path = paths
-                .get(&(run.agent.clone(), run.session_id.clone()))
-                .cloned()
-                .flatten();
             let start = run.started_at.max(from);
             let end = run.ended_at.unwrap_or(to).min(to);
-            (path, start, end)
+            (run.agent.clone(), run.session_id.clone(), start, end)
         })
         .collect();
     let counted = tokio::task::spawn_blocking(move || {
+        if !claude_ids.is_empty() {
+            let mut uncached_claude = Vec::new();
+            for session_id in claude_ids {
+                let cache_key = (
+                    home_buf.clone(),
+                    data_root.clone(),
+                    claude_config.clone(),
+                    "claude".to_owned(),
+                    session_id.clone(),
+                );
+                if let Some(hit) = cached_transcript(&cache_key) {
+                    paths.insert(("claude".to_owned(), session_id), Some(hit));
+                } else {
+                    uncached_claude.push(session_id);
+                }
+            }
+            if !uncached_claude.is_empty() {
+                let project_dirs =
+                    claude_project_dirs(&home_buf, &data_root, claude_config.as_deref());
+                for session_id in uncached_claude {
+                    if let Some(found) = claude_transcript_in(&project_dirs, &session_id) {
+                        let cache_key = (
+                            home_buf.clone(),
+                            data_root.clone(),
+                            claude_config.clone(),
+                            "claude".to_owned(),
+                            session_id.clone(),
+                        );
+                        remember_transcript(cache_key, found.clone());
+                        paths.insert(("claude".to_owned(), session_id), Some(found));
+                    }
+                }
+            }
+        }
         windows
             .into_iter()
-            .map(|(path, start, end)| {
-                let digest = path.as_deref().and_then(digest_of);
+            .map(|(agent, session_id, start, end)| {
+                let path = paths.get(&(agent, session_id)).and_then(Option::as_deref);
+                let digest = path.and_then(digest_of);
                 let tokens = digest
                     .as_deref()
                     .and_then(|digest| digest.tokens_between(start, end));
@@ -398,6 +528,38 @@ mod tests {
         assert_eq!(session["tokens"]["input_tokens"], 7);
         assert_eq!(session["ended_at"], Value::Null);
         assert_eq!(session["pane"], Value::Null);
+    }
+
+    #[tokio::test]
+    async fn cached_transcript_path_rediscovers_a_moved_file() {
+        if std::env::var_os("ROAMGATE_DATA_ROOT").is_some()
+            || std::env::var_os("CLAUDE_CONFIG_DIR").is_some()
+        {
+            return;
+        }
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path();
+        let id = "33333333-3333-4333-8333-333333333333";
+        let first_dir = home.join(".claude/projects/-first");
+        let second_dir = home.join(".claude/projects/-second");
+        std::fs::create_dir_all(&first_dir).unwrap();
+        std::fs::create_dir_all(&second_dir).unwrap();
+        let first_path = first_dir.join(format!("{id}.jsonl"));
+        let second_path = second_dir.join(format!("{id}.jsonl"));
+        std::fs::write(&first_path, line("2026-11-26T10:00:00.000Z", 10, 4)).unwrap();
+        let profile = json!({"name": "Work", "agent": "claude", "account": {"id": "work"}});
+        let at = |text: &str| parse_iso_millis(text).unwrap();
+        record_session(home, id, &profile, at("2026-11-26T09:00:00.000Z"));
+        let from = at("2026-11-26T00:00:00.000Z");
+        let to = at("2026-11-27T00:00:00.000Z");
+        let first = sessions_report(home, &profile, from, to).await;
+        assert_eq!(first["sessions"][0]["tokens"]["input_tokens"], 10);
+        // Move the transcript to another project directory and update its tokens.
+        std::fs::remove_file(&first_path).unwrap();
+        std::fs::write(&second_path, line("2026-11-26T10:00:00.000Z", 25, 9)).unwrap();
+        let moved = sessions_report(home, &profile, from, to).await;
+        assert_eq!(moved["sessions"][0]["tokens"]["input_tokens"], 25);
+        assert_eq!(moved["sessions"][0]["tokens"]["output_tokens"], 9);
     }
 
     #[test]

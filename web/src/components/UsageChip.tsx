@@ -1,12 +1,17 @@
 import { Gauge } from "lucide-react";
 import { useEffect, useState } from "react";
+import type { AccountChain } from "../../../shared/agentProfiles";
+import { setCachedProfiles, useAccountUsage } from "../accountUsage";
 import { bridge } from "../api";
-import { useAccountUsage } from "../accountUsage";
 import { chipText, type UsageProfile } from "../usageView";
 import { openUsageView } from "../usageViewOpen";
 import "./UsageView.css";
 
-type Profiles = { profiles: UsageProfile[]; default: string };
+type Profiles = {
+  profiles: UsageProfile[];
+  default: string;
+  chain?: AccountChain;
+};
 
 /** How long the chip keeps the profiles it read before reading them again
  * on the next usage push (never on a timer). */
@@ -61,7 +66,15 @@ export function UsageChip({ compact = false }: { compact?: boolean }) {
       .call("settings.profiles.get")
       .then((result) => {
         if (!live) return;
-        setProfiles(result as Profiles);
+        const parsed = result as Profiles;
+        setProfiles(parsed);
+        if (Array.isArray(parsed?.profiles)) {
+          setCachedProfiles({
+            profiles: parsed.profiles,
+            defaultName: parsed.default ?? "",
+            chain: parsed.chain,
+          });
+        }
         setReadAt(Date.now());
       })
       .catch(() => {
