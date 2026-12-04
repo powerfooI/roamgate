@@ -1,11 +1,14 @@
 import { inIsolatedChild } from "../testIsolated";
 import { expect, test } from "bun:test";
 import * as React from "react";
+import type { AccountUsage, AccountUsageBoard } from "../accountUsage";
+import type { SessionProfile } from "../sessionProfiles";
+import type { SessionAccount } from "../sessionAccounts";
 
 if (
   inIsolatedChild(
     import.meta.path,
-    "the profile menu's account usage in an isolated browser runtime",
+    "the profile menu's redesigned sections and account states in an isolated browser runtime",
     "ROAMGATE_PROFILE_MENU_DOM_TEST",
     30_000,
   )
@@ -21,6 +24,7 @@ if (
     Node: browser.Node,
     Event: browser.Event,
     MouseEvent: browser.MouseEvent,
+    KeyboardEvent: browser.KeyboardEvent,
     localStorage: browser.localStorage,
     sessionStorage: browser.sessionStorage,
     IS_REACT_ACT_ENVIRONMENT: true,
@@ -30,32 +34,156 @@ if (
       configurable: true,
       writable: true,
     });
+
   const { profileMenu } = await import("./ProfileChip");
   const { ActionsMenu } = await import("./ActionsMenu");
-  const { profileMenuFixture } = await import("../usageViewFixture");
   const { createRoot } = await import("react-dom/client");
 
-  test("each account's row says its 5h and weekly use, the header the session's, and the Usage view is one click away", async () => {
-    const now = new Date("2026-11-27T12:00:00Z");
-    const calls: string[] = [];
-    const { data, board } = profileMenuFixture(now.getTime());
-    const { header, groups } = profileMenu({
-      data,
-      current: "work",
-      usage: "",
-      limitResets: null,
-      switching: false,
-      board,
-      close: () => calls.push("close"),
-      actions: {
-        retry: () => calls.push("retry"),
-        run: (name) => calls.push(`run ${name}`),
-        pin: () => calls.push("pin"),
-        move: (name) => calls.push(`move ${name}`),
-        openUsage: () => calls.push("usage"),
+  const NOW = new Date("2026-11-27T12:00:00Z");
+
+  function reading(
+    agent: string,
+    id: string,
+    windows: [string, number, number][],
+    extra: Partial<AccountUsage> = {},
+  ): AccountUsage {
+    const at = (hours: number) =>
+      new Date(NOW.getTime() + hours * 3_600_000).toISOString();
+    return {
+      agent,
+      id,
+      status: "fresh",
+      source: "roamgate",
+      usage: {
+        windows: windows.map(([label, utilization, hours]) => ({
+          label,
+          utilization,
+          resets_at: at(hours),
+        })),
       },
-      now,
-    });
+      ...extra,
+    };
+  }
+
+  function buildFixture(): {
+    data: SessionProfile;
+    board: AccountUsageBoard;
+    account: SessionAccount;
+  } {
+    const board = new Map<string, AccountUsage>(
+      [
+        reading("claude", "saunier", [
+          ["5h", 34, 2],
+          ["7d", 61, 70],
+        ]),
+        reading("claude", "work", [
+          ["5h", 98, 1],
+          ["7d", 86, 40],
+        ]),
+        reading(
+          "claude",
+          "perso",
+          [
+            // Stale reading from before the clauth login expired: must not show.
+            ["5h", 20, 2],
+            ["7d", 40, 80],
+          ],
+          { status: "auth_expired", source: "clauth" },
+        ),
+        reading("claude", "capped", [
+          ["5h", 100, 3],
+          ["7d", 72, 60],
+        ]),
+        reading("codex", "codex", [
+          ["5h", 0, 3],
+          ["7d", 0, 40],
+        ]),
+        reading("agy", "own", [
+          ["5h gemini models", 16, 1],
+          ["7d gemini models", 11, 100],
+        ]),
+      ].map((usage) => [`${usage.agent}/${usage.id}`, usage]),
+    );
+    const data: SessionProfile = {
+      session_id: "11111111-2222-4333-8444-555555555555",
+      owner: "conversation",
+      profile: "Claude",
+      default: "Claude",
+      pinned: false,
+      profiles: [
+        { name: "Claude", agent: "claude", label: "Claude", default: true },
+        { name: "Proxy", agent: "claude", label: "GLM 5p3", default: false },
+        {
+          name: "work",
+          agent: "claude",
+          label: "work",
+          default: false,
+          account: { id: "work", auth: "signed_in" },
+        },
+        {
+          name: "perso",
+          agent: "claude",
+          label: "perso",
+          default: false,
+          // Still looks signed_in on disk because clauth manages the file,
+          // while usage board carries clauth's auth_expired status.
+          account: { id: "perso", auth: "signed_in" },
+        },
+        {
+          name: "capped",
+          agent: "claude",
+          label: "capped",
+          default: false,
+          account: { id: "capped", auth: "signed_in" },
+        },
+        {
+          name: "draft",
+          agent: "claude",
+          label: "draft",
+          default: false,
+          account: { id: "draft", auth: "not_ready" },
+        },
+        {
+          name: "SaunierSPA",
+          agent: "claude",
+          label: "SaunierSPA",
+          default: false,
+          account: { id: "saunier", auth: "signed_in" },
+        },
+        {
+          name: "codex",
+          agent: "codex",
+          label: "codex",
+          default: false,
+          account: { id: "codex", auth: "signed_in" },
+        },
+        { name: "Agy", agent: "agy", label: "Agy", default: false },
+      ],
+    };
+    const account: SessionAccount = {
+      connection_id: "local",
+      pane_id: "p1",
+      session_id: data.session_id!,
+      agent: "claude",
+      account: "SaunierSPA",
+      via: "clauth",
+    };
+    return { data, board, account };
+  }
+
+  async function renderMenu(
+    menu: ReturnType<typeof profileMenu>,
+    fn: (helpers: {
+      container: HTMLElement;
+      group: (title: string) => Element;
+      row: (label: string, scope?: ParentNode) => HTMLButtonElement;
+      meters: (scope: ParentNode) => {
+        label: string | null;
+        now: string | null;
+        level: string | null;
+      }[];
+    }) => Promise<void>,
+  ) {
     const container = document.createElement("div");
     document.body.append(container);
     const root = createRoot(container);
@@ -64,63 +192,385 @@ if (
         <ActionsMenu
           x={0}
           y={0}
-          header={header}
-          groups={groups}
+          header={menu.header}
+          groups={menu.groups}
+          className="profile-menu"
           onClose={() => {}}
         />,
       ),
     );
+    const group = (title: string) => {
+      const found = [...container.querySelectorAll(".context-menu-group")].find(
+        (each) =>
+          each.querySelector(".context-menu-group-title")?.textContent ===
+            title ||
+          each.querySelector(
+            ".context-menu-disclosure .context-menu-item-label",
+          )?.textContent === title,
+      );
+      if (!found) throw new Error(`Group not found: ${title}`);
+      return found;
+    };
+    const row = (label: string, scope: ParentNode = container) => {
+      const found = [
+        ...scope.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+      ].find(
+        (item) =>
+          item.querySelector(".context-menu-item-label")?.textContent === label,
+      );
+      if (!found) throw new Error(`Menu item not found: ${label}`);
+      return found;
+    };
+    const meters = (scope: ParentNode) =>
+      [...scope.querySelectorAll('[role="meter"]')].map((meter) => ({
+        label: meter.getAttribute("aria-label"),
+        now: meter.getAttribute("aria-valuenow"),
+        level: meter.closest(".usage-meter")!.getAttribute("data-level"),
+      }));
     try {
-      const meters = (scope: Element) =>
-        [...scope.querySelectorAll('[role="meter"]')].map((meter) => ({
-          label: meter.getAttribute("aria-label"),
-          now: meter.getAttribute("aria-valuenow"),
-          level: meter.closest(".usage-meter")!.getAttribute("data-level"),
-        }));
-      // The session's own account, under the header: its 5h and 7d bars.
-      const head = container.querySelector(".context-menu-header")!;
-      expect(meters(head)).toEqual([
-        { label: "work 5h", now: "34", level: "ok" },
-        { label: "work 7d", now: "61", level: "ok" },
-      ]);
-      expect(head.querySelector(".usage-meter-reset")!.textContent).toMatch(
-        /^resets /,
-      );
-      const row = (label: string) =>
-        [...container.querySelectorAll('[role="menuitem"]')].find(
-          (item) =>
-            item.querySelector(".context-menu-item-label")?.textContent ===
-            label,
-        )!;
-      const perso = row("Move to perso");
-      expect(
-        perso.querySelector(".context-menu-item-detail")!.textContent,
-      ).toBe("signed in");
-      expect(meters(perso)).toEqual([
-        { label: "perso 5h", now: "96", level: "high" },
-        { label: "perso 7d", now: "40", level: "ok" },
-      ]);
-      expect(
-        [...perso.querySelectorAll(".usage-meter-value")].map(
-          (value) => value.textContent,
-        ),
-      ).toEqual(["96%", "40%"]);
-      // Every window in the row's tooltip.
-      expect(perso.getAttribute("title")).toContain("5h: 96%");
-      expect(meters(row("Run with: codex"))[1]).toEqual({
-        label: "codex 7d",
-        now: "88",
-        level: "warn",
-      });
-      // A profile without an account has no bars.
-      expect(meters(row("Run with: Claude"))).toEqual([]);
-      await React.act(async () =>
-        (row("Open the Usage view") as HTMLElement).click(),
-      );
-      expect(calls).toContain("usage");
+      await fn({ container, group, row, meters });
     } finally {
       await React.act(async () => root.unmount());
       container.remove();
     }
+  }
+
+  test("renders each redesigned section clearly in chat mode with no duplicate usage bars", async () => {
+    const calls: string[] = [];
+    const { data, board, account } = buildFixture();
+    const menu = profileMenu({
+      data,
+      current: "Claude",
+      usage: "",
+      account,
+      limitResets: null,
+      switching: false,
+      board,
+      close: () => calls.push("close"),
+      actions: {
+        retry: () => calls.push("retry"),
+        run: (name, afterLimit) => calls.push(`run ${name} ${afterLimit}`),
+        pin: (pinned) => calls.push(`pin ${pinned}`),
+        move: (name) => calls.push(`move ${name}`),
+        openUsage: () => calls.push("usage"),
+      },
+      now: NOW,
+    });
+
+    await renderMenu(menu, async ({ container, group, row, meters }) => {
+      // 1. Header ("Running now"): shows agent, account, who chose it, and the ONLY full bars.
+      const head = container.querySelector(".context-menu-header")!;
+      expect(head.querySelector("strong")!.textContent).toBe("Running now");
+      expect(head.querySelector("small")!.textContent).toBe(
+        "Claude on SaunierSPA (chosen by clauth)",
+      );
+      expect(meters(head)).toEqual([
+        { label: "SaunierSPA 5h", now: "34", level: "ok" },
+        { label: "SaunierSPA 7d", now: "61", level: "ok" },
+      ]);
+      expect(head.querySelector(".usage-meter-reset")!.textContent).toMatch(
+        /^resets /,
+      );
+
+      // 2. "Continue this conversation on…": ONLY Claude accounts (never Codex/Agy/Proxy).
+      const continueGroup = group("Continue this conversation on…");
+      expect(
+        continueGroup.querySelector(".context-menu-group-desc")!.textContent,
+      ).toBe("Same conversation, another Claude account.");
+      const continueLabels = [
+        ...continueGroup.querySelectorAll(".context-menu-item-label"),
+      ].map((el) => el.textContent);
+      expect(continueLabels).toEqual([
+        "SaunierSPA",
+        "work",
+        "perso",
+        "capped",
+        "draft",
+        "Keep this conversation on SaunierSPA",
+      ]);
+
+      // Current account: bullet, "current", compact "34% · 61%", disabled.
+      const currentRow = row("SaunierSPA", continueGroup);
+      expect(currentRow.disabled).toBe(true);
+      expect(currentRow.querySelector(".profile-menu-dot")!.textContent).toBe(
+        "●",
+      );
+      expect(currentRow.querySelector(".profile-menu-state")!.textContent).toBe(
+        "current",
+      );
+      expect(
+        currentRow.querySelector(".profile-menu-compact-usage")!.textContent,
+      ).toBe("34% · 61%");
+
+      // Account near its limit (>=95% red, 7d >=80% warn): clickable move action.
+      const workRow = row("work", continueGroup);
+      expect(workRow.disabled).toBe(false);
+      expect(workRow.querySelector(".profile-menu-state")!.textContent).toBe(
+        "near its limit",
+      );
+      expect(
+        workRow.querySelector(".profile-menu-compact-usage")!.textContent,
+      ).toBe("98% · 86%");
+      expect(
+        [...workRow.querySelectorAll(".profile-menu-usage-pct")].map((el) =>
+          el.getAttribute("data-level"),
+        ),
+      ).toEqual(["high", "warn"]);
+      expect(workRow.getAttribute("title")).toContain("5h: 98%");
+
+      // Expired clauth login: "signed out: sign in again", disabled, no stale percentages.
+      const persoRow = row("perso", continueGroup);
+      expect(persoRow.disabled).toBe(true);
+      expect(persoRow.querySelector(".profile-menu-state")!.textContent).toBe(
+        "signed out: sign in again",
+      );
+      expect(persoRow.querySelector(".profile-menu-compact-usage")).toBeNull();
+
+      // At its limit (100%): "at its limit (resets …)", disabled.
+      const cappedRow = row("capped", continueGroup);
+      expect(cappedRow.disabled).toBe(true);
+      expect(
+        cappedRow.querySelector(".profile-menu-state")!.textContent,
+      ).toMatch(/^at its limit \(resets .+\)$/);
+
+      // Not ready: "not ready", disabled.
+      const draftRow = row("draft", continueGroup);
+      expect(draftRow.disabled).toBe(true);
+      expect(draftRow.querySelector(".profile-menu-state")!.textContent).toBe(
+        "not ready",
+      );
+
+      // Pin toggle below the account list.
+      const pinRow = row("Keep this conversation on SaunierSPA", continueGroup);
+      expect(pinRow.disabled).toBe(false);
+      expect(pinRow.querySelector(".profile-menu-item-sub")!.textContent).toBe(
+        "Automatic switching won't move it.",
+      );
+
+      // 3. "Hand it to another agent…" (chat mode): lists Codex and Agy with compact usage.
+      const handoffGroup = group("Hand it to another agent…");
+      expect(
+        handoffGroup.querySelector(".context-menu-group-desc")!.textContent,
+      ).toBe("The conversation carries over; the agent changes.");
+      const codexRow = row("Codex (codex)", handoffGroup);
+      expect(codexRow.disabled).toBe(false);
+      expect(
+        codexRow.querySelector(".profile-menu-compact-usage")!.textContent,
+      ).toBe("0% · 0%");
+      const agyRow = row("Agy", handoffGroup);
+      expect(agyRow.disabled).toBe(false);
+      expect(
+        agyRow.querySelector(".profile-menu-compact-usage")!.textContent,
+      ).toBe("16% · 11%");
+
+      // 4. "Start a new session with…": collapsed by default; expanding shows every profile with NO bars.
+      const startGroup = group("Start a new session with…");
+      const disclosure = row("Start a new session with…", startGroup);
+      expect(disclosure.getAttribute("aria-expanded")).toBe("false");
+      expect(
+        disclosure.querySelector(".context-menu-disclosure-desc")!.textContent,
+      ).toBe("Restarts the agent; the conversation starts fresh.");
+      expect(startGroup.querySelector(".context-menu-subitems")).toBeNull();
+
+      await React.act(async () => disclosure.click());
+      expect(calls).toEqual([]);
+      expect(disclosure.getAttribute("aria-expanded")).toBe("true");
+      const subitems = startGroup.querySelector(".context-menu-subitems")!;
+      expect(
+        [...subitems.querySelectorAll(".context-menu-item-label")].map(
+          (el) => el.textContent,
+        ),
+      ).toEqual([
+        "Claude",
+        "Proxy",
+        "work",
+        "perso",
+        "capped",
+        "draft",
+        "SaunierSPA",
+        "codex",
+        "Agy",
+      ]);
+      // Zero bars and zero compact usage inside "Start a new session with…".
+      expect(meters(startGroup)).toEqual([]);
+      expect(
+        startGroup.querySelectorAll(".profile-menu-compact-usage").length,
+      ).toBe(0);
+
+      // 5. Assert NO account appears twice with usage bars anywhere in the menu.
+      // Only the header's two bars exist in the entire menu.
+      expect(meters(container)).toEqual(meters(head));
+      // Every account appears at most once with compact usage across the whole menu.
+      const compactRows = [
+        ...container.querySelectorAll(".context-menu-item"),
+      ].filter((el) => el.querySelector(".profile-menu-compact-usage"));
+      const compactNames = compactRows.map(
+        (el) => el.querySelector(".context-menu-item-label")!.textContent,
+      );
+      expect(new Set(compactNames).size).toBe(compactNames.length);
+
+      // 6. Verify actions map to the right RPC callbacks.
+      await React.act(async () => workRow.click());
+      expect(calls).toContain("move work");
+
+      await React.act(async () => pinRow.click());
+      expect(calls).toContain("pin true");
+
+      await React.act(async () => agyRow.click());
+      expect(calls).toContain("run Agy false");
+
+      await React.act(async () => row("Proxy", subitems).click());
+      expect(calls).toContain("run Proxy false");
+
+      // 7. Bottom link: "Usage of all accounts" with shortcut.
+      const usageRow = row("Usage of all accounts");
+      expect(
+        usageRow.querySelector(".context-menu-item-detail")!.textContent,
+      ).toBeTruthy();
+      await React.act(async () => usageRow.click());
+      expect(calls).toContain("usage");
+    });
+  });
+
+  test("terminal mode disables agent handoff with a muted explanation line", async () => {
+    const { data, board, account } = buildFixture();
+    const menu = profileMenu({
+      data: { ...data, owner: "terminal" },
+      current: "Claude",
+      usage: "",
+      account,
+      limitResets: null,
+      switching: false,
+      board,
+      close: () => {},
+      actions: {
+        retry: () => {},
+        run: () => {},
+        pin: () => {},
+        move: () => {},
+        openUsage: () => {},
+      },
+      now: NOW,
+    });
+
+    await renderMenu(menu, async ({ group }) => {
+      const handoffGroup = group("Hand it to another agent…");
+      expect(
+        handoffGroup.querySelector(".context-menu-group-desc")!.textContent,
+      ).toBe("Only chat sessions can change agent.");
+      expect(handoffGroup.querySelectorAll('[role="menuitem"]').length).toBe(0);
+    });
+  });
+
+  test("shows pinned state, signed_out/needs_relogin auth, and usage-limit Retry without duplicating bars", async () => {
+    const calls: string[] = [];
+    const { data, board } = buildFixture();
+    const signedOutData: SessionProfile = {
+      ...data,
+      owner: "conversation",
+      profile: "work",
+      pinned: true,
+      profiles: data.profiles.map((each) =>
+        each.name === "perso"
+          ? { ...each, account: { id: "perso", auth: "needs_relogin" } }
+          : each.name === "codex"
+            ? { ...each, account: { id: "codex", auth: "signed_out" } }
+            : each,
+      ),
+    };
+    const menu = profileMenu({
+      data: signedOutData,
+      current: "work",
+      usage: "",
+      limitResets: "5:20 PM",
+      switching: false,
+      board,
+      close: () => calls.push("close"),
+      actions: {
+        retry: () => calls.push("retry"),
+        run: (name, afterLimit) => calls.push(`run ${name} ${afterLimit}`),
+        pin: (pinned) => calls.push(`pin ${pinned}`),
+        move: (name) => calls.push(`move ${name}`),
+        openUsage: () => calls.push("usage"),
+      },
+      now: NOW,
+    });
+
+    await renderMenu(menu, async ({ container, group, row, meters }) => {
+      const head = container.querySelector(".context-menu-header")!;
+      expect(head.querySelector("small")!.textContent).toBe(
+        "Claude on work (pinned)",
+      );
+
+      // Usage limit group has Retry and NO duplicate usage bars.
+      const limitGroup = group("Usage limit · resets 5:20 PM");
+      expect(meters(limitGroup)).toEqual([]);
+      const retryRow = row("Retry with work", limitGroup);
+      await React.act(async () => retryRow.click());
+      expect(calls).toContain("retry");
+
+      // Only the header has full usage bars even during a usage limit.
+      expect(meters(container)).toEqual(meters(head));
+
+      // Pin toggle offers Unpin when already pinned.
+      const unpinRow = row("Unpin from work");
+      await React.act(async () => unpinRow.click());
+      expect(calls).toContain("pin false");
+
+      // Both needs_relogin (perso) and signed_out (codex) show "signed out: sign in again" and are disabled.
+      const persoRow = row("perso", group("Continue this conversation on…"));
+      expect(persoRow.disabled).toBe(true);
+      expect(persoRow.querySelector(".profile-menu-state")!.textContent).toBe(
+        "signed out: sign in again",
+      );
+      const codexRow = row("Codex (codex)", group("Hand it to another agent…"));
+      expect(codexRow.disabled).toBe(true);
+      expect(codexRow.querySelector(".profile-menu-state")!.textContent).toBe(
+        "signed out: sign in again",
+      );
+    });
+  });
+
+  test("shows '(the default)' in header and honors chatMode fallback when owner is absent", async () => {
+    const { data, board } = buildFixture();
+    const defaultWork: SessionProfile = {
+      ...data,
+      owner: undefined,
+      profile: "work",
+      default: "work",
+      pinned: false,
+    };
+    const menu = profileMenu({
+      data: defaultWork,
+      current: "work",
+      usage: "",
+      chatMode: true,
+      limitResets: null,
+      switching: false,
+      board,
+      close: () => {},
+      actions: {
+        retry: () => {},
+        run: () => {},
+        pin: () => {},
+        move: () => {},
+        openUsage: () => {},
+      },
+      now: NOW,
+    });
+
+    await renderMenu(menu, async ({ container, group }) => {
+      const head = container.querySelector(".context-menu-header")!;
+      expect(head.querySelector("small")!.textContent).toBe(
+        "Claude on work (the default)",
+      );
+      const handoffGroup = group("Hand it to another agent…");
+      expect(
+        handoffGroup.querySelector(".context-menu-group-desc")!.textContent,
+      ).toBe("The conversation carries over; the agent changes.");
+      expect(
+        handoffGroup.querySelectorAll('[role="menuitem"]').length,
+      ).toBeGreaterThan(0);
+    });
   });
 }

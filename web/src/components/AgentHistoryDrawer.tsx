@@ -428,6 +428,7 @@ export function AgentHistoryDrawer({
       paneId={pane.pane_id}
       enabled={isConversationAgent(pane.agent)}
       agentStatus={pane.agent_status}
+      chatMode={!!paneChat}
       onError={(message) =>
         store.notify({
           kind: "error",

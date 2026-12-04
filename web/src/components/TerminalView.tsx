@@ -4646,6 +4646,7 @@ export function TerminalView({
             // Every profile's model in the terminal; over a chat, its
             // header says it.
             showModel={!chatShown}
+            chatMode={chatShown}
             onError={(message) =>
               store.notify({
                 kind: "error",
@@ -4742,6 +4743,7 @@ export function TerminalView({
               enabled
               agentStatus={pane.agent_status}
               showModel
+              chatMode={false}
               onError={(message) =>
                 store.notify({
                   kind: "error",

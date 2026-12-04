@@ -71,6 +71,13 @@
   padding: 2px 9px 3px;
 }
 
+.context-menu-group-desc {
+  padding: 0 9px 5px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
 .context-menu-group.is-danger .context-menu-group-title {
   color: var(--danger-text);
   opacity: 0.72;
@@ -106,6 +113,21 @@
   background: transparent;
 }
 
+.context-menu-item-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.context-menu-item-leading {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
 .context-menu-item-label {
   min-width: 0;
   overflow: hidden;
@@ -114,9 +136,51 @@
 }
 
 .context-menu-item-detail {
-  margin-left: 12px;
+  flex: 0 1 auto;
+  margin-left: 8px;
   color: var(--muted);
   font-size: 11px;
+}
+
+.context-menu-disclosure {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+}
+
+.context-menu-disclosure-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+
+.context-menu-disclosure-chevron {
+  flex: none;
+  color: var(--muted);
+  transition: transform 120ms ease;
+}
+
+.context-menu-disclosure[aria-expanded="true"]
+  .context-menu-disclosure-chevron {
+  transform: rotate(90deg);
+}
+
+.context-menu-disclosure-desc {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.35;
+  white-space: normal;
+}
+
+.context-menu-subitems {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 2px 0 2px 10px;
+  margin: 2px 0 0 11px;
+  border-left: 1px solid var(--border-soft);
 }
 
 /* A row with a second line under it (an account's usage bars): it takes

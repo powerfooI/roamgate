@@ -105,7 +105,7 @@ if (
       chip.container.remove();
     }
 
-    // The menu header: "Now: Claude on work (clauth)", with work's bars.
+    // The menu header: "Claude on work (chosen by clauth)", with work's bars.
     const board = profileMenuFixture(Date.parse("2026-11-27T12:00:00Z")).board;
     const { header } = profileMenu({
       data: plain,
@@ -125,7 +125,8 @@ if (
       },
       now: new Date("2026-11-27T12:00:00Z"),
     });
-    expect(header.subtitle).toBe("Now: Claude on work (clauth)");
+    expect(header.title).toBe("Running now");
+    expect(header.subtitle).toBe("Claude on work (chosen by clauth)");
     expect(header.extra).toBeTruthy();
 
     // An agent list row: a small tag with the account.
@@ -215,7 +216,7 @@ if (
       { ...data, profile: "Claude" },
     );
     expect(agy.chip).toBe("Agy");
-    expect(agy.header.subtitle).toBe("Now: Agy");
+    expect(agy.header.subtitle).toBe("Agy");
 
     // Codex on its account.
     const codex = await chipAndHeader(
@@ -223,7 +224,7 @@ if (
       { ...data, profile: "codex" },
     );
     expect(codex.chip).toBe("Codex");
-    expect(codex.header.subtitle).toBe("Now: Codex");
+    expect(codex.header.subtitle).toBe("Codex");
     const codexWork = await chipAndHeader(
       { agent: "codex", account: "codex-work" },
       { ...data, profile: "Claude" },
@@ -236,7 +237,7 @@ if (
       { ...data, profile: "work" },
     );
     expect(work.chip).toBe("Claude · work");
-    expect(work.header.subtitle).toBe("Now: Claude on work");
+    expect(work.header.subtitle).toBe("Claude on work");
     expect(work.header.extra).toBeTruthy();
 
     // A Claude session moved to agy (switch_agent): its profile is still
@@ -246,7 +247,7 @@ if (
       { ...data, profile: "work", label: "Claude" },
     );
     expect(moved.chip).toBe("Agy");
-    expect(moved.header.subtitle).toBe("Now: Agy");
+    expect(moved.header.subtitle).toBe("Agy");
     expect(moved.header.extra).toBeUndefined();
   });
 }

@@ -1,4 +1,11 @@
-import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { ChevronRight } from "lucide-react";
 import { observeClampedContextMenu } from "./contextMenuPosition";
 
 export type ActionsMenuItem = {
@@ -6,18 +13,35 @@ export type ActionsMenuItem = {
   label: string;
   danger?: boolean;
   disabled?: boolean;
+  /** Optional leading icon or indicator before the label. */
+  leading?: ReactNode;
+  /** Right-aligned plain-text detail (shortcut, label). */
   detail?: string;
-  /** A second line under the row (an account's usage bars). */
+  /** Right-aligned rich metadata (status badge, compact usage readout). */
+  meta?: ReactNode;
+  /** A second line under the row (explanation, usage bars). */
   extra?: ReactNode;
+  /** Extra class name for row-specific styling. */
+  className?: string;
   /** The row's tooltip. */
   title?: string;
   action: () => void;
 };
 
 export type ActionsMenuGroup = {
+  key?: string;
   label: string;
+  /** Optional one-line explanation under the group heading. */
+  description?: string;
+  /** Omit the group heading (for a standalone footer action). */
+  hideTitle?: boolean;
+  /** Collapsible disclosure section (expands in place without closing). */
+  collapsible?: boolean;
+  /** Initial collapsed state when `collapsible` is true (default true). */
+  defaultCollapsed?: boolean;
   items: ActionsMenuItem[];
   danger?: boolean;
+  className?: string;
 };
 
 // Shared anchored popup menu (right-click, long-press, keyboard, toolbar).
@@ -28,6 +52,7 @@ export function ActionsMenu({
   y,
   header,
   groups,
+  className,
   onClose,
 }: {
   x: number;
@@ -39,17 +64,36 @@ export function ActionsMenu({
     extra?: ReactNode;
   };
   groups: ActionsMenuGroup[];
+  className?: string;
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const [expanded, setExpanded] = useState<Record<string, boolean>>(() => {
+    const initial: Record<string, boolean> = {};
+    for (const group of groups) {
+      if (group.collapsible) {
+        initial[group.key ?? group.label] = group.defaultCollapsed === false;
+      }
+    }
+    return initial;
+  });
 
   useEffect(() => {
     const previousFocus = document.activeElement as HTMLElement | null;
     const close = () => onCloseRef.current();
     const onDown = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) close();
+    };
+    const onScroll = (e: Event) => {
+      if (
+        ref.current &&
+        e.target instanceof Node &&
+        ref.current.contains(e.target)
+      )
+        return;
+      close();
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" || e.key === "Tab") {
@@ -81,7 +125,7 @@ export function ActionsMenu({
     const t = setTimeout(() => {
       window.addEventListener("mousedown", onDown);
       window.addEventListener("keydown", onKey);
-      window.addEventListener("scroll", close, true);
+      window.addEventListener("scroll", onScroll, true);
       ref.current
         ?.querySelector<HTMLButtonElement>("[role='menuitem']:not(:disabled)")
         ?.focus();
@@ -90,7 +134,7 @@ export function ActionsMenu({
       clearTimeout(t);
       window.removeEventListener("mousedown", onDown);
       window.removeEventListener("keydown", onKey);
-      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("scroll", onScroll, true);
       if (previousFocus?.isConnected) {
         previousFocus.focus({ preventScroll: true });
       }
@@ -103,10 +147,40 @@ export function ActionsMenu({
     return observeClampedContextMenu(menu, { left: x, top: y });
   }, [x, y]);
 
+  const renderItem = (item: ActionsMenuItem) => (
+    <button
+      key={item.key}
+      type="button"
+      className={`context-menu-item${item.danger ? " is-danger" : ""}${item.extra ? " has-extra" : ""}${item.className ? ` ${item.className}` : ""}`}
+      title={item.title}
+      role="menuitem"
+      disabled={item.disabled}
+      onClick={() => {
+        onClose();
+        item.action();
+      }}
+    >
+      <span className="context-menu-item-main">
+        {item.leading ? (
+          <span className="context-menu-item-leading">{item.leading}</span>
+        ) : null}
+        <span className="context-menu-item-label">{item.label}</span>
+      </span>
+      {item.meta ? (
+        <span className="context-menu-item-detail">{item.meta}</span>
+      ) : item.detail ? (
+        <span className="context-menu-item-detail">{item.detail}</span>
+      ) : null}
+      {item.extra ? (
+        <span className="context-menu-item-extra">{item.extra}</span>
+      ) : null}
+    </button>
+  );
+
   return (
     <div
       ref={ref}
-      className={`context-menu ${header ? "context-menu--grouped" : ""}`}
+      className={`context-menu${header ? " context-menu--grouped" : ""}${className ? ` ${className}` : ""}`}
       style={{ position: "fixed", left: x, top: y, zIndex: 1000 }}
       role="menu"
     >
@@ -119,38 +193,71 @@ export function ActionsMenu({
           ) : null}
         </div>
       ) : null}
-      {groups.map((group) => (
-        <div
-          key={group.label}
-          className={`context-menu-group ${group.danger ? "is-danger" : ""}`}
-        >
-          {groups.length > 1 ? (
-            <div className="context-menu-group-title">{group.label}</div>
-          ) : null}
-          {group.items.map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              className={`context-menu-item ${item.danger ? "is-danger" : ""}${item.extra ? " has-extra" : ""}`}
-              title={item.title}
-              role="menuitem"
-              disabled={item.disabled}
-              onClick={() => {
-                onClose();
-                item.action();
-              }}
-            >
-              <span className="context-menu-item-label">{item.label}</span>
-              {item.detail ? (
-                <span className="context-menu-item-detail">{item.detail}</span>
-              ) : null}
-              {item.extra ? (
-                <span className="context-menu-item-extra">{item.extra}</span>
-              ) : null}
-            </button>
-          ))}
-        </div>
-      ))}
+      {groups.map((group) => {
+        const groupKey = group.key ?? group.label;
+        const isOpen = group.collapsible
+          ? (expanded[groupKey] ?? group.defaultCollapsed === false)
+          : true;
+        return (
+          <div
+            key={groupKey}
+            className={`context-menu-group${group.danger ? " is-danger" : ""}${group.className ? ` ${group.className}` : ""}`}
+          >
+            {group.collapsible ? (
+              <>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="context-menu-item context-menu-disclosure"
+                  aria-expanded={isOpen}
+                  onClick={() =>
+                    setExpanded((prev) => ({
+                      ...prev,
+                      [groupKey]: !(
+                        prev[groupKey] ?? group.defaultCollapsed === false
+                      ),
+                    }))
+                  }
+                >
+                  <span className="context-menu-disclosure-head">
+                    <span className="context-menu-item-label">
+                      {group.label}
+                    </span>
+                    <ChevronRight
+                      size={14}
+                      className="context-menu-disclosure-chevron"
+                      aria-hidden="true"
+                    />
+                  </span>
+                  {group.description ? (
+                    <span className="context-menu-disclosure-desc">
+                      {group.description}
+                    </span>
+                  ) : null}
+                </button>
+                {isOpen ? (
+                  <div className="context-menu-subitems">
+                    {group.items.map(renderItem)}
+                  </div>
+                ) : null}
+              </>
+            ) : (
+              <>
+                {!group.hideTitle &&
+                (groups.length > 1 || group.description) ? (
+                  <div className="context-menu-group-title">{group.label}</div>
+                ) : null}
+                {group.description ? (
+                  <div className="context-menu-group-desc">
+                    {group.description}
+                  </div>
+                ) : null}
+                {group.items.map(renderItem)}
+              </>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }

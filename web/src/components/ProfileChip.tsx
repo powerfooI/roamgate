@@ -1,27 +1,46 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Cpu, Gauge, TriangleAlert } from "lucide-react";
+import { Cpu, Gauge, Pin, TriangleAlert } from "lucide-react";
 import { shortModelName } from "../../../shared/agentModels";
 import { ModelLabel } from "./ModelChip";
 import type { ConnectionClient } from "../api";
 import {
   activeLimit,
   modelTitle,
+  type OfferedProfile,
   resetTime,
   retrySession,
+  type SessionProfile,
   usageSummary,
   useSessionProfile,
 } from "../sessionProfiles";
-import { ActionsMenu, type ActionsMenuGroup } from "./ActionsMenu";
+import {
+  ActionsMenu,
+  type ActionsMenuGroup,
+  type ActionsMenuItem,
+} from "./ActionsMenu";
 import { UsageMeter } from "./UsageMeter";
-import { type AccountUsageBoard, useAccountUsage } from "../accountUsage";
-import { authWords, type MenuMeter, menuMeter } from "../usageView";
+import {
+  type AccountUsage,
+  type AccountUsageBoard,
+  type UsageWindow,
+  useAccountUsage,
+} from "../accountUsage";
+import {
+  isOwnAgy,
+  menuMeter,
+  OWN_AGY_KEY,
+  readingWords,
+  resetWords,
+  type WarnLevel,
+  warnLevel,
+} from "../usageView";
 import { openUsageView } from "../usageViewOpen";
-import type { SessionProfile } from "../sessionProfiles";
 import { useLimitPause } from "../limitPauses";
 import { shortcutLabel } from "../shortcutPreferences";
 import {
   accountTitle,
+  agentName,
   runningWords,
   type SessionAccount,
   sessionAccountOf,
@@ -34,11 +53,10 @@ import "./ProfileChip.css";
  * row: a chip with its model when it is not the default (so the user sees
  * what they spend on), or with `showModel` the model it runs whatever the
  * profile (a terminal's, whose chat header does not say it; a lone
- * profile's chip then only says it), a "Run with:" menu for the other
- * profiles, and,
+ * profile's chip then only says it), an account/profile menu, and,
  * when the session stopped on a usage limit, "Limit · 5:20 PM" (the whole
- * message in its title; its menu offers Retry and Continue with each
- * profile) and a short "Use <profile>" for the likeliest one.
+ * message in its title; its menu offers Retry and switching accounts)
+ * and a short "Use <profile>" for the likeliest one.
  */
 export function ProfileChip({
   client,
@@ -46,6 +64,7 @@ export function ProfileChip({
   enabled,
   agentStatus,
   showModel = false,
+  chatMode,
   onError,
 }: {
   client: ConnectionClient;
@@ -55,6 +74,8 @@ export function ProfileChip({
   agentStatus: string | undefined;
   /** Say the model the session runs (the pane shows its terminal). */
   showModel?: boolean;
+  /** Whether the pane is currently in chat (conversation) mode. */
+  chatMode?: boolean;
   onError?: (message: string) => void;
 }) {
   const profile = useSessionProfile(client, paneId, enabled, agentStatus);
@@ -133,6 +154,7 @@ export function ProfileChip({
     current,
     usage: usage ?? "",
     account,
+    chatMode,
     limitResets: limit ? resets : null,
     switching: !!profile.switching,
     close: () => setMenu(null),
@@ -239,6 +261,7 @@ function ProfileMenu({
       x={x}
       y={y}
       header={header}
+      className="profile-menu"
       onClose={onClose}
       groups={groups}
     />
@@ -253,6 +276,8 @@ export type ProfileMenuInput = {
   usage: string;
   /** The account the session runs on, as the server says it. */
   account?: SessionAccount;
+  /** Fallback chat-mode indicator when `data.owner` is absent. */
+  chatMode?: boolean;
   /** The usage limit's reset time when the session stopped on one ("" for
    * none known), null when it did not. */
   limitResets: string | null;
@@ -269,32 +294,208 @@ export type ProfileMenuInput = {
   now?: Date;
 };
 
-/** An account's usage in a menu row: its 5h and 7d bars (the Usage
- * view's meters, compact), or why there is no reading. */
-function AccountBars({
+type PeriodWindow = { period: "5h" | "7d"; window: UsageWindow };
+
+const PERIODS = ["5h", "7d"] as const;
+
+function isLiveWindow(window: UsageWindow, nowMs: number) {
+  if (!window.resets_at) return true;
+  const at = Date.parse(window.resets_at);
+  return Number.isNaN(at) || at > nowMs;
+}
+
+/** The board reading for a profile: an account's, or the user's own agy. */
+function usageForProfile(
+  board: AccountUsageBoard,
+  profile: OfferedProfile,
+): AccountUsage | undefined {
+  if (profile.account)
+    return board.get(`${profile.agent}/${profile.account.id}`);
+  return isOwnAgy(profile) ? board.get(OWN_AGY_KEY) : undefined;
+}
+
+/** Tightest live 5h and 7d windows from a reading, preserving each period label. */
+function periodWindows(
+  usage: AccountUsage | undefined,
+  nowMs: number,
+): { live: UsageWindow[]; periods: PeriodWindow[] } {
+  const live = (usage?.usage?.windows ?? []).filter((window) =>
+    isLiveWindow(window, nowMs),
+  );
+  const periods: PeriodWindow[] = [];
+  for (const period of PERIODS) {
+    let tightest: UsageWindow | null = null;
+    for (const window of live) {
+      if (window.label !== period && !window.label.startsWith(`${period} `))
+        continue;
+      if (!tightest || window.utilization > tightest.utilization)
+        tightest = window;
+    }
+    if (tightest) periods.push({ period, window: tightest });
+  }
+  return { live, periods };
+}
+
+function isExpiredAuth(
+  auth: string | undefined,
+  usage: AccountUsage | undefined,
+): boolean {
+  return (
+    auth === "signed_out" ||
+    auth === "needs_relogin" ||
+    usage?.status === "auth_expired"
+  );
+}
+
+function isNotReadyAuth(auth: string | undefined): boolean {
+  return !!auth && auth !== "signed_in" && auth !== "unknown";
+}
+
+type CompactPart = { label: string; text: string; utilization: number };
+type CompactUsage = { parts: CompactPart[]; level: WarnLevel };
+type RowState = {
+  text: string;
+  tone: "current" | "warn" | "high" | "muted";
+  alert?: boolean;
+};
+
+type AccountRowInfo = {
+  unusable: boolean;
+  state?: RowState;
+  compact?: CompactUsage;
+  title?: string;
+};
+
+function buildCompact(periods: PeriodWindow[]): CompactUsage | undefined {
+  if (!periods.length) return undefined;
+  const both = periods.length === 2;
+  const parts = periods.map(({ period, window }) => ({
+    label: period,
+    text: both
+      ? `${Math.round(window.utilization)}%`
+      : `${period} ${Math.round(window.utilization)}%`,
+    utilization: window.utilization,
+  }));
+  const top = Math.max(...periods.map(({ window }) => window.utilization));
+  return { parts, level: warnLevel(top) };
+}
+
+/** Plain-word status and compact 5h/7d usage for an account menu row. */
+function accountRowInfo(
+  profile: OfferedProfile,
+  usage: AccountUsage | undefined,
+  now: Date,
+  isCurrent: boolean,
+): AccountRowInfo {
+  const auth = profile.account?.auth;
+  if (isExpiredAuth(auth, usage)) {
+    return {
+      unusable: true,
+      state: {
+        text: isCurrent
+          ? "current · signed out: sign in again"
+          : "signed out: sign in again",
+        tone: "warn",
+        alert: true,
+      },
+      title: "Signed out: sign in again",
+    };
+  }
+  if (isNotReadyAuth(auth)) {
+    return {
+      unusable: true,
+      state: {
+        text: isCurrent ? "current · not ready" : "not ready",
+        tone: "muted",
+      },
+      title: "Not ready",
+    };
+  }
+  const { live, periods } = periodWindows(usage, now.getTime());
+  const compact = buildCompact(periods);
+  const title = menuMeter(usage, now)?.title;
+  const atLimitWindows = live.filter((window) => window.utilization >= 100);
+  const atLimit = atLimitWindows.length > 0 || !!usage?.usage?.limit_reached;
+  if (atLimit) {
+    const resetSource = atLimitWindows.length > 0 ? atLimitWindows : live;
+    const soonest = resetSource
+      .map((window) => window.resets_at)
+      .filter((at): at is string => !!at && !Number.isNaN(Date.parse(at)))
+      .sort((a, b) => Date.parse(a) - Date.parse(b))[0];
+    const reset = resetWords(soonest, now);
+    const limitText = reset ? `at its limit (${reset})` : "at its limit";
+    return {
+      unusable: true,
+      state: {
+        text: isCurrent ? `current · ${limitText}` : limitText,
+        tone: "high",
+      },
+      compact,
+      title,
+    };
+  }
+  if (isCurrent) {
+    return {
+      unusable: false,
+      state: { text: "current", tone: "current" },
+      compact,
+      title,
+    };
+  }
+  if (compact?.level === "high") {
+    return {
+      unusable: false,
+      state: { text: "near its limit", tone: "high" },
+      compact,
+      title,
+    };
+  }
+  return {
+    unusable: false,
+    compact,
+    title,
+  };
+}
+
+/** The header's full 5h and 7d usage bars (the only bars in the menu). */
+function HeaderUsage({
   name,
-  meter,
+  auth,
+  usage,
   now,
 }: {
   name: string;
-  meter: MenuMeter;
+  auth: string | undefined;
+  usage: AccountUsage | undefined;
   now: Date;
 }) {
-  if (!meter.bars.length)
+  if (isExpiredAuth(auth, usage)) {
     return (
-      <span className="profile-menu-usage-note" data-level={meter.level}>
-        {meter.text}
+      <span className="profile-menu-state is-warn">
+        <TriangleAlert size={12} aria-hidden="true" />
+        <span>signed out: sign in again</span>
       </span>
     );
+  }
+  if (isNotReadyAuth(auth)) {
+    return <span className="profile-menu-state is-muted">not ready</span>;
+  }
+  if (!usage) return null;
+  const { periods } = periodWindows(usage, now.getTime());
+  if (!periods.length) {
+    const words = readingWords(usage);
+    if (!words || usage.status === "fresh") return null;
+    return <span className="profile-menu-usage-note">{words}</span>;
+  }
   return (
     <>
-      {meter.bars.map((bar) => (
+      {periods.map(({ period, window }) => (
         <UsageMeter
-          key={bar.label}
+          key={period}
           profile={name}
-          label={bar.label}
-          utilization={bar.utilization}
-          resetsAt={bar.resets_at}
+          label={period}
+          utilization={window.utilization}
+          resetsAt={window.resets_at}
           compact
           now={now}
         />
@@ -303,34 +504,109 @@ function AccountBars({
   );
 }
 
-/** An account profile's usage, from the shared board: the row's second
- * line and its tooltip (every window). */
-function accountUsage(
-  board: AccountUsageBoard,
-  profile: { name: string; agent: string; account?: { id: string } },
-  now: Date,
-): { extra?: React.ReactNode; title?: string } {
-  if (!profile.account) return {};
-  const meter = menuMeter(
-    board.get(`${profile.agent}/${profile.account.id}`),
-    now,
+/** Right-side status badge and compact "5h% · 7d%" readout for a menu row. */
+function AccountRowMeta({ info }: { info: AccountRowInfo }) {
+  if (!info.state && !info.compact) return null;
+  return (
+    <span className="profile-menu-row-meta">
+      {info.state ? (
+        <span className={`profile-menu-state is-${info.state.tone}`}>
+          {info.state.alert ? (
+            <TriangleAlert size={12} aria-hidden="true" />
+          ) : null}
+          <span>{info.state.text}</span>
+        </span>
+      ) : null}
+      {info.compact ? (
+        <span
+          className="profile-menu-compact-usage"
+          data-level={info.compact.level}
+        >
+          {info.compact.parts.map((part, index) => (
+            <span key={part.label}>
+              {index > 0 ? (
+                <span className="profile-menu-usage-sep"> · </span>
+              ) : null}
+              <span
+                className="profile-menu-usage-pct"
+                data-level={warnLevel(part.utilization)}
+              >
+                {part.text}
+              </span>
+            </span>
+          ))}
+        </span>
+      ) : null}
+    </span>
   );
-  if (!meter) return {};
-  return {
-    extra: <AccountBars name={profile.name} meter={meter} now={now} />,
-    title: meter.title,
-  };
 }
 
-/** The profile menu: its header (the session's profile, and its account's
- * usage when it runs on one) and its groups (the limit's choices, the
- * account moves and every profile to run with, each account with its 5h
- * and weekly use, and the Usage view). */
+/** How another agent's profile reads in "Hand it to another agent…". */
+function otherAgentLabel(profile: OfferedProfile): string {
+  const agent = agentName(profile.agent);
+  if (!profile.account && profile.name.toLowerCase() === agent.toLowerCase())
+    return agent;
+  if (profile.name === agent) return agent;
+  return `${agent} (${profile.name})`;
+}
+
+/** Subtitle for the "Running now" header: agent, account, and who chose it. */
+function headerSubtitle(
+  data: SessionProfile,
+  current: string,
+  currentProfile: OfferedProfile | undefined,
+  account: SessionAccount | undefined,
+  usage: string,
+): string {
+  let base: string;
+  if (account) {
+    const agent = agentName(account.agent);
+    const repeats =
+      !!account.account &&
+      account.account.toLowerCase() === agent.toLowerCase() &&
+      account.via !== "clauth";
+    base =
+      account.account && !repeats ? `${agent} on ${account.account}` : agent;
+  } else if (currentProfile?.account) {
+    const agent = agentName(currentProfile.agent);
+    const repeats = currentProfile.name.toLowerCase() === agent.toLowerCase();
+    base = repeats ? agent : `${agent} on ${currentProfile.name}`;
+  } else {
+    base = current;
+  }
+  const isDefault =
+    current === data.default &&
+    (!account || currentProfile?.agent === account.agent);
+  let why = "";
+  if (account?.via === "clauth") {
+    why = data.pinned ? "chosen by clauth, pinned" : "chosen by clauth";
+  } else if (data.pinned) {
+    why = "pinned";
+  } else if (isDefault) {
+    why = "the default";
+  }
+  const suffix = why ? ` (${why})` : "";
+  return `${base}${suffix}${usage ? ` · ${usage}` : ""}`;
+}
+
+/**
+ * The profile menu:
+ * - Header ("Running now"): current agent/account, who chose it, and the ONLY
+ *   full 5h/7d usage bars in the menu.
+ * - "Usage limit" (when stopped on a limit): Retry action without duplicating bars.
+ * - "Continue this conversation on…": same-agent accounts with compact 5h · 7d
+ *   percentages, plain-word states, and the pin toggle below.
+ * - "Hand it to another agent…": other agents' profiles in chat mode, or a
+ *   muted note in terminal mode.
+ * - "Start a new session with…": collapsible submenu of every profile, no bars.
+ * - Bottom link: "Usage of all accounts" with shortcut.
+ */
 export function profileMenu({
   data,
   current,
   usage,
   account,
+  chatMode,
   limitResets,
   switching,
   board,
@@ -341,111 +617,249 @@ export function profileMenu({
   header: { title: string; subtitle: string; extra?: React.ReactNode };
   groups: ActionsMenuGroup[];
 } {
-  const others = data.profiles.filter((each) => each.name !== current);
   const limit = limitResets !== null;
   const resets = limitResets ?? "";
   const currentProfile = data.profiles.find((each) => each.name === current);
-  const usageOf = (profile: {
-    name: string;
-    agent: string;
-    account?: { id: string };
-  }) => accountUsage(board, profile, now);
-  const anyAccount = data.profiles.some((each) => each.account);
+  const runningAgent = account?.agent ?? currentProfile?.agent ?? "claude";
+  const runningAccountName = account
+    ? account.account
+    : currentProfile?.account || (currentProfile && isOwnAgy(currentProfile))
+      ? currentProfile.name
+      : null;
+  const isChatMode =
+    data.owner !== undefined
+      ? data.owner === "conversation"
+      : (chatMode ?? false);
+
+  // Header account & usage (the ONLY full bars in the menu).
+  const onProfile = account
+    ? ((account.account
+        ? data.profiles.find(
+            (each) =>
+              each.name === account.account && each.agent === account.agent,
+          )
+        : undefined) ??
+      (account.agent === "agy"
+        ? data.profiles.find((each) => isOwnAgy(each))
+        : undefined))
+    : currentProfile;
+  const headerUsage = onProfile
+    ? usageForProfile(board, onProfile)
+    : account?.agent === "agy"
+      ? board.get(OWN_AGY_KEY)
+      : undefined;
+  const headerAuth = onProfile?.account?.auth;
+  const headerBarName =
+    onProfile?.name ??
+    account?.account ??
+    (account ? agentName(account.agent) : current);
+  const headerHasExtra =
+    isExpiredAuth(headerAuth, headerUsage) ||
+    isNotReadyAuth(headerAuth) ||
+    (!!headerUsage &&
+      (periodWindows(headerUsage, now.getTime()).periods.length > 0 ||
+        (!!readingWords(headerUsage) && headerUsage.status !== "fresh")));
+
+  // Same-agent accounts for "Continue this conversation on…".
+  const hasExplicitSameAgentAccount = data.profiles.some(
+    (each) => each.agent === runningAgent && !!each.account,
+  );
+  const rawSameAgentAccounts = data.profiles.filter(
+    (each) =>
+      each.agent === runningAgent &&
+      (!!each.account || (hasExplicitSameAgentAccount && isOwnAgy(each))),
+  );
+  const isCurrentAccount = (each: OfferedProfile) =>
+    runningAccountName !== null
+      ? each.name === runningAccountName
+      : each.name === current;
+  // Place the current account first so the user sees it at the top of the list.
+  const sameAgentAccounts = [
+    ...rawSameAgentAccounts.filter(isCurrentAccount),
+    ...rawSameAgentAccounts.filter((each) => !isCurrentAccount(each)),
+  ];
+
+  // Other agents' profiles for "Hand it to another agent…".
+  const otherAgentProfiles = data.profiles.filter(
+    (each) => each.agent !== runningAgent,
+  );
+
+  const anyUsageProfile = data.profiles.some(
+    (each) => !!each.account || isOwnAgy(each),
+  );
+  const pinTarget = runningAccountName ?? current;
+
+  const pinItem: ActionsMenuItem = {
+    key: "pin",
+    leading: (
+      <Pin size={13} className="profile-menu-pin-icon" aria-hidden="true" />
+    ),
+    label: data.pinned
+      ? `Unpin from ${pinTarget}`
+      : `Keep this conversation on ${pinTarget}`,
+    extra: (
+      <span className="profile-menu-item-sub">
+        {data.pinned
+          ? "Let automatic switching move it."
+          : "Automatic switching won't move it."}
+      </span>
+    ),
+    className: "profile-menu-pin",
+    disabled: switching,
+    action: () => {
+      close();
+      actions.pin(!data.pinned);
+    },
+  };
+
   const groups: ActionsMenuGroup[] = [
     ...(limit
       ? [
           {
-            label: resets ? `Usage limit, resets ${resets}` : "Usage limit",
+            key: "usage-limit",
+            label: resets ? `Usage limit · resets ${resets}` : "Usage limit",
             items: [
               {
                 key: "retry",
-                label: `Retry with ${current}`,
-                detail: "Sends continue (the limit may be over)",
+                label: `Retry with ${runningAccountName ?? current}`,
+                extra: (
+                  <span className="profile-menu-item-sub">
+                    Sends continue (the limit may be over)
+                  </span>
+                ),
                 disabled: switching,
                 action: () => {
                   close();
                   actions.retry();
                 },
               },
-              ...others.map((each) => ({
-                key: `continue-${each.name}`,
-                label: `Continue with ${each.name}`,
-                ...(each.label !== each.name ? { detail: each.label } : {}),
-                ...usageOf(each),
-                disabled: switching,
-                action: () => {
-                  close();
-                  actions.run(each.name, !each.default);
-                },
-              })),
             ],
           },
         ]
       : []),
-    ...(anyAccount
+    ...(sameAgentAccounts.length > 0
       ? [
           {
-            label: data.pinned
-              ? `Account: pinned to ${current}`
-              : `Account: ${current}`,
+            key: "continue-on",
+            label: "Continue this conversation on…",
+            description: `Same conversation, another ${agentName(runningAgent)} account.`,
             items: [
-              {
-                key: "pin",
-                label: data.pinned ? "Unpin" : `Pin to ${current}`,
-                detail: data.pinned
-                  ? "Let the account chain move it"
-                  : "The account chain leaves it here but at the hard cap",
-                action: () => {
-                  close();
-                  actions.pin(!data.pinned);
-                },
-              },
-              ...data.profiles
-                .filter((each) => each.account && each.name !== current)
-                .map((each) => ({
+              ...sameAgentAccounts.map((each): ActionsMenuItem => {
+                const active = isCurrentAccount(each);
+                const info = accountRowInfo(
+                  each,
+                  usageForProfile(board, each),
+                  now,
+                  active,
+                );
+                return {
                   key: `move-${each.name}`,
-                  label: `Move to ${each.name}`,
-                  detail: authWords(each.account?.auth) || undefined,
-                  ...usageOf(each),
-                  disabled: switching,
+                  leading: (
+                    <span
+                      className={`profile-menu-dot${active ? " is-current" : ""}`}
+                      aria-hidden="true"
+                    >
+                      {active ? "●" : ""}
+                    </span>
+                  ),
+                  label: each.name,
+                  meta:
+                    info.state || info.compact ? (
+                      <AccountRowMeta info={info} />
+                    ) : undefined,
+                  title: info.title,
+                  className: active ? "is-current" : undefined,
+                  disabled: switching || active || info.unusable,
                   action: () => {
                     close();
                     actions.move(each.name);
                   },
-                })),
+                };
+              }),
+              pinItem,
             ],
+          },
+        ]
+      : data.pinned
+        ? [
+            {
+              key: "continue-on",
+              label: "Account pin",
+              items: [pinItem],
+            },
+          ]
+        : []),
+    ...(otherAgentProfiles.length > 0
+      ? [
+          {
+            key: "handoff-agent",
+            label: "Hand it to another agent…",
+            description: isChatMode
+              ? "The conversation carries over; the agent changes."
+              : "Only chat sessions can change agent.",
+            className: isChatMode ? undefined : "profile-menu-terminal-note",
+            items: isChatMode
+              ? otherAgentProfiles.map((each): ActionsMenuItem => {
+                  const info = accountRowInfo(
+                    each,
+                    usageForProfile(board, each),
+                    now,
+                    false,
+                  );
+                  return {
+                    key: `handoff-${each.name}`,
+                    label: otherAgentLabel(each),
+                    meta:
+                      info.state || info.compact ? (
+                        <AccountRowMeta info={info} />
+                      ) : undefined,
+                    title: info.title,
+                    disabled: switching || info.unusable,
+                    action: () => {
+                      close();
+                      actions.run(each.name, limit && !each.default);
+                    },
+                  };
+                })
+              : [],
           },
         ]
       : []),
     {
-      label: "Run with",
-      items: data.profiles.map((each) => ({
-        key: each.name,
-        label: `Run with: ${each.name}`,
-        detail:
-          each.label !== each.name
-            ? `${each.label}${each.default ? ", default" : ""}`
-            : each.default
-              ? "Default"
-              : each.account
-                ? authWords(each.account.auth) || undefined
+      key: "start-new",
+      label: "Start a new session with…",
+      description: "Restarts the agent; the conversation starts fresh.",
+      collapsible: true,
+      defaultCollapsed:
+        sameAgentAccounts.length > 0 || otherAgentProfiles.length > 0,
+      items: data.profiles.map(
+        (each): ActionsMenuItem => ({
+          key: `start-${each.name}`,
+          label: each.name,
+          detail:
+            each.label !== each.name
+              ? `${each.label}${each.default ? ", default" : ""}`
+              : each.default
+                ? "default"
                 : undefined,
-        ...usageOf(each),
-        disabled: each.name === current || switching,
-        action: () => {
-          close();
-          actions.run(each.name, false);
-        },
-      })),
+          disabled: each.name === current || switching,
+          action: () => {
+            close();
+            actions.run(each.name, false);
+          },
+        }),
+      ),
     },
-    ...(anyAccount
+    ...(anyUsageProfile
       ? [
           {
+            key: "usage-footer",
             label: "Usage",
+            hideTitle: true,
             items: [
               {
                 key: "usage-view",
-                label: "Open the Usage view",
+                label: "Usage of all accounts",
                 detail: shortcutLabel("usage.open"),
                 action: () => {
                   close();
@@ -457,33 +871,23 @@ export function profileMenu({
         ]
       : []),
   ];
-  // The account it runs on: its own, or the one clauth runs the normal
-  // configuration on (its bars too, when that is a profile here).
-  const onAccount = account?.account
-    ? data.profiles.find((each) => each.name === account.account)
-    : undefined;
-  // When the server says what it runs on, that account's bars only (an
-  // agy session never shows a Claude account's); else its profile's.
-  const own = account
-    ? onAccount
-      ? usageOf(onAccount)
-      : {}
-    : currentProfile?.account
-      ? usageOf(currentProfile)
-      : {};
-  // What runs now, said from the pane's running agent (not the profile:
-  // a conversation moved to agy runs agy whatever its profile).
-  const running = runningWords(account);
-  const runs = running
-    ? running.account
-      ? `${running.agent} on ${running.account}`
-      : running.agent
-    : current;
+
   return {
     header: {
-      title: "Profile",
-      subtitle: `Now: ${runs}${usage ? ` · ${usage}` : ""}`,
-      ...(own.extra ? { extra: own.extra } : {}),
+      title: "Running now",
+      subtitle: headerSubtitle(data, current, currentProfile, account, usage),
+      ...(headerHasExtra
+        ? {
+            extra: (
+              <HeaderUsage
+                name={headerBarName}
+                auth={headerAuth}
+                usage={headerUsage}
+                now={now}
+              />
+            ),
+          }
+        : {}),
     },
     groups,
   };

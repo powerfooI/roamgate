@@ -73,6 +73,118 @@
   font-size: 11px;
 }
 
+/* Wider grouped popup so usage bars, states, and compact readouts fit cleanly
+ * on desktop while staying within the viewport on mobile. */
+.context-menu.profile-menu {
+  width: min(340px, calc(100vw - 16px));
+}
+
+.profile-menu .context-menu-header > strong {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.55px;
+  text-transform: uppercase;
+}
+
+.profile-menu .context-menu-header > small {
+  color: var(--text-strong);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: normal;
+}
+
+.profile-menu .context-menu-item {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+
+.profile-menu .context-menu-item.is-current:disabled {
+  opacity: 0.9;
+}
+
+.profile-menu-dot {
+  width: 0.8em;
+  text-align: center;
+  font-size: 10px;
+  line-height: 1;
+  color: var(--accent);
+}
+
+.profile-menu-row-meta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.profile-menu-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  line-height: 1.25;
+}
+
+.profile-menu-state.is-current {
+  color: var(--accent);
+}
+
+.profile-menu-state.is-warn {
+  color: var(--warning-text);
+}
+
+.profile-menu-state.is-high {
+  color: var(--danger-text);
+}
+
+.profile-menu-state.is-muted {
+  color: var(--muted);
+}
+
+.profile-menu-compact-usage {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+.profile-menu-usage-sep {
+  color: var(--muted);
+}
+
+.profile-menu-usage-pct[data-level="warn"] {
+  color: var(--warning-text);
+  font-weight: 600;
+}
+
+.profile-menu-usage-pct[data-level="high"] {
+  color: var(--danger-text);
+  font-weight: 600;
+}
+
+.profile-menu-pin {
+  margin-top: 4px;
+  padding-top: 9px;
+  border-top: 1px solid var(--border-soft);
+  border-radius: 0 0 7px 7px;
+}
+
+.profile-menu-pin-icon {
+  color: var(--muted);
+}
+
+.profile-menu-item-sub {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.35;
+  white-space: normal;
+}
+
+.profile-menu-terminal-note .context-menu-group-desc {
+  padding-bottom: 2px;
+}
+
 /* The account a session runs on: "Claude · work"; on a phone the account
  * alone. */
 .profile-chip-account {

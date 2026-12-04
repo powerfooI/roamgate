@@ -260,7 +260,7 @@ if (process.env.ROAMGATE_HISTORY_DRAWER_DOM_TEST !== "1") {
       await click(button("Run with another profile"));
       expect(
         Array.from(document.body.querySelectorAll(".context-menu-item")).some(
-          (item) => item.textContent?.includes("Run with: OpenAI Luna"),
+          (item) => item.textContent?.includes("OpenAI Luna"),
         ),
       ).toBe(true);
       await render();
