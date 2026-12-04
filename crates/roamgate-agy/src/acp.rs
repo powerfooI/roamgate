@@ -230,6 +230,31 @@ struct PendingPrompt {
     blocks: Vec<Value>,
 }
 
+impl PendingPrompt {
+    fn to_value(&self) -> Value {
+        json!({
+            "uuid": self.uuid,
+            "text": self.text,
+            "images": self.images,
+            "blocks": self.blocks,
+        })
+    }
+
+    fn from_value(value: &Value) -> Option<Self> {
+        let map = value.as_object()?;
+        Some(Self {
+            uuid: js::sv(map.get("uuid")).to_owned(),
+            text: js::sv(map.get("text")).to_owned(),
+            images: map.get("images").and_then(Value::as_u64).unwrap_or(0) as usize,
+            blocks: map
+                .get("blocks")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default(),
+        })
+    }
+}
+
 /// Stateful ACP JSON-RPC 2.0 codec for `agy acp --stdio`.
 #[derive(Clone, Debug, Default)]
 pub struct AgyAcpCodec {
@@ -805,6 +830,11 @@ impl DriverCodec for AgyAcpCodec {
             "current_mode": self.current_mode,
             "context_used": self.context_used,
             "context_size": self.context_size,
+            "pending_prompts": self
+                .pending_prompts
+                .iter()
+                .map(PendingPrompt::to_value)
+                .collect::<Vec<_>>(),
         })
     }
 
@@ -854,6 +884,11 @@ impl DriverCodec for AgyAcpCodec {
             .map(str::to_owned);
         self.context_used = state.get("context_used").and_then(Value::as_u64);
         self.context_size = state.get("context_size").and_then(Value::as_u64);
+        self.pending_prompts = state
+            .get("pending_prompts")
+            .and_then(Value::as_array)
+            .map(|items| items.iter().filter_map(PendingPrompt::from_value).collect())
+            .unwrap_or_default();
     }
 
     fn message(&mut self, message: &DriverMessage) -> Vec<String> {
@@ -1414,5 +1449,44 @@ mod tests {
         });
         assert_eq!(sent.len(), 1);
         assert!(sent[0].contains("\"sessionId\":\"s-restore\""));
+    }
+
+    #[test]
+    fn save_and_restore_preserves_pending_prompts() {
+        let mut codec = AgyAcpCodec::default();
+        codec.on_start("s-pending", "/tmp");
+        codec.line(r#"{"jsonrpc":"2.0","id":"roamgate-acp-init","result":{"protocolVersion":1}}"#);
+        let _ = codec.pending_writes();
+        codec.line(
+            r#"{"jsonrpc":"2.0","id":"roamgate-acp-resume","result":{"sessionId":"s-pending"}}"#,
+        );
+        // First prompt starts a turn; second prompt buffers in pending_prompts.
+        let first = codec.message(&DriverMessage {
+            text: "First".into(),
+            uuid: "u-1".into(),
+            ..Default::default()
+        });
+        assert_eq!(first.len(), 1);
+        let buffered = codec.message(&DriverMessage {
+            text: "Queued question".into(),
+            uuid: "u-2".into(),
+            ..Default::default()
+        });
+        assert!(buffered.is_empty());
+
+        let saved = codec.save();
+        let mut restored = AgyAcpCodec::default();
+        restored.restore(&saved);
+
+        // When the first prompt completes, the buffered prompt flushes.
+        let events = restored.line(
+            r#"{"jsonrpc":"2.0","id":"roamgate-acp-prompt-1","result":{"stopReason":"end_turn"}}"#,
+        );
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0]["kind"], "result");
+        let flushed = restored.pending_writes();
+        assert_eq!(flushed.len(), 1);
+        assert!(flushed[0].contains("\"Queued question\""));
+        assert!(flushed[0].contains("\"roamgate_uuid\":\"u-2\""));
     }
 }

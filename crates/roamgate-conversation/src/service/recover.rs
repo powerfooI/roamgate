@@ -301,11 +301,12 @@ impl Inner {
             .get(pane_id)
             .cloned()
             .unwrap_or_default();
-        queued.extend(queue_of(&lease));
         let orphan = self.sessions.lock().unwrap().remove(pane_id);
         if let Some(orphan) = &orphan {
             queued.extend(orphan.take_queue());
             orphan.dispose(true);
+        } else {
+            queued.extend(queue_of(&lease));
         }
         self.drop_channel(pane_id);
         self.clear_stuck(pane_id);
@@ -357,11 +358,12 @@ impl Inner {
             .unwrap()
             .remove(pane_id)
             .unwrap_or_default();
-        queued.extend(queue_of(&lease));
         let orphan = self.sessions.lock().unwrap().remove(pane_id);
         if let Some(orphan) = &orphan {
             queued.extend(orphan.take_queue());
             orphan.dispose(true);
+        } else {
+            queued.extend(queue_of(&lease));
         }
         self.drop_channel(pane_id);
         self.clear_stuck(pane_id);
@@ -560,10 +562,11 @@ impl Inner {
             .get(pane_id)
             .cloned()
             .unwrap_or_default();
-        queued.extend(queue_of(&lease));
         let orphan = self.sessions.lock().unwrap().remove(pane_id);
         if let Some(orphan) = &orphan {
             queued.extend(orphan.take_queue());
+        } else {
+            queued.extend(queue_of(&lease));
         }
         self.log(
             "the pane holder cannot end its process; Claude restarts",

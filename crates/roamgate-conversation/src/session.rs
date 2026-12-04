@@ -132,6 +132,8 @@ pub struct SessionOptions {
     pub on_asleep: Option<Arc<dyn Fn(bool) + Send + Sync>>,
     /// Another session's message reached it.
     pub on_peer: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// The session's queued messages changed (`AgentChatQueued`), in order.
+    pub on_queue: Option<Arc<dyn Fn(Vec<Obj>) + Send + Sync>>,
     /// Stopped for being idle by a runtime before this one.
     pub asleep: bool,
     pub clock: SharedClock,
@@ -188,6 +190,7 @@ impl SessionOptions {
             on_output: None,
             on_asleep: None,
             on_peer: None,
+            on_queue: None,
             asleep: false,
             clock,
             log: None,
@@ -694,8 +697,12 @@ impl ConversationSession {
     }
 
     fn push_queue(&self, st: &mut St, fx: &mut Fx) {
-        let queue: Vec<Value> = st.queue.iter().cloned().map(Value::Object).collect();
+        let items = st.queue.clone();
+        let queue: Vec<Value> = items.iter().cloned().map(Value::Object).collect();
         self.emit(st, fx, json!({"type": "queue", "queue": queue}));
+        if let Some(on_queue) = self.o().on_queue.clone() {
+            fx.push(Box::new(move || on_queue(items)));
+        }
         self.push_status(st, fx);
     }
 

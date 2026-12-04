@@ -790,6 +790,31 @@ impl Inner {
         });
     }
 
+    /// Keeps the pane's lease queue in sync with the live session so an
+    /// unclean restart or crash never drops queued messages.
+    pub(crate) fn save_queue(&self, pane_id: &str, queue: Vec<Obj>) {
+        if self.closed() {
+            return;
+        }
+        let _guard = self.lease_lock.lock().unwrap();
+        let Some(lease) = self.lease(pane_id) else {
+            return;
+        };
+        if lease_str(&lease, "phase") != Some("conversation") {
+            return;
+        }
+        let mut next = lease;
+        if queue.is_empty() {
+            next.shift_remove("queue");
+        } else {
+            next.insert(
+                "queue".into(),
+                Value::Array(queue.into_iter().map(Value::Object).collect()),
+            );
+        }
+        self.set_lease(next);
+    }
+
     /// The pane's session, made when conversation mode owns it
     /// (`sessionFor`).
     pub(crate) fn session_for(&self, pane_id: &str) -> Result<ConversationSession, String> {
@@ -818,11 +843,6 @@ impl Inner {
                     .collect()
             })
             .unwrap_or_default();
-        if !carried.is_empty() {
-            let mut rest = lease.clone();
-            rest.shift_remove("queue");
-            self.set_lease(rest);
-        }
         let me = self.me.clone();
         let pane = pane_id.to_owned();
         let weak = |run: fn(&Arc<Inner>, &str)| {
@@ -939,6 +959,15 @@ impl Inner {
             }));
         }
         options.on_peer = Some(Arc::new(weak(|me, pane| me.note_peer(pane))));
+        {
+            let me = me.clone();
+            let pane = pane.clone();
+            options.on_queue = Some(Arc::new(move |queue: Vec<Obj>| {
+                if let Some(me) = me.upgrade() {
+                    me.save_queue(&pane, queue);
+                }
+            }));
+        }
         {
             let me = me.clone();
             let pane = pane.clone();
@@ -2578,17 +2607,16 @@ impl ConversationService {
             .collect();
         for (pane, session) in &sessions {
             let queued = session.take_queue();
-            if let Some(lease) = inner.lease(pane)
-                && !queued.is_empty()
-            {
+            if let Some(lease) = inner.lease(pane) {
                 let mut next = lease.clone();
-                let mut queue = lease
-                    .get("queue")
-                    .and_then(Value::as_array)
-                    .cloned()
-                    .unwrap_or_default();
-                queue.extend(queued.into_iter().map(Value::Object));
-                next.insert("queue".into(), Value::Array(queue));
+                if queued.is_empty() {
+                    next.shift_remove("queue");
+                } else {
+                    next.insert(
+                        "queue".into(),
+                        Value::Array(queued.into_iter().map(Value::Object).collect()),
+                    );
+                }
                 inner.set_lease(next);
             }
         }

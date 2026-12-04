@@ -550,6 +550,7 @@ impl Inner {
                     },
                 );
             }
+            self.save_queue(pane_id, Vec::new());
             if !old.stop().await {
                 resync_safe = false;
             }

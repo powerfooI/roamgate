@@ -493,6 +493,7 @@ async fn the_queue_outlives_the_runtime_and_is_sent_by_the_next_one() {
     // An SSH drop, a Herdr reconnect: the runtime is replaced.
     first.service.dispose();
     let queue = first.store.get(PANE).unwrap()["queue"].clone();
+    assert_eq!(queue.as_array().unwrap().len(), 1);
     assert_eq!(queue[0]["id"], json!("q1"));
     assert_eq!(queue[0]["text"], json!("later"));
     // Its holder polls again, from the new runtime.
@@ -515,6 +516,60 @@ async fn the_queue_outlives_the_runtime_and_is_sent_by_the_next_one() {
         .map(|message| message["message"].clone())
         .collect();
     assert_eq!(users, vec![json!({"role": "user", "content": "later"})]);
+    assert!(second.store.get(PANE).unwrap().get("queue").is_none());
+    fake.push(result_line());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_queue_is_persisted_on_each_change_and_survives_an_unclean_stop() {
+    let first = setup();
+    to_conversation(&first).await;
+    send(&first, "first", None).await.unwrap();
+    assert_eq!(
+        send(&first, "second", Some("q1")).await.unwrap(),
+        json!({"status": "queued", "id": "q1"})
+    );
+    assert_eq!(
+        send(&first, "third", Some("q2")).await.unwrap(),
+        json!({"status": "queued", "id": "q2"})
+    );
+    // Persisted immediately on the lease, without waiting for dispose().
+    let queue = first.store.get(PANE).unwrap()["queue"].clone();
+    assert_eq!(queue.as_array().unwrap().len(), 2);
+    assert_eq!(queue[0]["id"], json!("q1"));
+    assert_eq!(queue[1]["id"], json!("q2"));
+
+    assert!(first.service.edit_queued(PANE, "q1", "second, edited"));
+    let queue = first.store.get(PANE).unwrap()["queue"].clone();
+    assert_eq!(queue[0]["text"], json!("second, edited"));
+
+    assert_eq!(first.service.remove_queued(PANE, "q2")["id"], json!("q2"));
+    let queue = first.store.get(PANE).unwrap()["queue"].clone();
+    assert_eq!(queue.as_array().unwrap().len(), 1);
+    assert_eq!(queue[0]["id"], json!("q1"));
+
+    // Unclean stop: a new runtime takes over the lease store without first.service.dispose().
+    let second = setup_with(Some(first.store.clone()), None, |options| {
+        options.carried_queue_delay_ms = 0;
+    });
+    held_pane(&second.fake);
+    assert_eq!(second.service.state(PANE)["queue"][0]["id"], json!("q1"));
+    second.holders.start();
+    for _ in 0..20 {
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        settle().await;
+    }
+    let fake = second.spawner.spawned.lock().unwrap()[0].1.clone();
+    let users: Vec<Value> = fake
+        .written()
+        .into_iter()
+        .filter(|message| message.get("type") == Some(&json!("user")))
+        .map(|message| message["message"].clone())
+        .collect();
+    assert_eq!(
+        users,
+        vec![json!({"role": "user", "content": "second, edited"})]
+    );
     assert!(second.store.get(PANE).unwrap().get("queue").is_none());
     fake.push(result_line());
 }
