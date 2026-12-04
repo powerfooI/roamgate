@@ -48,8 +48,11 @@ trap 'expired=true' USR1
     : ""
 }
 mkdir "$quarantine" 2>/dev/null || fail "capture locked at $quarantine; see docs/ARCHITECTURE.md"
-cleanup() { rm -rf "$quarantine" || exit 1; }
-trap '${cooperativeTimeout ? 'trap "" USR1; ' : ""}cleanup' EXIT
+cleanup() {
+  ${cooperativeTimeout ? 'trap "" USR1' : ""}
+  rm -rf "$quarantine" || exit 1
+}
+trap cleanup EXIT
 trap 'trap - EXIT; exit 1' HUP INT TERM
 ${
   cooperativeTimeout
