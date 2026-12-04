@@ -1,8 +1,11 @@
+export const GIT_SNAPSHOT_TIMEOUT_MS = 30_000;
+
 // All writes before publication belong to one fixed, exclusively created directory.
 // In particular, a killed shell must not unlink storage still used by its child.
 export function worktreeSnapshotCommand(
   root: string,
   quote: (value: string) => string,
+  cooperativeTimeout: boolean,
 ) {
   return `
 set -eu
@@ -35,10 +38,29 @@ for directory in "$git_dir" "$(git rev-parse --git-common-dir)"; do
   esac
 done
 quarantine="$git_dir/roamgate-last-step-capture"
+${
+  cooperativeTimeout
+    ? `
+# The bridge sends USR1 to this shell alone. Arm it before creating the lock.
+expired=false
+trap 'expired=true' USR1
+`
+    : ""
+}
 mkdir "$quarantine" 2>/dev/null || fail "capture locked at $quarantine; see docs/ARCHITECTURE.md"
-cleanup() { rm -rf "$quarantine"; }
-trap cleanup EXIT
+cleanup() { rm -rf "$quarantine" || exit 1; }
+trap '${cooperativeTimeout ? 'trap "" USR1; ' : ""}cleanup' EXIT
 trap 'trap - EXIT; exit 1' HUP INT TERM
+${
+  cooperativeTimeout
+    ? `
+# A foreground command finishes before sh runs the trap. Other signals
+# may have ended an intermediate process without draining its children.
+trap 'exit 1' USR1
+[ "$expired" = false ] || exit 1
+`
+    : ""
+}
 printf '%s\\n' "$$" > "$quarantine/owner-pid"
 # Fail closed if this shell cannot enforce the per-file disk bound.
 ulimit -f 65536 || fail 'file size limits unavailable'
@@ -150,7 +172,7 @@ tree=$(git write-tree)
 git ls-tree -r -t "$tree" | awk '$2 == "tree" { trees[++count]=$3 } END { for (i=count; i>0; i--) print trees[i] }' > "$quarantine/trees"
 printf '%s\\n' "$tree" >> "$quarantine/trees"
 # This is a host-local deadline, not a promise of remote SSH termination.
-[ "$(( $(date +%s) - started ))" -lt 9 ] || fail 'capture deadline exceeded'
+[ "$(( $(date +%s) - started ))" -lt ${GIT_SNAPSHOT_TIMEOUT_MS / 1000 - 1} ] || fail 'capture deadline exceeded'
 publish() {
   while IFS= read -r oid; do
     prefix=\${oid%\${oid#??}}
@@ -165,8 +187,6 @@ publish() {
 }
 if [ -f "$quarantine/hashes" ]; then publish < "$quarantine/hashes"; fi
 publish < "$quarantine/trees"
-cleanup
-trap - EXIT
 printf '%s\\n' "$tree"
 `;
 }
