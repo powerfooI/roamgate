@@ -675,12 +675,9 @@ impl ReviewFamily {
             delivery_delay_ms: None,
             agent_search_ms: None,
         });
-        // Images of reviews discarded before.
-        let live: std::collections::HashSet<String> = service
-            .list(&json!({}))
-            .into_iter()
-            .map(|snapshot| snapshot.session.id)
-            .collect();
+        // Images of reviews discarded before (including Work, Effort and Chat
+        // reviews, which default list() omits).
+        let live = live_review_ids(&service);
         roamgate_review::images::prune_review_images(&directory, &live);
         Ok(service)
     }
@@ -1034,6 +1031,14 @@ impl CoreFamily for ReviewFamily {
     }
 }
 
+fn live_review_ids(service: &ReviewService) -> std::collections::HashSet<String> {
+    service
+        .list(&json!({"chats": true}))
+        .into_iter()
+        .map(|snapshot| snapshot.session.id)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1087,5 +1092,109 @@ mod tests {
         assert!(ranger_chat("ranger:abc"));
         assert!(!ranger_chat("ranger:"));
         assert!(!ranger_chat("claude-1"));
+    }
+
+    struct StubHost;
+
+    impl ReviewHost for StubHost {
+        fn load_diff(
+            &self,
+            _: &ReviewSession,
+            _: Option<String>,
+            _: Option<Vec<String>>,
+        ) -> Load<Value> {
+            Box::pin(async { Ok(json!({"files": [], "truncated": false})) })
+        }
+
+        fn prompt_agent(&self, _: &str, _: &str, _: String) -> Ask<()> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    #[tokio::test]
+    async fn live_review_ids_keeps_work_effort_and_chat_images() {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = ReviewStorage::open(
+            &DataContext::new(dir.path(), roamgate_base::paths::Platform::Unix, None),
+            dir.path(),
+        )
+        .unwrap();
+        let service = ReviewService::new(ReviewServiceOptions {
+            storage,
+            publish: Arc::new(|_| {}),
+            host: Arc::new(StubHost),
+            clock: Arc::new(roamgate_base::clock::TokioClock::starting_at(
+                1_767_182_400_000,
+            )),
+            session_limit: None,
+            retry_delay_ms: None,
+            delivery_delay_ms: None,
+            agent_search_ms: None,
+        });
+        let code = service
+            .open(&json!({
+                "connectionId": "local",
+                "root": "/repo",
+                "target": {"kind": "range", "base": "main", "head": "HEAD"},
+                "agent": "Claude",
+                "paneId": "w1:p1",
+            }))
+            .unwrap()
+            .session
+            .id;
+        let work = service
+            .open(&json!({
+                "connectionId": "local",
+                "root": "",
+                "target": {"kind": "work", "item": "0123456789abcdef"},
+                "agent": "AGY",
+                "paneId": "w1:p1",
+            }))
+            .unwrap()
+            .session
+            .id;
+        let effort = service
+            .open(&json!({
+                "connectionId": "local",
+                "root": "",
+                "target": {"kind": "effort", "effort": "effort-1"},
+                "agent": "AGY",
+                "paneId": "w1:p1",
+            }))
+            .unwrap()
+            .session
+            .id;
+        let chat = service
+            .open(&json!({
+                "connectionId": "local",
+                "root": "",
+                "target": {"kind": "chat", "chat": "chat-1"},
+                "agent": "AGY",
+                "paneId": "w1:p1",
+            }))
+            .unwrap()
+            .session
+            .id;
+
+        let orphan = "deadbeefcafebabe".to_owned();
+        let images = dir.path().join("images");
+        for id in [&code, &work, &effort, &chat, &orphan] {
+            let folder = images.join(id);
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join("shot.png"), b"png").unwrap();
+        }
+
+        let live = live_review_ids(&service);
+        assert!(live.contains(&code));
+        assert!(live.contains(&work));
+        assert!(live.contains(&effort));
+        assert!(live.contains(&chat));
+
+        let pruned = roamgate_review::images::prune_review_images(dir.path(), &live);
+        assert_eq!(pruned, vec![orphan.clone()]);
+        for id in [&code, &work, &effort, &chat] {
+            assert!(images.join(id).join("shot.png").exists());
+        }
+        assert!(!images.join(&orphan).exists());
     }
 }
