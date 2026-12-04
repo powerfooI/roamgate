@@ -24,6 +24,7 @@
 }
 
 .diff-commit-step {
+  flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -43,6 +44,8 @@
 
 .diff-commit-name {
   display: inline-flex;
+  align-items: center;
+  flex: 0 1 auto;
   gap: 6px;
   min-width: 0;
   padding: 2px 6px;
@@ -55,7 +58,14 @@
   overflow: hidden;
 }
 
-.diff-commit-name > span:last-child {
+.diff-commit-name > .note,
+.diff-commit-name > svg {
+  flex: none;
+  white-space: nowrap;
+}
+
+.diff-commit-subject {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

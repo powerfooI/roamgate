@@ -11,7 +11,7 @@ const sheets = await Promise.all(
   ),
 );
 
-function render(mobile: boolean) {
+function render(mobile: boolean, belowHead = false) {
   const window = new Window({ width: 390, height: 844 });
   const { document } = window;
   for (const css of sheets) {
@@ -22,10 +22,13 @@ function render(mobile: boolean) {
   const bar = `
     <div class="diff-review-views">
       <div class="diff-commit-bar">
+        <button type="button" class="diff-commit-step" aria-label="Previous commit"></button>
         <button type="button" class="diff-commit-name">
-          <span class="note">1/1 1a398396</span>
+          <span class="note">1/2 1a398396</span>
           <span class="diff-commit-subject">Phase 6: landing-review fixes</span>
+          <svg></svg>
         </button>
+        <button type="button" class="diff-commit-step" aria-label="Next commit"></button>
       </div>
       <span class="diff-review-views-status note">
         <span>Could not read the review again.</span>
@@ -36,7 +39,13 @@ function render(mobile: boolean) {
         <button type="button">Reload</button>
       </div>
     </div>`;
-  document.body.innerHTML = `
+  document.body.innerHTML = belowHead
+    ? `
+    <div class="diff-content-view${mobile ? " is-mobile" : ""}">
+      <div class="diff-content-head is-review"></div>
+      ${bar}
+    </div>`
+    : `
     <div class="diff-content-view${mobile ? " is-mobile" : ""}">
       <div class="diff-content-head is-review">
         ${mobile ? `<div class="diff-review-row">${bar}</div>` : bar}
@@ -50,22 +59,43 @@ function render(mobile: boolean) {
 }
 
 test("on a phone the commit bar wraps within the screen, its words too", async () => {
-  const page = render(true);
-  try {
-    const views = page.style(".diff-review-views");
-    expect(views.flexWrap).toBe("wrap");
-    expect(views.maxWidth).toBe("100%");
-    expect(views.flexShrink).toBe("1");
-    for (const selector of [
-      ".diff-review-changed",
-      ".diff-review-views-status",
-    ]) {
-      const banner = page.style(selector);
-      expect(banner.maxWidth).toBe("100%");
-      expect(["0", "0px"]).toContain(banner.minWidth);
-      expect(banner.whiteSpace).toBe("normal");
-      expect(page.style(`${selector} > span`).whiteSpace).toBe("normal");
+  for (const belowHead of [false, true]) {
+    const page = render(true, belowHead);
+    try {
+      const views = page.style(".diff-review-views");
+      expect(views.flexWrap).toBe("wrap");
+      expect(views.maxWidth).toBe("100%");
+      expect(views.flexShrink).toBe("1");
+      for (const selector of [
+        ".diff-review-changed",
+        ".diff-review-views-status",
+      ]) {
+        const banner = page.style(selector);
+        expect(banner.maxWidth).toBe("100%");
+        expect(["0", "0px"]).toContain(banner.minWidth);
+        expect(banner.whiteSpace).toBe("normal");
+        expect(page.style(`${selector} > span`).whiteSpace).toBe("normal");
+      }
+    } finally {
+      await page.close();
     }
+  }
+});
+
+test("on a phone the commit bar below the header keeps step buttons visible and ellipsizes the subject", async () => {
+  const page = render(true, true);
+  try {
+    const bar = page.style(".diff-commit-bar");
+    expect(bar.width).toBe("100%");
+    const step = page.style(".diff-commit-step");
+    expect(step.display).not.toBe("none");
+    expect(step.width).toBe("28px");
+    expect(step.height).toBe("28px");
+    expect(step.flexShrink).toBe("0");
+    const subject = page.style(".diff-commit-subject");
+    expect(subject.overflow).toBe("hidden");
+    expect(subject.textOverflow).toBe("ellipsis");
+    expect(subject.whiteSpace).toBe("nowrap");
   } finally {
     await page.close();
   }

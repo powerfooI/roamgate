@@ -1235,15 +1235,31 @@
 /* The commit bar is never wider than the screen: "The code changed" and a
    status go under the commit when they do not fit beside it, their words
    wrapped, Reload and Retry in reach. */
-.diff-content-view.is-mobile .diff-review-row > .diff-review-views {
+.diff-content-view.is-mobile .diff-review-row > .diff-review-views,
+.diff-content-view.is-mobile > .diff-review-views {
   flex: 0 1 auto;
   flex-wrap: wrap;
   row-gap: 2px;
   max-width: 100%;
 }
 
+.diff-content-view.is-mobile > .diff-review-views .diff-commit-bar {
+  width: 100%;
+}
+
+.diff-content-view.is-mobile > .diff-review-views .diff-commit-step {
+  width: 28px;
+  height: 28px;
+}
+
+.diff-content-view.is-mobile > .diff-review-views .diff-commit-name {
+  flex: 1 1 auto;
+  min-height: 28px;
+  justify-content: center;
+}
+
 .diff-content-view.is-mobile
-  .diff-review-row
+  :is(.diff-review-row, .diff-review-views)
   :is(.diff-review-changed, .diff-review-views-status) {
   max-width: 100%;
   white-space: normal;

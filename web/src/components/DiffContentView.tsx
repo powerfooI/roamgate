@@ -6261,8 +6261,10 @@ function DiffContentViewInner({
   );
   const headControls = (
     <>
-      {/* The review's commit bar joins the head's row (no row of its own). */}
-      {reviewEditor ? viewBar : null}
+      {/* The review's commit bar joins the head's row on desktop; on a phone
+          it keeps its own slim row below the header so < > and the commit
+          picker are never hidden behind OverflowRow's overflow menu. */}
+      {reviewEditor && !mobile ? viewBar : null}
       {!embedded && showFileSelector && visibleEntries.length > 1 ? (
         <label className="diff-file-index">
           <span>File</span>
@@ -6731,7 +6733,7 @@ function DiffContentViewInner({
           {headControls}
         </OverflowRow>
       </InspectorHeaderControls>
-      {reviewEditor ? null : viewBar}
+      {reviewEditor && !mobile ? null : viewBar}
 
       {error && !visibleEntries.length ? (
         <div className="diff-content-state is-error">
