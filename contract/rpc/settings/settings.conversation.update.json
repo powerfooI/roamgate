@@ -24,6 +24,14 @@
       "share_trust": {
         "type": "boolean"
       },
+      "always_allow": {
+        "type": "array",
+        "maxItems": 200,
+        "items": {
+          "type": "string",
+          "maxLength": 2000
+        }
+      },
       "reviewer_rules": {
         "type": "object",
         "properties": {
@@ -87,6 +95,12 @@
       "share_trust": {
         "type": "boolean"
       },
+      "always_allow": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
       "reviewer_rules": {
         "type": "object",
         "properties": {
@@ -125,6 +139,7 @@
       "permission_timeout_seconds",
       "permission_reviewer",
       "share_trust",
+      "always_allow",
       "reviewer_rules"
     ]
   },

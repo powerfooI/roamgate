@@ -621,6 +621,8 @@ export type AgentPermissionPrompt = {
   file_edit?: FileEdit;
   /** "Allow, and don't ask again" applies, as the terminal offers it. */
   canAlways: boolean;
+  /** Command rule that choosing "always" saves (e.g. `cargo test *`). */
+  alwaysLabel?: string;
   createdAt: string;
   /**
    * When the hook stops waiting and the terminal asks instead; in

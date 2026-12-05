@@ -1109,6 +1109,7 @@ impl AgentSocket {
             tool,
             input,
             can_always: !questions_asked && form.get("can_always") == Some("1"),
+            always_label: None,
             questions,
             no_terminal: false,
             timeout_ms,

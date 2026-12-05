@@ -93,7 +93,7 @@ async fn connection_settings_validate_and_persist_by_connection() {
         .await
         .unwrap()
         .result,
-        json!({"idle_stop_minutes": 15, "permission_timeout_seconds": 900, "permission_reviewer": true, "share_trust": true, "reviewer_rules": {"environment": [], "allow": [], "soft_deny": [], "hard_deny": []}})
+        json!({"idle_stop_minutes": 15, "permission_timeout_seconds": 900, "permission_reviewer": true, "share_trust": true, "always_allow": [], "reviewer_rules": {"environment": [], "allow": [], "soft_deny": [], "hard_deny": []}})
     );
     assert!(
         call(
@@ -328,7 +328,7 @@ async fn idle_stop_is_30_minutes_by_default_and_a_whole_number_up_to_a_day() {
         .unwrap();
     assert_eq!(
         get.result,
-        json!({"idle_stop_minutes": 30, "permission_timeout_seconds": 900, "permission_reviewer": true, "share_trust": true, "reviewer_rules": {"environment": [], "allow": [], "soft_deny": [], "hard_deny": []}})
+        json!({"idle_stop_minutes": 30, "permission_timeout_seconds": 900, "permission_reviewer": true, "share_trust": true, "always_allow": [], "reviewer_rules": {"environment": [], "allow": [], "soft_deny": [], "hard_deny": []}})
     );
     for minutes in [json!(0), json!(1440)] {
         let set = settings
@@ -353,7 +353,7 @@ async fn idle_stop_is_30_minutes_by_default_and_a_whole_number_up_to_a_day() {
                 )
                 .await
                 .unwrap_err(),
-            "settings.conversation.update takes idle_stop_minutes (a whole number of minutes from 0, never, to 1440), permission_timeout_seconds (a whole number of seconds from 0, never, to 86400) fallback_agent (claude, agy or null), permission_reviewer and share_trust (booleans), reviewer_rules (environment, allow, soft_deny and hard_deny: lists of at most 100 entries of at most 2000 characters)"
+            "settings.conversation.update takes idle_stop_minutes (a whole number of minutes from 0, never, to 1440), permission_timeout_seconds (a whole number of seconds from 0, never, to 86400) fallback_agent (claude, agy or null), permission_reviewer and share_trust (booleans), reviewer_rules (environment, allow, soft_deny and hard_deny: lists of at most 100 entries of at most 2000 characters), always_allow (list of at most 200 entries of at most 2000 characters)"
         );
     }
     let fallback = settings
@@ -463,6 +463,28 @@ async fn idle_stop_is_30_minutes_by_default_and_a_whole_number_up_to_a_day() {
             .await
             .is_err()
     );
+    let always = settings
+        .rpc(
+            "settings.conversation.update",
+            &json!({"always_allow": ["  /opt/deploy.sh *  ", "", "/opt/deploy.sh *", "cargo test *"]}),
+            None,
+            "",
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        always.result["always_allow"],
+        json!(["/opt/deploy.sh *", "cargo test *"])
+    );
+    for bad in [json!({"always_allow": "x"}), json!({"always_allow": [1]})] {
+        assert!(
+            settings
+                .rpc("settings.conversation.update", &bad, None, "")
+                .await
+                .is_err(),
+            "{bad}"
+        );
+    }
     assert!(
         settings
             .rpc(

@@ -1111,6 +1111,9 @@
         "canAlways": {
           "type": "boolean"
         },
+        "alwaysLabel": {
+          "type": "string"
+        },
         "questions": {
           "type": "array",
           "items": {

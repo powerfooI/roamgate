@@ -153,6 +153,11 @@ export function AgentPermissionCard({
           <pre>{prompt.detail}</pre>
         </details>
       ) : null}
+      {prompt.canAlways && prompt.alwaysLabel && !compact ? (
+        <div className="agent-permission-always-hint">
+          <span>Always allows:</span> <code>{prompt.alwaysLabel}</code>
+        </div>
+      ) : null}
       <div className="agent-permission-actions">
         <button
           type="button"
@@ -168,7 +173,11 @@ export function AgentPermissionCard({
             type="button"
             className="secondary-btn"
             disabled={busy}
-            title="Allow, and don't ask again for this, as the terminal offers (a)"
+            title={
+              prompt.alwaysLabel
+                ? `Always allow: ${prompt.alwaysLabel} (a)`
+                : "Allow, and don't ask again for this, as the terminal offers (a)"
+            }
             onClick={() => void answer("always")}
           >
             Always

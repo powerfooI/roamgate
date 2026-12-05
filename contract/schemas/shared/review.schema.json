@@ -42,6 +42,10 @@
           "type": "boolean",
           "description": "\"Allow, and don't ask again\" applies, as the terminal offers it."
         },
+        "alwaysLabel": {
+          "type": "string",
+          "description": "Command rule that choosing \"always\" saves (e.g. `cargo test *`)."
+        },
         "createdAt": {
           "type": "string"
         },

@@ -749,6 +749,11 @@ impl ReviewFamily {
                     tool: text("tool"),
                     input: asked.get("input").cloned().unwrap_or(Value::Null),
                     can_always: asked.get("canAlways") == Some(&Value::Bool(true)),
+                    always_label: asked
+                        .get("alwaysLabel")
+                        .and_then(Value::as_str)
+                        .filter(|label| !label.is_empty())
+                        .map(str::to_owned),
                     questions: asked.get("questions").filter(|q| !q.is_null()).cloned(),
                     no_terminal: asked.get("noTerminal") == Some(&Value::Bool(true)),
                     timeout_ms: number("timeoutMs").unwrap_or(0.0).max(0.0) as u64,

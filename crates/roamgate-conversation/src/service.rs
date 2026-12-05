@@ -45,7 +45,8 @@ use crate::holder::{HolderRegistry, hold_reply};
 use crate::idle_stop::{IdleStopFacts, idle_stop_refusal};
 use crate::lease::LeaseStore;
 use crate::session::{
-    AskFn, ConversationPrompt, ConversationSession, ReadImageFn, SessionOptions, is_spoken_stop,
+    AlwaysAllowRulesFn, AskFn, ConversationPrompt, ConversationSession, ReadImageFn,
+    SaveAlwaysAllowFn, SessionOptions, is_spoken_stop,
 };
 use crate::shared::{AgentCommand, Lease, LogFn, Obj, PaneFn, PaneQuery, lease_str, refuse};
 use crate::shell::ShellRunner;
@@ -178,6 +179,10 @@ pub struct ServiceOptions {
     /// The permission reviewer of a session in a reviewed mode; None:
     /// every permission goes to the user.
     pub review_permission: Option<crate::reviewer::ReviewPermission>,
+    /// Saved always-allow command rules (`conversation.always_allow`).
+    pub always_allow_rules: Option<AlwaysAllowRulesFn>,
+    /// Persists a newly approved always-allow command rule.
+    pub save_always_allow: Option<SaveAlwaysAllowFn>,
     /// Before a new agent process starts in a folder: the folder's trust
     /// shared with that agent ([`EnsureTrust`]); None: nothing is done.
     pub ensure_trust: Option<EnsureTrust>,
@@ -268,6 +273,8 @@ impl ServiceOptions {
             keep_awake: None,
             read_home_file: None,
             review_permission: None,
+            always_allow_rules: None,
+            save_always_allow: None,
             ensure_trust: None,
             agy_subagent_command: None,
             agy_subagent_spawner: None,
@@ -908,6 +915,8 @@ impl Inner {
         );
         options.log = self.options.log.clone();
         options.review_permission = self.options.review_permission.clone();
+        options.always_allow_rules = self.options.always_allow_rules.clone();
+        options.save_always_allow = self.options.save_always_allow.clone();
         if let Some(seconds) = self.options.permission_timeout_seconds.clone() {
             options.permission_timeout = Some(Arc::new(move || {
                 let seconds = seconds();

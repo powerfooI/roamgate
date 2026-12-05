@@ -10,6 +10,7 @@
 //! Bun's; timers run on `roamgate-base`'s clock.
 
 pub mod agy_subagent;
+pub mod always_allow;
 pub mod auto_start;
 pub mod behind;
 pub mod claude_start_hook;

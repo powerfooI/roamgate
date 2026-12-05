@@ -1072,10 +1072,17 @@ impl ProtocolDriver for AgyProtocolDriver {
             .get("suggestions")
             .and_then(Value::as_array)
             .map_or(0, Vec::len);
+        let input = request.get("input").cloned().unwrap_or(Value::Null);
+        let always_label = if suggestions == 0 {
+            roamgate_conversation::always_allow::suggest_command_rule_from_input(&input)
+        } else {
+            None
+        };
         DriverPrompt {
             tool: js::sv(request.get("tool_name")).to_owned(),
-            input: request.get("input").cloned().unwrap_or(Value::Null),
-            can_always: suggestions > 0,
+            input,
+            can_always: suggestions > 0 || always_label.is_some(),
+            always_label,
             questions: None,
         }
     }
@@ -1398,13 +1405,30 @@ mod tests {
         assert_eq!(ev2[2]["kind"], "tool_use");
         assert_eq!(ev2[2]["tool_use_id"], "tc-1");
 
-        // Permission request
+        // Permission request with native allow_always
         let perm = codec.line(r#"{"jsonrpc":"2.0","id":7,"method":"session/request_permission","params":{"sessionId":"s-1","toolCall":{"toolCallId":"tc-1","title":"run_command","rawInput":{"cmd":"cargo test"}},"options":[{"optionId":"opt-once","name":"Allow once","kind":"allow_once"},{"optionId":"opt-always","name":"Always allow","kind":"allow_always"},{"optionId":"opt-deny","name":"Deny","kind":"reject_once"}]}}"#);
         assert_eq!(perm.len(), 1);
         assert_eq!(perm[0]["kind"], "permission_request");
         let prompt = AgyProtocolDriver.prompt_of(&perm[0]);
         assert_eq!(prompt.tool, "run_command");
         assert!(prompt.can_always);
+        assert_eq!(prompt.always_label, None);
+
+        // Permission request without allow_always (as real `agy acp` sends):
+        // Roamgate synthesizes an always-allow command rule.
+        let perm_once_only = codec.line(r#"{"jsonrpc":"2.0","id":8,"method":"session/request_permission","params":{"sessionId":"s-1","toolCall":{"toolCallId":"tc-2","title":"/opt/deploy.sh","rawInput":{"CommandLine":"/opt/deploy.sh"}},"options":[{"optionId":"opt-once","name":"Allow once","kind":"allow_once"},{"optionId":"opt-deny","name":"Deny","kind":"reject_once"}]}}"#);
+        let prompt_synth = AgyProtocolDriver.prompt_of(&perm_once_only[0]);
+        assert!(prompt_synth.can_always);
+        assert_eq!(
+            prompt_synth.always_label.as_deref(),
+            Some("/opt/deploy.sh *")
+        );
+
+        // Non-command permission without allow_always stays can_always = false.
+        let perm_edit = codec.line(r#"{"jsonrpc":"2.0","id":9,"method":"session/request_permission","params":{"sessionId":"s-1","toolCall":{"toolCallId":"tc-3","title":"write_file","rawInput":{"path":"/tmp/x"}},"options":[{"optionId":"opt-once","name":"Allow once","kind":"allow_once"}]}}"#);
+        let prompt_edit = AgyProtocolDriver.prompt_of(&perm_edit[0]);
+        assert!(!prompt_edit.can_always);
+        assert_eq!(prompt_edit.always_label, None);
 
         let reply = codec.answer(&perm[0], Some(&json!("allow")));
         assert_eq!(reply.len(), 1);

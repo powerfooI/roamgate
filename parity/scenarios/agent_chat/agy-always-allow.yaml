@@ -1,0 +1,231 @@
+name: choosing Always on an AGY command prompt saves a rule and auto-allows future runs
+family: agent_chat
+description: >
+  Even when agy acp only offers allow_once and reject_once on a command
+  permission request, Roamgate offers Always with a synthesized command rule,
+  persists it in conversation.always_allow when chosen, and auto-allows
+  subsequent matching commands without asking again.
+platforms: [linux, macos]
+server:
+  herdr:
+    workspaces: [{ workspace_id: w1, label: work }]
+    panes: [{ pane_id: p1, workspace_id: w1, cwd: "${ROOT}/work" }]
+    agents:
+      - pane_id: p1
+        agent: agy
+        agent_status: idle
+        cwd: "${ROOT}/work"
+        agent_session:
+          {
+            source: agy,
+            agent: agy,
+            kind: id,
+            value: bbbbbbbb-1111-4222-8333-444444444444,
+          }
+    terminals:
+      p1: { program: agy, args: [--model, gemini-3-pro] }
+  files:
+    "${ROOT}/work/.keep": ""
+  fakes:
+    agy:
+      model: gemini-3-pro
+      turns:
+        - - {
+              jsonrpc: "2.0",
+              method: session/update,
+              params:
+                {
+                  sessionId: "{{session_id}}",
+                  update:
+                    {
+                      sessionUpdate: tool_call,
+                      toolCallId: tc-1,
+                      title: /opt/tools/deploy-dogfood.sh,
+                      rawInput:
+                        {
+                          CommandLine: /opt/tools/deploy-dogfood.sh,
+                          BypassSandbox: true,
+                        },
+                    },
+                },
+            }
+          - {
+              jsonrpc: "2.0",
+              id: 7,
+              method: session/request_permission,
+              params:
+                {
+                  sessionId: "{{session_id}}",
+                  toolCall:
+                    {
+                      toolCallId: tc-1,
+                      title: /opt/tools/deploy-dogfood.sh,
+                      rawInput:
+                        {
+                          CommandLine: /opt/tools/deploy-dogfood.sh,
+                          BypassSandbox: true,
+                        },
+                    },
+                  options:
+                    [
+                      { optionId: once, name: Allow, kind: allow_once },
+                      { optionId: never, name: Deny, kind: reject_once },
+                    ],
+                },
+            }
+          - { $await_response: true }
+          - {
+              jsonrpc: "2.0",
+              method: session/update,
+              params:
+                {
+                  sessionId: "{{session_id}}",
+                  update:
+                    {
+                      sessionUpdate: tool_call_update,
+                      toolCallId: tc-1,
+                      status: completed,
+                      rawOutput: deployed-1,
+                    },
+                },
+            }
+          - {
+              jsonrpc: "2.0",
+              id: "{{prompt_id}}",
+              result: { stopReason: end_turn },
+            }
+        - - {
+              jsonrpc: "2.0",
+              method: session/update,
+              params:
+                {
+                  sessionId: "{{session_id}}",
+                  update:
+                    {
+                      sessionUpdate: tool_call,
+                      toolCallId: tc-2,
+                      title: /opt/tools/deploy-dogfood.sh --check,
+                      rawInput:
+                        {
+                          CommandLine: /opt/tools/deploy-dogfood.sh --check,
+                          BypassSandbox: true,
+                        },
+                    },
+                },
+            }
+          - {
+              jsonrpc: "2.0",
+              id: 8,
+              method: session/request_permission,
+              params:
+                {
+                  sessionId: "{{session_id}}",
+                  toolCall:
+                    {
+                      toolCallId: tc-2,
+                      title: /opt/tools/deploy-dogfood.sh --check,
+                      rawInput:
+                        {
+                          CommandLine: /opt/tools/deploy-dogfood.sh --check,
+                          BypassSandbox: true,
+                        },
+                    },
+                  options:
+                    [
+                      { optionId: once, name: Allow, kind: allow_once },
+                      { optionId: never, name: Deny, kind: reject_once },
+                    ],
+                },
+            }
+          - { $await_response: true }
+          - {
+              jsonrpc: "2.0",
+              method: session/update,
+              params:
+                {
+                  sessionId: "{{session_id}}",
+                  update:
+                    {
+                      sessionUpdate: tool_call_update,
+                      toolCallId: tc-2,
+                      status: completed,
+                      rawOutput: deployed-2,
+                    },
+                },
+            }
+          - {
+              jsonrpc: "2.0",
+              id: "{{prompt_id}}",
+              result: { stopReason: end_turn },
+            }
+steps:
+  - login: {}
+  - connect: {}
+  - expect_log:
+      { contains: "agent socket listening key=@local", within_ms: 10000 }
+  - call: agent_chat.handover
+    id: handover
+    no_wait: true
+    params: { pane_id: p1, to: conversation }
+  - await: handover
+    advance_every: 200
+    within_ms: 30000
+    reply:
+      {
+        ok: true,
+        owner: conversation,
+        session_id: bbbbbbbb-1111-4222-8333-444444444444,
+      }
+  - call: agent_chat.subscribe
+    params: { pane_id: p1 }
+  - call: agent_chat.send
+    params: { pane_id: p1, text: deploy once, uuid: u-1 }
+    within_ms: 20000
+  - call: review.prompts
+    until: { prompts: [{ tool: /opt/tools/deploy-dogfood.sh }] }
+    within_ms: 20000
+    reply:
+      {
+        prompts:
+          [
+            {
+              paneId: p1,
+              agent: AGY,
+              tool: /opt/tools/deploy-dogfood.sh,
+              canAlways: true,
+              alwaysLabel: "/opt/tools/deploy-dogfood.sh *",
+            },
+          ],
+      }
+    save: { permission: /result/prompts/0/id }
+  - call: review.prompt.answer
+    params: { id: "${permission}", answer: always }
+    reply: { answered: true }
+  - expect_push: "event:agent_chat.tool_result"
+    within_ms: 20000
+    message: { data: { tool_use_id: tc-1, is_error: false, text: deployed-1 } }
+  - expect_push: "event:agent_chat.result"
+    within_ms: 20000
+    message: { data: { subtype: success, is_error: false } }
+  - call: settings.conversation.get
+    reply: { always_allow: ["/opt/tools/deploy-dogfood.sh *"] }
+  # Second deploy runs automatically via the saved always-allow rule, no prompt.
+  - call: agent_chat.send
+    params: { pane_id: p1, text: deploy again, uuid: u-2 }
+    within_ms: 20000
+  - expect_push: "event:agent_chat.notice"
+    within_ms: 20000
+    message:
+      {
+        data:
+          {
+            kind: reviewer,
+            text: "Auto-allowed by rule: /opt/tools/deploy-dogfood.sh *",
+          },
+      }
+  - expect_push: "event:agent_chat.tool_result"
+    within_ms: 20000
+    message: { data: { tool_use_id: tc-2, is_error: false, text: deployed-2 } }
+  - expect_push: "event:agent_chat.result"
+    within_ms: 20000
+    message: { data: { subtype: success, is_error: false } }

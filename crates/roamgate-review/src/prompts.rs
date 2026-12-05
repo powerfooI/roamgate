@@ -23,6 +23,8 @@ pub struct PermissionRequest {
     pub tool: String,
     pub input: Value,
     pub can_always: bool,
+    /// Optional human-readable rule saved when the user chooses "always".
+    pub always_label: Option<String>,
     /// Claude's questions (AskUserQuestion), answered with the options.
     pub questions: Option<Value>,
     /// No terminal asks instead (a headless claude).
@@ -149,6 +151,14 @@ impl AgentPrompts {
             prompt.insert("file_edit".into(), edit);
         }
         prompt.insert("canAlways".into(), json!(params.can_always));
+        if let Some(label) = params
+            .always_label
+            .as_deref()
+            .map(str::trim)
+            .filter(|label| !label.is_empty())
+        {
+            prompt.insert("alwaysLabel".into(), json!(label));
+        }
         prompt.insert("createdAt".into(), json!(crate::js::iso(created)));
         if params.timeout_ms > 0 {
             prompt.insert(
@@ -258,6 +268,7 @@ mod tests {
             tool: "Bash".into(),
             input: json!({"command": "rm -rf build"}),
             can_always: true,
+            always_label: None,
             questions: None,
             no_terminal: false,
             timeout_ms: 1_000,

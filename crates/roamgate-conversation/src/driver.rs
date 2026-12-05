@@ -88,6 +88,9 @@ pub struct DriverPrompt {
     pub tool: String,
     pub input: Value,
     pub can_always: bool,
+    /// Roamgate-managed command rule saved when the user chooses "always"
+    /// (used when the agent's protocol does not persist allow-always itself).
+    pub always_label: Option<String>,
     /// A structured question rather than a permission (`AgentQuestion[]`).
     pub questions: Option<Vec<Value>>,
 }

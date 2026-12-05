@@ -60,6 +60,17 @@
   white-space: pre-wrap;
 }
 
+.agent-permission-always-hint {
+  color: var(--muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.agent-permission-always-hint code {
+  font-family: var(--mono-font);
+  color: var(--text);
+}
+
 .agent-permission-actions {
   display: flex;
   flex-wrap: wrap;

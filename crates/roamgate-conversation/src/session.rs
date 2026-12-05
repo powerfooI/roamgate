@@ -77,6 +77,8 @@ pub struct ConversationPrompt {
     pub tool: String,
     pub input: Value,
     pub can_always: bool,
+    /// Roamgate-managed command rule saved when the user chooses "always".
+    pub always_label: Option<String>,
     /// `AgentQuestion[]`.
     pub questions: Option<Vec<Value>>,
     pub timeout_ms: u64,
@@ -107,6 +109,12 @@ pub type SessionIdFn = Arc<dyn Fn(&str, &str) + Send + Sync>;
 pub type StatusFn = Arc<dyn Fn(&str) + Send + Sync>;
 /// The process started (pid, resumed session id) or exited.
 pub type ProcessFn = Arc<dyn Fn(Option<u32>, Option<&str>) + Send + Sync>;
+
+/// Saved always-allow command rules read before a permission prompt.
+pub type AlwaysAllowRulesFn = Arc<dyn Fn() -> BoxFuture<'static, Vec<String>> + Send + Sync>;
+/// Persists a newly approved always-allow command rule.
+pub type SaveAlwaysAllowFn =
+    Arc<dyn Fn(String) -> BoxFuture<'static, Result<(), String>> + Send + Sync>;
 
 pub struct SessionOptions {
     pub pane_id: String,
@@ -158,6 +166,10 @@ pub struct SessionOptions {
     pub review_permission: Option<crate::reviewer::ReviewPermission>,
     /// How long each reviewer stage has before the user is asked.
     pub review_timeouts_ms: (u64, u64),
+    /// Saved always-allow command rules (`conversation.always_allow`).
+    pub always_allow_rules: Option<AlwaysAllowRulesFn>,
+    /// Persists a newly approved always-allow command rule.
+    pub save_always_allow: Option<SaveAlwaysAllowFn>,
 }
 
 impl SessionOptions {
@@ -210,6 +222,8 @@ impl SessionOptions {
                 crate::reviewer::STAGE1_TIMEOUT_MS,
                 crate::reviewer::STAGE2_TIMEOUT_MS,
             ),
+            always_allow_rules: None,
+            save_always_allow: None,
         }
     }
 }
@@ -1297,6 +1311,34 @@ impl ConversationSession {
         matches!(verdict, Verdict::Allow(_)).then(|| json!("allow"))
     }
 
+    /// Checks saved always-allow command rules (`conversation.always_allow`).
+    async fn match_always_allow(&self, tool: &str, input: &Value) -> Option<Value> {
+        let load_rules = self.o().always_allow_rules.clone()?;
+        let cmd = crate::always_allow::extract_command_line(input)?;
+        let rules = load_rules().await;
+        let matched = crate::always_allow::matches_any_rule(&rules, cmd)?.to_owned();
+        self.with(|st, fx| {
+            self.log(
+                fx,
+                "permission auto-allowed by rule",
+                obj(json!({
+                    "tool": tool,
+                    "rule": matched,
+                })),
+            );
+            self.emit(
+                st,
+                fx,
+                json!({
+                    "type": "notice",
+                    "kind": "reviewer",
+                    "text": format!("Auto-allowed by rule: {matched}"),
+                }),
+            );
+        });
+        Some(json!("allow"))
+    }
+
     async fn answer_permission(&self, item: DriverEvent) {
         let id = s(item.get("request_id")).to_owned();
         let token = CancellationToken::new();
@@ -1319,20 +1361,24 @@ impl ConversationSession {
             }
         };
         let tool = prompt.tool.clone();
-        let reviewed = if question {
+        let always_label = prompt.always_label.clone();
+        let auto_allowed = if question {
             None
+        } else if let Some(allowed) = self.match_always_allow(&prompt.tool, &prompt.input).await {
+            Some(allowed)
         } else {
             self.review_permission(&item, &prompt.tool, &prompt.input, &token)
                 .await
         };
         let asked_at = self.o().clock.now();
-        let asked = match reviewed {
+        let asked = match auto_allowed {
             Some(answer) => Ok(Some(answer)),
             None => {
                 (self.o().ask)(ConversationPrompt {
                     tool: prompt.tool,
                     input: prompt.input,
                     can_always: prompt.can_always,
+                    always_label: always_label.clone(),
                     questions: prompt.questions,
                     timeout_ms,
                     signal: token.clone(),
@@ -1347,6 +1393,36 @@ impl ConversationSession {
                 None
             }
         };
+        if !token.is_cancelled()
+            && answer.as_ref() == Some(&json!("always"))
+            && let Some(rule) = always_label
+            && let Some(save) = self.o().save_always_allow.clone()
+        {
+            match save(rule.clone()).await {
+                Ok(()) => self.with(|st, fx| {
+                    self.log(
+                        fx,
+                        "saved always-allow rule",
+                        obj(json!({"tool": tool, "rule": rule})),
+                    );
+                    self.emit(
+                        st,
+                        fx,
+                        json!({
+                            "type": "notice",
+                            "kind": "reviewer",
+                            "text": format!("Always-allow rule saved: {rule}"),
+                        }),
+                    );
+                }),
+                Err(error) => {
+                    self.log_now(
+                        "always-allow rule not saved",
+                        obj(json!({"rule": rule, "error": error})),
+                    );
+                }
+            }
+        }
         // A permission nobody answered in its time: denied, the agent told
         // to do without it if it can, else to say what it needs and go on.
         let timed_out = answer.is_none()

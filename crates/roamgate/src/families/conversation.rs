@@ -707,6 +707,9 @@ async fn build_connection(
                     "can_always": prompt.can_always,
                     "timeout_ms": prompt.timeout_ms,
                 });
+                if let Some(always_label) = prompt.always_label {
+                    args["always_label"] = Value::String(always_label);
+                }
                 if let Some(questions) = prompt.questions {
                     args["questions"] = Value::Array(questions);
                 }
@@ -931,6 +934,47 @@ async fn build_connection(
                 })
             },
         ));
+    }
+    {
+        let cx = cx.clone();
+        let id = id.clone();
+        options.always_allow_rules = Some(Arc::new(move || {
+            let cx = cx.clone();
+            let id = id.clone();
+            Box::pin(async move {
+                cx.reverse(
+                    "conversation.host",
+                    json!({"op": "always_allow_rules", "connection_id": id}),
+                )
+                .await
+                .ok()
+                .and_then(|value| value.as_array().cloned())
+                .map(|items| {
+                    items
+                        .into_iter()
+                        .filter_map(|item| item.as_str().map(str::to_owned))
+                        .collect()
+                })
+                .unwrap_or_default()
+            })
+        }));
+    }
+    {
+        let cx = cx.clone();
+        let id = id.clone();
+        options.save_always_allow = Some(Arc::new(move |rule: String| {
+            let cx = cx.clone();
+            let id = id.clone();
+            Box::pin(async move {
+                cx.reverse(
+                    "conversation.host",
+                    json!({"op": "save_always_allow", "connection_id": id, "rule": rule}),
+                )
+                .await
+                .map(|_| ())
+                .map_err(|error| error.message)
+            })
+        }));
     }
     {
         let ssh = ssh_argv.clone();

@@ -93,6 +93,7 @@ steps:
         permission_timeout_seconds: 900,
         permission_reviewer: true,
         share_trust: true,
+        always_allow: [],
         reviewer_rules:
           { environment: [], allow: [], soft_deny: [], hard_deny: [] },
         $exact: true,

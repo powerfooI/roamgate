@@ -306,6 +306,10 @@ async fn host(layer: &Arc<Layer>, cx: &FamilyContext, args: &Value) -> Result<Va
                 "agent": text(args, "agent").unwrap_or("Claude"),
                 "noTerminal": true,
             });
+            if let Some(always_label) = text(args, "always_label").filter(|label| !label.is_empty())
+            {
+                asked["alwaysLabel"] = json!(always_label);
+            }
             if let Some(questions) = args.get("questions").filter(|q| q.is_array()) {
                 asked["questions"] = questions.clone();
             }
@@ -324,6 +328,12 @@ async fn host(layer: &Arc<Layer>, cx: &FamilyContext, args: &Value) -> Result<Va
                 .conversation_idle_stop_minutes()
         )),
         "review_permission" => review_permission(cx, args).await,
+        "always_allow_rules" => Ok(json!(
+            super::super::settings::read_shared(cx)
+                .await
+                .conversation_always_allow()
+        )),
+        "save_always_allow" => save_always_allow(cx, &id, args).await,
         "permission_timeout_seconds" => Ok(json!(
             super::super::settings::read_shared(cx)
                 .await
@@ -437,4 +447,40 @@ async fn review_permission(cx: &FamilyContext, args: &Value) -> Result<Value, Rp
     .await
     .map_err(RpcError::new)?;
     Ok(json!({"text": answer.text}))
+}
+
+/// `conversation.host {op: save_always_allow, rule}`: appends a command allow
+/// rule to `conversation.always_allow` in settings.json (deduplicated).
+async fn save_always_allow(
+    cx: &FamilyContext,
+    connection_id: &str,
+    args: &Value,
+) -> Result<Value, RpcError> {
+    let rule = text(args, "rule").unwrap_or("").trim();
+    if rule.is_empty()
+        || rule.chars().count() > roamgate_base::settings::MAX_ALWAYS_ALLOW_RULE_CHARS
+    {
+        return Err(RpcError::new("save_always_allow needs a non-empty rule"));
+    }
+    let rule_owned = rule.to_owned();
+    let cause = json!({"method": "conversation.always_allow.add", "connection": connection_id});
+    super::super::settings::update_shared(cx, cause, |current| {
+        let mut rules = current.conversation_always_allow();
+        if rules.iter().any(|existing| existing == &rule_owned) {
+            return None;
+        }
+        if rules.len() >= roamgate_base::settings::MAX_ALWAYS_ALLOW_RULES {
+            return None;
+        }
+        rules.push(rule_owned);
+        let mut conversation = current
+            .get("conversation")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        conversation.insert("always_allow".into(), json!(rules));
+        Some(current.with("conversation", Some(Value::Object(conversation))))
+    })
+    .await?;
+    Ok(json!({"ok": true}))
 }

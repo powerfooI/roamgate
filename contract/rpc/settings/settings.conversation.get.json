@@ -27,6 +27,12 @@
       "share_trust": {
         "type": "boolean"
       },
+      "always_allow": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
       "reviewer_rules": {
         "type": "object",
         "properties": {
@@ -65,6 +71,7 @@
       "permission_timeout_seconds",
       "permission_reviewer",
       "share_trust",
+      "always_allow",
       "reviewer_rules"
     ]
   },

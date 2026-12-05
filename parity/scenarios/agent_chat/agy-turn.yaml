@@ -182,7 +182,15 @@ steps:
     reply:
       {
         prompts:
-          [{ paneId: p1, agent: AGY, tool: run_command, canAlways: false }],
+          [
+            {
+              paneId: p1,
+              agent: AGY,
+              tool: run_command,
+              canAlways: true,
+              alwaysLabel: "cargo check *",
+            },
+          ],
       }
     save: { permission: /result/prompts/0/id }
   - call: review.prompt.answer

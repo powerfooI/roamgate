@@ -38,6 +38,7 @@ steps:
         permission_timeout_seconds: 900,
         permission_reviewer: true,
         share_trust: true,
+        always_allow: [],
         reviewer_rules:
           { environment: [], allow: [], soft_deny: [], hard_deny: [] },
         $exact: true,
@@ -57,6 +58,7 @@ steps:
         permission_timeout_seconds: 900,
         permission_reviewer: true,
         share_trust: true,
+        always_allow: [],
         reviewer_rules:
           { environment: [], allow: [], soft_deny: [], hard_deny: [] },
         fallback_agent: agy,
@@ -69,6 +71,7 @@ steps:
         permission_timeout_seconds: 900,
         permission_reviewer: true,
         share_trust: true,
+        always_allow: [],
         reviewer_rules:
           { environment: [], allow: [], soft_deny: [], hard_deny: [] },
         fallback_agent: agy,
@@ -82,6 +85,7 @@ steps:
         permission_timeout_seconds: 900,
         permission_reviewer: true,
         share_trust: true,
+        always_allow: [],
         reviewer_rules:
           { environment: [], allow: [], soft_deny: [], hard_deny: [] },
         $exact: true,
@@ -159,6 +163,12 @@ steps:
         reviewer_rules:
           { environment: [], allow: [], soft_deny: [], hard_deny: [] },
       }
+  - call: settings.conversation.update
+    params: { always_allow: ["  /opt/deploy.sh *  ", "/opt/deploy.sh *"] }
+    reply: { always_allow: ["/opt/deploy.sh *"] }
+  - call: settings.conversation.update
+    params: { always_allow: [] }
+    reply: { always_allow: [] }
   - call: settings.limit_resume.update
     params: { enabled: false, message: "  go on  ", margin_seconds: 30 }
     reply: { enabled: false, message: go on, margin_seconds: 30 }

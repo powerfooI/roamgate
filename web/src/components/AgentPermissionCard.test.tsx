@@ -113,6 +113,31 @@ if (process.env.ROAMGATE_PERMISSION_CARD_DOM_TEST !== "1") {
         <AgentPermissionCard
           prompt={{
             ...base,
+            id: "p2",
+            agent: "AGY",
+            tool: "/opt/deploy.sh",
+            summary: "/opt/deploy.sh",
+            canAlways: true,
+            alwaysLabel: "/opt/deploy.sh *",
+            noTerminal: true,
+          }}
+        />,
+      ),
+    );
+    await settle();
+    expect(
+      container.querySelector(".agent-permission-always-hint")?.textContent,
+    ).toContain("/opt/deploy.sh *");
+    const alwaysButton = [
+      ...container.querySelectorAll<HTMLButtonElement>("button"),
+    ].find((button) => button.textContent === "Always");
+    expect(alwaysButton?.title).toContain("/opt/deploy.sh *");
+
+    await React.act(async () =>
+      root.render(
+        <AgentPermissionCard
+          prompt={{
+            ...base,
             id: "q1",
             tool: "AskUserQuestion",
             questions: [

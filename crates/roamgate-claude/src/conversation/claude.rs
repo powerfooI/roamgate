@@ -360,6 +360,7 @@ impl ProtocolDriver for ClaudeProtocolDriver {
                 None => request.get("input").cloned().unwrap_or(Value::Null),
             },
             can_always: questions.is_empty() && suggestions > 0,
+            always_label: None,
             questions: (!questions.is_empty()).then_some(questions),
         }
     }

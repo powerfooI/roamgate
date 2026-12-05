@@ -394,6 +394,7 @@ impl ProtocolDriver for TestProtocol {
                 .to_owned(),
             input: request.get("input").cloned().unwrap_or(Value::Null),
             can_always: false,
+            always_label: None,
             questions: None,
         }
     }
