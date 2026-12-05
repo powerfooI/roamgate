@@ -149,7 +149,8 @@ fn default_agy_responder(_idx: usize, line: &str, fake: &FakeClaude) {
                 "result": {"protocolVersion": 1, "agentCapabilities": {"loadSession": true}}
             }));
         }
-        "session/resume" => {
+        // agy 1.5 can load, and Roamgate loads: both open the session.
+        "session/resume" | "session/load" => {
             let sid = val["params"]["sessionId"].as_str().unwrap_or("agy-resumed");
             fake.push(json!({
                 "jsonrpc": "2.0",
@@ -631,7 +632,7 @@ async fn agy_claude_agy_claude_gives_each_agent_exactly_what_it_missed() {
     assert_eq!(hop2["ok"], true);
     assert_eq!(hop2["reused_session"], true);
     let agy_2 = spawner.written_of(2).join("\n");
-    assert!(agy_2.contains("\"method\":\"session/resume\""));
+    assert!(agy_2.contains("\"method\":\"session/load\""));
     assert!(agy_2.contains("\"sessionId\":\"agy-orig\""));
     assert!(agy_2.contains("Correction: one writer during a switch"));
     assert!(!agy_2.contains("[#1] User: Keep one history across agents"));
