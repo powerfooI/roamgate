@@ -9,6 +9,7 @@
 //! stream items) are `serde_json` maps in insertion order, their JSON text
 //! Bun's; timers run on `roamgate-base`'s clock.
 
+pub mod agy_subagent;
 pub mod auto_start;
 pub mod behind;
 pub mod claude_start_hook;

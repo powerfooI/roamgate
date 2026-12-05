@@ -119,6 +119,45 @@ fn sh_quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
 }
 
+fn remote_agy_subagent_command(
+    launch: &roamgate_conversation::agy_subagent::AgySubagentLaunch,
+) -> String {
+    let mut parts = Vec::new();
+    if !launch.cwd.is_empty() {
+        parts.push(format!("cd {} &&", sh_quote(&launch.cwd)));
+    }
+    let mut env_args = Vec::new();
+    for key in &launch.unset {
+        if !key.is_empty() {
+            env_args.push(format!("-u {}", sh_quote(key)));
+        }
+    }
+    for (key, value) in &launch.env {
+        if !key.is_empty() {
+            env_args.push(sh_quote(&format!("{key}={value}")));
+        }
+    }
+    let program = if launch.program.is_empty() {
+        "agy"
+    } else {
+        launch.program.as_str()
+    };
+    let args: Vec<&str> = if launch.args.is_empty() {
+        vec!["acp", "--stdio"]
+    } else {
+        launch.args.iter().map(String::as_str).collect()
+    };
+    let mut exec_parts = Vec::new();
+    if !env_args.is_empty() {
+        exec_parts.push("env".to_owned());
+        exec_parts.extend(env_args);
+    }
+    exec_parts.push(sh_quote(program));
+    exec_parts.extend(args.into_iter().map(sh_quote));
+    parts.push(format!("exec {}", exec_parts.join(" ")));
+    parts.join(" ")
+}
+
 /// What the front is told, in order: one task per connection sends them.
 #[derive(Clone)]
 struct Teller {
@@ -728,6 +767,22 @@ async fn build_connection(
             hold: None,
         },
     }));
+    if let Some(ssh) = ssh_argv.clone() {
+        options.agy_subagent_command = Some(Arc::new(move |launch| {
+            let argv = ssh.argv(&remote_agy_subagent_command(launch));
+            let (program, args) = match argv.split_first() {
+                Some((program, args)) => (program.clone(), args.to_vec()),
+                None => (String::new(), Vec::new()),
+            };
+            roamgate_conversation::agy_subagent::SpawnCommand {
+                program,
+                args,
+                cwd: None,
+                env: Vec::new(),
+                unset: Vec::new(),
+            }
+        }));
+    }
     {
         let readers = readers.clone();
         options.read_transcript = Some(Arc::new(move |pane: String| {

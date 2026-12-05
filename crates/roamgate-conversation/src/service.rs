@@ -19,6 +19,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
+use std::time::Duration;
 
 use indexmap::IndexSet;
 use roamgate_agents::js;
@@ -26,8 +27,14 @@ use roamgate_base::paths::{DataContext, random_uuid};
 use serde_json::{Map, Value, json};
 use tokio::task::JoinHandle;
 
+use crate::agy_subagent::{
+    AgySubagentLaunch, AgySubagentManager, AgySubagentOptions, SubagentCommandBuilder,
+    SubagentSpawner,
+};
 use crate::auto_start::{AutoStartDeps, AutoStarter};
-use crate::driver::{BoxFuture, ConversationDriver, Drivers, StartProfile, Transcript};
+use crate::driver::{
+    BoxFuture, ConversationDriver, Drivers, StartOptions, StartProfile, Transcript,
+};
 use crate::handover::{
     ExitSwallowed, Handover, HandoverDeps, HandoverTimes, LaunchCommand, ResumeCommand,
     SuspendedSpec, TerminalTasks, ToTerminal,
@@ -174,6 +181,13 @@ pub struct ServiceOptions {
     /// Before a new agent process starts in a folder: the folder's trust
     /// shared with that agent ([`EnsureTrust`]); None: nothing is done.
     pub ensure_trust: Option<EnsureTrust>,
+    /// Optional command transform for AGY subagent ACP child processes (e.g.
+    /// SSH wrapping on remote connections or custom test command).
+    pub agy_subagent_command: Option<SubagentCommandBuilder>,
+    /// Optional custom spawner for AGY subagent ACP runners (tests).
+    pub agy_subagent_spawner: Option<Arc<dyn SubagentSpawner>>,
+    /// Idle timeout before closing an idle AGY subagent runner (defaults to 5m).
+    pub agy_subagent_idle_timeout: Option<Duration>,
 }
 
 /// Shares a folder's trust with an agent about to start there: its id,
@@ -255,6 +269,9 @@ impl ServiceOptions {
             read_home_file: None,
             review_permission: None,
             ensure_trust: None,
+            agy_subagent_command: None,
+            agy_subagent_spawner: None,
+            agy_subagent_idle_timeout: None,
         }
     }
 }
@@ -291,6 +308,7 @@ pub(crate) struct Inner {
     pub(crate) holder_side: holders::HolderSideState,
     pub(crate) recovery: recover::RecoveryState,
     pub(crate) agent_probes: agents::AgentProbes,
+    pub(crate) agy_subagents: AgySubagentManager,
     timers: Mutex<Vec<JoinHandle<()>>>,
 }
 
@@ -1462,6 +1480,249 @@ impl Inner {
         self.emit_lease(pane_id);
         result
     }
+
+    /// Resolves whether `pane_id` belongs to an AGY session (active lease,
+    /// suspended entry, or Herdr `agent.get` fallback) and builds the AGY ACP
+    /// launch configuration for a subagent of that pane.
+    ///
+    /// Returns `Ok(None)` when the pane is not an AGY pane.
+    pub(crate) async fn resolve_agy_subagent_launch(
+        &self,
+        pane_id: &str,
+        agent_id: &str,
+    ) -> Result<Option<AgySubagentLaunch>, String> {
+        let (session_id, cwd, terminal_args) = if let Some(lease) = self.lease(pane_id) {
+            let lease_agent = lease_str(&lease, "agent");
+            let driver_agent = self.options.drivers.of(lease_agent).protocol.agent();
+            let is_agy =
+                lease_agent == Some("agy") || (lease_agent.is_none() && driver_agent == "agy");
+            if !is_agy {
+                return Ok(None);
+            }
+            let session_id = lease_str(&lease, "session_id").unwrap_or("").to_owned();
+            let mut cwd = lease_str(&lease, "cwd").unwrap_or("").to_owned();
+            let terminal_args = crate::shared::lease_terminal_args(&lease);
+            if cwd.is_empty()
+                && let Ok(Some(agent)) = self.options.herdr.agent_get(pane_id).await
+            {
+                cwd = agent
+                    .get("foreground_cwd")
+                    .or_else(|| agent.get("cwd"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned();
+            }
+            (session_id, cwd, terminal_args)
+        } else {
+            let suspended_agy = self
+                .suspended
+                .get(pane_id)
+                .filter(|entry| sv(entry.get("agent")) == "agy");
+            let (session_id, mut cwd) = match self.options.herdr.agent_get(pane_id).await {
+                Ok(Some(agent)) => {
+                    let name = sv(agent.get("agent"));
+                    let is_agy = name == "agy"
+                        || self
+                            .options
+                            .drivers
+                            .for_herdr_agent(name)
+                            .is_some_and(|driver| driver.protocol.agent() == "agy");
+                    if !is_agy {
+                        return Ok(None);
+                    }
+                    let session_id = agent
+                        .get("agent_session")
+                        .and_then(|session| session.get("value"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned();
+                    let cwd = agent
+                        .get("foreground_cwd")
+                        .or_else(|| agent.get("cwd"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_owned();
+                    (session_id, cwd)
+                }
+                Ok(None) => {
+                    let Some(entry) = suspended_agy else {
+                        return Ok(None);
+                    };
+                    (sv(entry.get("session_id")).to_owned(), String::new())
+                }
+                Err(error) => {
+                    if let Some(entry) = suspended_agy {
+                        (sv(entry.get("session_id")).to_owned(), String::new())
+                    } else {
+                        return Err(format!("Could not inspect pane agent: {error}"));
+                    }
+                }
+            };
+            if cwd.is_empty()
+                && let Ok(info) = self.options.herdr.process_info(pane_id).await
+            {
+                cwd = info
+                    .foreground_processes
+                    .iter()
+                    .find_map(|proc| proc.cwd.as_deref().filter(|c| !c.is_empty()))
+                    .unwrap_or("")
+                    .to_owned();
+            }
+            (session_id, cwd, Vec::new())
+        };
+
+        let lookup_session = if session_id.is_empty() {
+            agent_id
+        } else {
+            session_id.as_str()
+        };
+        let profile = match self.command_of_for(lookup_session, "agy") {
+            Ok(Some(command)) => Some(StartProfile {
+                program: command.program,
+                env: command.env,
+                unset: command.unset,
+            }),
+            Ok(None) => None,
+            Err(error) => {
+                self.log(
+                    "could not resolve AGY profile for subagent; using default",
+                    json!({"pane": pane_id, "agent_id": agent_id, "error": error}),
+                );
+                None
+            }
+        };
+
+        let agy_protocol = self
+            .options
+            .drivers
+            .all()
+            .iter()
+            .find(|driver| driver.protocol.agent() == "agy")
+            .map(|driver| driver.protocol.clone());
+
+        if let Some(protocol) = agy_protocol {
+            let hints = self
+                .codec_hints(protocol.as_ref(), &terminal_args, profile.as_ref())
+                .await;
+            let start = protocol.start_command(&StartOptions {
+                session_id: agent_id.to_owned(),
+                pane_id: Some(pane_id.to_owned()),
+                cwd: cwd.clone(),
+                flags: Some(terminal_args),
+                api_key_answer: None,
+                profile,
+            });
+            let argv: Vec<String> = start
+                .get("argv")
+                .and_then(Value::as_array)
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(|item| item.as_str().map(str::to_owned))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let program = argv
+                .first()
+                .cloned()
+                .filter(|p| !p.is_empty())
+                .unwrap_or_else(|| "agy".to_owned());
+            let args = if argv.len() > 1 {
+                argv[1..].to_vec()
+            } else {
+                vec!["acp".to_owned(), "--stdio".to_owned()]
+            };
+            let env = start
+                .get("set")
+                .and_then(Value::as_object)
+                .map(|set| {
+                    set.iter()
+                        .filter_map(|(key, value)| Some((key.clone(), value.as_str()?.to_owned())))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let unset = start
+                .get("unset")
+                .and_then(Value::as_array)
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(|item| item.as_str().map(str::to_owned))
+                        .collect()
+                })
+                .unwrap_or_default();
+            Ok(Some(AgySubagentLaunch {
+                program,
+                args,
+                cwd,
+                env,
+                unset,
+                mode: hints.mode,
+            }))
+        } else {
+            let mode = fallback_agy_mode(
+                &terminal_args,
+                profile.as_ref(),
+                self.options.read_home_file.as_ref(),
+            )
+            .await;
+            let (program, env, unset) = match profile {
+                Some(profile) => (
+                    if profile.program.is_empty() {
+                        "agy".to_owned()
+                    } else {
+                        profile.program
+                    },
+                    profile.env,
+                    profile.unset,
+                ),
+                None => ("agy".to_owned(), Vec::new(), Vec::new()),
+            };
+            Ok(Some(AgySubagentLaunch {
+                program,
+                args: vec!["acp".to_owned(), "--stdio".to_owned()],
+                cwd,
+                env,
+                unset,
+                mode,
+            }))
+        }
+    }
+}
+
+async fn fallback_agy_mode(
+    flags: &[String],
+    profile: Option<&StartProfile>,
+    read_home_file: Option<&ReadHomeFile>,
+) -> Option<String> {
+    let mut mode = None;
+    let mut words = flags.iter();
+    while let Some(word) = words.next() {
+        if word == "--mode" {
+            mode = words.next().cloned();
+        } else if let Some(value) = word.strip_prefix("--mode=") {
+            mode = Some(value.to_owned());
+        }
+    }
+    if let Some(mode) = mode.filter(|m| !m.is_empty()) {
+        return Some(mode);
+    }
+    let read = read_home_file?;
+    let home = profile.and_then(|profile| {
+        profile
+            .env
+            .iter()
+            .find(|(key, _)| key == "HOME")
+            .map(|(_, value)| value.clone())
+    });
+    let text = read(".gemini/antigravity-cli/settings.json".to_owned(), home).await?;
+    serde_json::from_str::<Value>(&text)
+        .ok()?
+        .as_object()?
+        .get("mode")
+        .and_then(Value::as_str)
+        .filter(|mode| !mode.is_empty())
+        .map(str::to_owned)
 }
 
 /// A session as the handover sees it.
@@ -1592,6 +1853,18 @@ impl ConversationService {
                 .filter(|lease| lease_str(lease, "phase") == Some("conversation"))
                 .filter_map(|lease| lease_str(lease, "pane_id").map(str::to_owned))
                 .collect();
+            let mut subagent_opts = AgySubagentOptions::new(options.clock.clone());
+            subagent_opts.log = options.log.clone();
+            if let Some(idle_timeout) = options.agy_subagent_idle_timeout {
+                subagent_opts.idle_timeout = idle_timeout;
+            }
+            if let Some(spawner) = options.agy_subagent_spawner.clone() {
+                subagent_opts = subagent_opts.with_spawner(spawner);
+            } else if options.agy_subagent_command.is_some() {
+                subagent_opts =
+                    subagent_opts.with_command_builder(options.agy_subagent_command.clone());
+            }
+            let agy_subagents = AgySubagentManager::new(subagent_opts);
             Inner {
                 me: me.clone(),
                 disposed: AtomicBool::new(false),
@@ -1611,6 +1884,7 @@ impl ConversationService {
                 holder_side: holders::HolderSideState::default(),
                 recovery: recover::RecoveryState::new(unread, options.reattach_limit),
                 agent_probes: agents::AgentProbes::default(),
+                agy_subagents,
                 timers: Mutex::new(Vec::new()),
                 options,
             }
@@ -2261,8 +2535,69 @@ impl ConversationService {
         value
     }
 
+    pub async fn send_task(&self, pane_id: &str, agent_id: &str, text: &str) -> Value {
+        let inner = &self.inner;
+        if inner.closed() {
+            return json!({"ok": false, "error": "The connection is closing"});
+        }
+        let launch = match inner.resolve_agy_subagent_launch(pane_id, agent_id).await {
+            Ok(Some(launch)) => launch,
+            Ok(None) => {
+                return json!({
+                    "ok": false,
+                    "error": "Direct subagent messaging is only supported for AGY sessions",
+                });
+            }
+            Err(error) => return json!({"ok": false, "error": error}),
+        };
+        match inner.agy_subagents.send(agent_id, text, launch).await {
+            Ok(sent) => {
+                inner.log(
+                    "conversation agy subagent message dispatched",
+                    json!({
+                        "pane": pane_id,
+                        "agent_id": agent_id,
+                        "queued": sent.queued,
+                        "queued_count": sent.queued_count,
+                    }),
+                );
+                json!({
+                    "ok": true,
+                    "queued": sent.queued,
+                    "running": sent.running,
+                    "queued_count": sent.queued_count,
+                })
+            }
+            Err(error) => {
+                inner.log(
+                    "conversation agy subagent message failed",
+                    json!({"pane": pane_id, "agent_id": agent_id, "error": error}),
+                );
+                json!({"ok": false, "error": error})
+            }
+        }
+    }
+
+    pub fn task_state(&self, _pane_id: &str, agent_id: &str) -> Value {
+        let state = self.inner.agy_subagents.state(agent_id);
+        json!({
+            "ok": true,
+            "active": state.active,
+            "running": state.running,
+            "queued": state.queued,
+            "error": state.error,
+        })
+    }
+
     pub async fn stop_task(&self, pane_id: &str, task_id: &str) -> Value {
         let inner = &self.inner;
+        if !inner.closed() && inner.agy_subagents.stop(task_id) {
+            inner.log(
+                "conversation agy subagent stopped",
+                json!({"pane": pane_id, "task": task_id, "ok": true}),
+            );
+            return json!({"ok": true});
+        }
         let session = inner.session(pane_id);
         let Some(session) = session.filter(|_| !inner.closed() && inner.owns(pane_id)) else {
             return fail("Only a running conversation can stop its tasks");
@@ -2622,6 +2957,7 @@ impl ConversationService {
         }
         inner.save_all_holders();
         inner.disposed.store(true, Ordering::SeqCst);
+        inner.agy_subagents.shutdown();
         inner.dispose_shells();
         for (_, session) in sessions {
             session.dispose(true);

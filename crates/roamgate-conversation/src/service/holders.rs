@@ -353,7 +353,7 @@ impl Inner {
     /// What a new process's codec is told: the mode its session is to
     /// run in, from the TUI's flags, else from the agent's own setting on
     /// the pane's host (an account's home when its profile names one).
-    async fn codec_hints(
+    pub(crate) async fn codec_hints(
         &self,
         protocol: &dyn crate::driver::ProtocolDriver,
         flags: &[String],

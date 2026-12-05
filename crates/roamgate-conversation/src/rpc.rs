@@ -29,6 +29,8 @@ pub const AGENT_CHAT_METHODS: &[&str] = &[
     "agent_chat.mcp",
     "agent_chat.mcp.action",
     "agent_chat.background",
+    "agent_chat.task.send",
+    "agent_chat.task.state",
     "agent_chat.task.stop",
     "agent_chat.recover",
     "agent_chat.api_key.answer",
@@ -217,6 +219,25 @@ pub async fn handle_agent_chat_rpc(
         "agent_chat.background" => {
             let id = id_of(params, "tool_use_id")?;
             service.background(pane, id.as_deref()).await
+        }
+        "agent_chat.task.send" => {
+            let agent_id = id_of(params, "agent_id")?.ok_or("agent_id is required")?;
+            let text = match params.get("text") {
+                Some(Value::String(text)) if js::len16(text) <= 200_000 => {
+                    let trimmed = js::trim(text);
+                    if trimmed.is_empty() {
+                        return Err("text is required".into());
+                    }
+                    trimmed.to_owned()
+                }
+                None => return Err("text is required".into()),
+                _ => return Err("invalid text".into()),
+            };
+            service.send_task(pane, &agent_id, &text).await
+        }
+        "agent_chat.task.state" => {
+            let agent_id = id_of(params, "agent_id")?.ok_or("agent_id is required")?;
+            service.task_state(pane, &agent_id)
         }
         "agent_chat.task.stop" => {
             let task = id_of(params, "task_id")?.ok_or("task_id is required")?;
