@@ -3067,8 +3067,10 @@ protocol driver says what the holder runs (`startCommand`), turns each line
 of the process into normalized events and encodes messages, interrupts,
 prompt answers and the agent's own requests (`createCodec`, its state saved
 with the lease; a codec may write a handshake when a new process starts and
-answer what it reads, as ACP's `initialize` then `session/resume` or
-`session/new`), says what the holder notes of a written line (`inputKind`)
+answer what it reads, as ACP's `initialize` then `session/load` (when the
+agent can; `session/resume` otherwise) or `session/new`: AGY writes an
+opened conversation back as session updates, before its answer to
+`session/load`, and those are left out of the chat), says what the holder notes of a written line (`inputKind`)
 and reads a dropped message back (`parseWrittenMessage`), names a new
 native session (a session id Roamgate picks, or `new` until the agent names
 it), may rewind, and may answer slash commands itself (AGY's /usage,
@@ -3148,7 +3150,7 @@ transcript's start and end with the history's readers
 the pane runs is marked `current`, listed even before it has a transcript.
 `agent_chat.resume` puts one of the listed sessions in the pane through
 the same switch as `switch_session` (the process ends and starts again on
-it: `--resume` for Claude, `session/resume` for AGY), refused while the
+it: `--resume` for Claude, `session/load` for AGY), refused while the
 session cannot be left (a turn, a question, a queue, background work, a
 `!` line). The resumed session is another conversation: the lease drops
 its `work_session_id`, so a new work session begins with its next event,

@@ -501,6 +501,167 @@ The conversation so far:
   });
 });
 
+describe("AGY transcripts without message ids", () => {
+  const result = {
+    type: "result",
+    subtype: "success",
+    is_error: false,
+    interrupted: false,
+    text: "",
+  } as const;
+
+  test("a finished AGY assistant message settles instead of repeating below itself on the next turn", () => {
+    const reply =
+      "You're right -- the round button overlays don't match the gestures.";
+    const comment =
+      "[Roamgate chat comment]\n- [a1b2c3d4] on your message:\n  yes, i believe so";
+    // Turn 1 streams and finishes; AGY's transcript records it with no uuid or message_id.
+    const turn1 = play(
+      [
+        { type: "user", uuid: "u1", text: "Check the overlays", images: 0 },
+        {
+          type: "block_start",
+          message_id: "agy-msg-1",
+          index: 0,
+          block: "text",
+        },
+        { type: "delta", message_id: "agy-msg-1", index: 0, text: reply },
+        { type: "block_stop", message_id: "agy-msg-1", index: 0 },
+        result,
+      ],
+      EMPTY_LIVE_TURN,
+      1000,
+    );
+    const agyHistory = [
+      entry({ id: "h1", role: "user", text: "Check the overlays" }),
+      entry({ id: "h2", role: "assistant", text: reply }),
+    ];
+    expect(reconcileLiveTurn(turn1, agyHistory, 1500).items).toEqual([]);
+
+    // Even if Turn 2 starts working (read_file) before Turn 1 was reconciled,
+    // Turn 1's reply must not appear a second time below h2.
+    const turn2 = play(
+      [
+        { type: "user", uuid: "u2", text: comment, images: 0 },
+        {
+          type: "tool_use",
+          tool_use_id: "tc-read",
+          name: "read_file",
+          input: { path: "app.tsx" },
+          message_id: "agy-msg-2",
+          index: 0,
+        },
+      ],
+      turn1,
+      2000,
+    );
+    const reconciled = reconcileLiveTurn(turn2, agyHistory, 2500);
+    expect(liveTurnEntries(reconciled).map((each) => each.id)).toEqual([
+      "live:user:u2",
+      "live:tool:tc-read",
+    ]);
+    const combined = [...agyHistory, ...liveTurnEntries(reconciled)];
+    expect(combined.filter((each) => each.text === reply)).toHaveLength(1);
+  });
+
+  test("mid-turn AGY text settles once closed while the next streaming block stays live", () => {
+    const turn = play([
+      { type: "user", uuid: "u1", text: "Fix it", images: 0 },
+      { type: "block_start", message_id: "agy-msg-1", index: 0, block: "text" },
+      {
+        type: "delta",
+        message_id: "agy-msg-1",
+        index: 0,
+        text: "Let me check.\r\n",
+      },
+      { type: "block_stop", message_id: "agy-msg-1", index: 0 },
+      {
+        type: "tool_use",
+        tool_use_id: "tc-1",
+        name: "read_file",
+        input: { path: "a.ts" },
+        message_id: "agy-msg-1",
+        index: 1,
+      },
+      { type: "block_start", message_id: "agy-msg-1", index: 2, block: "text" },
+      {
+        type: "delta",
+        message_id: "agy-msg-1",
+        index: 2,
+        text: "Still typing",
+      },
+    ]);
+    const history = [
+      entry({ id: "h1", role: "user", text: "Fix it" }),
+      entry({ id: "h2", role: "assistant", text: "Let me check." }),
+      entry({
+        id: "h3",
+        role: "tool",
+        kind: "tool_call",
+        source_call_id: "tc-1",
+      }),
+    ];
+    const left = reconcileLiveTurn(turn, history, 2000);
+    expect(liveTurnEntries(left).map((each) => each.id)).toEqual([
+      "live:agy-msg-1:2",
+    ]);
+  });
+
+  test("a repeated identical AGY reply waits for its own turn in the transcript", () => {
+    const historyTurn1 = [
+      entry({ id: "h1", role: "user", text: "Run build" }),
+      entry({ id: "h2", role: "assistant", text: "Done." }),
+    ];
+    const turn2 = play([
+      { type: "user", uuid: "u2", text: "Run tests", images: 0 },
+      { type: "block_start", message_id: "agy-msg-2", index: 0, block: "text" },
+      { type: "delta", message_id: "agy-msg-2", index: 0, text: "Done." },
+      { type: "block_stop", message_id: "agy-msg-2", index: 0 },
+      result,
+    ]);
+    // Turn 2 is not in the transcript yet: neither user nor "Done." drops early.
+    expect(
+      reconcileLiveTurn(turn2, historyTurn1, 2000).items.map((i) => i.key),
+    ).toEqual(["user:u2", "agy-msg-2:0"]);
+
+    // Turn 2's user prompt landed, but its "Done." has not yet: keep waiting.
+    const historyUser2 = [
+      ...historyTurn1,
+      entry({ id: "h3", role: "user", text: "Run tests" }),
+    ];
+    expect(
+      reconcileLiveTurn(turn2, historyUser2, 2000).items.map((i) => i.key),
+    ).toEqual(["agy-msg-2:0"]);
+
+    // Turn 2's "Done." landed after Turn 2's user prompt: now it settles.
+    const historyDone2 = [
+      ...historyUser2,
+      entry({ id: "h4", role: "assistant", text: "Done." }),
+    ];
+    expect(reconcileLiveTurn(turn2, historyDone2, 2000).items).toEqual([]);
+  });
+
+  test("a leftover finished AGY reply still settles after the next user prompt lands", () => {
+    const turn = play([
+      { type: "block_start", message_id: "agy-msg-1", index: 0, block: "text" },
+      {
+        type: "delta",
+        message_id: "agy-msg-1",
+        index: 0,
+        text: "First reply.",
+      },
+      { type: "block_stop", message_id: "agy-msg-1", index: 0 },
+      result,
+    ]);
+    const history = [
+      entry({ id: "h1", role: "user", text: "First" }),
+      entry({ id: "h2", role: "assistant", text: "First reply." }),
+      entry({ id: "h3", role: "user", text: "Second" }),
+    ];
+    expect(reconcileLiveTurn(turn, history, 2000).items).toEqual([]);
+  });
+});
+
 describe("a turn's tool calls, streamed then the transcript's", () => {
   const result = {
     type: "result",

@@ -1,0 +1,139 @@
+name: an AGY conversation reopened over ACP does not stream its past again
+family: agent_chat
+description: >
+  agy writes an existing conversation back as session/update lines when it
+  opens it (its last reply, its tool calls): after its answer to
+  session/resume, before its answer to session/load. Roamgate opens it
+  with session/load and leaves what comes before the answer out of the
+  chat, so the last reply is not streamed a second time below itself in
+  the browser's live turn; the next turn streams only its own text.
+platforms: [linux, macos]
+server:
+  herdr:
+    workspaces: [{ workspace_id: w1, label: work }]
+    panes: [{ pane_id: p1, workspace_id: w1, cwd: "${ROOT}/work" }]
+    agents:
+      - pane_id: p1
+        agent: agy
+        agent_status: idle
+        cwd: "${ROOT}/work"
+        agent_session:
+          {
+            source: agy,
+            agent: agy,
+            kind: id,
+            value: aaaaaaaa-1111-4222-8333-444444444444,
+          }
+    terminals:
+      p1: { program: agy, args: [--model, gemini-3-pro] }
+  files:
+    "${ROOT}/work/.keep": ""
+  fakes:
+    agy:
+      model: gemini-3-pro
+      replay:
+        - {
+            jsonrpc: "2.0",
+            method: session/update,
+            params:
+              {
+                sessionId: "{{session_id}}",
+                update:
+                  {
+                    sessionUpdate: tool_call,
+                    toolCallId: call_old,
+                    name: read_file,
+                    args: { Path: a.gd },
+                    status: completed,
+                  },
+              },
+          }
+        - {
+            jsonrpc: "2.0",
+            method: session/update,
+            params:
+              {
+                sessionId: "{{session_id}}",
+                update:
+                  {
+                    sessionUpdate: agent_message_chunk,
+                    content: { type: text, text: "Earlier answer." },
+                  },
+              },
+          }
+        - {
+            jsonrpc: "2.0",
+            method: session/update,
+            params:
+              {
+                sessionId: "{{session_id}}",
+                update:
+                  { sessionUpdate: usage_update, used: 900, size: 100000 },
+              },
+          }
+      turns:
+        - - {
+              jsonrpc: "2.0",
+              method: session/update,
+              params:
+                {
+                  sessionId: "{{session_id}}",
+                  update:
+                    {
+                      sessionUpdate: agent_message_chunk,
+                      content: { type: text, text: "Fresh answer." },
+                    },
+                },
+            }
+steps:
+  - login: {}
+  - connect: {}
+  - expect_log:
+      { contains: "agent socket listening key=@local", within_ms: 10000 }
+  - call: agent_chat.subscribe
+    params: { pane_id: p1 }
+  - call: agent_chat.handover
+    id: handover
+    no_wait: true
+    params: { pane_id: p1, to: conversation }
+  - await: handover
+    advance_every: 200
+    within_ms: 30000
+    reply:
+      {
+        ok: true,
+        owner: conversation,
+        session_id: aaaaaaaa-1111-4222-8333-444444444444,
+      }
+  - call: agent_chat.send
+    params: { pane_id: p1, text: and now?, uuid: u-1 }
+    within_ms: 20000
+  - expect_push: "event:agent_chat.delta"
+    within_ms: 20000
+    message: { data: { text: Fresh answer. } }
+  - expect_push: "event:agent_chat.result"
+    within_ms: 20000
+    message: { data: { subtype: success, text: Fresh answer. } }
+  # Nothing of the conversation agy wrote back reached the chat.
+  - expect_no_push: "event:agent_chat.delta"
+  - expect_no_push: "event:agent_chat.tool_use"
+  # What it said of the context still counts.
+  - call: agent_chat.send
+    params: { pane_id: p1, text: /context }
+    reply: { status: sent }
+  - expect_push: "event:agent_chat.model_notice"
+    message:
+      {
+        data:
+          {
+            model_notice:
+              {
+                ok: true,
+                requested: /context,
+                text: "{{re:^Context: 900 / 100,000 tokens}}",
+              },
+          },
+      }
+  - call: agent_chat.unsubscribe
+    params: { pane_id: p1 }
+    reply: { ok: true, $exact: true }

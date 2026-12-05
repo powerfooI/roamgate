@@ -14,6 +14,8 @@ use roamgate_conversation::driver::{
 
 const INIT_REQUEST_ID: &str = "roamgate-acp-init";
 const RESUME_REQUEST_ID: &str = "roamgate-acp-resume";
+/// The `session/load` that opens an existing session when the agent can.
+const LOAD_REQUEST_ID: &str = "roamgate-acp-load";
 const NEW_REQUEST_ID: &str = "roamgate-acp-new";
 /// The `session/set_mode` that puts a new session in its desired mode.
 const MODE_REQUEST_ID: &str = "roamgate-acp-mode";
@@ -260,6 +262,10 @@ impl PendingPrompt {
 pub struct AgyAcpCodec {
     initialized: bool,
     session_ready: bool,
+    /// While `session/load` is unanswered: the session/update lines then
+    /// are the conversation written back (its past replies and tool
+    /// calls), already in its transcript, not a turn.
+    loading: bool,
     session_id: String,
     cwd: String,
     next_prompt_seq: u64,
@@ -285,6 +291,18 @@ pub struct AgyAcpCodec {
     /// The mode the session said it started in, while a set_mode is
     /// unanswered (it stays the mode if that fails).
     started_mode: Option<String>,
+}
+
+/// Whether `initialize`'s answer says the agent has `session/load`.
+fn can_load_session(result: &Obj) -> bool {
+    let caps = result.get("agentCapabilities");
+    let flag = |key: &str| caps.and_then(|c| c.get(key)).and_then(Value::as_bool) == Some(true);
+    flag("loadSession")
+        || flag("load_session")
+        || caps
+            .and_then(|c| c.get("sessionCapabilities"))
+            .and_then(|c| c.get("load"))
+            .is_some_and(|load| !load.is_null() && load != &Value::Bool(false))
 }
 
 impl AgyAcpCodec {
@@ -435,6 +453,19 @@ impl AgyAcpCodec {
 
     fn handle_update(&mut self, update: &Obj) -> Vec<DriverEvent> {
         let kind = js::sv(update.get("sessionUpdate"));
+        if self.loading
+            && matches!(
+                kind,
+                "agent_message_chunk"
+                    | "agent_thought_chunk"
+                    | "user_message_chunk"
+                    | "tool_call"
+                    | "tool_call_update"
+                    | "plan"
+            )
+        {
+            return Vec::new();
+        }
         let mut events = Vec::new();
         self.take_user_replay(&mut events);
         if self.message_id.is_empty() {
@@ -683,10 +714,21 @@ impl DriverCodec for AgyAcpCodec {
         if req_id == INIT_REQUEST_ID {
             self.initialized = true;
             if !self.session_id.is_empty() && self.session_id != UNNAMED_SESSION_ID {
+                // agy writes an existing conversation back as session
+                // updates when it opens it: after its answer to
+                // session/resume, where they cannot be told from the next
+                // turn's, and before its answer to session/load. Load it
+                // when it can, and leave those out.
+                let (id, method) = if result.is_some_and(can_load_session) {
+                    self.loading = true;
+                    (LOAD_REQUEST_ID, "session/load")
+                } else {
+                    (RESUME_REQUEST_ID, "session/resume")
+                };
                 self.pending_out.push(line(json!({
                     "jsonrpc": "2.0",
-                    "id": RESUME_REQUEST_ID,
-                    "method": "session/resume",
+                    "id": id,
+                    "method": method,
                     "params": {
                         "sessionId": self.session_id,
                         "cwd": self.cwd,
@@ -707,7 +749,8 @@ impl DriverCodec for AgyAcpCodec {
             return Vec::new();
         }
 
-        if req_id == RESUME_REQUEST_ID {
+        if req_id == RESUME_REQUEST_ID || req_id == LOAD_REQUEST_ID {
+            self.loading = false;
             if error.is_some() {
                 // Unknown or unresumable session: fall back to a fresh AGY session.
                 self.pending_out.push(line(json!({
@@ -818,6 +861,7 @@ impl DriverCodec for AgyAcpCodec {
         json!({
             "initialized": self.initialized,
             "session_ready": self.session_ready,
+            "loading": self.loading,
             "session_id": self.session_id,
             "cwd": self.cwd,
             "next_prompt_seq": self.next_prompt_seq,
@@ -848,6 +892,10 @@ impl DriverCodec for AgyAcpCodec {
             .unwrap_or(false);
         self.session_ready = state
             .get("session_ready")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        self.loading = state
+            .get("loading")
             .and_then(Value::as_bool)
             .unwrap_or(false);
         self.session_id = js::sv(state.get("session_id")).to_owned();
@@ -1234,6 +1282,79 @@ mod tests {
         assert_eq!(flushed.len(), 1);
         assert!(flushed[0].contains("\"method\":\"session/prompt\""));
         assert!(flushed[0].contains("Continue task"));
+    }
+
+    #[test]
+    fn loads_an_existing_session_without_streaming_what_agy_writes_back() {
+        let mut codec = AgyAcpCodec::default();
+        codec.on_start("conv-123", "/work/repo");
+        // The user's message arrives while agy starts.
+        assert!(
+            codec
+                .message(&DriverMessage {
+                    text: "and now?".into(),
+                    uuid: "u-2".into(),
+                    ..Default::default()
+                })
+                .is_empty()
+        );
+        // agy 1.5 says it can load: session/load, not session/resume.
+        codec.line(r#"{"jsonrpc":"2.0","id":"roamgate-acp-init","result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}"#);
+        let pending = codec.pending_writes();
+        assert_eq!(pending.len(), 1);
+        assert!(pending[0].contains("\"method\":\"session/load\""));
+        assert!(pending[0].contains("\"sessionId\":\"conv-123\""));
+
+        // The conversation agy writes back before its answer: no turn, no
+        // user replay settling the message, but its context still counts.
+        for update in [
+            r#"{"sessionUpdate":"tool_call","toolCallId":"call_old","name":"read_file","args":{"Path":"a.gd"},"status":"completed"}"#,
+            r#"{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"Thinking back"}}"#,
+            r#"{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Earlier answer."}}"#,
+        ] {
+            let events = codec.line(&format!(
+                r#"{{"jsonrpc":"2.0","method":"session/update","params":{{"sessionId":"conv-123","update":{update}}}}}"#
+            ));
+            assert!(events.is_empty(), "{update}: {events:?}");
+        }
+        let usage = codec.line(r#"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"conv-123","update":{"sessionUpdate":"usage_update","used":900,"size":100000}}}"#);
+        assert_eq!(usage.len(), 1);
+        assert_eq!(usage[0]["kind"], "context_usage");
+
+        // The answer: ready, and the buffered prompt goes.
+        let events = codec.line(r#"{"jsonrpc":"2.0","id":"roamgate-acp-load","result":{"models":{"currentModelId":"gemini-3-pro"}}}"#);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0]["kind"], "init");
+        assert_eq!(events[0]["session_id"], "conv-123");
+        let flushed = codec.pending_writes();
+        assert_eq!(flushed.len(), 1);
+        assert!(flushed[0].contains("and now?"));
+
+        // The turn streams its own text only, and its result says so.
+        let events = codec.line(r#"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"conv-123","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Fresh answer."}}}}"#);
+        let kinds: Vec<&str> = events.iter().map(|e| js::sv(e.get("kind"))).collect();
+        assert_eq!(kinds, ["user_replay", "block_start", "delta"]);
+        assert_eq!(events[2]["text"], "Fresh answer.");
+        let prompt: Value = serde_json::from_str(&flushed[0]).unwrap();
+        let events = codec.line(
+            &json!({"jsonrpc": "2.0", "id": prompt["id"], "result": {"stopReason": "end_turn"}})
+                .to_string(),
+        );
+        let result = events.iter().find(|e| e["kind"] == "result").unwrap();
+        assert_eq!(result["text"], "Fresh answer.");
+    }
+
+    #[test]
+    fn a_failed_load_starts_a_new_session() {
+        let mut codec = AgyAcpCodec::default();
+        codec.on_start("conv-gone", "/work/repo");
+        codec.line(r#"{"jsonrpc":"2.0","id":"roamgate-acp-init","result":{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"load":{}}}}}"#);
+        assert!(codec.pending_writes()[0].contains("\"method\":\"session/load\""));
+        codec.line(r#"{"jsonrpc":"2.0","id":"roamgate-acp-load","error":{"code":-32000,"message":"not found"}}"#);
+        assert!(codec.pending_writes()[0].contains("\"method\":\"session/new\""));
+        // No longer loading: a new session's updates are its turn's.
+        let events = codec.line(r#"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"hi"}}}}"#);
+        assert!(!events.is_empty());
     }
 
     /// A session new'd with these modes, the desired one hinted, and a

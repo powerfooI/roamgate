@@ -396,6 +396,35 @@ function assistantTexts(history: readonly HistoryEntry[]): Set<string> {
   return texts;
 }
 
+/**
+ * The assistant messages of the transcript's last few turns, to match by
+ * words for a transcript without message ids (AGY's). When `sinceLastUser`
+ * is set, only those after the transcript's latest user turn count.
+ */
+function recentAssistantTexts(
+  history: readonly HistoryEntry[],
+  sinceLastUser: boolean,
+): Set<string> {
+  const texts = new Set<string>();
+  let seen = 0;
+  for (let at = history.length - 1; at >= 0 && seen < 12; at -= 1) {
+    const entry = history[at]!;
+    if (sinceLastUser && entry.kind === "message" && entry.role === "user")
+      break;
+    if (
+      entry.kind !== "message" ||
+      entry.role !== "assistant" ||
+      entry.compact_summary ||
+      entry.command_output
+    )
+      continue;
+    seen += 1;
+    const text = normalizedMessageText(entry.text);
+    if (text) texts.add(text);
+  }
+  return texts;
+}
+
 /** The user messages of the transcript's last few turns, to match by text. */
 function recentUserTexts(history: readonly HistoryEntry[]): Set<string> {
   const texts = new Set<string>();
@@ -447,9 +476,13 @@ export function reconcileLiveTurn(
   const results = new Set<string>();
   const uuids = new Set<string>();
   const outputs = new Set<string>();
+  let hasMessageIds = false;
   for (const entry of history) {
-    if (entry.message_id !== undefined && entry.block_index !== undefined)
-      blocks.add(blockKey(entry.message_id, entry.block_index));
+    if (entry.message_id !== undefined) {
+      hasMessageIds = true;
+      if (entry.block_index !== undefined)
+        blocks.add(blockKey(entry.message_id, entry.block_index));
+    }
     if (entry.source_call_id)
       (entry.kind === "tool_result" ? results : calls).add(
         entry.source_call_id,
@@ -460,22 +493,73 @@ export function reconcileLiveTurn(
   let userTexts: Set<string> | null = null;
   let noticeTexts: Set<string> | null = null;
   let messageTexts: Set<string> | null = null;
+  let currentAssistantTexts: Set<string> | null = null;
+  let plainAssistantTexts: Set<string> | null = null;
   // By the end of the item's own turn: the turns after it do not keep an
   // item the transcript never showed (a rewind cut it) on screen.
   const expired = (item: LiveItem) => {
     const end = item.ended ?? turn.endedAt;
     return end !== null && now - Math.max(item.at, end) > graceMs;
   };
-  const waits = (item: LiveItem) => {
+  const userWaits = (item: Extract<LiveItem, { kind: "user" }>) => {
+    if (item.uuid && uuids.has(item.uuid)) return false;
+    // A transcript that carries uuids shows this one by its own: the
+    // same words said earlier are another message.
+    if (item.uuid && uuids.size) return true;
+    // Notices only: a transcript that carries uuids has them by
+    // uuid, or never; one without (AGY's) shows each by its words.
+    if (!item.text.trim() && !item.images) {
+      if (uuids.size || !item.notices?.length) return true;
+      noticeTexts ??= recentNoticeTexts(history);
+      const shown = noticeTexts;
+      return !item.notices.every((notice) =>
+        shown.has(noticeKey(notice.kind, notice.body.trim() || notice.label)),
+      );
+    }
+    userTexts ??= recentUserTexts(history);
+    return !userTexts.has(normalizedMessageText(item.text));
+  };
+  // For a transcript without message ids (AGY's), a reply block after a
+  // user turn the transcript does not show yet cannot be in the transcript
+  // either: wait rather than match an earlier turn with the same words.
+  let firstWaitingUser = -1;
+  let lastUser = -1;
+  if (!hasMessageIds) {
+    for (let at = 0; at < turn.items.length; at += 1) {
+      const item = turn.items[at]!;
+      if (item.kind !== "user") continue;
+      lastUser = at;
+      if (
+        firstWaitingUser < 0 &&
+        (item.text.trim().length > 0 || (item.notices?.length ?? 0) > 0) &&
+        userWaits(item)
+      )
+        firstWaitingUser = at;
+    }
+  }
+  const waits = (item: LiveItem, at: number) => {
     switch (item.kind) {
-      case "text":
+      case "text": {
         if (item.command_output) return !outputs.has(item.command_output.uuid);
         if (blocks.has(item.key)) return false;
         if (!item.done) return true;
-        // A block whose index went astray is still the transcript's by
-        // its words, in the same API message.
-        messageTexts ??= assistantTexts(history);
-        return !messageTexts.has(textKey(item.message_id, item.text));
+        if (hasMessageIds) {
+          // A block whose index went astray is still the transcript's by
+          // its words, in the same API message.
+          messageTexts ??= assistantTexts(history);
+          return !messageTexts.has(textKey(item.message_id, item.text));
+        }
+        // A transcript without message ids (AGY's) shows each finished
+        // reply block by its words.
+        if (firstWaitingUser >= 0 && at > firstWaitingUser) return true;
+        const latestTurn =
+          item.ended === undefined || (lastUser >= 0 && at > lastUser);
+        const shown = latestTurn
+          ? (currentAssistantTexts ??= recentAssistantTexts(history, true))
+          : (plainAssistantTexts ??= recentAssistantTexts(history, false));
+        const text = normalizedMessageText(item.text);
+        return !text || !shown.has(text);
+      }
       case "tool_call":
         return !calls.has(item.tool_use_id);
       case "tool_result":
@@ -483,24 +567,7 @@ export function reconcileLiveTurn(
       case "notice":
         return true;
       case "user":
-        if (item.uuid && uuids.has(item.uuid)) return false;
-        // A transcript that carries uuids shows this one by its own: the
-        // same words said earlier are another message.
-        if (item.uuid && uuids.size) return true;
-        // Notices only: a transcript that carries uuids has them by
-        // uuid, or never; one without (AGY's) shows each by its words.
-        if (!item.text.trim() && !item.images) {
-          if (uuids.size || !item.notices?.length) return true;
-          noticeTexts ??= recentNoticeTexts(history);
-          const shown = noticeTexts;
-          return !item.notices.every((notice) =>
-            shown.has(
-              noticeKey(notice.kind, notice.body.trim() || notice.label),
-            ),
-          );
-        }
-        userTexts ??= recentUserTexts(history);
-        return !userTexts.has(normalizedMessageText(item.text));
+        return userWaits(item);
     }
     return true;
   };
@@ -513,7 +580,7 @@ export function reconcileLiveTurn(
   let passed = false;
   for (let at = turn.items.length - 1; at >= 0; at -= 1) {
     const item = turn.items[at]!;
-    if (!waits(item)) passed = true;
+    if (!waits(item, at)) passed = true;
     else if (!expired(item) && !(passed && item.ended !== undefined))
       kept.add(item);
   }

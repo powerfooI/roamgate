@@ -18,6 +18,10 @@
 //!   say so (`modes: {currentModeId, availableModes}`, as agy does), a
 //!   `session/set_mode` to one of them changes it, and turns may name
 //!   `{{mode}}`.
+//! - `replay` (lines, after `{{session_id}}` is filled in): the
+//!   conversation agy writes back when it opens an existing one, as agy
+//!   1.5 does: after its answer to `session/resume`, before its answer to
+//!   `session/load`.
 //! - Run by a fake Herdr terminal pane (`PARITY_CLAUDE_TUI`), the TUI:
 //!   it stays until killed or its stdin closes.
 //! - Otherwise (`agy -p /usage ...`) a rule's answer, as every fake.
@@ -136,6 +140,12 @@ fn acp(script: &Script) -> i32 {
                 .collect()
         })
         .unwrap_or_default();
+    let replay: Vec<Value> = script
+        .extra
+        .get("replay")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     let mut mode = modes.first().cloned().unwrap_or_default();
     let ready = |session: &str, mode: &str| {
         let mut result = json!({"sessionId": session, "models": {"currentModelId": model}});
@@ -182,14 +192,23 @@ fn acp(script: &Script) -> i32 {
                 mode = modes.first().cloned().unwrap_or_default();
                 answer(&mut out, &id, ready(&session, &mode));
             }
-            Some("session/resume" | "session/load") => {
+            Some(method @ ("session/resume" | "session/load")) => {
                 session = message
                     .pointer("/params/sessionId")
                     .and_then(Value::as_str)
                     .unwrap_or(&fresh)
                     .to_owned();
                 mode = modes.first().cloned().unwrap_or_default();
-                answer(&mut out, &id, ready(&session, &mode));
+                let load = method == "session/load";
+                if !load {
+                    answer(&mut out, &id, ready(&session, &mode));
+                }
+                for entry in &replay {
+                    write(&mut out, &fill(entry, &[("session_id", session.as_str())]));
+                }
+                if load {
+                    answer(&mut out, &id, ready(&session, &mode));
+                }
             }
             Some("session/set_mode") => {
                 let asked = message

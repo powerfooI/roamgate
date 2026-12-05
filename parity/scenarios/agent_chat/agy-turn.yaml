@@ -2,7 +2,7 @@ name: an AGY pane in conversation mode runs over ACP, asks permissions in the ch
 family: agent_chat
 description: >
   An agy TUI is taken over: the holder runs agy acp --stdio, which is
-  given initialize and session/resume on the pane's conversation. A turn
+  given initialize and session/load on the pane's conversation. A turn
   streams its text, a tool call whose permission the browser answers
   and the tool's result; /context is answered by Roamgate; Stop cancels
   a turn (session/cancel). Handing back resumes agy --conversation in
