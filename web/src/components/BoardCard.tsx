@@ -63,3 +63,30 @@ export function BoardCard({
     </li>
   );
 }
+
+/**
+ * The board's last change said at the bottom of its list, with Undo when
+ * it can be undone (u): a request removed, an item marked done.
+ */
+export function BoardUndoToast({
+  label,
+  onUndo,
+}: {
+  label: string;
+  /** Absent: only said. */
+  onUndo?: () => void;
+}) {
+  return (
+    <div className="mr-reviews-undo" role="status">
+      <span>
+        {label}
+        {/[.!?]$/.test(label) ? "" : "."}
+      </span>
+      {onUndo ? (
+        <button type="button" className="ghost" onClick={onUndo}>
+          Undo<span className="mr-reviews-undo-key"> (u)</span>
+        </button>
+      ) : null}
+    </div>
+  );
+}

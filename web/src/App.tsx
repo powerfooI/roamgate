@@ -68,7 +68,12 @@ import {
   takeMrFileOpen,
   toggleLocalReviews,
 } from "./mrReviewsOpen";
-import { handleWorkShortcut, openWork, watchWorkHash } from "./workOpen";
+import {
+  handleWorkShortcut,
+  openWork,
+  WORKSPACES_OPEN_EVENT,
+  watchWorkHash,
+} from "./workOpen";
 import { workSwitchLine, workWorkspaceOf } from "./workSwitcher";
 import { watchReviewHash } from "./reviewOpenAt";
 import { latestWorkBoard, useWorkForYouCount } from "./work";
@@ -2631,6 +2636,19 @@ export default function App() {
       });
     }
   }, [mobile, updateInspectorState]);
+  /**
+   * The phone's list of workspaces put away (Back, its button, the
+   * workspace already shown picked): back to the inspector's view it was
+   * opened over (the Work board's switch), else to the session.
+   */
+  const leaveWorkspaces = useCallback(() => {
+    const shown = inspectorStateRef.current;
+    if (mobile && shown?.open) {
+      setMobileView(shown.view);
+      return;
+    }
+    activateTerminalSurface();
+  }, [activateTerminalSurface, mobile]);
   // The overlay shortcut: show the Space's overlay tab, or hide it and give
   // the keyboard back to the displayed tab's pane.
   const hideOverlayTab = useCallback(() => {
@@ -2678,7 +2696,11 @@ export default function App() {
     () => setMobileTabSheetOpen(false),
     "popup",
   );
-  useSystemBack(mobileView !== "session", activateTerminalSurface, "panel");
+  useSystemBack(
+    mobileView !== "session",
+    mobileView === "workspaces" ? leaveWorkspaces : activateTerminalSurface,
+    "panel",
+  );
   const toggleSidebar = useCallback(() => {
     setMobileView("session");
     setSidebarHidden((value) => !value);
@@ -2699,10 +2721,10 @@ export default function App() {
     [applyZenMode, zenMode],
   );
   const hideWorkspaceSearch = useCallback(() => {
-    activateTerminalSurface();
+    leaveWorkspaces();
     if (document.activeElement instanceof HTMLElement)
       document.activeElement.blur();
-  }, [activateTerminalSurface]);
+  }, [leaveWorkspaces]);
   const openWorkspaces = useCallback(() => {
     setSidebarHidden(false);
     if (mobile) {
@@ -2722,6 +2744,13 @@ export default function App() {
       document.querySelector<HTMLElement>(".workspace-tree-panel")?.focus();
     });
   }, [mobile]);
+  // The Work board's switch (a phone's head): the list, over the board; a
+  // workspace picked there shows its board (the inspector follows it).
+  useEffect(() => {
+    window.addEventListener(WORKSPACES_OPEN_EVENT, openWorkspaces);
+    return () =>
+      window.removeEventListener(WORKSPACES_OPEN_EVENT, openWorkspaces);
+  }, [openWorkspaces]);
   const loadInspectorFilePreview = useCallback(
     (
       workspaceId: string,
@@ -6886,7 +6915,7 @@ export default function App() {
                             entry.source?.connectionId ??
                             s.activeConnectionId) === s.activeConnectionId;
                         if (entry.current || isFocusedWorkspace)
-                          activateTerminalSurface();
+                          leaveWorkspaces();
                         else jumpToPaneEntry(entry);
                       }}
                     >
@@ -7321,9 +7350,7 @@ export default function App() {
           workspaces={{
             open: mobileView === "workspaces",
             onToggle:
-              mobileView === "workspaces"
-                ? activateTerminalSurface
-                : openWorkspaces,
+              mobileView === "workspaces" ? leaveWorkspaces : openWorkspaces,
           }}
         />
       ) : null}

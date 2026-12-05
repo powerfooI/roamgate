@@ -19,6 +19,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { type AgentTask, taskElapsed, taskStatusLabel } from "../agentTasks";
+import { useFlash, useHorizontalSwipe } from "../useHorizontalSwipe";
 import { MobileSheetHandle } from "./MobileSheetHandle";
 import "./SubagentTree.css";
 
@@ -597,32 +598,6 @@ export function SubagentSheet({
   );
 }
 
-const SWIPE_MIN_PX = 60;
-const SWIPE_MAX_MS = 800;
-
-function startsOutsideSwipe(target: EventTarget | null, root: Element) {
-  if (!(target instanceof Element)) return true;
-  if (
-    target.closest(
-      "input, textarea, select, [contenteditable]:not([contenteditable='false']), [role='slider'], .agent-history-composer, .subagent-chat-composer",
-    )
-  )
-    return true;
-  // Something that scrolls sideways keeps its own swipe.
-  for (
-    let node: Element | null = target;
-    node && node !== root;
-    node = node.parentElement
-  ) {
-    if (
-      node.scrollWidth > node.clientWidth + 1 &&
-      /(auto|scroll)/.test(getComputedStyle(node).overflowX)
-    )
-      return true;
-  }
-  return false;
-}
-
 /**
  * Phone: swiping left or right on the chat moves to the next or previous of
  * the parent, then its subagents in list order; dots show the position for
@@ -642,90 +617,24 @@ export function SubagentSwipeArea({
   onSelect: (taskId: string | null) => void;
   children: ReactNode;
 }) {
-  const rootRef = useRef<HTMLDivElement>(null);
-  const start = useRef<{ x: number; y: number; at: number } | null>(null);
-  const [dotsUntil, setDotsUntil] = useState(0);
-  const state = useRef({ enabled, order, activeId, onSelect });
-  state.current = { enabled, order, activeId, onSelect };
-
-  useEffect(() => {
-    if (!dotsUntil) return;
-    const timer = window.setTimeout(
-      () => setDotsUntil(0),
-      Math.max(0, dotsUntil - Date.now()),
-    );
-    return () => window.clearTimeout(timer);
-  }, [dotsUntil]);
-
-  useEffect(() => {
-    const root = rootRef.current;
-    if (!root) return;
-    const begin = (target: EventTarget | null, x: number, y: number) => {
-      start.current = null;
-      const current = state.current;
-      if (!current.enabled || current.order.length < 2) return;
-      if (startsOutsideSwipe(target, root)) return;
-      start.current = { x, y, at: Date.now() };
-    };
-    const finish = (x: number, y: number) => {
-      const from = start.current;
-      start.current = null;
-      if (!from) return;
-      const dx = x - from.x;
-      const dy = y - from.y;
-      if (
-        Math.abs(dx) < SWIPE_MIN_PX ||
-        Math.abs(dx) < 2 * Math.abs(dy) ||
-        Date.now() - from.at > SWIPE_MAX_MS ||
-        window.getSelection()?.isCollapsed === false
-      )
-        return;
-      const { order, activeId, onSelect } = state.current;
+  const [dots, flashDots] = useFlash(SUBAGENT_SWIPE_DOTS_MS);
+  const swipeRef = useHorizontalSwipe({
+    enabled: enabled && order.length > 1,
+    ignore: ".agent-history-composer, .subagent-chat-composer",
+    onSwipe: (direction) => {
       const index = Math.max(0, order.indexOf(activeId));
-      const next = index + (dx < 0 ? 1 : -1);
+      const next = index + direction;
       if (next < 0 || next >= order.length) return;
       onSelect(order[next] ?? null);
-      setDotsUntil(Date.now() + SUBAGENT_SWIPE_DOTS_MS);
-    };
-    // A touch device sends both touch and pointer events; the first end wins.
-    const touchStart = (event: TouchEvent) => {
-      if (event.touches.length !== 1) {
-        start.current = null;
-        return;
-      }
-      const touch = event.touches[0];
-      begin(event.target, touch.clientX, touch.clientY);
-    };
-    const touchEnd = (event: TouchEvent) => {
-      const touch = event.changedTouches[0];
-      if (touch) finish(touch.clientX, touch.clientY);
-    };
-    const pointerDown = (event: PointerEvent) => {
-      if (!event.isPrimary || event.button !== 0) return;
-      if (event.pointerType === "touch" && start.current) return;
-      begin(event.target, event.clientX, event.clientY);
-    };
-    const pointerUp = (event: PointerEvent) => {
-      if (!event.isPrimary) return;
-      finish(event.clientX, event.clientY);
-    };
-    root.addEventListener("touchstart", touchStart, { passive: true });
-    root.addEventListener("touchend", touchEnd);
-    root.addEventListener("pointerdown", pointerDown);
-    root.addEventListener("pointerup", pointerUp);
-    return () => {
-      root.removeEventListener("touchstart", touchStart);
-      root.removeEventListener("touchend", touchEnd);
-      root.removeEventListener("pointerdown", pointerDown);
-      root.removeEventListener("pointerup", pointerUp);
-    };
-  }, []);
+      flashDots();
+    },
+  });
 
   const position = Math.max(0, order.indexOf(activeId));
   return (
-    <div ref={rootRef} className="subagent-swipe">
+    <div ref={swipeRef} className="subagent-swipe">
       {children}
-      {enabled && dotsUntil && order.length > 1 ? (
+      {enabled && dots && order.length > 1 ? (
         <div
           className="subagent-swipe-dots"
           role="status"

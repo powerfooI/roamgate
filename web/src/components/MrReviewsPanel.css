@@ -434,6 +434,11 @@
   font-size: 12px;
 }
 
+/* A phone has no keys: Undo alone. */
+.assistant-panel.is-mobile .mr-reviews-undo-key {
+  display: none;
+}
+
 /* One of the user's own requests: where it stands, what changed since. */
 .mr-reviews-own {
   display: flex;

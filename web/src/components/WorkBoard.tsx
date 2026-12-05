@@ -4,7 +4,6 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  ChevronUp,
   Copy,
   FileDiff,
   FileText,
@@ -21,6 +20,7 @@ import {
   MessageSquare,
   MessageSquareQuote,
   Minimize2,
+  PanelTop,
   Plus,
   RefreshCw,
   Rocket,
@@ -105,7 +105,8 @@ import {
   workFileOpen,
   workFileWorkspace,
 } from "../work";
-import type { WorkAddDraft } from "../workOpen";
+import { openWorkspaceList, type WorkAddDraft } from "../workOpen";
+import { useFlash, useHorizontalSwipe } from "../useHorizontalSwipe";
 import {
   keepWorkViewPlace,
   readWorkViewPlace,
@@ -128,7 +129,8 @@ import {
   workWorkspaceFilter,
   isCoordinatorWorkspace,
 } from "../workScope";
-import { BoardCard } from "./BoardCard";
+import { BoardCard, BoardUndoToast } from "./BoardCard";
+import type { ReviewMenuItem } from "./ReviewMenu";
 import { ResizeSeparator } from "./ResizeSeparator";
 import { ThreadEditor, type ThreadBox } from "./ThreadEditor";
 import { WorkAddForm } from "./WorkAddForm";
@@ -168,6 +170,11 @@ import "./WorkBoard.css";
 
 const NO_ITEMS: WorkItem[] = [];
 const NO_PROJECTS: WorkProject[] = [];
+const NO_MORE: readonly ReviewMenuItem[] = [];
+/** How long Undo stays after an item is marked done from the board. */
+export const WORK_UNDO_MS = 10_000;
+/** How long an item's position shows after a swipe to another one. */
+export const WORK_SWIPE_AT_MS = 1200;
 const FOLDED_KEY = "mrReviewsWorkFolded";
 const COLUMN_WIDTHS_KEY = "mrReviewsWorkColumnWidths";
 /** A column dragged narrower or wider stays in these bounds. */
@@ -575,6 +582,11 @@ export type WorkMode = {
   actions: ReactNode;
   /** Reads the board again (r, the phone's overflow menu). */
   reload: () => void;
+  /**
+   * A phone's entries for the view's More menu, before Read again and
+   * Keys: the list's previous and next card (memoized).
+   */
+  more: readonly ReviewMenuItem[];
   /** The search box's value and setter (the view draws the box). */
   query: string;
   setQuery: (next: string) => void;
@@ -1298,7 +1310,33 @@ export function useWorkMode({
     setNotice(null);
     setAdding(true);
   };
-  const markDone = (item: WorkItem) => void act("done", { item: item.id });
+  /**
+   * The last item marked done, said under the list with Undo: reopened
+   * in the state it left, with its ask and answers.
+   */
+  const [undo, setUndo] = useState<{ label: string; item: WorkItem } | null>(
+    null,
+  );
+  useEffect(() => {
+    if (!undo) return;
+    const timer = setTimeout(() => setUndo(null), WORK_UNDO_MS);
+    return () => clearTimeout(timer);
+  }, [undo]);
+  const markDone = (item: WorkItem) =>
+    void act("done", { item: item.id }).then((ok) => {
+      if (ok) setUndo({ label: `Done: "${item.title}"`, item });
+    });
+  const undoDone = () => {
+    if (!undo) return;
+    const { item } = undo;
+    setUndo(null);
+    void act("reopen", {
+      item: item.id,
+      state: item.state,
+      ...(item.ask ? { ask: item.ask } : {}),
+      ...(item.answers?.length ? { answers: item.answers } : {}),
+    });
+  };
   const openDetail = (item: WorkItem) => {
     setSelected(item.id);
     setDetail(item.id);
@@ -1524,6 +1562,7 @@ export function useWorkMode({
     } else if (key === "za" || key === "zc" || key === "zo") {
       if (current) toggleFold(current.state);
     } else if (key === "a") openAdd();
+    else if (key === "u" && undo) undoDone();
     else if (key === "/") {
       searchRef.current?.focus();
       searchRef.current?.select();
@@ -1615,14 +1654,77 @@ export function useWorkMode({
           </button>
         )
       ) : null}
-      <span className="assistant-panel-status work-status" role="status">
-        {status}
-      </span>
+      {mobile && data ? (
+        // A phone's row: the counts alone (For you, open), the words in
+        // the tooltip and read out.
+        <span
+          className="assistant-panel-status work-status is-compact"
+          role="status"
+          aria-label={status}
+          title={status}
+        >
+          <span className={forYou ? "work-status-you" : undefined}>
+            {forYou}
+          </span>
+          {" · "}
+          {openCount}
+        </span>
+      ) : (
+        <span className="assistant-panel-status work-status" role="status">
+          {status}
+        </span>
+      )}
     </>
   );
   /** The list's cards, in order: the one selected, of how many. */
   const cardAt = selected ? orderedKeys.indexOf(selected) + 1 : 0;
   const showsDetail = !!detailItem && !adding;
+  /** The list's cards on a phone, from its More: previous and next. */
+  const stepCard = useRef<(direction: 1 | -1) => void>(() => {});
+  stepCard.current = (direction) =>
+    select(
+      nextRow(board ? columnKeys : null, orderedKeys, selected, direction),
+    );
+  const cardTotal = orderedKeys.length;
+  const listShown = mobile && !inner && cardTotal > 0;
+  const more = useMemo<readonly ReviewMenuItem[]>(() => {
+    if (!listShown) return NO_MORE;
+    const where = `${cardAt ? `${cardAt} of ` : ""}${cardTotal} cards`;
+    return [
+      {
+        label: "Previous card",
+        hint: "k",
+        title: where,
+        onSelect: () => stepCard.current(-1),
+      },
+      {
+        label: "Next card",
+        hint: "j",
+        title: where,
+        onSelect: () => stepCard.current(1),
+      },
+    ];
+  }, [listShown, cardAt, cardTotal]);
+  /**
+   * A phone's item: swiped left or right, the next or previous card of
+   * the list it was opened from (its filter, its folded columns), its
+   * position shown a moment.
+   */
+  const detailAt = detail ? orderedKeys.indexOf(detail) : -1;
+  const [swipedAt, flashSwipedAt] = useFlash(WORK_SWIPE_AT_MS);
+  const swipeRef = useHorizontalSwipe({
+    enabled: enabled && mobile && showsDetail && detailAt >= 0,
+    onSwipe: (direction) => {
+      const next = orderedKeys[detailAt + direction];
+      flashSwipedAt();
+      if (!next) return;
+      // Its detail from its top.
+      scrollRef.current[`${next}:body`] = 0;
+      setSelected(next);
+      setDetail(next);
+      setCompose(null);
+    },
+  });
   const actions = (
     <>
       {mobile && showsDetail ? (
@@ -1639,23 +1741,18 @@ export function useWorkMode({
       {mobile && showsDetail ? (
         // The item's threads: its detail draws their control here.
         <span className="work-nav-slot" ref={setNavSlot} />
-      ) : mobile && !inner && orderedKeys.length ? (
-        <WorkNav
-          noun="card"
-          at={cardAt}
-          total={orderedKeys.length}
-          title={`${cardAt ? `${cardAt} of ` : ""}${orderedKeys.length} cards`}
-          onStep={(direction) =>
-            select(
-              nextRow(
-                board ? columnKeys : null,
-                orderedKeys,
-                selected,
-                direction,
-              ),
-            )
-          }
-        />
+      ) : null}
+      {mobile && !inner ? (
+        // The page's workspaces, over the board: one picked shows its own.
+        <button
+          type="button"
+          className="assistant-icon-button work-head-workspaces"
+          aria-label="Switch workspace"
+          title="Switch workspace: its board"
+          onClick={openWorkspaceList}
+        >
+          <PanelTop size={16} />
+        </button>
       ) : null}
       <CopyAge
         methods={
@@ -1782,58 +1879,69 @@ export function useWorkMode({
           }}
         />
       ) : detailItem ? (
-        <WorkDetail
-          item={detailItem}
-          project={
-            detailItem.project === scope
-              ? null
-              : projectName(detailItem.project)
-          }
-          doneWhen={workDoneWhen(
-            detailItem,
-            projects.find((each) => each.id === detailItem.project),
-          )}
-          compose={compose}
-          onCompose={setCompose}
-          onComposeDone={() => setCompose(null)}
-          onBack={closeDetail}
-          onOpenOwner={() => void openOwner(detailItem)}
-          onLink={(link) => openLink(link, detailItem.id)}
-          linkNames={linkNames}
-          canOpenEffort={!!onOpenEffort}
-          onState={(next) =>
-            void act("update", { item: detailItem.id, state: next })
-          }
-          onDone={() => markDone(detailItem)}
-          onReopen={() => void act("reopen", { item: detailItem.id })}
-          onTags={(next) =>
-            void act("update", { item: detailItem.id, tags: next })
-          }
-          onRemove={() => {
-            if (window.confirm(`Delete "${detailItem.title}"?`)) {
-              setDetail(null);
-              void act("remove", { item: detailItem.id });
+        <>
+          {swipedAt && detailAt >= 0 ? (
+            <div className="work-swipe-at" role="status">
+              <span>
+                {detailAt + 1} / {orderedKeys.length}
+              </span>
+            </div>
+          ) : null}
+          <WorkDetail
+            key={detailItem.id}
+            swipeRef={swipeRef}
+            item={detailItem}
+            project={
+              detailItem.project === scope
+                ? null
+                : projectName(detailItem.project)
             }
-          }}
-          back={back}
-          sorting={
-            watching?.id === detailItem.id
-              ? {
-                  sorter:
-                    detailItem.owner?.session ??
-                    projects.find((each) => each.id === detailItem.project)
-                      ?.coordinator?.session ??
-                    null,
-                  onAddAnother: addAnother,
-                }
-              : null
-          }
-          onAdd={() => openAdd()}
-          stateRef={stateRef}
-          tagsRef={tagsRef}
-          listRef={detailListRef}
-          {...(mobile ? { navSlot, headBack: true } : {})}
-        />
+            doneWhen={workDoneWhen(
+              detailItem,
+              projects.find((each) => each.id === detailItem.project),
+            )}
+            compose={compose}
+            onCompose={setCompose}
+            onComposeDone={() => setCompose(null)}
+            onBack={closeDetail}
+            onOpenOwner={() => void openOwner(detailItem)}
+            onLink={(link) => openLink(link, detailItem.id)}
+            linkNames={linkNames}
+            canOpenEffort={!!onOpenEffort}
+            onState={(next) =>
+              void act("update", { item: detailItem.id, state: next })
+            }
+            onDone={() => markDone(detailItem)}
+            onReopen={() => void act("reopen", { item: detailItem.id })}
+            onTags={(next) =>
+              void act("update", { item: detailItem.id, tags: next })
+            }
+            onRemove={() => {
+              if (window.confirm(`Delete "${detailItem.title}"?`)) {
+                setDetail(null);
+                void act("remove", { item: detailItem.id });
+              }
+            }}
+            back={back}
+            sorting={
+              watching?.id === detailItem.id
+                ? {
+                    sorter:
+                      detailItem.owner?.session ??
+                      projects.find((each) => each.id === detailItem.project)
+                        ?.coordinator?.session ??
+                      null,
+                    onAddAnother: addAnother,
+                  }
+                : null
+            }
+            onAdd={() => openAdd()}
+            stateRef={stateRef}
+            tagsRef={tagsRef}
+            listRef={detailListRef}
+            {...(mobile ? { navSlot, headBack: true } : {})}
+          />
+        </>
       ) : (
         <>
           {data && !items.length ? (
@@ -1966,6 +2074,7 @@ export function useWorkMode({
                           onOpenOwner={() => void openOwner(item)}
                           onTag={searchTag}
                           onDone={() => markDone(item)}
+                          mobile={mobile}
                         />
                       ))}
                     </ul>
@@ -2003,6 +2112,9 @@ export function useWorkMode({
           ) : null}
         </>
       )}
+      {undo && !adding ? (
+        <BoardUndoToast label={undo.label} onUndo={undoDone} />
+      ) : null}
     </>
   );
 
@@ -2011,6 +2123,7 @@ export function useWorkMode({
     meta,
     actions,
     reload: () => void reload(),
+    more,
     query,
     setQuery,
     searchRef,
@@ -2243,6 +2356,7 @@ function WorkCard({
   onOpenOwner,
   onTag,
   onDone,
+  mobile = false,
 }: {
   item: WorkItem;
   /** Its project's name, when the board shows every project. */
@@ -2265,7 +2379,13 @@ function WorkCard({
   /** A tag's chip: the search keeps that tag's items. */
   onTag: (tag: string) => void;
   onDone: () => void;
+  /**
+   * A phone: Done on every live card, at the end of its last line (no
+   * hover to show it); on a desktop, over its corner on hover too.
+   */
+  mobile?: boolean;
 }) {
+  const live = item.state !== "done";
   return (
     <BoardCard
       selected={selected}
@@ -2275,9 +2395,9 @@ function WorkCard({
       onSelect={onSelect}
       onOpen={onOpen}
       actions={
-        selected ? (
+        selected || (live && !mobile) ? (
           <>
-            {item.owner ? (
+            {selected && item.owner ? (
               <button
                 type="button"
                 className="assistant-icon-button mr-reviews-action-more"
@@ -2292,7 +2412,7 @@ function WorkCard({
                 <Bot size={14} />
               </button>
             ) : null}
-            {item.state !== "done" ? (
+            {live && !mobile ? (
               <button
                 type="button"
                 className="assistant-icon-button mr-reviews-action-more"
@@ -2408,6 +2528,21 @@ function WorkCard({
           )}
           {item.by === "agent" ? " · by an agent" : ""}
         </small>
+        {live && mobile ? (
+          <button
+            type="button"
+            className="work-card-done"
+            aria-label="Done (dd)"
+            title="Mark it done"
+            onClick={(event) => {
+              event.stopPropagation();
+              onDone();
+            }}
+          >
+            <Check size={14} aria-hidden="true" />
+            Done
+          </button>
+        ) : null}
       </span>
     </BoardCard>
   );
@@ -2694,49 +2829,6 @@ export function WorkSortStatus({
  * A phone's previous and next card in the board's head, and where it is
  * ("3/12"; "-/12" before the first).
  */
-function WorkNav({
-  noun,
-  at,
-  total,
-  title,
-  onStep,
-}: {
-  noun: string;
-  /** 1-based; 0: none yet. */
-  at: number;
-  total: number;
-  title: string;
-  onStep: (direction: 1 | -1) => void;
-}) {
-  return (
-    <span className="work-nav" role="group" aria-label={`${noun}s`}>
-      <button
-        type="button"
-        className="assistant-icon-button"
-        aria-label={`Previous ${noun}`}
-        title={`Previous ${noun}`}
-        disabled={!total}
-        onClick={() => onStep(-1)}
-      >
-        <ChevronUp size={16} />
-      </button>
-      <span className="work-nav-count" title={title}>
-        {at ? at : "-"}/{total}
-      </span>
-      <button
-        type="button"
-        className="assistant-icon-button"
-        aria-label={`Next ${noun}`}
-        title={`Next ${noun}`}
-        disabled={!total}
-        onClick={() => onStep(1)}
-      >
-        <ChevronDown size={16} />
-      </button>
-    </span>
-  );
-}
-
 /**
  * An item's detail in the view, as a request's: its title and state, its
  * description (its text when it was added), what one sets (state, tags),
@@ -2770,6 +2862,7 @@ function WorkDetail({
   listRef,
   navSlot = null,
   headBack = false,
+  swipeRef,
 }: {
   item: WorkItem;
   project: string | null;
@@ -2808,6 +2901,8 @@ function WorkDetail({
    */
   navSlot?: HTMLElement | null;
   headBack?: boolean;
+  /** Where a swipe goes to the list's next or previous item. */
+  swipeRef?: (element: HTMLElement | null) => void;
 }) {
   const api = useWorkItemThreads(item.id);
   const description = useMemo(
@@ -2837,6 +2932,13 @@ function WorkDetail({
       return true;
     },
   });
+  const setList = useCallback(
+    (element: HTMLDivElement | null) => {
+      listRef.current = element;
+      swipeRef?.(element);
+    },
+    [listRef, swipeRef],
+  );
   // The keys are the detail's as it opens.
   useEffect(() => {
     listRef.current?.focus({ preventScroll: true });
@@ -2847,7 +2949,7 @@ function WorkDetail({
       className="work-detail-keys"
       data-work-keys=""
       tabIndex={-1}
-      ref={listRef}
+      ref={setList}
     >
       {navSlot
         ? createPortal(<WorkThreadsStatus api={api} nav={nav} />, navSlot)

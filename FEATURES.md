@@ -2470,6 +2470,17 @@ and Enter take one, Esc puts them away), and tapping a tag on a card puts
 it in the search. The columns come right under the search. A phone's Back closes the item's
 detail, then the view.
 
+A phone's head keeps to one row: the views, the project, the counts alone
+(For you, then open; the words in their tooltip), **Switch workspace**,
+**+**, More and Close. **Switch workspace** opens the phone's list of
+workspaces over the board: one picked shows its own board, the one shown
+(or Back) returns to the board. The list's previous and next card are in
+More, with Read again and Keys. In an item's detail, a swipe left or right
+shows the next or previous item of the list it was opened from (its
+search, its folded columns left out), its position ("4 / 70") shown a
+moment; a swipe started in a box or in something that scrolls sideways is
+theirs.
+
 On a wide pane, the handle in the gap on a column's right resizes it (the
 arrows, Home and End too); the widths are kept for each project, and a
 double-click on a handle gives the column back its share. The button in a
@@ -2496,7 +2507,11 @@ music on car links", "Dictate once after 10 idle minutes; text should
 appear"); a decision offers its answers as small buttons, and a tap posts
 that answer as your comment on the item, which reaches its owner. The
 item's detail says it first too. The selected card
-offers **Open the agent's work** and **Done** over its corner. Drag a card
+offers **Open the agent's work** over its corner, and every card not done
+(For you, Doing, Verify, Open) offers **Done**: over its corner on hover,
+and on a phone as a button at the end of its last line. Marked done from
+the board, the item is said at the bottom of the list with **Undo** (`u`),
+which puts it back in the state it left, its ask and answers kept. Drag a card
 to another column to change its state (a mouse moves it at once; a finger
 holds it a moment first, a swipe still scrolls the columns; the column
 under the pointer lights up, the title follows it, Esc lets go); the keys

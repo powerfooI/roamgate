@@ -2441,46 +2441,70 @@ if (
     }
   });
 
-  test("on a phone the head holds Back, previous / next card with where it is, an item's comments control, and add; Read again and Keys go to the inspector's More", async () => {
+  test("on a phone the head fits: the counts alone, the workspaces and add, Back and an item's comments control; previous / next card, Read again and Keys go to the inspector's More", async () => {
     const { updateLayoutPreferences } = await import("../layoutPreferences");
     await act(async () => updateLayoutPreferences({ mode: "mobile" }));
+    const { WORKSPACES_OPEN_EVENT } = await import("../workOpen");
+    let listed = 0;
+    const onList = () => listed++;
+    window.addEventListener(WORKSPACES_OPEN_EVENT, onList);
     const view = await mount({ inHeader: true });
     try {
       const button = (label: string) =>
         view.header.querySelector<HTMLButtonElement>(
           `button[aria-label="${label}"]`,
         );
-      const count = () =>
-        view.header.querySelector(".work-nav-count")?.textContent;
       expect(button("Add an item (a)")).not.toBeNull();
-      expect(button("Previous card")).not.toBeNull();
-      expect(button("Next card")).not.toBeNull();
-      // No Read again nor Keys in the row: in More, through the slot.
+      // The counts without their words: For you, then open; the words
+      // in the tooltip and read out.
+      const status = view.header.querySelector<HTMLElement>(".work-status")!;
+      const said = status.getAttribute("aria-label") ?? "";
+      const [, you, open] = /^(\d+) for you · (\d+) open/.exec(said) ?? [];
+      expect(you).toBeDefined();
+      expect(status.textContent).toBe(`${you} · ${open}`);
+      expect(status.title).toBe(said);
+      // No previous / next card in the row: in More, before Read again
+      // and Keys.
+      expect(button("Previous card")).toBeNull();
+      expect(button("Next card")).toBeNull();
+      expect(view.header.querySelector(".work-nav")).toBeNull();
       expect(button("Read again (r)")).toBeNull();
       expect(button("Keys (?)")).toBeNull();
       expect(view.header.querySelector(".work-head-more")).toBeNull();
-      expect(view.moreItems()?.map((item) => item.label)).toEqual([
+      const more = () => view.moreItems() ?? [];
+      expect(more().map((item) => item.label)).toEqual([
+        "Previous card",
+        "Next card",
         "Read again",
         "Keys",
       ]);
+      const step = async (label: string) =>
+        act(async () =>
+          more()
+            .find((item) => item.label === label)!
+            .onSelect(),
+        );
       const total = view.cards().length;
       expect(total).toBeGreaterThan(1);
-      // Next walks the cards, the counter says which.
-      await view.click(button("Next card"));
+      // Next walks the cards.
+      await step("Next card");
       const first = view.selected();
       expect(first).not.toBeNull();
-      const at = view.cards().indexOf(first!) + 1;
-      expect(count()).toBe(`${at}/${total}`);
-      await view.click(button("Next card"));
+      await step("Next card");
       expect(view.selected()).not.toBe(first);
-      await view.click(button("Previous card"));
+      await step("Previous card");
       expect(view.selected()).toBe(first);
+      // The workspaces: the page's list, asked for.
+      await view.click(button("Switch workspace"));
+      expect(listed).toBe(1);
       // An item: Back and its comments' control in the head (as a chat's:
-      // the count, the list, unresolved only), no Back row in the detail.
+      // the count, the list, unresolved only), no Back row in the detail;
+      // no card steps in More.
       await view.key("Enter");
       expect(view.panel.querySelector(".work-detail")).not.toBeNull();
       expect(button("Back to the list")).not.toBeNull();
-      expect(button("Next card")).toBeNull();
+      expect(button("Switch workspace")).toBeNull();
+      expect(more().map((item) => item.label)).toEqual(["Read again", "Keys"]);
       expect(
         view.header.querySelector(".work-threads-status .threads-chip"),
       ).not.toBeNull();
@@ -2491,7 +2515,183 @@ if (
       ).toBeNull();
       await view.click(button("Back to the list"));
       expect(view.panel.querySelector(".work-detail")).toBeNull();
-      expect(button("Next card")).not.toBeNull();
+      expect(button("Switch workspace")).not.toBeNull();
+    } finally {
+      window.removeEventListener(WORKSPACES_OPEN_EVENT, onList);
+      await view.unmount();
+      await act(async () => updateLayoutPreferences({ mode: "auto" }));
+    }
+  });
+
+  test("on a phone every live card has Done, Verify's too; Undo reopens it as it was, its ask kept", async () => {
+    const { updateLayoutPreferences } = await import("../layoutPreferences");
+    await act(async () => updateLayoutPreferences({ mode: "mobile" }));
+    localStorage.clear();
+    sessionStorage.clear();
+    calls.length = 0;
+    const verify = item("1800000000000000", "gst2", "verify", ["v1"], {
+      ask: "Try it on the phone",
+      answers: ["Works", "Broken"],
+    });
+    board.items.push(verify);
+    const view = await mount({ inHeader: true });
+    try {
+      const done = (id: string) =>
+        view.panel.querySelector<HTMLButtonElement>(
+          `[data-work-item="${id}"] .work-card-done`,
+        );
+      // Live cards, selected or not: Done; a done one: none.
+      expect(done("1800000000000000")).not.toBeNull();
+      expect(done("1500000000000000")).not.toBeNull();
+      expect(
+        view.panel.querySelector(
+          '[data-work-item="1700000000000000"] .work-card-done',
+        ),
+      ).toBeNull();
+      // One tap: done, the card not opened, Undo offered.
+      await view.click(done("1800000000000000"));
+      expect(calls[calls.length - 1]).toEqual([
+        "done",
+        { item: "1800000000000000" },
+      ]);
+      expect(view.panel.querySelector(".work-detail")).toBeNull();
+      const toast = view.panel.querySelector<HTMLElement>(".mr-reviews-undo")!;
+      expect(toast.textContent).toContain('Done: "Item 1800000000000000"');
+      // Undo: reopened in Verify, with its ask and answers.
+      await view.click(toast.querySelector("button"));
+      expect(calls[calls.length - 1]).toEqual([
+        "reopen",
+        {
+          item: "1800000000000000",
+          state: "verify",
+          ask: "Try it on the phone",
+          answers: ["Works", "Broken"],
+        },
+      ]);
+      expect(view.panel.querySelector(".mr-reviews-undo")).toBeNull();
+    } finally {
+      board.items.splice(board.items.indexOf(verify), 1);
+      await view.unmount();
+      await act(async () => updateLayoutPreferences({ mode: "auto" }));
+    }
+  });
+
+  test("on a desktop every live card has Done over its corner; u undoes it", async () => {
+    localStorage.clear();
+    sessionStorage.clear();
+    calls.length = 0;
+    const view = await mount();
+    try {
+      const done = (id: string) =>
+        view.panel
+          .querySelector<HTMLButtonElement>(`[data-work-item="${id}"]`)
+          ?.parentElement?.querySelector<HTMLButtonElement>(
+            '.mr-reviews-actions button[aria-label="Done (dd)"]',
+          ) ?? null;
+      expect(view.selected()).toBeNull();
+      expect(done("1500000000000000")).not.toBeNull();
+      expect(done("1700000000000000")).toBeNull();
+      expect(view.panel.querySelector(".work-card-done")).toBeNull();
+      await view.click(done("1500000000000000"));
+      expect(calls[calls.length - 1]).toEqual([
+        "done",
+        { item: "1500000000000000" },
+      ]);
+      view.panel.focus();
+      await view.key("u");
+      expect(calls[calls.length - 1]).toEqual([
+        "reopen",
+        { item: "1500000000000000", state: "open" },
+      ]);
+    } finally {
+      await view.unmount();
+    }
+  });
+
+  test("on a phone an item swiped left or right shows the list's next or previous one, its position a moment", async () => {
+    const { updateLayoutPreferences } = await import("../layoutPreferences");
+    await act(async () => updateLayoutPreferences({ mode: "mobile" }));
+    localStorage.clear();
+    sessionStorage.clear();
+    const view = await mount({ inHeader: true });
+    try {
+      const order = view.cards();
+      expect(order.length).toBeGreaterThan(2);
+      const shown = () =>
+        view.panel.querySelector<HTMLElement>("[data-work-detail]")?.dataset
+          .workDetail ?? null;
+      const swipe = async (fromX: number, toX: number, dy = 0) => {
+        const target = view.panel.querySelector<HTMLElement>(
+          "[data-work-detail] h3",
+        )!;
+        await act(async () => {
+          for (const [type, x, y] of [
+            ["pointerdown", fromX, 300],
+            ["pointerup", toX, 300 + dy],
+          ] as const)
+            target.dispatchEvent(
+              new PointerEvent(type, {
+                bubbles: true,
+                clientX: x,
+                clientY: y,
+                pointerType: "touch",
+                isPrimary: true,
+                button: 0,
+              }),
+            );
+        });
+      };
+      await view.click(
+        view.panel.querySelector(`[data-work-item="${order[1]}"]`),
+      );
+      expect(shown()).toBe(order[1]!);
+      expect(view.panel.querySelector(".work-swipe-at")).toBeNull();
+      // Left: the next card's item, where it is said.
+      await swipe(300, 120);
+      expect(shown()).toBe(order[2]!);
+      expect(view.text(".work-swipe-at")).toBe(`3 / ${order.length}`);
+      // Right: back; twice: the first.
+      await swipe(120, 300);
+      await swipe(120, 300);
+      expect(shown()).toBe(order[0]!);
+      // Before the first: it stays, its position said.
+      await swipe(120, 300);
+      expect(shown()).toBe(order[0]!);
+      expect(view.text(".work-swipe-at")).toBe(`1 / ${order.length}`);
+      // Too short, or mostly down: no swipe.
+      await swipe(300, 260);
+      await swipe(300, 200, 160);
+      expect(shown()).toBe(order[0]!);
+      // From a box: its own.
+      await view.key("c");
+      const box = view.panel.querySelector<HTMLTextAreaElement>(
+        "textarea[aria-label='Comment']",
+      )!;
+      expect(box).not.toBeNull();
+      {
+        await act(async () => {
+          for (const [type, x] of [
+            ["pointerdown", 300],
+            ["pointerup", 100],
+          ] as const)
+            box.dispatchEvent(
+              new PointerEvent(type, {
+                bubbles: true,
+                clientX: x,
+                clientY: 300,
+                pointerType: "touch",
+                isPrimary: true,
+                button: 0,
+              }),
+            );
+        });
+        expect(shown()).toBe(order[0]!);
+      }
+      // The position goes after a moment.
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 1300));
+      });
+      expect(view.panel.querySelector(".work-swipe-at")).toBeNull();
     } finally {
       await view.unmount();
       await act(async () => updateLayoutPreferences({ mode: "auto" }));

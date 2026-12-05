@@ -127,7 +127,7 @@ import {
   MrEffortView,
 } from "./MrEffortView";
 import { MrReviewsSettingsView } from "./MrReviewsSettings";
-import { BoardCard } from "./BoardCard";
+import { BoardCard, BoardUndoToast } from "./BoardCard";
 import { ShortcutHelp } from "./ShortcutHelp";
 import type { WorkOpen } from "../workOpen";
 import {
@@ -2008,13 +2008,18 @@ export function MrReviewsPanel({
     useMemo(() => entries.map((entry) => entry.key), [entries]),
   );
   const [helpOpen, setHelpOpen] = useState(false);
-  /** A phone's Work head: Read again and Keys behind one More menu. */
+  /**
+   * A phone's Work head: the previous and next card, Read again and Keys
+   * behind one More menu.
+   */
   const reloadWork = useRef(work.reload);
   reloadWork.current = work.reload;
+  const workCards = work.more;
   const workMore = useMemo(
     () =>
       mobile && mode === "work"
         ? [
+            ...workCards,
             {
               label: "Read again",
               hint: "r",
@@ -2028,7 +2033,7 @@ export function MrReviewsPanel({
             },
           ]
         : null,
-    [mobile, mode, helpOpen],
+    [mobile, mode, helpOpen, workCards],
   );
   const moreInInspector = useInspectorMoreItems(workMore);
   const helpOpenRef = useRef(helpOpen);
@@ -3611,17 +3616,10 @@ export function MrReviewsPanel({
   ) : null;
 
   const toast = undo ? (
-    <div className="mr-reviews-undo" role="status">
-      <span>
-        {undo.label}
-        {/[.!?]$/.test(undo.label) ? "" : "."}
-      </span>
-      {undo.run ? (
-        <button type="button" className="ghost" onClick={undoRemoval}>
-          Undo (u)
-        </button>
-      ) : null}
-    </div>
+    <BoardUndoToast
+      label={undo.label}
+      {...(undo.run ? { onUndo: undoRemoval } : {})}
+    />
   ) : null;
 
   return (

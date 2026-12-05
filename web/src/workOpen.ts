@@ -53,6 +53,18 @@ export function toggleWork() {
   toggleBoard("work");
 }
 
+/**
+ * The page's list of workspaces, asked for by the Work board (a phone's
+ * head): a workspace picked there shows its own board.
+ */
+export const WORKSPACES_OPEN_EVENT = "roamgate:workspaces-open";
+
+/** Asks the page for its list of workspaces (WORKSPACES_OPEN_EVENT). */
+export function openWorkspaceList() {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent(WORKSPACES_OPEN_EVENT));
+}
+
 /** The global shortcut (Alt+W), Zen mode included. */
 export function handleWorkShortcut(
   event: ShortcutEvent & {
