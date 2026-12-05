@@ -256,12 +256,7 @@ export function hasUnsavedTerminalComposerDraft(): boolean {
     const storageKey = draftStorageKeys.get(key);
     if (!storageKey) return true;
     try {
-      // What a reload reads back: session storage shadows local storage.
-      if (
-        (roamgateSessionStorage.getItem(storageKey) ??
-          roamgateLocalStorage.getItem(storageKey)) !== text
-      )
-        return true;
+      if (readStoredDraft(storageKey) !== text) return true;
     } catch {
       return true;
     }

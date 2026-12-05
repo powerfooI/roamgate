@@ -108,8 +108,8 @@ function browserStorage(
       get().setItem(key, value);
       wrote(key, value);
     },
-    removeItem(key) {
-      get().removeItem(key);
+    removeItem(key: string, purgeLegacy?: true) {
+      get().removeItem(key, purgeLegacy);
       wrote(key, null);
     },
     clear() {
