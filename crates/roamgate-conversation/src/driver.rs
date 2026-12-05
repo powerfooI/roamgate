@@ -221,6 +221,10 @@ pub struct CodecHints {
     /// agent's own setting): a protocol that starts every session in its
     /// default mode (ACP's) sets it once the session is ready.
     pub mode: Option<String>,
+    /// The MCP servers the session is given, as ACP's `mcpServers` lists
+    /// them (Roamgate's tools for AGY): put in `session/new` and
+    /// `session/resume`.
+    pub mcp_servers: Vec<Value>,
 }
 
 /// A control request's answer (`ControlAnswer`); `None` where it is used

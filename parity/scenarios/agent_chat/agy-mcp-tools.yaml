@@ -1,0 +1,89 @@
+name: an AGY chat over ACP gets Roamgate's tools as an MCP server and a tool call reaches the agent socket
+family: agent_chat
+description: >
+  When Roamgate starts agy acp --stdio for a pane, session/resume names
+  Roamgate's MCP server (this binary's roamgate-review mcp, with the
+  pane and session in its environment). The fake agy starts that server,
+  calls review_threads over MCP and writes what it got as its text: the
+  agent socket's answer for the pane.
+# Conversation mode's pane holder is typed into the pane's POSIX shell.
+platforms: [linux, macos]
+server:
+  herdr:
+    workspaces: [{ workspace_id: w1, label: work }]
+    panes: [{ pane_id: p1, workspace_id: w1, cwd: "${ROOT}/work" }]
+    agents:
+      - pane_id: p1
+        agent: agy
+        agent_status: idle
+        cwd: "${ROOT}/work"
+        agent_session:
+          {
+            source: agy,
+            agent: agy,
+            kind: id,
+            value: cccccccc-1111-4222-8333-444444444444,
+          }
+    terminals:
+      p1: { program: agy, args: [] }
+  files:
+    "${ROOT}/work/.keep": ""
+  fakes:
+    agy:
+      model: gemini-3-pro
+      turns:
+        - - { $mcp_call: { tool: review_threads, arguments: {} } }
+          - {
+              jsonrpc: "2.0",
+              method: session/update,
+              params:
+                {
+                  sessionId: "{{session_id}}",
+                  update:
+                    {
+                      sessionUpdate: agent_message_chunk,
+                      content:
+                        {
+                          type: text,
+                          text: "servers={{mcp_servers}} threads={{mcp_result}}",
+                        },
+                    },
+                },
+            }
+steps:
+  - login: {}
+  - connect: {}
+  - expect_log:
+      { contains: "agent socket listening key=@local", within_ms: 10000 }
+  - call: agent_chat.handover
+    id: handover
+    no_wait: true
+    params: { pane_id: p1, to: conversation }
+  - await: handover
+    advance_every: 200
+    within_ms: 30000
+    reply:
+      {
+        ok: true,
+        owner: conversation,
+        session_id: cccccccc-1111-4222-8333-444444444444,
+      }
+  - call: agent_chat.subscribe
+    params: { pane_id: p1 }
+  - call: agent_chat.send
+    params: { pane_id: p1, text: list my threads, uuid: u-1 }
+    within_ms: 20000
+  - expect_push: "event:agent_chat.result"
+    within_ms: 30000
+    message:
+      {
+        data:
+          {
+            subtype: success,
+            is_error: false,
+            text: '{{re:^servers=\[\{"name":"roamgate","command":"[^"]*/\.cache/roamgate/bin/roamgate-review","args":\["mcp"\],"env":\[\{"name":"HERDR_PANE_ID","value":"p1"\},\{"name":"ROAMGATE_AGY_SESSION","value":"cccccccc-1111-4222-8333-444444444444"\}\]\}\] threads=\{"reviews":\[\]\}$}}',
+          },
+      }
+  - call: agent_chat.unsubscribe
+    params: { pane_id: p1 }
+    reply: { ok: true, $exact: true }

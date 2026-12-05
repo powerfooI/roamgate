@@ -11,6 +11,11 @@ workspace = true
 
 [dependencies]
 regex = "1"
+roamgate-agent-client = { path = "../roamgate-agent-client" }
 roamgate-agents = { path = "../roamgate-agents" }
+roamgate-base = { path = "../roamgate-base" }
 roamgate-conversation = { path = "../roamgate-conversation" }
 serde_json = { version = "1", features = ["preserve_order"] }
+
+[dev-dependencies]
+tempfile = "3"

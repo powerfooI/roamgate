@@ -203,18 +203,23 @@ pub fn voice_models() -> &'static Value {
         .get_or_init(|| serde_json::from_str(VOICE_MODELS_JSON).expect("voice-models.json is JSON"))
 }
 
+/// The tool catalog (contract/tools/catalog.json), parsed.
+pub fn tool_catalog() -> &'static Value {
+    static PARSED: OnceLock<Value> = OnceLock::new();
+    PARSED.get_or_init(|| serde_json::from_str(TOOL_CATALOG_JSON).expect("catalog.json is JSON"))
+}
+
 /// The Claude mod's name in its requests (`via`), a constant of the tool
 /// catalog (contract/tools/catalog.json), which the mod reads too.
 pub fn mod_via() -> &'static str {
-    static VIA: OnceLock<String> = OnceLock::new();
-    VIA.get_or_init(|| {
-        let catalog: Value = serde_json::from_str(TOOL_CATALOG_JSON).expect("catalog.json is JSON");
-        catalog["constants"]["MOD_VIA"]
-            .as_str()
-            .expect("MOD_VIA")
-            .to_owned()
-    })
+    tool_catalog()["constants"]["MOD_VIA"]
+        .as_str()
+        .expect("MOD_VIA")
 }
+
+/// The name of the requests of the MCP server AGY runs (`roamgate-review
+/// mcp`): the agent socket names their agent like the mod's.
+pub const AGY_MCP_VIA: &str = "agy-mcp";
 
 /// A template's value: text or a number written as given, or a section's
 /// flag.

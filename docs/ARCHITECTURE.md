@@ -1261,6 +1261,36 @@ no other event tells a person's permission ask from one auto mode's
 classifier settles: there a permission ask never reads blocked
 (`AskUserQuestion` still does).
 
+## AGY integration
+
+AGY (the Antigravity CLI) gets what the Claude mod gives Claude through the
+two things AGY takes: MCP servers and plugins.
+
+- `roamgate-review mcp` (`roamgate-agent-client`'s `mcp` module) is a
+  stdio MCP server of the mod's tools (the catalog's `claude-mod` table).
+  Each call is one request to the agent socket, built by `mod_tools`, the
+  Rust side of `server/claude-mod/hooks/tools.ts`; both are held to
+  `contract/vectors/mod-tool-requests.json`. Its requests carry `via:
+  agy-mcp` and the pane from its environment; it says `mod_tools` like the
+  mod, so delivered prompts name the tools (`mcp__roamgate__<name>`, which
+  its instructions map to its own tools).
+- Conversation mode passes that server in ACP's `session/new` and
+  `session/resume` (`CodecHints.mcp_servers`) on this machine, unless the
+  plugin below is installed. SSH hosts get none: their Python client has
+  no MCP server.
+- Roamgate's AGY plugin (`roamgate-agy`'s `plugin` module) is written at
+  start to `~/.cache/roamgate/agy-plugin/roamgate`: `mcp_config.json`
+  (the server above), `hooks.json` (a `Stop` hook, `roamgate-review
+  agy-hook stop`, which asks `stop_check` and answers `continue` with the
+  mod's "Not answered yet" reminder, never while `continuationActive`),
+  `rules/AGENTS.md` (the mod's rules) and the review skill. It is
+  installed only by the user's action, `agy_plugin.install`, which runs
+  `agy plugin install` (AGY copies it to `~/.gemini/config/plugins/
+  roamgate`, so a new version shows as outdated until installed again)
+  and adds `mcp(roamgate/*)` to `permissions.allow` of AGY's
+  `settings.json` with the trusted folders' compare-and-swap write.
+  `agy_plugin.uninstall` undoes both. This machine only.
+
 ## Ranger
 
 The bridge runs one Pi Durable assistant service, independent of the selected

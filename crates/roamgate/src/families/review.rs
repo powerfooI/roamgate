@@ -895,6 +895,17 @@ impl CoreFamily for ReviewFamily {
                     roamgate_channel::core::note_served(&ProcessEnv, FAMILY, &method);
                     claude_mod_call(&cx, &connection.id, &method["claude_mod.".len()..]).await
                 }
+                // Configuration > Integrations: Roamgate's AGY plugin.
+                "agy_plugin.status" | "agy_plugin.install" | "agy_plugin.uninstall" => {
+                    let connection = this.connection(&cx, &call).await?;
+                    roamgate_channel::core::note_served(&ProcessEnv, FAMILY, &method);
+                    super::review_socket::agy_plugin_call(
+                        &cx,
+                        &connection.id,
+                        &method["agy_plugin.".len()..],
+                    )
+                    .await
+                }
                 method if is_review_method(method) => {
                     let service = this.service(&cx).await?;
                     roamgate_channel::core::note_served(&ProcessEnv, FAMILY, method);

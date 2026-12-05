@@ -8,10 +8,13 @@
 //! contract/assets/python, which speak the same protocol and print the
 //! same output (parity/scenarios prove both).
 
+pub mod agy_hook;
 pub mod argparse;
 pub mod hold;
 pub mod hook_install;
 pub mod http;
+pub mod mcp;
+pub mod mod_tools;
 mod process;
 pub mod py;
 pub mod review;

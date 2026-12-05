@@ -538,6 +538,7 @@
     "kind": "installed on hosts beside roamgate-review",
     "tags": [],
     "used_by": [
+      "crates/roamgate-agy/src/plugin.rs",
       "crates/roamgate-review/src/agent_socket/texts.rs"
     ]
   }

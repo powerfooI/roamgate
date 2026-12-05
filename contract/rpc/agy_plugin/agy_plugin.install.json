@@ -1,0 +1,52 @@
+{
+  "method": "agy_plugin.install",
+  "family": "agy_plugin",
+  "scope": "connection",
+  "handler": "crates/roamgate/src/families/review_socket.rs",
+  "params": {
+    "type": "object",
+    "additionalProperties": false
+  },
+  "reply": {
+    "type": "object",
+    "description": "Roamgate's AGY plugin on the connection's host (crates/roamgate-agy/src/plugin.rs)",
+    "properties": {
+      "available": {
+        "type": "boolean"
+      },
+      "reason": {
+        "type": "string"
+      },
+      "agy_version": {
+        "type": "string"
+      },
+      "installed": {
+        "type": "boolean"
+      },
+      "enabled": {
+        "type": "boolean"
+      },
+      "current": {
+        "type": "boolean"
+      },
+      "permission": {
+        "type": "boolean"
+      }
+    },
+    "required": ["available", "installed", "enabled", "current", "permission"],
+    "additionalProperties": false
+  },
+  "status": "typed",
+  "error": {
+    "type": "object",
+    "required": ["message"],
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "code": {
+        "type": "string"
+      }
+    }
+  }
+}

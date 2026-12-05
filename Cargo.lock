@@ -3029,9 +3029,12 @@ name = "roamgate-agy"
 version = "0.0.0"
 dependencies = [
  "regex",
+ "roamgate-agent-client",
  "roamgate-agents",
+ "roamgate-base",
  "roamgate-conversation",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]

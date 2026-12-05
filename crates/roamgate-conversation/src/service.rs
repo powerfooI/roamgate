@@ -184,6 +184,9 @@ pub struct ServiceOptions {
     /// Before a new agent process starts in a folder: the folder's trust
     /// shared with that agent ([`EnsureTrust`]); None: nothing is done.
     pub ensure_trust: Option<EnsureTrust>,
+    /// The MCP servers a new agent process is given ([`McpServersFor`]);
+    /// None: none.
+    pub mcp_servers: Option<McpServersFor>,
     /// Optional command transform for AGY subagent ACP child processes (e.g.
     /// SSH wrapping on remote connections or custom test command).
     pub agy_subagent_command: Option<SubagentCommandBuilder>,
@@ -192,6 +195,15 @@ pub struct ServiceOptions {
     /// Idle timeout before closing an idle AGY subagent runner (defaults to 5m).
     pub agy_subagent_idle_timeout: Option<Duration>,
 }
+
+/// The MCP servers (ACP `mcpServers` entries) an agent's new process is
+/// given: its agent id, pane, session and the environment its profile
+/// sets. Empty: none.
+pub type McpServersFor = Arc<
+    dyn Fn(String, String, String, Vec<(String, String)>) -> BoxFuture<'static, Vec<Value>>
+        + Send
+        + Sync,
+>;
 
 /// Shares a folder's trust with an agent about to start there: its id,
 /// the folder, and the environment its profile sets. Never fails the
@@ -279,6 +291,7 @@ impl ServiceOptions {
             write_home_file: None,
             review_permission: None,
             ensure_trust: None,
+            mcp_servers: None,
             agy_subagent_command: None,
             agy_subagent_spawner: None,
             agy_subagent_idle_timeout: None,

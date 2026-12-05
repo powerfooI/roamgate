@@ -6,6 +6,28 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.88
+
+inventory: 40ef4d428c3e82d5b7a2e802351b3df486a755767e541e5337e51fd4a6c92468
+
+AGY sessions get Roamgate's tools, rules and end-of-turn reminder, as Claude
+sessions get them from the Claude mod.
+
+- rpc `agy_plugin.status` / `.install` / `.uninstall` (new, connection
+  scope, this machine only): Roamgate's AGY plugin (`~/.cache/roamgate/
+  agy-plugin/roamgate`, written at start) installed with `agy plugin
+  install`, and `mcp(roamgate/*)` added to `permissions.allow` of AGY's
+  settings.json (removed on uninstall), every other key kept. Reply:
+  `available`, `installed`, `enabled`, `current`, `permission`, and
+  `agy_version`, `reason` when known. Family: review (the Integrations
+  rows).
+- agent socket: a request with `via: agy-mcp` and no `agent` (AGY's MCP
+  server, `roamgate-review mcp`) is named like the mod's, `AGY` instead of
+  `Claude`. Family: review.
+- AGY over ACP: `session/new` and `session/resume` carry Roamgate's MCP
+  server in `mcpServers` on this machine, unless the plugin is installed.
+  Family: agent_chat.
+
 ## 1.87
 
 inventory: 1a1592256e6a2dd3b957d347b9da100483a53d947daa2c82dbaf2d8fc6c0c6f9

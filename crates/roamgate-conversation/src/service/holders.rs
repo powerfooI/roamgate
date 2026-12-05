@@ -327,8 +327,23 @@ impl Inner {
         let hints = if spawn.attach_only {
             CodecHints::default()
         } else {
-            self.codec_hints(driver.protocol.as_ref(), &terminal_args, profile.as_ref())
-                .await
+            let mut hints = self
+                .codec_hints(driver.protocol.as_ref(), &terminal_args, profile.as_ref())
+                .await;
+            if let Some(servers) = &self.options.mcp_servers {
+                let env = profile
+                    .as_ref()
+                    .map(|profile| profile.env.clone())
+                    .unwrap_or_default();
+                hints.mcp_servers = servers(
+                    agent.to_owned(),
+                    spawn.pane_id.clone(),
+                    spawn.session_id.clone(),
+                    env,
+                )
+                .await;
+            }
+            hints
         };
         let command = driver.protocol.start_command(&StartOptions {
             session_id: spawn.session_id.clone(),
@@ -374,7 +389,10 @@ impl Inner {
             let text = read(file.to_owned(), home).await;
             mode = protocol.start_mode(flags, text.as_deref());
         }
-        CodecHints { mode }
+        CodecHints {
+            mode,
+            ..CodecHints::default()
+        }
     }
 
     /// Whether Herdr shows the pane without its holder.

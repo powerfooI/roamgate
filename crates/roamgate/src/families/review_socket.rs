@@ -289,6 +289,13 @@ impl Sockets {
             };
             match listened {
                 Ok(()) => {
+                    if key == LOCAL_SOCKET_KEY {
+                        // Roamgate's AGY plugin: installed only if the user asks.
+                        let home = roamgate_base::paths::DataContext::from_env(&ProcessEnv).home;
+                        if let Err(error) = roamgate_agy::plugin::write_agy_plugin(&home) {
+                            tracing::warn!(scope = "review", error = %error, "agy plugin files not written");
+                        }
+                    }
                     tracing::info!(scope = "review", key = %key, "agent socket listening");
                     self.listening.insert(key);
                 }
@@ -377,6 +384,130 @@ pub async fn claude_mod_call(
         }
     })
     .await)
+}
+
+/// `agy_plugin.status|install|uninstall` on a connection's host: Roamgate's
+/// AGY plugin (crates/roamgate-agy/src/plugin.rs). This machine only: the
+/// plugin runs this binary's client.
+pub async fn agy_plugin_call(
+    cx: &FamilyContext,
+    connection_id: &str,
+    action: &str,
+) -> Result<Value, RpcError> {
+    use roamgate_agy::plugin::{self, AgyPluginAction};
+    let action = AgyPluginAction::parse(action)
+        .ok_or_else(|| RpcError::with_code("unknown action", "unknown_method"))?;
+    let ready = cx.reverse("connections.ready", json!({})).await?;
+    let connection = ready
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|each| each.get("id").and_then(Value::as_str) == Some(connection_id))
+        .cloned()
+        .ok_or_else(|| RpcError::new("this connection is not ready"))?;
+    if connection
+        .get("remote_platform")
+        .is_some_and(|p| !p.is_null())
+    {
+        return Ok(plugin::agy_plugin_unavailable(
+            "The AGY plugin runs Roamgate's own client: install it on the machine Roamgate runs on",
+        ));
+    }
+    if cfg!(windows) {
+        return Ok(plugin::agy_plugin_unavailable(
+            "The AGY plugin needs a Unix host",
+        ));
+    }
+    let home = roamgate_base::paths::DataContext::from_env(&ProcessEnv).home;
+    let settings = home.join(roamgate_trust::AGY_SETTINGS);
+    let run = |which: AgyPluginAction| {
+        let cx = cx.clone();
+        let connection_id = connection_id.to_owned();
+        async move {
+            let script = plugin::agy_plugin_host_script(which);
+            match cx
+                .reverse(
+                    "host.run",
+                    json!({
+                        "connection_id": connection_id,
+                        "argv": ["/bin/sh", "-lc", script],
+                        "timeout_ms": 120_000,
+                    }),
+                )
+                .await
+            {
+                Ok(result) => {
+                    let text = |key: &str| {
+                        result
+                            .get(key)
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_owned()
+                    };
+                    format!("{}\n{}", text("stdout"), text("stderr"))
+                }
+                Err(error) => format!("\nROAMGATE_SCRIPT_FAILED {}", error.message),
+            }
+        }
+    };
+    let read_settings = || std::fs::read_to_string(&settings).ok();
+    // The rule in AGY's settings, written only if the file is still what
+    // was read (the trust feature's write), every other key kept.
+    let set_rule = |add: bool| -> Result<(), String> {
+        let old = read_settings();
+        let new = if add {
+            roamgate_agy::permissions::add_permission_allow(
+                old.as_deref(),
+                plugin::AGY_PERMISSION_RULE,
+            )?
+        } else {
+            plugin::remove_permission_rule(old.as_deref())
+        };
+        let Some(new) = new else {
+            return Ok(());
+        };
+        let change = roamgate_trust::Write {
+            path: settings.to_string_lossy().into_owned(),
+            old,
+            new,
+        };
+        match roamgate_trust::local::write(roamgate_trust::Agent::Agy, &change) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err("AGY's settings.json changed meanwhile; try again".into()),
+            Err(error) => Err(error.to_string()),
+        }
+    };
+    let state = |output: &str, reason: Option<String>| {
+        plugin::agy_plugin_state(
+            output,
+            plugin::installed_is_current(&home),
+            plugin::has_permission_rule(read_settings().as_deref()),
+            reason,
+        )
+    };
+    let before = run(AgyPluginAction::Status).await;
+    if action == AgyPluginAction::Status
+        || plugin::parse_agy_plugin_host_output(&before).agy.is_none()
+    {
+        return Ok(state(&before, None));
+    }
+    if action == AgyPluginAction::Install
+        && let Err(error) = plugin::write_agy_plugin(&home)
+    {
+        return Ok(state(
+            &before,
+            Some(format!("the plugin's files could not be written: {error}")),
+        ));
+    }
+    let output = run(action).await;
+    let mut reason = plugin::agy_plugin_failure(action, &output);
+    if reason.is_none()
+        && let Err(error) = set_rule(action == AgyPluginAction::Install)
+    {
+        reason = Some(format!("AGY's settings.json was not changed: {error}"));
+    }
+    tracing::info!(action = action.as_str(), failed = ?reason, "agy plugin {}", action.as_str());
+    Ok(state(&output, reason))
 }
 
 #[cfg(test)]

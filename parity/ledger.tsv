@@ -432,8 +432,8 @@ shared/work.test.ts	answers: one line each, short, no empty nor repeated ones, 6
 shared/work.test.ts	a project's family: itself and its subprojects at any depth	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
 shared/work.test.ts	a path's project: the closest root	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
 shared/work.test.ts	a workspace's tag: its name as a slug	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
-shared/work.test.ts	a workspace's place: coordinator, project, the tag its items get	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
 shared/work.test.ts	a workspace's folder: a declared root holds what is inside it, a workspace's own root only that folder	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
+shared/work.test.ts	a workspace's place: coordinator, project, the tag its items get	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
 shared/work.test.ts	a filter by a project's tree	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
 shared/work.test.ts	a link's checkouts, in order: its own root (on the connection of the project's root holding it), the project's roots, the branch rule's	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
 shared/work.test.ts	done when: doing and open items go done when their commit lands; verify and for you only record it	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
@@ -502,6 +502,7 @@ scripts/contract/check.test.ts	the digest of its names is recorded with a change
 scripts/contract/check.test.ts	the JSON Schemas match the TypeScript types	internal:TS contract inventory	reads the TS server's code; the Rust server's inventory check comes with its crates
 scripts/contract/check.test.ts	every $ref leads to a definition	internal:TS contract inventory	reads the TS server's code; the Rust server's inventory check comes with its crates
 scripts/contract/check.test.ts	${file} has only OpenAPI keys in its operations and responses	internal:TS contract inventory	reads the TS server's code; the Rust server's inventory check comes with its crates
+scripts/contract/mod-tool-requests.test.ts	the mod's tool vectors are what the mod gives	vector:contract/vectors/mod-tool-requests.json	writes the vectors from the mod's tools.ts; replayed by roamgate-agent-client's tests/mod_tools.rs
 scripts/contract/tools-catalog.test.ts	the catalog is written as the generator writes it	internal:TS contract inventory	reads the TS server's code; the Rust server's inventory check comes with its crates
 scripts/contract/tools-catalog.test.ts	the mod's module is the catalog's claude-mod table	internal:TS contract inventory	reads the TS server's code; the Rust server's inventory check comes with its crates
 scripts/contract/tools-catalog.test.ts	the mod runs every tool of its table, and the server knows its name	internal:TS contract inventory	reads the TS server's code; the Rust server's inventory check comes with its crates
@@ -549,6 +550,8 @@ scripts/lint.test.ts	generated assets, binaries and workspace dependencies stay 
 scripts/pages-content.test.ts	keeps the public tutorial content and reading controls in English	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/pages-content.test.ts	renders tutorial headings with stable unique IDs and a five-chapter TOC	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/pages-content.test.ts	rewrites images and canonical docs, preserves code and source anchors	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/pages-content.test.ts	product illustrations are real screenshots, not hand-made mockups	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/pages-content.test.ts	shortcuts are marked up once and spelled for the visitor's platform	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/pages-content.test.ts	social previews and canonical URLs use the production domain	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/pages-content.test.ts	website and tutorial reuse the current README screenshots	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/pages-content.test.ts	collects relative links and responsive images without external URLs	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
@@ -558,8 +561,6 @@ scripts/pages-content.test.ts	detects missing references inside nested pages	int
 scripts/pages-content.test.ts	detects broken cross-page fragments	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/pages-content.test.ts	detects duplicate IDs	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/pages-content.test.ts	rejects a reference that escapes the built site	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
-scripts/pages-content.test.ts	product illustrations are real screenshots, not hand-made mockups	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
-scripts/pages-content.test.ts	shortcuts are marked up once and spelled for the visitor's platform	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/pages-workflow.test.ts	Pages deploys on main pushes or manual dispatch and checks installer availability	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/pages-workflow.test.ts	Pages builds the site for the address it is served at	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/pages-workflow.test.ts	Pages installer probe requires HTTP 200 over HTTPS and fails closed on curl errors	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them

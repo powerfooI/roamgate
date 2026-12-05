@@ -54,6 +54,7 @@ import {
   useConnectionClient,
 } from "../useConnectionClient";
 import { AgentIntegrationsSettings } from "./AgentIntegrationsSettings";
+import { AgyPluginSettings } from "./AgyPluginSettings";
 import { ClaudeModSettings } from "./ClaudeModSettings";
 import { AgentAutoRenameSettings } from "./AgentAutoRenameSettings";
 import { ClaudeStartSettings } from "./ClaudeStartSettings";
@@ -887,6 +888,12 @@ export function ConfigurationDialog({
                   />
                   <ClaudeModSettings
                     key={`claude-mod-${connectionClientScopeKey(
+                      connectionClient,
+                      connectionClient.serverRuntimeGeneration,
+                    )}`}
+                  />
+                  <AgyPluginSettings
+                    key={`agy-plugin-${connectionClientScopeKey(
                       connectionClient,
                       connectionClient.serverRuntimeGeneration,
                     )}`}

@@ -17,7 +17,11 @@
 //!   a session starts in the first, `session/new` and `session/resume`
 //!   say so (`modes: {currentModeId, availableModes}`, as agy does), a
 //!   `session/set_mode` to one of them changes it, and turns may name
-//!   `{{mode}}`.
+//!   `{{mode}}`. `{"$mcp_call": {"tool": name, "arguments": {...}}}` starts
+//!   the first of the `mcpServers` the session was given (its command,
+//!   args and env), calls the tool over MCP and lets the entries after it
+//!   name `{{mcp_result}}` (the result's text, or `error: ...`);
+//!   `{{mcp_servers}}` is the list it was given, as JSON.
 //! - `replay` (lines, after `{{session_id}}` is filled in): the
 //!   conversation agy writes back when it opens an existing one, as agy
 //!   1.5 does: after its answer to `session/resume`, before its answer to
@@ -172,6 +176,8 @@ fn acp(script: &Script) -> i32 {
     let mut session = fresh.clone();
     let mut waiting: VecDeque<Value> = VecDeque::new();
     let mut next = 0;
+    let mut servers = Value::Array(Vec::new());
+    let mut mcp_result = String::new();
     loop {
         let message = match waiting.pop_front() {
             Some(message) => message,
@@ -188,11 +194,19 @@ fn acp(script: &Script) -> i32 {
                 json!({"protocolVersion": 1, "agentCapabilities": {"loadSession": true}}),
             ),
             Some("session/new") => {
+                servers = message
+                    .pointer("/params/mcpServers")
+                    .cloned()
+                    .unwrap_or(Value::Null);
                 session = fresh.clone();
                 mode = modes.first().cloned().unwrap_or_default();
                 answer(&mut out, &id, ready(&session, &mode));
             }
             Some(method @ ("session/resume" | "session/load")) => {
+                servers = message
+                    .pointer("/params/mcpServers")
+                    .cloned()
+                    .unwrap_or(Value::Null);
                 session = message
                     .pointer("/params/sessionId")
                     .and_then(Value::as_str)
@@ -243,6 +257,10 @@ fn acp(script: &Script) -> i32 {
                         std::thread::sleep(Duration::from_millis(delay));
                         continue;
                     }
+                    if let Some(call) = entry.get("$mcp_call") {
+                        mcp_result = mcp_call(&servers, call);
+                        continue;
+                    }
                     let awaits_response = entry.get("$await_response").is_some();
                     if awaits_response || entry.get("$await_cancel").is_some() {
                         loop {
@@ -270,12 +288,15 @@ fn acp(script: &Script) -> i32 {
                         }
                         continue;
                     }
+                    let servers_text = servers.to_string();
                     let vars = [
                         ("session_id", session.as_str()),
                         ("prompt_id", prompt_id.as_str()),
                         ("user_text", text.as_str()),
                         ("response_outcome", outcome.as_str()),
                         ("mode", mode.as_str()),
+                        ("mcp_result", mcp_result.as_str()),
+                        ("mcp_servers", servers_text.as_str()),
                     ];
                     let line = fill(entry, &vars);
                     answered |= line.get("id").is_some_and(|line_id| *line_id == id)
@@ -290,4 +311,84 @@ fn acp(script: &Script) -> i32 {
             _ => {}
         }
     }
+}
+
+/// Starts the first MCP server of `servers` and calls a tool on it: the
+/// result's text, or `error: ...`.
+fn mcp_call(servers: &Value, call: &Value) -> String {
+    let Some(server) = servers.as_array().and_then(|servers| servers.first()) else {
+        return "error: no MCP server".into();
+    };
+    let command = server.get("command").and_then(Value::as_str).unwrap_or("");
+    let args: Vec<String> = server
+        .get("args")
+        .and_then(Value::as_array)
+        .map(|args| {
+            args.iter()
+                .filter_map(|arg| arg.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut child = std::process::Command::new(command);
+    child.args(&args);
+    for var in server
+        .get("env")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        if let (Some(name), Some(value)) = (
+            var.get("name").and_then(Value::as_str),
+            var.get("value").and_then(Value::as_str),
+        ) {
+            child.env(name, value);
+        }
+    }
+    let mut child = match child
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+    {
+        Ok(child) => child,
+        Err(error) => return format!("error: {error}"),
+    };
+    let mut input = child.stdin.take().expect("piped");
+    let mut output = std::io::BufReader::new(child.stdout.take().expect("piped"));
+    let requests = [
+        json!({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+               "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                          "clientInfo": {"name": "fake-agy", "version": "1"}}}),
+        json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+        json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+               "params": {"name": call.get("tool").cloned().unwrap_or(Value::Null),
+                          "arguments": call.get("arguments").cloned().unwrap_or(json!({}))}}),
+    ];
+    for request in &requests {
+        let _ = writeln!(input, "{request}");
+    }
+    let _ = input.flush();
+    let mut text = "error: no answer".to_owned();
+    let mut line = String::new();
+    while output.read_line(&mut line).map(|n| n > 0).unwrap_or(false) {
+        if let Ok(answer) = serde_json::from_str::<Value>(&line)
+            && answer.get("id") == Some(&json!(2))
+        {
+            let result = &answer["result"];
+            let said = result["content"][0]["text"]
+                .as_str()
+                .unwrap_or("")
+                .to_owned();
+            text = if result["isError"] == json!(true) {
+                format!("error: {said}")
+            } else {
+                said
+            };
+            break;
+        }
+        line.clear();
+    }
+    drop(input);
+    let _ = child.wait();
+    text
 }

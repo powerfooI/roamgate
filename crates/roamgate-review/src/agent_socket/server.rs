@@ -545,11 +545,22 @@ impl AgentSocket {
         Ok(Some((root, target.to_value())))
     }
 
-    /// Who writes. The client always says; the mod's tools leave it out: the
-    /// review's own agent when it runs in the asking pane, else Claude.
+    /// Who writes. The client always says; the mod's tools and AGY's MCP
+    /// server leave it out: the review's own agent when it runs in the
+    /// asking pane, else Claude (AGY for AGY's).
     fn agent_name(form: &Form, session: Option<&ReviewSession>) -> ReviewResult<String> {
         let mut name = roamgate_agents::js::trim(form.get("agent").unwrap_or("")).to_owned();
-        if name.is_empty() && form.get("via") == Some(roamgate_base::assets::mod_via()) {
+        let via = form.get("via");
+        let fallback = if via == Some(roamgate_base::assets::mod_via()) {
+            Some("Claude")
+        } else if via == Some(roamgate_base::assets::AGY_MCP_VIA) {
+            Some("AGY")
+        } else {
+            None
+        };
+        if name.is_empty()
+            && let Some(fallback) = fallback
+        {
             name = match session {
                 Some(session)
                     if session.agent.name.as_deref().is_some_and(|n| !n.is_empty())
@@ -557,7 +568,7 @@ impl AgentSocket {
                 {
                     session.agent.name.clone().expect("checked")
                 }
-                _ => "Claude".into(),
+                _ => fallback.into(),
             };
         }
         if name.is_empty() {

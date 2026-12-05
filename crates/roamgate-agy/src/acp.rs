@@ -291,6 +291,9 @@ pub struct AgyAcpCodec {
     /// The mode the session said it started in, while a set_mode is
     /// unanswered (it stays the mode if that fails).
     started_mode: Option<String>,
+    /// ACP's `mcpServers` for `session/new` and `session/resume`
+    /// ([`CodecHints`]): Roamgate's tools.
+    mcp_servers: Vec<Value>,
 }
 
 /// Whether `initialize`'s answer says the agent has `session/load`.
@@ -732,7 +735,7 @@ impl DriverCodec for AgyAcpCodec {
                     "params": {
                         "sessionId": self.session_id,
                         "cwd": self.cwd,
-                        "mcpServers": [],
+                        "mcpServers": self.mcp_servers,
                     },
                 })));
             } else {
@@ -742,7 +745,7 @@ impl DriverCodec for AgyAcpCodec {
                     "method": "session/new",
                     "params": {
                         "cwd": self.cwd,
-                        "mcpServers": [],
+                        "mcpServers": self.mcp_servers,
                     },
                 })));
             }
@@ -759,7 +762,7 @@ impl DriverCodec for AgyAcpCodec {
                     "method": "session/new",
                     "params": {
                         "cwd": self.cwd,
-                        "mcpServers": [],
+                        "mcpServers": self.mcp_servers,
                     },
                 })));
                 return Vec::new();
@@ -874,6 +877,7 @@ impl DriverCodec for AgyAcpCodec {
             "current_mode": self.current_mode,
             "context_used": self.context_used,
             "context_size": self.context_size,
+            "mcp_servers": self.mcp_servers,
             "pending_prompts": self
                 .pending_prompts
                 .iter()
@@ -932,6 +936,11 @@ impl DriverCodec for AgyAcpCodec {
             .map(str::to_owned);
         self.context_used = state.get("context_used").and_then(Value::as_u64);
         self.context_size = state.get("context_size").and_then(Value::as_u64);
+        self.mcp_servers = state
+            .get("mcp_servers")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
         self.pending_prompts = state
             .get("pending_prompts")
             .and_then(Value::as_array)
@@ -955,6 +964,7 @@ impl DriverCodec for AgyAcpCodec {
 
     fn hint(&mut self, hints: &CodecHints) {
         self.desired_mode = hints.mode.clone().filter(|mode| !mode.is_empty());
+        self.mcp_servers = hints.mcp_servers.clone();
     }
 
     fn reviewed_mode(&self) -> Option<String> {
@@ -1363,6 +1373,7 @@ mod tests {
         let mut codec = AgyAcpCodec::default();
         codec.hint(&CodecHints {
             mode: desired.map(str::to_owned),
+            ..CodecHints::default()
         });
         codec.on_start(UNNAMED_SESSION_ID, "/work/repo");
         codec.message(&DriverMessage {
@@ -1481,6 +1492,41 @@ mod tests {
         assert_eq!(driver.start_mode(&[], Some("not json")), None);
         assert_eq!(driver.start_mode(&[], None), None);
         assert_eq!(driver.mode_settings_file(), Some(SETTINGS_FILE));
+    }
+
+    #[test]
+    fn the_hinted_mcp_servers_go_in_session_new_and_resume() {
+        let server = json!({
+            "name": "roamgate",
+            "command": "/home/me/.cache/roamgate/bin/roamgate-review",
+            "args": ["mcp"],
+            "env": [{"name": "HERDR_PANE_ID", "value": "p1"}],
+        });
+        let params = |line: &str| -> Value {
+            serde_json::from_str::<Value>(line).unwrap()["params"]["mcpServers"].clone()
+        };
+        let mut codec = AgyAcpCodec::default();
+        codec.hint(&CodecHints {
+            mcp_servers: vec![server.clone()],
+            ..CodecHints::default()
+        });
+        codec.on_start("old-session", "/work/repo");
+        codec.line(r#"{"jsonrpc":"2.0","id":"roamgate-acp-init","result":{"protocolVersion":1}}"#);
+        let resume = codec.pending_writes();
+        assert!(resume[0].contains("\"method\":\"session/resume\""));
+        assert_eq!(params(&resume[0]), json!([server.clone()]));
+        // Kept across a runtime restart: a failed resume still gives them.
+        let mut restored = AgyAcpCodec::default();
+        restored.restore(&codec.save());
+        restored.line(r#"{"jsonrpc":"2.0","id":"roamgate-acp-resume","error":{"code":-32000,"message":"gone"}}"#);
+        let fresh = restored.pending_writes();
+        assert!(fresh[0].contains("\"method\":\"session/new\""));
+        assert_eq!(params(&fresh[0]), json!([server]));
+        // None hinted: an empty list, as before.
+        let mut plain = AgyAcpCodec::default();
+        plain.on_start(UNNAMED_SESSION_ID, "/w");
+        plain.line(r#"{"jsonrpc":"2.0","id":"roamgate-acp-init","result":{"protocolVersion":1}}"#);
+        assert_eq!(params(&plain.pending_writes()[0]), json!([]));
     }
 
     #[test]

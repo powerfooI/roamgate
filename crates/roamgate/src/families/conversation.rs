@@ -98,6 +98,34 @@ fn data() -> DataContext {
     DataContext::from_env(&ProcessEnv)
 }
 
+/// ACP's `mcpServers` for a new AGY process in `pane` (see
+/// `ServiceOptions::mcp_servers`): Roamgate's tools, unless the AGY plugin
+/// is installed in the home AGY runs with (`env`'s `HOME`, an account's).
+fn agy_mcp_servers(agent: &str, pane: &str, session: &str, env: &[(String, String)]) -> Vec<Value> {
+    if agent != "agy" {
+        return Vec::new();
+    }
+    let agy_home = env
+        .iter()
+        .find(|(key, value)| key == "HOME" && !value.is_empty())
+        .map(|(_, value)| PathBuf::from(value))
+        .unwrap_or_else(home);
+    if roamgate_agy::plugin::installed(&agy_home) {
+        return Vec::new();
+    }
+    let client = home().join(roamgate_agy::plugin::REVIEW_CLIENT);
+    let mut vars = vec![json!({"name": "HERDR_PANE_ID", "value": pane})];
+    if !session.is_empty() {
+        vars.push(json!({"name": roamgate_agent_client::mcp::SESSION_ENV, "value": session}));
+    }
+    vec![json!({
+        "name": roamgate_agent_client::mcp::SERVER_NAME,
+        "command": client.to_string_lossy(),
+        "args": ["mcp"],
+        "env": vars,
+    })]
+}
+
 fn home() -> PathBuf {
     std::env::var_os("HOME")
         .map(PathBuf::from)
@@ -1168,6 +1196,17 @@ async fn build_connection(
                 let cx = cx.clone();
                 let id = id.clone();
                 Box::pin(async move { ensure_trust(&cx, &id, &agent, &cwd, env).await })
+            },
+        ));
+    }
+    // AGY over ACP gets Roamgate's tools as an MCP server: this binary's
+    // `roamgate-review mcp`, so only on this machine (an SSH host's Python
+    // client has no MCP server), and not when Roamgate's AGY plugin is
+    // installed, which gives AGY the same server.
+    if ssh_argv.is_none() {
+        options.mcp_servers = Some(Arc::new(
+            |agent: String, pane: String, session: String, env: Vec<(String, String)>| {
+                Box::pin(async move { agy_mcp_servers(&agent, &pane, &session, &env) })
             },
         ));
     }
