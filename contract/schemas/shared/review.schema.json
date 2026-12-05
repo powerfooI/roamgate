@@ -44,7 +44,7 @@
         },
         "alwaysLabel": {
           "type": "string",
-          "description": "Command rule that choosing \"always\" saves (e.g. `cargo test *`)."
+          "description": "Permission rule that choosing \"always\" saves (e.g. `command(cargo test)`)."
         },
         "createdAt": {
           "type": "string"

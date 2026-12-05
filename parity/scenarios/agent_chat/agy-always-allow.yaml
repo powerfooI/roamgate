@@ -1,10 +1,11 @@
-name: choosing Always on an AGY command prompt saves a rule and auto-allows future runs
+name: choosing Always on an AGY command prompt writes to AGY settings.json and auto-allows in-session
 family: agent_chat
 description: >
   Even when agy acp only offers allow_once and reject_once on a command
-  permission request, Roamgate offers Always with a synthesized command rule,
-  persists it in conversation.always_allow when chosen, and auto-allows
-  subsequent matching commands without asking again.
+  permission request, Roamgate offers Always with an AGY-native command(...)
+  rule, writes it to .gemini/antigravity-cli/settings.json under
+  permissions.allow (preserving existing settings), and auto-allows subsequent
+  matching commands in the same live session.
 platforms: [linux, macos]
 server:
   herdr:
@@ -26,6 +27,8 @@ server:
       p1: { program: agy, args: [--model, gemini-3-pro] }
   files:
     "${ROOT}/work/.keep": ""
+    "${HOME}/.gemini/antigravity-cli/settings.json": |
+      {"colorScheme": "dark"}
   fakes:
     agy:
       model: gemini-3-pro
@@ -193,7 +196,7 @@ steps:
               agent: AGY,
               tool: /opt/tools/deploy-dogfood.sh,
               canAlways: true,
-              alwaysLabel: "/opt/tools/deploy-dogfood.sh *",
+              alwaysLabel: "command(/opt/tools/deploy-dogfood.sh)",
             },
           ],
       }
@@ -201,15 +204,30 @@ steps:
   - call: review.prompt.answer
     params: { id: "${permission}", answer: always }
     reply: { answered: true }
+  - expect_push: "event:agent_chat.notice"
+    within_ms: 20000
+    message:
+      {
+        data:
+          {
+            kind: reviewer,
+            text: "Saved to AGY permissions: command(/opt/tools/deploy-dogfood.sh)",
+          },
+      }
   - expect_push: "event:agent_chat.tool_result"
     within_ms: 20000
     message: { data: { tool_use_id: tc-1, is_error: false, text: deployed-1 } }
   - expect_push: "event:agent_chat.result"
     within_ms: 20000
     message: { data: { subtype: success, is_error: false } }
-  - call: settings.conversation.get
-    reply: { always_allow: ["/opt/tools/deploy-dogfood.sh *"] }
-  # Second deploy runs automatically via the saved always-allow rule, no prompt.
+  - assert_file:
+      path: .gemini/antigravity-cli/settings.json
+      json:
+        $exact: true
+        colorScheme: dark
+        permissions:
+          allow: ["command(/opt/tools/deploy-dogfood.sh)"]
+  # Second deploy runs automatically in the live session, no prompt.
   - call: agent_chat.send
     params: { pane_id: p1, text: deploy again, uuid: u-2 }
     within_ms: 20000
@@ -220,7 +238,7 @@ steps:
         data:
           {
             kind: reviewer,
-            text: "Auto-allowed by rule: /opt/tools/deploy-dogfood.sh *",
+            text: "Auto-allowed by rule: command(/opt/tools/deploy-dogfood.sh)",
           },
       }
   - expect_push: "event:agent_chat.tool_result"

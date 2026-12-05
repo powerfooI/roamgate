@@ -310,31 +310,6 @@ pub fn reviewer_rule_entries(value: &Value) -> Option<Vec<String>> {
     Some(entries)
 }
 
-/// At most this many saved always-allow command rules.
-pub const MAX_ALWAYS_ALLOW_RULES: usize = 200;
-/// Each always-allow command rule at most this many characters.
-pub const MAX_ALWAYS_ALLOW_RULE_CHARS: usize = 2000;
-
-/// Saved always-allow command rules as an update sets them: a list of
-/// non-empty trimmed strings, deduplicated in order, within the limits.
-pub fn always_allow_entries(value: &Value) -> Option<Vec<String>> {
-    let list = value.as_array()?;
-    if list.len() > MAX_ALWAYS_ALLOW_RULES {
-        return None;
-    }
-    let mut entries = Vec::new();
-    for entry in list {
-        let text = entry.as_str()?.trim();
-        if text.chars().count() > MAX_ALWAYS_ALLOW_RULE_CHARS {
-            return None;
-        }
-        if !text.is_empty() && !entries.iter().any(|existing| existing == text) {
-            entries.push(text.to_owned());
-        }
-    }
-    Some(entries)
-}
-
 fn normalize_conversation(raw: Option<&Value>) -> Option<Value> {
     let object = raw?.as_object()?;
     let mut kept = Map::new();
@@ -365,9 +340,6 @@ fn normalize_conversation(raw: Option<&Value>) -> Option<Value> {
     }
     if let Some(share) = object.get("share_trust").and_then(Value::as_bool) {
         kept.insert("share_trust".into(), Value::Bool(share));
-    }
-    if let Some(entries) = object.get("always_allow").and_then(always_allow_entries) {
-        kept.insert("always_allow".into(), json!(entries));
     }
     Some(Value::Object(kept))
 }
@@ -911,15 +883,6 @@ impl Settings {
             .and_then(|conversation| conversation.get("share_trust"))
             .and_then(Value::as_bool)
             .unwrap_or(true)
-    }
-
-    /// Saved always-allow command rules (`conversation.always_allow`).
-    pub fn conversation_always_allow(&self) -> Vec<String> {
-        self.0
-            .get("conversation")
-            .and_then(|conversation| conversation.get("always_allow"))
-            .and_then(always_allow_entries)
-            .unwrap_or_default()
     }
 
     /// The agent a conversation that hit its usage limit moves to, if

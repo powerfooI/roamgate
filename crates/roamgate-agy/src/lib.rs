@@ -6,6 +6,7 @@
 pub mod acp;
 pub mod commands;
 pub mod memory;
+pub mod permissions;
 pub mod tui;
 
 use std::sync::Arc;

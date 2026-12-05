@@ -16,12 +16,10 @@ use roamgate_base::settings::sections::{
     limit_resume_settings_error, normalize_site_list, normalize_site_roots,
 };
 use roamgate_base::settings::{
-    LEGACY_DEFAULT_CONNECTION_ID, MAX_ALWAYS_ALLOW_RULE_CHARS, MAX_ALWAYS_ALLOW_RULES,
-    MAX_IDLE_STOP_MINUTES, MAX_PERMISSION_TIMEOUT_SECONDS, MAX_REVIEWER_RULE_CHARS,
-    MAX_REVIEWER_RULES, REVIEWER_RULE_SLOTS, Settings, SettingsError, SettingsStore,
-    always_allow_entries, is_fallback_agent, is_idle_stop_minutes, is_permission_timeout_seconds,
-    js_trim, normalize_title_suffix, reviewer_rule_entries, ui_setting_key_is_valid,
-    ui_setting_value_error,
+    LEGACY_DEFAULT_CONNECTION_ID, MAX_IDLE_STOP_MINUTES, MAX_PERMISSION_TIMEOUT_SECONDS,
+    MAX_REVIEWER_RULE_CHARS, MAX_REVIEWER_RULES, REVIEWER_RULE_SLOTS, Settings, SettingsError,
+    SettingsStore, is_fallback_agent, is_idle_stop_minutes, is_permission_timeout_seconds, js_trim,
+    normalize_title_suffix, reviewer_rule_entries, ui_setting_key_is_valid, ui_setting_value_error,
 };
 use roamgate_connections::usage_limit::limit_resume_settings_of;
 use serde_json::{Map, Value, json};
@@ -256,7 +254,6 @@ impl SettingsService {
                             | "permission_reviewer"
                             | "reviewer_rules"
                             | "share_trust"
-                            | "always_allow"
                     )
                 };
                 let valid = !params_map.is_empty()
@@ -274,9 +271,6 @@ impl SettingsService {
                         .get("permission_reviewer")
                         .is_none_or(Value::is_boolean)
                     && params_map.get("share_trust").is_none_or(Value::is_boolean)
-                    && params_map
-                        .get("always_allow")
-                        .is_none_or(|entries| always_allow_entries(entries).is_some())
                     && params_map.get("reviewer_rules").is_none_or(|rules| {
                         rules.as_object().is_some_and(|rules| {
                             rules.iter().all(|(slot, entries)| {
@@ -287,7 +281,7 @@ impl SettingsService {
                     });
                 if !valid {
                     return Err(format!(
-                        "settings.conversation.update takes idle_stop_minutes (a whole number of minutes from 0, never, to {MAX_IDLE_STOP_MINUTES}), permission_timeout_seconds (a whole number of seconds from 0, never, to {MAX_PERMISSION_TIMEOUT_SECONDS}) fallback_agent (claude, agy or null), permission_reviewer and share_trust (booleans), reviewer_rules (environment, allow, soft_deny and hard_deny: lists of at most {MAX_REVIEWER_RULES} entries of at most {MAX_REVIEWER_RULE_CHARS} characters), always_allow (list of at most {MAX_ALWAYS_ALLOW_RULES} entries of at most {MAX_ALWAYS_ALLOW_RULE_CHARS} characters)"
+                        "settings.conversation.update takes idle_stop_minutes (a whole number of minutes from 0, never, to {MAX_IDLE_STOP_MINUTES}), permission_timeout_seconds (a whole number of seconds from 0, never, to {MAX_PERMISSION_TIMEOUT_SECONDS}) fallback_agent (claude, agy or null), permission_reviewer and share_trust (booleans), reviewer_rules (environment, allow, soft_deny and hard_deny: lists of at most {MAX_REVIEWER_RULES} entries of at most {MAX_REVIEWER_RULE_CHARS} characters)"
                     ));
                 }
                 let minutes = params_map.get("idle_stop_minutes").cloned();
@@ -295,9 +289,6 @@ impl SettingsService {
                 let fallback = params_map.get("fallback_agent").cloned();
                 let reviewer = params_map.get("permission_reviewer").cloned();
                 let share = params_map.get("share_trust").cloned();
-                let always_allow = params_map
-                    .get("always_allow")
-                    .and_then(always_allow_entries);
                 let rules = params_map
                     .get("reviewer_rules")
                     .and_then(Value::as_object)
@@ -320,9 +311,6 @@ impl SettingsService {
                         }
                         if let Some(share) = share {
                             conversation.insert("share_trust".into(), share);
-                        }
-                        if let Some(always_allow) = always_allow {
-                            conversation.insert("always_allow".into(), json!(always_allow));
                         }
                         if let Some(rules) = rules {
                             let mut kept = conversation
@@ -537,7 +525,6 @@ fn conversation_reply(settings: &Settings) -> Value {
         "permission_timeout_seconds": settings.conversation_permission_timeout_seconds(),
         "permission_reviewer": settings.conversation_permission_reviewer(),
         "share_trust": settings.conversation_share_trust(),
-        "always_allow": settings.conversation_always_allow(),
         "reviewer_rules": REVIEWER_RULE_SLOTS
             .iter()
             .map(|slot| ((*slot).to_owned(), json!(settings.conversation_reviewer_rules(slot))))

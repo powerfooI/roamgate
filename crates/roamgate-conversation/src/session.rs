@@ -110,9 +110,7 @@ pub type StatusFn = Arc<dyn Fn(&str) + Send + Sync>;
 /// The process started (pid, resumed session id) or exited.
 pub type ProcessFn = Arc<dyn Fn(Option<u32>, Option<&str>) + Send + Sync>;
 
-/// Saved always-allow command rules read before a permission prompt.
-pub type AlwaysAllowRulesFn = Arc<dyn Fn() -> BoxFuture<'static, Vec<String>> + Send + Sync>;
-/// Persists a newly approved always-allow command rule.
+/// Persists a newly approved always-allow rule into the agent's own settings.
 pub type SaveAlwaysAllowFn =
     Arc<dyn Fn(String) -> BoxFuture<'static, Result<(), String>> + Send + Sync>;
 
@@ -166,9 +164,7 @@ pub struct SessionOptions {
     pub review_permission: Option<crate::reviewer::ReviewPermission>,
     /// How long each reviewer stage has before the user is asked.
     pub review_timeouts_ms: (u64, u64),
-    /// Saved always-allow command rules (`conversation.always_allow`).
-    pub always_allow_rules: Option<AlwaysAllowRulesFn>,
-    /// Persists a newly approved always-allow command rule.
+    /// Persists a newly approved always-allow rule into the agent's own settings.
     pub save_always_allow: Option<SaveAlwaysAllowFn>,
 }
 
@@ -222,7 +218,6 @@ impl SessionOptions {
                 crate::reviewer::STAGE1_TIMEOUT_MS,
                 crate::reviewer::STAGE2_TIMEOUT_MS,
             ),
-            always_allow_rules: None,
             save_always_allow: None,
         }
     }
@@ -385,6 +380,10 @@ struct St {
     turns: std::collections::VecDeque<crate::reviewer::ReviewTurn>,
     /// The requests the reviewer approved in this session.
     approved: std::collections::HashSet<String>,
+    /// Rules written to the agent's settings during this live process, kept in
+    /// memory in case the running process does not reload its settings file
+    /// until restart.
+    session_always_rules: Vec<String>,
 }
 
 struct Inner {
@@ -466,6 +465,7 @@ impl ConversationSession {
             reply: ReplyStream::new(),
             turns: std::collections::VecDeque::new(),
             approved: std::collections::HashSet::new(),
+            session_always_rules: Vec::new(),
         };
         let agent_name = options.driver.display_name().to_owned();
         Self(Arc::new(Inner {
@@ -1311,16 +1311,19 @@ impl ConversationSession {
         matches!(verdict, Verdict::Allow(_)).then(|| json!("allow"))
     }
 
-    /// Checks saved always-allow command rules (`conversation.always_allow`).
-    async fn match_always_allow(&self, tool: &str, input: &Value) -> Option<Value> {
-        let load_rules = self.o().always_allow_rules.clone()?;
-        let cmd = crate::always_allow::extract_command_line(input)?;
-        let rules = load_rules().await;
-        let matched = crate::always_allow::matches_any_rule(&rules, cmd)?.to_owned();
+    /// Checks rules saved to the agent's settings during this live session
+    /// (in case the running agent process has not reloaded its settings file).
+    fn match_session_always_allow(&self, tool: &str, input: &Value) -> Option<Value> {
+        let driver = &self.o().driver;
         self.with(|st, fx| {
+            let matched = st
+                .session_always_rules
+                .iter()
+                .find(|rule| driver.matches_permission_rule(rule, input))?
+                .clone();
             self.log(
                 fx,
-                "permission auto-allowed by rule",
+                "permission auto-allowed by session rule",
                 obj(json!({
                     "tool": tool,
                     "rule": matched,
@@ -1335,8 +1338,8 @@ impl ConversationSession {
                     "text": format!("Auto-allowed by rule: {matched}"),
                 }),
             );
-        });
-        Some(json!("allow"))
+            Some(json!("allow"))
+        })
     }
 
     async fn answer_permission(&self, item: DriverEvent) {
@@ -1364,7 +1367,7 @@ impl ConversationSession {
         let always_label = prompt.always_label.clone();
         let auto_allowed = if question {
             None
-        } else if let Some(allowed) = self.match_always_allow(&prompt.tool, &prompt.input).await {
+        } else if let Some(allowed) = self.match_session_always_allow(&prompt.tool, &prompt.input) {
             Some(allowed)
         } else {
             self.review_permission(&item, &prompt.tool, &prompt.input, &token)
@@ -1400,9 +1403,16 @@ impl ConversationSession {
         {
             match save(rule.clone()).await {
                 Ok(()) => self.with(|st, fx| {
+                    if !st
+                        .session_always_rules
+                        .iter()
+                        .any(|existing| existing == &rule)
+                    {
+                        st.session_always_rules.push(rule.clone());
+                    }
                     self.log(
                         fx,
-                        "saved always-allow rule",
+                        "saved agent always-allow rule",
                         obj(json!({"tool": tool, "rule": rule})),
                     );
                     self.emit(
@@ -1411,13 +1421,13 @@ impl ConversationSession {
                         json!({
                             "type": "notice",
                             "kind": "reviewer",
-                            "text": format!("Always-allow rule saved: {rule}"),
+                            "text": format!("Saved to {} permissions: {rule}", self.0.agent_name),
                         }),
                     );
                 }),
                 Err(error) => {
                     self.log_now(
-                        "always-allow rule not saved",
+                        "agent always-allow rule not saved",
                         obj(json!({"rule": rule, "error": error})),
                     );
                 }

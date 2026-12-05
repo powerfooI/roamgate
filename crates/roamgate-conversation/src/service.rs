@@ -45,8 +45,7 @@ use crate::holder::{HolderRegistry, hold_reply};
 use crate::idle_stop::{IdleStopFacts, idle_stop_refusal};
 use crate::lease::LeaseStore;
 use crate::session::{
-    AlwaysAllowRulesFn, AskFn, ConversationPrompt, ConversationSession, ReadImageFn,
-    SaveAlwaysAllowFn, SessionOptions, is_spoken_stop,
+    AskFn, ConversationPrompt, ConversationSession, ReadImageFn, SessionOptions, is_spoken_stop,
 };
 use crate::shared::{AgentCommand, Lease, LogFn, Obj, PaneFn, PaneQuery, lease_str, refuse};
 use crate::shell::ShellRunner;
@@ -176,13 +175,12 @@ pub struct ServiceOptions {
     /// Reads a file under the home of the pane's host ([`ReadHomeFile`]);
     /// None: the agents' own settings are not read.
     pub read_home_file: Option<ReadHomeFile>,
+    /// Atomically writes a file under the home of the pane's host
+    /// ([`WriteHomeFile`]); None: the agents' own settings are not updated.
+    pub write_home_file: Option<WriteHomeFile>,
     /// The permission reviewer of a session in a reviewed mode; None:
     /// every permission goes to the user.
     pub review_permission: Option<crate::reviewer::ReviewPermission>,
-    /// Saved always-allow command rules (`conversation.always_allow`).
-    pub always_allow_rules: Option<AlwaysAllowRulesFn>,
-    /// Persists a newly approved always-allow command rule.
-    pub save_always_allow: Option<SaveAlwaysAllowFn>,
     /// Before a new agent process starts in a folder: the folder's trust
     /// shared with that agent ([`EnsureTrust`]); None: nothing is done.
     pub ensure_trust: Option<EnsureTrust>,
@@ -206,6 +204,12 @@ pub type EnsureTrust =
 /// (missing, unreadable, too slow).
 pub type ReadHomeFile =
     Arc<dyn Fn(String, Option<String>) -> BoxFuture<'static, Option<String>> + Send + Sync>;
+
+/// Atomically writes `text` to `path` (relative to the home) on the pane's
+/// host, under `home` when given, else the user's.
+pub type WriteHomeFile = Arc<
+    dyn Fn(String, Option<String>, String) -> BoxFuture<'static, Result<(), String>> + Send + Sync,
+>;
 
 impl ServiceOptions {
     #[allow(clippy::too_many_arguments)]
@@ -272,9 +276,8 @@ impl ServiceOptions {
             peer_quiet_ms: None,
             keep_awake: None,
             read_home_file: None,
+            write_home_file: None,
             review_permission: None,
-            always_allow_rules: None,
-            save_always_allow: None,
             ensure_trust: None,
             agy_subagent_command: None,
             agy_subagent_spawner: None,
@@ -894,6 +897,7 @@ impl Inner {
             })
         });
         let driver = self.driver_of(pane_id).protocol;
+        let save_driver = driver.clone();
         let mut options = SessionOptions::new(
             pane_id,
             lease_str(&lease, "session_id").unwrap_or(""),
@@ -915,8 +919,55 @@ impl Inner {
         );
         options.log = self.options.log.clone();
         options.review_permission = self.options.review_permission.clone();
-        options.always_allow_rules = self.options.always_allow_rules.clone();
-        options.save_always_allow = self.options.save_always_allow.clone();
+        if let Some(settings_path) = save_driver.mode_settings_file()
+            && let (Some(read_home), Some(write_home)) = (
+                self.options.read_home_file.clone(),
+                self.options.write_home_file.clone(),
+            )
+        {
+            let settings_path = settings_path.to_owned();
+            let save_me = me.clone();
+            let save_pane = pane.clone();
+            options.save_always_allow = Some(Arc::new(move |rule: String| {
+                let read_home = read_home.clone();
+                let write_home = write_home.clone();
+                let save_driver = save_driver.clone();
+                let settings_path = settings_path.clone();
+                let save_me = save_me.clone();
+                let save_pane = save_pane.clone();
+                Box::pin(async move {
+                    let home = match save_me.upgrade() {
+                        Some(me) => {
+                            let agent = save_driver.agent().to_owned();
+                            let session_id = me
+                                .options
+                                .leases
+                                .get(&save_pane)
+                                .and_then(|l| lease_str(&l, "session_id").map(str::to_owned))
+                                .unwrap_or_default();
+                            me.command_of_for(&session_id, &agent)
+                                .ok()
+                                .flatten()
+                                .and_then(|command| {
+                                    command
+                                        .env
+                                        .into_iter()
+                                        .find(|(k, _)| k == "HOME")
+                                        .map(|(_, v)| v)
+                                })
+                        }
+                        None => None,
+                    };
+                    let existing = read_home(settings_path.clone(), home.clone()).await;
+                    let Some(updated) =
+                        save_driver.add_permission_allow(existing.as_deref(), &rule)?
+                    else {
+                        return Ok(());
+                    };
+                    write_home(settings_path, home, updated).await
+                })
+            }));
+        }
         if let Some(seconds) = self.options.permission_timeout_seconds.clone() {
             options.permission_timeout = Some(Arc::new(move || {
                 let seconds = seconds();

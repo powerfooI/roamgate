@@ -1074,7 +1074,7 @@ impl ProtocolDriver for AgyProtocolDriver {
             .map_or(0, Vec::len);
         let input = request.get("input").cloned().unwrap_or(Value::Null);
         let always_label = if suggestions == 0 {
-            roamgate_conversation::always_allow::suggest_command_rule_from_input(&input)
+            crate::permissions::suggest_allow_rule(&input)
         } else {
             None
         };
@@ -1085,6 +1085,18 @@ impl ProtocolDriver for AgyProtocolDriver {
             always_label,
             questions: None,
         }
+    }
+
+    fn add_permission_allow(
+        &self,
+        existing: Option<&str>,
+        rule: &str,
+    ) -> Result<Option<String>, String> {
+        crate::permissions::add_permission_allow(existing, rule)
+    }
+
+    fn matches_permission_rule(&self, rule: &str, input: &Value) -> bool {
+        crate::permissions::matches_command_rule(rule, input)
     }
 
     /// ACP's tool kinds: reads, searches and thinking are read-only; an
@@ -1415,13 +1427,13 @@ mod tests {
         assert_eq!(prompt.always_label, None);
 
         // Permission request without allow_always (as real `agy acp` sends):
-        // Roamgate synthesizes an always-allow command rule.
+        // Roamgate synthesizes an AGY-native `command(...)` rule.
         let perm_once_only = codec.line(r#"{"jsonrpc":"2.0","id":8,"method":"session/request_permission","params":{"sessionId":"s-1","toolCall":{"toolCallId":"tc-2","title":"/opt/deploy.sh","rawInput":{"CommandLine":"/opt/deploy.sh"}},"options":[{"optionId":"opt-once","name":"Allow once","kind":"allow_once"},{"optionId":"opt-deny","name":"Deny","kind":"reject_once"}]}}"#);
         let prompt_synth = AgyProtocolDriver.prompt_of(&perm_once_only[0]);
         assert!(prompt_synth.can_always);
         assert_eq!(
             prompt_synth.always_label.as_deref(),
-            Some("/opt/deploy.sh *")
+            Some("command(/opt/deploy.sh)")
         );
 
         // Non-command permission without allow_always stays can_always = false.

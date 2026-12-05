@@ -88,8 +88,9 @@ pub struct DriverPrompt {
     pub tool: String,
     pub input: Value,
     pub can_always: bool,
-    /// Roamgate-managed command rule saved when the user chooses "always"
-    /// (used when the agent's protocol does not persist allow-always itself).
+    /// Native agent permission rule saved to the agent's own settings file
+    /// when the user chooses "always" (used when the agent's headless
+    /// protocol does not persist allow-always itself).
     pub always_label: Option<String>,
     /// A structured question rather than a permission (`AgentQuestion[]`).
     pub questions: Option<Vec<Value>>,
@@ -445,6 +446,22 @@ pub trait ProtocolDriver: Send + Sync {
     fn create_codec(&self) -> Box<dyn DriverCodec>;
     /// What the user is asked for a prompt request.
     fn prompt_of(&self, request: &DriverEvent) -> DriverPrompt;
+    /// Adds an "always allow" permission rule to the agent's own settings
+    /// file ([`ProtocolDriver::mode_settings_file`]), returning the updated
+    /// file text or `Ok(None)` if already present.
+    fn add_permission_allow(
+        &self,
+        _existing: Option<&str>,
+        _rule: &str,
+    ) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+    /// Whether a rule approved earlier in this live session matches an
+    /// incoming permission request (fallback while the running agent process
+    /// may not yet have reloaded its settings file).
+    fn matches_permission_rule(&self, _rule: &str, _input: &Value) -> bool {
+        false
+    }
     /// What a permission request is, for whether the permission reviewer
     /// judges it ([`crate::reviewer::ReviewClass`]): every request is
     /// reviewed unless the driver can tell a read-only one or a file edit.

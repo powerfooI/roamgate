@@ -188,7 +188,7 @@ steps:
               agent: AGY,
               tool: run_command,
               canAlways: true,
-              alwaysLabel: "cargo check *",
+              alwaysLabel: "command(cargo check)",
             },
           ],
       }

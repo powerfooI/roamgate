@@ -118,7 +118,7 @@ if (process.env.ROAMGATE_PERMISSION_CARD_DOM_TEST !== "1") {
             tool: "/opt/deploy.sh",
             summary: "/opt/deploy.sh",
             canAlways: true,
-            alwaysLabel: "/opt/deploy.sh *",
+            alwaysLabel: "command(/opt/deploy.sh)",
             noTerminal: true,
           }}
         />,
@@ -127,11 +127,11 @@ if (process.env.ROAMGATE_PERMISSION_CARD_DOM_TEST !== "1") {
     await settle();
     expect(
       container.querySelector(".agent-permission-always-hint")?.textContent,
-    ).toContain("/opt/deploy.sh *");
+    ).toContain("command(/opt/deploy.sh)");
     const alwaysButton = [
       ...container.querySelectorAll<HTMLButtonElement>("button"),
     ].find((button) => button.textContent === "Always");
-    expect(alwaysButton?.title).toContain("/opt/deploy.sh *");
+    expect(alwaysButton?.title).toContain("command(/opt/deploy.sh)");
 
     await React.act(async () =>
       root.render(

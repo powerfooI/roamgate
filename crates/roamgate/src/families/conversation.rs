@@ -624,6 +624,74 @@ async fn read_home_file(ssh: Option<&SshArgv>, path: &str, home: Option<&str>) -
     }
 }
 
+async fn write_home_file(
+    ssh: Option<&SshArgv>,
+    path: &str,
+    home: Option<&str>,
+    text: &str,
+) -> Result<(), String> {
+    if path.starts_with('/') || path.split('/').any(|part| part == "..") {
+        return Err("invalid home-relative path".to_owned());
+    }
+    if text.len() as u64 > HOME_FILE_LIMIT {
+        return Err("file exceeds home file size limit".to_owned());
+    }
+    match ssh {
+        None => {
+            let base = home.map(PathBuf::from).unwrap_or_else(self::home);
+            let file = base.join(path);
+            let parent = file
+                .parent()
+                .ok_or_else(|| "missing parent directory".to_owned())?;
+            let tmp = parent.join(format!(
+                ".{}.{}.tmp",
+                file.file_name()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or("settings"),
+                roamgate_base::paths::random_uuid()
+            ));
+            let bytes = text.as_bytes().to_vec();
+            let write = async {
+                tokio::fs::create_dir_all(parent)
+                    .await
+                    .map_err(|error| error.to_string())?;
+                tokio::fs::write(&tmp, &bytes)
+                    .await
+                    .map_err(|error| error.to_string())?;
+                if let Err(error) = tokio::fs::rename(&tmp, &file).await {
+                    let _ = tokio::fs::remove_file(&tmp).await;
+                    return Err(error.to_string());
+                }
+                Ok::<(), String>(())
+            };
+            tokio::time::timeout(HOME_FILE_TIMEOUT, write)
+                .await
+                .map_err(|_| "writing settings file timed out".to_owned())?
+        }
+        Some(ssh) => {
+            let base = match home {
+                Some(home) => sh_quote(home),
+                None => "\"$HOME\"".to_owned(),
+            };
+            let command = format!(
+                "f={base}/{}; d=$(dirname \"$f\"); mkdir -p \"$d\" && t=\"$d/.rg-perm-$$.tmp\" && cat > \"$t\" && mv -f \"$t\" \"$f\"",
+                sh_quote(path)
+            );
+            let (code, _out) = run_argv_input(
+                ssh.argv(&command),
+                Some(text.as_bytes().to_vec()),
+                HOME_FILE_TIMEOUT,
+            )
+            .await?;
+            if code == 0 {
+                Ok(())
+            } else {
+                Err(format!("remote write exited with {code}"))
+            }
+        }
+    }
+}
+
 async fn build_connection(
     cx: &FamilyContext,
     connection_id: Option<&str>,
@@ -936,52 +1004,22 @@ async fn build_connection(
         ));
     }
     {
-        let cx = cx.clone();
-        let id = id.clone();
-        options.always_allow_rules = Some(Arc::new(move || {
-            let cx = cx.clone();
-            let id = id.clone();
-            Box::pin(async move {
-                cx.reverse(
-                    "conversation.host",
-                    json!({"op": "always_allow_rules", "connection_id": id}),
-                )
-                .await
-                .ok()
-                .and_then(|value| value.as_array().cloned())
-                .map(|items| {
-                    items
-                        .into_iter()
-                        .filter_map(|item| item.as_str().map(str::to_owned))
-                        .collect()
-                })
-                .unwrap_or_default()
-            })
-        }));
-    }
-    {
-        let cx = cx.clone();
-        let id = id.clone();
-        options.save_always_allow = Some(Arc::new(move |rule: String| {
-            let cx = cx.clone();
-            let id = id.clone();
-            Box::pin(async move {
-                cx.reverse(
-                    "conversation.host",
-                    json!({"op": "save_always_allow", "connection_id": id, "rule": rule}),
-                )
-                .await
-                .map(|_| ())
-                .map_err(|error| error.message)
-            })
-        }));
-    }
-    {
         let ssh = ssh_argv.clone();
         options.read_home_file = Some(Arc::new(move |path: String, home: Option<String>| {
             let ssh = ssh.clone();
             Box::pin(async move { read_home_file(ssh.as_deref(), &path, home.as_deref()).await })
         }));
+    }
+    {
+        let ssh = ssh_argv.clone();
+        options.write_home_file = Some(Arc::new(
+            move |path: String, home: Option<String>, text: String| {
+                let ssh = ssh.clone();
+                Box::pin(async move {
+                    write_home_file(ssh.as_deref(), &path, home.as_deref(), &text).await
+                })
+            },
+        ));
     }
     {
         let cx = cx.clone();

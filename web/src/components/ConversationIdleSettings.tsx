@@ -115,17 +115,6 @@ function reviewerRulesOf(value: unknown): ReviewerRules | null {
   return rules;
 }
 
-function alwaysAllowOf(value: unknown): string[] | null {
-  if (!Array.isArray(value)) return null;
-  if (!value.every((entry) => typeof entry === "string")) return null;
-  return value;
-}
-
-const ALWAYS_ALLOW_DESCRIPTION =
-  "Commands you chose Always for in conversation mode (one per line). " +
-  "Rules ending with ` *` match any simple single command with that prefix " +
-  "(never chained or piped commands); rules without ` *` match only the exact command.";
-
 const PERMISSION_TIMEOUT_DESCRIPTION =
   "A permission an agent in conversation mode asks for that nobody " +
   "answers this long is denied by Roamgate: the agent is told nobody " +
@@ -175,8 +164,6 @@ export function ConversationIdleSettings() {
   const [reviewer, setReviewer] = useState<boolean | null>(null);
   const [rules, setRules] = useState<ReviewerRules | null>(null);
   const [ruleDrafts, setRuleDrafts] = useState<Record<string, string>>({});
-  const [alwaysAllow, setAlwaysAllow] = useState<string[] | null>(null);
-  const [alwaysAllowDraft, setAlwaysAllowDraft] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const sequence = useRef(0);
@@ -223,11 +210,6 @@ export function ConversationIdleSettings() {
             )
           : {},
       );
-      const loadedAlwaysAllow = alwaysAllowOf(result?.always_allow);
-      setAlwaysAllow(loadedAlwaysAllow);
-      setAlwaysAllowDraft(
-        loadedAlwaysAllow ? loadedAlwaysAllow.join("\n") : "",
-      );
       setError(null);
     } catch (e) {
       if (
@@ -248,8 +230,6 @@ export function ConversationIdleSettings() {
     setMinutes(null);
     setPermissionSeconds(null);
     setReviewer(null);
-    setAlwaysAllow(null);
-    setAlwaysAllowDraft("");
     setError(null);
     if (ready) void load();
     return () => {
@@ -386,42 +366,6 @@ export function ConversationIdleSettings() {
         ...drafts,
         [slot]: saved[slot].join("\n"),
       }));
-    } catch (e) {
-      if (
-        !mounted.current ||
-        !client.isCurrent() ||
-        request !== sequence.current
-      )
-        return;
-      setError((e as Error).message);
-    } finally {
-      if (mounted.current && request === sequence.current) {
-        pending.current = false;
-        setSaving(false);
-      }
-    }
-  };
-
-  const saveAlwaysAllow = async (entries: string[]) => {
-    if (pending.current || !client.isCurrent()) return;
-    pending.current = true;
-    setSaving(true);
-    setError(null);
-    const request = ++sequence.current;
-    try {
-      const result = await client.call("settings.conversation.update", {
-        always_allow: entries,
-      });
-      if (
-        !mounted.current ||
-        !client.isCurrent() ||
-        request !== sequence.current
-      )
-        return;
-      const saved = alwaysAllowOf(result?.always_allow);
-      if (!saved) throw new Error("Invalid always-allow rules");
-      setAlwaysAllow(saved);
-      setAlwaysAllowDraft(saved.join("\n"));
     } catch (e) {
       if (
         !mounted.current ||
@@ -659,49 +603,6 @@ export function ConversationIdleSettings() {
                 />
               </label>
             ))}
-          </div>
-        </div>
-      ) : null}
-      {alwaysAllow !== null ? (
-        <div className="config-preference-row">
-          <span className="config-item-icon" />
-          <div className="config-item-copy">
-            <label className="form-field">
-              <span className="configuration-setting-label">
-                <span>Always-allowed commands</span>
-                <Popover>
-                  <PopoverTrigger asChild>
-                    <button
-                      type="button"
-                      className="configuration-help"
-                      aria-label="About always-allowed commands"
-                      title={ALWAYS_ALLOW_DESCRIPTION}
-                    >
-                      <Info size={14} aria-hidden="true" />
-                    </button>
-                  </PopoverTrigger>
-                  <PopoverContent
-                    className="configuration-help-content"
-                    aria-label="About always-allowed commands"
-                    collisionPadding={12}
-                  >
-                    {ALWAYS_ALLOW_DESCRIPTION}
-                  </PopoverContent>
-                </Popover>
-              </span>
-              <textarea
-                rows={3}
-                placeholder="One command rule per line (e.g. /path/to/deploy.sh * or cargo test *)"
-                value={alwaysAllowDraft}
-                disabled={saving || !client.isCurrent()}
-                onChange={(event) => setAlwaysAllowDraft(event.target.value)}
-                onBlur={() => {
-                  const entries = reviewerRuleLines(alwaysAllowDraft);
-                  if (entries.join("\n") !== alwaysAllow.join("\n"))
-                    void saveAlwaysAllow(entries);
-                }}
-              />
-            </label>
           </div>
         </div>
       ) : null}
