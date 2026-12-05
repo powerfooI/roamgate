@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { selectDiffBase } from "./diff-base";
 import { LARGE_DIFF_PATCH_BYTES } from "../../../shared/gitDiffLimits";
-import { worktreeSnapshotCommand } from "./git-snapshot";
+import {
+  GIT_SNAPSHOT_TIMEOUT_MS,
+  worktreeSnapshotCommand,
+} from "./git-snapshot";
 import { gitShellCommandArgv } from "./git-shell";
 import { collectWorktreeFingerprints } from "./git-actions";
 import {
@@ -430,10 +433,12 @@ export async function snapshotWorktreeTree({
   shQuote,
   runProcessWithCodeTimeout,
 }: { root: string } & GitCommandContext): Promise<string> {
-  const command = worktreeSnapshotCommand(root, shQuote);
+  const cooperativeTimeout = !host && process.platform !== "win32";
+  const command = worktreeSnapshotCommand(root, shQuote, cooperativeTimeout);
   const result = await runProcessWithCodeTimeout(
     gitShellCommandArgv(command, host),
-    GIT_DIFF_TIMEOUT_MS,
+    GIT_SNAPSHOT_TIMEOUT_MS,
+    cooperativeTimeout ? { timeoutSignal: "SIGUSR1" } : undefined,
   );
   const tree = result.stdout.trim();
   if (result.code !== 0 || !/^[0-9a-f]{40,64}$/.test(tree)) {

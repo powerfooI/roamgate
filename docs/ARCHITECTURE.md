@@ -215,16 +215,21 @@ in total, or there are more than 10,000 files. It is also refused for symlinks,
 special or unreadable files, newline/tab filenames, applicable `filter`
 attributes, shared repositories (`core.sharedRepository` other than unset,
 `false`, `0`, or `umask`), files on a different filesystem from the Git
-directory, or after a 10-second timeout. A refusal is logged and the previous
-Last step stays available. Snapshots are not atomic against concurrent edits.
+directory, or after a 30-second capture timeout. A refusal is logged and the
+previous Last step stays available. Snapshots are not atomic against concurrent
+edits.
 
 Work happens in an owner-only `roamgate-last-step-capture` directory inside the
 checkout's Git directory. Only complete loose objects are hard-linked into Git's
 object database; Roamgate never runs `git add`, GC, or deletes user objects.
 
-**Recovery:** a crash can leave that directory behind, and later captures then
-refuse to run. Stop captures for the checkout and make sure the capture shell
-and its children have exited (reboot if unsure). Then remove only
+On Unix, a local bridge timeout asks the capture shell to exit and remove the
+quarantine after its foreground work finishes. Until then, new captures stay
+blocked, and ordinary Git diffs still have their own 10-second timeout.
+
+**Recovery:** a crash or forced kill can leave that directory behind, and later
+captures then refuse to run. Stop captures for the checkout and make sure the
+capture shell and its children have exited (reboot if unsure). Then remove only
 `$(git rev-parse --absolute-git-dir)/roamgate-last-step-capture`. Never remove
 anything from `objects`, `objects/pack`, or the index. Over SSH, a remote capture
 may still finish after the local caller fails.

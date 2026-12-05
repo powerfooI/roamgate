@@ -1,5 +1,6 @@
 import { describe, expect, jest, setDefaultTimeout, test } from "bun:test";
 import { randomBytes } from "node:crypto";
+import { existsSync, watch } from "node:fs";
 import {
   chmod,
   mkdir,
@@ -17,9 +18,9 @@ import { join } from "node:path";
 import { runProcessWithCodeTimeout, shQuote } from "../utils/process-utils";
 import type { RunProcessWithCodeTimeout } from "./file-types";
 import { snapshotWorktreeTree } from "./git-diff";
+import { GIT_SNAPSHOT_TIMEOUT_MS } from "./git-snapshot";
 
-// Budget the complete integration scenario, not one capture. The production
-// 9s publication deadline and 10s caller timeout remain independently enforced.
+// Budget the complete integration scenario. Tests inject the production timeout.
 setDefaultTimeout(30_000);
 
 async function repository() {
@@ -49,10 +50,11 @@ function capture(root: string, run = runProcessWithCodeTimeout) {
 function instrument(
   transform: (script: string) => string,
 ): RunProcessWithCodeTimeout {
-  return (argv, timeout) =>
+  return (argv, timeout, options) =>
     runProcessWithCodeTimeout(
       [...argv.slice(0, -1), transform(argv.at(-1)!)],
       timeout,
+      options,
     );
 }
 
@@ -693,25 +695,28 @@ describe("bounded worktree snapshot transaction", () => {
     }
   });
 
+  const testUnixTimeout = test.skipIf(process.platform === "win32");
   for (const phase of ["capture", "publication"]) {
-    test(`actual timeout during ${phase} retains ownership and blocks retries`, async () => {
-      const root = await repository();
-      const ready = Promise.withResolvers<Socket>();
-      const server = createServer((socket) =>
-        socket.once("data", () => ready.resolve(socket)),
-      );
-      await new Promise<void>((resolve) =>
-        server.listen(0, "127.0.0.1", resolve),
-      );
-      const address = server.address();
-      if (!address || typeof address === "string")
-        throw new Error("missing test socket");
-      let child: Socket | undefined;
-      try {
-        await writeFile(join(root, "file"), "small");
-        // A bounded child announces readiness and waits for explicit release.
-        // Only the production helper's timer is advanced, never a sleep deadline.
-        const childScript = `
+    testUnixTimeout(
+      `timeout during ${phase} releases ownership only after the writer exits`,
+      async () => {
+        const root = await repository();
+        const ready = Promise.withResolvers<Socket>();
+        const server = createServer((socket) =>
+          socket.once("data", () => ready.resolve(socket)),
+        );
+        await new Promise<void>((resolve) =>
+          server.listen(0, "127.0.0.1", resolve),
+        );
+        const address = server.address();
+        if (!address || typeof address === "string")
+          throw new Error("missing test socket");
+        let child: Socket | undefined;
+        try {
+          await writeFile(join(root, "file"), "small");
+          // A bounded child announces readiness and waits for explicit release.
+          // Only the production helper's timer is advanced, never a sleep deadline.
+          const childScript = `
           setTimeout(() => process.exit(1), 3000);
           await Bun.connect({ hostname: "127.0.0.1", port: ${address.port}, socket: {
             open(socket) { socket.write("ready"); },
@@ -719,47 +724,50 @@ describe("bounded worktree snapshot transaction", () => {
             close() { process.exit(0); },
           }});
         `;
-        const pause = `${shQuote(process.execPath)} -e ${shQuote(childScript)}`;
-        const runner = instrument((script) =>
-          script.replace(
-            phase === "capture"
-              ? "tree=$(git write-tree)"
-              : '    target="$objects/$prefix/$name"',
-            phase === "capture"
-              ? `${pause}\ntree=$(git write-tree)`
-              : `${pause}\n    target="$objects/$prefix/$name"`,
-          ),
-        );
-        jest.useFakeTimers();
-        const captureResult = capture(root, runner).catch(
-          (error: unknown) => error,
-        );
-        child = await ready.promise;
-        jest.advanceTimersByTime(10000);
-        expect(await captureResult).toMatchObject({
-          message: expect.stringContaining("timed out"),
-        });
-        jest.useRealTimers();
-        await expect(capture(root)).rejects.toThrow("capture locked");
-        const exited = new Promise<void>((resolve) =>
-          child!.once("close", () => resolve()),
-        );
-        child.end("release");
-        await exited;
-        expect(await readdir(join(root, ".git"))).toContain(
-          "roamgate-last-step-capture",
-        );
-        expect(await readdir(join(root, ".git", "objects", "pack"))).toEqual(
-          [],
-        );
-        expect(await git(root, "count-objects", "-v")).toContain("count: 0");
-        await expect(capture(root)).rejects.toThrow("capture locked");
-      } finally {
-        jest.useRealTimers();
-        child?.destroy();
-        server.close();
-        await rm(root, { recursive: true, force: true });
-      }
-    });
+          const pause = `${shQuote(process.execPath)} -e ${shQuote(childScript)}`;
+          const runner = instrument((script) =>
+            script.replace(
+              phase === "capture"
+                ? "tree=$(git write-tree)"
+                : '    target="$objects/$prefix/$name"',
+              phase === "capture"
+                ? `${pause}\ntree=$(git write-tree)`
+                : `${pause}\n    target="$objects/$prefix/$name"`,
+            ),
+          );
+          jest.useFakeTimers();
+          const captureResult = capture(root, runner).catch(
+            (error: unknown) => error,
+          );
+          child = await ready.promise;
+          jest.advanceTimersByTime(GIT_SNAPSHOT_TIMEOUT_MS);
+          expect(await captureResult).toMatchObject({
+            message: expect.stringContaining("timed out"),
+          });
+          jest.useRealTimers();
+          await expect(capture(root)).rejects.toThrow("capture locked");
+          const released = Promise.withResolvers<void>();
+          const watcher = watch(join(root, ".git"), () => {
+            if (!existsSync(quarantine(root))) released.resolve();
+          });
+          try {
+            child.end("release");
+            await released.promise;
+          } finally {
+            watcher.close();
+          }
+          expect(await readdir(join(root, ".git", "objects", "pack"))).toEqual(
+            [],
+          );
+          expect(await git(root, "count-objects", "-v")).toContain("count: 0");
+          await capture(root);
+        } finally {
+          jest.useRealTimers();
+          child?.destroy();
+          server.close();
+          await rm(root, { recursive: true, force: true });
+        }
+      },
+    );
   }
 });
