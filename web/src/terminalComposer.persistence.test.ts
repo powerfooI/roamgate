@@ -559,7 +559,7 @@ test.each(["confirmed", "observed"])(
         connection,
       );
     }
-    expect(local.getItem(storedKey)).toBe("");
+    expect(local.getItem(storedKey)).toBeNull();
 
     // The paused tab missed the removal and reloads without any live key mapping.
     storage(local, sessionB);
@@ -573,8 +573,8 @@ test.each(["confirmed", "observed"])(
     );
     expect(sessionB.getItem(storedKey)).toBe("tab B secret");
     reload.activateTerminalComposerDraftScope(connection.id, 2, [], connection);
-    expect(sessionB.getItem(storedKey)).toBe("");
-    expect(local.getItem(storedKey)).toBe("");
+    expect(sessionB.getItem(storedKey)).toBeNull();
+    expect(local.getItem(storedKey)).toBeNull();
   },
 );
 
@@ -590,11 +590,40 @@ test("fresh topology clears only removed drafts from its own destination", async
   );
   const reload = await freshDrafts();
   reload.activateTerminalComposerDraftScope(connection.id, 2, [], connection);
-  expect(session.getItem(removedStorageKey)).toBe("");
-  expect(local.getItem(removedStorageKey)).toBe("");
+  expect(session.getItem(removedStorageKey)).toBeNull();
+  expect(local.getItem(removedStorageKey)).toBeNull();
   expect(reload.readTerminalComposerDraft(activate(reload, 2, otherHost))).toBe(
     "other draft",
   );
+});
+
+test("removes old empty entries for closed panes without tombstones or repeated writes", async () => {
+  const { local, session } = storage();
+  const first = await freshDrafts();
+  first.writeTerminalComposerDraft(activate(first), "old draft");
+  const key = session.key(0)!;
+  const legacyKey = key.slice("roamgate:".length);
+  const marker = "roamgate:deleted:" + encodeURIComponent(legacyKey);
+  for (const raw of [session, local]) {
+    raw.setItem(key, "");
+    raw.setItem(legacyKey, "old copy");
+    raw.setItem(marker, "1");
+  }
+  const reload = await freshDrafts();
+  const removeCounts: number[] = [];
+  for (const raw of [session, local]) {
+    const remove = raw.removeItem;
+    const index = removeCounts.push(0) - 1;
+    raw.removeItem = (key) => {
+      removeCounts[index]! += 1;
+      remove(key);
+    };
+  }
+  reload.activateTerminalComposerDraftScope(connection.id, 2, [], connection);
+  expect([session.length, local.length]).toEqual([0, 0]);
+  expect(removeCounts).toEqual([3, 3]);
+  reload.activateTerminalComposerDraftScope(connection.id, 2, [], connection);
+  expect(removeCounts).toEqual([3, 3]);
 });
 
 test("activating a scope reads each stored key once, however many drafts are saved", async () => {

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { roamgateStorage } from "./browserStorage";
 import {
   connectionStorageKey,
   FILE_EXPLORER_WORKSPACE_STORAGE_KEY,
@@ -16,6 +17,10 @@ import { connectionClientScopeKey } from "./useConnectionClient";
 class MemoryStorage {
   readonly values = new Map<string, string>();
 
+  keys() {
+    return [...this.values.keys()];
+  }
+
   get length() {
     return this.values.size;
   }
@@ -30,6 +35,10 @@ class MemoryStorage {
 
   setItem(key: string, value: string) {
     this.values.set(key, value);
+  }
+
+  clear() {
+    this.values.clear();
   }
 
   removeItem(key: string) {
@@ -111,6 +120,27 @@ describe("connection resource storage", () => {
         connectionStorageKey("beta", FILE_EXPLORER_WORKSPACE_STORAGE_KEY),
       ),
     ).toBeNull();
+  });
+
+  test("enumerates the namespaced browser store once during migration", () => {
+    const raw = new MemoryStorage();
+    for (let index = 0; index < 200; index++)
+      raw.setItem("unrelated:" + index, "preference");
+    const diffKey = "diffViewerSelected:workspace:working";
+    raw.setItem(diffKey, '{"path":"change.ts"}');
+    const rawKey = raw.key.bind(raw);
+    let keyReads = 0;
+    raw.key = (index) => {
+      keyReads++;
+      return rawKey(index);
+    };
+    const storage = roamgateStorage(raw);
+    const initialKeys = raw.length;
+    expect(migrateLegacyConnectionStorage(storage, "alpha")).toBeTrue();
+    expect(keyReads).toBe(initialKeys);
+    expect(storage.getItem(connectionStorageKey("alpha", diffKey))).toBe(
+      '{"path":"change.ts"}',
+    );
   });
 
   test("keeps colliding workspace resources independent across connections", () => {
