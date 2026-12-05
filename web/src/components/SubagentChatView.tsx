@@ -94,7 +94,7 @@ export type SubagentChatViewProps = {
   mobile?: boolean;
   split?: boolean;
   onToggleSplit?: () => void;
-  /** Render the view's own header bar (hidden in single-view mode when SubagentStrip acts as the tab bar). */
+  /** Render the view's own header bar (hidden in single-view mode, where the subagent tree above the chat names it). */
   showHeader?: boolean;
   onClose: () => void;
   onOpenEntry?: (entry: HistoryEntry) => void;

@@ -1,0 +1,579 @@
+/* A parent chat and its subagents: `◉ gym ─┬─[ ⑂ tricks ◌ 1m 34s │ ⑂ salute ✓ 4m ]`
+   flush on top of the chat on wide screens; a header switcher, a bottom
+   sheet drawing the tree and swiping on the phone. */
+
+.subagent-tree {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  min-width: 0;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--border-soft);
+  background: color-mix(in srgb, var(--panel-2) 55%, var(--shell-panel));
+}
+
+.subagent-tree-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.subagent-tree-parent-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border: 2px solid currentcolor;
+  border-radius: 999px;
+  background: currentcolor;
+  box-shadow: inset 0 0 0 1.5px var(--shell-panel);
+}
+
+.subagent-tree-fork {
+  flex: 0 0 auto;
+  opacity: 0.8;
+}
+
+.subagent-tree-parent {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  max-width: 180px;
+  min-width: 0;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.subagent-tree-parent:hover {
+  background: var(--panel-2);
+  color: var(--text);
+}
+
+/* The parent shown: filled as the active segment would be. */
+.subagent-tree-parent.is-active {
+  background: var(--accent);
+  color: var(--bg);
+}
+
+/* ─┬─ : a short line from the parent into the group. */
+.subagent-tree-branch {
+  position: relative;
+  flex: 0 0 auto;
+  align-self: center;
+  width: 18px;
+  height: 1px;
+  background: var(--border);
+}
+
+.subagent-tree-branch::after {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 1px;
+  height: 6px;
+  background: var(--border);
+  content: "";
+}
+
+.subagent-tree-segments {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: stretch;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--panel);
+}
+
+.subagent-tree-segments::-webkit-scrollbar {
+  display: none;
+}
+
+.subagent-tree-segment {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  max-width: 260px;
+  color: var(--text);
+  transition:
+    background-color 120ms ease,
+    opacity 120ms ease;
+}
+
+.subagent-tree-segment + .subagent-tree-segment,
+.subagent-tree-segment + .subagent-tree-more {
+  border-left: 1px solid var(--border);
+}
+
+.subagent-tree-segment:hover {
+  background: var(--panel-2);
+}
+
+.subagent-tree-segment.is-done {
+  opacity: 0.62;
+}
+
+.subagent-tree-segment.is-done:hover,
+.subagent-tree-segment.is-active {
+  opacity: 1;
+}
+
+.subagent-tree-segment.is-active {
+  background: var(--accent);
+  color: var(--bg);
+}
+
+.subagent-tree-segment.is-active .subagent-tree-time,
+.subagent-tree-segment.is-active .subagent-tree-icon,
+.subagent-tree-segment.is-active .subagent-tree-close {
+  color: inherit;
+}
+
+.subagent-tree-segment.is-active .subagent-tree-spinner {
+  border-color: color-mix(in srgb, var(--bg) 35%, transparent);
+  border-top-color: var(--bg);
+}
+
+.subagent-tree-segment-main .subagent-tree-name {
+  max-width: 14em;
+}
+
+.subagent-tree-segment-main {
+  display: inline-flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  height: 24px;
+  padding: 0 9px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.subagent-tree-segment.is-done .subagent-tree-segment-main {
+  padding-right: 3px;
+}
+
+.subagent-tree-parent:focus-visible,
+.subagent-tree-segment-main:focus-visible,
+.subagent-tree-close:focus-visible,
+.subagent-tree-more:focus-visible,
+.subagent-switcher:focus-visible,
+.subagent-switcher button:focus-visible,
+.subagent-sheet-row:focus-visible,
+.subagent-sheet-fold:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.subagent-tree-status {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+}
+
+.subagent-tree-status-label:empty {
+  display: none;
+}
+
+.subagent-tree-status.is-failed .subagent-tree-status-label {
+  color: var(--danger-text);
+}
+
+.subagent-tree-time,
+.subagent-tree-status-label {
+  color: var(--muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ◌ : a running subagent. */
+.subagent-tree-spinner {
+  flex: 0 0 auto;
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid
+    color-mix(in srgb, var(--background-work) 30%, transparent);
+  border-top-color: var(--background-work);
+  border-radius: 999px;
+  animation: subagent-tree-spin 0.9s linear infinite;
+}
+
+@keyframes subagent-tree-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .subagent-tree-spinner {
+    animation: none;
+  }
+}
+
+.subagent-tree-icon {
+  flex: 0 0 auto;
+}
+
+.subagent-tree-icon.is-completed {
+  color: var(--green);
+}
+
+.subagent-tree-icon.is-failed {
+  color: var(--danger-text);
+}
+
+.subagent-tree-icon.is-muted {
+  color: var(--muted);
+}
+
+.subagent-tree-close {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-right: 3px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.subagent-tree-close:hover {
+  background: color-mix(in srgb, var(--text-strong) 14%, transparent);
+  color: var(--text-strong);
+}
+
+.subagent-tree-more {
+  flex: 0 0 auto;
+  padding: 0 9px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.subagent-tree-more:hover {
+  background: var(--panel-2);
+  color: var(--text);
+}
+
+.subagent-tree-split {
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+.subagent-tree-split.is-active {
+  color: var(--accent);
+}
+
+/* Phone header: `◉ gym ─┬─ ⑂ 2 ▾`, or `‹ gym / ⑂ tricks ▾ ◌ 1m 34s`. */
+.subagent-switcher {
+  display: inline-flex;
+  flex: 1 4 auto;
+  align-items: center;
+  gap: 5px;
+  min-width: 4.5em;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+button.subagent-switcher,
+.subagent-switcher button {
+  min-width: 0;
+  height: 28px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.subagent-switcher button {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 4px;
+}
+
+.subagent-switcher-title {
+  flex: 0 1 auto;
+}
+
+.subagent-tree-branch.is-compact {
+  width: 12px;
+  margin-bottom: 3px;
+}
+
+.subagent-switcher-count {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.subagent-switcher.is-running .subagent-switcher-count {
+  color: var(--background-work-text);
+}
+
+.subagent-switcher-back {
+  color: var(--muted) !important;
+  font-weight: 500 !important;
+}
+
+.subagent-switcher-back .subagent-tree-name {
+  max-width: 6em;
+}
+
+.subagent-switcher-sep {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.subagent-switcher-open {
+  flex: 0 1 auto;
+}
+
+.subagent-switcher .subagent-tree-status {
+  font-weight: 400;
+}
+
+/* The phone's sheet: the parent, then its subagents as a tree. */
+.subagent-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 150;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: calc(8px + env(safe-area-inset-top, 0px)) 0 0;
+  background: rgb(0 0 0 / 35%);
+}
+
+.subagent-sheet {
+  display: flex;
+  flex-direction: column;
+  width: min(560px, 100%);
+  max-height: 70%;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-bottom: 0;
+  border-radius: 14px 14px 0 0;
+  background: var(--shell-panel);
+  color: var(--text);
+  box-shadow: 0 -8px 32px rgb(0 0 0 / 45%);
+  animation: subagent-sheet-in 180ms ease-out;
+}
+
+.subagent-sheet:focus {
+  outline: none;
+}
+
+@keyframes subagent-sheet-in {
+  from {
+    transform: translateY(40%);
+    opacity: 0.4;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .subagent-sheet {
+    animation: none;
+  }
+}
+
+.subagent-sheet-content {
+  min-height: 0;
+  padding: 4px 10px calc(12px + env(safe-area-inset-bottom, 0px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.subagent-sheet-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.subagent-sheet-row:hover {
+  background: var(--panel-2);
+}
+
+.subagent-sheet-row.is-active {
+  background: var(--accent-soft);
+  color: var(--text-strong);
+}
+
+.subagent-sheet-row:not(.is-running, .is-parent, .is-active) {
+  opacity: 0.75;
+}
+
+.subagent-sheet-row-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.subagent-sheet-row-head .subagent-tree-name {
+  flex: 1 1 auto;
+}
+
+.subagent-sheet-row-head .subagent-tree-status-label,
+.subagent-sheet-row-head .subagent-tree-time {
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.subagent-sheet-row-line {
+  overflow: hidden;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.subagent-sheet-here {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 3px;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* ├─ and └─ : each row hangs off the one above. */
+.subagent-sheet-branch {
+  margin: 0;
+  padding: 0 0 0 14px;
+  list-style: none;
+}
+
+.subagent-sheet-node {
+  position: relative;
+  padding-left: 14px;
+}
+
+.subagent-sheet-node::before {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 1px;
+  background: var(--border);
+  content: "";
+}
+
+.subagent-sheet-node:last-child::before {
+  bottom: auto;
+  height: 19px;
+}
+
+.subagent-sheet-node::after {
+  position: absolute;
+  top: 18px;
+  left: 0;
+  width: 12px;
+  height: 1px;
+  background: var(--border);
+  content: "";
+}
+
+.subagent-sheet-fold {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 6px 0 0 6px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.subagent-sheet-fold:hover {
+  color: var(--text);
+}
+
+/* Swiping between the parent and its subagents, and where you are. */
+.subagent-swipe {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.subagent-swipe-dots {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  z-index: 5;
+  display: flex;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--panel) 85%, transparent);
+  box-shadow: 0 2px 10px rgb(0 0 0 / 30%);
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+
+.subagent-swipe-dots > span {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--border);
+}
+
+.subagent-swipe-dots > span.is-current {
+  background: var(--accent);
+}

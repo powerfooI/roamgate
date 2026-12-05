@@ -1324,6 +1324,21 @@ limit](docs/DEPLOYMENT.md#resuming-after-a-usage-limit).
   Idle, with what runs in its tooltip; clicking it opens the list. An idle
   teammate waiting for a message does not count. Herdr's own status is left
   as it is.
+- A chat's subagents (running ones, and those finished in the last day)
+  show as a tree joined to it. On a wide screen a row sits on top of the
+  chat: the session first, then a branch line into one segmented control
+  of its subagents, each with its fork mark, name, and status (a spinner
+  and its time while it runs, a check and its total time once done, **!**
+  when it failed); a click switches the chat to it, the shown one is
+  filled, finished ones are dimmed and closable, and more than four fold
+  under **+N**. On a phone there is no row: the header shows
+  the session's name, a branch and the count of its subagents, and a tap opens a sheet drawing the session and its
+  subagents as a tree (a subagent's own ones one step further), each with
+  its status, time and task; a tap switches to it, and older finished ones
+  fold under **Show finished**. Inside a subagent the header shows
+  the way back to the session, then the subagent's name and status. Swiping
+  left or right on the chat moves between the session and its subagents,
+  with dots showing where you are for a moment.
 - **Claude Code mod**: Configuration > Integrations > Claude Code mod
   installs, on this machine or an SSH host, a Claude Code mod that runs
   inside each Claude session in a Herdr pane. What Roamgate has for a
