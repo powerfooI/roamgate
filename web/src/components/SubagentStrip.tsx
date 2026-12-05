@@ -1,4 +1,11 @@
-import { AlertCircle, Bot, Check, CircleSlash, X } from "lucide-react";
+import {
+  AlertCircle,
+  Bot,
+  Check,
+  CircleSlash,
+  Columns2,
+  X,
+} from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { type AgentTask, taskElapsed, taskStatusLabel } from "../agentTasks";
 import "./SubagentStrip.css";
@@ -65,6 +72,12 @@ export type SubagentStripProps = {
   tasks: readonly AgentTask[];
   activeId: string | null;
   onSelect: (taskId: string | null) => void;
+  /** Label for the parent session chip (shown first so the strip acts as a single tab bar). */
+  parentLabel?: string;
+  /** Desktop split-beside-parent state and toggle (rendered at the end of the strip). */
+  split?: boolean;
+  mobile?: boolean;
+  onToggleSplit?: () => void;
   /** Resets dismissed chips and expand state when switching panes. */
   scopeKey?: string;
   onDismiss?: (taskId: string) => void;
@@ -79,6 +92,10 @@ export function SubagentStrip({
   tasks,
   activeId,
   onSelect,
+  parentLabel,
+  split = false,
+  mobile = false,
+  onToggleSplit,
   scopeKey = "",
   onDismiss,
 }: SubagentStripProps) {
@@ -165,11 +182,28 @@ export function SubagentStrip({
 
   return (
     <div className="subagent-strip" role="region" aria-label="Subagents">
-      <span className="subagent-strip-label" aria-hidden="true">
-        <Bot size={12} />
-        <span>Subagents</span>
-      </span>
+      {!parentLabel ? (
+        <span className="subagent-strip-label" aria-hidden="true">
+          <Bot size={12} />
+          <span>Subagents</span>
+        </span>
+      ) : null}
       <div className="subagent-strip-chips">
+        {parentLabel ? (
+          <div
+            className={`subagent-strip-chip is-parent${activeId === null ? " is-active" : ""}`}
+          >
+            <button
+              type="button"
+              className="subagent-strip-chip-main"
+              aria-pressed={activeId === null}
+              title={`Main chat: ${parentLabel}`}
+              onClick={() => onSelect(null)}
+            >
+              <span className="subagent-strip-chip-title">{parentLabel}</span>
+            </button>
+          </div>
+        ) : null}
         {shown.map((task) => {
           const active = task.id === activeId;
           const label = chipLabel(task);
@@ -224,6 +258,18 @@ export function SubagentStrip({
           </button>
         ) : null}
       </div>
+      {!mobile && activeId !== null && onToggleSplit ? (
+        <button
+          type="button"
+          className={`agent-history-icon subagent-strip-split${split ? " is-active" : ""}`}
+          aria-label="Split beside parent"
+          aria-pressed={split}
+          title={split ? "Focus subagent view" : "Split beside parent"}
+          onClick={onToggleSplit}
+        >
+          <Columns2 size={14} aria-hidden="true" />
+        </button>
+      ) : null}
     </div>
   );
 }

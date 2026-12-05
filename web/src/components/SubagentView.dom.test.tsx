@@ -355,7 +355,7 @@ if (process.env.ROAMGATE_SUBAGENT_VIEW_DOM_TEST !== "1") {
     });
     expect(onToggleSplit).toHaveBeenCalledTimes(1);
 
-    // Mobile hides split toggle.
+    // Mobile hides split toggle, and showHeader={false} omits the duplicate header bar.
     await React.act(async () => {
       root.render(
         <SubagentChatView
@@ -364,11 +364,13 @@ if (process.env.ROAMGATE_SUBAGENT_VIEW_DOM_TEST !== "1") {
           parentTitle="Main Coordinator"
           mobile={true}
           split={false}
+          showHeader={false}
           onToggleSplit={onToggleSplit}
           onClose={onClose}
         />,
       );
     });
+    expect(container.querySelector(".subagent-chat-head")).toBeNull();
     expect(
       container.querySelector('button[aria-label="Split beside parent"]'),
     ).toBeNull();

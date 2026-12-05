@@ -530,7 +530,13 @@ export function AgentHistoryDrawer({
     () => new Map(tasks.map((task) => [task.id, task])),
     [tasks],
   );
-  const runningTasks = tasks.filter((task) => task.status === "running").length;
+  const nonSubagentTasks = useMemo(
+    () => tasks.filter((task) => !isSubagentTask(task)),
+    [tasks],
+  );
+  const runningNonSubagentTasks = nonSubagentTasks.filter(
+    (task) => task.status === "running",
+  ).length;
   const [tasksOpen, setTasksOpen] = useState(false);
   const [openTaskId, setOpenTaskId] = useState<string | null>(null);
   const [activeSubagentId, setActiveSubagentId] = useState<string | null>(null);
@@ -557,6 +563,18 @@ export function AgentHistoryDrawer({
     (id: string | null) => {
       if (id === null) {
         setPendingTaskRequestId(null);
+        if (nonSubagentTasks.length === 0 && readRunningNow.length === 0) {
+          const firstSubagent =
+            tasks.find((t) => isSubagentTask(t) && t.status === "running") ??
+            tasks.find((t) => isSubagentTask(t));
+          if (firstSubagent) {
+            setActiveSubagentId((current) =>
+              current === firstSubagent.id ? null : firstSubagent.id,
+            );
+            setTasksOpen(false);
+            return;
+          }
+        }
         setOpenTaskId(null);
         setTasksOpen(true);
         return;
@@ -576,7 +594,13 @@ export function AgentHistoryDrawer({
       setOpenTaskId(id);
       setTasksOpen(true);
     },
-    [tasksById, tasksLoaded],
+    [
+      nonSubagentTasks.length,
+      readRunningNow.length,
+      tasks,
+      tasksById,
+      tasksLoaded,
+    ],
   );
   // Resolve a task request that arrived before the pane's tasks finished loading.
   useEffect(() => {
@@ -4030,7 +4054,7 @@ export function AgentHistoryDrawer({
           <AgentTasksSheet
             key={openTaskId ?? ""}
             pane={pane}
-            tasks={tasks}
+            tasks={nonSubagentTasks}
             runningNow={runningNow}
             session={tasksSession}
             initialTaskId={openTaskId}
@@ -4256,19 +4280,21 @@ export function AgentHistoryDrawer({
                 <>
                   <AgentArtifactsMenu artifacts={artifacts} />
                   <ForgeRequestsMenu groups={forgeGroups} />
-                  {tasks.length ? (
+                  {nonSubagentTasks.length || runningNow.length ? (
                     <button
                       type="button"
-                      className={`agent-history-icon agent-chat-tasks-button${runningTasks ? " is-running" : ""}`}
-                      aria-label={`Background tasks: ${runningTasks} running`}
+                      className={`agent-history-icon agent-chat-tasks-button${runningNonSubagentTasks ? " is-running" : ""}`}
+                      aria-label={`Background tasks: ${runningNonSubagentTasks} running`}
                       title={shortcutTitle(
-                        "Background commands, subagents and workflows",
+                        "Background commands and workflows",
                         "pane.tasks",
                       )}
                       onClick={() => openTask(null)}
                     >
                       <ListChecks size={14} />
-                      {runningTasks ? <span>{runningTasks}</span> : null}
+                      {runningNonSubagentTasks ? (
+                        <span>{runningNonSubagentTasks}</span>
+                      ) : null}
                     </button>
                   ) : null}
                   <button
@@ -4417,6 +4443,12 @@ export function AgentHistoryDrawer({
                         scopeKey={`${activeConnectionId ?? ""}\u0000${pane.pane_id}`}
                         tasks={tasks}
                         activeId={activeSubagent?.id ?? null}
+                        parentLabel={sessionTitle ?? workspaceLabel}
+                        split={splitSubagent}
+                        mobile={mobile}
+                        onToggleSplit={() =>
+                          setSplitSubagent((current) => !current)
+                        }
                         onSelect={(id) => {
                           setActiveSubagentId(id);
                           if (id) setTasksOpen(false);
@@ -4438,6 +4470,7 @@ export function AgentHistoryDrawer({
                               parentTitle={sessionTitle ?? workspaceLabel}
                               mobile={mobile}
                               split={splitSubagent}
+                              showHeader
                               onToggleSplit={() =>
                                 setSplitSubagent((current) => !current)
                               }
@@ -4457,6 +4490,7 @@ export function AgentHistoryDrawer({
                           parentTitle={sessionTitle ?? workspaceLabel}
                           mobile={mobile}
                           split={splitSubagent}
+                          showHeader={false}
                           onToggleSplit={() =>
                             setSplitSubagent((current) => !current)
                           }

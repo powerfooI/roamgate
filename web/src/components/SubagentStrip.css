@@ -192,6 +192,18 @@
   color: var(--text);
 }
 
+.subagent-strip-chip.is-parent {
+  max-width: 150px;
+}
+
+.subagent-strip-split {
+  flex: 0 0 auto;
+}
+
+.subagent-strip-split.is-active {
+  color: var(--accent);
+}
+
 /* Mobile: compact horizontal scroll when collapsed so it stays single-line. */
 :where(html[data-layout="mobile"]) .subagent-strip {
   gap: 6px;

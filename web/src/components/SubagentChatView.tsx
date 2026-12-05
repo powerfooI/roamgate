@@ -94,6 +94,8 @@ export type SubagentChatViewProps = {
   mobile?: boolean;
   split?: boolean;
   onToggleSplit?: () => void;
+  /** Render the view's own header bar (hidden in single-view mode when SubagentStrip acts as the tab bar). */
+  showHeader?: boolean;
   onClose: () => void;
   onOpenEntry?: (entry: HistoryEntry) => void;
   imageUrl?: (path: string) => string;
@@ -115,6 +117,7 @@ export function SubagentChatView({
   mobile: mobileProp,
   split = false,
   onToggleSplit,
+  showHeader = true,
   onClose,
   onOpenEntry,
   imageUrl,
@@ -406,73 +409,75 @@ export function SubagentChatView({
       className="subagent-chat-view"
       aria-label={`Subagent: ${displayTask.title}`}
     >
-      <header className="subagent-chat-head">
-        <button
-          type="button"
-          className="agent-history-icon subagent-chat-back"
-          aria-label="Back to parent chat"
-          title="Back to parent chat"
-          onClick={onClose}
-        >
-          <ArrowLeft size={14} aria-hidden="true" />
-        </button>
-        <div className="subagent-chat-breadcrumb">
-          <span className="subagent-chat-parent" title={parentTitle}>
-            {parentTitle}
-          </span>
-          <ChevronRight
-            size={12}
-            className="subagent-chat-sep"
-            aria-hidden="true"
-          />
-          <strong className="subagent-chat-title" title={displayTask.title}>
-            {displayTask.title}
-          </strong>
-        </div>
-        <div className="subagent-chat-meta">
-          <span className={`subagent-chat-status is-${displayTask.status}`}>
-            {displayTask.status === "running" ? (
-              <LoaderCircle
-                size={11}
-                className="subagent-chat-spinner"
-                aria-hidden="true"
-              />
-            ) : null}
-            {taskStatusLabel(displayTask)}
-          </span>
-          {elapsed ? (
-            <span className="subagent-chat-elapsed">{elapsed}</span>
-          ) : null}
-          {displayTask.detail ? (
-            <span className="subagent-chat-detail" title={displayTask.detail}>
-              {displayTask.detail}
+      {showHeader ? (
+        <header className="subagent-chat-head">
+          <button
+            type="button"
+            className="agent-history-icon subagent-chat-back"
+            aria-label="Back to parent chat"
+            title="Back to parent chat"
+            onClick={onClose}
+          >
+            <ArrowLeft size={14} aria-hidden="true" />
+          </button>
+          <div className="subagent-chat-breadcrumb">
+            <span className="subagent-chat-parent" title={parentTitle}>
+              {parentTitle}
             </span>
-          ) : null}
-        </div>
-        <div className="subagent-chat-actions">
-          {!isMobile && onToggleSplit ? (
+            <ChevronRight
+              size={12}
+              className="subagent-chat-sep"
+              aria-hidden="true"
+            />
+            <strong className="subagent-chat-title" title={displayTask.title}>
+              {displayTask.title}
+            </strong>
+          </div>
+          <div className="subagent-chat-meta">
+            <span className={`subagent-chat-status is-${displayTask.status}`}>
+              {displayTask.status === "running" ? (
+                <LoaderCircle
+                  size={11}
+                  className="subagent-chat-spinner"
+                  aria-hidden="true"
+                />
+              ) : null}
+              {taskStatusLabel(displayTask)}
+            </span>
+            {elapsed ? (
+              <span className="subagent-chat-elapsed">{elapsed}</span>
+            ) : null}
+            {displayTask.detail ? (
+              <span className="subagent-chat-detail" title={displayTask.detail}>
+                {displayTask.detail}
+              </span>
+            ) : null}
+          </div>
+          <div className="subagent-chat-actions">
+            {!isMobile && onToggleSplit ? (
+              <button
+                type="button"
+                className="agent-history-icon"
+                aria-label="Split beside parent"
+                aria-pressed={split}
+                title={split ? "Focus subagent view" : "Split beside parent"}
+                onClick={onToggleSplit}
+              >
+                <Columns2 size={14} aria-hidden="true" />
+              </button>
+            ) : null}
             <button
               type="button"
               className="agent-history-icon"
-              aria-label="Split beside parent"
-              aria-pressed={split}
-              title={split ? "Focus subagent view" : "Split beside parent"}
-              onClick={onToggleSplit}
+              aria-label="Close subagent view"
+              title="Close"
+              onClick={onClose}
             >
-              <Columns2 size={14} aria-hidden="true" />
+              <X size={14} aria-hidden="true" />
             </button>
-          ) : null}
-          <button
-            type="button"
-            className="agent-history-icon"
-            aria-label="Close subagent view"
-            title="Close"
-            onClick={onClose}
-          >
-            <X size={14} aria-hidden="true" />
-          </button>
-        </div>
-      </header>
+          </div>
+        </header>
+      ) : null}
 
       {loadError ? (
         <div className="subagent-chat-error" role="alert">
