@@ -46,16 +46,10 @@ async function spawnWithCode(
   return { code, stdout, stderr };
 }
 
-type ProcessTimeoutOptions = {
-  cwd?: string;
-  env?: NodeJS.ProcessEnv;
-  timeoutSignal?: NodeJS.Signals;
-};
-
 export async function runProcessWithCodeTimeout(
   argv: string[],
   timeoutMs: number,
-  options: ProcessTimeoutOptions = {},
+  options: { cwd?: string; env?: NodeJS.ProcessEnv } = {},
 ): Promise<{ code: number; stdout: string; stderr: string }> {
   return runSshCommand(
     argv,
@@ -68,7 +62,7 @@ export async function runProcessWithCodeTimeout(
 async function spawnWithCodeTimeout(
   argv: string[],
   timeoutMs: number,
-  { timeoutSignal, ...options }: ProcessTimeoutOptions,
+  options: { cwd?: string; env?: NodeJS.ProcessEnv },
 ): Promise<{ code: number; stdout: string; stderr: string }> {
   const proc = spawnOffLoop(argv, options);
   const stderrText = threadText(proc.stderr);
@@ -85,7 +79,7 @@ async function spawnWithCodeTimeout(
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
       try {
-        proc.kill(timeoutSignal);
+        proc.kill();
       } catch {}
       reject(new Error(`${argv[0]} timed out after ${timeoutMs}ms`));
     }, timeoutMs);
