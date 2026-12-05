@@ -622,9 +622,8 @@ or there are more than 10,000 files. It is also refused for symlinks,
 special or unreadable files, newline/tab filenames, applicable `filter`
 attributes, shared repositories (`core.sharedRepository` other than unset,
 `false`, `0`, or `umask`), files on a different filesystem from the Git
-directory, or after a 30-second capture timeout. A refusal is logged and the
-previous Last step stays available. Snapshots are not atomic against concurrent
-edits.
+directory, or after a 10-second timeout. A refusal is logged and the previous
+Last step stays available. Snapshots are not atomic against concurrent edits.
 
 **As a review target** (`{ kind: "step", step, before, after, at?, skipped? }`):
 the step's two snapshot trees; its review is one per step (the same two
