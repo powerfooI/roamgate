@@ -56,6 +56,17 @@ impl From<LoadError> for ReviewError {
 pub type Load<T> = BoxFut<Result<T, LoadError>>;
 pub type Ask<T> = BoxFut<Result<T, String>>;
 
+/// Where a work item's comments go: a pane on a connection, else why they
+/// wait (`waiting` None: nobody owns the item and its project has no
+/// coordinator).
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(default)]
+pub struct WorkRoute {
+    pub connection_id: Option<String>,
+    pub pane_id: Option<String>,
+    pub waiting: Option<String>,
+}
+
 ///
 /// A read only builds its future: the service learns whether the host has
 /// a read (TS's `if (!loadCommits)`) by calling it and dropping what it
@@ -122,6 +133,11 @@ pub trait ReviewHost: Send + Sync + 'static {
     }
     /// The pane an agent session runs in now (`None` inside: none).
     fn session_pane(&self, connection_id: &str, session_id: &str) -> Option<Ask<Option<String>>> {
+        None
+    }
+    /// Where a work item's comments go now, on whichever connection
+    /// (`None` inside: no such item).
+    fn work_route(&self, item: &str) -> Option<Ask<Option<WorkRoute>>> {
         None
     }
     /// The agent session a pane runs now.

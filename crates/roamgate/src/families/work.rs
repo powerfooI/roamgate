@@ -7,8 +7,11 @@
 //!   address?}` (the agent socket's `work` command and the mod's tools),
 //!   `internal.work.user_tool {tool, params}` (the voice companion's),
 //!   `internal.work.questions_seen {item, threads}` (an item's review
-//!   changed), `internal.work.owner_pane {item, connection_id}` (where an
-//!   item's comments go).
+//!   changed), `internal.work.owner_pane {item, connection_id}` and
+//!   `internal.work.owner_route {item}` (where an item's comments go).
+//! - Browser calls on an item's review: `bridge.work.review {method,
+//!   params}`, served by the review family on the home whatever the state
+//!   of the review's connection.
 //! - Reverse calls: `work.review {op, ...}` (the review service),
 //!   `work.notify`, `work.git`, `work.read_file`, `work.checkout`,
 //!   `work.panes`, `work.workspaces`, `agents.addresses`,
@@ -28,7 +31,7 @@ use roamgate_channel::family::{CoreFamily, FamilyContext, Reply};
 use roamgate_channel::peer::{BoxFuture as PeerFuture, IncomingCall};
 use roamgate_channel::protocol::{Push, RpcError};
 use roamgate_work::service::{
-    BoxFuture, GitRead, Pane, WorkDeps, WorkReviews, WorkService, Workspace,
+    BoxFuture, GitRead, OwnerRoute, Pane, WorkDeps, WorkReviews, WorkService, Workspace,
 };
 use roamgate_work::store::{
     HistorySink, Params, StoreWrites, WorkActor, WorkError, WorkResult, WorkStore, work_directory,
@@ -373,6 +376,27 @@ impl WorkDeps for ReverseDeps {
         })
     }
 
+    fn ready_panes<'a>(
+        &'a self,
+        connection_id: &'a str,
+    ) -> BoxFuture<'a, Result<Option<Vec<Pane>>, String>> {
+        Box::pin(async move {
+            let listed = self
+                .call(
+                    "work.panes",
+                    json!({"connection_id": connection_id, "ready": true}),
+                )
+                .await
+                .map_err(|error| error.message)?;
+            if listed.is_null() {
+                return Ok(None);
+            }
+            serde_json::from_value(listed)
+                .map(Some)
+                .map_err(|error| error.to_string())
+        })
+    }
+
     fn connection_ids(&self) -> BoxFuture<'_, Vec<String>> {
         Box::pin(async move {
             self.connections()
@@ -516,6 +540,24 @@ impl CoreFamily for WorkFamily {
                 board.service.start();
                 return internal(&board, op, params).await;
             }
+            // A page's call on an item's review: the review family's, on
+            // the home, whatever the state of the review's connection.
+            if method == "bridge.work.review" {
+                return cx
+                    .standalone
+                    .call(
+                        "internal.review.call",
+                        json!({
+                            "method": "work.browser",
+                            "params": {
+                                "method": params.get("method").cloned().unwrap_or(Value::Null),
+                                "params": params.get("params").cloned().unwrap_or_else(|| json!({})),
+                            },
+                        }),
+                        Default::default(),
+                    )
+                    .await;
+            }
             let board = browser_board(&cx, running).await;
             roamgate_work::rpc::handle_work_rpc(&board.service, method, &params_of(params))
                 .await
@@ -633,6 +675,17 @@ async fn internal(board: &Board, op: &str, params: &Value) -> Result<Value, RpcE
                 .collect();
             service.questions_seen(item, &threads).map_err(tool_error)?;
             Ok(json!({"ok": true}))
+        }
+        "owner_route" => {
+            let item = params["item"].as_str().unwrap_or_default();
+            Ok(match service.owner_route(item).await {
+                Some(OwnerRoute::Pane {
+                    connection_id,
+                    pane_id,
+                }) => json!({"connection_id": connection_id, "pane_id": pane_id}),
+                Some(OwnerRoute::Waiting(reason)) => json!({"waiting": reason}),
+                None => Value::Null,
+            })
         }
         "owner_pane" => {
             let item = params["item"].as_str().unwrap_or_default();

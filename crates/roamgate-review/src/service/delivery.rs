@@ -11,8 +11,8 @@ use crate::error::{ReviewError, ReviewResult};
 use crate::model::{
     COMMIT_MESSAGE_PATH, EFFORT_NO_LEADER, EFFORT_SESSION_PREFIX, REVIEW_USER, ReviewAnchor,
     ReviewSession, ReviewSnapshot, ReviewTarget, ReviewThread, WORK_NO_OWNER, WORK_SESSION_PREFIX,
-    agent_joined, describe_effort_part, is_suggestion, limits, thread_needs_answer,
-    unheard_comments,
+    WORK_WAITING_PREFIX, agent_joined, describe_effort_part, is_suggestion, limits,
+    thread_needs_answer, unheard_comments,
 };
 use crate::parse::{
     author, chat_time, delivery_header, file_change_place, one_line, optional_text,
@@ -120,8 +120,31 @@ impl ReviewService {
         })
     }
 
-    /// The pane the comments go to (agentPane).
-    async fn agent_pane(&self, id: &str) -> Result<String, DeliveryError> {
+    /// Where a work item's comments go now, on whichever connection its
+    /// owner or its project's coordinator runs: None when the host does not
+    /// say (the review's own connection is asked then).
+    async fn work_pane(
+        &self,
+        target: &ReviewSession,
+    ) -> Option<Result<(String, String), DeliveryError>> {
+        let ReviewTarget::Work { item } = &target.target else {
+            return None;
+        };
+        let route = self.0.host.work_route(item)?.await.ok()?;
+        let route = route.unwrap_or_default();
+        Some(match (route.connection_id, route.pane_id) {
+            (Some(connection), Some(pane)) if !connection.is_empty() && !pane.is_empty() => {
+                Ok((connection, pane))
+            }
+            _ => Err(DeliveryError::NotRunning(match route.waiting {
+                Some(reason) => format!("{WORK_WAITING_PREFIX}{reason}"),
+                None => WORK_NO_OWNER.into(),
+            })),
+        })
+    }
+
+    /// The connection and pane the comments go to (agentPane).
+    async fn agent_pane(&self, id: &str) -> Result<(String, String), DeliveryError> {
         let inner = &self.0;
         let target = inner
             .lock()
@@ -129,6 +152,9 @@ impl ReviewService {
             .get(id)
             .cloned()
             .ok_or_else(|| DeliveryError::Other("no such review".into()))?;
+        if let Some(found) = self.work_pane(&target).await {
+            return found;
+        }
         if let Some(session) = Self::agent_session(&target)
             && let Some(ask) = inner.host.session_pane(&target.connection_id, &session)
         {
@@ -144,7 +170,7 @@ impl ReviewService {
                         let live = live.clone();
                         inner.save_session(&live);
                     }
-                    return Ok(found);
+                    return Ok((target.connection_id.clone(), found));
                 }
                 Ok(None) => {
                     if matches!(
@@ -160,16 +186,21 @@ impl ReviewService {
                 Err(_) => {}
             }
         }
-        target.agent.pane_id.clone().ok_or_else(|| {
+        let pane = target.agent.pane_id.clone().ok_or_else(|| {
             DeliveryError::Other(format!(
                 "no pane is known for {}",
                 target.agent.name.as_deref().unwrap_or("the agent")
             ))
-        })
+        })?;
+        Ok((target.connection_id, pane))
     }
 
     fn pane_gone(target: &ReviewSession, pane: &str, message: String) -> DeliveryError {
         let lower = message.to_lowercase();
+        // Its machine went offline since: looked for again, as a pane gone.
+        if lower.contains("not ready") && Self::agent_session(target).is_some() {
+            return DeliveryError::NotRunning(message);
+        }
         if !(lower.contains("agent_not_found")
             || lower.contains("not_found")
             || lower.contains("not found"))
@@ -284,10 +315,15 @@ impl ReviewService {
             if !waiting || busy {
                 continue;
             }
-            let Some(ask) = inner.host.session_pane(&target.connection_id, &session) else {
-                continue;
+            let found = match self.work_pane(&target).await {
+                Some(found) => found.ok().map(|(_, pane)| pane),
+                None => {
+                    let Some(ask) = inner.host.session_pane(&target.connection_id, &session) else {
+                        continue;
+                    };
+                    ask.await.ok().flatten()
+                }
             };
-            let found = ask.await.ok().flatten();
             if found.is_none() || !inner.lock().live(&id, target.inst) {
                 continue;
             }
@@ -495,7 +531,13 @@ impl ReviewService {
         if due.is_empty() && overall.is_none() {
             return Ok(0);
         }
-        let pane = self.agent_pane(id).await?;
+        let (connection_id, pane) = self.agent_pane(id).await?;
+        // The agent's connection: a work item's owner may run on another
+        // than its review's.
+        let target = ReviewSession {
+            connection_id,
+            ..target
+        };
         let how = self.how_to(&target, &pane);
         let mut lines: Vec<String> = Vec::new();
         if let Some(overall) = &overall {
@@ -804,7 +846,7 @@ impl ReviewService {
         let more = overall.is_none() && !Self::undelivered(&state, &live).is_empty();
         drop(state);
         if long {
-            self.explained(&live, &pane, kind, &sent_at);
+            self.explained(&target, &pane, kind, &sent_at);
         }
         if record {
             let this = self.clone();
@@ -881,7 +923,7 @@ impl ReviewService {
                     let state = inner.lock();
                     return Ok(inner.snapshot_of(&state, &state.sessions[&id]));
                 }
-                Ok(Some(pane)) => pane,
+                Ok(Some(found)) => found,
                 Err(error) => {
                     let message = error.message().to_owned();
                     self.delivery_failed(&id, error);
@@ -889,6 +931,12 @@ impl ReviewService {
                         "could not reach {name}: {message}"
                     )));
                 }
+            };
+            let (connection_id, pane) = pane;
+            self.assert_agent_channel(&target)?;
+            let target = ReviewSession {
+                connection_id,
+                ..target
             };
             let open = {
                 let state = inner.lock();
@@ -899,7 +947,6 @@ impl ReviewService {
                     .filter(|t| Self::needs_answer(t, &target, agent))
                     .count()
             };
-            self.assert_agent_channel(&target)?;
             let how = self.how_to(&target, &pane);
             let prompt = agent_prompt(
                 &target,

@@ -6,6 +6,35 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.89
+
+inventory: f6eb811c508f4c0652f92ae5578f4300cb1121840493eeaf3dabe2546ffa308a
+
+A comment on a Work item is saved on the home whatever the state of the
+connection its checkout is on; only its delivery waits, and the item says
+why.
+
+- rpc `bridge.work.review {method, params}` (new, bridge scope): a page's
+  call on a Work item's review (`review.get`, `review.thread.add`,
+  `review.reply`, `review.edit`, `review.delete`, `review.resolve`,
+  `review.restore`, `review.retry`, `review.image.add`; `params.session_id`
+  a Work item's review), answered as that `review.*` call on the review's
+  own connection, which need not be ready. Another method, or another
+  review, is refused. Family: work (served by the review family).
+- core channel: `internal.work.owner_route {item}` (new): where the item's
+  comments go now, on whichever connection its owner, else its project's
+  coordinator, runs: `{connection_id, pane_id}`, else `{waiting}` (why, in
+  words; null when nobody owns the item and its project has no
+  coordinator); null for no such item. The `work.panes` reverse target
+  takes `ready: true` and answers null for a connection that is not ready.
+  Family: work.
+- review delivery: a Work item's comments go to that pane on its own
+  connection (no longer only one on the review's connection); while
+  nobody takes them the review's `deliveryError` is `the comments wait: `
+  followed by what became of the owner and the coordinator (a session gone,
+  a machine offline) and when they go, and they are looked for again until
+  one runs. Family: review.
+
 ## 1.88
 
 inventory: 40ef4d428c3e82d5b7a2e802351b3df486a755767e541e5337e51fd4a6c92468

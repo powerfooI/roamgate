@@ -34,6 +34,9 @@ pub const EFFORT_NO_LEADER: &str =
 /// The agent session a work item's review follows (`work:<id>`).
 pub const WORK_SESSION_PREFIX: &str = "work:";
 pub const WORK_NO_OWNER: &str = "neither this work item's owner nor its project's coordinator runs in a pane: the comments wait; give the item an owner that runs (or the project a coordinator) and they go to it";
+/// How the reason a work item's comments wait for its owner or its
+/// project's coordinator begins (what became of each follows).
+pub const WORK_WAITING_PREFIX: &str = "the comments wait: ";
 
 /// The summaries' form of review.list.
 pub const REVIEW_SUMMARIES_VERSION: i64 = 1;

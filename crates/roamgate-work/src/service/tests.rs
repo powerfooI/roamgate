@@ -330,6 +330,8 @@ struct Fake {
     panes_hang: bool,
     workspaces: Option<Vec<Workspace>>,
     generation: Option<u64>,
+    /// The connections whose machines are offline.
+    offline: Mutex<Vec<String>>,
 }
 
 impl WorkDeps for Fake {
@@ -406,6 +408,21 @@ impl WorkDeps for Fake {
             .as_ref()
             .map(|panes| panes.lock().unwrap().clone())
             .unwrap_or_default()))
+    }
+    fn ready_panes<'a>(
+        &'a self,
+        connection_id: &'a str,
+    ) -> BoxFuture<'a, Result<Option<Vec<Pane>>, String>> {
+        if self
+            .offline
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|id| id == connection_id)
+        {
+            return ready(Ok(None));
+        }
+        Box::pin(async move { self.panes(connection_id).await.map(Some) })
     }
     fn workspaces<'a>(
         &'a self,
@@ -3327,4 +3344,91 @@ async fn an_item_id_written_in_a_text_is_located_by_its_whole_id_or_a_prefix_nam
         }})
     );
     assert!(is_work_method("bridge.work.locate"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_item_s_comments_go_to_its_owner_or_coordinator_on_any_connection_and_say_why_they_wait()
+{
+    // The Mac's `tasks` project: its coordinator on the Mac, the item's
+    // owner a desktop session since gone.
+    let kit = setup_with(|fake| fake.panes = Some(Mutex::new(vec![pane("wF:p5", None, None)])));
+    let service = &kit.service;
+    service
+        .project_set(
+            &p(json!({"name": "tasks", "coordinator": "local/wF:p5"})),
+            &user(),
+        )
+        .await
+        .unwrap();
+    let item = service
+        .add(
+            &p(json!({"project": "tasks", "title": "Sailing class", "state": "you", "ask": "Send it?", "owner": "desktop/w4G:p1"})),
+            &user(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(item.owner.as_ref().unwrap().session, "desktop/w4G:p1");
+    // The owner's pane is gone: the coordinator takes the comments, on its
+    // own connection, and the owner keeps the item.
+    assert_eq!(
+        service.owner_route(&item.id).await,
+        Some(OwnerRoute::Pane {
+            connection_id: "local".into(),
+            pane_id: "wF:p5".into()
+        })
+    );
+    assert_eq!(
+        service.owner_pane(&item.id, "local").await.as_deref(),
+        Some("wF:p5")
+    );
+    assert_eq!(service.owner_pane(&item.id, "desktop").await, None);
+    // The Mac goes offline: they wait, saying why and until when.
+    kit.fake.offline.lock().unwrap().push("local".into());
+    assert_eq!(
+        service.owner_route(&item.id).await,
+        Some(OwnerRoute::Waiting(Some(
+            "the owner's session (desktop/w4G:p1) is gone and the coordinator's machine (local) is offline; they go when it is back, or give the item an owner that runs".into()
+        )))
+    );
+    // Both machines offline.
+    kit.fake.offline.lock().unwrap().push("desktop".into());
+    assert_eq!(
+        service.owner_route(&item.id).await,
+        Some(OwnerRoute::Waiting(Some(
+            "the owner's machine (desktop) is offline and the coordinator's machine (local) is offline; they go when one is back, or give the item an owner that runs".into()
+        )))
+    );
+    kit.fake.offline.lock().unwrap().clear();
+    // An owner on the desktop that runs takes them there.
+    kit.fake
+        .panes
+        .as_ref()
+        .unwrap()
+        .lock()
+        .unwrap()
+        .push(pane("w4G:p1", None, None));
+    assert_eq!(
+        service.owner_route(&item.id).await,
+        Some(OwnerRoute::Pane {
+            connection_id: "desktop".into(),
+            pane_id: "w4G:p1".into()
+        })
+    );
+    // Nobody's item in a project without a coordinator: None, as before.
+    service
+        .project_set(&p(json!({"name": "solo"})), &user())
+        .await
+        .unwrap();
+    let lone = service
+        .add(
+            &p(json!({"project": "solo", "title": "Lone", "state": "you", "ask": "Ok?"})),
+            &user(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        service.owner_route(&lone.id).await,
+        Some(OwnerRoute::Waiting(None))
+    );
+    assert_eq!(service.owner_route("zzzzzzzz").await, None);
 }

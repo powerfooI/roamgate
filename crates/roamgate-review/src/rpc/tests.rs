@@ -462,3 +462,66 @@ async fn an_id_written_in_a_text_is_located_among_the_connection_s_reviews_only(
         .unwrap();
     assert_eq!(other["found"], json!({}));
 }
+
+#[tokio::test]
+async fn a_work_item_s_review_takes_the_page_s_comments_whatever_its_connection_and_nothing_else() {
+    // The item's checkout is on `mac`, which no call reaches: the review
+    // is the home's, and its comments are written there.
+    let dir = roamgate_base::stale_temp::tempdir_until_thread_exit();
+    let service = service(dir.path(), false);
+    let work = service
+        .open(&json!({"connectionId": "mac", "root": "/Users/me/tasks",
+            "target": {"kind": "work", "item": "0123abcd"}, "agent": "Claude", "raise": false}))
+        .unwrap()
+        .session;
+    let images = std::path::Path::new("/nonexistent");
+    handle_work_review_rpc(
+        &service,
+        images,
+        "review.thread.add",
+        &json!({"session_id": work.id, "kind": "discussion", "new_thread_id": "0f0f0f0f0f0f0f01",
+            "anchor": {"work": {"item": "0123abcd"}}, "text": "porque no funciona"}),
+    )
+    .await
+    .unwrap();
+    let read = handle_work_review_rpc(
+        &service,
+        images,
+        "review.get",
+        &json!({"session_id": work.id}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(read["threads"][0]["id"], "0f0f0f0f0f0f0f01");
+    assert_eq!(read["threads"][0]["comments"][0]["author"], REVIEW_USER);
+    assert_eq!(read["session"]["connectionId"], "mac");
+    // Only a work item's review, and only the calls on its comments.
+    let other = service
+        .open(&json!({"connectionId": "mac", "root": "/repo", "target": {"kind": "worktree"}}))
+        .unwrap()
+        .session;
+    let refused = handle_work_review_rpc(
+        &service,
+        images,
+        "review.get",
+        &json!({"session_id": other.id}),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        refused.message.contains("no such work item review"),
+        "{refused}"
+    );
+    let refused = handle_work_review_rpc(
+        &service,
+        images,
+        "review.open",
+        &json!({"target": {"kind": "worktree"}}),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        refused.message.contains("not a work item review call"),
+        "{refused}"
+    );
+}

@@ -17,6 +17,7 @@ use super::*;
 type PromptHook = Arc<dyn Fn(&str) -> BoxFut<Result<(), String>> + Send + Sync>;
 type Lookup = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 type Compacted = Arc<dyn Fn(&str, &str) -> bool + Send + Sync>;
+type Routes = Arc<Mutex<Option<WorkRoute>>>;
 
 /// The options of review/agent-delivery.test.ts's deliverySetup.
 #[derive(Default, Clone)]
@@ -29,6 +30,8 @@ struct Options {
     tools: Option<Vec<String>>,
     rules: Option<Vec<String>>,
     compacted: Option<Compacted>,
+    /// Where a work item's comments go, changed as the test goes.
+    work_route: Option<Routes>,
 }
 
 /// The host: what is typed, and into which pane.
@@ -36,6 +39,7 @@ struct Panes {
     options: Options,
     prompts: Arc<Mutex<Vec<String>>>,
     panes: Arc<Mutex<Vec<String>>>,
+    connections: Arc<Mutex<Vec<String>>>,
 }
 
 impl ReviewHost for Panes {
@@ -52,17 +56,24 @@ impl ReviewHost for Panes {
         true
     }
 
-    fn prompt_agent(&self, _: &str, pane_id: &str, text: String) -> Ask<()> {
+    fn prompt_agent(&self, connection_id: &str, pane_id: &str, text: String) -> Ask<()> {
         let hook = self.options.prompt.as_ref().map(|hook| hook(pane_id));
         let (prompts, panes, pane) = (self.prompts.clone(), self.panes.clone(), pane_id.to_owned());
+        let (connections, connection) = (self.connections.clone(), connection_id.to_owned());
         Box::pin(async move {
             if let Some(hook) = hook {
                 hook.await?;
             }
             prompts.lock().unwrap().push(text);
             panes.lock().unwrap().push(pane);
+            connections.lock().unwrap().push(connection);
             Ok(())
         })
+    }
+
+    fn work_route(&self, _: &str) -> Option<Ask<Option<WorkRoute>>> {
+        let route = self.options.work_route.as_ref()?.lock().unwrap().clone();
+        Some(Box::pin(async move { Ok(route) }))
     }
 
     fn session_pane(&self, _: &str, session_id: &str) -> Option<Ask<Option<String>>> {
@@ -114,6 +125,7 @@ impl Delivery {
             options,
             prompts: Arc::default(),
             panes: Arc::default(),
+            connections: Arc::default(),
         });
         let service = Self::make_in(dir.path().to_owned(), host.clone());
         Self { dir, service, host }
@@ -1190,4 +1202,91 @@ async fn a_thread_answered_or_resolved_after_its_delivery_is_never_reminded() {
         .resolve(&json!({"sessionId": session.id, "commentId": both.id}))
         .unwrap();
     assert!(due_ids(&d.service, &session.id, Some(0)).is_empty());
+}
+
+#[tokio::test]
+async fn a_work_items_comments_wait_saying_why_and_go_to_its_owner_on_another_connection_once_it_runs()
+ {
+    // The item's checkout is on `local`, its owner's session is gone and
+    // its coordinator's machine (`local`) is offline: the comment is saved
+    // and waits, saying so.
+    let routes: Routes = Arc::new(Mutex::new(Some(WorkRoute {
+        waiting: Some(
+            "the owner's session (desktop/w4G:p1) is gone and the coordinator's machine (local) is offline; they go when it is back, or give the item an owner that runs".into(),
+        ),
+        ..WorkRoute::default()
+    })));
+    let delivery = Delivery::new(Options {
+        work_route: Some(routes.clone()),
+        ..Options::default()
+    });
+    let session = delivery
+        .service
+        .open(&json!({
+            "connectionId": "local", "root": "/Users/me/tasks",
+            "target": {"kind": "work", "item": "0123abcd"},
+            "agent": "Claude", "raise": false,
+        }))
+        .unwrap()
+        .session;
+    add(
+        &delivery.service,
+        json!({"sessionId": session.id, "author": crate::model::REVIEW_USER, "text": "porque no funciona",
+            "anchor": {"work": {"item": "0123abcd"}}, "kind": "discussion"}),
+    )
+    .await;
+    until(|| delivery.session(&session.id).delivery_error.is_some()).await;
+    let error = delivery.session(&session.id).delivery_error.unwrap();
+    assert_eq!(
+        error,
+        format!(
+            "{}the owner's session (desktop/w4G:p1) is gone and the coordinator's machine (local) is offline; they go when it is back, or give the item an owner that runs",
+            crate::model::WORK_WAITING_PREFIX
+        )
+    );
+    assert!(delivery.prompts().is_empty());
+    // A new owner runs on the desktop: the waiting comment goes there by
+    // itself, though the review's connection is still `local`.
+    *routes.lock().unwrap() = Some(WorkRoute {
+        connection_id: Some("desktop".into()),
+        pane_id: Some("w9:p1".into()),
+        waiting: None,
+    });
+    until(|| !delivery.prompts().is_empty()).await;
+    assert_eq!(delivery.panes(), vec!["w9:p1"]);
+    assert_eq!(
+        delivery.host.connections.lock().unwrap().clone(),
+        vec!["desktop"]
+    );
+    assert!(delivery.prompts()[0].contains("porque no funciona"));
+    until(|| delivery.session(&session.id).delivery_error.is_none()).await;
+    assert_eq!(delivery.session(&session.id).connection_id, "local");
+}
+
+#[tokio::test]
+async fn a_work_item_nobody_owns_in_a_project_without_a_coordinator_says_so() {
+    let delivery = Delivery::new(Options {
+        work_route: Some(Arc::new(Mutex::new(None))),
+        ..Options::default()
+    });
+    let session = delivery
+        .service
+        .open(&json!({
+            "connectionId": "local", "root": "/repo",
+            "target": {"kind": "work", "item": "4567cdef"},
+            "agent": "Claude", "raise": false,
+        }))
+        .unwrap()
+        .session;
+    add(
+        &delivery.service,
+        json!({"sessionId": session.id, "author": crate::model::REVIEW_USER, "text": "Give me the link",
+            "anchor": {"work": {"item": "4567cdef"}}, "kind": "discussion"}),
+    )
+    .await;
+    until(|| delivery.session(&session.id).delivery_error.is_some()).await;
+    assert_eq!(
+        delivery.session(&session.id).delivery_error.as_deref(),
+        Some(crate::model::WORK_NO_OWNER)
+    );
 }

@@ -222,6 +222,70 @@ pub trait WorkReviews: Send + Sync {
     ) -> BoxFuture<'_, WorkResult<(String, Option<ReviewThread>)>>;
 }
 
+/// Where an item's comments go (`internal.work.owner_route`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OwnerRoute {
+    /// The pane they are typed into, on its connection.
+    Pane {
+        connection_id: String,
+        pane_id: String,
+    },
+    /// Nobody takes them now: why, in words (None: nobody owns the item and
+    /// its project has no coordinator).
+    Waiting(Option<String>),
+}
+
+/// An agent address as the board finds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Seen {
+    Runs(String, String),
+    /// Its connection answers, without that pane.
+    Gone,
+    /// Its connection does not answer.
+    Offline(String),
+}
+
+/// Why an item's comments wait, from what became of its owner and of its
+/// project's coordinator (None for either: there is none; `same`: the
+/// coordinator is the owner).
+fn waiting_reason(
+    owner: Option<(&str, &Seen)>,
+    coordinator: Option<(&str, &Seen)>,
+    same: bool,
+) -> Option<String> {
+    if owner.is_none() && coordinator.is_none() {
+        return None;
+    }
+    let said = |whose: &str, (address, seen): (&str, &Seen)| match seen {
+        Seen::Offline(connection) => {
+            Some(format!("the {whose}'s machine ({connection}) is offline"))
+        }
+        Seen::Gone => Some(format!("the {whose}'s session ({address}) is gone")),
+        Seen::Runs(..) => None,
+    };
+    let mut parts: Vec<String> = Vec::new();
+    match owner {
+        Some(owner) => parts.extend(said("owner", owner)),
+        None => parts.push("nobody owns the item".into()),
+    }
+    match coordinator {
+        Some(coordinator) => parts.extend(said("coordinator", coordinator)),
+        None if !same => parts.push("the project has no coordinator".into()),
+        None => {}
+    }
+    let offline = [owner, coordinator]
+        .into_iter()
+        .flatten()
+        .filter(|(_, seen)| matches!(seen, Seen::Offline(_)))
+        .count();
+    let then = match offline {
+        0 => "give the item an owner that runs (or the project a coordinator)",
+        1 => "they go when it is back, or give the item an owner that runs",
+        _ => "they go when one is back, or give the item an owner that runs",
+    };
+    Some(format!("{}; {then}", parts.join(" and ")))
+}
+
 /// What the board asks of what it does not own.
 pub trait WorkDeps: Send + Sync + 'static {
     /// Tells every page (`{work: push}`).
@@ -282,6 +346,14 @@ pub trait WorkDeps: Send + Sync + 'static {
     }
     fn panes<'a>(&'a self, _connection_id: &'a str) -> BoxFuture<'a, Result<Vec<Pane>, String>> {
         Box::pin(async { Ok(Vec::new()) })
+    }
+    /// A connection's panes, None when the connection is not ready (its
+    /// machine offline).
+    fn ready_panes<'a>(
+        &'a self,
+        connection_id: &'a str,
+    ) -> BoxFuture<'a, Result<Option<Vec<Pane>>, String>> {
+        Box::pin(async move { self.panes(connection_id).await.map(Some) })
     }
     fn workspaces<'a>(
         &'a self,
@@ -2001,48 +2073,93 @@ impl WorkService {
         Ok(self.adopt_into(&item, &reference, meta).await?.0)
     }
 
-    /// The pane an item's comments go to.
+    /// The pane an item's comments go to, on `connection_id`.
     pub async fn owner_pane(&self, item_id: &str, connection_id: &str) -> Option<String> {
+        match self.owner_route(item_id).await? {
+            OwnerRoute::Pane {
+                connection_id: at,
+                pane_id,
+            } if at == connection_id => Some(pane_id),
+            _ => None,
+        }
+    }
+
+    /// Where an agent's address runs now: its pane, gone, or its machine
+    /// offline.
+    async fn seen(&self, address: &str) -> Seen {
+        let Some(at) = parse_agent_address(address) else {
+            return Seen::Gone;
+        };
+        if !self.deps().has_places() {
+            return Seen::Runs(at.connection_id, at.pane_id);
+        }
+        match self.deps().ready_panes(&at.connection_id).await {
+            Ok(Some(panes)) if panes.iter().any(|pane| pane.pane_id == at.pane_id) => {
+                Seen::Runs(at.connection_id, at.pane_id)
+            }
+            Ok(Some(_)) => Seen::Gone,
+            Ok(None) | Err(_) => Seen::Offline(at.connection_id),
+        }
+    }
+
+    /// Where an item's comments go: its owner's pane, on whichever
+    /// connection it runs, else (an owner gone or away, or none) the
+    /// project's coordinator's; else why they wait. None: no such item.
+    pub async fn owner_route(&self, item_id: &str) -> Option<OwnerRoute> {
         let item = self.read(|store| store.item(item_id).cloned())?;
-        let panes = if self.deps().has_places() {
-            self.deps().panes(connection_id).await.ok()
-        } else {
-            None
+        let owner = item.owner.as_ref().map(|owner| owner.session.clone());
+        let owner_seen = match &owner {
+            Some(owner) => Some(self.seen(owner).await),
+            None => None,
         };
-        let here = |session: Option<&str>| -> Option<String> {
-            let address = parse_agent_address(session?)?;
-            if address.connection_id != connection_id {
-                return None;
-            }
-            if let Some(panes) = &panes
-                && !panes.iter().any(|pane| pane.pane_id == address.pane_id)
-            {
-                return None;
-            }
-            Some(address.pane_id)
-        };
-        let owner = item.owner.as_ref().map(|owner| owner.session.as_str());
-        if let Some(own) = here(owner) {
-            return Some(own);
+        if let Some(Seen::Runs(connection_id, pane_id)) = owner_seen {
+            return Some(OwnerRoute::Pane {
+                connection_id,
+                pane_id,
+            });
         }
-        // Nobody's item, or one whose owner runs in no pane here: the
+        // Nobody's item, or one whose owner runs in no pane now: the
         // project's coordinator takes its comments, For you items too.
-        let coordinator = self.read(|store| {
+        let coordinator = self
+            .read(|store| {
+                store
+                    .project(&item.project)
+                    .and_then(|project| project.coordinator.clone())
+            })
+            .map(|coordinator| coordinator.session)
+            .filter(|coordinator| Some(coordinator) != owner.as_ref());
+        let coordinator_seen = match &coordinator {
+            Some(coordinator) => Some(self.seen(coordinator).await),
+            None => None,
+        };
+        if let (Some(coordinator), Some(Seen::Runs(connection_id, pane_id))) =
+            (&coordinator, &coordinator_seen)
+        {
+            // Nobody's item: the coordinator its comments go to takes it, so
+            // the next ones, and the board, name it. An owner whose pane is
+            // gone keeps the item: its comments go to the coordinator
+            // meanwhile.
+            if item.owner.is_none() {
+                self.coordinator_takes(&item.id, coordinator);
+            }
+            return Some(OwnerRoute::Pane {
+                connection_id: connection_id.clone(),
+                pane_id: pane_id.clone(),
+            });
+        }
+        Some(OwnerRoute::Waiting(waiting_reason(
+            owner.as_deref().zip(owner_seen.as_ref()),
+            coordinator.as_deref().zip(coordinator_seen.as_ref()),
+            owner.is_some() && coordinator.is_none() && self.has_coordinator(&item.project),
+        )))
+    }
+
+    fn has_coordinator(&self, project: &str) -> bool {
+        self.read(|store| {
             store
-                .project(&item.project)
-                .and_then(|project| project.coordinator.clone())
-        })?;
-        if Some(coordinator.session.as_str()) == owner {
-            return None;
-        }
-        let pane = here(Some(&coordinator.session))?;
-        // Nobody's item: the coordinator its comments go to takes it, so the
-        // next ones, and the board, name it. An owner whose pane is gone
-        // keeps the item: its comments go to the coordinator meanwhile.
-        if item.owner.is_none() {
-            self.coordinator_takes(&item.id, &coordinator.session);
-        }
-        Some(pane)
+                .project(project)
+                .is_some_and(|project| project.coordinator.is_some())
+        })
     }
 
     /// The project's coordinator becomes the owner of an item nobody owns

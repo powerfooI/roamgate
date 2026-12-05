@@ -264,6 +264,25 @@ export const WORK_SESSION_PREFIX = "work:";
 export const WORK_NO_OWNER =
   "neither this work item's owner nor its project's coordinator runs in a pane: the comments wait; give the item an owner that runs (or the project a coordinator) and they go to it";
 
+/**
+ * How the reason a work item's comments wait begins; what became of its
+ * owner and its project's coordinator follows (a session gone, a machine
+ * offline), and when they go.
+ */
+export const WORK_WAITING_PREFIX = "the comments wait: ";
+
+/**
+ * Why a work item's comments wait for its owner, as the item says it after
+ * "Waiting: "; null when the delivery error is no such wait.
+ */
+export function workWaiting(deliveryError: string | undefined): string | null {
+  if (deliveryError === WORK_NO_OWNER)
+    return "no owner or coordinator runs; give the item an owner";
+  if (deliveryError?.startsWith(WORK_WAITING_PREFIX))
+    return deliveryError.slice(WORK_WAITING_PREFIX.length);
+  return null;
+}
+
 /** A thread's place in an effort's view, in words. */
 export function describeEffortPart(part: ReviewEffortPart): string {
   const tab = {

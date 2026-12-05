@@ -28,7 +28,7 @@ use serde::Serialize;
 use serde_json::value::RawValue;
 use serde_json::{Map, Value, json};
 
-pub use host::{BoxFut, LoadError, ReviewForge, ReviewHost};
+pub use host::{BoxFut, LoadError, ReviewForge, ReviewHost, WorkRoute};
 
 /// [`ReviewSnapshot`] borrowing the state: its fields and attributes are
 /// the snapshot's, so both write the same text.

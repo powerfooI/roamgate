@@ -1139,6 +1139,15 @@ async fn host(layer: &Arc<Layer>, cx: &FamilyContext, args: &Value) -> Result<Va
                     .map_err(|error| RpcError::new(error.message))?
             ))
         }
+        // Where a work item's comments go, on whichever connection.
+        "workRoute" => {
+            call(
+                cx,
+                "internal.work.owner_route",
+                json!({"item": arg(args, "item")}),
+            )
+            .await
+        }
         "paneSession" => {
             if ranger_chat(&pane_id).is_some() {
                 return Ok(Value::Null);

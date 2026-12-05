@@ -266,11 +266,19 @@ async fn herdr_list(
     key: &str,
 ) -> Result<Value, RpcError> {
     let id = text(args, "connection_id").ok_or_else(|| RpcError::new("needs a connection_id"))?;
+    // Asked `ready`: null says the connection is not ready.
+    let not_ready = || {
+        if args.get("ready") == Some(&Value::Bool(true)) {
+            Value::Null
+        } else {
+            json!([])
+        }
+    };
     let Some(manager) = layer.host.manager_now() else {
-        return Ok(json!([]));
+        return Ok(not_ready());
     };
     let Some(runtime) = manager.ready_runtime(id) else {
-        return Ok(json!([]));
+        return Ok(not_ready());
     };
     let listed = runtime
         .herdr()

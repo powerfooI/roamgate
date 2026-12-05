@@ -1,0 +1,22 @@
+{
+  "method": "bridge.work.review",
+  "family": "bridge.work",
+  "scope": "bridge",
+  "handler": "crates/roamgate/src/families/work.rs",
+  "params": {
+    "type": "object",
+    "required": ["method", "params"],
+    "properties": {
+      "method": {
+        "type": "string"
+      },
+      "params": {
+        "type": "object"
+      }
+    }
+  },
+  "reply": {
+    "type": "object"
+  },
+  "status": "typed"
+}

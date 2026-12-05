@@ -233,6 +233,65 @@ pub fn review_get_text(
     service.get_text(&json!({"sessionId": session_id}), connection.id())
 }
 
+/// The calls a page makes on a work item's review (`bridge.work.review`).
+pub const WORK_REVIEW_METHODS: &[&str] = &[
+    "review.get",
+    "review.thread.add",
+    "review.reply",
+    "review.edit",
+    "review.delete",
+    "review.resolve",
+    "review.restore",
+    "review.retry",
+    "review.image.add",
+];
+
+/// A work item's review's connection, which these calls never read: the
+/// review and its comments are the home's, whatever the state of the
+/// connection its item's checkout is on.
+struct WorkReviewConnection {
+    id: String,
+}
+
+impl ReviewRpcConnection for WorkReviewConnection {
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn resolve_root(&self, _workspace_id: &str) -> RpcFut<String> {
+        missing()
+    }
+}
+
+/// A page's call on a work item's review (`bridge.work.review {method,
+/// params}`): [`handle_review_rpc`] on the review's own connection, which
+/// need not be ready, so a comment is saved while the machine of the
+/// item's checkout is offline and only its delivery waits.
+pub async fn handle_work_review_rpc(
+    service: &ReviewService,
+    images: &Path,
+    method: &str,
+    raw: &Value,
+) -> ReviewResult<Value> {
+    if !WORK_REVIEW_METHODS.contains(&method) {
+        return Err(ReviewError::status(
+            format!(
+                "not a work item review call: {}",
+                slice16(method, 0, Some(80))
+            ),
+            400,
+        ));
+    }
+    let session_id = either(raw, "session_id", "sessionId").cloned();
+    let snapshot = service.get(&json!({"sessionId": session_id}))?;
+    if !matches!(snapshot.session.target, ReviewTarget::Work { .. }) {
+        return Err(ReviewError::not_found("no such work item review"));
+    }
+    let connection = WorkReviewConnection {
+        id: snapshot.session.connection_id,
+    };
+    handle_review_rpc(service, &connection, images, method, raw).await
+}
+
 /// A browser's review call on its connection (`handleReviewRpc`).
 /// `images` is the reviews' directory, where pasted images go.
 pub async fn handle_review_rpc(

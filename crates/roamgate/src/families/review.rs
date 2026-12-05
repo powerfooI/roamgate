@@ -40,11 +40,12 @@ use roamgate_review::model::{
 };
 use roamgate_review::prompts::PermissionRequest;
 use roamgate_review::rpc::{
-    ReviewRpcConnection, RpcFut, handle_review_rpc, is_review_method, review_get_text,
+    ReviewRpcConnection, RpcFut, handle_review_rpc, handle_work_review_rpc, is_review_method,
+    review_get_text,
 };
 use roamgate_review::service::host::{Ask, Load};
 use roamgate_review::service::{
-    LoadError, ReviewForge, ReviewHost, ReviewService, ReviewServiceOptions,
+    LoadError, ReviewForge, ReviewHost, ReviewService, ReviewServiceOptions, WorkRoute,
 };
 use roamgate_review::storage::{ReviewStorage, review_directory};
 use serde::de::DeserializeOwned;
@@ -310,6 +311,10 @@ impl ReviewHost for ReverseHost {
             "sessionPane",
             json!({"connection_id": connection_id, "session_id": session_id}),
         ))
+    }
+
+    fn work_route(&self, item: &str) -> Option<Ask<Option<WorkRoute>>> {
+        Some(self.query("workRoute", json!({"item": item})))
     }
 
     fn pane_session(&self, connection_id: &str, pane_id: &str) -> Option<Ask<Option<String>>> {
@@ -714,6 +719,17 @@ impl ReviewFamily {
             serde_json::to_value(value).map_err(|e| ReviewError::status(e.to_string(), 500))
         }
         match params.get("method").and_then(Value::as_str).unwrap_or("") {
+            // A page's call on a work item's review (bridge.work.review).
+            "work.browser" => {
+                let raw = asked.get("params").cloned().unwrap_or_else(|| json!({}));
+                handle_work_review_rpc(
+                    service,
+                    &review_directory(&ProcessEnv),
+                    &text("method"),
+                    &raw,
+                )
+                .await
+            }
             "prompts.list" => Ok(json!(service.prompts().list(&text("connectionId")))),
             "prompts.answer" => Ok(json!(service.prompts().answer(
                 &text("connectionId"),

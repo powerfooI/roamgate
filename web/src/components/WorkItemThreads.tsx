@@ -12,13 +12,9 @@ import {
   type ReviewSession,
   type ReviewSnapshot,
   type ReviewThread,
-  WORK_NO_OWNER,
+  workWaiting,
 } from "../../../shared/review";
-import {
-  rememberReviewSnapshot,
-  reviewCall,
-  useReviewSnapshots,
-} from "../review";
+import { rememberReviewSnapshot, useReviewSnapshots } from "../review";
 import {
   newClientId,
   type PendingWrite,
@@ -101,14 +97,27 @@ export async function openWorkItemReview(item: string): Promise<ReviewSession> {
   return answer.snapshot.session;
 }
 
+/**
+ * A call on the item's review (`bridge.work.review`): served by the home,
+ * which keeps the Work board and its reviews, whatever the state of the
+ * connection the item's checkout is on, so a comment is saved while that
+ * machine is offline and only its delivery waits.
+ */
+export function workReviewCall<T = unknown>(
+  method: string,
+  params: Record<string, unknown>,
+): Promise<T> {
+  return bridge.call("bridge.work.review", { method, params });
+}
+
 /** A write to the item's review, then read back: every comment's path. */
 export function writeWorkItemReview(
-  session: Pick<ReviewSession, "id" | "connectionId">,
+  session: Pick<ReviewSession, "id">,
   method: string,
   params: Record<string, unknown>,
 ): Promise<void> {
   return writeThenReadBack(
-    (name, args) => reviewCall(session.connectionId, name, args),
+    workReviewCall,
     session.id,
     method,
     params,
@@ -149,7 +158,7 @@ export type WorkItemThreadsApi = WorkItemView & {
   threads: ReviewThread[];
   open: number;
   /** Your comments waiting for the owner, and why. */
-  waiting: { count: number; noOwner: boolean; reason: string } | null;
+  waiting: { count: number; waitingFor: string | null; reason: string } | null;
   write: (method: string, params: Record<string, unknown>) => Promise<boolean>;
   addImage: (file: File) => Promise<string>;
   send: (next: Omit<PendingWrite, "sessionId" | "at">) => Promise<boolean>;
@@ -218,11 +227,7 @@ export function useWorkItemThreads(item: string): WorkItemThreadsApi {
   const addImage = useCallback(
     async (file: File) => {
       const session = await openSession();
-      return reviewImageMarkdown(
-        (method, params) => reviewCall(session.connectionId, method, params),
-        session.id,
-        file,
-      );
+      return reviewImageMarkdown(workReviewCall, session.id, file);
     },
     [openSession],
   );
@@ -298,7 +303,7 @@ export function useWorkItemThreads(item: string): WorkItemThreadsApi {
     waiting: undelivered
       ? {
           count: undelivered.ids.size,
-          noOwner: snapshot?.session.deliveryError === WORK_NO_OWNER,
+          waitingFor: workWaiting(snapshot?.session.deliveryError),
           reason: undelivered.reason,
         }
       : null,
@@ -414,8 +419,8 @@ export function workThreadsScope(
     undelivered: api.waiting
       ? {
           ids: api.undelivered,
-          text: api.waiting.noOwner
-            ? "Waiting: no owner or coordinator runs; give the item an owner"
+          text: api.waiting.waitingFor
+            ? `Waiting: ${api.waiting.waitingFor}`
             : `Not delivered: ${api.waiting.reason}`,
         }
       : null,
@@ -641,8 +646,8 @@ export function WorkItemThreads({
           </button>
           {api.waiting ? (
             <span className="work-threads-waiting" role="status">
-              {api.waiting.noOwner
-                ? `${api.waiting.count} waiting: no owner or coordinator runs`
+              {api.waiting.waitingFor
+                ? `${api.waiting.count} waiting`
                 : `${api.waiting.count} not delivered`}
             </span>
           ) : null}
