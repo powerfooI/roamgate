@@ -900,6 +900,67 @@ export function stopAgentChatTask(
   });
 }
 
+/** Alias for `stopAgentChatTask` (stops a task or AGY subagent by id). */
+export const stopAgentTask = stopAgentChatTask;
+
+/** Result of sending a direct message to an AGY subagent (`agent_chat.task.send`). */
+export type AgentTaskSendResult = {
+  ok: boolean;
+  queued?: boolean;
+  running?: boolean;
+  queued_count?: number;
+  error?: string;
+};
+
+/** Sends a direct message to an AGY subagent. */
+export async function sendAgentTask(
+  client: ConnectionClient,
+  paneId: string,
+  agentId: string,
+  text: string,
+): Promise<AgentTaskSendResult> {
+  try {
+    return (await client.call("agent_chat.task.send", {
+      pane_id: paneId,
+      agent_id: agentId,
+      text,
+    })) as AgentTaskSendResult;
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+
+/** Result of querying an AGY subagent's live task state (`agent_chat.task.state`). */
+export type AgentTaskStateResult = {
+  ok: boolean;
+  active?: boolean;
+  running?: boolean;
+  queued?: number;
+  error?: string | null;
+};
+
+/** Queries an AGY subagent's live running/queued state. */
+export async function getAgentTaskState(
+  client: ConnectionClient,
+  paneId: string,
+  agentId: string,
+): Promise<AgentTaskStateResult> {
+  try {
+    return (await client.call("agent_chat.task.state", {
+      pane_id: paneId,
+      agent_id: agentId,
+    })) as AgentTaskStateResult;
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+
 /**
  * Rewinds the session conversation mode owns to before the user's message
  * `uuid`. `lastSeen` is the latest of the user's messages the chat shows:

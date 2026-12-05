@@ -1,0 +1,218 @@
+/* Compact strip of running and recent subagents at the top of a parent chat. */
+.subagent-strip {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--border-soft);
+  background: color-mix(in srgb, var(--panel-2) 55%, var(--shell-panel));
+}
+
+.subagent-strip-label {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  user-select: none;
+}
+
+.subagent-strip-chips {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.subagent-strip-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 240px;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--text);
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease;
+}
+
+.subagent-strip-chip:hover {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  background: var(--panel-2);
+}
+
+.subagent-strip-chip.is-running {
+  border-color: color-mix(in srgb, var(--background-work) 55%, var(--border));
+  background: color-mix(in srgb, var(--background-work) 10%, var(--panel));
+}
+
+.subagent-strip-chip.is-failed {
+  border-color: var(--danger-border);
+  background: var(--danger-soft);
+}
+
+.subagent-strip-chip.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text-strong);
+}
+
+.subagent-strip-chip-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.subagent-strip-chip:has(.subagent-strip-chip-dismiss)
+  .subagent-strip-chip-main {
+  padding-right: 4px;
+}
+
+.subagent-strip-chip-main:focus-visible,
+.subagent-strip-chip-dismiss:focus-visible,
+.subagent-strip-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.subagent-strip-chip-title {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.subagent-strip-chip-time {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.subagent-strip-dot.is-running {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--background-work);
+  animation: subagent-strip-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes subagent-strip-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.35;
+    transform: scale(0.75);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .subagent-strip-dot.is-running {
+    animation: none;
+  }
+}
+
+.subagent-strip-icon {
+  flex: 0 0 auto;
+}
+
+.subagent-strip-icon.is-completed {
+  color: var(--green);
+}
+
+.subagent-strip-icon.is-failed {
+  color: var(--danger-text);
+}
+
+.subagent-strip-icon.is-muted {
+  color: var(--muted);
+}
+
+.subagent-strip-chip-dismiss {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-right: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.subagent-strip-chip-dismiss:hover {
+  background: color-mix(in srgb, var(--text-strong) 12%, transparent);
+  color: var(--text-strong);
+}
+
+.subagent-strip-toggle {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px dashed var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.subagent-strip-toggle:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+/* Mobile: compact horizontal scroll when collapsed so it stays single-line. */
+:where(html[data-layout="mobile"]) .subagent-strip {
+  gap: 6px;
+  padding: 4px 8px;
+}
+
+:where(html[data-layout="mobile"]) .subagent-strip-label {
+  display: none;
+}
+
+:where(html[data-layout="mobile"]) .subagent-strip-chips {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+:where(html[data-layout="mobile"]) .subagent-strip-chips::-webkit-scrollbar {
+  display: none;
+}
+
+:where(html[data-layout="mobile"]) .subagent-strip-chip {
+  flex: 0 0 auto;
+  max-width: 190px;
+}

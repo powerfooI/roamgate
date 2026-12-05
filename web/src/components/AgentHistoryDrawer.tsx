@@ -134,6 +134,8 @@ import { useAgentArtifacts } from "../agentArtifacts";
 import type { AgentPermissionPrompt } from "../../../shared/review";
 import { AgentPermissionCard } from "./AgentPermissionCard";
 import { AgentTasksSheet, RunningNowLink } from "./AgentTasksSheet";
+import { SubagentChatView } from "./SubagentChatView";
+import { isSubagentTask, SubagentStrip } from "./SubagentStrip";
 import { AgentStatusChip } from "./AgentStatusChip";
 import { ModelChip } from "./ModelChip";
 import { refreshSessionProfile } from "../sessionProfiles";
@@ -531,21 +533,78 @@ export function AgentHistoryDrawer({
   const runningTasks = tasks.filter((task) => task.status === "running").length;
   const [tasksOpen, setTasksOpen] = useState(false);
   const [openTaskId, setOpenTaskId] = useState<string | null>(null);
-  const openTask = useCallback((id: string | null) => {
-    setOpenTaskId(id);
-    setTasksOpen(true);
-  }, []);
+  const [activeSubagentId, setActiveSubagentId] = useState<string | null>(null);
+  const [splitSubagent, setSplitSubagent] = useState(false);
+  const [pendingTaskRequestId, setPendingTaskRequestId] = useState<
+    string | null
+  >(null);
+  const activeSubagent = useMemo(
+    () => (activeSubagentId ? (tasksById.get(activeSubagentId) ?? null) : null),
+    [activeSubagentId, tasksById],
+  );
+  // Reset virtual subagent view when switching panes or connections.
+  useEffect(() => {
+    setActiveSubagentId(null);
+    setPendingTaskRequestId(null);
+  }, [pane.pane_id, activeConnectionId]);
+  // Clear active subagent if it disappears from the loaded task list.
+  useEffect(() => {
+    if (activeSubagentId && tasksLoaded && !tasksById.has(activeSubagentId)) {
+      setActiveSubagentId(null);
+    }
+  }, [activeSubagentId, tasksLoaded, tasksById]);
+  const openTask = useCallback(
+    (id: string | null) => {
+      if (id === null) {
+        setPendingTaskRequestId(null);
+        setOpenTaskId(null);
+        setTasksOpen(true);
+        return;
+      }
+      const found = tasksById.get(id);
+      if (found && isSubagentTask(found)) {
+        setPendingTaskRequestId(null);
+        setActiveSubagentId(id);
+        setTasksOpen(false);
+        return;
+      }
+      if (!found && !tasksLoaded) {
+        setPendingTaskRequestId(id);
+        return;
+      }
+      setPendingTaskRequestId(null);
+      setOpenTaskId(id);
+      setTasksOpen(true);
+    },
+    [tasksById, tasksLoaded],
+  );
+  // Resolve a task request that arrived before the pane's tasks finished loading.
+  useEffect(() => {
+    if (!pendingTaskRequestId || !tasksLoaded) return;
+    const id = pendingTaskRequestId;
+    setPendingTaskRequestId(null);
+    const found = tasksById.get(id);
+    if (found && isSubagentTask(found)) {
+      setActiveSubagentId(id);
+      setTasksOpen(false);
+    } else {
+      setOpenTaskId(id);
+      setTasksOpen(true);
+    }
+  }, [pendingTaskRequestId, tasksLoaded, tasksById]);
   // Its shortcut and the command menu open (or close) the list here, where
-  // it was left.
+  // it was left; a subagent request opens it directly in the virtual view.
+  const openTaskRef = useRef(openTask);
+  openTaskRef.current = openTask;
   const chatPaneId = paneChat ? pane.pane_id : null;
   useEffect(() => {
     if (!chatPaneId) return;
     return onAgentTasksRequest(chatPaneId, (request) => {
       if (request) {
-        setOpenTaskId(request.taskId);
-        setTasksOpen(true);
+        openTaskRef.current(request.taskId);
         return;
       }
+      setPendingTaskRequestId(null);
       setOpenTaskId(null);
       setTasksOpen((shown) => !shown);
     });
@@ -4352,7 +4411,65 @@ export function AgentHistoryDrawer({
               ) : null}
               {!detailsOpen ? (
                 chatView ? (
-                  historyChat
+                  <>
+                    {paneChat ? (
+                      <SubagentStrip
+                        scopeKey={`${activeConnectionId ?? ""}\u0000${pane.pane_id}`}
+                        tasks={tasks}
+                        activeId={activeSubagent?.id ?? null}
+                        onSelect={(id) => {
+                          setActiveSubagentId(id);
+                          if (id) setTasksOpen(false);
+                        }}
+                      />
+                    ) : null}
+                    {paneChat && activeSubagent ? (
+                      splitSubagent && !mobile ? (
+                        <div className="agent-chat-subagent-split">
+                          <div className="agent-chat-subagent-split-parent">
+                            {historyChat}
+                          </div>
+                          <div className="agent-chat-subagent-split-child">
+                            <SubagentChatView
+                              key={activeSubagent.id}
+                              pane={pane}
+                              agent={conversationState?.agent ?? pane.agent}
+                              task={activeSubagent}
+                              parentTitle={sessionTitle ?? workspaceLabel}
+                              mobile={mobile}
+                              split={splitSubagent}
+                              onToggleSplit={() =>
+                                setSplitSubagent((current) => !current)
+                              }
+                              onClose={() => setActiveSubagentId(null)}
+                              onOpenEntry={setExpandedMessage}
+                              imageUrl={imageUrl}
+                              sentImageUrl={sentImage}
+                            />
+                          </div>
+                        </div>
+                      ) : (
+                        <SubagentChatView
+                          key={activeSubagent.id}
+                          pane={pane}
+                          agent={conversationState?.agent ?? pane.agent}
+                          task={activeSubagent}
+                          parentTitle={sessionTitle ?? workspaceLabel}
+                          mobile={mobile}
+                          split={splitSubagent}
+                          onToggleSplit={() =>
+                            setSplitSubagent((current) => !current)
+                          }
+                          onClose={() => setActiveSubagentId(null)}
+                          onOpenEntry={setExpandedMessage}
+                          imageUrl={imageUrl}
+                          sentImageUrl={sentImage}
+                        />
+                      )
+                    ) : (
+                      historyChat
+                    )}
+                  </>
                 ) : wide ? (
                   wideMessagesPanel
                 ) : (

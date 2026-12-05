@@ -10,6 +10,7 @@ import {
   queueWaiting,
   type DepartingQueued,
   departingAfterEvent,
+  getAgentTaskState,
   historyUserUuids,
   lastUserUuid,
   liveAfterSubscribe,
@@ -18,6 +19,8 @@ import {
   listAgentChatMcp,
   rewindAgentChat,
   runAgentChatMcpAction,
+  sendAgentTask,
+  stopAgentTask,
   SUBSCRIBE_RETRY_MS,
   watchAgentChat,
 } from "./agentChat";
@@ -843,5 +846,97 @@ describe("a conversation whose messages do not go out", () => {
       detail: "Claude has not started",
     });
     expect(deliveryNotice({ ...waiting, status: "working" }, true)).toBeNull();
+  });
+
+  test("subagent direct RPC helpers call task.send, task.state and task.stop", async () => {
+    const calls: { method: string; params: Record<string, unknown> }[] = [];
+    const client = {
+      connectionId: "local",
+      isCurrent: () => true,
+      call: async (method: string, params: Record<string, unknown>) => {
+        calls.push({ method, params });
+        if (method === "agent_chat.task.send") {
+          return { ok: true, queued: true, running: true, queued_count: 1 };
+        }
+        if (method === "agent_chat.task.state") {
+          return {
+            ok: true,
+            active: true,
+            running: true,
+            queued: 1,
+            error: null,
+          };
+        }
+        if (method === "agent_chat.task.stop") {
+          return { ok: true };
+        }
+        throw new Error(`unexpected ${method}`);
+      },
+    } as unknown as ConnectionClient;
+
+    const sendRes = await sendAgentTask(
+      client,
+      "pane-1",
+      "agent-42",
+      "check tests",
+    );
+    expect(sendRes).toEqual({
+      ok: true,
+      queued: true,
+      running: true,
+      queued_count: 1,
+    });
+
+    const stateRes = await getAgentTaskState(client, "pane-1", "agent-42");
+    expect(stateRes).toEqual({
+      ok: true,
+      active: true,
+      running: true,
+      queued: 1,
+      error: null,
+    });
+
+    const stopRes = await stopAgentTask(client, "pane-1", "agent-42");
+    expect(stopRes).toEqual({ ok: true });
+
+    expect(calls).toEqual([
+      {
+        method: "agent_chat.task.send",
+        params: {
+          pane_id: "pane-1",
+          agent_id: "agent-42",
+          text: "check tests",
+        },
+      },
+      {
+        method: "agent_chat.task.state",
+        params: { pane_id: "pane-1", agent_id: "agent-42" },
+      },
+      {
+        method: "agent_chat.task.stop",
+        params: { pane_id: "pane-1", task_id: "agent-42" },
+      },
+    ]);
+
+    const failingClient = {
+      connectionId: "local",
+      isCurrent: () => true,
+      call: async () => {
+        throw new Error("bridge offline");
+      },
+    } as unknown as ConnectionClient;
+
+    expect(
+      await sendAgentTask(failingClient, "pane-1", "agent-42", "hi"),
+    ).toEqual({
+      ok: false,
+      error: "bridge offline",
+    });
+    expect(
+      await getAgentTaskState(failingClient, "pane-1", "agent-42"),
+    ).toEqual({
+      ok: false,
+      error: "bridge offline",
+    });
   });
 });

@@ -1,0 +1,303 @@
+/* Lightweight virtual subagent chat view scoped to the parent chat. */
+.subagent-chat-view {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--shell-panel);
+  color: var(--text);
+}
+
+.subagent-chat-head {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border-soft);
+  background: color-mix(in srgb, var(--panel-2) 45%, var(--shell-panel));
+}
+
+.subagent-chat-back {
+  flex: 0 0 auto;
+}
+
+.subagent-chat-breadcrumb {
+  display: inline-flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.subagent-chat-parent {
+  flex: 0 1 auto;
+  max-width: 40%;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.subagent-chat-sep {
+  flex: 0 0 auto;
+  color: var(--muted);
+  opacity: 0.7;
+}
+
+.subagent-chat-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-strong);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.subagent-chat-meta {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.subagent-chat-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border: 1px solid var(--border-soft);
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: lowercase;
+  white-space: nowrap;
+}
+
+.subagent-chat-status.is-running {
+  border-color: color-mix(in srgb, var(--background-work) 55%, var(--border));
+  background: color-mix(in srgb, var(--background-work) 12%, transparent);
+  color: var(--background-work-text);
+}
+
+.subagent-chat-status.is-completed {
+  border-color: color-mix(in srgb, var(--green) 48%, var(--border));
+  background: var(--success-soft);
+  color: var(--success-text);
+}
+
+.subagent-chat-status.is-failed {
+  border-color: var(--danger-border);
+  background: var(--danger-soft);
+  color: var(--danger-text);
+}
+
+.subagent-chat-status.is-stopped,
+.subagent-chat-status.is-lost {
+  color: var(--muted);
+}
+
+.subagent-chat-elapsed {
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.subagent-chat-detail {
+  max-width: 140px;
+  overflow: hidden;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--panel-2);
+  color: var(--muted);
+  font-family: var(--mono-font);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.subagent-chat-actions {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+  margin-left: 2px;
+}
+
+.subagent-chat-spinner {
+  flex: 0 0 auto;
+  animation: subagent-chat-spin 1s linear infinite;
+}
+
+@keyframes subagent-chat-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .subagent-chat-spinner {
+    animation: none;
+  }
+}
+
+.subagent-chat-error {
+  flex: 0 0 auto;
+  margin: 8px 10px 0;
+  padding: 7px 10px;
+  border: 1px solid var(--danger-border);
+  border-radius: 8px;
+  background: var(--danger-soft);
+  color: var(--danger-text);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.subagent-chat-body {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.subagent-chat-body > .agent-history-chat {
+  min-width: 0;
+}
+
+.subagent-chat-loading,
+.subagent-chat-empty {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 20px 14px;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.subagent-chat-composer {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px 10px;
+  border-top: 1px solid var(--border-soft);
+  background: var(--shell-panel);
+}
+
+.subagent-chat-send-error {
+  padding: 6px 8px;
+  border: 1px solid var(--danger-border);
+  border-radius: 6px;
+  background: var(--danger-soft);
+  color: var(--danger-text);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.subagent-chat-composer-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+}
+
+.subagent-chat-queued {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--info-text);
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.subagent-chat-state-error {
+  color: var(--danger-text);
+  font-size: 11px;
+}
+
+.subagent-chat-composer-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  min-width: 0;
+}
+
+.subagent-chat-composer-row textarea {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 36px;
+  max-height: 140px;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--input-bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.4;
+  resize: vertical;
+}
+
+.subagent-chat-composer-row textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.subagent-chat-send,
+.subagent-chat-stop {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 36px;
+  padding: 0 10px;
+  font-size: 11px;
+}
+
+.subagent-chat-stop {
+  border-color: var(--danger-border);
+  color: var(--danger-text);
+}
+
+.subagent-chat-stop:hover:not(:disabled) {
+  background: var(--danger-soft);
+}
+
+.subagent-chat-readonly {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 8px 12px 10px;
+  border-top: 1px solid var(--border-soft);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+@media (max-width: 640px) {
+  .subagent-chat-parent,
+  .subagent-chat-sep,
+  .subagent-chat-detail {
+    display: none;
+  }
+
+  .subagent-chat-composer-row textarea {
+    font-size: 16px;
+  }
+}
