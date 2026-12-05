@@ -87,6 +87,8 @@ async function hydrate() {
 
 function install() {
   if (installed) return;
+  // A test's stand-in bridge may have none of these.
+  if (typeof bridge.onAccountUsage !== "function") return;
   installed = true;
   bridge.onAccountUsage((push) => set(applyAccountUsage(board, push)));
   bridge.onStatus((status) => {

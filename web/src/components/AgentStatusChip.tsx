@@ -25,7 +25,10 @@ export function AgentStatusChip({
   const work = backgroundWork(tasks);
   if (!showsBackground(status, work))
     return (
-      <span className={`agent-history-status is-${status.toLowerCase()}`}>
+      <span
+        className={`agent-history-status is-${status.toLowerCase()}`}
+        title={statusWord(status)}
+      >
         {status}
       </span>
     );
@@ -40,9 +43,10 @@ export function AgentStatusChip({
     >
       <span className="agent-history-status-pulse" aria-hidden="true" />
       <span className="agent-history-status-long">{label}</span>
-      {/* A phone's narrow header: "Idle · 1 bg", the title keeps its room. */}
+      {/* A phone's narrow header: "1 bg" (the pulse and the colour say the
+          state), the title keeps its room. */}
       <span className="agent-history-status-short" aria-hidden="true">
-        {statusWord(status)} · {work.running} bg
+        {work.running} bg
       </span>
     </button>
   );

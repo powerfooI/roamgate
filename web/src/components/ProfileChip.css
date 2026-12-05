@@ -201,3 +201,17 @@
 .terminal-pane-action.profile-chip > span.profile-chip-account {
   max-width: 15em;
 }
+
+/* A phone's chat header: the gauge and the running account's 5h %. */
+.terminal-pane-action.profile-chip.is-compact {
+  flex: 0 0 auto;
+  gap: 3px;
+  width: auto;
+  height: 28px;
+  padding: 0 4px;
+}
+
+.terminal-pane-action.profile-chip > span.profile-chip-usage {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}

@@ -36,8 +36,10 @@ test("idle with nothing running, or a working turn, keeps Herdr's chip", () => {
     const html = renderToStaticMarkup(
       createElement(AgentStatusChip, { status, tasks: [...tasks] }),
     );
+    // Its title says it on a phone, where the chip is a dot.
+    const word = status[0]!.toUpperCase() + status.slice(1);
     expect(html).toBe(
-      `<span class="agent-history-status is-${status}">${status}</span>`,
+      `<span class="agent-history-status is-${status}" title="${word}">${status}</span>`,
     );
   }
 });

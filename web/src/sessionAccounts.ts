@@ -62,14 +62,16 @@ export function agentName(agent: string): string {
 
 /** What a session runs, in two parts: the agent it runs now (Herdr's, or
  * conversation mode's after a switch to another agent) and the account,
- * left out when it only repeats the agent (the user's own agy: "Agy"). */
+ * left out when it only repeats the agent (the user's own agy: "Agy").
+ * The account is its name alone: who chose it (clauth) is the profile
+ * menu's "Running now" and the chip's title. */
 export function runningWords(account: SessionAccount | undefined): {
   agent: string;
   account: string;
 } | null {
   if (!account) return null;
   const agent = agentName(account.agent);
-  const tag = accountTag(account);
+  const tag = account.account ?? "";
   const repeats =
     !!account.account &&
     account.account.toLowerCase() === agent.toLowerCase() &&

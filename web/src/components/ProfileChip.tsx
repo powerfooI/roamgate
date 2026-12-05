@@ -56,7 +56,9 @@ import "./ProfileChip.css";
  * profile's chip then only says it), an account/profile menu, and,
  * when the session stopped on a usage limit, "Limit · 5:20 PM" (the whole
  * message in its title; its menu offers Retry and switching accounts)
- * and a short "Use <profile>" for the likeliest one.
+ * and a short "Use <profile>" for the likeliest one. `compact` (a phone's
+ * chat header): the gauge and the running account's 5h %, coloured as in
+ * the menu, whose "Running now" header names the account.
  */
 export function ProfileChip({
   client,
@@ -64,6 +66,7 @@ export function ProfileChip({
   enabled,
   agentStatus,
   showModel = false,
+  compact = false,
   chatMode,
   onError,
 }: {
@@ -74,6 +77,8 @@ export function ProfileChip({
   agentStatus: string | undefined;
   /** Say the model the session runs (the pane shows its terminal). */
   showModel?: boolean;
+  /** A phone's chat header: the gauge and the 5h % only. */
+  compact?: boolean;
   /** Whether the pane is currently in chat (conversation) mode. */
   chatMode?: boolean;
   onError?: (message: string) => void;
@@ -86,6 +91,7 @@ export function ProfileChip({
   );
   // Paused by the limit: its own chip says so; the menu keeps its choices.
   const paused = !!useLimitPause(client.connectionId, paneId);
+  const board = useAccountUsage();
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const chipRef = useRef<HTMLButtonElement | null>(null);
   const room = usePaneRoom(chipRef);
@@ -132,7 +138,7 @@ export function ProfileChip({
   // Said when it names an account, or an agent the profile does not (agy).
   const saysRunning = !!account?.account || account?.agent === "agy";
   const shown = profileParts(
-    room,
+    compact ? 0 : room,
     !!limit && !paused,
     !!next,
     notDefault || !!profile.switching || !!model || saysRunning,
@@ -149,6 +155,9 @@ export function ProfileChip({
     shown.chipLabel && !profile.switching && !model && running && saysRunning
       ? running.agent
       : "";
+  const fiveHour = compact
+    ? fiveHourPercent(data, current, account, board)
+    : null;
   const menuInput: Omit<ProfileMenuInput, "board"> = {
     data,
     current,
@@ -200,15 +209,15 @@ export function ProfileChip({
       <button
         ref={chipRef}
         type="button"
-        className={`terminal-pane-action profile-chip${label || accountShown ? " is-labelled" : ""}${label && notDefault ? " is-other" : ""}`}
+        className={`terminal-pane-action profile-chip${label || accountShown || fiveHour !== null ? " is-labelled" : ""}${label && notDefault ? " is-other" : ""}${compact ? " is-compact" : ""}`}
         title={`${data.model ? `Model: ${data.model}\n` : ""}${
           notDefault
             ? `Runs with the ${current} profile (${data.label ?? current}); default: ${data.default}${data.returns_at ? `. Back to ${data.returns_to} at ${new Date(data.returns_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}`
             : `Runs with the ${current} profile`
         }${account?.account ? `\n${accountTitle(account)}` : ""}${usage ? `\n${usage}` : ""}`}
-        aria-label={
+        aria-label={`${
           notDefault ? `Profile: ${current}` : "Run with another profile"
-        }
+        }${fiveHour !== null ? ` (5h usage ${fiveHour}%)` : ""}`}
         aria-haspopup="menu"
         onClick={open}
       >
@@ -224,6 +233,13 @@ export function ProfileChip({
           )
         ) : label ? (
           <ModelLabel label={label} />
+        ) : fiveHour !== null ? (
+          <span
+            className="profile-chip-usage profile-menu-usage-pct"
+            data-level={warnLevel(fiveHour)}
+          >
+            {fiveHour}%
+          </span>
         ) : null}
       </button>
       {menu
@@ -378,6 +394,57 @@ function buildCompact(periods: PeriodWindow[]): CompactUsage | undefined {
   }));
   const top = Math.max(...periods.map(({ window }) => window.utilization));
   return { parts, level: warnLevel(top) };
+}
+
+/** The usage reading of the account a session runs on now (the menu
+ * header's bars, the phone chip's 5h %), its sign-in state and its name. */
+function runningUsage(
+  data: SessionProfile,
+  current: string,
+  account: SessionAccount | undefined,
+  board: AccountUsageBoard,
+): { usage?: AccountUsage; auth?: string; name: string } {
+  const onProfile = account
+    ? ((account.account
+        ? data.profiles.find(
+            (each) =>
+              each.name === account.account && each.agent === account.agent,
+          )
+        : undefined) ??
+      (account.agent === "agy"
+        ? data.profiles.find((each) => isOwnAgy(each))
+        : undefined))
+    : data.profiles.find((each) => each.name === current);
+  const usage = onProfile
+    ? usageForProfile(board, onProfile)
+    : account?.agent === "agy"
+      ? board.get(OWN_AGY_KEY)
+      : undefined;
+  return {
+    usage,
+    auth: onProfile?.account?.auth,
+    name:
+      onProfile?.name ??
+      account?.account ??
+      (account ? agentName(account.agent) : current),
+  };
+}
+
+/** The running account's 5h use (a whole %), when there is a live reading
+ * and the account can be used; null otherwise. */
+export function fiveHourPercent(
+  data: SessionProfile,
+  current: string,
+  account: SessionAccount | undefined,
+  board: AccountUsageBoard,
+  now: Date = new Date(),
+): number | null {
+  const { usage, auth } = runningUsage(data, current, account, board);
+  if (isExpiredAuth(auth, usage) || isNotReadyAuth(auth)) return null;
+  const five = periodWindows(usage, now.getTime()).periods.find(
+    (each) => each.period === "5h",
+  );
+  return five ? Math.round(five.window.utilization) : null;
 }
 
 /** Plain-word status and compact 5h/7d usage for an account menu row. */
@@ -632,27 +699,11 @@ export function profileMenu({
       : (chatMode ?? false);
 
   // Header account & usage (the ONLY full bars in the menu).
-  const onProfile = account
-    ? ((account.account
-        ? data.profiles.find(
-            (each) =>
-              each.name === account.account && each.agent === account.agent,
-          )
-        : undefined) ??
-      (account.agent === "agy"
-        ? data.profiles.find((each) => isOwnAgy(each))
-        : undefined))
-    : currentProfile;
-  const headerUsage = onProfile
-    ? usageForProfile(board, onProfile)
-    : account?.agent === "agy"
-      ? board.get(OWN_AGY_KEY)
-      : undefined;
-  const headerAuth = onProfile?.account?.auth;
-  const headerBarName =
-    onProfile?.name ??
-    account?.account ??
-    (account ? agentName(account.agent) : current);
+  const {
+    usage: headerUsage,
+    auth: headerAuth,
+    name: headerBarName,
+  } = runningUsage(data, current, account, board);
   const headerHasExtra =
     isExpiredAuth(headerAuth, headerUsage) ||
     isNotReadyAuth(headerAuth) ||

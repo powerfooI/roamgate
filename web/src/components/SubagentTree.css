@@ -289,14 +289,15 @@
   color: var(--accent);
 }
 
-/* Phone header: `◉ gym ─┬─ ⑂ 2 ▾`, or `‹ gym / ⑂ tricks ▾ ◌ 1m 34s`. */
+/* Phone header: `◉ gym ─┬─ ⑂ 2 ▾`, or `‹ gym / ⑂ tricks ▾ ◌ 1m 34s`.
+   Only the names give way: the fork count and its caret always show, so
+   the sheet is always in reach. */
 .subagent-switcher {
   display: inline-flex;
-  flex: 1 4 auto;
+  flex: 1 1 auto;
   align-items: center;
   gap: 5px;
-  min-width: 4.5em;
-  overflow: hidden;
+  min-width: auto;
   color: var(--text);
   font-size: 13px;
   font-weight: 600;
@@ -324,6 +325,12 @@ button.subagent-switcher,
 
 .subagent-switcher-title {
   flex: 0 1 auto;
+  min-width: 2.5em;
+}
+
+.subagent-switcher svg,
+.subagent-switcher .subagent-tree-parent-dot {
+  flex: 0 0 auto;
 }
 
 .subagent-tree-branch.is-compact {

@@ -1246,6 +1246,38 @@
   }
 }
 
+/* A phone's chat header row: the session's name, its state as a dot (or
+   "◌ 2 bg" with background work), the subagents, the account's 5h %, and
+   More. Nothing in it but the names gives way. */
+:where(html[data-layout="mobile"])
+  .is-pane-chat
+  .agent-history-drawer-head
+  > .agent-history-status:not(.has-background) {
+  width: 8px;
+  height: 8px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: currentColor;
+  font-size: 0;
+}
+
+:where(html[data-layout="mobile"])
+  .is-pane-chat
+  .agent-history-drawer-head
+  > .agent-history-status.has-background {
+  max-width: none;
+}
+
+:where(html[data-layout="mobile"]) .is-pane-chat .agent-history-actions {
+  flex: 0 0 auto;
+  gap: 2px;
+}
+
+:where(html[data-layout="mobile"]) .is-pane-chat .agent-chat-agent-switch {
+  padding: 2px;
+}
+
 /* Desktop split layout: parent chat on the left, virtual subagent chat on the right. */
 .agent-chat-subagent-split {
   display: grid;

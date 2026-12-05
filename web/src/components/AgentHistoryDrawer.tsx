@@ -147,6 +147,7 @@ import { AgentStatusChip } from "./AgentStatusChip";
 import { ModelChip } from "./ModelChip";
 import { refreshSessionProfile } from "../sessionProfiles";
 import { ProfileChip } from "./ProfileChip";
+import { ChatHeaderMore } from "./ChatHeaderMore";
 import { AgentChatOwnerChip } from "./AgentChatOwnerChip";
 import { branchRequests, conversationRequests } from "../forgeRefs";
 import { useForgeSession } from "../forgeStore";
@@ -437,6 +438,7 @@ export function AgentHistoryDrawer({
       paneId={pane.pane_id}
       enabled={isConversationAgent(pane.agent)}
       agentStatus={pane.agent_status}
+      compact={!!paneChat}
       chatMode={!!paneChat}
       onError={(message) =>
         store.notify({
@@ -3864,6 +3866,13 @@ export function AgentHistoryDrawer({
   // Who has the session, in the chat's header, when it is worth saying: the
   // terminal's Claude and the user's switch, a switch on its way, and why
   // one was refused. Conversation mode alone shows nothing.
+  // A phone's chat header: its name, state, subagents and account first,
+  // the rest behind More.
+  const phoneChat = mobile && !!paneChat;
+  const toggleChatSearch = () => {
+    if (searchOpen) changeFilters(filters, "");
+    setSearchOpen(!searchOpen);
+  };
   const ownerChip =
     conversationAgent && conversationState ? (
       <AgentChatOwnerChip
@@ -4310,14 +4319,17 @@ export function AgentHistoryDrawer({
               tasks={tasks}
               onOpenTasks={() => openTask(null)}
             />
-            <ModelChip
-              client={connectionClient}
-              paneId={pane.pane_id}
-              enabled={!!pane.agent}
-              agentStatus={paneChat ? chatAgentStatus : pane.agent_status}
-            />
+            {/* A phone's chat says it in its More menu. */}
+            {phoneChat ? null : (
+              <ModelChip
+                client={connectionClient}
+                paneId={pane.pane_id}
+                enabled={!!pane.agent}
+                agentStatus={paneChat ? chatAgentStatus : pane.agent_status}
+              />
+            )}
             <div className="agent-history-actions">
-              <ChatWorkHeader work={chatWork} />
+              {phoneChat ? null : <ChatWorkHeader work={chatWork} />}
               {paneChat ? mobileProfileChip : null}
               {paneChat ? (
                 <>
@@ -4340,22 +4352,38 @@ export function AgentHistoryDrawer({
                       ) : null}
                     </button>
                   ) : null}
-                  <button
-                    type="button"
-                    className="agent-history-icon"
-                    aria-label="Search the conversation"
-                    aria-pressed={searchOpen}
-                    title="Search"
-                    onClick={() => {
-                      if (searchOpen) changeFilters(filters, "");
-                      setSearchOpen(!searchOpen);
-                    }}
-                  >
-                    <Search size={14} />
-                  </button>
+                  {phoneChat ? (
+                    <ChatHeaderMore
+                      client={connectionClient}
+                      paneId={pane.pane_id}
+                      modelEnabled={!!pane.agent}
+                      agentStatus={chatAgentStatus}
+                      work={chatWork}
+                      searchOpen={searchOpen}
+                      onSearch={toggleChatSearch}
+                      onRefresh={loading ? null : () => loadHistory(true)}
+                      onSuspend={
+                        paneChat.onSuspend && paneChat.modeBound
+                          ? (suspendHere ?? null)
+                          : undefined
+                      }
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      className="agent-history-icon"
+                      aria-label="Search the conversation"
+                      aria-pressed={searchOpen}
+                      title="Search"
+                      onClick={toggleChatSearch}
+                    >
+                      <Search size={14} />
+                    </button>
+                  )}
                   {/* Ctrl+Z: suspended as a job of the pane's shell; fg there
-                    brings it back. Also on a phone, which has no Ctrl+Z. */}
-                  {paneChat.onSuspend && paneChat.modeBound ? (
+                    brings it back. A phone, which has no Ctrl+Z, has it
+                    in its More menu. */}
+                  {!phoneChat && paneChat.onSuspend && paneChat.modeBound ? (
                     <button
                       type="button"
                       className="agent-history-icon"
@@ -4409,16 +4437,18 @@ export function AgentHistoryDrawer({
                 </>
               )}
               {paneChat ? null : sessionActions}
-              <button
-                type="button"
-                className={`agent-history-icon ${loading ? "is-loading" : ""}`}
-                onClick={() => loadHistory(true)}
-                aria-label="Refresh session"
-                title="Refresh"
-                disabled={loading}
-              >
-                <RefreshCw size={14} />
-              </button>
+              {phoneChat ? null : (
+                <button
+                  type="button"
+                  className={`agent-history-icon ${loading ? "is-loading" : ""}`}
+                  onClick={() => loadHistory(true)}
+                  aria-label="Refresh session"
+                  title="Refresh"
+                  disabled={loading}
+                >
+                  <RefreshCw size={14} />
+                </button>
+              )}
               {!embedded && !mobile ? (
                 <button
                   type="button"

@@ -1170,7 +1170,12 @@ mode](docs/DEPLOYMENT.md#starting-claude-in-conversation-mode).
   session's too) beside its status, its title the whole model id and the
   profile, and follows `/model`, a profile switch or a fallback; a
   terminal's profile chip says the model too, while over a chat only a
-  session not on the default shows its model there. When a session hits a usage limit
+  session not on the default shows its model there. On a phone a chat's
+  header row keeps the session's name, its state (a dot, or the count of
+  its background work), its subagents and its account's gauge with the
+  5-hour use ("34%", coloured as in the menu, the account named in the
+  menu's **Running now**); the model heads its **⋯** menu, with search,
+  the session's Work items, Add to Work, Suspend and Refresh. When a session hits a usage limit
   ("You've hit your 5-hour limit · resets 5:20pm"), the pane shows
   **Limit · 5:20 PM** (in local time) with **Use <profile>**; its menu
   also has **Retry** (sends `continue` on the same profile, for a limit

@@ -82,7 +82,8 @@ if (
 
   test("the chip, the menu header and the agent list say the account the session runs on", async () => {
     await React.act(async () => setSessionAccountsForTest(accounts));
-    // The chip: "Claude · work (clauth)", the agent part dropped on a phone.
+    // The chip: "Claude · work" (who chose it is in its title and the
+    // menu), the agent part dropped on a phone.
     const chip = await render(
       <ProfileChip client={client} paneId="p1" enabled agentStatus="idle" />,
     );
@@ -92,7 +93,7 @@ if (
       });
       const button = chip.container.querySelector(".profile-chip")!;
       expect(button.querySelector(".profile-chip-account")!.textContent).toBe(
-        "Claude · work (clauth)",
+        "Claude · work",
       );
       expect(button.querySelector(".profile-chip-agent")!.textContent).toBe(
         "Claude · ",
