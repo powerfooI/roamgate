@@ -56,9 +56,5 @@ steps:
     save: { session: /result/session/id }
   - call: review.file
     params:
-      {
-        session_id: "${session}",
-        path: subprojects/base/lib/format.c,
-        rev: "",
-      }
+      { session_id: "${session}", path: subprojects/base/lib/format.c, rev: "" }
     reply: { text: "one\nTWO\nthree\nfour\n" }
