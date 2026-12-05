@@ -116,6 +116,11 @@
   margin: 4px 0;
   border: 1px solid var(--rv-border);
   border-radius: 4px;
+  cursor: zoom-in;
+}
+
+.rc-text.rich a img {
+  cursor: pointer;
 }
 
 .rc-text.rich a {

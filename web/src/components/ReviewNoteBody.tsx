@@ -20,6 +20,7 @@ import {
   tableCells,
 } from "../reviewMessageParts";
 import { Diagram, useDiagramSlots } from "./DiagramSlots";
+import { ImageLightbox } from "./ImageLightbox";
 import { fileLinkOf, renderInlineMarkdown, renderMarkdown } from "./markdown";
 import { highlightSnippetTokens } from "./syntaxHighlighting";
 import "./ReviewNoteBody.css";
@@ -661,6 +662,34 @@ export function NoteBody({
   }, [links, root, path]);
   const layout = messageLayout(text, linkScope, breaks);
   const { blocks, html, quotes } = layout;
+  const [lightbox, setLightbox] = useState<{
+    src: string;
+    name: string;
+  } | null>(null);
+  /** A click on an image opens the fullscreen zoomable lightbox (skipping linked images and diagrams). */
+  const openImage = (event: React.MouseEvent<HTMLElement>): boolean => {
+    if (
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    )
+      return false;
+    const target = event.target;
+    if (!(target instanceof Element)) return false;
+    const img = target.closest("img");
+    if (!img || !event.currentTarget.contains(img)) return false;
+    if (img.closest("a[href], .diagram-block")) return false;
+    const src = img.getAttribute("src") || (img as HTMLImageElement).src;
+    if (!src) return false;
+    event.preventDefault();
+    event.stopPropagation();
+    const alt = img.getAttribute("alt")?.trim();
+    const fallback = src.split(/[?#]/)[0]?.split("/").filter(Boolean).pop();
+    setLightbox({ src, name: alt || fallback || "Image" });
+    return true;
+  };
   /** A click on a link to a file: the file in Files, the part not selected. */
   const openFileLink = (event: React.MouseEvent<HTMLElement>) => {
     if (!links) return;
@@ -802,8 +831,11 @@ export function NoteBody({
       ref={rootRef}
       className="rc-text rich"
       // Before the part's own click (which selects it): a link to a file
-      // opens the file instead.
-      onClickCapture={openFileLink}
+      // opens the file instead, and an image opens the fullscreen lightbox.
+      onClickCapture={(event) => {
+        if (openImage(event)) return;
+        openFileLink(event);
+      }}
       onAuxClickCapture={(event) => {
         if (event.button === 1) openFileLink(event);
       }}
@@ -811,6 +843,13 @@ export function NoteBody({
       {out}
       {diagrams}
       {forgeChips}
+      {lightbox ? (
+        <ImageLightbox
+          src={lightbox.src}
+          name={lightbox.name}
+          onClose={() => setLightbox(null)}
+        />
+      ) : null}
     </div>
   );
 }
