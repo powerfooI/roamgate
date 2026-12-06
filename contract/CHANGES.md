@@ -6,6 +6,21 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.90
+
+inventory: f6eb811c508f4c0652f92ae5578f4300cb1121840493eeaf3dabe2546ffa308a
+
+A subagent's conversation reads back to its first prompt.
+
+- rpc `agent_task.get`: a subagent's (or a workflow agent's) `entries` are
+  its last 60 entries (tool calls aside) and no longer its last 200 cut at
+  that, with `has_more` saying whether there are more before them;
+  `before_id` (the oldest entry shown) reads the page before it and
+  `limit` the size of a page (50 with `before_id`, at most 200), from the
+  same cache and the same transcript reads as `agent_history.older`. An
+  entry no longer in the transcript is an error (`That entry is no longer
+  in the history`). Family: agent_sessions.
+
 ## 1.89
 
 inventory: f6eb811c508f4c0652f92ae5578f4300cb1121840493eeaf3dabe2546ffa308a

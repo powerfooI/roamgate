@@ -21,7 +21,6 @@ import {
   useEffect,
   useMemo,
   useId,
-  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -193,7 +192,11 @@ import { VoiceChatOverlay } from "./VoiceChatOverlay";
 import { subscribeVoiceRecording } from "../voiceLibrary";
 import { AgentHistoryFilters } from "./AgentHistoryFilters";
 import { scrollChatTo } from "./chatPaging";
-import { mountKeyOf } from "./chatMountWindow";
+import {
+  OlderHistoryRow,
+  olderEnd as olderHistoryEnd,
+  useOlderHistory,
+} from "./useOlderHistory";
 import { ConversationMinimap } from "./ConversationMinimap";
 import {
   groupHistoryChatItems,
@@ -205,17 +208,12 @@ import {
 import {
   ALL_HISTORY_FILTERS,
   historyEntryLabel,
-  addOlderPage,
   canLoadOlder,
-  endOlder,
   historyLoadError,
   mergeAgentHistory,
-  oldestShownEntry,
   retryOnceOnTimeout,
   slideOlder,
   withOlderEntries,
-  type OlderHistory,
-  type OlderHistoryPage,
   isToolContentPending,
   selectHistoryEntries,
   toolOverlayMatches,
@@ -314,10 +312,6 @@ const AWAITED_LIMIT = 8;
 const PUSHED_POLL_MS = 30_000;
 /** And while it cannot. */
 const POLL_MS = 4000;
-// How many entries scrolling to the top reads before what is shown.
-const OLDER_PAGE_SIZE = 50;
-// How close to the top of the list counts as scrolled to it.
-const OLDER_TRIGGER_PX = 48;
 
 /** The reads a chat of another connection is drawn from while the desktop is away. */
 const CHAT_COPY_METHODS = [
@@ -696,14 +690,29 @@ export function AgentHistoryDrawer({
   // found by what was sent to it (agent_history.get `awaiting`).
   const awaitingRef = useRef<{ text: string; sent_at_ms: number }[]>([]);
   // What scrolling up read before the window (agent_history.older).
-  const [older, setOlder] = useState<OlderHistory | null>(null);
-  const olderRef = useRef<OlderHistory | null>(null);
-  const [olderLoading, setOlderLoading] = useState(false);
-  const olderLoadingRef = useRef(false);
-  const olderSeqRef = useRef(0);
-  // The first entry in view when older ones were asked for, and where it
-  // was: it stays there once they are put in front of it.
-  const olderAnchorRef = useRef<{ element: Element; top: number } | null>(null);
+  const {
+    older,
+    olderRef,
+    loading: olderLoading,
+    load: loadOlder,
+    setOlder,
+    reset: resetOlder,
+    skipNextScroll: skipOlderScroll,
+  } = useOlderHistory({
+    windowRef: historyRef,
+    readPage: (beforeId, limit) =>
+      connectionClient.call("agent_history.older", {
+        pane_id: pane.pane_id,
+        workspace_id: pane.workspace_id,
+        tab_id: pane.tab_id,
+        agent: pane.agent,
+        before_id: beforeId,
+        limit,
+      }),
+    isCurrent: () => !!pane.agent && connectionClient.isCurrent(),
+    scrollerRef: contentRef,
+    itemsRef: timelineRef,
+  });
   const sessionRef = useRef<AgentSessionSummary | null>(session);
   // One read at a time; pushes, polls and sends meanwhile fold into a single
   // read after it, a short pause later.
@@ -780,10 +789,7 @@ export function AgentHistoryDrawer({
         // Older entries read by scrolling up stay in front of the window:
         // what it let go of joins them, a reset drops them.
         const older = slideOlder(olderRef.current, previous, merged);
-        if (older !== olderRef.current) {
-          olderRef.current = older;
-          setOlder(older);
-        }
+        setOlder(older);
         const shown = withOlderEntries(older, merged);
         rememberAgentHistory(recentKeyRef.current, {
           history: merged,
@@ -859,6 +865,8 @@ export function AgentHistoryDrawer({
     pane.pane_id,
     pane.tab_id,
     pane.workspace_id,
+    olderRef,
+    setOlder,
   ]);
   // Pushes and polls wait out the pause after a read; what the reader asks
   // for (`urgent`: a refresh, a send, a rewind) does not.
@@ -869,82 +877,6 @@ export function AgentHistoryDrawer({
     },
     [connectionClient, pane.agent, readHistory, refreshGate],
   );
-
-  // Scrolled to the top: one page of what came before, put in front.
-  const loadOlder = useCallback(() => {
-    const live = historyRef.current;
-    if (
-      !pane.agent ||
-      !connectionClient.isCurrent() ||
-      olderLoadingRef.current ||
-      !canLoadOlder(olderRef.current, live)
-    )
-      return;
-    const before = oldestShownEntry(olderRef.current, live);
-    if (!live || !before) return;
-    const scroller = contentRef.current;
-    const items = timelineRef.current;
-    if (scroller && items) {
-      const top = scroller.getBoundingClientRect().top;
-      const first = [...items.children].find(
-        (child) => child.getBoundingClientRect().bottom > top,
-      );
-      if (first)
-        olderAnchorRef.current = {
-          element: first,
-          top: first.getBoundingClientRect().top,
-        };
-    }
-    const epoch = live.cursor.epoch;
-    const seq = olderSeqRef.current + 1;
-    olderSeqRef.current = seq;
-    olderLoadingRef.current = true;
-    setOlderLoading(true);
-    const current = () =>
-      olderSeqRef.current === seq && connectionClient.isCurrent();
-    connectionClient
-      .call("agent_history.older", {
-        pane_id: pane.pane_id,
-        workspace_id: pane.workspace_id,
-        tab_id: pane.tab_id,
-        agent: pane.agent,
-        before_id: before.id,
-        limit: OLDER_PAGE_SIZE,
-      })
-      .then((page) => {
-        if (!current()) return;
-        const next = addOlderPage(
-          olderRef.current,
-          epoch,
-          page as OlderHistoryPage,
-          historyRef.current?.messages ?? [],
-        );
-        olderRef.current = next;
-        setOlder(next);
-      })
-      .catch((error: unknown) => {
-        if (!current()) return;
-        // Gone from the history (a reset): nothing older for now.
-        if (String(error).includes("no longer in the history")) {
-          const next = endOlder(olderRef.current, epoch);
-          olderRef.current = next;
-          setOlder(next);
-        }
-      })
-      .finally(() => {
-        if (olderSeqRef.current !== seq) return;
-        olderLoadingRef.current = false;
-        setOlderLoading(false);
-      });
-  }, [
-    connectionClient,
-    pane.agent,
-    pane.pane_id,
-    pane.tab_id,
-    pane.workspace_id,
-  ]);
-  const loadOlderRef = useRef(loadOlder);
-  loadOlderRef.current = loadOlder;
 
   useEffect(() => {
     // Resource-derived state belongs to one pane and one connection lease.
@@ -966,12 +898,7 @@ export function AgentHistoryDrawer({
     setWideSelectedId(null);
     setWideListRatio(DEFAULT_INSPECTOR_NAVIGATION_RATIO);
     setHistory(historyRef.current);
-    olderRef.current = null;
-    olderSeqRef.current += 1;
-    olderAnchorRef.current = null;
-    olderLoadingRef.current = false;
-    setOlder(null);
-    setOlderLoading(false);
+    resetOlder();
     setQuery("");
     setHeaderExpanded(false);
     setSearchOpen(false);
@@ -995,6 +922,7 @@ export function AgentHistoryDrawer({
     pane.workspace_id,
     pane.tab_id,
     refreshGate,
+    resetOlder,
   ]);
 
   // Right after a reload the saved histories are still being read: show this
@@ -1094,67 +1022,6 @@ export function AgentHistoryDrawer({
       : -1;
     return cut < 0 ? all : all.slice(0, cut);
   }, [history, older, rewound]);
-  // Older entries put in front: the entry that was first in view stays
-  // where it was, the reader reading on from it.
-  // The loading row coming and going moves nothing either.
-  useLayoutEffect(() => {
-    const anchor = olderAnchorRef.current;
-    if (!anchor) return;
-    const scroller = contentRef.current;
-    // A long chat draws an item away from the view as an empty box, and
-    // the item come near in its place (chatMountWindow): the same item.
-    if (!anchor.element.isConnected) {
-      const id = mountKeyOf(anchor.element);
-      const again = id
-        ? timelineRef.current?.querySelector(
-            `:scope > [data-bubble-id="${CSS.escape(id)}"], :scope > [data-place-id="${CSS.escape(id)}"]`,
-          )
-        : null;
-      if (again) anchor.element = again;
-    }
-    if (scroller && anchor.element.isConnected) {
-      scroller.scrollTop +=
-        anchor.element.getBoundingClientRect().top - anchor.top;
-      anchor.top = anchor.element.getBoundingClientRect().top;
-    }
-    if (!olderLoading) olderAnchorRef.current = null;
-  }, [older, olderLoading]);
-  // Scrolling to the top of the list (chat or timeline) reads one page more;
-  // nothing is read before the reader goes there.
-  // The list element changes with the view (chat, timeline), so it is
-  // checked after every render.
-  const olderSkipScrollRef = useRef(false);
-  const olderScrollerRef = useRef<{
-    element: HTMLElement;
-    stop: () => void;
-  } | null>(null);
-  useEffect(() => {
-    const scroller = contentRef.current;
-    if (olderScrollerRef.current?.element === scroller) return;
-    olderScrollerRef.current?.stop();
-    olderScrollerRef.current = null;
-    if (!scroller) return;
-    const onScroll = () => {
-      if (olderSkipScrollRef.current) {
-        olderSkipScrollRef.current = false;
-        return;
-      }
-      if (scroller.clientHeight > 0 && scroller.scrollTop <= OLDER_TRIGGER_PX)
-        loadOlderRef.current();
-    };
-    scroller.addEventListener("scroll", onScroll, { passive: true });
-    olderScrollerRef.current = {
-      element: scroller,
-      stop: () => scroller.removeEventListener("scroll", onScroll),
-    };
-  });
-  useEffect(
-    () => () => {
-      olderScrollerRef.current?.stop();
-      olderScrollerRef.current = null;
-    },
-    [],
-  );
   // Substitute fetched tool payloads only while they still match the entry.
   const hydrateEntry = useCallback(
     (entry: AgentHistoryEntry): AgentHistoryEntry => {
@@ -1338,8 +1205,7 @@ export function AgentHistoryDrawer({
     [connectionLabel, sentShells, visibleMessages],
   );
   // Above the oldest entry shown: older ones loading, or none left.
-  const olderEnd =
-    !!history && older?.epoch === history.cursor.epoch && !older.hasMore;
+  const olderEnd = olderHistoryEnd(older, history);
   // Older messages, read to go to a comment on one of them (ChatThreads).
   const olderMessages = useMemo(
     () => ({
@@ -1351,15 +1217,8 @@ export function AgentHistoryDrawer({
   );
   const olderRow = useMemo(
     () =>
-      olderLoading ? (
-        <div className="agent-history-older" role="status">
-          <span className="terminal-loading-dot" />
-          Loading older messages
-        </div>
-      ) : olderEnd ? (
-        <div className="agent-history-older is-end">
-          Beginning of the conversation
-        </div>
+      olderLoading || olderEnd ? (
+        <OlderHistoryRow loading={olderLoading} end={olderEnd} />
       ) : null,
     [olderEnd, olderLoading],
   );
@@ -1576,7 +1435,7 @@ export function AgentHistoryDrawer({
     // The chat jumps back to its newest message itself (followKey).
     if (!chatView && contentRef.current) {
       // Not the reader scrolling up: it reads nothing older.
-      olderSkipScrollRef.current = contentRef.current.scrollTop !== 0;
+      skipOlderScroll(contentRef.current.scrollTop !== 0);
       contentRef.current.scrollTop = 0;
     }
   };

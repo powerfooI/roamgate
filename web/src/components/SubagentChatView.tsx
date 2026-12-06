@@ -32,10 +32,17 @@ import { useLayoutPreferences } from "../layoutPreferences";
 import type { Pane } from "../types";
 import { useConnectionClient } from "../useConnectionClient";
 import { markTaskFailureSeen } from "../workspaceTreeTasks";
-import type { HistoryEntry } from "./agentHistory";
-import { AgentHistoryChat } from "./AgentHistoryChat";
+import {
+  endOlder,
+  type HistoryEntry,
+  type OlderWindow,
+  slideOlder,
+  withOlderEntries,
+} from "./agentHistory";
+import { AgentHistoryChat, type ChatItem } from "./AgentHistoryChat";
 import { groupHistoryChatItems } from "./agentHistoryView";
 import type { OutboxMessage } from "./chatOutbox";
+import { OlderHistoryRow, olderEnd, useOlderHistory } from "./useOlderHistory";
 import "./SubagentChatView.css";
 
 const POLL_MS = 2500;
@@ -150,8 +157,57 @@ export function SubagentChatView({
   const contentRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const scopeSeqRef = useRef(0);
+  // The subagent's last entries (the page agent_task.get gives without
+  // before_id): what scrolling up reads older ones before, as the chat does.
+  const scopeKey = JSON.stringify([
+    client.connectionId,
+    pane.pane_id,
+    effectiveAgent,
+    task.id,
+  ]);
+  const windowRef = useRef<OlderWindow | null>(null);
+  const taskParams = useMemo(
+    () => ({
+      pane_id: pane.pane_id,
+      workspace_id: pane.workspace_id,
+      tab_id: pane.tab_id,
+      agent: effectiveAgent,
+      task_id: task.id,
+    }),
+    [effectiveAgent, pane.pane_id, pane.tab_id, pane.workspace_id, task.id],
+  );
+  const {
+    older,
+    olderRef,
+    loading: olderLoading,
+    setOlder,
+    reset: resetOlder,
+  } = useOlderHistory({
+    windowRef,
+    readPage: (beforeId, limit) =>
+      client.call("agent_task.get", {
+        ...taskParams,
+        before_id: beforeId,
+        limit,
+      }),
+    isCurrent: () => true,
+    scrollerRef: listRef,
+    itemsRef: contentRef,
+  });
+  // The last page as shown (windowRef is the same, for what reads it later).
+  const shownWindow = useMemo(
+    (): OlderWindow | null =>
+      detail?.entries
+        ? { cursor: { epoch: scopeKey }, messages: detail.entries }
+        : null,
+    [detail?.entries, scopeKey],
+  );
+  const shownEntries = useMemo(
+    () => withOlderEntries(older, shownWindow),
+    [older, shownWindow],
+  );
   const entriesRef = useRef<readonly HistoryEntry[]>([]);
-  entriesRef.current = detail?.entries ?? [];
+  entriesRef.current = shownEntries;
 
   // Mark failed subagent as seen so Workspaces tree clears the unseen alert.
   useEffect(() => {
@@ -165,16 +221,22 @@ export function SubagentChatView({
     const isCurrent = () => scopeSeqRef.current === seq;
 
     const taskPromise = client
-      .call("agent_task.get", {
-        pane_id: pane.pane_id,
-        workspace_id: pane.workspace_id,
-        tab_id: pane.tab_id,
-        agent: effectiveAgent,
-        task_id: task.id,
-      })
+      .call("agent_task.get", taskParams)
       .then((result) => {
         if (!isCurrent()) return;
         const nextDetail = result as AgentTaskDetail;
+        // Older entries read by scrolling up stay in front of the last
+        // page: what it let go of joins them. None before it: the
+        // conversation starts there.
+        const previous = windowRef.current;
+        const next: OlderWindow | null = nextDetail.entries
+          ? { cursor: { epoch: scopeKey }, messages: nextDetail.entries }
+          : null;
+        windowRef.current = next;
+        let nextOlder = slideOlder(olderRef.current, previous, next);
+        if (next && nextDetail.has_more === false && !nextOlder)
+          nextOlder = endOlder(null, scopeKey);
+        setOlder(nextOlder);
         setDetail(nextDetail);
         setLoaded(true);
         setLoadError("");
@@ -201,16 +263,18 @@ export function SubagentChatView({
   }, [
     agyAgentId,
     client,
-    effectiveAgent,
+    olderRef,
     pane.pane_id,
-    pane.tab_id,
-    pane.workspace_id,
-    task.id,
+    scopeKey,
+    setOlder,
+    taskParams,
   ]);
 
   // Reset state and perform initial load when task or pane changes.
   useEffect(() => {
     scopeSeqRef.current += 1;
+    windowRef.current = null;
+    resetOlder();
     setDetail(null);
     setLoaded(false);
     setLoadError("");
@@ -224,7 +288,7 @@ export function SubagentChatView({
     return () => {
       scopeSeqRef.current += 1;
     };
-  }, [fetchSnapshot]);
+  }, [fetchSnapshot, resetOlder]);
 
   const mergedTask: AgentTask = detail?.task
     ? { ...task, ...detail.task }
@@ -280,7 +344,7 @@ export function SubagentChatView({
   }, [isRunning]);
 
   const { items, outbox } = useMemo(() => {
-    const baseEntries = detail?.entries ?? [];
+    const baseEntries = shownEntries;
     const queuedSynthetic: HistoryEntry[] = [];
     const sendingOutbox: OutboxMessage[] = [];
     for (const pending of pendingMessages) {
@@ -307,11 +371,25 @@ export function SubagentChatView({
     const combinedEntries = queuedSynthetic.length
       ? [...baseEntries, ...queuedSynthetic]
       : baseEntries;
-    return {
-      items: groupHistoryChatItems(combinedEntries),
-      outbox: sendingOutbox,
-    };
-  }, [detail?.entries, pane.pane_id, pendingMessages]);
+    const chatItems: ChatItem[] = groupHistoryChatItems(combinedEntries);
+    // Above the oldest entry shown: older ones loading, or none left.
+    const end = olderEnd(older, shownWindow);
+    if (chatItems.length && (olderLoading || end))
+      chatItems.unshift({
+        type: "custom",
+        id: "older",
+        node: <OlderHistoryRow loading={olderLoading} end={end} />,
+        transient: true,
+      });
+    return { items: chatItems, outbox: sendingOutbox };
+  }, [
+    older,
+    olderLoading,
+    pane.pane_id,
+    pendingMessages,
+    shownEntries,
+    shownWindow,
+  ]);
 
   const handleSend = useCallback(async () => {
     if (!agyAgentId || sending) return;

@@ -811,3 +811,107 @@ async fn agy_subagents_are_listed_inspected_and_marked_completed() {
         json!("All checks passed.")
     );
 }
+
+#[tokio::test]
+async fn a_subagent_s_conversation_is_read_back_a_page_at_a_time_to_its_prompt() {
+    let dir = tempfile::tempdir().unwrap();
+    let session = dir.path().join("session.jsonl");
+    let agent_id = "a944ab65588066ace";
+    let record = |value: Value| format!("{value}\n");
+    let parent = [
+        json!({ "type": "assistant", "uuid": "a1", "timestamp": "2026-01-01T00:00:01.000Z",
+            "message": { "role": "assistant", "id": "m1", "content": [{ "type": "tool_use",
+                "id": "toolu_lead", "name": "Agent", "input": { "description": "Lead",
+                    "subagent_type": "general-purpose", "run_in_background": true } }] } }),
+        json!({ "type": "user", "uuid": "u1", "timestamp": "2026-01-01T00:00:02.000Z",
+            "message": { "role": "user", "content": [{ "type": "tool_result",
+                "tool_use_id": "toolu_lead", "content": format!("agentId: {agent_id}") }] },
+            "toolUseResult": { "isAsync": true, "status": "async_launched", "agentId": agent_id } }),
+    ]
+    .map(record)
+    .concat();
+    std::fs::write(&session, parent).unwrap();
+    let subagents = dir.path().join("session/subagents");
+    std::fs::create_dir_all(&subagents).unwrap();
+    let transcript: String = (0..80)
+        .flat_map(|i| {
+            let at = |s: i64| format!("2026-01-01T01:{:02}:{:02}.000Z", s / 60, s % 60);
+            [
+                json!({ "type": "user", "uuid": format!("su{i}"), "timestamp": at(2 * i),
+                    "isSidechain": true, "message": { "role": "user", "content": format!("Prompt {i}") } }),
+                json!({ "type": "assistant", "uuid": format!("sa{i}"), "timestamp": at(2 * i + 1),
+                    "isSidechain": true, "message": { "role": "assistant", "id": format!("sm{i}"),
+                        "content": [{ "type": "text", "text": format!("Answer {i}") }] } }),
+            ]
+        })
+        .map(record)
+        .collect();
+    std::fs::write(
+        subagents.join(format!("agent-{agent_id}.jsonl")),
+        transcript,
+    )
+    .unwrap();
+    let handlers = AgentSessionHandlers::new(
+        agent_call("claude", &session.to_string_lossy()),
+        Arc::new(LocalSessionFiles {
+            env: crate::files::AgentEnv::default(),
+        }),
+        Arc::new(ResolverContext::default()),
+        None,
+        Arc::new(js::now_ms),
+    );
+    let texts = |page: &Value| -> Vec<String> {
+        page["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| js::sv(e.get("text")).to_owned())
+            .collect()
+    };
+
+    // It opens on its last entries, saying there are more before.
+    let first = handlers
+        .read_task(&json!({ "pane_id": "p1", "task_id": "toolu_lead" }))
+        .await
+        .map_err(|e| e.message)
+        .unwrap();
+    let mut shown = texts(&first);
+    assert_eq!(shown.len(), TASK_ENTRIES as usize);
+    assert_eq!(shown.last().map(String::as_str), Some("Answer 79"));
+    assert_eq!(first["has_more"], json!(true));
+
+    // Each page reads what came before the oldest entry shown, to the prompt.
+    let mut oldest = first["entries"][0]["id"].clone();
+    let mut pages = 0;
+    loop {
+        let page = handlers
+            .read_task(&json!({ "pane_id": "p1", "task_id": "toolu_lead",
+                "before_id": oldest, "limit": 50 }))
+            .await
+            .map_err(|e| e.message)
+            .unwrap();
+        pages += 1;
+        let mut earlier = texts(&page);
+        assert!(earlier.len() <= 50);
+        oldest = page["entries"][0]["id"].clone();
+        earlier.append(&mut shown);
+        shown = earlier;
+        if page["has_more"] == json!(false) {
+            break;
+        }
+        assert!(pages < 5, "paging never reached the prompt");
+    }
+    let expected: Vec<String> = (0..80)
+        .flat_map(|i| [format!("Prompt {i}"), format!("Answer {i}")])
+        .collect();
+    assert_eq!(shown, expected);
+
+    // An entry gone from the transcript reads nothing older.
+    assert!(
+        handlers
+            .read_task(&json!({ "pane_id": "p1", "task_id": "toolu_lead",
+                "before_id": "gone" }))
+            .await
+            .is_err()
+    );
+}

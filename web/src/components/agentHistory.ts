@@ -237,11 +237,16 @@ export type OlderHistory = {
   hasMore: boolean;
 };
 export type OlderHistoryPage = { entries: HistoryEntry[]; has_more: boolean };
+/** The entries shown by a conversation's end (a chat's window, a subagent's last page). */
+export type OlderWindow = {
+  cursor: { epoch: string };
+  messages: HistoryEntry[];
+};
 
 /** The entry `agent_history.older` reads before: the oldest one shown. */
 export function oldestShownEntry(
   older: OlderHistory | null,
-  window: AgentHistory | null,
+  window: OlderWindow | null,
 ): HistoryEntry | undefined {
   if (!window) return undefined;
   return (
@@ -253,7 +258,7 @@ export function oldestShownEntry(
 /** Whether scrolling up can still bring older entries. */
 export function canLoadOlder(
   older: OlderHistory | null,
-  window: AgentHistory | null,
+  window: OlderWindow | null,
 ) {
   if (!window?.messages.length) return false;
   return older?.epoch !== window.cursor.epoch || older.hasMore;
@@ -296,8 +301,8 @@ export function endOlder(
  */
 export function slideOlder(
   older: OlderHistory | null,
-  previous: AgentHistory | null,
-  next: AgentHistory | null,
+  previous: OlderWindow | null,
+  next: OlderWindow | null,
 ): OlderHistory | null {
   if (!older) return null;
   if (!next || next.cursor.epoch !== older.epoch) return null;
@@ -332,7 +337,7 @@ export function slideOlder(
 /** The older entries in front of the window, as one list. */
 export function withOlderEntries(
   older: OlderHistory | null,
-  window: AgentHistory | null,
+  window: OlderWindow | null,
 ): HistoryEntry[] {
   const messages = window?.messages ?? [];
   if (!older?.entries.length || older.epoch !== window?.cursor.epoch)

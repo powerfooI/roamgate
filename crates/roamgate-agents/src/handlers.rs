@@ -20,9 +20,7 @@ use crate::holders::held_open_files;
 use crate::images::session_image;
 use crate::index_store::SessionIndexStore;
 use crate::js::{self, Obj, sv};
-use crate::projection::{
-    ProjectionCache, Resolved, read_session_projection, read_tail_projection, reads_by_tail,
-};
+use crate::projection::{ProjectionCache, Resolved, reads_by_tail};
 use crate::resolver::{HerdrCall, ResolverContext, claude_successor_id, resolve_agent_session};
 use crate::session::SessionFile;
 use crate::tail::find_line_from_end;
@@ -34,7 +32,9 @@ use crate::tasks::{
 
 const MAX_MESSAGES_PER_AGENT: usize = 200;
 const TASK_OUTPUT_BYTES: u64 = 32 * 1024;
-const TASK_ENTRIES: usize = 200;
+/// The entries shown (tool calls aside) a subagent's conversation opens
+/// with; scrolling up reads those before, a page at a time.
+const TASK_ENTRIES: f64 = 60.0;
 const SUBAGENT_STAT_MS: f64 = 5000.0;
 /// A growing subagent transcript is read again at most this often for the
 /// tasks it started (a remote one less often).
@@ -602,7 +602,11 @@ impl AgentSessionHandlers {
         let limit = js::to_number(params.get("limit"));
         let page = self
             .cache
-            .older(&resolved, before, if limit.is_nan() { 0.0 } else { limit })
+            .older(
+                &resolved,
+                Some(before),
+                if limit.is_nan() { 0.0 } else { limit },
+            )
             .await?;
         Ok(with(
             resolved.value,
@@ -739,19 +743,37 @@ impl AgentSessionHandlers {
         }))
     }
 
-    async fn conversation(&self, agent: &str, path: &str) -> Result<Vec<Value>> {
+    /// A subagent's conversation, a page at a time: its last entries, or
+    /// those before `before_id` (scrolling up), as the pane's own chat
+    /// reads them (`agent_history.older`), from the same cache.
+    async fn conversation(&self, resolved: &Resolved, path: &str, params: &Value) -> Result<Obj> {
         let Some(file) = self.files.stat_file(path).await? else {
-            return Ok(Vec::new());
+            return Ok(obj! { "entries" => Vec::<Value>::new(), "has_more" => false });
         };
-        let entries = if reads_by_tail(agent, &file, self.files.as_ref()) {
-            read_tail_projection(&file, self.files.as_ref()).await?
-        } else {
-            read_session_projection(agent, &file, self.files.as_ref(), None)
-                .await?
-                .0
-                .entries
+        let transcript = Resolved {
+            value: Obj::new(),
+            agent: resolved.agent.clone(),
+            session_kind: Some("subagent".into()),
+            session_value: Some(path.to_owned()),
+            file: Some(file),
         };
-        Ok(entries[entries.len().saturating_sub(TASK_ENTRIES)..]
+        let before = sv(params.get("before_id"));
+        let limit = js::to_number(params.get("limit"));
+        let page = self
+            .cache
+            .older(
+                &transcript,
+                (!before.is_empty()).then_some(before),
+                match (limit.is_nan(), before.is_empty()) {
+                    (false, _) => limit,
+                    // `agent_history.older`'s page.
+                    (true, false) => 0.0,
+                    (true, true) => TASK_ENTRIES,
+                },
+            )
+            .await?;
+        let entries: Vec<Value> = page
+            .entries
             .iter()
             .map(|entry| {
                 let mut entry = entry.as_object().cloned().unwrap_or_default();
@@ -759,7 +781,8 @@ impl AgentSessionHandlers {
                 entry.insert("text".into(), Value::String(text));
                 Value::Object(entry)
             })
-            .collect())
+            .collect();
+        Ok(obj! { "entries" => entries, "has_more" => page.has_more })
     }
 
     /// `agent_task.get`.
@@ -838,15 +861,14 @@ impl AgentSessionHandlers {
                 if !known {
                     return Err(HandlerError::new("Unknown workflow agent"));
                 }
-                let entries = self
+                let page = self
                     .conversation(
-                        &resolved.agent,
+                        &resolved,
                         &format!("{run_dir}/agent-{agent_id}.jsonl"),
+                        params,
                     )
                     .await?;
-                return Ok(Value::Object(
-                    obj! { "task" => task, "workflow" => workflow, "entries" => entries },
-                ));
+                return Ok(with(obj! { "task" => task, "workflow" => workflow }, page));
             }
             return Ok(Value::Object(
                 obj! { "task" => task, "workflow" => workflow },
@@ -857,13 +879,14 @@ impl AgentSessionHandlers {
             if !AGENT.is_match(&agent_id) {
                 return Err(HandlerError::new("Unknown subagent"));
             }
-            let entries = self
+            let page = self
                 .conversation(
-                    &resolved.agent,
+                    &resolved,
                     &subagent_path(&resolved.agent, &file.path, &agent_id),
+                    params,
                 )
                 .await?;
-            return Ok(Value::Object(obj! { "task" => task, "entries" => entries }));
+            return Ok(with(obj! { "task" => task }, page));
         }
         let output_file = sv(task.get("outputFile")).to_owned();
         let allowed_output = output_file.ends_with(".output")

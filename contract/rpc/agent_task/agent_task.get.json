@@ -10,6 +10,21 @@
       },
       "task_id": {
         "type": "string"
+      },
+      "agent": {
+        "type": "string"
+      },
+      "agent_id": {
+        "type": "string",
+        "description": "A workflow run's agent: its conversation."
+      },
+      "before_id": {
+        "type": "string",
+        "description": "The oldest conversation entry shown: the page before it is read (agent_history.older's)."
+      },
+      "limit": {
+        "type": "integer",
+        "description": "How many entries (tool calls aside) a page of the conversation holds; 60 without before_id, 50 with it, at most 200."
       }
     },
     "required": ["pane_id", "task_id"],
@@ -22,9 +37,23 @@
       },
       "output": {
         "type": "string"
+      },
+      "workflow": {
+        "type": "object"
+      },
+      "entries": {
+        "description": "A subagent's conversation: its last entries, or the page before before_id.",
+        "items": {
+          "$ref": "../../schemas/shared/agentHistory.schema.json#/$defs/HistoryEntry"
+        },
+        "type": "array"
+      },
+      "has_more": {
+        "description": "Whether the conversation has entries before those given.",
+        "type": "boolean"
       }
     },
-    "required": ["task", "output"],
+    "required": ["task"],
     "type": "object",
     "x-inferred": "from the parity suite's recordings (agent_sessions); fields seen in every reply are required"
   },

@@ -1,0 +1,187 @@
+name: a subagent's conversation opens on its end and reads back a page at a time to its prompt
+family: agent_sessions
+description: >
+  A subagent's conversation (agent_task.get) opens on its last entries and
+  says whether there are more before them (has_more); given the oldest one
+  shown (before_id), it reads the page before it, as the pane's own chat
+  reads its earlier messages, until the subagent's first prompt. An entry
+  no longer in the transcript reads nothing older.
+server:
+  herdr:
+    workspaces: [{ workspace_id: w1, label: work }]
+    panes: [{ pane_id: p1, workspace_id: w1, cwd: /work, agent: claude }]
+    agents:
+      - pane_id: p1
+        agent: claude
+        agent_status: working
+        cwd: /work
+        agent_session:
+          {
+            source: claude,
+            agent: claude,
+            kind: id,
+            value: 11111111-2222-4333-8444-555555555555,
+          }
+  files:
+    .claude/projects/-work/11111111-2222-4333-8444-555555555555.jsonl:
+      jsonl:
+        - {
+            "type": "assistant",
+            "uuid": "a-00:01",
+            "timestamp": "2026-01-01T00:00:01.000Z",
+            "sessionId": "11111111-2222-4333-8444-555555555555",
+            "cwd": "/work",
+            "message":
+              {
+                "role": "assistant",
+                "id": "msg-00:01",
+                "content":
+                  [
+                    {
+                      "type": "tool_use",
+                      "id": "toolu_lead",
+                      "name": "Agent",
+                      "input":
+                        {
+                          "description": "Close the release gaps",
+                          "subagent_type": "general-purpose",
+                          "run_in_background": true,
+                        },
+                    },
+                  ],
+              },
+          }
+        - {
+            "type": "user",
+            "uuid": "u-00:02",
+            "timestamp": "2026-01-01T00:00:02.000Z",
+            "sessionId": "11111111-2222-4333-8444-555555555555",
+            "cwd": "/work",
+            "message":
+              {
+                "role": "user",
+                "content":
+                  [
+                    {
+                      "type": "tool_result",
+                      "tool_use_id": "toolu_lead",
+                      "content":
+                        [
+                          {
+                            "type": "text",
+                            "text": "Async agent launched successfully.\nagentId: a944ab65588066ace (internal ID)",
+                          },
+                        ],
+                    },
+                  ],
+              },
+            "toolUseResult":
+              {
+                "isAsync": true,
+                "status": "async_launched",
+                "agentId": "a944ab65588066ace",
+              },
+          }
+    .claude/projects/-work/11111111-2222-4333-8444-555555555555/subagents/agent-a944ab65588066ace.jsonl:
+      jsonl:
+        - {
+            "type": "user",
+            "uuid": "su-0",
+            "timestamp": "2026-01-01T00:01:00.000Z",
+            "sessionId": "11111111-2222-4333-8444-555555555555",
+            "cwd": "/work",
+            "isSidechain": true,
+            "message": { "role": "user", "content": "Prompt 0" },
+          }
+        - {
+            "type": "assistant",
+            "uuid": "sa-0",
+            "timestamp": "2026-01-01T00:01:01.000Z",
+            "sessionId": "11111111-2222-4333-8444-555555555555",
+            "cwd": "/work",
+            "isSidechain": true,
+            "message":
+              {
+                "role": "assistant",
+                "id": "sm-0",
+                "content": [{ "type": "text", "text": "Answer 0" }],
+              },
+          }
+        - {
+            "type": "user",
+            "uuid": "su-1",
+            "timestamp": "2026-01-01T00:01:02.000Z",
+            "sessionId": "11111111-2222-4333-8444-555555555555",
+            "cwd": "/work",
+            "isSidechain": true,
+            "message": { "role": "user", "content": "Prompt 1" },
+          }
+        - {
+            "type": "assistant",
+            "uuid": "sa-1",
+            "timestamp": "2026-01-01T00:01:03.000Z",
+            "sessionId": "11111111-2222-4333-8444-555555555555",
+            "cwd": "/work",
+            "isSidechain": true,
+            "message":
+              {
+                "role": "assistant",
+                "id": "sm-1",
+                "content": [{ "type": "text", "text": "Answer 1" }],
+              },
+          }
+        - {
+            "type": "user",
+            "uuid": "su-2",
+            "timestamp": "2026-01-01T00:01:04.000Z",
+            "sessionId": "11111111-2222-4333-8444-555555555555",
+            "cwd": "/work",
+            "isSidechain": true,
+            "message": { "role": "user", "content": "Prompt 2" },
+          }
+        - {
+            "type": "assistant",
+            "uuid": "sa-2",
+            "timestamp": "2026-01-01T00:01:05.000Z",
+            "sessionId": "11111111-2222-4333-8444-555555555555",
+            "cwd": "/work",
+            "isSidechain": true,
+            "message":
+              {
+                "role": "assistant",
+                "id": "sm-2",
+                "content": [{ "type": "text", "text": "Answer 2" }],
+              },
+          }
+steps:
+  - login: {}
+  - connect: {}
+  - call: agent_task.get
+    params: { pane_id: p1, task_id: toolu_lead, limit: 2 }
+    reply:
+      task: { id: toolu_lead, agentId: a944ab65588066ace }
+      entries:
+        - { role: user, text: Prompt 2 }
+        - { role: assistant, text: Answer 2 }
+      has_more: true
+    save: { oldest: /result/entries/0/id }
+  - call: agent_task.get
+    params:
+      { pane_id: p1, task_id: toolu_lead, before_id: "${oldest}", limit: 2 }
+    reply:
+      entries:
+        - { role: user, text: Prompt 1 }
+        - { role: assistant, text: Answer 1 }
+      has_more: true
+    save: { oldest: /result/entries/0/id }
+  - call: agent_task.get
+    params:
+      { pane_id: p1, task_id: toolu_lead, before_id: "${oldest}", limit: 2 }
+    reply:
+      entries:
+        - { role: user, text: Prompt 0 }
+        - { role: assistant, text: Answer 0 }
+      has_more: false
+  - call: agent_task.get
+    params: { pane_id: p1, task_id: toolu_lead, before_id: gone }
+    error: { message: "{{contains:no longer in the history}}" }

@@ -130,6 +130,8 @@ export type AgentTaskDetail = {
   task: AgentTask;
   output?: string;
   entries?: import("./components/agentHistory").HistoryEntry[];
+  /** Whether the conversation has entries before `entries`. */
+  has_more?: boolean;
   /** A workflow's phases and agents. */
   workflow?: WorkflowView;
 };

@@ -1290,11 +1290,11 @@ impl ProjectionCache {
             .unwrap_or_default())
     }
 
-    /// A page of entries before `before_id`.
+    /// A page of entries before `before_id`, or the last page without it.
     pub async fn older(
         &self,
         resolved: &Resolved,
-        before_id: &str,
+        before_id: Option<&str>,
         limit: f64,
     ) -> io::Result<OlderPage> {
         let cached = self.load(resolved).await?;
@@ -1308,10 +1308,12 @@ impl ProjectionCache {
         } else {
             (asked as i64).clamp(1, 200) as usize
         };
-        let before = |all: &[Value]| {
-            all.iter()
-                .position(|e| sv(e.get("id")) == before_id)
-                .map(|at| all[..at].to_vec())
+        let before = |all: &[Value]| match before_id {
+            Some(id) => all
+                .iter()
+                .position(|e| sv(e.get("id")) == id)
+                .map(|at| all[..at].to_vec()),
+            None => Some(all.to_vec()),
         };
         let mut earlier;
         let mut more_before = false;
