@@ -72,6 +72,7 @@ fn printed_help(name: &str) -> &'static str {
         "auth" => include_str!("../../../contract/cli/help/auth.txt"),
         "connections" => include_str!("../../../contract/cli/help/connections.txt"),
         "push" => include_str!("../../../contract/cli/help/push.txt"),
+        "phone" => include_str!("../../../contract/cli/help/phone.txt"),
         "activity" => include_str!("../../../contract/cli/help/activity.txt"),
         "reviews" => include_str!("../../../contract/cli/help/reviews.txt"),
         "history" => include_str!("../../../contract/cli/help/history.txt"),

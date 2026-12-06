@@ -24,7 +24,9 @@
 //! - [`work`]: `work.*`, `voice.errand_*`, `voice.work_*`,
 //!   `voice.session_cookie`, `notifications.*`.
 //! - [`feed`]: the notification feed's sockets (`/api/notifications/ws`),
-//!   with `notifications.feed` and `.clients`.
+//!   with `notifications.feed` and `.clients`; [`phone`]: the phone jobs
+//!   its Android app runs (`/api/phone/...`, the agent socket's
+//!   `phone_*`).
 //! - [`forwards`]: the port forwards' registry and `forward.*`.
 //! - [`uploads`]: a connection's uploads and their sweeper.
 //! - [`browser`]: the browser RPCs of no family
@@ -62,6 +64,7 @@ pub(crate) mod forwards;
 mod mr_reviews;
 mod one_shot;
 mod others;
+pub(crate) mod phone;
 mod profiles;
 mod rendered;
 mod reviews;

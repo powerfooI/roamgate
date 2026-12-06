@@ -215,6 +215,27 @@ async fn socket(layer: &Arc<Layer>, cx: &FamilyContext, args: &Value) -> Result<
             let answer = call(cx, "internal.work.tool", params).await?;
             Ok(answer.get("text").cloned().unwrap_or(Value::Null))
         }
+        "phone" => {
+            let Some(phone) = super::phone::current() else {
+                return Err(status_error("phone jobs run on the home", 503));
+            };
+            let mut input = input.clone();
+            // Who asks, as the phone names them: in which workspace when
+            // a pane asks, alone from a shell.
+            input["caller"] = json!(if arg(&input, "workspaceId").is_empty() {
+                arg(&input, "agent")
+            } else {
+                agent_caller(layer, &input).await
+            });
+            if !pane_id.is_empty() && !connection_id.is_empty() {
+                input["address"] = json!(format!("{connection_id}/{pane_id}"));
+            }
+            let git = match input.get("sshHost").and_then(Value::as_str) {
+                Some(_) => Some(git_of(&connection_id)?),
+                None => None,
+            };
+            phone.agent(&input, git).await
+        }
         "messagesList" => Ok(Value::Array(
             super::connections::messenger(layer, cx).list().await,
         )),

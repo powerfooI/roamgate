@@ -30,6 +30,8 @@ steps:
     expect: { exit: 0, stdout_file: contract/cli/help/history.txt }
   - cli: [push, --help]
     expect: { exit: 0, stdout_file: contract/cli/help/push.txt }
+  - cli: [phone, --help]
+    expect: { exit: 0, stdout_file: contract/cli/help/phone.txt }
   - cli: [reviews, --help]
     expect: { exit: 0, stdout_file: contract/cli/help/reviews.txt }
   - cli: [rollback, --help]

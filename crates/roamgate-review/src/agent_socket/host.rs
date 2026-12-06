@@ -64,6 +64,8 @@ pub struct HostFeatures {
     pub claude_start: bool,
     /// Conversation mode's holder (`hold`, `handback`, `hold_output`, `fg`).
     pub holder: bool,
+    /// Phone jobs (`phone_devices`, `phone_run`, `phone_job`).
+    pub phone: bool,
 }
 
 fn unavailable<T: Send + 'static>() -> HostAsk<T> {
@@ -148,6 +150,12 @@ pub trait AgentSocketHost: Send + Sync + 'static {
     /// `handback`: `{connectionId, paneId, sessionId}`.
     fn holder_handback(&self, _input: Value) -> HostAsk<Value> {
         Box::pin(async { Err(HostError::status("conversation mode is unavailable", 503)) })
+    }
+    /// Phone jobs: `{command, connectionId, sshHost?, paneId, workspaceId,
+    /// agent, form}`, where `sshHost` is the asking pane's host when it is
+    /// not this machine.
+    fn phone(&self, _input: Value) -> HostAsk<Value> {
+        Box::pin(async { Err(HostError::status("phone jobs are unavailable", 503)) })
     }
     /// `fg`: `{connectionId, paneId, form}`; an error with status 400 for a
     /// form naming no stopped session.

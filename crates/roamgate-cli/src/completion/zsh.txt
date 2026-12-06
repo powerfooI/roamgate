@@ -2,7 +2,7 @@
 # roamgate zsh completion
 _roamgate() {
   if (( CURRENT == 2 )); then
-    compadd -- service herdr setup voice doctor url config auth connections push activity reviews history archive update rollback plugin completion --host --port --password --tls-cert --tls-key --socket-path --client-socket-path --ssh-host --session --public-dir --log-level --notification-source --profile --profile-duration --profile-dir --open --help --version
+    compadd -- service herdr setup voice doctor url config auth connections push phone activity reviews history archive update rollback plugin completion --host --port --password --tls-cert --tls-key --socket-path --client-socket-path --ssh-host --session --public-dir --log-level --notification-source --profile --profile-duration --profile-dir --open --help --version
     return
   fi
   case "$words[2]" in
@@ -16,6 +16,7 @@ _roamgate() {
     auth) compadd -- show rotate revoke-sessions --reveal --json --no-restart --help ;;
     connections) compadd -- list test add remove set-default --json --ssh --control-socket --client-socket --label --auto-connect --default --restart --remote-control-socket --remote-client-socket --windows --herdr-path --session --help ;;
     push) compadd -- test --json --help ;;
+    phone) compadd -- devices install launch screenshot logs job --json --device --wait --activity --out --since --help ;;
     activity) compadd -- today day range events workspaces status --json --ndjson --after --from --to --connection --workspace --kind --limit --by --help ;;
     reviews) compadd -- export import --out --apply --help ;;
     history) compadd -- status commit --json --help ;;

@@ -880,6 +880,260 @@
      "params": "{\"project\":\"roamgate\"}"
     }
    }
+  },
+  {
+   "tool": "phone_devices",
+   "input": {},
+   "result": {
+    "command": "phone_devices",
+    "body": {
+     "pane": "p1",
+     "workspace": "w1",
+     "herdr_socket": "/run/herdr.sock",
+     "cwd": "/work",
+     "claude_session": "s-1",
+     "via": "claude-mod"
+    }
+   }
+  },
+  {
+   "tool": "phone_install",
+   "input": {
+    "apk_path": "/work/app/build/app-debug.apk"
+   },
+   "result": {
+    "command": "phone_run",
+    "body": {
+     "pane": "p1",
+     "workspace": "w1",
+     "herdr_socket": "/run/herdr.sock",
+     "cwd": "/work",
+     "claude_session": "s-1",
+     "via": "claude-mod",
+     "kind": "install",
+     "apk_path": "/work/app/build/app-debug.apk"
+    }
+   }
+  },
+  {
+   "tool": "phone_install",
+   "input": {
+    "apk_path": "app-debug.apk",
+    "device": "Pixel 8",
+    "wait": 30
+   },
+   "result": {
+    "command": "phone_run",
+    "body": {
+     "pane": "p1",
+     "workspace": "w1",
+     "herdr_socket": "/run/herdr.sock",
+     "cwd": "/work",
+     "claude_session": "s-1",
+     "via": "claude-mod",
+     "kind": "install",
+     "apk_path": "app-debug.apk",
+     "device": "Pixel 8",
+     "wait": 30
+    }
+   }
+  },
+  {
+   "tool": "phone_install",
+   "input": {
+    "apk_path": "/x.apk",
+    "wait": "12"
+   },
+   "result": {
+    "command": "phone_run",
+    "body": {
+     "pane": "p1",
+     "workspace": "w1",
+     "herdr_socket": "/run/herdr.sock",
+     "cwd": "/work",
+     "claude_session": "s-1",
+     "via": "claude-mod",
+     "kind": "install",
+     "apk_path": "/x.apk",
+     "wait": 12
+    }
+   }
+  },
+  {
+   "tool": "phone_install",
+   "input": {
+    "apk_path": "/x.apk",
+    "wait": -1
+   },
+   "throws": "wait must be seconds (0 to 100)"
+  },
+  {
+   "tool": "phone_install",
+   "input": {
+    "apk_path": "/x.apk",
+    "wait": "soon"
+   },
+   "throws": "wait must be seconds (0 to 100)"
+  },
+  {
+   "tool": "phone_install",
+   "input": {},
+   "throws": "apk_path is required"
+  },
+  {
+   "tool": "phone_launch",
+   "input": {
+    "package": "net.example.app"
+   },
+   "result": {
+    "command": "phone_run",
+    "body": {
+     "pane": "p1",
+     "workspace": "w1",
+     "herdr_socket": "/run/herdr.sock",
+     "cwd": "/work",
+     "claude_session": "s-1",
+     "via": "claude-mod",
+     "kind": "launch",
+     "package": "net.example.app"
+    }
+   }
+  },
+  {
+   "tool": "phone_launch",
+   "input": {
+    "package": "net.example.app",
+    "activity": ".SettingsActivity"
+   },
+   "result": {
+    "command": "phone_run",
+    "body": {
+     "pane": "p1",
+     "workspace": "w1",
+     "herdr_socket": "/run/herdr.sock",
+     "cwd": "/work",
+     "claude_session": "s-1",
+     "via": "claude-mod",
+     "kind": "launch",
+     "package": "net.example.app",
+     "activity": ".SettingsActivity"
+    }
+   }
+  },
+  {
+   "tool": "phone_launch",
+   "input": {
+    "activity": ".Main"
+   },
+   "throws": "package is required"
+  },
+  {
+   "tool": "phone_screenshot",
+   "input": {},
+   "result": {
+    "command": "phone_run",
+    "body": {
+     "pane": "p1",
+     "workspace": "w1",
+     "herdr_socket": "/run/herdr.sock",
+     "cwd": "/work",
+     "claude_session": "s-1",
+     "via": "claude-mod",
+     "kind": "screenshot"
+    }
+   }
+  },
+  {
+   "tool": "phone_screenshot",
+   "input": {
+    "device": "pixel-8-0123",
+    "wait": 0
+   },
+   "result": {
+    "command": "phone_run",
+    "body": {
+     "pane": "p1",
+     "workspace": "w1",
+     "herdr_socket": "/run/herdr.sock",
+     "cwd": "/work",
+     "claude_session": "s-1",
+     "via": "claude-mod",
+     "kind": "screenshot",
+     "device": "pixel-8-0123",
+     "wait": 0
+    }
+   }
+  },
+  {
+   "tool": "phone_logs",
+   "input": {
+    "package": "net.example.app",
+    "since": "10m"
+   },
+   "result": {
+    "command": "phone_run",
+    "body": {
+     "pane": "p1",
+     "workspace": "w1",
+     "herdr_socket": "/run/herdr.sock",
+     "cwd": "/work",
+     "claude_session": "s-1",
+     "via": "claude-mod",
+     "kind": "logs",
+     "package": "net.example.app",
+     "since": "10m"
+    }
+   }
+  },
+  {
+   "tool": "phone_logs",
+   "input": {
+    "package": 3
+   },
+   "throws": "package must be a string"
+  },
+  {
+   "tool": "phone_job",
+   "input": {
+    "job": "0123abcd"
+   },
+   "result": {
+    "command": "phone_job",
+    "body": {
+     "pane": "p1",
+     "workspace": "w1",
+     "herdr_socket": "/run/herdr.sock",
+     "cwd": "/work",
+     "claude_session": "s-1",
+     "via": "claude-mod",
+     "job": "0123abcd"
+    }
+   }
+  },
+  {
+   "tool": "phone_job",
+   "input": {
+    "job": "0123abcd",
+    "wait": 100
+   },
+   "result": {
+    "command": "phone_job",
+    "body": {
+     "pane": "p1",
+     "workspace": "w1",
+     "herdr_socket": "/run/herdr.sock",
+     "cwd": "/work",
+     "claude_session": "s-1",
+     "via": "claude-mod",
+     "job": "0123abcd",
+     "wait": 100
+    }
+   }
+  },
+  {
+   "tool": "phone_job",
+   "input": {},
+   "throws": "job is required"
   }
  ],
  "stop_check": [

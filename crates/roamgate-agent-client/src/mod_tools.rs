@@ -196,6 +196,50 @@ fn question(input: &Input) -> Result<Fields, InputError> {
     ])
 }
 
+/// Seconds to wait (`wait`): a number, 0 or more; the server caps it.
+fn optional_wait(input: &Input) -> Result<Option<Value>, InputError> {
+    let refused = || InputError("wait must be seconds (0 to 100)".into());
+    let number = match input.get("wait") {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::String(text)) if text.is_empty() => return Ok(None),
+        Some(Value::String(text)) => {
+            let text = text.trim();
+            let digits = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+            let valid = match text.split_once('.') {
+                Some((whole, fraction)) => digits(whole) && digits(fraction),
+                None => digits(text),
+            };
+            if !valid {
+                return Err(refused());
+            }
+            text.parse::<f64>().map_err(|_| refused())?
+        }
+        Some(Value::Number(number)) => number.as_f64().ok_or_else(refused)?,
+        Some(_) => return Err(refused()),
+    };
+    if !number.is_finite() || number < 0.0 {
+        return Err(refused());
+    }
+    // As JSON.stringify writes a number: no ".0" on a whole one.
+    Ok(Some(
+        if number.fract() == 0.0 && number < 9_007_199_254_740_992.0 {
+            json!(number as i64)
+        } else {
+            json!(number)
+        },
+    ))
+}
+
+/// A phone job's run: its kind, its own fields, the phone asked, how long
+/// to wait.
+fn phone_run(kind: &str, input: &Input, own: Fields) -> Result<Fields, InputError> {
+    let mut fields: Fields = vec![("kind", Some(json!(kind)))];
+    fields.extend(own);
+    fields.push(("device", str_value(optional_string(input, "device")?)));
+    fields.push(("wait", optional_wait(input)?));
+    Ok(fields)
+}
+
 /// The review a request is about: `session` in the client's words.
 fn review_of(input: &Input) -> Result<Fields, InputError> {
     Ok(vec![(
@@ -297,6 +341,33 @@ fn own_fields(name: &str, command: &str, input: &Input) -> Result<Fields, InputE
                 "params",
                 Some(json!(stringify(&params.unwrap_or_else(|| json!({}))))),
             ));
+        }
+        "phone_devices" => {}
+        "phone_install" => fields.extend(phone_run(
+            "install",
+            input,
+            vec![("apk_path", Some(json!(required_string(input, "apk_path")?)))],
+        )?),
+        "phone_launch" => fields.extend(phone_run(
+            "launch",
+            input,
+            vec![
+                ("package", Some(json!(required_string(input, "package")?))),
+                ("activity", str_value(optional_string(input, "activity")?)),
+            ],
+        )?),
+        "phone_screenshot" => fields.extend(phone_run("screenshot", input, Vec::new())?),
+        "phone_logs" => fields.extend(phone_run(
+            "logs",
+            input,
+            vec![
+                ("package", Some(json!(required_string(input, "package")?))),
+                ("since", str_value(optional_string(input, "since")?)),
+            ],
+        )?),
+        "phone_job" => {
+            fields.extend(required("job", input, "job")?);
+            fields.push(("wait", optional_wait(input)?));
         }
         other => return Err(InputError(format!("no handler for the tool {other}"))),
     }

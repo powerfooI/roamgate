@@ -3,7 +3,7 @@ _roamgate() {
   local cur words
   cur="${COMP_WORDS[COMP_CWORD]}"
   if [ "$COMP_CWORD" -eq 1 ]; then
-    COMPREPLY=($(compgen -W "service herdr setup voice doctor url config auth connections push activity reviews history archive update rollback plugin completion --host --port --password --tls-cert --tls-key --socket-path --client-socket-path --ssh-host --session --public-dir --log-level --notification-source --profile --profile-duration --profile-dir --open --help --version" -- "$cur"))
+    COMPREPLY=($(compgen -W "service herdr setup voice doctor url config auth connections push phone activity reviews history archive update rollback plugin completion --host --port --password --tls-cert --tls-key --socket-path --client-socket-path --ssh-host --session --public-dir --log-level --notification-source --profile --profile-duration --profile-dir --open --help --version" -- "$cur"))
     return
   fi
   case "${COMP_WORDS[1]}" in
@@ -17,6 +17,7 @@ _roamgate() {
     auth) words="show rotate revoke-sessions --reveal --json --no-restart --help" ;;
     connections) words="list test add remove set-default --json --ssh --control-socket --client-socket --label --auto-connect --default --restart --remote-control-socket --remote-client-socket --windows --herdr-path --session --help" ;;
     push) words="test --json --help" ;;
+    phone) words="devices install launch screenshot logs job --json --device --wait --activity --out --since --help" ;;
     activity) words="today day range events workspaces status --json --ndjson --after --from --to --connection --workspace --kind --limit --by --help" ;;
     reviews) words="export import --out --apply --help" ;;
     history) words="status commit --json --help" ;;

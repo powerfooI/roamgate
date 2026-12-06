@@ -2342,6 +2342,325 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /v1/phone_devices:
+    post:
+      summary: "phone_devices: the phones that said hello on the notification feed with a device (phone jobs)"
+      x-status: typed
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Flat JSON; the server reads every value as a string (agent-server.ts formOf).
+              properties:
+                cwd:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                agent:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                pane:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                workspace:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                herdr_socket:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                session:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                via:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                claude_session:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                description:
+                  type:
+                    - string
+                    - number
+                    - boolean
+              additionalProperties: false
+      responses:
+        "200":
+          description: The command's JSON reply.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  devices:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/PhoneDevice"
+                required:
+                  - devices
+                additionalProperties: false
+        "503":
+          description: Refused.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /v1/phone_job:
+    post:
+      summary: "phone_job: a phone job again (job: its id, 4 characters at least), waiting for its result while its phone is connected (wait: seconds, 100 at most, the default)"
+      x-status: typed
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Flat JSON; the server reads every value as a string (agent-server.ts formOf).
+              properties:
+                cwd:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                agent:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                pane:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                workspace:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                herdr_socket:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                session:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                via:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                claude_session:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                description:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                job:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                wait:
+                  type:
+                    - string
+                    - number
+                    - boolean
+              additionalProperties: false
+      responses:
+        "200":
+          description: The command's JSON reply.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  job:
+                    $ref: "#/components/schemas/PhoneJob"
+                  message:
+                    type: string
+                    description: One line saying where the job is (away and queued, still running and at which stage, done, refused, failed, timed out) and how to wait again.
+                required:
+                  - job
+                  - message
+                additionalProperties: false
+        "400":
+          description: Refused.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: Refused.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Refused.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /v1/phone_run:
+    post:
+      summary: "phone_run: a phone job (kind install with apk_path, read on the asking pane's host and relative to cwd; launch with package and activity; screenshot; logs with package and since), for device (an id, its start or a name; default the only phone allowing jobs), waiting for the result while the phone is connected (wait: seconds, 100 at most; 90 for install, 45 otherwise)"
+      x-status: typed
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Flat JSON; the server reads every value as a string (agent-server.ts formOf).
+              properties:
+                cwd:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                agent:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                pane:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                workspace:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                herdr_socket:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                session:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                via:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                claude_session:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                description:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                kind:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                device:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                wait:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                apk_path:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                package:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                activity:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                since:
+                  type:
+                    - string
+                    - number
+                    - boolean
+              additionalProperties: false
+      responses:
+        "200":
+          description: The command's JSON reply.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  job:
+                    $ref: "#/components/schemas/PhoneJob"
+                  message:
+                    type: string
+                    description: One line saying where the job is (away and queued, still running and at which stage, done, refused, failed, timed out) and how to wait again.
+                required:
+                  - job
+                  - message
+                additionalProperties: false
+        "400":
+          description: Refused.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Refused.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "413":
+          description: Refused.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: Refused.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Refused.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /v1/place:
     post:
       summary: place
@@ -4042,6 +4361,85 @@ paths:
                 $ref: "#/components/schemas/Error"
 components:
   schemas:
+    PhoneDevice:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        model: { type: string }
+        sdk: { type: integer }
+        app: { type: string }
+        jobs:
+          type: boolean
+          description: The app's Let agents install and test apps setting.
+        online:
+          type: boolean
+          description: Its feed socket is open now.
+        last_seen: { type: integer }
+        pending:
+          type: integer
+          description: Its unfinished jobs.
+      required: [id, name, jobs, online, last_seen, pending]
+      additionalProperties: false
+    PhoneJob:
+      type: object
+      properties:
+        id: { type: string }
+        kind: { enum: [install, launch, screenshot, logs] }
+        device: { type: string }
+        device_name: { type: string }
+        status:
+          { enum: [queued, sent, running, done, refused, failed, timed_out] }
+        stage:
+          {
+            enum:
+              [
+                received,
+                downloading,
+                installing,
+                awaiting_user,
+                awaiting_consent,
+                running,
+              ],
+          }
+        reason: { type: string }
+        created_at: { type: integer }
+        updated_at: { type: integer }
+        expires_at: { type: integer }
+        apk:
+          type: object
+          properties:
+            sha256: { type: string }
+            size: { type: integer }
+            package: { type: string }
+            version_code: { type: integer }
+            version_name: { type: string }
+            min_sdk: { type: integer }
+            launcher: { type: string }
+            file_name: { type: string }
+          required: [sha256, size, package, version_code]
+          additionalProperties: false
+        package: { type: string }
+        activity: { type: string }
+        since: { type: integer }
+        file:
+          type: string
+          description: A done screenshot's or logs job's file, a path on the asking pane's host.
+        text:
+          type: string
+          description: A done logs job's end (16 KiB).
+      required:
+        [
+          id,
+          kind,
+          device,
+          device_name,
+          status,
+          created_at,
+          updated_at,
+          expires_at,
+        ]
+      additionalProperties: false
     Error:
       type: object
       properties:

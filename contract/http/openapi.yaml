@@ -463,6 +463,77 @@ paths:
       responses:
         default:
           description: See the handler.
+  "/api/phone/apk/{apk}":
+    get:
+      summary: "A phone job's APK, <sha256>.apk (lower-case hex): what the Android app downloads and checks before installing. Behind the login; 403 for Sec-Fetch-Site: cross-site or Origin: null."
+      x-status: typed
+      parameters:
+        - {
+            name: apk,
+            in: path,
+            required: true,
+            schema: { type: string, pattern: "^[0-9a-f]{64}\\.apk$" },
+          }
+      responses:
+        "200":
+          description: "The APK's bytes; content-length, x-roamgate-sha256 and cache-control: no-store."
+          content:
+            application/vnd.android.package-archive:
+              schema: { type: string, format: binary }
+        "403":
+          description: Asked from another site.
+        "404":
+          description: No such APK (unknown, or deleted a day after its jobs).
+    head:
+      summary: "The APK's headers only."
+      x-status: typed
+      parameters:
+        - {
+            name: apk,
+            in: path,
+            required: true,
+            schema: { type: string, pattern: "^[0-9a-f]{64}\\.apk$" },
+          }
+      responses:
+        "200":
+          description: The headers of the GET.
+        "404":
+          description: No such APK.
+  "/api/phone/jobs/{job}/file":
+    put:
+      summary: "A phone job's result file, before its phone_result done: a screenshot's image (image/png or image/jpeg, 20 MiB at most), a logs job's text (text/plain UTF-8, 4 MiB at most). X-Roamgate-Device names the device the job is for. Behind the login; 403 for Sec-Fetch-Site: cross-site or Origin: null."
+      x-status: typed
+      parameters:
+        - {
+            name: job,
+            in: path,
+            required: true,
+            schema: { type: string, pattern: "^[0-9a-f]{16}$" },
+          }
+        - {
+            name: x-roamgate-device,
+            in: header,
+            required: true,
+            schema: { type: string },
+          }
+      requestBody:
+        content:
+          image/png: { schema: { type: string, format: binary } }
+          image/jpeg: { schema: { type: string, format: binary } }
+          text/plain: { schema: { type: string } }
+      responses:
+        "204":
+          description: Kept (a second upload replaces the first).
+        "403":
+          description: The job is another device's, or asked from another site.
+        "404":
+          description: No such job.
+        "409":
+          description: The job is finished, or its kind has no file.
+        "413":
+          description: Too large.
+        "415":
+          description: Not the type the job takes, or the body is not what its content-type says.
   /api/review/image:
     get:
       summary: /api/review/image

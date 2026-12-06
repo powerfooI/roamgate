@@ -1,0 +1,190 @@
+name: a phone refuses a launch, a screenshot left waiting times out, and jobs turned off refuse what waits
+family: phone
+description: >
+  A launch the user refuses on the phone answers refused with its reason. A
+  run waits for the phone only up to its wait, then answers where the job
+  is (running, the stage the phone gave). A job not finished 30 minutes
+  after it was made times out: the waiting agent reads timed_out, and the
+  connected phone is told with phone_job_cancel. The app's phone_device
+  with "jobs": false refuses what waits for it, and later runs are refused
+  at once.
+steps:
+  - login: {}
+  - connect: { name: feed, path: /api/notifications/ws }
+  - send:
+      {
+        op: hello,
+        since: null,
+        client: android,
+        device: { id: pixel-8-0123, name: Pixel 8, jobs: true },
+      }
+    socket: feed
+  - expect_push: "event:ready"
+    socket: feed
+  - expect_log: { contains: "phone device connected" }
+  - agent: phone_run
+    body: { kind: launch, package: "net.example app", agent: Claude }
+    expect:
+      {
+        status: 400,
+        json: { error: "package is an Android package name (net.example.app)" },
+      }
+  - agent: phone_run
+    body:
+      {
+        kind: launch,
+        package: net.example.app,
+        activity: "../x",
+        agent: Claude,
+      }
+    expect: { status: 400 }
+  - agent: phone_run
+    body: { kind: reboot, agent: Claude }
+    expect:
+      {
+        status: 400,
+        json: { error: "kind is install, launch, screenshot or logs" },
+      }
+  - agent: phone_run
+    body:
+      { kind: launch, package: net.example.app, device: Pixel 9, agent: Claude }
+    expect:
+      {
+        status: 409,
+        json: { error: "no phone Pixel 9; phone_devices lists them" },
+      }
+  # Refused on the phone.
+  - agent: phone_run
+    body:
+      {
+        kind: launch,
+        package: net.example.app,
+        activity: .SettingsActivity,
+        device: pixel 8,
+        agent: Claude,
+      }
+    no_wait: launch
+  - expect_push: "event:phone_job"
+    socket: feed
+    message:
+      {
+        event: phone_job,
+        job: "{{re:^[0-9a-f]{16}$}}",
+        kind: launch,
+        agent: Claude,
+        package: net.example.app,
+        activity: .SettingsActivity,
+      }
+    save: { launch: /job }
+  - send:
+      {
+        op: phone_result,
+        job: "${launch}",
+        status: refused,
+        reason: the user stopped it,
+      }
+    socket: feed
+  - expect_push: "event:phone_result"
+    socket: feed
+    message: { event: phone_result, job: "${launch}", ok: true }
+  - await_http: launch
+    expect:
+      status: 200
+      json:
+        job:
+          {
+            id: "${launch}",
+            status: refused,
+            reason: the user stopped it,
+            package: net.example.app,
+            activity: .SettingsActivity,
+          }
+        message: "Pixel 8 refused: the user stopped it."
+  # Left waiting: the run answers after its wait, the job times out later.
+  - agent: phone_run
+    body: { kind: screenshot, wait: "5", agent: Claude }
+    no_wait: shot
+  - expect_push: "event:phone_job"
+    socket: feed
+    message: { event: phone_job, kind: screenshot }
+    save: { shot: /job }
+  - send: { op: phone_status, job: "${shot}", stage: awaiting_consent }
+    socket: feed
+  - await_http: shot
+    advance_every: 1000
+    expect:
+      status: 200
+      json:
+        job: { id: "${shot}", status: running, stage: awaiting_consent }
+        message: "{{re:^Still taking the screenshot on Pixel 8 \\(waiting for the user to allow screen capture on the phone\\); phone_job}}"
+  - advance: 1800000
+  - expect_push: "event:phone_job_cancel"
+    socket: feed
+    message:
+      {
+        event: phone_job_cancel,
+        job: "${shot}",
+        reason: timed_out,
+        $exact: true,
+      }
+  - agent: phone_job
+    body: { job: "${shot}", agent: Claude }
+    expect:
+      status: 200
+      json:
+        job:
+          {
+            status: timed_out,
+            reason: the phone did not finish it within 30 minutes,
+          }
+        message: "Timed out: the phone did not finish it within 30 minutes."
+  - send: { op: phone_result, job: "${shot}", status: failed, reason: late }
+    socket: feed
+  - expect_push: "event:phone_result"
+    socket: feed
+    message:
+      { event: phone_result, job: "${shot}", error: finished, $exact: true }
+  # Jobs turned off on the phone.
+  - agent: phone_run
+    body: { kind: launch, package: net.example.app, wait: "0", agent: Claude }
+    expect: { status: 200, json: { job: { status: sent } } }
+    save: { waiting: /json/job/id }
+  - expect_push: "event:phone_job"
+    socket: feed
+    message: { event: phone_job, job: "${waiting}" }
+  - send:
+      {
+        op: phone_device,
+        device: { id: pixel-8-0123, name: Pixel 8, jobs: false },
+      }
+    socket: feed
+  - agent: phone_job
+    body: { job: "${waiting}", agent: Claude }
+    expect:
+      status: 200
+      json:
+        job:
+          {
+            status: refused,
+            reason: "agent jobs are off on Pixel 8 (the Roamgate app's settings)",
+          }
+  - agent: phone_run
+    body: { kind: screenshot, agent: Claude }
+    expect:
+      status: 409
+      json:
+        {
+          error: 'agent jobs are off on Pixel 8: turn on "Let agents install and test apps" in the Roamgate app''s settings',
+        }
+  - agent: phone_devices
+    expect:
+      status: 200
+      json:
+        devices: [{ id: pixel-8-0123, jobs: false, online: true, pending: 0 }]
+  - agent: phone_job
+    body: { job: "ab", agent: Claude }
+    expect:
+      {
+        status: 404,
+        json: { error: "give the job's id (4 characters at least)" },
+      }

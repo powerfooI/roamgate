@@ -15,6 +15,7 @@ pub mod hook_install;
 pub mod http;
 pub mod mcp;
 pub mod mod_tools;
+pub mod phone;
 mod process;
 pub mod py;
 pub mod review;

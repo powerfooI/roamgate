@@ -6,6 +6,33 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.91
+
+inventory: 4537f4c3d8e6effb7e1e6ff0db6fd5b6d2c6e377eeb5fec71d8ddffd54e8a4b5
+
+Phone jobs: agents install, launch, screenshot and read the logs of apps on
+the user's phone through the Roamgate Android app, wherever the phone is
+(docs/ARCHITECTURE.md, Phone jobs).
+
+- ws `notifications`: the hello takes `device` ({id, name, model, sdk,
+  app, jobs}); new client messages `phone_device` (the device again, its
+  jobs setting changed), `phone_status` ({job, stage}) and `phone_result`
+  ({job, status done|refused|failed, reason}); new server messages
+  `phone_job` (a job for the device: after the hello's ready, when an agent
+  makes one, again on each hello until it ends), `phone_job_cancel` (timed
+  out), `phone_result` ({ok} or {error unknown|finished|no_file|invalid})
+  and `phone_status` ({error}). Family: front (the feed's sockets).
+- http `GET`/`HEAD /api/phone/apk/{apk}` (the APK, `<sha256>.apk`) and `PUT
+  /api/phone/jobs/{job}/file` (a screenshot's image or a logs job's text,
+  X-Roamgate-Device), behind the login. Family: front.
+- agent socket `phone_devices`, `phone_run` and `phone_job`. Family:
+  review (the socket), front (the jobs).
+- cli `roamgate phone devices|install|launch|screenshot|logs|job`.
+- storage `data:phone` (state.json, apks/, files/).
+- tools: `phone_devices`, `phone_install`, `phone_launch`,
+  `phone_screenshot`, `phone_logs` and `phone_job` in the Claude mod's
+  table (deferred), served by AGY's MCP server too.
+
 ## 1.90
 
 inventory: f6eb811c508f4c0652f92ae5578f4300cb1121840493eeaf3dabe2546ffa308a

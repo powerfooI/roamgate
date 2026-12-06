@@ -171,7 +171,7 @@ fn parse_events(events: &Value) -> Vec<Map<String, Value>> {
 }
 
 impl Feed {
-    fn send(&self, socket_id: u64, text: String) {
+    pub(crate) fn send(&self, socket_id: u64, text: String) {
         self.peer.send(&Message::WsSend {
             socket_id,
             data: text,
@@ -312,6 +312,9 @@ impl Feed {
             let Some(client) = state.clients.remove(&socket_id) else {
                 return;
             };
+            if let Some(phone) = super::phone::current() {
+                phone.detach(socket_id);
+            }
             if state.clients.is_empty()
                 && let Some(heartbeat) = state.heartbeat.take()
             {
@@ -458,6 +461,11 @@ impl Feed {
             Some("hello") => self.hello(socket_id, &message).await,
             Some("ping") => self.send(socket_id, json!({"event": "pong"}).to_string()),
             Some("action") if said_hello => self.action(socket_id, &message),
+            Some(op @ ("phone_device" | "phone_status" | "phone_result")) if said_hello => {
+                if let Some(phone) = super::phone::current() {
+                    phone.message(self, socket_id, op, &message);
+                }
+            }
             _ => {}
         }
     }
@@ -529,6 +537,10 @@ impl Feed {
             socket_id,
             json!({"event": "ready", "last": last}).to_string(),
         );
+        // The Android app names its phone: the jobs waiting for it follow.
+        if let (Some(device), Some(phone)) = (message.get("device"), super::phone::current()) {
+            phone.attach(self, socket_id, device);
+        }
         self.log.info(
             "notification client hello",
             Some(&fields(json!({

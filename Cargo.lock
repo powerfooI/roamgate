@@ -2923,6 +2923,7 @@ dependencies = [
  "roamgate-http",
  "roamgate-mr-reviews",
  "roamgate-notify",
+ "roamgate-phone",
  "roamgate-protocol",
  "roamgate-review",
  "roamgate-trust",
@@ -3473,6 +3474,20 @@ dependencies = [
  "walkdir",
  "windows-sys 0.61.2",
  "zstd",
+]
+
+[[package]]
+name = "roamgate-phone"
+version = "0.0.0"
+dependencies = [
+ "base64 0.22.1",
+ "jiff",
+ "rand 0.9.5",
+ "roamgate-base",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "zip",
 ]
 
 [[package]]

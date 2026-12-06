@@ -372,6 +372,7 @@ impl Inner {
         // A node's notifications are the home's feed.
         if !node {
             super::standalone::feed::register(cx);
+            super::standalone::phone::register(cx);
         }
         let layer = self
             .layer
@@ -895,6 +896,13 @@ impl Inner {
             return Ok(super::standalone::rendered_http(layer, &request, body)
                 .await
                 .unwrap_or_else(|| HttpResponse::status(404)));
+        }
+        // The phone jobs' APKs and results: the home's.
+        if path.starts_with("/api/phone/")
+            && !roamgate_base::node::active()
+            && let Some(phone) = super::standalone::phone::current()
+        {
+            return Ok(phone.http(&request, body).await);
         }
         if path == "/api/health" {
             let config = self.config();

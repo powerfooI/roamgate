@@ -101,6 +101,15 @@ complete -c roamgate -n __fish_use_subcommand -a push -d 'send a test Web Push n
 complete -c roamgate -n '__fish_seen_subcommand_from push' -a 'test'
 complete -c roamgate -n '__fish_seen_subcommand_from push' -l json
 complete -c roamgate -n '__fish_seen_subcommand_from push' -l help
+complete -c roamgate -n __fish_use_subcommand -a phone -d 'install and test apps on your phone through the Roamgate app'
+complete -c roamgate -n '__fish_seen_subcommand_from phone' -a 'devices install launch screenshot logs job'
+complete -c roamgate -n '__fish_seen_subcommand_from phone' -l json
+complete -c roamgate -n '__fish_seen_subcommand_from phone' -l device
+complete -c roamgate -n '__fish_seen_subcommand_from phone' -l wait
+complete -c roamgate -n '__fish_seen_subcommand_from phone' -l activity
+complete -c roamgate -n '__fish_seen_subcommand_from phone' -l out
+complete -c roamgate -n '__fish_seen_subcommand_from phone' -l since
+complete -c roamgate -n '__fish_seen_subcommand_from phone' -l help
 complete -c roamgate -n __fish_use_subcommand -a activity -d 'read the activity log: day summaries, events, status'
 complete -c roamgate -n '__fish_seen_subcommand_from activity' -a 'today day range events workspaces status'
 complete -c roamgate -n '__fish_seen_subcommand_from activity' -l json

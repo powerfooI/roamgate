@@ -112,14 +112,16 @@
         "/api/login/pin",
         "/api/logout",
         "/api/upload-image",
-        "/api/terminal-upload"
+        "/api/terminal-upload",
+        "/api/phone/"
       ],
       "files": [
         "data:auth-token",
         "data:session-secret.json",
         "data:session-secret-*.json",
         "data:rendered-storage.json",
-        "data:profiles"
+        "data:profiles",
+        "data:phone"
       ]
     },
     "review": {

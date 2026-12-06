@@ -72,6 +72,7 @@ impl AgentSocketHost for ReverseSocketHost {
             messages: true,
             claude_start: true,
             holder: true,
+            phone: true,
         }
     }
 
@@ -171,6 +172,10 @@ impl AgentSocketHost for ReverseSocketHost {
 
     fn holder_fg(&self, input: Value) -> HostAsk<Value> {
         self.ask("fg", input)
+    }
+
+    fn phone(&self, input: Value) -> HostAsk<Value> {
+        self.ask("phone", input)
     }
 }
 

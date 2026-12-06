@@ -133,6 +133,33 @@ function fields(values: Record<string, string | number | undefined>): ToolBody {
   return out;
 }
 
+/** Seconds to wait (`wait`): a number, 0 or more; the server caps it. */
+function optionalWait(input: ToolInput): number | undefined {
+  const value = input.wait;
+  if (value === undefined || value === null || value === "") return undefined;
+  const number =
+    typeof value === "string" && /^\d+(\.\d+)?$/.test(value.trim())
+      ? Number(value)
+      : value;
+  if (typeof number !== "number" || !Number.isFinite(number) || number < 0)
+    throw new ToolInputError("wait must be seconds (0 to 100)");
+  return number;
+}
+
+/** A phone job's run: its kind, the phone asked, how long to wait. */
+function phoneRun(
+  kind: string,
+  input: ToolInput,
+  own: Record<string, string | number | undefined>,
+): ToolBody {
+  return fields({
+    kind,
+    ...own,
+    device: optionalString(input, "device"),
+    wait: optionalWait(input),
+  });
+}
+
 /** The review a request is about: `session` in the client's words. */
 function reviewOf(input: ToolInput): ToolBody {
   return fields({ session: optionalString(input, "review") });
@@ -304,6 +331,39 @@ const HANDLERS: Record<string, Pick<RoamgateTool, "body" | "cwd">> = {
       tool: requiredString(input, "board_tool"),
       params: JSON.stringify(input.params ?? {}),
     }),
+  },
+  phone_devices: {
+    body: () => ({}),
+  },
+  phone_install: {
+    body: (input) =>
+      phoneRun("install", input, {
+        apk_path: requiredString(input, "apk_path"),
+      }),
+  },
+  phone_launch: {
+    body: (input) =>
+      phoneRun("launch", input, {
+        package: requiredString(input, "package"),
+        activity: optionalString(input, "activity"),
+      }),
+  },
+  phone_screenshot: {
+    body: (input) => phoneRun("screenshot", input, {}),
+  },
+  phone_logs: {
+    body: (input) =>
+      phoneRun("logs", input, {
+        package: requiredString(input, "package"),
+        since: optionalString(input, "since"),
+      }),
+  },
+  phone_job: {
+    body: (input) =>
+      fields({
+        job: requiredString(input, "job"),
+        wait: optionalWait(input),
+      }),
   },
 };
 

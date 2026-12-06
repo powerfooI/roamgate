@@ -614,6 +614,9 @@ impl AgentSocket {
         if command == "skill" {
             return Ok(json!({"skill": REVIEW_SKILL}));
         }
+        if matches!(command, "phone_devices" | "phone_run" | "phone_job") {
+            return self.phone(socket_key, command, &form).await;
+        }
         let connection = self.connection_for(socket_key, &form).await?;
         let host = &self.0.host;
         let service = &self.0.service;
@@ -1198,6 +1201,37 @@ impl AgentSocket {
             })),
         };
         asked.await.map_err(|e| review_error(e, 500))
+    }
+
+    /// Phone jobs. Asked on this machine's socket, any of its panes (or
+    /// none: `roamgate phone`) may; on an SSH host's, its files are there.
+    async fn phone(&self, socket_key: &str, command: &str, form: &Form) -> ReviewResult<Value> {
+        let host = &self.0.host;
+        if !host.features().phone {
+            return Err(ReviewError::status("phone jobs are unavailable", 503));
+        }
+        let connection = match self.connection_for(socket_key, form).await {
+            Ok(connection) => Some(connection),
+            Err(error) if socket_key != LOCAL_SOCKET_KEY => return Err(error),
+            Err(_) => None,
+        };
+        let mut input = json!({
+            "command": command,
+            "connectionId": connection.as_ref().map_or("", |c| c.id.as_str()),
+            "paneId": form.get("pane").unwrap_or(""),
+            "workspaceId": form.get("workspace").unwrap_or(""),
+            "agent": Self::agent_name(form, None)?,
+            "form": form.to_value(),
+        });
+        if socket_key != LOCAL_SOCKET_KEY
+            && let Some(ssh) = connection.as_ref().and_then(|c| c.ssh_host.as_deref())
+        {
+            input["sshHost"] = json!(ssh);
+        }
+        host.phone(input).await.map_err(|error| {
+            let status = error.status.unwrap_or(400);
+            ReviewError::status(error.message, status)
+        })
     }
 
     async fn notify(&self, connection: &AgentConnection, form: &Form) -> ReviewResult<Value> {

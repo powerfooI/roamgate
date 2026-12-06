@@ -1,0 +1,31 @@
+Install and test apps on your phone through the Roamgate Android app.
+
+Usage:
+  roamgate phone devices [--json]
+  roamgate phone install APK [--device D] [--wait S] [--json]
+  roamgate phone launch PACKAGE [--activity A] [--device D] [--wait S] [--json]
+  roamgate phone screenshot [--out FILE] [--device D] [--wait S] [--json]
+  roamgate phone logs PACKAGE [--since T] [--out FILE] [--device D] [--wait S] [--json]
+  roamgate phone job ID [--wait S] [--json]
+
+The phone needs the Roamgate app, signed in to this Roamgate, with "Let
+agents install and test apps" turned on in its settings. Jobs go through
+the app's link to this server, so the phone can be on any network; a job
+for a phone that is away waits until the app reconnects, 30 minutes at
+most.
+
+install sends the APK (its package and version read from its manifest);
+Android asks to confirm the first install of an app, updates of apps
+Roamgate installed need no tap from Android 12. launch starts the app's
+launcher activity, or --activity (.Settings, net.example.app/.Settings).
+screenshot asks the user once per test run to allow screen capture; --out
+copies the image there. logs prints what the app reported to Roamgate's
+debug hook and its crash reports, since --since (10m, 2h, a time).
+
+Each command waits for the phone's answer while it is connected (--wait
+seconds, 100 at most; 90 for install, 45 otherwise), then prints it. job
+shows a job again and waits for it. Run it in a session of this Roamgate
+(it uses ~/.cache/roamgate/review.sock, or $ROAMGATE_REVIEW_SOCKET).
+
+Exit status: 0 done, 1 refused, failed, timed out or an error, 2 usage,
+75 still queued or running (the phone is away or busy: see job).

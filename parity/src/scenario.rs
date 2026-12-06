@@ -228,6 +228,12 @@ fn seed_file(path: &str, spec: &Value) -> Result<SeedFile> {
                 format!("{}\n", serde_json::to_string_pretty(json)?).into_bytes()
             } else if let Some(text) = map.get("text").and_then(Value::as_str) {
                 text.as_bytes().to_vec()
+            } else if let Some(encoded) = map.get("base64").and_then(Value::as_str) {
+                // Binary bytes a YAML string cannot carry (an APK).
+                use base64::Engine as _;
+                base64::engine::general_purpose::STANDARD
+                    .decode(encoded.split_whitespace().collect::<String>())
+                    .with_context(|| format!("file {path}: base64"))?
             } else if let Some(lines) = map.get("jsonl").and_then(Value::as_array) {
                 lines
                     .iter()
@@ -235,7 +241,7 @@ fn seed_file(path: &str, spec: &Value) -> Result<SeedFile> {
                     .collect::<String>()
                     .into_bytes()
             } else {
-                bail!("file {path}: give json, jsonl or text");
+                bail!("file {path}: give json, jsonl, text or base64");
             };
             let mode = map
                 .get("mode")

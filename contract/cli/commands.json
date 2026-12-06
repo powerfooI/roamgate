@@ -104,6 +104,19 @@
       "actions": ["test"],
       "flags": ["--json"]
     },
+    "phone": {
+      "summary": "install and test apps on your phone through the Roamgate app",
+      "help": "help/phone.txt",
+      "actions": ["devices", "install", "launch", "screenshot", "logs", "job"],
+      "flags": [
+        "--json",
+        "--device",
+        "--wait",
+        "--activity",
+        "--out",
+        "--since"
+      ]
+    },
     "activity": {
       "summary": "read the activity log: day summaries, events, status",
       "help": "help/activity.txt",

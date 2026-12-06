@@ -2741,6 +2741,15 @@ tags or state.
 - Install as a PWA for an app-style window; see
   [installation steps](README.md#install-as-a-pwa). **A PWA is not offline
   access**: Roamgate must stay reachable.
+- **Agents test apps on your phone**: with **Let agents install and test
+  apps** on in the Roamgate Android app's settings (off by default), an
+  agent of this Roamgate installs an APK on the phone, starts it, takes
+  screenshots and reads its logs (`phone_install`, `phone_launch`,
+  `phone_screenshot`, `phone_logs`, or `roamgate phone`), on any network.
+  Android asks to confirm a first install and once per test run to allow
+  screen capture; each install is notified with the agent's name, and the
+  app lists what it installed. A job for a phone that is away waits for
+  it 30 minutes. See [phone jobs](docs/ARCHITECTURE.md#phone-jobs).
 - **Configuration > Instance > Title suffix** names each server (for example
   `Roamgate · Home`); see [instance naming](docs/DEPLOYMENT.md#pwa-instance-names).
 

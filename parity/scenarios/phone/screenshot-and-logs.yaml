@@ -1,0 +1,135 @@
+name: a screenshot and an app's logs come back from the phone as files the agent reads
+family: phone
+description: >
+  A screenshot job is done only once the phone uploaded its image
+  (PUT /api/phone/jobs/<job>/file, image/png or image/jpeg, the device in
+  X-Roamgate-Device); a logs job takes text/plain and answers its end as
+  text. The waiting agent gets the file's path on this machine. Uploads of
+  another device, of the wrong type or for a finished job are refused.
+  `roamgate phone` lists the devices and runs jobs from a shell.
+steps:
+  - login: {}
+  - write:
+      path: shot.png
+      base64: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+  - connect: { name: feed, path: /api/notifications/ws }
+  - send:
+      {
+        op: hello,
+        since: null,
+        client: android,
+        device: { id: pixel-8-0123, name: Pixel 8, jobs: true },
+      }
+    socket: feed
+  - expect_push: "event:ready"
+    socket: feed
+  - expect_log: { contains: "phone device connected" }
+  - cli: [phone, devices]
+    expect: { exit: 0, stdout: "pixel-8-0123  Pixel 8  connected\n" }
+  # A screenshot.
+  - agent: phone_run
+    body: { kind: screenshot, agent: Claude }
+    no_wait: shot
+  - expect_push: "event:phone_job"
+    socket: feed
+    message: { event: phone_job, kind: screenshot, agent: Claude }
+    save: { shot: /job }
+  - send: { op: phone_result, job: "${shot}", status: done }
+    socket: feed
+  - expect_push: "event:phone_result"
+    socket: feed
+    message:
+      { event: phone_result, job: "${shot}", error: no_file, $exact: true }
+  - http: PUT /api/phone/jobs/${shot}/file
+    headers: { content-type: image/png, x-roamgate-device: tablet-0000 }
+    body_file: shot.png
+    expect: { status: 403 }
+  - http: PUT /api/phone/jobs/${shot}/file
+    headers: { content-type: text/plain, x-roamgate-device: pixel-8-0123 }
+    text: hello
+    expect: { status: 415 }
+  - http: PUT /api/phone/jobs/${shot}/file
+    headers: { content-type: image/png, x-roamgate-device: pixel-8-0123 }
+    text: not a png
+    expect: { status: 415 }
+  - http: PUT /api/phone/jobs/${shot}/file
+    headers: { content-type: image/png, x-roamgate-device: pixel-8-0123 }
+    body_file: shot.png
+    expect: { status: 204 }
+  - send: { op: phone_result, job: "${shot}", status: done }
+    socket: feed
+  - expect_push: "event:phone_result"
+    socket: feed
+    message: { event: phone_result, job: "${shot}", ok: true }
+  - await_http: shot
+    expect:
+      status: 200
+      json:
+        job:
+          {
+            id: "${shot}",
+            kind: screenshot,
+            status: done,
+            file: "{{re:/\\.config/roamgate/phone/files/[0-9a-f]{16}\\.png$}}",
+          }
+        message: Took a screenshot of Pixel 8.
+  - assert_file:
+      path: .config/roamgate/phone/files/${shot}.png
+      mode: "0600"
+  - http: PUT /api/phone/jobs/${shot}/file
+    headers: { content-type: image/png, x-roamgate-device: pixel-8-0123 }
+    body_file: shot.png
+    expect: { status: 409 }
+  - http: PUT /api/phone/jobs/0123456789abcdef/file
+    headers: { content-type: image/png, x-roamgate-device: pixel-8-0123 }
+    body_file: shot.png
+    expect: { status: 404 }
+  # An app's logs.
+  - agent: phone_run
+    body: { kind: logs, package: net.example.app, since: 10m, agent: Claude }
+    no_wait: logs
+  - expect_push: "event:phone_job"
+    socket: feed
+    message:
+      {
+        event: phone_job,
+        kind: logs,
+        package: net.example.app,
+        since: "{{integer}}",
+      }
+    save: { logs: /job }
+  - send: { op: phone_status, job: "${logs}", stage: running }
+    socket: feed
+  - http: PUT /api/phone/jobs/${logs}/file
+    headers: { content-type: image/png, x-roamgate-device: pixel-8-0123 }
+    body_file: shot.png
+    expect: { status: 415 }
+  - http: PUT /api/phone/jobs/${logs}/file
+    headers:
+      {
+        content-type: text/plain; charset=utf-8,
+        x-roamgate-device: pixel-8-0123,
+      }
+    text: "I/Main: started\nE/Main: boom\n"
+    expect: { status: 204 }
+  - send: { op: phone_result, job: "${logs}", status: done }
+    socket: feed
+  - await_http: logs
+    expect:
+      status: 200
+      json:
+        job:
+          {
+            status: done,
+            text: "I/Main: started\nE/Main: boom\n",
+            file: "{{re:/phone/files/[0-9a-f]{16}\\.txt$}}",
+          }
+        message: Read the logs of net.example.app from Pixel 8.
+  # From a shell: a launch that does not wait.
+  - cli: [phone, launch, net.example.app, --wait, "0"]
+    expect:
+      exit: 75
+      stdout: "{{re:^Still launching on Pixel 8; phone_job \\{job: \"[0-9a-f]{16}\"\\} waits for its result\\.\njob [0-9a-f]{16}: sent\n$}}"
+  - expect_push: "event:phone_job"
+    socket: feed
+    message: { event: phone_job, kind: launch, agent: roamgate phone }

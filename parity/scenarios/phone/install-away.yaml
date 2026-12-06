@@ -1,0 +1,216 @@
+name: an install for a phone that is away waits, survives a restart, and goes to the app when it reconnects
+family: phone
+description: >
+  The Android app says hello on the notification feed with its device and
+  "jobs": true; once it is away, an agent's phone_run install reads the
+  APK (its package and versionCode from the manifest), keeps it by its
+  sha256 and answers at once that the job is queued. The job is in
+  phone/state.json across a restart; the app's next hello gets it as a
+  phone_job event, downloads the APK from /api/phone/apk/<sha256>.apk, says
+  how far it is (phone_status) and reports the result (phone_result,
+  acknowledged once). An agent waiting with phone_job gets the result.
+steps:
+  - login: {}
+  - write:
+      path: app.apk
+      base64: "UEsDBAoAAAAAAAAAIQB2b3/R6AQAAOgEAAATAAAAQW5kcm9pZE1hbmlmZXN0LnhtbAMACADoBAAAAQAcAEgCAAASAAAAAAAAAAAAAABkAAAAAAAAAAAAAAAaAAAANAAAAFIAAABeAAAAcgAAAHwAAACeAAAAsAAAAMQAAADeAAAA8gAAAAgBAAAmAQAARAEAAFQBAACMAQAAoAEAAAsAdgBlAHIAcwBpAG8AbgBDAG8AZABlAAAACwB2AGUAcgBzAGkAbwBuAE4AYQBtAGUAAAANAG0AaQBuAFMAZABrAFYAZQByAHMAaQBvAG4AAAAEAG4AYQBtAGUAAAAIAG0AYQBuAGkAZgBlAHMAdAAAAAMAMQAuADIAAAAPAG4AZQB0AC4AZQB4AGEAbQBwAGwAZQAuAGEAcABwAAAABwBwAGEAYwBrAGEAZwBlAAAACAB1AHMAZQBzAC0AcwBkAGsAAAALAGEAcABwAGwAaQBjAGEAdABpAG8AbgAAAAgAYQBjAHQAaQB2AGkAdAB5AAAACQAuAFMAZQB0AHQAaQBuAGcAcwAAAA0ALgBNAGEAaQBuAEEAYwB0AGkAdgBpAHQAeQAAAA0AaQBuAHQAZQBuAHQALQBmAGkAbAB0AGUAcgAAAAYAYQBjAHQAaQBvAG4AAAAaAGEAbgBkAHIAbwBpAGQALgBpAG4AdABlAG4AdAAuAGEAYwB0AGkAbwBuAC4ATQBBAEkATgAAAAgAYwBhAHQAZQBnAG8AcgB5AAAAIABhAG4AZAByAG8AaQBkAC4AaQBuAHQAZQBuAHQALgBjAGEAdABlAGcAbwByAHkALgBMAEEAVQBOAEMASABFAFIAAACAAQgAGAAAABsCAQEcAgEBDAIBAQMAAQECARAAYAAAAAEAAAD//////////wQAAAAUABQAAwAAAAAAAAD/////AAAAAP////8IAAAQDAAAAP////8BAAAABQAAAAgAAAMFAAAA/////wcAAAAGAAAACAAAAwYAAAACARAAOAAAAAEAAAD//////////wgAAAAUABQAAQAAAAAAAAD/////AgAAAP////8IAAAQGgAAAAMBEAAYAAAAAQAAAP//////////CAAAAAIBEAAkAAAAAQAAAP//////////CQAAABQAFAAAAAAAAAAAAAIBEAA4AAAAAQAAAP//////////CgAAABQAFAABAAAAAAAAAP////8DAAAACwAAAAgAAAMLAAAAAwEQABgAAAABAAAA//////////8KAAAAAgEQADgAAAABAAAA//////////8KAAAAFAAUAAEAAAAAAAAA/////wMAAAAMAAAACAAAAwwAAAACARAAJAAAAAEAAAD//////////w0AAAAUABQAAAAAAAAAAAACARAAOAAAAAEAAAD//////////w4AAAAUABQAAQAAAAAAAAD/////AwAAAA8AAAAIAAADDwAAAAMBEAAYAAAAAQAAAP//////////DgAAAAIBEAA4AAAAAQAAAP//////////EAAAABQAFAABAAAAAAAAAP////8DAAAAEQAAAAgAAAMRAAAAAwEQABgAAAABAAAA//////////8QAAAAAwEQABgAAAABAAAA//////////8NAAAAAwEQABgAAAABAAAA//////////8KAAAAAwEQABgAAAABAAAA//////////8JAAAAAwEQABgAAAABAAAA//////////8EAAAAUEsBAgoDCgAAAAAAAAAhAHZvf9HoBAAA6AQAABMAAAAAAAAAAAAAAKSBAAAAAEFuZHJvaWRNYW5pZmVzdC54bWxQSwUGAAAAAAEAAQBBAAAAGQUAAAAA"
+  - agent: phone_run
+    body: { kind: install, apk_path: "${HOME}/app.apk", agent: Claude }
+    expect:
+      status: 409
+      json:
+        {
+          error: 'no phone has connected: install the Roamgate app on the phone, sign in, and turn on "Let agents install and test apps" in its settings',
+        }
+  - connect: { name: feed, path: /api/notifications/ws }
+  - send:
+      {
+        op: hello,
+        since: null,
+        client: android,
+        device:
+          {
+            id: pixel-8-0123,
+            name: Pixel 8,
+            model: Pixel 8 Pro,
+            sdk: 35,
+            app: "0.9.1",
+            jobs: true,
+          },
+      }
+    socket: feed
+  - expect_push: "event:ready"
+    socket: feed
+  - expect_log: { contains: "phone device connected" }
+  - agent: phone_devices
+    expect:
+      status: 200
+      json:
+        devices:
+          [
+            {
+              id: pixel-8-0123,
+              name: Pixel 8,
+              model: Pixel 8 Pro,
+              sdk: 35,
+              app: "0.9.1",
+              jobs: true,
+              online: true,
+              last_seen: "{{integer}}",
+              pending: 0,
+            },
+          ]
+  - close: {}
+    socket: feed
+  - expect_log: { contains: "notification client disconnected" }
+  # Away: queued at once, with the APK read.
+  - agent: phone_run
+    body: { kind: install, apk_path: app.apk, cwd: "${HOME}", agent: Claude }
+    expect:
+      status: 200
+      json:
+        job:
+          {
+            id: "{{re:^[0-9a-f]{16}$}}",
+            kind: install,
+            device: pixel-8-0123,
+            device_name: Pixel 8,
+            status: queued,
+            apk:
+              {
+                sha256: baac05b9593a7f7b914070b591cd778b99ced39253139c76bf7e6e108525c663,
+                size: 1392,
+                package: net.example.app,
+                version_code: 12,
+                version_name: "1.2",
+                min_sdk: 26,
+                launcher: net.example.app.MainActivity,
+                file_name: app.apk,
+              },
+          }
+        message: "{{re:^Pixel 8 is away: the job is queued and runs when the Roamgate app reconnects, until it expires in 30 min; phone_job \\{job: \"[0-9a-f]{16}\"\\} waits for its result\\.$}}"
+    save: { job: /json/job/id }
+  - agent: phone_run
+    body: { kind: install, apk_path: notes.txt, agent: Claude }
+    expect: { status: 400, json: { error: apk_path must be absolute } }
+  - write: { path: notes.txt, text: "not an APK" }
+  - agent: phone_run
+    body: { kind: install, apk_path: "${HOME}/notes.txt", agent: Claude }
+    expect:
+      { status: 400, json: { error: "this is not an APK (not a zip archive)" } }
+  - assert_file:
+      path: .config/roamgate/phone/state.json
+      json:
+        version: 1
+        devices: [{ id: pixel-8-0123, jobs: true }]
+        jobs: [{ id: "${job}", kind: install, status: queued, agent: Claude }]
+  - assert_file:
+      path: .config/roamgate/phone/apks/baac05b9593a7f7b914070b591cd778b99ced39253139c76bf7e6e108525c663.apk
+      mode: "0600"
+  - restart: {}
+  - login: {}
+  - connect: { name: feed, path: /api/notifications/ws }
+  - send:
+      {
+        op: hello,
+        since: null,
+        client: android,
+        device: { id: pixel-8-0123, name: Pixel 8, jobs: true },
+      }
+    socket: feed
+  - expect_push: "event:phone_job"
+    socket: feed
+    message:
+      {
+        event: phone_job,
+        job: "${job}",
+        kind: install,
+        at: "{{integer}}",
+        expires_at: "{{integer}}",
+        agent: Claude,
+        apk:
+          {
+            url: /api/phone/apk/baac05b9593a7f7b914070b591cd778b99ced39253139c76bf7e6e108525c663.apk,
+            sha256: baac05b9593a7f7b914070b591cd778b99ced39253139c76bf7e6e108525c663,
+            size: 1392,
+            package: net.example.app,
+            version_code: 12,
+            version_name: "1.2",
+            file_name: app.apk,
+          },
+        $exact: true,
+      }
+  - agent: phone_job
+    body: { job: "${job}", wait: "60", agent: Claude }
+    no_wait: waiting
+  - http: GET /api/phone/apk/baac05b9593a7f7b914070b591cd778b99ced39253139c76bf7e6e108525c663.apk
+    expect:
+      status: 200
+      headers:
+        {
+          content-type: application/vnd.android.package-archive,
+          x-roamgate-sha256: baac05b9593a7f7b914070b591cd778b99ced39253139c76bf7e6e108525c663,
+        }
+      body_length: 1392
+  - http: GET /api/phone/apk/baac05b9593a7f7b914070b591cd778b99ced39253139c76bf7e6e108525c663.apk
+    headers: { sec-fetch-site: cross-site }
+    expect: { status: 403 }
+  - http: GET /api/phone/apk/0000000000000000000000000000000000000000000000000000000000000000.apk
+    expect: { status: 404 }
+  - send: { op: phone_status, job: "${job}", stage: downloading }
+    socket: feed
+  - send: { op: phone_status, job: "${job}", stage: dancing }
+    socket: feed
+  - expect_push: "event:phone_status"
+    socket: feed
+    message:
+      { event: phone_status, job: "${job}", error: invalid, $exact: true }
+  - send: { op: phone_status, job: "${job}", stage: awaiting_user }
+    socket: feed
+  - agent: phone_job
+    body: { job: "${job}", wait: "0", agent: Claude }
+    expect:
+      status: 200
+      json:
+        job: { status: running, stage: awaiting_user }
+        message: "{{re:^Still installing on Pixel 8 \\(waiting for the user to confirm on the phone\\); }}"
+  - send: { op: phone_result, job: "${job}", status: done }
+    socket: feed
+  - expect_push: "event:phone_result"
+    socket: feed
+    message: { event: phone_result, job: "${job}", ok: true, $exact: true }
+  - await_http: waiting
+    expect:
+      status: 200
+      json:
+        job: { id: "${job}", status: done, stage: "{{absent}}" }
+        message: Installed net.example.app 1.2 (versionCode 12) on Pixel 8.
+  - send: { op: phone_result, job: "${job}", status: done }
+    socket: feed
+  - expect_push: "event:phone_result"
+    socket: feed
+    message:
+      { event: phone_result, job: "${job}", error: finished, $exact: true }
+  - send: { op: phone_result, job: "0123456789abcdef", status: done }
+    socket: feed
+  - expect_push: "event:phone_result"
+    socket: feed
+    message:
+      {
+        event: phone_result,
+        job: "0123456789abcdef",
+        error: unknown,
+        $exact: true,
+      }
+  - assert_file:
+      path: .config/roamgate/phone/state.json
+      json:
+        jobs:
+          [
+            {
+              id: "${job}",
+              status: done,
+              sent_at: "{{integer}}",
+              finished_at: "{{integer}}",
+            },
+          ]

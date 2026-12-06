@@ -103,6 +103,26 @@ const CALLS: [string, Record<string, unknown>][] = [
   ["work_list", { state: "you", tags: ["a", "b"] }],
   ["work_update", { item: "abcd", state: "verify", ask: "Try it" }],
   ["work_project", { project: "roamgate" }],
+  ["phone_devices", {}],
+  ["phone_install", { apk_path: "/work/app/build/app-debug.apk" }],
+  ["phone_install", { apk_path: "app-debug.apk", device: "Pixel 8", wait: 30 }],
+  ["phone_install", { apk_path: "/x.apk", wait: "12" }],
+  ["phone_install", { apk_path: "/x.apk", wait: -1 }],
+  ["phone_install", { apk_path: "/x.apk", wait: "soon" }],
+  ["phone_install", {}],
+  ["phone_launch", { package: "net.example.app" }],
+  [
+    "phone_launch",
+    { package: "net.example.app", activity: ".SettingsActivity" },
+  ],
+  ["phone_launch", { activity: ".Main" }],
+  ["phone_screenshot", {}],
+  ["phone_screenshot", { device: "pixel-8-0123", wait: 0 }],
+  ["phone_logs", { package: "net.example.app", since: "10m" }],
+  ["phone_logs", { package: 3 }],
+  ["phone_job", { job: "0123abcd" }],
+  ["phone_job", { job: "0123abcd", wait: 100 }],
+  ["phone_job", {}],
 ];
 
 /** A `stop_check` answer each. */

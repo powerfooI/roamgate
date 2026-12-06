@@ -131,6 +131,13 @@
       "description": "a node page's own origin and address, for its home's link (node.page): {public_origin, listen}; written by roamgate node --listen with --public-origin, removed without",
       "status": "typed"
     },
+    "data:phone": {
+      "kind": "data",
+      "used_in": ["crates/roamgate/src/families/standalone/phone.rs"],
+      "format": "dir",
+      "description": "phone jobs: state.json (version 1, the devices that said hello and the jobs, finished ones kept a day), apks/<sha256>.apk and files/<job>.<png|jpg|txt>, deleted a day after their jobs",
+      "status": "typed"
+    },
     "data:profiles": {
       "kind": "data",
       "used_in": ["server/src/config/server-config.ts"],

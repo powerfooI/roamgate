@@ -1248,5 +1248,148 @@ export const MOD_TOOLS: readonly {
       ],
       "additionalProperties": false
     }
+  },
+  {
+    "name": "phone_devices",
+    "command": "phone_devices",
+    "description": "The user's phones that run the Roamgate Android app: id, name, model, Android SDK, whether they allow agent jobs (the app's \"Let agents install and test apps\" setting, off by default), whether they are connected now, and their unfinished jobs. A job for a phone that is away waits until it reconnects (30 minutes at most).",
+    "deferred": true,
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "phone_install",
+    "command": "phone_run",
+    "description": "Install an APK on the user's phone through the Roamgate app, wherever the phone is (no adb, no same Wi-Fi): Roamgate reads the APK where you have it, the phone downloads and checks it, and Android installs it (the first install of an app asks the user to confirm on the phone; updates of apps Roamgate installed go through without a tap from Android 12). Answers the job: status done, refused (the user said no), failed (with the reason), timed_out, or queued/sent/running with a message when the phone is away or still busy (phone_job waits again). The phone shows a notification naming you and the APK.",
+    "deferred": true,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "apk_path": {
+          "type": "string",
+          "description": "The APK, an absolute path on your machine."
+        },
+        "device": {
+          "type": "string",
+          "description": "The phone: its id or name from phone_devices. Leave it out when one phone allows jobs."
+        },
+        "wait": {
+          "type": "number",
+          "description": "Seconds to wait for the phone's result while it is connected (0 to 100). Default 90 for an install (the user may need to tap), 45 otherwise."
+        }
+      },
+      "required": [
+        "apk_path"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "phone_launch",
+    "command": "phone_run",
+    "description": "Start an app on the user's phone through the Roamgate app: its launcher activity, or the activity named. Answers the job as phone_install does.",
+    "deferred": true,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "package": {
+          "type": "string",
+          "description": "The app's package (net.example.app)."
+        },
+        "activity": {
+          "type": "string",
+          "description": "An activity to start instead of the launcher's: a class (.SettingsActivity, net.example.app.SettingsActivity) or a component (net.example.app/.SettingsActivity)."
+        },
+        "device": {
+          "type": "string",
+          "description": "The phone: its id or name from phone_devices. Leave it out when one phone allows jobs."
+        },
+        "wait": {
+          "type": "number",
+          "description": "Seconds to wait for the phone's result while it is connected (0 to 100). Default 90 for an install (the user may need to tap), 45 otherwise."
+        }
+      },
+      "required": [
+        "package"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "phone_screenshot",
+    "command": "phone_run",
+    "description": "A screenshot of the user's phone through the Roamgate app. Android asks the user once per test run to allow screen capture; after that the screenshots come without a tap until the run ends. Answers the job with file: the image, a local file: read it.",
+    "deferred": true,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "device": {
+          "type": "string",
+          "description": "The phone: its id or name from phone_devices. Leave it out when one phone allows jobs."
+        },
+        "wait": {
+          "type": "number",
+          "description": "Seconds to wait for the phone's result while it is connected (0 to 100). Default 90 for an install (the user may need to tap), 45 otherwise."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "phone_logs",
+    "command": "phone_run",
+    "description": "The logs of an app on the user's phone: what the app wrote through Roamgate's debug hook (Android lets an app read only its own logcat, so apps built for testing report to the Roamgate app) and the crash reports Android gave Roamgate as their installer. Answers the job with text (the logs' end) and file (all of them, a local file).",
+    "deferred": true,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "package": {
+          "type": "string",
+          "description": "The app's package (net.example.app)."
+        },
+        "since": {
+          "type": "string",
+          "description": "Only what came after: how long ago (90s, 10m, 2h, 1d) or a time (RFC 3339, or ms since 1970). Default: all the app kept."
+        },
+        "device": {
+          "type": "string",
+          "description": "The phone: its id or name from phone_devices. Leave it out when one phone allows jobs."
+        },
+        "wait": {
+          "type": "number",
+          "description": "Seconds to wait for the phone's result while it is connected (0 to 100). Default 90 for an install (the user may need to tap), 45 otherwise."
+        }
+      },
+      "required": [
+        "package"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "phone_job",
+    "command": "phone_job",
+    "description": "A phone job again: its status, and its result once the phone answered (waits for it while the phone is connected). For a job phone_install, phone_launch, phone_screenshot or phone_logs answered as queued, sent or running.",
+    "deferred": true,
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "job": {
+          "type": "string",
+          "description": "The job's id (8 characters are enough)."
+        },
+        "wait": {
+          "type": "number",
+          "description": "Seconds to wait for the result while the phone is connected (0 to 100, default 100)."
+        }
+      },
+      "required": [
+        "job"
+      ],
+      "additionalProperties": false
+    }
   }
 ];

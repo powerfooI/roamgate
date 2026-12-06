@@ -80,6 +80,7 @@ async fn serve(args: Vec<String>) -> ExitCode {
             "archive" => roamgate::families::archive::cli(&args).await,
             "history" => roamgate::families::history::cli(&args),
             "reviews" => roamgate::reviews_cmd::cli(&args),
+            "phone" => roamgate_agent_client::phone::main(&args).clamp(0, 255) as u8,
             // Hidden: the dogfood deploy's sign-in probe.
             "debug" => roamgate::debug_cmd::cli(&args),
             "voice" => roamgate::families::voice::cli(&args),

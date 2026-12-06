@@ -1179,8 +1179,9 @@ their names, schemas and descriptions from the tool catalog
 `review_resolve`, `review_reopen`, `review_edit`, `review_notify`,
 `agent_message`, `agent_sessions`, `work_update` and `work_list` in the
 prompt's tool list (the delivered prompts name them), `review_open`,
-`review_summary`, `review_threads` and the other `work_*` tools behind tool
-search. Each is one request to the review socket with the body
+`review_summary`, `review_threads`, the other `work_*` tools and the
+[phone jobs](#phone-jobs)' `phone_*` tools behind tool search. Each is
+one request to the review socket with the body
 `roamgate-review` sends for the same command (`comment_id` is `comment`,
 `review` is `session`), the pane under Roamgate's names in a headless claude
 as the client does, `claude_session`, and `via: claude-mod` without `agent`:
@@ -3942,6 +3943,136 @@ instead: the device preference `quietWithAndroidApp` (**Don't send Web Push
 while the Android app is connected** in the settings) skips that browser while
 any `android` client of the feed is connected and heard from within 70 s.
 There is one login, so any such client counts.
+
+### Phone jobs
+
+Agents install, launch, screenshot and read the logs of apps on the user's
+phone through the Roamgate Android app, wherever the phone is: the app's
+notification feed socket (above) carries the jobs, so no adb, no shared
+Wi-Fi and no access to the phone beyond these four actions. The home keeps
+them (`crates/roamgate-phone`, served by the core's
+`families/standalone/phone.rs`); a node has none.
+
+**The device.** The app's hello names its phone:
+
+```json
+{
+  "op": "hello",
+  "since": 41,
+  "client": "android",
+  "device": {
+    "id": "9f1c0a7e5b2d",
+    "name": "Pixel 8",
+    "model": "Pixel 8 Pro",
+    "sdk": 35,
+    "app": "0.9.1",
+    "jobs": true
+  }
+}
+```
+
+`id` is 8 to 64 letters, digits, `-` or `_`, made once per install; `jobs`
+is the app's **Let agents install and test apps** setting, off by default:
+only `true` allows jobs. `{"op":"phone_device","device":{...}}` says it
+again without reconnecting (the setting changed); turning jobs off refuses
+the device's unfinished jobs. A device is online while a feed socket that
+named it is open (the feed's heartbeat drops a silent one); the home
+remembers the last 20 devices.
+
+**A job.** After the hello's `ready`, when an agent makes one, and again on
+each later hello until it ends, the device is sent each unfinished job:
+
+```json
+{
+  "event": "phone_job",
+  "job": "0123456789abcdef",
+  "kind": "install",
+  "at": 1795000000000,
+  "expires_at": 1795001800000,
+  "agent": "Claude in roamgate",
+  "apk": {
+    "url": "/api/phone/apk/<sha256>.apk",
+    "sha256": "<sha256>",
+    "size": 4194304,
+    "package": "net.example.app",
+    "version_code": 12,
+    "version_name": "1.2",
+    "file_name": "app-debug.apk"
+  }
+}
+```
+
+`kind` is `install` (with `apk`), `launch` (`package`, `activity` when
+named: a class `.Settings` or a component `net.example.app/.Settings`;
+else the package's launch intent), `screenshot`, or `logs` (`package`,
+`since` in ms or null). `agent` is who asked, for the phone's notification.
+The app runs a job once however often it is sent (by `job`), and only
+jobs of the socket of the server it signed in to: `apk.url` is a path on
+that origin, never another host.
+
+- Install: `GET /api/phone/apk/<sha256>.apk` with the login cookie, the
+  sha256 and size checked before Android's PackageInstaller
+  (`REQUEST_INSTALL_PACKAGES`, granted once) installs it. The first install
+  of a package shows Android's confirmation, through a notification so it
+  is one tap; from Android 12 an update of a package Roamgate installed
+  needs none (`setRequireUserAction(USER_ACTION_NOT_REQUIRED)`). Every
+  install shows a notification naming the agent and the APK, and the app
+  lists what it installed, with Uninstall.
+- Screenshot: MediaProjection. Android asks the user once per test run;
+  the app keeps the projection for the next screenshots until the user
+  stops it or none came for 10 minutes.
+- Logs: Android lets an app read only its own logcat, so an app under test
+  reports to Roamgate through a small debug hook (a content provider or
+  broadcast it writes to); the app adds the crash reports Android gives it
+  as the installer.
+- Upload, before the result: `PUT /api/phone/jobs/<job>/file` with the
+  cookie and `X-Roamgate-Device: <id>`, a screenshot as `image/png` or
+  `image/jpeg` (20 MiB at most, checked by its signature), logs as UTF-8
+  `text/plain` (4 MiB). 204; 403 another device's job, 404 no such job,
+  409 finished or a job without a file, 413, 415. Again replaces it.
+
+The app says how far it is, `{"op":"phone_status","job":"...","stage":S}`
+with `received`, `downloading`, `installing`, `awaiting_user`,
+`awaiting_consent` or `running` (answered only when refused:
+`{"event":"phone_status","job":"...","error":"unknown"|"finished"|"invalid"}`),
+and ends it with `{"op":"phone_result","job":"...","status":"done"|"refused"|"failed","reason":"..."}`
+(`refused`: the user said no; `failed`: with the reason), answered
+`{"event":"phone_result","job":"...","ok":true}` or with `error`
+`unknown`, `finished` (already ended: drop it), `no_file` (a screenshot or
+logs said done before their upload) or `invalid`. The app keeps a result
+until it is answered and sends it again after a reconnect. A job not
+finished 30 minutes after it was made times out (`timed_out`: "the phone
+stayed away" or "did not finish it"); a connected phone is told
+`{"event":"phone_job_cancel","job":"...","reason":"timed_out"}`.
+
+**The agents' side.** Only the user's own sessions make jobs: the agent
+socket's `phone_devices`, `phone_run` and `phone_job` (no browser RPC
+makes one). `phone_run` takes `kind` and its fields, `device` (an id, its
+start or a name; by default the only phone allowing jobs, or the only one
+of those online) and `wait`; `install`'s `apk_path` is read on the asking
+pane's host (an SSH host's through its connection, 256 MiB at most; 512 MiB
+here), relative to `cwd`, its manifest read for the package, versionCode,
+versionName and launcher activity (refused when it is no APK), and kept by
+its sha256. A run waits for the result while the phone is online, `wait`
+seconds (90 for an install, 45 otherwise, 100 at most, under the clients'
+120 s), and answers at once when it is away: `{job, message}`, the job's
+`status` (`queued`, `sent`, `running` with its `stage`, `done`, `refused`,
+`failed`, `timed_out`), `reason`, and for a done screenshot or logs
+`file`, a path on the asking pane's host (an SSH host gets a copy in
+`~/.cache/roamgate/phone/`), with the logs' last 16 KiB as `text`;
+`message` is one line saying where the job is and how to wait again
+(`phone_job {job}`). The Claude mod's and AGY's tools `phone_devices`,
+`phone_install`, `phone_launch`, `phone_screenshot`, `phone_logs` and
+`phone_job`, and `roamgate phone ...` (exit 75 while a job waits), send
+them.
+
+Storage: `phone/state.json` in the data directory (version 1: the devices
+and the jobs), `phone/apks/<sha256>.apk` and `phone/files/<job>.<ext>`,
+private. Finished jobs and their files go after a day (200 kept at most),
+an APK no kept job needs an hour after it was written; at most 50
+unfinished jobs per device. The `bridge.phone` log scope records each
+device's hello (jobs, pending, refused) and each job queued, finished or
+timed out.
 
 ## SSH transport
 

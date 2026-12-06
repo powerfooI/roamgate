@@ -17,6 +17,12 @@ channels:
         $ref: "#/components/messages/notifications_in_hello"
       notifications_in_ping:
         $ref: "#/components/messages/notifications_in_ping"
+      notifications_in_phone_device:
+        $ref: "#/components/messages/notifications_in_phone_device"
+      notifications_in_phone_result:
+        $ref: "#/components/messages/notifications_in_phone_result"
+      notifications_in_phone_status:
+        $ref: "#/components/messages/notifications_in_phone_status"
       notifications_out_action:
         $ref: "#/components/messages/notifications_out_action"
       notifications_out_notification:
@@ -25,6 +31,14 @@ channels:
         $ref: "#/components/messages/notifications_out_notification_clear"
       notifications_out_pong:
         $ref: "#/components/messages/notifications_out_pong"
+      notifications_out_phone_job:
+        $ref: "#/components/messages/notifications_out_phone_job"
+      notifications_out_phone_job_cancel:
+        $ref: "#/components/messages/notifications_out_phone_job_cancel"
+      notifications_out_phone_result:
+        $ref: "#/components/messages/notifications_out_phone_result"
+      notifications_out_phone_status:
+        $ref: "#/components/messages/notifications_out_phone_status"
       notifications_out_ready:
         $ref: "#/components/messages/notifications_out_ready"
   voice:
@@ -160,6 +174,25 @@ components:
               "op": { "const": "hello" },
               "since": { "type": ["integer", "null"], "minimum": 0 },
               "client": { "type": "string" },
+              "device":
+                {
+                  "description": "The Android app's phone (phone jobs, docs/ARCHITECTURE.md): id, 8 to 64 letters, digits, - or _, made once per install; jobs: the app's Let agents install and test apps setting, off by default (only true turns it on); the others are labels.",
+                  "type": "object",
+                  "required": ["id"],
+                  "properties":
+                    {
+                      "id":
+                        {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9_-]{8,64}$",
+                        },
+                      "name": { "type": "string" },
+                      "model": { "type": "string" },
+                      "sdk": { "type": "integer" },
+                      "app": { "type": "string" },
+                      "jobs": { "type": "boolean" },
+                    },
+                },
               "preferences":
                 {
                   "type": "object",
@@ -182,6 +215,83 @@ components:
           "required": ["op"],
           "properties": { "op": { "const": "ping" } },
           "additionalProperties": false,
+        }
+      x-status: typed
+    notifications_in_phone_device:
+      x-inventory: notifications in phone_device
+      name: phone_device
+      summary: "Received: phone_device (the app's device changed: its agent jobs setting)"
+      payload:
+        {
+          "type": "object",
+          "required": ["op", "device"],
+          "properties":
+            {
+              "op": { "const": "phone_device" },
+              "device":
+                {
+                  "description": "The Android app's phone (phone jobs, docs/ARCHITECTURE.md): id, 8 to 64 letters, digits, - or _, made once per install; jobs: the app's Let agents install and test apps setting, off by default (only true turns it on); the others are labels.",
+                  "type": "object",
+                  "required": ["id"],
+                  "properties":
+                    {
+                      "id":
+                        {
+                          "type": "string",
+                          "pattern": "^[A-Za-z0-9_-]{8,64}$",
+                        },
+                      "name": { "type": "string" },
+                      "model": { "type": "string" },
+                      "sdk": { "type": "integer" },
+                      "app": { "type": "string" },
+                      "jobs": { "type": "boolean" },
+                    },
+                },
+            },
+        }
+      x-status: typed
+    notifications_in_phone_result:
+      x-inventory: notifications in phone_result
+      name: phone_result
+      summary: "Received: phone_result (a job's end; a screenshot's or logs' file is uploaded first)"
+      payload:
+        {
+          "type": "object",
+          "required": ["op", "job", "status"],
+          "properties":
+            {
+              "op": { "const": "phone_result" },
+              "job": { "type": "string" },
+              "status": { "enum": ["done", "refused", "failed"] },
+              "reason": { "type": "string" },
+            },
+        }
+      x-status: typed
+    notifications_in_phone_status:
+      x-inventory: notifications in phone_status
+      name: phone_status
+      summary: "Received: phone_status (how far the phone is with a job)"
+      payload:
+        {
+          "type": "object",
+          "required": ["op", "job", "stage"],
+          "properties":
+            {
+              "op": { "const": "phone_status" },
+              "job": { "type": "string" },
+              "stage":
+                {
+                  "enum":
+                    [
+                      "received",
+                      "downloading",
+                      "installing",
+                      "awaiting_user",
+                      "awaiting_consent",
+                      "running",
+                    ],
+                },
+            },
         }
       x-status: typed
     notifications_out_action:
@@ -263,6 +373,99 @@ components:
               "at": { "type": "integer" },
               "tag": { "type": "string" },
             },
+        }
+      x-status: typed
+    notifications_out_phone_job:
+      x-inventory: notifications out phone_job
+      name: phone_job
+      summary: "Sent: phone_job (a job for this device, after the hello's ready and when an agent makes one; sent again on each hello until it ends)"
+      payload:
+        {
+          "type": "object",
+          "required": ["event", "job", "kind", "at", "expires_at", "agent"],
+          "properties":
+            {
+              "event": { "const": "phone_job" },
+              "job": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
+              "kind": { "enum": ["install", "launch", "screenshot", "logs"] },
+              "at": { "type": "integer" },
+              "expires_at": { "type": "integer" },
+              "agent": { "type": "string" },
+              "apk":
+                {
+                  "type": "object",
+                  "required":
+                    ["url", "sha256", "size", "package", "version_code"],
+                  "properties":
+                    {
+                      "url": { "type": "string" },
+                      "sha256": { "type": "string" },
+                      "size": { "type": "integer" },
+                      "package": { "type": "string" },
+                      "version_code": { "type": "integer" },
+                      "version_name": { "type": "string" },
+                      "file_name": { "type": "string" },
+                    },
+                  "additionalProperties": false,
+                },
+              "package": { "type": "string" },
+              "activity": { "type": "string" },
+              "since": { "type": ["integer", "null"] },
+            },
+          "additionalProperties": false,
+        }
+      x-status: typed
+    notifications_out_phone_job_cancel:
+      x-inventory: notifications out phone_job_cancel
+      name: phone_job_cancel
+      summary: "Sent: phone_job_cancel (a job of this device timed out: drop it)"
+      payload:
+        {
+          "type": "object",
+          "required": ["event", "job", "reason"],
+          "properties":
+            {
+              "event": { "const": "phone_job_cancel" },
+              "job": { "type": "string" },
+              "reason": { "const": "timed_out" },
+            },
+          "additionalProperties": false,
+        }
+      x-status: typed
+    notifications_out_phone_result:
+      x-inventory: notifications out phone_result
+      name: phone_result
+      summary: "Sent: phone_result (the result was taken, or why not: unknown job, finished, no_file before a screenshot's or logs' upload, invalid)"
+      payload:
+        {
+          "type": "object",
+          "required": ["event", "job"],
+          "properties":
+            {
+              "event": { "const": "phone_result" },
+              "job": { "type": "string" },
+              "ok": { "const": true },
+              "error":
+                { "enum": ["unknown", "finished", "no_file", "invalid"] },
+            },
+          "additionalProperties": false,
+        }
+      x-status: typed
+    notifications_out_phone_status:
+      x-inventory: notifications out phone_status
+      name: phone_status
+      summary: "Sent: phone_status (a status not taken: unknown job, finished, invalid stage)"
+      payload:
+        {
+          "type": "object",
+          "required": ["event", "job", "error"],
+          "properties":
+            {
+              "event": { "const": "phone_status" },
+              "job": { "type": "string" },
+              "error": { "enum": ["unknown", "finished", "invalid"] },
+            },
+          "additionalProperties": false,
         }
       x-status: typed
     notifications_out_pong:

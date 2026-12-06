@@ -2331,7 +2331,7 @@ async fn the_skill_and_the_review_open_tool_say_a_review_opens_on_the_branch_aga
 fn the_skill_names_the_mods_tools_those_behind_tool_search_apart() {
     use super::texts::REVIEW_SKILL;
     let named = |text: &str| -> Vec<String> {
-        let re = regex::Regex::new(r"`((?:reviews?|agent)_[a-z_]+)`").unwrap();
+        let re = regex::Regex::new(r"`((?:reviews?|agent|phone)_[a-z_]+)`").unwrap();
         let mut out: Vec<String> = re.captures_iter(text).map(|c| c[1].to_owned()).collect();
         out.sort();
         out
