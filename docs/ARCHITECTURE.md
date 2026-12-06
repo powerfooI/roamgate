@@ -4015,16 +4015,34 @@ that origin, never another host.
   (`REQUEST_INSTALL_PACKAGES`, granted once) installs it. The first install
   of a package shows Android's confirmation, through a notification so it
   is one tap; from Android 12 an update of a package Roamgate installed
-  needs none (`setRequireUserAction(USER_ACTION_NOT_REQUIRED)`). Every
+  needs none (`setRequireUserAction(USER_ACTION_NOT_REQUIRED)` with the
+  `UPDATE_PACKAGES_WITHOUT_USER_ACTION` permission). Every
   install shows a notification naming the agent and the APK, and the app
   lists what it installed, with Uninstall.
 - Screenshot: MediaProjection. Android asks the user once per test run;
   the app keeps the projection for the next screenshots until the user
   stops it or none came for 10 minutes.
 - Logs: Android lets an app read only its own logcat, so an app under test
-  reports to Roamgate through a small debug hook (a content provider or
-  broadcast it writes to); the app adds the crash reports Android gives it
-  as the installer.
+  writes its log to the Roamgate app's content provider
+  `content://net.ts.roamgate.phonelog`: method `log` with the line as the
+  argument (or `insert` with a `text` value). Android names the calling
+  package, so an app writes only its own log, and only packages Roamgate
+  installed for an agent are heard (others get `ok=false`). Each entry is
+  kept with its time in ms; a logs job returns the entries since `since`,
+  the newest 4 MiB. Crash reports the user sends from Android's crash
+  dialog (`ACTION_APP_ERROR`, sent to the installer) go in the same log.
+  On Android 11 and later the app under test declares
+  `<queries><provider android:authorities="net.ts.roamgate.phonelog" /></queries>`
+  in its manifest, then logs with:
+
+  ```kotlin
+  fun roamgateLog(context: Context, line: String) {
+      runCatching {
+          context.contentResolver.call(
+              Uri.parse("content://net.ts.roamgate.phonelog"), "log", line, null)
+      }
+  }
+  ```
 - Upload, before the result: `PUT /api/phone/jobs/<job>/file` with the
   cookie and `X-Roamgate-Device: <id>`, a screenshot as `image/png` or
   `image/jpeg` (20 MiB at most, checked by its signature), logs as UTF-8
