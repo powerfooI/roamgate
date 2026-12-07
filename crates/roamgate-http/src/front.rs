@@ -421,11 +421,20 @@ impl Front {
         let (parts, body) = request.into_parts();
         let path = parts.uri.path().to_owned();
         let method = parts.method.as_str().to_owned();
-        let cross_site = header(&parts.headers, "sec-fetch-site").as_deref() == Some("cross-site");
-
-        // A rendered page's frame, and anything its sandboxed frames ask
-        // for: the core's, before any login.
-        if path.starts_with(RENDERED_PREFIX) || (cross_site && !is_upgrade(&parts)) {
+        // A rendered page's frame, and what its sandboxed frames ask for
+        // off its token (a frame's navigation, a fetch from its opaque
+        // origin): the core's, before any login. The core answers those
+        // with its "not part of this site" page or a 404, never a route.
+        // Any other cross-site request meets the gate: Sec-Fetch-Site is
+        // only a header, and anyone can send it.
+        let target = parts
+            .uri
+            .path_and_query()
+            .map_or(path.as_str(), |target| target.as_str())
+            .to_owned();
+        let stray_frame = !is_upgrade(&parts)
+            && crate::rendered_pages::rendered_stray(&target, &parts.headers).is_some();
+        if path.starts_with(RENDERED_PREFIX) || stray_frame {
             return self.forward(parts, body, client_ip).await;
         }
         if let Some(response) = self.auth.handle_token_login(&parts, &client_ip) {

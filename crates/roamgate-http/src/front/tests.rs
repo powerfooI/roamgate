@@ -294,7 +294,17 @@ async fn rendered_pages_and_cross_site_frames_go_to_the_core_before_the_gate() {
     let setup = setup(true).await;
     for (path, headers) in [
         ("/rendered/token/index.html", vec![]),
-        ("/app.js", vec![("sec-fetch-site", "cross-site")]),
+        (
+            "/app.js",
+            vec![
+                ("sec-fetch-site", "cross-site"),
+                ("sec-fetch-dest", "iframe"),
+            ],
+        ),
+        (
+            "/app.js",
+            vec![("sec-fetch-site", "cross-site"), ("origin", "null")],
+        ),
         ("/api/voice/call/handoff", vec![]),
     ] {
         let response = setup
@@ -539,4 +549,31 @@ async fn the_preferences_frame_is_served_to_a_session_only_with_node_origins() {
         )
         .await;
     assert!(page.headers().get("content-security-policy").is_none());
+}
+
+#[tokio::test]
+async fn a_cross_site_request_that_is_no_rendered_frame_meets_the_gate() {
+    let setup = setup(true).await;
+    for (method, path) in [
+        (
+            "GET",
+            "/api/file/download?workspace_id=w1&scope=filesystem&path=/etc/hostname",
+        ),
+        ("GET", "/api/instance-settings"),
+        (
+            "POST",
+            "/api/file/upload?workspace_id=w1&directory=.git&filename=config",
+        ),
+        ("POST", "/api/node-setup"),
+    ] {
+        let response = setup
+            .front
+            .handle(
+                request(method, path, &[("sec-fetch-site", "cross-site")], ""),
+                "127.0.0.1".into(),
+            )
+            .await;
+        assert_ne!(response.status(), 207, "{method} {path} reached the core");
+        assert_eq!(response.status(), 401, "{method} {path}");
+    }
 }

@@ -23,6 +23,15 @@ steps:
     headers:
       { sec-fetch-site: cross-site, sec-fetch-dest: empty, origin: "null" }
     expect: { status: 404 }
+  # Sec-Fetch-Site is only a header: a cross-site request that is no
+  # frame's (no frame destination, a real origin) meets the login.
+  - http: GET /api/instance-settings
+    headers: { sec-fetch-site: cross-site, sec-fetch-dest: empty }
+    expect: { status: 401 }
+  - http: GET /api/file/download?workspace_id=w1&scope=filesystem&path=/etc/hostname
+    headers:
+      { sec-fetch-site: cross-site, origin: "https://attacker.example" }
+    expect: { status: 401 }
   - http: GET /
     headers: { accept: text/html, sec-fetch-site: none }
     expect: { status: 302, headers: { location: /login } }
