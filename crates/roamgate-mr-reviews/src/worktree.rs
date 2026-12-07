@@ -103,7 +103,9 @@ pub fn fetch_script(clone: &str, source: &str, provider: &str, wants: &[FetchWan
     let mut lines = vec![
         GIT_ENV.to_owned(),
         format!("cd {} || exit 2", sh_quote(clone)),
-        r#"specs=""; nums="""#.to_owned(),
+        // The refspecs are the positional parameters, each quoted once:
+        // a branch name never goes through the shell's parsing again.
+        r#"set --; nums="""#.to_owned(),
     ];
     for want in wants {
         let spec = format!(
@@ -141,7 +143,7 @@ pub fn fetch_script(clone: &str, source: &str, provider: &str, wants: &[FetchWan
                 format!(r#"  echo "HAVE {}""#, want.number),
                 "else".to_owned(),
                 format!(
-                    r#"  specs="$specs {}{base}"; nums="$nums {}""#,
+                    r#"  set -- "$@" {}{base}; nums="$nums {}""#,
                     sh_quote(&spec),
                     want.number
                 ),
@@ -151,9 +153,9 @@ pub fn fetch_script(clone: &str, source: &str, provider: &str, wants: &[FetchWan
         );
     }
     lines.extend([
-        r#"[ -z "$specs" ] && exit 0"#.to_owned(),
+        r#"[ "$#" -eq 0 ] && exit 0"#.to_owned(),
         format!(
-            "if eval git fetch --no-tags --quiet {} $specs >&2; then",
+            r#"if git fetch --no-tags --quiet {} "$@" >&2; then"#,
             sh_quote(source)
         ),
         r#"  for n in $nums; do echo "FETCHED $n"; done"#.to_owned(),
@@ -501,6 +503,28 @@ pub(crate) mod tests {
             number,
             head_sha: head.to_owned(),
             ..FetchWant::default()
+        }
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_target_branch_from_the_forge_never_runs_as_a_command() {
+        // The forge's target branch is the attacker's: a ref name may hold
+        // $( ), backquotes and quotes, and must only ever be a refspec.
+        let f = forge();
+        let clone = f.clone_dir();
+        let marker = f.root.join("ran");
+        for target in [
+            format!("m$(touch {})", marker.display()),
+            format!("m`touch {}`", marker.display()),
+            format!("m\"$(touch {})\"", marker.display()),
+            format!("m'$(touch {})'", marker.display()),
+        ] {
+            let mut asked = want(1, &"f".repeat(40));
+            asked.base_sha = Some("e".repeat(40));
+            asked.target_branch = Some(target.clone());
+            f.run(&fetch_script(&clone, "upstream", "gitlab", &[asked]));
+            assert!(!marker.exists(), "ran from {target:?}");
         }
     }
 
