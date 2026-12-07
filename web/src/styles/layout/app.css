@@ -900,11 +900,11 @@ html:not([data-layout="mobile"])
   }
 
   .body:is(
-      .mobile-view-files,
-      .mobile-view-changes,
-      .mobile-view-commits,
-      .mobile-view-history
-    ) {
+    .mobile-view-files,
+    .mobile-view-changes,
+    .mobile-view-commits,
+    .mobile-view-history
+  ) {
     .workspace-terminal-surface {
       display: none;
     }
