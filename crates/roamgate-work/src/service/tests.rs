@@ -3484,3 +3484,338 @@ async fn an_agent_adds_at_most_60_items_a_minute_the_user_and_updates_never_limi
         .unwrap();
     assert_eq!(service.read(|store| store.items().len()), 63);
 }
+
+/// `share`, as a fake: what it was asked, and what it answers.
+#[derive(Default)]
+struct FakeShare {
+    runs: Mutex<Vec<Vec<String>>>,
+}
+
+impl crate::share::ShareRunner for FakeShare {
+    fn run(&self, args: Vec<String>) -> BoxFuture<'_, (Option<i32>, String)> {
+        let first = self.runs.lock().unwrap().is_empty();
+        self.runs.lock().unwrap().push(args);
+        ready((
+            Some(0),
+            if first {
+                "Published https://share.example/gst2-board/\n\n  passphrase (page:gst2-board): one two three four\n".into()
+            } else {
+                "Updated https://share.example/gst2-board/\n".into()
+            },
+        ))
+    }
+
+    fn available(&self) -> bool {
+        true
+    }
+}
+
+async fn gst2_project(service: &WorkService, root: &std::path::Path) {
+    service
+        .project_set(
+            &p(json!({
+                "name": "gst2",
+                "roots": [root.to_string_lossy()],
+                "coordinator": {"session": "desktop/w32:p1"},
+                "tags": ["video", "caps"],
+            })),
+            &user(),
+        )
+        .await
+        .unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_design_repository_s_rfcs_and_tracking_files_become_items_once() {
+    let kit = setup();
+    let service = &kit.service;
+    let repo = tempfile::tempdir().unwrap();
+    let root = repo.path();
+    std::fs::create_dir_all(root.join("rfcs")).unwrap();
+    std::fs::write(root.join("rfcs/0000-template.md"), "# RFC-0000: Template\n").unwrap();
+    std::fs::write(
+        root.join("rfcs/0053-video.md"),
+        "# RFC-0053: Video elements\n\n- **Status:** accepted 2026-11-11\n\n### D1. Crates\n\n> **Answered 2026-11-11:** \"as gst-plugins-rs\".\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("rfcs/0054-demux.md"),
+        "# RFC-0054: A real demuxer\n\n- **Status:** draft; not built.\n\n- [ ] **D1. First codec.** Which one?\n  - a) H.264\n  - b) AV1\n- [x] **D3. Which decoder.** Pure Rust.\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("gst2-video.md"),
+        "# gst2-video: the first video elements\n\nWhere it stands.\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("gst2-control.md"),
+        "# gst2-control: the control task\n\nPhases.\n",
+    )
+    .unwrap();
+    gst2_project(service, root).await;
+    let dir = root.to_string_lossy().into_owned();
+    // An item pointing to RFC-0054, the video worktree's only item, and
+    // two steps of the control task's worktree.
+    let pointing = service
+        .add(
+            &p(json!({"project": "gst2", "title": "Demux: answer the plan", "state": "done", "links": [{"kind": "decision", "path": "rfcs/0054-demux.md", "id": "D1"}]})),
+            &user(),
+        )
+        .await
+        .unwrap();
+    let video = service
+        .add(
+            &p(json!({"project": "gst2", "title": "Video elements", "state": "done", "links": [{"kind": "branch", "name": "task/video", "root": format!("{dir}/gst2-video")}]})),
+            &user(),
+        )
+        .await
+        .unwrap();
+    let mut steps: Vec<String> = Vec::new();
+    for phase in 1..=2 {
+        let step = service
+            .add(
+                &p(json!({"project": "gst2", "title": format!("Control phase {phase}"), "state": "done", "links": [{"kind": "branch", "name": format!("task/p{phase}"), "root": format!("{dir}/gst2-control")}]})),
+                &user(),
+            )
+            .await
+            .unwrap();
+        steps.push(step.id);
+    }
+
+    let dry = crate::import::import_docs(
+        service,
+        &p(json!({"dir": dir, "project": "gst2", "dry_run": true})),
+    )
+    .await
+    .unwrap();
+    assert!(
+        dry.rfcs
+            .iter()
+            .all(|rfc| rfc.item.is_none() && rfc.action == "add")
+    );
+    assert_eq!(
+        service
+            .list(&p(json!({"project": "gst2"})), None)
+            .await
+            .unwrap()
+            .len(),
+        4
+    );
+
+    let done = crate::import::import_docs(service, &p(json!({"dir": dir, "project": "gst2"})))
+        .await
+        .unwrap();
+    assert!(done.problems.is_empty(), "{:?}", done.problems);
+    let [video_rfc, demux] = &done.rfcs[..] else {
+        panic!("{:?}", done.rfcs)
+    };
+    assert_eq!(video_rfc.title, "RFC-0053: Video elements");
+    assert_eq!((video_rfc.state.as_str(), video_rfc.threads), ("done", 0));
+    assert_eq!(demux.state, "you");
+    assert_eq!(
+        (demux.open.clone(), demux.decided.clone()),
+        (vec!["D1".to_owned()], vec!["D3".to_owned()])
+    );
+    assert_eq!(demux.threads, 1);
+    assert_eq!(demux.linked, std::slice::from_ref(&pointing.id));
+    let demux_item = kit.item(demux.item.as_ref().unwrap());
+    assert_eq!(demux_item.tags[..2], ["rfc", "rfc-0054"]);
+    assert_eq!(demux_item.source.as_deref(), Some("rfcs/0054-demux.md"));
+    // The coordinator's: For you, asked, and nothing to tell it.
+    assert_eq!(demux_item.owner.as_ref().unwrap().session, "desktop/w32:p1");
+    assert!(demux_item.ask.as_deref().unwrap().contains("D1"));
+    let threads = service
+        .threads(&demux_item.id, false)
+        .await
+        .unwrap()
+        .unwrap()
+        .threads;
+    let part = threads
+        .iter()
+        .find(|thread| thread.message("quote").is_some())
+        .unwrap();
+    assert_eq!(part.message("quote"), Some(&json!("D1. First codec.")));
+    assert!(part.comments[0].body.contains("b) AV1"));
+    assert!(has_item_link(&kit.item(&demux_item.id), &pointing.id));
+
+    // Tracking files: the video worktree's item takes its file; the
+    // control task gets a feature item, its phases linked to it.
+    let [control, video_file] = &done.tracking[..] else {
+        panic!("{:?}", done.tracking)
+    };
+    assert_eq!(video_file.item.as_deref(), Some(video.id.as_str()));
+    assert_eq!(video_file.action, "update");
+    assert_eq!(control.action, "add");
+    let mut linked = control.linked.clone();
+    linked.sort();
+    let mut expected = steps.clone();
+    expected.sort();
+    assert_eq!(linked, expected);
+    let feature = kit.item(control.item.as_ref().unwrap());
+    assert_eq!(feature.title, "gst2-control: the control task");
+    assert_eq!(feature.state, "done");
+    // The feature waits for its steps: its subtasks.
+    for step in &steps {
+        assert!(has_item_link(&feature, step));
+    }
+
+    // Again: nothing new.
+    let count = service
+        .list(&p(json!({"project": "gst2"})), None)
+        .await
+        .unwrap()
+        .len();
+    let again = crate::import::import_docs(service, &p(json!({"dir": dir, "project": "gst2"})))
+        .await
+        .unwrap();
+    assert!(
+        again
+            .rfcs
+            .iter()
+            .all(|rfc| rfc.action == "update" && rfc.threads == 0 && rfc.linked.is_empty())
+    );
+    assert!(
+        again
+            .tracking
+            .iter()
+            .all(|file| file.action == "update" && file.linked.is_empty())
+    );
+    assert_eq!(
+        service
+            .list(&p(json!({"project": "gst2"})), None)
+            .await
+            .unwrap()
+            .len(),
+        count
+    );
+}
+
+fn has_item_link(item: &WorkItem, id: &str) -> bool {
+    item.links
+        .iter()
+        .any(|link| matches!(link, WorkLink::Item { id: each } if each == id))
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_shared_board_is_rendered_published_by_hand_then_again_after_changes() {
+    let kit = setup();
+    let service = &kit.service;
+    let repo = tempfile::tempdir().unwrap();
+    gst2_project(service, repo.path()).await;
+    let item = service
+        .add(
+            &p(json!({"project": "gst2", "title": "Ask desktop/w32:p1", "text": "See /tmp/x/plan.md"})),
+            &user(),
+        )
+        .await
+        .unwrap();
+    let runner = Arc::new(FakeShare::default());
+    let share = crate::share::WorkShare::with_delay(
+        service.clone(),
+        kit.dir.path().to_path_buf(),
+        DataContext::new(kit.dir.path(), Platform::current(), None),
+        runner.clone(),
+        std::time::Duration::from_secs(60),
+    );
+    let get = share
+        .rpc("bridge.work.share.get", &p(json!({"project": "gst2"})))
+        .await
+        .unwrap();
+    assert_eq!(get["share"]["enabled"], false);
+    assert_eq!(get["share"]["name"], "gst2-board");
+    assert!(
+        share
+            .rpc("bridge.work.share.publish", &p(json!({"project": "gst2"})))
+            .await
+            .unwrap_err()
+            .message
+            .contains("sharing is off")
+    );
+    assert!(
+        share
+            .rpc(
+                "bridge.work.share.set",
+                &p(json!({"project": "gst2", "access": "password"}))
+            )
+            .await
+            .unwrap_err()
+            .message
+            .contains("password's name")
+    );
+    share
+        .rpc(
+            "bridge.work.share.set",
+            &p(json!({"project": "gst2", "enabled": true, "expires": "7d"})),
+        )
+        .await
+        .unwrap();
+    // Not published yet: a change publishes nothing.
+    share.changed(Some(&item.id));
+    tokio::time::sleep(std::time::Duration::from_secs(120)).await;
+    assert!(runner.runs.lock().unwrap().is_empty());
+
+    let published = share
+        .rpc("bridge.work.share.publish", &p(json!({"project": "gst2"})))
+        .await
+        .unwrap();
+    assert_eq!(published["passphrase"], "one two three four");
+    assert!(!published["output"].as_str().unwrap().contains("one two"));
+    assert_eq!(
+        published["share"]["url"],
+        "https://share.example/gst2-board/"
+    );
+    let folder = share.folder("gst2");
+    let page = std::fs::read_to_string(folder.join(format!("items/{}.html", item.id))).unwrap();
+    assert!(page.contains("Ask an agent session"));
+    assert!(page.contains("See plan.md"));
+    assert!(folder.join("assets/share-board.js").is_file());
+    assert_eq!(
+        runner.runs.lock().unwrap()[0][2..],
+        [
+            "--name",
+            "gst2-board",
+            "--no-comments",
+            "--password-new",
+            "--expires",
+            "7d"
+        ]
+    );
+
+    // Changes after the first publish: one republish, a minute later.
+    share.changed(Some(&item.id));
+    share.changed(Some(&item.id));
+    tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+    assert_eq!(runner.runs.lock().unwrap().len(), 1);
+    tokio::time::sleep(std::time::Duration::from_secs(40)).await;
+    tokio::task::yield_now().await;
+    let runs = runner.runs.lock().unwrap().clone();
+    assert_eq!(runs.len(), 2);
+    assert_eq!(runs[1][2..], ["--name", "gst2-board", "--no-comments"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_import_waits_out_the_limit_on_an_agent_s_new_items() {
+    let kit = setup();
+    let service = &kit.service;
+    let repo = tempfile::tempdir().unwrap();
+    let root = repo.path();
+    std::fs::create_dir_all(root.join("rfcs")).unwrap();
+    for number in 1..=65 {
+        std::fs::write(
+            root.join(format!("rfcs/{number:04}-r.md")),
+            format!("# RFC-{number:04}: Number {number}\n\n- **Status:** draft\n"),
+        )
+        .unwrap();
+    }
+    gst2_project(service, root).await;
+    let done = crate::import::import_docs(
+        service,
+        &p(json!({"dir": root.to_string_lossy(), "project": "gst2", "tracking": false})),
+    )
+    .await
+    .unwrap();
+    assert!(done.problems.is_empty(), "{:?}", done.problems);
+    assert_eq!(done.rfcs.len(), 65);
+    assert!(done.rfcs.iter().all(|rfc| rfc.item.is_some()));
+}

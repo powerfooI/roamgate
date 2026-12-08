@@ -91,6 +91,11 @@ pub async fn handle_work_rpc(
             json!({"found": service.locate(&ids)})
         }
         "bridge.work.adopt" => json!({"item": service.adopt(params, &meta).await?}),
+        // A design repository's RFCs and tracking files, moved onto the
+        // board once (crate::import).
+        "bridge.work.import_docs" => {
+            serde_json::to_value(crate::import::import_docs(service, params).await?).expect("JSON")
+        }
         "bridge.work.check" => serde_json::to_value(service.check().await?).expect("JSON"),
         other => {
             return Err(WorkError::not_found(format!(

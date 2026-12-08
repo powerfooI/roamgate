@@ -7,9 +7,11 @@
 
 pub mod db;
 pub mod deployed;
+pub mod import;
 pub mod model;
 pub mod rpc;
 pub mod service;
+pub mod share;
 pub mod shared;
 pub mod store;
 pub mod tags;

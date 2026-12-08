@@ -2718,6 +2718,86 @@ any other (`howTo`, `agentWorkTools`). The client's `list --all` lists
 every review of the connection, not only the checkout's, and `summary`
 without text reads the overall comment.
 
+### Sharing a board
+
+A project's board can be shared read-only on the user's share site
+(`share`, the static page service on share.thibaultsaunier.com), for a few
+collaborators behind a passphrase or a named shared password
+(`crates/roamgate-work/src/share.rs`, `web/src/components/WorkShareDialog.tsx`,
+the board head's Share button on a project).
+
+- **Settings.** Per project, in `<work>/share.json` (version 1): `enabled`
+  (off by default), `name` (the page's name and link, `<project>-board` by
+  default), `access` (`passphrase`: the page's own, made by its first
+  publish; `password`: a named password, `share password new NAME`),
+  `expires` (`30d`, a date or `never`, 90 days by default), then what the
+  last publish did (`url`, `publishedAt`, `error`, and `applied`, the
+  access and expiry `share` was last given). `bridge.work.share.get`,
+  `.set`, `.render` and `.publish` read and change them, only where the
+  board runs.
+- **Pages.** `render` writes the board (the project and its subprojects)
+  to `<work>/share/<project>/`, whole (a new folder swapped in): an
+  `index.html` by state, by tag and the RFCs (items tagged `rfc`, with
+  their open decisions), one `items/<id>.html` per item (state, tags,
+  dates, the ask, its links, its description, its decisions and threads),
+  and `assets/` (a stylesheet and `share-board.js`). Descriptions and
+  comments are written as Markdown text and drawn in the reader's browser
+  by `share-board.js`, the web app's own renderer and sanitizer
+  (`web/src/markdownRender.ts`, built from `web/src/shareBoard.ts` into
+  `contract/assets/js/share-board.js`); a link to another RFC's file goes
+  to its item's page. No form, no comment box. Threads are nested as
+  `work_list` gives them: an RFC reads as its text, then its decisions,
+  each with its answers.
+- **What stays out.** Every text goes through `share::clean`: secrets
+  (roamgate-base's patterns), session addresses and pane ids (`an agent
+  session`), agent, task and session ids, local paths (relative to one of
+  the project's roots, else the file's name), pasted screenshots (a
+  placeholder; an `https` image stays), owners, workspace tags, and the
+  links that only mean something in Roamgate (reviews, efforts, chats,
+  deploys). The user signs as `owner`, every agent as `agent`.
+- **Publishing.** `publish` renders, then runs `share publish <folder>
+  --name <name> --no-comments` (`ROAMGATE_SHARE_COMMAND` names another
+  program; `share` is looked for on PATH, then in `~/.local/bin` and
+  `~/.cargo/bin`), with `--password-new` or `--password NAME` and
+  `--expires` the first time and then only when they changed (a new
+  `--password-new` would make a new passphrase). The link `share` prints is
+  kept; a passphrase it prints is answered to that call once and kept
+  nowhere. The first publish is the user's: once a project's board was
+  published, a change of one of its items (a push, a review's change through
+  `internal.work.questions_seen`) publishes it again a minute later, one
+  publish for the changes of that minute.
+
+### Importing a design repository
+
+`bridge.work.import_docs {dir, project, rfcs?, tracking?, prefix?,
+dry_run?}` (`crates/roamgate-work/src/import.rs`) moves a design
+repository's documents onto a project's board once, through the board's own
+service, as the project's coordinator when it has one (the items are its,
+and nothing is told to it):
+
+- each RFC (`rfcs/NNNN-*.md`, not `0000-template.md`) becomes an item,
+  `RFC-NNNN: <title>`, tagged `rfc`, `rfc-NNNN` and the project's tags its
+  title names, its description the RFC's text, its source its path. Its
+  `Status:` line's first word settles it (accepted, implemented,
+  superseded, rejected, withdrawn: done); otherwise it is For you when
+  decisions wait (with an ask naming them), else open. Each open decision,
+  `- [ ] **Dn. ...**` or a `### Dn. ...` section without an `> **Answered`
+  line, becomes a thread on its part (its words as they read, the review's
+  `read_words`), asking its question and options; an answered one stays in
+  the text as written. The RFC's item gets an item link to each item that
+  points to its file (a decision or file link): the work it waits for.
+- each tracking file (`<prefix>*.md` at the top, `<project>-` by default)
+  moves into its feature's item: the item linking the file or made from
+  it, else the only item of its worktree (`<dir>/<stem>`: a branch, commit
+  or file link there, its `ws:<stem>` tag, or the file as its source). With
+  none or several, a new item is the feature (titled by the file's
+  heading), and it gets an item link to each of the others, its steps. A
+  feature item's description before the move follows the file's text.
+
+A second run finds every item again (by source, by the file, by the
+words a thread is on) and adds nothing; `dry_run` answers the plan and
+writes nothing. The files themselves are left as they are.
+
 ## Conversation mode
 
 A Claude session can be driven by a long-lived headless `claude -p

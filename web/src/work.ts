@@ -19,8 +19,9 @@ import { TASK_NOTIFICATION_ACTIVATE_EVENT } from "./taskNotifications";
 export function workCall<T = unknown>(
   method: string,
   params: Record<string, unknown> = {},
+  timeoutMs = 30_000,
 ): Promise<T> {
-  return bridge.call(`bridge.work.${method}`, params, 30_000, {
+  return bridge.call(`bridge.work.${method}`, params, timeoutMs, {
     lane: "background",
   });
 }

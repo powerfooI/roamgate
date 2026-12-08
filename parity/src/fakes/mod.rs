@@ -52,6 +52,7 @@ pub const COMMAND_FAKES: &[(&str, &[&str])] = &[
             "xdg-open",
             "open",
             "explorer",
+            "share",
         ],
     ),
     ("fake-rsync", &["rsync"]),

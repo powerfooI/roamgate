@@ -1,8 +1,14 @@
+import {
+  normalizedCheckoutPath,
+  relativePathWithinCheckout,
+} from "./checkoutPaths";
 import type { TerminalReviewAnnotation } from "./annotations";
 import { getShortcutSnapshot } from "./shortcutPreferences";
 import { matchesShortcut, type ShortcutBindings } from "./shortcutBindings";
 import type { Workspace } from "./types";
 import { connectionStorageKey } from "./connectionStorage";
+
+export { relativePathWithinCheckout };
 
 export type InspectorView =
   | "files"
@@ -140,15 +146,6 @@ export const INSPECTOR_INTERNAL_SEPARATOR_SIZE = 8;
 const INSPECTOR_PREFERENCES_PREFIX = "workspaceInspector:";
 const FILE_SELECTION_PREFIX = "workspaceInspectorFile:";
 
-function normalizedCheckoutPath(path: string): string {
-  const normalized = path
-    .trim()
-    .replace(/\\/g, "/")
-    .replace(/\/{2,}/g, "/");
-  if (normalized === "/") return normalized;
-  return normalized.replace(/\/+$/, "");
-}
-
 export function checkoutKeyForWorkspace(workspace: Workspace): string | null {
   const worktree = workspace.worktree;
   if (!worktree) return null;
@@ -218,24 +215,6 @@ export function resolveWorkspaceForScope(
   return workspaces.find(
     (workspace) => checkoutKeyForWorkspace(workspace) === scope.checkoutKey,
   );
-}
-
-export function relativePathWithinCheckout(
-  checkoutPath: string,
-  candidatePath?: string | null,
-): string | undefined {
-  if (!candidatePath) return undefined;
-  const root = normalizedCheckoutPath(checkoutPath);
-  const candidate = normalizedCheckoutPath(candidatePath);
-  if (!root || !candidate) return undefined;
-  if (candidate === root) return "";
-  const prefix = root === "/" ? "/" : `${root}/`;
-  if (!candidate.startsWith(prefix)) return undefined;
-  const relative = candidate.slice(prefix.length);
-  if (!relative || relative.split("/").some((part) => part === "..")) {
-    return undefined;
-  }
-  return relative;
 }
 
 /**

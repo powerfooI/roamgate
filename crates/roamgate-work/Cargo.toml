@@ -21,7 +21,8 @@ rusqlite = { version = "0.43", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
 sha2 = "0.10"
-tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+tokio = { version = "1", features = ["macros", "process", "rt", "sync", "time"] }
+tracing = "0.1"
 unicode-normalization = "0.1"
 
 [dev-dependencies]

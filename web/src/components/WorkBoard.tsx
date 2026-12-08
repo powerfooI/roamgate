@@ -25,6 +25,7 @@ import {
   RefreshCw,
   Rocket,
   Route,
+  Share2,
   X,
 } from "lucide-react";
 import {
@@ -42,6 +43,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { AskCard } from "./AskCard";
+import { WorkShareDialog } from "./WorkShareDialog";
 import { parseAgentAddress } from "../../../shared/agentMessage";
 import type { ReviewThread } from "../../../shared/review";
 import {
@@ -805,6 +807,8 @@ export function useWorkMode({
   };
   /** The head's project picker shows (its button). */
   const [picking, setPicking] = useState(false);
+  /** The project's sharing settings, open. */
+  const [sharing, setSharing] = useState(false);
   /** The scopes, in the picker's order. */
   const projectChoices = useMemo(
     () => workProjectChoices(projects, boardItems),
@@ -1780,6 +1784,24 @@ export function useWorkMode({
           <span className="work-draft-dot" aria-hidden="true" />
         ) : null}
       </button>
+      {scope ? (
+        <button
+          type="button"
+          className="assistant-icon-button"
+          aria-label={`Share ${projectName(scope)}'s board`}
+          title={`Share ${projectName(scope)}'s board read-only on the share site`}
+          aria-pressed={sharing}
+          onClick={() => setSharing(true)}
+        >
+          <Share2 size={16} />
+        </button>
+      ) : null}
+      <WorkShareDialog
+        open={sharing}
+        project={scope}
+        projectName={scope ? projectName(scope) : ""}
+        onClose={() => setSharing(false)}
+      />
       {mobile ? null : (
         <button
           type="button"

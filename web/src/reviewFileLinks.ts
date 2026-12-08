@@ -1,5 +1,5 @@
-import { relativePathWithinCheckout } from "./workspaceResource";
-import { resolveWorkspaceMarkdownPath } from "./workspaceFileUrl";
+import { relativePathWithinCheckout } from "./checkoutPaths";
+import { resolveWorkspaceMarkdownPath } from "./markdownPaths";
 
 /**
  * The files a review comment names, as links Roamgate opens in Files: a

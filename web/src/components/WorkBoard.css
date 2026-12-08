@@ -829,3 +829,28 @@ button.work-link-open:focus-visible {
 .assistant-panel.is-mobile .work-threads-panel {
   width: 100%;
 }
+
+/* A project's sharing settings (WorkShareDialog). */
+.work-share-dialog .work-share-note {
+  margin: 0 0 0.6rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.work-share-dialog .work-share-toggle {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5rem;
+}
+.work-share-dialog .work-share-status {
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.work-share-dialog .work-share-status p {
+  margin: 0.3rem 0;
+}
+.work-share-dialog .work-share-error {
+  color: var(--danger);
+}
+.work-share-dialog .work-share-passphrase code {
+  user-select: all;
+}

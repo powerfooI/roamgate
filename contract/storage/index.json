@@ -268,7 +268,14 @@
         "crates/roamgate-work/src/store.rs"
       ],
       "format": "dir",
-      "description": "the Work board: work.sqlite (its projects and items, a row each written per change), history.jsonl, and work.json.migrated-<date>, the work.json of before kept as a backup once moved in (ROAMGATE_WORK_DIR)",
+      "description": "the Work board: work.sqlite (its projects and items, a row each written per change), history.jsonl, and work.json.migrated-<date>, the work.json of before kept as a backup once moved in; share.json and share/ for the boards shared on the share site (ROAMGATE_WORK_DIR)",
+      "status": "inventoried"
+    },
+    "data:work-share": {
+      "kind": "data",
+      "used_in": ["crates/roamgate-work/src/share.rs"],
+      "format": "dir",
+      "description": "<work>/share/<project>/: a shared board's static pages (index.html, items/<id>.html, assets/), written whole before each publish",
       "status": "inventoried"
     },
     "file:activity.sqlite": {
@@ -521,6 +528,12 @@
         "server/src/cli/reviews.ts"
       ],
       "description": "see data:settings.json (the CLI resolves it on its own)",
+      "status": "inventoried"
+    },
+    "file:share.json": {
+      "kind": "file",
+      "used_in": ["crates/roamgate-work/src/share.rs"],
+      "description": "<work>/share.json: each project's share settings ({version: 1, projects: {<id>: {enabled, name, access passphrase|password, password?, expires, url?, publishedAt?, error?, applied?}}}); a passphrase is never kept",
       "status": "inventoried"
     },
     "file:snapshot.db": {

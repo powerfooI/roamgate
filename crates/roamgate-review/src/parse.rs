@@ -30,10 +30,6 @@ re!(AGENT_NAME, r"^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$");
 re!(SHA, r"^[0-9a-f]{7,64}$");
 re!(TREE, r"^[0-9a-f]{40,64}$");
 re!(STEP, r"^[0-9A-Za-z][0-9A-Za-z_-]{0,63}$");
-re!(LINK, r"!?\[([^\]]*)\]\([^)]*\)");
-re!(HEADING, r"(?m)^\s{0,3}(?:#{1,6}|>+)\s+");
-re!(LIST, r"(?m)^\s*(?:[-*+]|[0-9]+[.)])\s+(?:\[[ xX]\]\s+)?");
-re!(MARKS, r"\*\*|__|[*`]");
 re!(CONTROL, r"[\x00-\x08\x0b-\x1f\x7f-\u{9f}]");
 re!(SPACES, r"[\s\u{feff}]+");
 re!(TABS_SPACES, r"[ \t]+");
@@ -137,13 +133,7 @@ pub fn body_limit(anchor: &ReviewAnchor, first: bool) -> usize {
 }
 
 /// Words as they read once a comment's Markdown is drawn (readWords).
-pub fn read_words(markdown: &str) -> String {
-    let text = LINK.replace_all(markdown, "$1");
-    let text = HEADING.replace_all(&text, "");
-    let text = LIST.replace_all(&text, "");
-    let text = MARKS.replace_all(&text, "");
-    text.replace('|', " ")
-}
+pub use roamgate_work::text::read_words;
 
 fn loose_words(text: &str) -> String {
     trim(&SPACES.replace_all(text, " ")).to_lowercase()

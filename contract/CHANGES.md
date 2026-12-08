@@ -6,6 +6,31 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.94
+
+inventory: 138d216537908e5f57278e4f8aedba57b32c347656a27eafcf89b221051de323
+
+A project's Work board can be shared read-only on the user's share site,
+and a design repository's RFCs and tracking files moved onto the board
+(docs/ARCHITECTURE.md, "Sharing a board" and "Importing a design
+repository").
+
+- rpc `bridge.work.share.get`, `bridge.work.share.set`,
+  `bridge.work.share.render` and `bridge.work.share.publish`: a project's
+  share settings (on or off, the page's name, a passphrase or a named
+  password, the expiry), its pages written to `<work>/share/<project>/`,
+  and `share publish` run now (its passphrase, when one is made, answered
+  once). Served only where the board runs. Family: work.
+- rpc `bridge.work.import_docs`: the RFCs (`rfcs/NNNN-*.md`) and the
+  tracking files (`<project>-*.md`) of a repository as items, their open
+  decisions as threads on their parts, idempotent by source; `dry_run`
+  plans only. Family: work.
+- storage `file:share.json` and `data:work-share` under `data:work`.
+- env `ROAMGATE_SHARE_COMMAND` (legacy `HERDR_GUI_SHARE_COMMAND`); exec
+  `program share`.
+- assets `js/share-board.js`, the shared pages' script (the web app's
+  Markdown renderer, built from `web/src/shareBoard.ts`).
+
 ## 1.93
 
 inventory: 6afc889eb9a099f26a624a16c13505845116339737fe2b8362936eb5237c8852

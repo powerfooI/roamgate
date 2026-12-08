@@ -670,6 +670,11 @@ impl WorkService {
         }
     }
 
+    /// Now, as the board dates its changes (ISO 8601).
+    pub fn now_iso(&self) -> String {
+        self.now()
+    }
+
     fn push(&self, push: WorkPush) {
         self.deps().publish(push);
     }
@@ -1078,7 +1083,7 @@ impl WorkService {
     }
 
     /// The tags an item given none gets by itself, from its words.
-    fn auto_tags(&self, project: &WorkProject, words: &str) -> Vec<String> {
+    pub(crate) fn auto_tags(&self, project: &WorkProject, words: &str) -> Vec<String> {
         let mut counts: Vec<(String, usize)> = Vec::new();
         self.read(|store| {
             for item in store.items() {
@@ -1941,6 +1946,57 @@ impl WorkService {
                 json!({"work": {"item": item.id}}),
             )
             .await
+    }
+
+    /// A thread on a part of an item's description (the words `quote`
+    /// reads), as `review_add` with `on_comment` makes one; None when the
+    /// item has no description, or a thread on those words is there.
+    pub async fn comment_on_part(
+        &self,
+        item: &str,
+        quote: &str,
+        text: &str,
+        meta: &WorkMeta,
+    ) -> WorkResult<Option<ReviewThread>> {
+        let item = self.item_of(Some(&Value::String(item.to_owned())))?;
+        let reviews = self.reviews()?;
+        let Some(snapshot) = self.threads(&item.id, false).await? else {
+            return Ok(None);
+        };
+        let Some(description) = work_description_thread(&snapshot.threads, &item.created_at) else {
+            return Ok(None);
+        };
+        let Some(comment) = description.comments.first() else {
+            return Ok(None);
+        };
+        let quote = js_trim(&crate::text::read_words(quote)).to_owned();
+        if quote.is_empty() {
+            return Err(WorkError::invalid("quote the words of the part"));
+        }
+        let taken = snapshot.threads.iter().any(|thread| {
+            thread.message("comment").and_then(Value::as_str) == Some(comment.id.as_str())
+                && thread.message("quote").and_then(Value::as_str) == Some(quote.as_str())
+        });
+        if taken {
+            return Ok(None);
+        }
+        let author = if meta.by == By::User {
+            REVIEW_USER.to_owned()
+        } else {
+            agent_name_of(meta)
+        };
+        reviews
+            .add_thread(
+                &snapshot.session.id,
+                &author,
+                text,
+                json!({
+                    "work": {"item": item.id},
+                    "message": {"thread": description.id, "comment": comment.id, "quote": quote},
+                }),
+            )
+            .await
+            .map(Some)
     }
 
     /// A thread by its id (or a comment's), with the review it is in.

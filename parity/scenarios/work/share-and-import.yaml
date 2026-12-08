@@ -1,0 +1,163 @@
+name: a project's board is shared read-only on the share site, and a design repository's RFCs and tracking files become its items
+family: work
+description: >
+  Sharing is per project: its settings (off by default, the page named
+  after the project, a passphrase, 90 days), its pages written to
+  <work>/share/<project>/ with nothing private in them, and `share publish`
+  run by hand, its passphrase answered once and never kept. The import
+  makes each RFC an item (its open decisions threads on their parts) and
+  moves each tracking file into its feature's item, once: a second run adds
+  nothing.
+covers:
+  - rpc:bridge.work.share.get
+  - rpc:bridge.work.share.set
+  - rpc:bridge.work.share.render
+  - rpc:bridge.work.share.publish
+  - rpc:bridge.work.import_docs
+  - env:ROAMGATE_SHARE_COMMAND
+  - env:HERDR_GUI_SHARE_COMMAND
+server:
+  # The share program: ROAMGATE_SHARE_COMMAND wins over its legacy name.
+  env:
+    ROAMGATE_SHARE_COMMAND: share
+    HERDR_GUI_SHARE_COMMAND: "${ROOT}/no-such-share"
+  fakes:
+    share:
+      rules:
+        - args_match: "^publish "
+          stdout: "Published https://share.example/gst2-board/\n  name: gst2-board  access: password (page:gst2-board)  expires: 2027-01-07  comments: off  state: live\n\n  passphrase (page:gst2-board): one two three four\n  Shown once: keep it in Bitwarden.\n"
+  files:
+    "${ROOT}/design/rfcs/0000-template.md": { text: "# RFC-0000: Template\n" }
+    "${ROOT}/design/rfcs/0054-demux.md":
+      {
+        text: "# RFC-0054: A real demuxer\n\n- **Status:** draft; not built.\n\n- [ ] **D1. First codec.** Which one?\n  - a) H.264\n  - b) AV1\n- [x] **D3. Which decoder.** Pure Rust.\n",
+      }
+    "${ROOT}/design/gst2-video.md":
+      { text: "# gst2-video: the first video elements\n\nWhere it stands.\n" }
+steps:
+  - login: {}
+  - connect: {}
+  - call: bridge.work.project.set
+    params: { name: gst2, roots: ["${ROOT}/design"] }
+    reply: { project: { id: gst2 } }
+  - call: bridge.work.add
+    params:
+      project: gst2
+      title: Video elements, asked by desktop/w32:p1
+      text: "The plan: ${ROOT}/design/gst2-video.md"
+      links:
+        - { kind: branch, name: task/video, root: "${ROOT}/design/gst2-video" }
+        - { kind: decision, path: rfcs/0054-demux.md, id: D1 }
+    save: { video: /result/item/id }
+
+  # Off until turned on; the page is named after the project.
+  - call: bridge.work.share.get
+    params: { project: gst2 }
+    reply:
+      share:
+        {
+          project: gst2,
+          enabled: false,
+          name: gst2-board,
+          access: passphrase,
+          expires: 90d,
+          url: "{{absent}}",
+        }
+      available: true
+  - call: bridge.work.share.publish
+    params: { project: gst2 }
+    error: { message: "{{contains:sharing is off for gst2}}" }
+  - call: bridge.work.share.set
+    params: { project: gst2, access: password }
+    error: { message: "{{contains:password's name}}" }
+  - call: bridge.work.share.set
+    params: { project: gst2, enabled: true, expires: 30d }
+    reply: { share: { enabled: true, expires: 30d } }
+
+  # The pages, nothing private in them.
+  - call: bridge.work.share.render
+    params: { project: gst2 }
+    reply: { items: 1 }
+    save: { folder: /result/folder }
+  - assert_file:
+      path: "${folder}/index.html"
+      text_contains: ["By state", "By tag"]
+  - assert_file:
+      path: "${folder}/items/${video}.html"
+      text_contains: ["asked by an agent session", "The plan: gst2-video.md"]
+  - assert_file: { path: "${folder}/assets/share-board.js" }
+
+  # Published by hand: the passphrase answered once, never kept.
+  - call: bridge.work.share.publish
+    params: { project: gst2 }
+    reply:
+      share:
+        {
+          url: "https://share.example/gst2-board/",
+          applied: { access: passphrase, expires: 30d },
+          error: "{{absent}}",
+        }
+      passphrase: one two three four
+  - fake_calls:
+      program: share
+      argv_match: "^publish .*/share/gst2 --name gst2-board --no-comments --password-new --expires 30d$"
+      count: 1
+  - assert_file:
+      path: "${DATA}/work/share.json"
+      text_contains: ["https://share.example/gst2-board/"]
+  - sh: "! grep -q 'one two three four' '${DATA}/work/share.json'"
+
+  # The import: planned, then done, then done again with nothing new.
+  - call: bridge.work.import_docs
+    params: { dir: "${ROOT}/design", project: gst2, dry_run: true }
+    reply:
+      dry_run: true
+      rfcs:
+        [
+          {
+            file: rfcs/0054-demux.md,
+            action: add,
+            state: you,
+            open: [D1],
+            decided: [D3],
+          },
+        ]
+      tracking: [{ file: gst2-video.md, action: update, item: "${video}" }]
+      problems: []
+  - call: bridge.work.import_docs
+    params: { dir: "${ROOT}/design", project: gst2 }
+    reply:
+      dry_run: false
+      rfcs:
+        [
+          {
+            title: "RFC-0054: A real demuxer",
+            action: add,
+            threads: 1,
+            linked: ["${video}"],
+            tags: { $contains: [rfc, rfc-0054] },
+          },
+        ]
+      tracking: [{ action: update, item: "${video}" }]
+    save: { rfc: /result/rfcs/0/item }
+  - call: bridge.work.threads
+    params: { item: "${rfc}" }
+    reply:
+      snapshot:
+        threads:
+          {
+            $contains:
+              [
+                {
+                  anchor: { message: { quote: D1. First codec. } },
+                  resolved: false,
+                },
+              ],
+          }
+  - call: bridge.work.import_docs
+    params: { dir: "${ROOT}/design", project: gst2 }
+    reply:
+      rfcs: [{ action: update, threads: 0, linked: [] }]
+      tracking: [{ action: update, linked: [] }]
+  - call: bridge.work.board
+    reply: { items: { $len: 2 } }

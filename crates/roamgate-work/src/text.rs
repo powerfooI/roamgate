@@ -205,6 +205,24 @@ fn parse_date_text(text: &str) -> Option<i64> {
     None
 }
 
+static WORDS_LINK: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"!?\[([^\]]*)\]\([^)]*\)").unwrap());
+static WORDS_HEADING: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s{0,3}(?:#{1,6}|>+)\s+").unwrap());
+static WORDS_LIST: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\s*(?:[-*+]|[0-9]+[.)])\s+(?:\[[ xX]\]\s+)?").unwrap());
+static WORDS_MARKS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\*\*|__|[*`]").unwrap());
+
+/// Words as they read once a comment's Markdown is drawn (readWords): what
+/// a thread on a part of a comment quotes.
+pub fn read_words(markdown: &str) -> String {
+    let text = WORDS_LINK.replace_all(markdown, "$1");
+    let text = WORDS_HEADING.replace_all(&text, "");
+    let text = WORDS_LIST.replace_all(&text, "");
+    let text = WORDS_MARKS.replace_all(&text, "");
+    text.replace('|', " ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

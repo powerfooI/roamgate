@@ -24,6 +24,13 @@
       "crates/roamgate-http/src/rendered_pages/html.rs"
     ]
   },
+  "js/share-board.js": {
+    "kind": "page script, built from web/src (bun run build:assets)",
+    "tags": [],
+    "used_by": [
+      "crates/roamgate-work/src/share/render.rs"
+    ]
+  },
   "ps1/herdr-bridge.ps1": {
     "kind": "PowerShell run on a Windows host, a template when it has tags",
     "tags": [

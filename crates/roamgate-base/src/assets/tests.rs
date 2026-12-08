@@ -240,3 +240,13 @@ fn the_rendered_helper_is_the_built_file_and_safe_in_a_script_tag() {
         std::fs::read_to_string(assets_dir().join("js/rendered-helper.js")).unwrap()
     );
 }
+
+#[test]
+fn the_share_board_script_is_the_built_file() {
+    // Built from web/src/shareBoard.ts like the rendered helper; written
+    // as a file next to a shared board's pages.
+    assert_eq!(
+        SHARE_BOARD_JS,
+        std::fs::read_to_string(assets_dir().join("js/share-board.js")).unwrap()
+    );
+}

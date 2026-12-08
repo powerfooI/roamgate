@@ -21,6 +21,8 @@ use serde_json::Value;
 pub const LOGIN_HTML_TEMPLATE: &str = include_str!("../../../contract/assets/html/login.html");
 /// contract/assets/js/rendered-helper.js
 pub const RENDERED_HELPER_JS: &str = include_str!("../../../contract/assets/js/rendered-helper.js");
+/// contract/assets/js/share-board.js
+pub const SHARE_BOARD_JS: &str = include_str!("../../../contract/assets/js/share-board.js");
 /// contract/assets/ps1/herdr-bridge.ps1
 pub const HERDR_BRIDGE_PS1: &str = include_str!("../../../contract/assets/ps1/herdr-bridge.ps1");
 /// contract/assets/ps1/herdr-probe.ps1
@@ -135,6 +137,7 @@ pub const WORKTREE_STATE_SH: &str = include_str!("../../../contract/assets/sh/wo
 pub const ASSET_TEXTS: &[(&str, &str)] = &[
     ("html/login.html", LOGIN_HTML_TEMPLATE),
     ("js/rendered-helper.js", RENDERED_HELPER_JS),
+    ("js/share-board.js", SHARE_BOARD_JS),
     ("ps1/herdr-bridge.ps1", HERDR_BRIDGE_PS1),
     ("ps1/herdr-probe.ps1", HERDR_PROBE_PS1),
     ("ps1/list-directory.ps1", LIST_DIRECTORY_PS1),

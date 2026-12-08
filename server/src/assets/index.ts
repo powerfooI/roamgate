@@ -12,6 +12,9 @@ import LOGIN_HTML_FILE from "../../../contract/assets/html/login.html" with {
 import RENDERED_HELPER_JS from "../../../contract/assets/js/rendered-helper.js" with {
   type: "text",
 };
+import SHARE_BOARD_JS from "../../../contract/assets/js/share-board.js" with {
+  type: "text",
+};
 import HERDR_BRIDGE_PS1 from "../../../contract/assets/ps1/herdr-bridge.ps1" with {
   type: "text",
 };
@@ -174,6 +177,7 @@ export {
   VOICE_MODELS,
   LOGIN_HTML_TEMPLATE,
   RENDERED_HELPER_JS,
+  SHARE_BOARD_JS,
   HERDR_BRIDGE_PS1,
   HERDR_PROBE_PS1,
   LIST_DIRECTORY_PS1,
@@ -229,6 +233,7 @@ export {
 export const ASSET_TEXTS: Record<string, string> = {
   "html/login.html": LOGIN_HTML_TEMPLATE,
   "js/rendered-helper.js": RENDERED_HELPER_JS,
+  "js/share-board.js": SHARE_BOARD_JS,
   "ps1/herdr-bridge.ps1": HERDR_BRIDGE_PS1,
   "ps1/herdr-probe.ps1": HERDR_PROBE_PS1,
   "ps1/list-directory.ps1": LIST_DIRECTORY_PS1,
