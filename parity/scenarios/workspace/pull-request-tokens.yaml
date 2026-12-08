@@ -1,4 +1,4 @@
-name: the PR card gives the environment's GitLab token only to glab's default host
+name: the PR card gives the environment's forge tokens only to the CLI's configured host
 family: git
 description: >
   The server's environment has a GITLAB_TOKEN, which is for glab's default
@@ -6,19 +6,46 @@ description: >
   (code.example.com) is looked up with the token removed from every glab
   call; one on the default host gets it for the calls that ask that host,
   never for the discovery calls (version, default host, host listing).
+  Its GH_TOKEN is for gh's configured host, GH_HOST (ghe.example): a
+  checkout on github.com is looked up without it, one on ghe.example with
+  it for the calls that ask that host. Without GH_HOST, the configured
+  host is github.com, whose calls then get it.
 server:
   env:
     GITLAB_TOKEN: glpat-parity-env
-    PARITY_FAKE_ENV_KEYS: GITLAB_TOKEN
+    GH_TOKEN: ghp-parity-env
+    GH_HOST: ghe.example
+    PARITY_FAKE_ENV_KEYS: GITLAB_TOKEN,GH_TOKEN
   herdr:
     workspaces:
-      [{ workspace_id: w1, label: other }, { workspace_id: w2, label: main }]
+      [
+        { workspace_id: w1, label: other },
+        { workspace_id: w2, label: main },
+        { workspace_id: w3, label: hub },
+        { workspace_id: w4, label: enterprise },
+      ]
     panes:
       [
         { pane_id: p1, workspace_id: w1, cwd: "${ROOT}/other", focused: true },
         { pane_id: p2, workspace_id: w2, cwd: "${ROOT}/main" },
+        { pane_id: p3, workspace_id: w3, cwd: "${ROOT}/hub" },
+        { pane_id: p4, workspace_id: w4, cwd: "${ROOT}/enterprise" },
       ]
   fakes:
+    gh:
+      rules:
+        - { args: [--version], stdout: "gh version 2.60.0\n" }
+        - {
+            args_prefix: [auth, status, --json, hosts],
+            stdout: "ghe.example\n",
+          }
+        - { args_prefix: [auth, status, --hostname], stdout: "ok\n" }
+        - args_match: "repos/team/project$"
+          http_headers: { content-type: application/json }
+          body: { full_name: team/project, fork: false }
+        - args_match: "repos/team/project/pulls\\?"
+          http_headers: { content-type: application/json }
+          body: []
     glab:
       rules:
         - { args: [--version], stdout: "glab 1.80.0\n" }
@@ -28,6 +55,7 @@ server:
             args: [auth, status, --all],
             stdout: "code.example.com\n  authenticated\n",
           }
+        - { args: [auth, status, --hostname, ghe.example], exit: 1 }
         - { args_prefix: [auth, status, --hostname], stdout: "ok\n" }
         - args_match: "projects/team%2Fproject$"
           http_headers: { content-type: application/json }
@@ -37,12 +65,14 @@ server:
           body: []
 steps:
   - sh: |
-      for name in other main; do
+      for name in other main hub enterprise; do
         git init -q $name && git -C $name commit -q --allow-empty -m one &&
         git -C $name checkout -q -b feature
       done
       git -C other remote add origin https://code.example.com/team/project.git
       git -C main remote add origin https://gitlab.example.com/team/project.git
+      git -C hub remote add origin https://github.com/team/project.git
+      git -C enterprise remote add origin https://ghe.example/team/project.git
   - login: {}
   - connect: {}
   - call: git.pull_request
@@ -77,3 +107,52 @@ steps:
       argv_match: "^(--version|config get host|auth status --all)"
       where: { env: { GITLAB_TOKEN: "{{present}}" } }
       count: 0
+  # gh: the environment's GitHub token is GH_HOST's, not github.com's.
+  - call: git.pull_request
+    params: { workspace_id: w3 }
+    reply: { state: no_match, provider: github }
+  - fake_calls:
+      program: gh
+      argv_match: "--hostname github.com"
+      where: { env: { GH_HOST: ghe.example } }
+      min: 3
+  - fake_calls:
+      program: gh
+      argv_match: "--hostname github.com"
+      where: { env: { GH_TOKEN: "{{present}}" } }
+      count: 0
+  - call: git.pull_request
+    params: { workspace_id: w4 }
+    reply: { state: no_match, provider: github }
+  - fake_calls:
+      program: gh
+      argv_match: "--hostname ghe.example"
+      min: 3
+  - fake_calls:
+      program: gh
+      argv_match: "--hostname ghe.example"
+      where: { env: { GH_TOKEN: "{{absent}}" } }
+      count: 0
+  # gh's discovery calls (version, host listing) never get it.
+  - fake_calls:
+      program: gh
+      argv_match: "^(--version|auth status --json)"
+      min: 2
+  - fake_calls:
+      program: gh
+      argv_match: "^(--version|auth status --json)"
+      where: { env: { GH_TOKEN: "{{present}}" } }
+      count: 0
+  # Without GH_HOST, github.com is gh's configured host: its calls get it.
+  - restart: { env: { GH_HOST: "" } }
+  - login: {}
+  - connect: {}
+  # refresh: past the card's cached answer.
+  - call: git.pull_request
+    params: { workspace_id: w3, refresh: true }
+    reply: { state: no_match, provider: github }
+  - fake_calls:
+      program: gh
+      argv_match: "--hostname github.com"
+      where: { env: { GH_TOKEN: ghp-parity-env } }
+      min: 3

@@ -6,8 +6,8 @@ description: >
   APK (its package and versionCode from the manifest), keeps it by its
   sha256 and answers at once that the job is queued. The job is in
   phone/state.json across a restart; the app's next hello gets it as a
-  phone_job event, downloads the APK from /api/phone/apk/<sha256>.apk, says
-  how far it is (phone_status) and reports the result (phone_result,
+  phone_job event, downloads the APK from /api/phone/apk/<sha256>.apk (HEAD:
+  its headers only), says how far it is (phone_status) and reports the result (phone_result,
   acknowledged once). An agent waiting with phone_job gets the result.
 steps:
   - login: {}
@@ -156,6 +156,23 @@ steps:
     headers: { sec-fetch-site: cross-site }
     expect: { status: 403 }
   - http: GET /api/phone/apk/0000000000000000000000000000000000000000000000000000000000000000.apk
+    expect: { status: 404 }
+  # HEAD: the same headers (the APK's length among them), no body.
+  - http: HEAD /api/phone/apk/baac05b9593a7f7b914070b591cd778b99ced39253139c76bf7e6e108525c663.apk
+    expect:
+      status: 200
+      headers:
+        {
+          content-type: application/vnd.android.package-archive,
+          content-length: "1392",
+          cache-control: no-store,
+          x-roamgate-sha256: baac05b9593a7f7b914070b591cd778b99ced39253139c76bf7e6e108525c663,
+        }
+      body_length: 0
+  - http: HEAD /api/phone/apk/baac05b9593a7f7b914070b591cd778b99ced39253139c76bf7e6e108525c663.apk
+    headers: { sec-fetch-site: cross-site }
+    expect: { status: 403 }
+  - http: HEAD /api/phone/apk/0000000000000000000000000000000000000000000000000000000000000000.apk
     expect: { status: 404 }
   - send: { op: phone_status, job: "${job}", stage: downloading }
     socket: feed

@@ -11,12 +11,15 @@ description: >
   another machine's browser stays. `?stay=home` keeps the browser on the
   home for its session (a cookie, the address without it). A page that
   stops answering is not sent to any more (contract/wire/node-link.md,
-  node.page; docs/ARCHITECTURE.md, Node pages).
+  node.page; docs/ARCHITECTURE.md, Node pages). With
+  ROAMGATE_NODE_CONFIG_DIR, the node reads page.json in that directory
+  instead of ~/.config/roamgate-node.
 # Its SSH host is this machine playing a POSIX host (the fake ssh runs its
 # commands here, its paths are the run's), which Windows is not.
 platforms: [linux, macos]
 covers:
   - env:ROAMGATE_NODE_ADDRESSES
+  - env:ROAMGATE_NODE_CONFIG_DIR
 server:
   start: false
   herdr: false
@@ -156,3 +159,26 @@ steps:
     expect:
       status: 200
       json: { origin: null, reason: node_page_down }
+  # ROAMGATE_NODE_CONFIG_DIR moves the node's config directory: its
+  # page.json is read there, the one in ~/.config/roamgate-node (whose page
+  # is down) no more.
+  - restart: { env: { ROAMGATE_NODE_CONFIG_DIR: "${ROOT}/node-config" } }
+  - sh: >
+      mkdir -p "$C" && printf '{"public_origin":"https://mac.example.ts.net","listen":"%s"}\n'
+      "${ADDRESS}" > "$C/page.json"
+    env:
+      C: "${ROOT}/node-config"
+  - login: {}
+  - connect: {}
+  - call: connections.connect
+    id: again
+    no_wait: true
+    params: { id: mac }
+  - await: again
+    advance_every: 50
+    reply: { state: ready, type: ssh }
+  - http: GET /api/node-redirect
+    headers: { x-forwarded-for: "100.64.0.9" }
+    expect:
+      status: 200
+      json: { origin: "https://mac.example.ts.net", reason: node_machine }

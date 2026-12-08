@@ -497,6 +497,8 @@ paths:
       responses:
         "200":
           description: The headers of the GET.
+        "403":
+          description: Asked from another site.
         "404":
           description: No such APK.
   "/api/phone/jobs/{job}/file":

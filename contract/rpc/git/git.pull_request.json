@@ -8,6 +8,34 @@
     "properties": {
       "workspace_id": {
         "type": "string"
+      },
+      "worktree_path": {
+        "type": "string",
+        "description": "A worktree of the workspace's checkout (one Herdr lists) to read instead of its git root."
+      },
+      "branch": {
+        "type": "string",
+        "description": "The branch the caller saw: another one checked out answers an error asking to refresh."
+      },
+      "remote": {
+        "type": "string",
+        "description": "The remote to look the request up on, instead of the tracked or default one."
+      },
+      "match": {
+        "type": "string",
+        "description": "Which of several matching requests (a match's id) to answer."
+      },
+      "summary": {
+        "type": "boolean",
+        "description": "A badge's lookup: the request only, not the card's details."
+      },
+      "latest": {
+        "type": "boolean",
+        "description": "With summary: the latest of several matching requests rather than select_match."
+      },
+      "refresh": {
+        "type": "boolean",
+        "description": "Read the forge again instead of the card's cached answer."
       }
     },
     "required": ["workspace_id"]
