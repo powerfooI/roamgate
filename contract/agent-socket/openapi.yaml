@@ -2637,6 +2637,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+        "403":
+          description: "Refused: a launch or logs job names a package no done install job put on that device, or a launch's component is another package's."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "409":
           description: Refused.
           content:

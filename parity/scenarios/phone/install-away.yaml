@@ -205,6 +205,7 @@ steps:
   - assert_file:
       path: .config/roamgate/phone/state.json
       json:
+        devices: [{ id: pixel-8-0123, installed: [net.example.app] }]
         jobs:
           [
             {

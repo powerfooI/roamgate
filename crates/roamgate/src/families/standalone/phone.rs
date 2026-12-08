@@ -641,6 +641,12 @@ impl Phone {
             }
             Kind::Screenshot => {}
         }
+        if let Some(package) = &job.package {
+            let state = self.state.lock().unwrap();
+            state
+                .check_target(&device, package, job.activity.as_deref())
+                .map_err(|message| status_error(message, 403))?;
+        }
         let wait = wait_of(
             form,
             if kind == Kind::Install {

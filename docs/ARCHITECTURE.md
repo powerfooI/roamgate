@@ -4006,6 +4006,12 @@ each later hello until it ends, the device is sent each unfinished job:
 named: a class `.Settings` or a component `net.example.app/.Settings`;
 else the package's launch intent), `screenshot`, or `logs` (`package`,
 `since` in ms or null). `agent` is who asked, for the phone's notification.
+Launch and logs jobs reach only apps Roamgate installed there: the home
+remembers, per device, each package a done install job put on it
+(`installed` in `phone/state.json`; a later refused or failed install keeps
+it), and `phone_run` refuses (403) a launch or logs of any other package,
+and a launch `activity` given as a component of another package
+(`other.pkg/.X`). The app checks the same on its side.
 The app runs a job once however often it is sent (by `job`), and only
 jobs of the socket of the server it signed in to: `apk.url` is a path on
 that origin, never another host.
@@ -4084,8 +4090,8 @@ seconds (90 for an install, 45 otherwise, 100 at most, under the clients'
 `phone_job`, and `roamgate phone ...` (exit 75 while a job waits), send
 them.
 
-Storage: `phone/state.json` in the data directory (version 1: the devices
-and the jobs), `phone/apks/<sha256>.apk` and `phone/files/<job>.<ext>`,
+Storage: `phone/state.json` in the data directory (version 1: the devices,
+with the packages installed on each, and the jobs), `phone/apks/<sha256>.apk` and `phone/files/<job>.<ext>`,
 private. Finished jobs and their files go after a day (200 kept at most),
 an APK no kept job needs an hour after it was written; at most 50
 unfinished jobs per device. The `bridge.phone` log scope records each

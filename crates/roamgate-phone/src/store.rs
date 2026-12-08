@@ -118,6 +118,11 @@ pub struct Device {
     pub jobs: bool,
     pub first_seen: i64,
     pub last_seen: i64,
+    /// The packages a done install job put on it: the only ones launch
+    /// and logs jobs may name. A later refused or failed install keeps
+    /// them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub installed: Vec<String>,
 }
 
 /// The `device` of the app's hello (or `phone_device`).
@@ -454,6 +459,19 @@ impl Versioned for State {
     fn normalize(mut self) -> Self {
         self.devices.retain(|device| valid_device_id(&device.id));
         self.jobs.retain(|job| valid_job_id(&job.id));
+        for device in &mut self.devices {
+            device.installed.retain(|package| valid_package(package));
+        }
+        // The installs kept from before the devices said what they hold.
+        let done: Vec<(String, String)> = self
+            .jobs
+            .iter()
+            .filter(|job| job.kind == Kind::Install && job.status == Status::Done)
+            .filter_map(|job| Some((job.device.clone(), job.apk.as_ref()?.package.clone())))
+            .collect();
+        for (device, package) in done {
+            self.installed(&device, &package);
+        }
         self
     }
 }
@@ -513,6 +531,7 @@ impl State {
                 jobs: hello.jobs,
                 first_seen: now,
                 last_seen: now,
+                installed: Vec::new(),
             }),
         }
         if self.devices.len() > MAX_DEVICES {
@@ -694,6 +713,50 @@ impl State {
                 _ => Some("the phone gave no reason".into()),
             });
         job.finish(status, reason, now);
+        if status == Status::Done && job.kind == Kind::Install {
+            let package = job.apk.as_ref().map(|apk| apk.package.clone());
+            if let Some(package) = package {
+                self.installed(device, &package);
+            }
+        }
+        Ok(())
+    }
+
+    /// The device holds `package`, installed by a job.
+    fn installed(&mut self, device: &str, package: &str) {
+        if let Some(device) = self.devices.iter_mut().find(|each| each.id == device)
+            && !device.installed.iter().any(|each| each == package)
+        {
+            device.installed.push(package.to_owned());
+        }
+    }
+
+    /// A launch or logs job may name `package` (and `activity`) on
+    /// `device`: only an app an install job put there, and a component
+    /// only of that package.
+    pub fn check_target(
+        &self,
+        device: &str,
+        package: &str,
+        activity: Option<&str>,
+    ) -> Result<(), String> {
+        if let Some((owner, _)) = activity.and_then(|activity| activity.split_once('/'))
+            && owner != package
+        {
+            return Err(format!(
+                "activity {} is in {owner}, not in {package}: give a class of {package} (.MainActivity) or a component of it ({package}/.MainActivity)",
+                activity.unwrap_or_default()
+            ));
+        }
+        let installed = self
+            .device(device)
+            .is_some_and(|each| each.installed.iter().any(|each| each == package));
+        if !installed {
+            return Err(format!(
+                "{package} is not an app Roamgate installed on {}: launch and logs jobs take only a package phone_install installed there",
+                self.device_name(device)
+            ));
+        }
         Ok(())
     }
 
@@ -1086,6 +1149,74 @@ mod tests {
         assert_eq!(event["apk"]["version_code"], 3);
         let logs = Job::new(Kind::Logs, "phone-aaaa", "Claude", 1);
         assert_eq!(logs.event()["since"], Value::Null);
+    }
+
+    #[test]
+    fn launch_and_logs_take_only_what_an_install_put_there() {
+        let mut state = State::default();
+        state.hello(hello("phone-aaaa", true), 1);
+        state.hello(hello("phone-bbbb", true), 1);
+        let refused = state
+            .check_target("phone-aaaa", "net.x.app", None)
+            .unwrap_err();
+        assert!(
+            refused.starts_with("net.x.app is not an app Roamgate installed on Phone phone-aaaa")
+        );
+        let install = |state: &mut State, package: &str, status: &str| {
+            let mut job = Job::new(Kind::Install, "phone-aaaa", "Claude", 2);
+            job.apk = Some(Apk {
+                sha256: "ab".repeat(32),
+                size: 10,
+                package: package.into(),
+                version_code: 1,
+                version_name: None,
+                min_sdk: None,
+                launcher: None,
+                file_name: None,
+            });
+            let id = job.id.clone();
+            state.add(job).unwrap();
+            state.result("phone-aaaa", &id, status, None, 3).unwrap();
+        };
+        install(&mut state, "net.x.app", "refused");
+        assert!(state.check_target("phone-aaaa", "net.x.app", None).is_err());
+        install(&mut state, "net.x.app", "done");
+        assert_eq!(state.check_target("phone-aaaa", "net.x.app", None), Ok(()));
+        assert_eq!(
+            state.check_target("phone-aaaa", "net.x.app", Some("net.x.app/.Main")),
+            Ok(())
+        );
+        assert_eq!(
+            state.check_target("phone-aaaa", "net.x.app", Some(".Main")),
+            Ok(())
+        );
+        assert!(
+            state
+                .check_target("phone-aaaa", "net.x.app", Some("com.bank/.Main"))
+                .unwrap_err()
+                .starts_with("activity com.bank/.Main is in com.bank, not in net.x.app")
+        );
+        // Another device does not hold it.
+        assert!(state.check_target("phone-bbbb", "net.x.app", None).is_err());
+        // A later failed install keeps it, and so do a hello and a reload.
+        install(&mut state, "net.x.app", "failed");
+        state.hello(hello("phone-aaaa", true), 4);
+        assert_eq!(state.device("phone-aaaa").unwrap().installed, ["net.x.app"]);
+        let saved = serde_json::to_value(&state).unwrap();
+        let loaded: State = serde_json::from_value(saved).unwrap();
+        assert_eq!(
+            loaded
+                .normalize()
+                .check_target("phone-aaaa", "net.x.app", None),
+            Ok(())
+        );
+        // A state from before `installed` learns it from its done installs.
+        let mut old = state.clone();
+        old.devices[0].installed.clear();
+        assert_eq!(
+            old.normalize().device("phone-aaaa").unwrap().installed,
+            ["net.x.app"]
+        );
     }
 
     #[test]

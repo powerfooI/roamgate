@@ -1290,18 +1290,18 @@ export const MOD_TOOLS: readonly {
   {
     "name": "phone_launch",
     "command": "phone_run",
-    "description": "Start an app on the user's phone through the Roamgate app: its launcher activity, or the activity named. Answers the job as phone_install does.",
+    "description": "Start an app phone_install installed on the user's phone, through the Roamgate app: its launcher activity, or the activity named. Other apps on the phone are refused. Answers the job as phone_install does.",
     "deferred": true,
     "inputSchema": {
       "type": "object",
       "properties": {
         "package": {
           "type": "string",
-          "description": "The app's package (net.example.app)."
+          "description": "The app's package (net.example.app): one phone_install installed on that phone."
         },
         "activity": {
           "type": "string",
-          "description": "An activity to start instead of the launcher's: a class (.SettingsActivity, net.example.app.SettingsActivity) or a component (net.example.app/.SettingsActivity)."
+          "description": "An activity of the package to start instead of the launcher's: a class (.SettingsActivity, net.example.app.SettingsActivity) or a component of the same package (net.example.app/.SettingsActivity)."
         },
         "device": {
           "type": "string",
@@ -1341,14 +1341,14 @@ export const MOD_TOOLS: readonly {
   {
     "name": "phone_logs",
     "command": "phone_run",
-    "description": "The logs of an app on the user's phone: what the app wrote through Roamgate's debug hook (Android lets an app read only its own logcat, so apps built for testing report to the Roamgate app) and the crash reports Android gave Roamgate as their installer. Answers the job with text (the logs' end) and file (all of them, a local file).",
+    "description": "The logs of an app phone_install installed on the user's phone (other apps are refused): what the app wrote through Roamgate's debug hook (Android lets an app read only its own logcat, so apps built for testing report to the Roamgate app) and the crash reports Android gave Roamgate as their installer. Answers the job with text (the logs' end) and file (all of them, a local file).",
     "deferred": true,
     "inputSchema": {
       "type": "object",
       "properties": {
         "package": {
           "type": "string",
-          "description": "The app's package (net.example.app)."
+          "description": "The app's package (net.example.app): one phone_install installed on that phone."
         },
         "since": {
           "type": "string",

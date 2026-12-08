@@ -135,7 +135,7 @@
       "kind": "data",
       "used_in": ["crates/roamgate/src/families/standalone/phone.rs"],
       "format": "dir",
-      "description": "phone jobs: state.json (version 1, the devices that said hello and the jobs, finished ones kept a day), apks/<sha256>.apk and files/<job>.<png|jpg|txt>, deleted a day after their jobs",
+      "description": "phone jobs: state.json (version 1, the devices that said hello with the packages install jobs put on each, and the jobs, finished ones kept a day), apks/<sha256>.apk and files/<job>.<png|jpg|txt>, deleted a day after their jobs",
       "status": "typed"
     },
     "data:profiles": {

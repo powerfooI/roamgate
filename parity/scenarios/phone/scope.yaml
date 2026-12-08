@@ -1,0 +1,151 @@
+name: launch and logs jobs take only an app an install put on that phone, and a component of that app only
+family: phone
+description: >
+  A launch or logs job names a package: phone_run refuses it (403) unless a
+  done install job put that package on that device, and refuses a launch
+  activity given as a component (pkg/.Class) of another package. What a
+  phone holds is in phone/state.json (devices[].installed) across a
+  restart; a later refused or failed install of the package keeps it.
+steps:
+  - login: {}
+  - write:
+      path: app.apk
+      base64: "UEsDBAoAAAAAAAAAIQB2b3/R6AQAAOgEAAATAAAAQW5kcm9pZE1hbmlmZXN0LnhtbAMACADoBAAAAQAcAEgCAAASAAAAAAAAAAAAAABkAAAAAAAAAAAAAAAaAAAANAAAAFIAAABeAAAAcgAAAHwAAACeAAAAsAAAAMQAAADeAAAA8gAAAAgBAAAmAQAARAEAAFQBAACMAQAAoAEAAAsAdgBlAHIAcwBpAG8AbgBDAG8AZABlAAAACwB2AGUAcgBzAGkAbwBuAE4AYQBtAGUAAAANAG0AaQBuAFMAZABrAFYAZQByAHMAaQBvAG4AAAAEAG4AYQBtAGUAAAAIAG0AYQBuAGkAZgBlAHMAdAAAAAMAMQAuADIAAAAPAG4AZQB0AC4AZQB4AGEAbQBwAGwAZQAuAGEAcABwAAAABwBwAGEAYwBrAGEAZwBlAAAACAB1AHMAZQBzAC0AcwBkAGsAAAALAGEAcABwAGwAaQBjAGEAdABpAG8AbgAAAAgAYQBjAHQAaQB2AGkAdAB5AAAACQAuAFMAZQB0AHQAaQBuAGcAcwAAAA0ALgBNAGEAaQBuAEEAYwB0AGkAdgBpAHQAeQAAAA0AaQBuAHQAZQBuAHQALQBmAGkAbAB0AGUAcgAAAAYAYQBjAHQAaQBvAG4AAAAaAGEAbgBkAHIAbwBpAGQALgBpAG4AdABlAG4AdAAuAGEAYwB0AGkAbwBuAC4ATQBBAEkATgAAAAgAYwBhAHQAZQBnAG8AcgB5AAAAIABhAG4AZAByAG8AaQBkAC4AaQBuAHQAZQBuAHQALgBjAGEAdABlAGcAbwByAHkALgBMAEEAVQBOAEMASABFAFIAAACAAQgAGAAAABsCAQEcAgEBDAIBAQMAAQECARAAYAAAAAEAAAD//////////wQAAAAUABQAAwAAAAAAAAD/////AAAAAP////8IAAAQDAAAAP////8BAAAABQAAAAgAAAMFAAAA/////wcAAAAGAAAACAAAAwYAAAACARAAOAAAAAEAAAD//////////wgAAAAUABQAAQAAAAAAAAD/////AgAAAP////8IAAAQGgAAAAMBEAAYAAAAAQAAAP//////////CAAAAAIBEAAkAAAAAQAAAP//////////CQAAABQAFAAAAAAAAAAAAAIBEAA4AAAAAQAAAP//////////CgAAABQAFAABAAAAAAAAAP////8DAAAACwAAAAgAAAMLAAAAAwEQABgAAAABAAAA//////////8KAAAAAgEQADgAAAABAAAA//////////8KAAAAFAAUAAEAAAAAAAAA/////wMAAAAMAAAACAAAAwwAAAACARAAJAAAAAEAAAD//////////w0AAAAUABQAAAAAAAAAAAACARAAOAAAAAEAAAD//////////w4AAAAUABQAAQAAAAAAAAD/////AwAAAA8AAAAIAAADDwAAAAMBEAAYAAAAAQAAAP//////////DgAAAAIBEAA4AAAAAQAAAP//////////EAAAABQAFAABAAAAAAAAAP////8DAAAAEQAAAAgAAAMRAAAAAwEQABgAAAABAAAA//////////8QAAAAAwEQABgAAAABAAAA//////////8NAAAAAwEQABgAAAABAAAA//////////8KAAAAAwEQABgAAAABAAAA//////////8JAAAAAwEQABgAAAABAAAA//////////8EAAAAUEsBAgoDCgAAAAAAAAAhAHZvf9HoBAAA6AQAABMAAAAAAAAAAAAAAKSBAAAAAEFuZHJvaWRNYW5pZmVzdC54bWxQSwUGAAAAAAEAAQBBAAAAGQUAAAAA"
+  - connect: { name: feed, path: /api/notifications/ws }
+  - send:
+      {
+        op: hello,
+        since: null,
+        client: android,
+        device: { id: pixel-8-0123, name: Pixel 8, jobs: true },
+      }
+    socket: feed
+  - expect_push: "event:ready"
+    socket: feed
+  - expect_log: { contains: "phone device connected" }
+  # Nothing installed yet: launch and logs are refused before any job.
+  - agent: phone_run
+    body: { kind: launch, package: net.example.app, agent: Claude }
+    expect:
+      status: 403
+      json:
+        {
+          error: "net.example.app is not an app Roamgate installed on Pixel 8: launch and logs jobs take only a package phone_install installed there",
+        }
+  - agent: phone_run
+    body: { kind: logs, package: com.example.bank, agent: Claude }
+    expect:
+      status: 403
+      json:
+        {
+          error: "com.example.bank is not an app Roamgate installed on Pixel 8: launch and logs jobs take only a package phone_install installed there",
+        }
+  # A refused install does not count.
+  - agent: phone_run
+    body: { kind: install, apk_path: "${HOME}/app.apk", agent: Claude }
+    no_wait: refused
+  - expect_push: "event:phone_job"
+    socket: feed
+    message: { event: phone_job, kind: install }
+    save: { refused: /job }
+  - send: { op: phone_result, job: "${refused}", status: refused }
+    socket: feed
+  - await_http: refused
+    expect: { status: 200, json: { job: { status: refused } } }
+  - agent: phone_run
+    body: { kind: launch, package: net.example.app, agent: Claude }
+    expect: { status: 403 }
+  # A done install does.
+  - agent: phone_run
+    body: { kind: install, apk_path: "${HOME}/app.apk", agent: Claude }
+    no_wait: install
+  - expect_push: "event:phone_job"
+    socket: feed
+    message: { event: phone_job, kind: install }
+    save: { install: /job }
+  - send: { op: phone_result, job: "${install}", status: done }
+    socket: feed
+  - await_http: install
+    expect: { status: 200, json: { job: { status: done } } }
+  - assert_file:
+      path: .config/roamgate/phone/state.json
+      json:
+        devices: [{ id: pixel-8-0123, installed: [net.example.app] }]
+  # A component of another package is refused, even for an installed one.
+  - agent: phone_run
+    body:
+      {
+        kind: launch,
+        package: net.example.app,
+        activity: com.example.bank/.MainActivity,
+        agent: Claude,
+      }
+    expect:
+      status: 403
+      json:
+        {
+          error: "activity com.example.bank/.MainActivity is in com.example.bank, not in net.example.app: give a class of net.example.app (.MainActivity) or a component of it (net.example.app/.MainActivity)",
+        }
+  - agent: phone_run
+    body: { kind: launch, package: com.example.bank, agent: Claude }
+    expect: { status: 403 }
+  # Its own component launches.
+  - agent: phone_run
+    body:
+      {
+        kind: launch,
+        package: net.example.app,
+        activity: net.example.app/.SettingsActivity,
+        agent: Claude,
+      }
+    no_wait: launch
+  - expect_push: "event:phone_job"
+    socket: feed
+    message:
+      {
+        event: phone_job,
+        kind: launch,
+        package: net.example.app,
+        activity: net.example.app/.SettingsActivity,
+      }
+    save: { launch: /job }
+  - send: { op: phone_result, job: "${launch}", status: done }
+    socket: feed
+  - await_http: launch
+    expect:
+      status: 200
+      json:
+        job: { status: done }
+        message: Launched net.example.app/.SettingsActivity on Pixel 8.
+  # A later failed install keeps it, across a restart.
+  - agent: phone_run
+    body: { kind: install, apk_path: "${HOME}/app.apk", agent: Claude }
+    no_wait: failed
+  - expect_push: "event:phone_job"
+    socket: feed
+    message: { event: phone_job, kind: install }
+    save: { failed: /job }
+  - send:
+      { op: phone_result, job: "${failed}", status: failed, reason: no space }
+    socket: feed
+  - await_http: failed
+    expect: { status: 200, json: { job: { status: failed } } }
+  - restart: {}
+  - login: {}
+  - connect: { name: feed, path: /api/notifications/ws }
+  - send:
+      {
+        op: hello,
+        since: null,
+        client: android,
+        device: { id: pixel-8-0123, name: Pixel 8, jobs: true },
+      }
+    socket: feed
+  - expect_push: "event:ready"
+    socket: feed
+  - agent: phone_run
+    body: { kind: logs, package: net.example.app, agent: Claude }
+    no_wait: logs
+  - expect_push: "event:phone_job"
+    socket: feed
+    message: { event: phone_job, kind: logs, package: net.example.app }

@@ -18,6 +18,8 @@ install sends the APK (its package and version read from its manifest);
 Android asks to confirm the first install of an app, updates of apps
 Roamgate installed need no tap from Android 12. launch starts the app's
 launcher activity, or --activity (.Settings, net.example.app/.Settings).
+launch and logs take only a package an install put on that phone, and
+--activity only a class or component of that package.
 screenshot asks the user once per test run to allow screen capture; --out
 copies the image there. logs prints what the app reported to Roamgate's
 debug hook and its crash reports, since --since (10m, 2h, a time).

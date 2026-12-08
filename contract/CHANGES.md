@@ -6,6 +6,22 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.92
+
+inventory: 4537f4c3d8e6effb7e1e6ff0db6fd5b6d2c6e377eeb5fec71d8ddffd54e8a4b5
+
+Phone launch and logs jobs reach only apps Roamgate installed on that
+phone.
+
+- agent socket `phone_run`: a `launch` or `logs` job whose package no done
+  install job put on that device, or a launch `activity` given as a
+  component of another package (`other.pkg/.X`), is refused with 403 and
+  the reason. Family: front (the jobs).
+- storage `data:phone`: each device of `state.json` keeps `installed`, the
+  packages done install jobs put on it (learnt from the kept done installs
+  when absent); a later refused or failed install keeps them.
+- tools `phone_launch` and `phone_logs` say so; `roamgate phone` help too.
+
 ## 1.91
 
 inventory: 4537f4c3d8e6effb7e1e6ff0db6fd5b6d2c6e377eeb5fec71d8ddffd54e8a4b5
