@@ -1,0 +1,48 @@
+name: the board has no cap on items or projects, past the 2000 items and 500 projects it once refused
+family: work
+description: >
+  A board of 510 projects and 2100 items (moved in from a work.json
+  written before the start) takes another item from the user and from an
+  agent, and another project.
+steps:
+  - stop: {}
+  - sh: |
+      set -e
+      dir="$HOME/.config/roamgate/work"
+      mkdir -p "$dir"
+      awk 'BEGIN {
+        printf "{\"version\":1,\"projects\":["
+        for (i = 0; i < 510; i++)
+          printf "%s{\"id\":\"p%d\",\"name\":\"p%03d\",\"roots\":[],\"done\":{\"kind\":\"deployed\"}}", (i ? "," : ""), i, i
+        printf "],\"items\":["
+        for (i = 0; i < 2100; i++)
+          printf "%s{\"id\":\"%016x\",\"project\":\"p1\",\"title\":\"Item %d\",\"state\":\"open\",\"tags\":[],\"links\":[],\"createdAt\":\"2025-12-01T10:00:00.000Z\",\"updatedAt\":\"2025-12-01T10:00:00.000Z\",\"by\":\"user\"}", (i ? "," : ""), i, i
+        print "]}"
+      }' > "$dir/work.json"
+  - start: {}
+  - login: {}
+  - connect: {}
+  - call: bridge.work.list
+    params: { project: p1 }
+    reply: { items: { $len: 2100 } }
+  - call: bridge.work.add
+    params: { title: Past the old cap, project: p1 }
+    reply: { item: { title: Past the old cap } }
+  - agent: work
+    body:
+      {
+        tool: work_add,
+        params: '{"title": "An agent past it too", "project": "p1"}',
+      }
+    expect:
+      {
+        status: 200,
+        json: { result: { item: { title: An agent past it too } } },
+      }
+  - call: bridge.work.project.set
+    params: { name: one-more, roots: ["${ROOT}"] }
+    reply: { project: { id: one-more } }
+  - assert_rows:
+      db: .config/roamgate/work/work.sqlite
+      sql: select (select count(*) from items) as items, (select count(*) from projects where id like 'p%' or id = 'one-more') as projects
+      rows: [{ items: 2102, projects: 511 }]

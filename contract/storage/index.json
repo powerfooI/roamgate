@@ -262,9 +262,13 @@
     },
     "data:work": {
       "kind": "data",
-      "used_in": ["server/src/history/area.ts", "server/src/work/store.ts"],
+      "used_in": [
+        "crates/roamgate-history/src/area.rs",
+        "crates/roamgate-work/src/db.rs",
+        "crates/roamgate-work/src/store.rs"
+      ],
       "format": "dir",
-      "description": "the Work board: work.json and history.jsonl (ROAMGATE_WORK_DIR)",
+      "description": "the Work board: work.sqlite (its projects and items, a row each written per change), history.jsonl, and work.json.migrated-<date>, the work.json of before kept as a backup once moved in (ROAMGATE_WORK_DIR)",
       "status": "inventoried"
     },
     "file:activity.sqlite": {
@@ -608,8 +612,20 @@
     },
     "file:work.json": {
       "kind": "file",
-      "used_in": ["server/src/history/work.ts", "server/src/work/store.ts"],
-      "description": "the Work board's store",
+      "used_in": [
+        "crates/roamgate-history/src/work.rs",
+        "crates/roamgate-work/src/store.rs"
+      ],
+      "description": "the Work board's store before work.sqlite: moved in once on start (a file that does not parse, or a board in both, is refused and left as it is), then renamed work.json.migrated-<date>; read by the readers that do not own the board until then",
+      "status": "inventoried"
+    },
+    "file:work.sqlite": {
+      "kind": "file",
+      "used_in": [
+        "crates/roamgate-history/src/work.rs",
+        "crates/roamgate-work/src/db.rs"
+      ],
+      "description": "the Work board's database, user_version 1",
       "status": "inventoried"
     },
     "sqlite:activity/store.ts:connection_gaps": {
@@ -701,6 +717,27 @@
       "used_in": ["server/src/review/storage.ts"],
       "sql": "sqlite/reviews.sql",
       "description": "a table; its DDL and PRAGMAs in the sql file",
+      "status": "inventoried"
+    },
+    "sqlite:work/db.rs:items": {
+      "kind": "sqlite",
+      "used_in": ["crates/roamgate-work/src/db.rs"],
+      "sql": "sqlite/work.sql",
+      "description": "the Work board's items, one row each (the item as JSON), in the board's order (seq)",
+      "status": "inventoried"
+    },
+    "sqlite:work/db.rs:meta": {
+      "kind": "sqlite",
+      "used_in": ["crates/roamgate-work/src/db.rs"],
+      "sql": "sqlite/work.sql",
+      "description": "where the board came from: migrated (the day work.json was moved in), migrated_sha256, migrated_projects, migrated_items",
+      "status": "inventoried"
+    },
+    "sqlite:work/db.rs:projects": {
+      "kind": "sqlite",
+      "used_in": ["crates/roamgate-work/src/db.rs"],
+      "sql": "sqlite/work.sql",
+      "description": "the Work board's projects, one row each (the project as JSON)",
       "status": "inventoried"
     }
   }

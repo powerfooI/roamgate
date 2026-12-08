@@ -470,6 +470,7 @@ fn store_at(dir: &std::path::Path) -> WorkStore {
         Arc::new(NoHistory),
         Arc::new(|| "2026-11-20T10:00:00.000Z".into()),
     )
+    .unwrap()
 }
 
 /// 2026-11-20T10:00:00Z.
@@ -3431,4 +3432,55 @@ async fn an_item_s_comments_go_to_its_owner_or_coordinator_on_any_connection_and
         Some(OwnerRoute::Waiting(None))
     );
     assert_eq!(service.owner_route("zzzzzzzz").await, None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_agent_adds_at_most_60_items_a_minute_the_user_and_updates_never_limited() {
+    let kit = setup();
+    let service = &kit.service;
+    let busy = agent(Some("Claude"), Some("desktop/w1:p1"));
+    let mut first = None;
+    for n in 0..60 {
+        let item = service
+            .add(&p(json!({"title": format!("Task {n}")})), &busy)
+            .await
+            .unwrap();
+        first.get_or_insert(item.id);
+        tokio::time::advance(Duration::from_millis(500)).await;
+    }
+    let refused = service
+        .add(&p(json!({"title": "One more"})), &busy)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, Some("invalid"));
+    assert!(
+        refused.message.contains("at most 60 items a minute")
+            && refused.message.contains("desktop/w1:p1")
+            && refused.message.contains("in 30 s"),
+        "{}",
+        refused.message
+    );
+    // Another agent, the user, and changes are not held back.
+    service
+        .add(
+            &p(json!({"title": "Elsewhere"})),
+            &agent(Some("Claude"), Some("desktop/w2:p1")),
+        )
+        .await
+        .unwrap();
+    service
+        .add(&p(json!({"title": "Mine"})), &user())
+        .await
+        .unwrap();
+    service
+        .update(&p(json!({"item": first.unwrap(), "state": "doing"})), &busy)
+        .await
+        .unwrap();
+    // A minute after its first add, the oldest has left the window.
+    tokio::time::advance(Duration::from_millis(30_000)).await;
+    service
+        .add(&p(json!({"title": "One more"})), &busy)
+        .await
+        .unwrap();
+    assert_eq!(service.read(|store| store.items().len()), 63);
 }

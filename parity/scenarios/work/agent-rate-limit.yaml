@@ -1,0 +1,41 @@
+name: an agent adds at most 60 items a minute, refused with when to try again, the user and changes never held back
+family: work
+description: >
+  60 work_add calls from one agent's client in a minute of the test
+  clock; the 61st is refused (400) saying the limit and the wait. The
+  user still adds, the agent still changes its items, and once the clock
+  moves a minute on the agent adds again.
+steps:
+  - login: {}
+  - connect: {}
+  - client: [work, work_add, '{"title": "Task 1"}']
+    expect: { exit: 0 }
+  - sh: |
+      set -e
+      client="$HOME/.cache/roamgate/bin/roamgate-review"
+      i=2
+      while [ "$i" -le 60 ]; do
+        "$client" work work_add "{\"title\": \"Task $i\"}" > /dev/null
+        i=$((i + 1))
+      done
+  - client: [work, work_add, '{"title": "Task 61"}']
+    expect:
+      {
+        exit: 1,
+        stderr_contains: [at most 60 items a minute, "in 60 s", work_update],
+      }
+  - call: bridge.work.add
+    params: { title: The user is never held back }
+    reply: { item: { title: The user is never held back } }
+  - call: bridge.work.list
+    params: { query: Task 1 }
+    save: { first: "/result/items/[title=Task 1]/id" }
+  - client: [work, work_update, '{"item": "${first}", "state": "doing"}']
+    expect: { exit: 0 }
+  - advance: 60000
+  - client: [work, work_add, '{"title": "Task 61"}']
+    expect: { exit: 0, stdout_contains: Task 61 }
+  - assert_rows:
+      db: .config/roamgate/work/work.sqlite
+      sql: select count(*) as n from items
+      rows: [{ n: 62 }]

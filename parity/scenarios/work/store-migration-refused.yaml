@@ -1,0 +1,54 @@
+name: a work.json that does not parse is never moved in nor dropped; the board is not served, says why, and starts once it is fixed
+family: work
+server:
+  files:
+    .config/roamgate/work/work.json: '{"version": 1, "items": [{"id": '
+steps:
+  - login: {}
+  - connect: {}
+  - call: bridge.work.board
+    error:
+      message: "{{re:^the Work board is not served: .*work\\.json: it does not parse}}"
+  - call: bridge.work.add
+    params: { title: Lost }
+    error: { message: "{{contains:it is left as it is}}" }
+  - expect_log: { contains: "Work board not served" }
+  - assert_file:
+      path: .config/roamgate/work/work.json
+      text: '{"version": 1, "items": [{"id": '
+  - assert_file:
+      {
+        path: .config/roamgate/work/work.json.migrated-2026-01-01,
+        exists: false,
+      }
+  - write:
+      path: .config/roamgate/work/work.json
+      json:
+        version: 1
+        projects:
+          [
+            {
+              id: roamgate,
+              name: roamgate,
+              roots: [],
+              done: { kind: deployed },
+            },
+          ]
+        items:
+          - {
+              id: "1111222233334444",
+              project: roamgate,
+              title: Fixed,
+              state: open,
+              tags: [],
+              links: [],
+              createdAt: "2025-12-01T10:00:00.000Z",
+              updatedAt: "2025-12-01T10:00:00.000Z",
+              by: user,
+            }
+  - restart: {}
+  - login: {}
+  - connect: {}
+  - call: bridge.work.board
+    reply: { items: [{ id: "1111222233334444", title: Fixed }] }
+  - assert_file: { path: .config/roamgate/work/work.json, exists: false }

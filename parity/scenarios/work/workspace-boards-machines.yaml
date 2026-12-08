@@ -114,14 +114,16 @@ steps:
   - call: bridge.work.place
     params: { connectionId: mac, workspaceId: wm }
     reply: { project: { id: app, roots: { $len: 2 } }, new: false }
-  - assert_file:
-      path: .config/roamgate/work/work.json
-      json:
+  - assert_rows:
+      db: .config/roamgate/work/work.sqlite
+      sql: select data from projects order by seq
+      json: data
+      rows:
         {
-          projects:
-            {
-              $contains:
-                [
+          $contains:
+            [
+              {
+                data:
                   {
                     id: app,
                     roots:
@@ -130,6 +132,6 @@ steps:
                         { connectionId: mac, path: "${ROOT}/mac", auto: true },
                       ],
                   },
-                ],
-            },
+              },
+            ],
         }

@@ -379,9 +379,15 @@ async function populate(env: BenchEnv, options: EnvOptions) {
   const work = join(realConfig, "work");
   if (existsSync(work)) {
     mkdirSync(join(config, "work"), { recursive: true, mode: 0o700 });
-    for (const file of readdirSync(work))
+    // work.sqlite through a backup (the live server may be writing it),
+    // the rest (history.jsonl, a work.json not migrated yet) as files.
+    for (const file of readdirSync(work)) {
+      if (/^work\.sqlite(-wal|-shm|-journal)?$/.test(file)) continue;
       if (statSync(join(work, file)).isFile())
         copyFileSync(join(work, file), join(config, "work", file));
+    }
+    if (existsSync(join(work, "work.sqlite")))
+      backupSqlite(join(work, "work.sqlite"), join(config, "work/work.sqlite"));
   }
   const activity = join(realConfig, "activity.sqlite");
   if (existsSync(activity))

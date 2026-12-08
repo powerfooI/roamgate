@@ -68,10 +68,15 @@ steps:
   - call: bridge.work.project.set
     params: { name: gst2, parent: gst2-elements }
     error: { message: "{{contains:cannot be part of it}}" }
-  - assert_file:
-      path: .config/roamgate/work/work.json
-      json:
+  - assert_rows:
+      db: .config/roamgate/work/work.sqlite
+      sql: select data from projects order by seq
+      json: data
+      rows:
         {
-          projects:
-            { $contains: [{ id: gst2 }, { id: gst2-elements, parent: gst2 }] },
+          $contains:
+            [
+              { data: { id: gst2 } },
+              { data: { id: gst2-elements, parent: gst2 } },
+            ],
         }

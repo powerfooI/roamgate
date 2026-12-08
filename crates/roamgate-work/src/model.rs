@@ -19,8 +19,9 @@ pub const WORK_LINK_KINDS: [&str; 10] = [
 
 /// WORK_LIMITS.
 pub mod limits {
-    pub const ITEMS: usize = 2000;
-    pub const PROJECTS: usize = 500;
+    /// New items an agent may add in a minute (the user's are never
+    /// limited); the board itself has no cap.
+    pub const AGENT_ITEMS_PER_MINUTE: usize = 60;
     pub const TITLE_CHARS: usize = 300;
     pub const TAG_CHARS: usize = 40;
     pub const TAGS_PER_ITEM: usize = 12;

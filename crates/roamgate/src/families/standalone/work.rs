@@ -127,7 +127,7 @@ pub(super) const TARGETS: &[(&str, Target)] = &[
     }),
     ("voice.work_states", |_, _, _| {
         Box::pin(async move {
-            // The file as the work family last wrote it (read only).
+            // The board as the work family last wrote it (read only).
             let env = roamgate_base::env::ProcessEnv;
             let root = roamgate_base::paths::DataContext::from_env(&env).data_root();
             let store = roamgate_work::store::WorkStore::open(
@@ -135,7 +135,8 @@ pub(super) const TARGETS: &[(&str, Target)] = &[
                 roamgate_work::store::StoreWrites::Memory,
                 Arc::new(roamgate_work::store::NoHistory),
                 Arc::new(String::new),
-            );
+            )
+            .map_err(|error| RpcError::new(error.message))?;
             Ok(Value::Array(
                 store.items().iter().map(|item| json!(item.state)).collect(),
             ))

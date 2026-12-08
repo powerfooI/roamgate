@@ -1,9 +1,10 @@
-//! The Work board's store (server/src/work/store.ts): one JSON file with
-//! the projects and the items, written whole on every change, and
+//! The Work board's store: `work.sqlite` ([`crate::db`]) with the
+//! projects and the items, a row each written per change, and
 //! `history.jsonl`, append-only, one line per change of an item (who,
 //! when, what), never capped. The threads of an item live in the review
-//! store. Also the parsers of what the board is given, with the TS
-//! server's messages.
+//! store. A `work.json` (the store before it, written whole on every
+//! change) is moved in once on start ([`migrate`]). Also the parsers of
+//! what the board is given, with the TS server's messages.
 
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -17,6 +18,7 @@ use serde_json::{Map, Value, json};
 use roamgate_base::env::{Env, roamgate_env};
 use roamgate_base::paths::DataContext;
 
+use crate::db::{BoardRows, WorkDb};
 use crate::model::{
     By, WORK_LINK_KINDS, WorkCoordinator, WorkDoneRule, WorkItem, WorkLink, WorkOwner, WorkProject,
     WorkRoot, is_work_state, limits,
@@ -679,101 +681,243 @@ pub enum StoreWrites {
     Memory,
 }
 
-/// The file as written.
-#[derive(Serialize)]
-struct StoreFile<'a> {
-    version: u8,
-    projects: &'a [WorkProject],
-    items: &'a [WorkItem],
+/// The store before work.sqlite, moved in once on start.
+pub const WORK_JSON: &str = "work.json";
+
+/// The board's rows as a reader that does not own it reads them: a
+/// work.json not moved in yet (or refused: the owner serves nothing, and
+/// work.sqlite may be empty), else work.sqlite; None when there is
+/// neither.
+pub fn read_board(directory: &Path) -> Result<Option<BoardRows>, String> {
+    let bytes = match std::fs::read(directory.join(WORK_JSON)) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return crate::db::read_rows(directory);
+        }
+        Err(error) => return Err(error.to_string()),
+    };
+    let raw: Value = serde_json::from_str(&String::from_utf8_lossy(&bytes))
+        .map_err(|error| error.to_string())?;
+    let list = |key: &str| {
+        raw.get(key)
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+    };
+    Ok(Some((list("projects"), list("items"))))
 }
 
-/// `JSON.stringify(value, null, 1)`.
-fn stringify_one(value: &impl Serialize) -> String {
-    let mut out = Vec::new();
-    let formatter = serde_json::ser::PrettyFormatter::with_indent(b" ");
-    let mut serializer = serde_json::Serializer::with_formatter(&mut out, formatter);
-    value.serialize(&mut serializer).expect("JSON serialises");
-    String::from_utf8(out).expect("JSON is UTF-8")
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::Digest;
+    sha2::Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
-/// The store at a directory: read once, kept in memory, written whole on
-/// each change. A file that does not parse is treated as empty (never
-/// overwritten until something is saved).
+/// What a migration did, for the log.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Migrated {
+    pub projects: usize,
+    pub items: usize,
+    /// Entries of work.json that are not a project or an item.
+    pub skipped: usize,
+    /// Where work.json went (None: it could not be renamed, and the next
+    /// start renames it).
+    pub backup: Option<PathBuf>,
+}
+
+/// `work.json` moved into the database, once: the rows written in one
+/// transaction with the date and the file's digest, then the file renamed
+/// `work.json.migrated-<date>` and kept as a backup. Ok(None) when there
+/// is nothing to move. A file that does not parse, or a board in both
+/// (work.sqlite has rows that did not come from this file), is refused
+/// and both are left as they are: nothing is dropped. The same file
+/// found again (a migration cut short before its rename) is only renamed.
+pub fn migrate(db: &mut WorkDb, directory: &Path, today: &str) -> WorkResult<Option<Migrated>> {
+    let json = directory.join(WORK_JSON);
+    let refused = |why: String| {
+        WorkError::with(
+            format!(
+                "{}: {why}; it is left as it is and the Work board is not served",
+                json.display()
+            ),
+            "unavailable",
+        )
+    };
+    let bytes = match std::fs::read(&json) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(refused(format!("cannot read it: {error}"))),
+    };
+    let digest = sha256_hex(&bytes);
+    if let Some(date) = db.meta("migrated")? {
+        if db.meta("migrated_sha256")?.as_deref() != Some(digest.as_str()) {
+            return Err(refused(format!(
+                "it was moved into {} on {date}, and a different one is there again (written by an older Roamgate?); move it away to start, or delete work.sqlite to move it in instead",
+                db.path().display()
+            )));
+        }
+        return Ok(Some(Migrated {
+            projects: 0,
+            items: 0,
+            skipped: 0,
+            backup: rename_backup(&json, &date),
+        }));
+    }
+    let (rows_projects, rows_items) = db.load()?;
+    if !rows_projects.is_empty() || !rows_items.is_empty() {
+        return Err(refused(format!(
+            "{} already holds a board that did not come from it; move one of them away",
+            db.path().display()
+        )));
+    }
+    let raw: Value = serde_json::from_str(&String::from_utf8_lossy(&bytes))
+        .map_err(|error| refused(format!("it does not parse ({error})")))?;
+    let Value::Object(raw) = raw else {
+        return Err(refused("it is not a board (not an object)".into()));
+    };
+    let list = |key: &str| {
+        raw.get(key)
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+    };
+    let (raw_projects, raw_items) = (list("projects"), list("items"));
+    let projects: Vec<(String, Value)> = raw_projects
+        .iter()
+        .filter_map(normal_project)
+        .map(|project| (project.id.clone(), json!(project)))
+        .collect();
+    let items: Vec<(String, String, Value)> = raw_items
+        .iter()
+        .filter_map(normal_item)
+        .map(|item| (item.id.clone(), item.project.clone(), item.to_json()))
+        .collect();
+    let counts = (projects.len().to_string(), items.len().to_string());
+    db.import(
+        &projects,
+        &items,
+        &[
+            ("migrated", today),
+            ("migrated_sha256", &digest),
+            ("migrated_projects", &counts.0),
+            ("migrated_items", &counts.1),
+        ],
+    )?;
+    Ok(Some(Migrated {
+        projects: projects.len(),
+        items: items.len(),
+        skipped: raw_projects.len() + raw_items.len() - projects.len() - items.len(),
+        backup: rename_backup(&json, today),
+    }))
+}
+
+/// `work.json` renamed `work.json.migrated-<date>` (`-2`, `-3`... when
+/// taken); None when it could not be.
+fn rename_backup(json: &Path, date: &str) -> Option<PathBuf> {
+    let name = format!("{WORK_JSON}.migrated-{date}");
+    let mut backup = json.with_file_name(&name);
+    let mut n = 2;
+    while backup.exists() {
+        backup = json.with_file_name(format!("{name}-{n}"));
+        n += 1;
+    }
+    std::fs::rename(json, &backup).ok().map(|()| backup)
+}
+
+/// The store at a directory: read once, kept in memory, each change
+/// written as its own row. The owner opens `work.sqlite` (moving a
+/// `work.json` in first); a reader that does not own it reads what is
+/// there, and a board it cannot read is empty to it.
 pub struct WorkStore {
+    /// work.sqlite.
     pub path: PathBuf,
     history_path: PathBuf,
     directory: PathBuf,
     projects: Vec<WorkProject>,
     items: Vec<WorkItem>,
     writes: StoreWrites,
+    db: Option<WorkDb>,
+    /// What the open moved in from work.json, if it did.
+    pub migrated: Option<Migrated>,
     sink: Arc<dyn HistorySink>,
     now: Arc<dyn Fn() -> String + Send + Sync>,
 }
 
 impl WorkStore {
+    /// Opens the store; writing to disk, it opens (or creates)
+    /// work.sqlite and moves a work.json in ([`migrate`]): an Err says
+    /// why the board cannot be served, and nothing was changed.
     pub fn open(
         directory: &Path,
         writes: StoreWrites,
         sink: Arc<dyn HistorySink>,
         now: Arc<dyn Fn() -> String + Send + Sync>,
-    ) -> Self {
-        let path = directory.join("work.json");
+    ) -> WorkResult<Self> {
+        let mut db = None;
+        let mut migrated = None;
+        if let StoreWrites::Disk { context, .. } = &writes {
+            let mut opened = WorkDb::open(context, directory)?;
+            let today: String = now().chars().take(10).collect();
+            let today = if today.len() == 10 {
+                today
+            } else {
+                "undated".into()
+            };
+            migrated = migrate(&mut opened, directory, &today)?;
+            db = Some(opened);
+        }
         let mut store = Self {
             history_path: directory.join("history.jsonl"),
             directory: directory.to_path_buf(),
-            path,
+            path: directory.join(crate::db::WORK_DB),
             projects: Vec::new(),
             items: Vec::new(),
             writes,
+            db,
+            migrated,
             sink,
             now,
         };
-        store.reload();
-        store
+        store.load()?;
+        Ok(store)
     }
 
-    /// Reads the file again (the other side wrote it meanwhile).
+    /// Reads the board again (the owner wrote it meanwhile).
     pub fn reload(&mut self) {
+        let _ = self.load();
+    }
+
+    fn load(&mut self) -> WorkResult<()> {
         self.projects.clear();
         self.items.clear();
-        let Ok(text) = std::fs::read_to_string(&self.path) else {
-            return;
+        let rows = match &self.db {
+            Some(db) => Some(db.load()?),
+            None => read_board(&self.directory).unwrap_or(None),
         };
-        let Ok(Value::Object(raw)) = serde_json::from_str::<Value>(&text) else {
-            return;
+        let Some((projects, items)) = rows else {
+            return Ok(());
         };
-        self.projects = raw
-            .get("projects")
-            .and_then(Value::as_array)
-            .map(|list| list.iter().filter_map(normal_project).collect())
-            .unwrap_or_default();
-        self.items = raw
-            .get("items")
-            .and_then(Value::as_array)
-            .map(|list| list.iter().filter_map(normal_item).collect())
-            .unwrap_or_default();
+        self.projects = projects.iter().filter_map(normal_project).collect();
+        self.projects
+            .sort_by(|a, b| locale_compare(&a.name, &b.name));
+        self.items = items.iter().filter_map(normal_item).collect();
+        Ok(())
     }
 
-    fn save(&self) -> WorkResult<()> {
-        let StoreWrites::Disk { context, can_write } = &self.writes else {
+    /// Writes a row, when this store writes and may write now.
+    fn write_row(&self, write: impl FnOnce(&WorkDb) -> WorkResult<()>) -> WorkResult<()> {
+        let StoreWrites::Disk { can_write, .. } = &self.writes else {
             return Ok(());
         };
         if let Some(can_write) = can_write {
             can_write().map_err(WorkError::other)?;
         }
-        create_private_dir(&self.directory).map_err(|error| WorkError::other(error.to_string()))?;
-        let file = StoreFile {
-            version: 1,
-            projects: &self.projects,
-            items: &self.items,
-        };
-        context
-            .replace_data_file(
-                &self.path,
-                format!("{}\n", stringify_one(&file)).as_bytes(),
-                0o600,
-            )
-            .map_err(|error| WorkError::other(error.to_string()))
+        match &self.db {
+            Some(db) => write(db),
+            None => Ok(()),
+        }
     }
 
     fn history(&self, line: &WorkHistoryLine) {
@@ -831,23 +975,11 @@ impl WorkStore {
     }
 
     pub fn save_project(&mut self, project: WorkProject) -> WorkResult<()> {
-        if !self.projects.iter().any(|each| each.id == project.id)
-            && self.projects.len() >= limits::PROJECTS
-        {
-            return Err(WorkError::invalid(format!(
-                "at most {} projects",
-                limits::PROJECTS
-            )));
-        }
-        let before = self.projects.clone();
+        self.write_row(|db| db.put_project(&project.id, &project))?;
         self.projects.retain(|each| each.id != project.id);
         self.projects.push(project);
         self.projects
             .sort_by(|a, b| locale_compare(&a.name, &b.name));
-        if let Err(error) = self.save() {
-            self.projects = before;
-            return Err(error);
-        }
         self.sink.changed("work", None);
         Ok(())
     }
@@ -860,22 +992,10 @@ impl WorkStore {
         change: Option<&Map<String, Value>>,
         actor: Option<&WorkActor>,
     ) -> WorkResult<()> {
-        let before = self.items.clone();
+        self.write_row(|db| db.put_item(&item.id, &item.project, &item))?;
         match self.items.iter().position(|each| each.id == item.id) {
             Some(at) => self.items[at] = item.clone(),
-            None => {
-                if self.items.len() >= limits::ITEMS {
-                    return Err(WorkError::invalid(format!(
-                        "at most {} items",
-                        limits::ITEMS
-                    )));
-                }
-                self.items.push(item.clone());
-            }
-        }
-        if let Err(error) = self.save() {
-            self.items = before;
-            return Err(error);
+            None => self.items.push(item.clone()),
         }
         let empty = Map::new();
         let change = change.unwrap_or(&empty);
@@ -913,12 +1033,8 @@ impl WorkStore {
     }
 
     pub fn remove_item(&mut self, id: &str, actor: Option<&WorkActor>) -> WorkResult<()> {
-        let before = self.items.clone();
+        self.write_row(|db| db.delete_item(id))?;
         self.items.retain(|item| item.id != id);
-        if let Err(error) = self.save() {
-            self.items = before;
-            return Err(error);
-        }
         let mut change = Map::new();
         change.insert("removed".into(), Value::Bool(true));
         let actor = actor.cloned().unwrap_or_else(|| WorkActor::of(By::User));
@@ -927,7 +1043,7 @@ impl WorkStore {
         Ok(())
     }
 
-    /// The file as it is (tests and exports).
+    /// The board as it is (tests and exports), as work.json held it.
     pub fn snapshot(&self) -> Value {
         json!({"version": 1, "projects": self.projects, "items": self.items})
     }
@@ -974,6 +1090,53 @@ mod tests {
             Arc::new(NoHistory),
             Arc::new(|| "2026-11-20T10:00:00.000Z".into()),
         )
+        .unwrap()
+    }
+
+    /// A reader's look (no writes, no migration).
+    fn read_only(dir: &Path) -> WorkStore {
+        WorkStore::open(
+            dir,
+            StoreWrites::Memory,
+            Arc::new(NoHistory),
+            Arc::new(String::new),
+        )
+        .unwrap()
+    }
+
+    fn try_open(dir: &Path) -> WorkResult<WorkStore> {
+        WorkStore::open(
+            dir,
+            StoreWrites::Disk {
+                context: DataContext::new(dir, roamgate_base::paths::Platform::current(), None),
+                can_write: None,
+            },
+            Arc::new(NoHistory),
+            Arc::new(|| "2026-11-20T10:00:00.000Z".into()),
+        )
+    }
+
+    fn board_json(items: usize) -> Value {
+        json!({
+            "version": 1,
+            "projects": [
+                {"id": "zz", "name": "zz", "roots": [], "done": {"kind": "deployed"}},
+                {"id": "gst2", "name": "gst2", "roots": [{"connectionId": "local", "path": "/g"}],
+                 "done": {"kind": "deployed"}, "coordinator": {"session": "desktop/w1:p1"}},
+                {"not": "a project"},
+            ],
+            "items": (0..items).map(|n| json!({
+                "id": format!("{n:016x}"),
+                "project": if n % 2 == 0 { "gst2" } else { "zz" },
+                "title": format!("item {n}"),
+                "state": "open",
+                "tags": ["a"],
+                "links": [],
+                "createdAt": "2026-11-20T10:00:00.000Z",
+                "updatedAt": "2026-11-20T10:00:00.000Z",
+                "by": "user",
+            })).chain([json!({"no": "id"})]).collect::<Vec<_>>(),
+        })
     }
 
     pub(crate) fn item(id: &str, project: &str, tags: &[&str], state: &str) -> WorkItem {
@@ -1096,7 +1259,10 @@ mod tests {
         let history = std::fs::read_to_string(dir.path().join("history.jsonl")).unwrap();
         let line: Value = serde_json::from_str(history.trim()).unwrap();
         assert_eq!(line["change"], json!({"state": "open"}));
-        assert!(dir.path().join("work.json").exists());
+        assert!(dir.path().join("work.sqlite").exists());
+        assert!(!dir.path().join("work.json").exists());
+        // A reader that does not own the board sees the same.
+        assert_eq!(read_only(dir.path()).snapshot(), again.snapshot());
     }
 
     #[test]
@@ -1145,14 +1311,110 @@ mod tests {
     }
 
     #[test]
-    fn a_broken_file_reads_as_empty_and_is_not_overwritten_until_saved() {
+    fn a_broken_work_json_is_refused_and_left_as_it_is() {
         let dir = tempfile::tempdir().unwrap();
         let bad = dir.path().join("work.json");
         std::fs::write(&bad, "{not json").unwrap();
-        let store = open(dir.path());
-        assert!(store.items().is_empty());
-        assert!(store.projects().is_empty());
+        let error = try_open(dir.path()).err().unwrap();
+        assert_eq!(error.code, Some("unavailable"));
+        assert!(
+            error.message.contains("does not parse"),
+            "{}",
+            error.message
+        );
         assert_eq!(std::fs::read_to_string(&bad).unwrap(), "{not json");
+        // Refused again, never dropped; a reader sees nothing.
+        assert!(try_open(dir.path()).is_err());
+        assert!(read_only(dir.path()).items().is_empty());
+        std::fs::write(&bad, board_json(1).to_string()).unwrap();
+        assert_eq!(open(dir.path()).items().len(), 1);
+    }
+
+    #[test]
+    fn work_json_moves_in_once_kept_as_a_backup_in_its_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let text = board_json(5).to_string();
+        std::fs::write(dir.path().join("work.json"), &text).unwrap();
+        // A reader before the owner: work.json as it is.
+        assert_eq!(read_only(dir.path()).items().len(), 5);
+        let store = open(dir.path());
+        let migrated = store.migrated.clone().unwrap();
+        assert_eq!(
+            (migrated.projects, migrated.items, migrated.skipped),
+            (2, 5, 2)
+        );
+        let backup = dir.path().join("work.json.migrated-2026-11-20");
+        assert_eq!(migrated.backup.as_deref(), Some(backup.as_path()));
+        assert_eq!(std::fs::read_to_string(&backup).unwrap(), text);
+        assert!(!dir.path().join("work.json").exists());
+        assert_eq!(
+            store
+                .projects()
+                .iter()
+                .map(|p| p.id.as_str())
+                .collect::<Vec<_>>(),
+            ["gst2", "zz"]
+        );
+        assert_eq!(
+            store
+                .items()
+                .iter()
+                .map(|i| i.title.as_str())
+                .collect::<Vec<_>>(),
+            ["item 0", "item 1", "item 2", "item 3", "item 4"]
+        );
+        assert_eq!(
+            store.project("gst2").unwrap().coordinator,
+            Some(WorkCoordinator {
+                session: "desktop/w1:p1".into()
+            })
+        );
+        let snapshot = store.snapshot();
+        drop(store);
+        // Again: nothing to move, the same board.
+        let again = open(dir.path());
+        assert_eq!(again.migrated, None);
+        assert_eq!(again.snapshot(), snapshot);
+        assert_eq!(read_only(dir.path()).snapshot(), snapshot);
+        // Cut short before its rename: the same file is only renamed.
+        std::fs::write(dir.path().join("work.json"), &text).unwrap();
+        drop(again);
+        let resumed = open(dir.path());
+        assert_eq!(resumed.snapshot(), snapshot);
+        assert!(dir.path().join("work.json.migrated-2026-11-20-2").exists());
+        assert!(!dir.path().join("work.json").exists());
+        // Another work.json after the move is refused, and kept.
+        drop(resumed);
+        let other = board_json(2).to_string();
+        std::fs::write(dir.path().join("work.json"), &other).unwrap();
+        let error = try_open(dir.path()).err().unwrap();
+        assert!(error.message.contains("different one"), "{}", error.message);
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("work.json")).unwrap(),
+            other
+        );
+    }
+
+    #[test]
+    fn a_change_keeps_the_item_s_place_and_a_new_item_goes_last_beyond_2000() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("work.json"), board_json(2100).to_string()).unwrap();
+        let mut store = open(dir.path());
+        assert_eq!(store.items().len(), 2100);
+        let mut first = store.items()[0].clone();
+        first.state = "doing".into();
+        store.save_item(first, None, None).unwrap();
+        store
+            .save_item(item("ffffffffffffffff", "gst2", &[], "open"), None, None)
+            .unwrap();
+        store.remove_item(&format!("{:016x}", 1), None).unwrap();
+        let snapshot = store.snapshot();
+        drop(store);
+        let again = open(dir.path());
+        assert_eq!(again.snapshot(), snapshot);
+        assert_eq!(again.items().len(), 2100);
+        assert_eq!(again.items()[0].state, "doing");
+        assert_eq!(again.items().last().unwrap().id, "ffffffffffffffff");
     }
 
     #[test]

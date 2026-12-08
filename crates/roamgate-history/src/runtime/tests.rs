@@ -347,7 +347,8 @@ async fn each_work_change_is_its_own_commit_by_who_made_it_when() {
         },
         Arc::new(ToRuntime(runtime.clone())),
         Arc::new(|| "2026-11-21T09:15:00.000Z".to_owned()),
-    );
+    )
+    .unwrap();
     let item = WorkItem {
         id: "1111222233334444".into(),
         project: "roamgate".into(),

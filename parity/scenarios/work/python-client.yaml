@@ -37,6 +37,8 @@ steps:
       }
   - client: [work, work_done, '{"item": "nope0000"}']
     expect: { exit: 1, stderr_contains: no work item }
-  - assert_file:
-      path: .config/roamgate/work/work.json
-      json: { items: [{ id: "${item}", state: doing, by: agent }] }
+  - assert_rows:
+      db: .config/roamgate/work/work.sqlite
+      sql: select data from items order by seq
+      json: data
+      rows: [{ data: { id: "${item}", state: doing, by: agent } }]

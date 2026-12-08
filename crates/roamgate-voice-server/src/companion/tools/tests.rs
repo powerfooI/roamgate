@@ -1728,7 +1728,8 @@ pub(crate) fn work_board() -> WorkService {
             StoreWrites::Memory,
             Arc::new(NoHistory),
             Arc::new(|| "2026-11-21T10:00:00.000Z".into()),
-        ),
+        )
+        .unwrap(),
         Arc::new(NoDeps),
         Arc::new(TestClock::new(js::date_parse("2026-11-21T10:00:00Z") as i64)),
     )

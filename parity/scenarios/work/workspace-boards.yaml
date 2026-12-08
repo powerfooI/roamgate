@@ -89,20 +89,23 @@ steps:
   - call: bridge.work.place
     params: { connectionId: legacy-default, paneId: w3:p2 }
     reply: { project: { id: misc }, new: true }
-  - assert_file:
-      path: .config/roamgate/work/work.json
-      json:
+  - assert_rows:
+      db: .config/roamgate/work/work.sqlite
+      # By name, the board's order ($contains keeps it).
+      sql: select data from projects order by json_extract(data, '$.name')
+      json: data
+      rows:
         {
-          projects:
-            {
-              $contains:
-                [
+          $contains:
+            [
+              {
+                data:
                   {
                     id: gim,
                     parent: tasks,
                     coordinator: { session: legacy-default/w2:p1 },
                   },
-                  { id: tasks },
-                ],
-            },
+              },
+              { data: { id: tasks } },
+            ],
         }

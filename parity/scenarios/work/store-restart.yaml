@@ -1,0 +1,54 @@
+name: the board's projects, items and their order are kept across a restart, each change written as it is made
+family: work
+steps:
+  - login: {}
+  - connect: {}
+  - call: bridge.work.project.set
+    params: { name: app, roots: ["${ROOT}"], tags: [ui, api] }
+    reply: { project: { id: app } }
+  - call: bridge.work.add
+    params: { title: One, project: app, tags: [ui] }
+    save: { one: /result/item/id }
+  - call: bridge.work.add
+    params: { title: Two, state: doing }
+    save: { two: /result/item/id }
+  - call: bridge.work.add
+    params: { title: Three, project: app }
+    save: { three: /result/item/id }
+  - call: bridge.work.update
+    params: { item: "${one}", state: verify, ask: Look at it, title: One again }
+    reply: { item: { id: "${one}", state: verify } }
+  - call: bridge.work.done
+    params: { item: "${two}" }
+  - call: bridge.work.remove
+    params: { item: "${three}" }
+  - call: bridge.work.add
+    params: { title: Four, project: app }
+    save: { four: /result/item/id }
+  - restart: {}
+  - login: {}
+  - connect: {}
+  - call: bridge.work.board
+    reply:
+      projects: [{ id: app, tags: [ui, api] }, { id: roamgate }]
+      items:
+        [
+          {
+            id: "${one}",
+            title: One again,
+            state: verify,
+            ask: Look at it,
+            project: app,
+            tags: [ui],
+          },
+          { id: "${two}", state: done, doneAt: "{{time}}", project: roamgate },
+          { id: "${four}", title: Four, state: open, project: app },
+        ]
+  - assert_rows:
+      db: .config/roamgate/work/work.sqlite
+      sql: select id from items order by seq
+      rows: [{ id: "${one}" }, { id: "${two}" }, { id: "${four}" }]
+  - assert_file: { path: .config/roamgate/work/work.json, exists: false }
+  - assert_file:
+      path: .config/roamgate/work/history.jsonl
+      text_contains: ["${one}", "${two}", "${three}", "${four}"]

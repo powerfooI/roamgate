@@ -8,7 +8,7 @@
 //! await: the operations interleave at their awaits as the TS service's do
 //! on its event loop.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, LazyLock, Mutex};
@@ -565,6 +565,9 @@ struct Inner {
     last_deployed: Mutex<Option<String>>,
     /// Checkouts' repositories (`connection\npath`), as git said.
     repositories: Mutex<std::collections::HashMap<String, Option<boards::Repository>>>,
+    /// When each agent added its items in the last minute (monotonic
+    /// milliseconds), by session address, else name.
+    added: Mutex<HashMap<String, VecDeque<f64>>>,
 }
 
 /// The board's service.
@@ -593,6 +596,7 @@ impl WorkService {
                 timers: Mutex::default(),
                 last_deployed: Mutex::default(),
                 repositories: Mutex::default(),
+                added: Mutex::default(),
             }),
         }
     }
@@ -612,6 +616,58 @@ impl WorkService {
 
     fn now(&self) -> String {
         crate::text::iso(self.inner.clock.now())
+    }
+
+    /// Who an agent's new items count against: its session, else its
+    /// name; None for the user, never limited.
+    fn adder(meta: &WorkMeta) -> Option<String> {
+        meta.is_agent().then(|| {
+            meta.address
+                .clone()
+                .or_else(|| meta.caller.clone())
+                .unwrap_or_else(|| "agent".into())
+        })
+    }
+
+    /// Refuses an agent's new item past `AGENT_ITEMS_PER_MINUTE` in the
+    /// last minute, saying when it may add again.
+    fn check_add_rate(&self, meta: &WorkMeta) -> WorkResult<()> {
+        let Some(adder) = Self::adder(meta) else {
+            return Ok(());
+        };
+        let now = self.inner.clock.monotonic();
+        let mut added = self.inner.added.lock().expect("the add times");
+        added.retain(|_, times| {
+            while times.front().is_some_and(|at| now - at >= 60_000.0) {
+                times.pop_front();
+            }
+            !times.is_empty()
+        });
+        let Some(times) = added.get(&adder) else {
+            return Ok(());
+        };
+        if times.len() < limits::AGENT_ITEMS_PER_MINUTE {
+            return Ok(());
+        }
+        let wait = ((60_000.0 - (now - times[0])) / 1000.0).ceil().max(1.0);
+        Err(WorkError::invalid(format!(
+            "too many new items: an agent adds at most {} items a minute, and {adder} added {} in the last minute; add the next one in {wait} s, or change existing items with work_update, which is not limited",
+            limits::AGENT_ITEMS_PER_MINUTE,
+            times.len(),
+        )))
+    }
+
+    fn note_added(&self, meta: &WorkMeta) {
+        if let Some(adder) = Self::adder(meta) {
+            let now = self.inner.clock.monotonic();
+            self.inner
+                .added
+                .lock()
+                .expect("the add times")
+                .entry(adder)
+                .or_default()
+                .push_back(now);
+        }
     }
 
     fn push(&self, push: WorkPush) {
@@ -1302,6 +1358,7 @@ impl WorkService {
                 adopted: changed.adopted,
             });
         }
+        self.check_add_rate(meta)?;
         let at = self.now();
         let created =
             parse_work_time(params.get("created_at"), "created_at")?.unwrap_or_else(|| at.clone());
@@ -1396,6 +1453,7 @@ impl WorkService {
         change.extend(asked);
         let what = format!("added \"{}\"", one_line(&item.title, 60));
         let made = self.commit(None, item, meta, &change, &what)?;
+        self.note_added(meta);
         let mut adopted = None;
         if given(params.get("adopt_thread")) {
             let reference = crate::text::js_string_of(params.get("adopt_thread"));

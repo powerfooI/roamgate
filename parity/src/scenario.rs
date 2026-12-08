@@ -2227,7 +2227,20 @@ impl Runner {
             .get("sql")
             .and_then(Value::as_str)
             .context("assert_rows: sql")?;
-        let rows = crate::inspect::sqlite_rows(&path, sql)?;
+        let mut rows = crate::inspect::sqlite_rows(&path, sql)?;
+        // `json: [column...]`: those columns' text read as JSON (a record
+        // stored as JSON, matched as the value it is).
+        let columns = names(spec.get("json"));
+        for row in rows.as_array_mut().into_iter().flatten() {
+            for column in &columns {
+                if let Some(cell) = row.get_mut(column.as_str())
+                    && let Some(text) = cell.as_str()
+                {
+                    *cell = serde_json::from_str(text)
+                        .with_context(|| format!("assert_rows: {column} is not JSON"))?;
+                }
+            }
+        }
         if let Some(expected) = spec.get("rows") {
             self.expect(
                 &format!("{} {sql}", path.display()),

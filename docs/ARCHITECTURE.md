@@ -798,7 +798,7 @@ written, in particular never `auth-token`, `session-secret*`, `secrets/`,
 
 | Area                                      | Source                                                                              | Files                                                                                                                                              |
 | ----------------------------------------- | ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| work                                      | `work/work.json`, `history.jsonl`, each item's description thread                   | `work/items/<id>.md`, `work/projects/<id>.json`, `work/history.jsonl`                                                                              |
+| work                                      | `work/work.sqlite`, `history.jsonl`, each item's description thread                 | `work/items/<id>.md`, `work/projects/<id>.json`, `work/history.jsonl`                                                                              |
 | reviews                                   | `reviews/reviews.sqlite`, `reviews/images/`                                         | `reviews/<yyyy>/<review>/review.json`, `<thread>.md`; `reviews/images/<sha256>.<ext>`                                                              |
 | settings                                  | `settings.json`                                                                     | `settings/<key>.json`, one per allowlisted top-level key (`HISTORY_SETTINGS_KEYS`; `mr_reviews` is the mr-reviews area's)                          |
 | connections, move-hosts, session-profiles | `connections.json`, `move-hosts.json`, `session-profiles.json`                      | the same names at the top                                                                                                                          |
@@ -2331,14 +2331,32 @@ session, workspace or review the board opens hides the inspector when it
 fills the window or a phone's screen (`onStepAside`), and leaves it
 docked otherwise.
 
-Store: `<data>/work/work.json` (`ROAMGATE_WORK_DIR`), written whole on each
-change: `projects` (`{id, name, roots: [{connectionId, path, auto?}], done, tags?,
-coordinator?: {session}, parent?}`, at most 500; `done` is `{kind: "deployed"}`, this
+Store: `<data>/work/work.sqlite` (`ROAMGATE_WORK_DIR`; `crates/roamgate-work`'s
+`db.rs`, opened as the server's other databases are: WAL, `synchronous =
+FULL`, user_version 1), each project and item a row with its record as
+JSON, written as it changes; an item keeps its place in the board's order
+when it changes, a new one goes last. The board is kept in memory and read
+once on start; the readers that do not own it (a shadow read, the voice
+companion's state line, the local history) open the file read-only. On
+start the family's owner moves a `work.json` (the store before it, written
+whole on each change) in once: its rows in one transaction with the day
+and the file's digest in `meta`, then the file renamed
+`work.json.migrated-<date>` and kept as a backup. Nothing is dropped: a
+`work.json` that does not parse, one found next to a board that did not
+come from it, or a different one after the move is refused and left as it
+is, the family logs why and answers every call `unavailable` with it until
+the file is fixed or moved away; the same file found again (a move cut
+short before its rename) is only renamed. There is no cap on projects or
+items. An agent adds at most 60 items a minute (by session address, else
+its name): the next is refused (`invalid`) with the seconds to wait; the
+user's adds and every change are never limited. The records:
+`projects` (`{id, name, roots: [{connectionId, path, auto?}], done, tags?,
+coordinator?: {session}, parent?}`; `done` is `{kind: "deployed"}`, this
 Roamgate's running build, or `{kind: "branch", root, branch,
 connectionId?}`, a commit reachable from that branch in that checkout;
 `coordinator` the session that takes the items nobody owns; `parent` the
 project it is part of, so its board shows inside its parent's) and `items`
-(at most 2000: `{id` (8 to 16 hex characters), `project, title, state,
+(`{id` (8 to 16 hex characters), `project, title, state,
 tags[], owner?: {session, task?}, source?, links[], createdAt, updatedAt,
 doneAt?, by, review?, needsTriage?, ask?, answers?}`). States are
 `you` (For you: waits on the user), `doing`, `verify` (built, to be

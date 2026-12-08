@@ -50,6 +50,9 @@ pub fn family() -> Option<Arc<dyn CoreFamily>> {
 struct WorkFamily {
     /// The board while the core owns the family.
     running: Mutex<Option<Board>>,
+    /// Why the board is not served while the core owns the family (its
+    /// store could not be opened or moved in): every call says so.
+    failed: Mutex<Option<String>>,
 }
 
 #[derive(Clone)]
@@ -469,8 +472,9 @@ impl HistorySink for ReverseHistory {
 }
 
 /// A board on the channel: `owned`, it writes the store, pushes and tells;
-/// otherwise it reads the file into memory and writes nothing.
-fn board(cx: &FamilyContext, owned: bool) -> Board {
+/// otherwise it reads the store into memory and writes nothing. Owned, an
+/// Err says why the store cannot be served (nothing was changed).
+fn board(cx: &FamilyContext, owned: bool) -> Result<Board, WorkError> {
     let deps = Arc::new(ReverseDeps {
         cx: cx.clone(),
         owned,
@@ -493,11 +497,29 @@ fn board(cx: &FamilyContext, owned: bool) -> Board {
         writes,
         Arc::new(ReverseHistory(deps.clone())),
         Arc::new(move || roamgate_work::text::iso(clock.now())),
-    );
-    Board {
+    )?;
+    if let Some(migrated) = &store.migrated {
+        let mut fields = LogFields::new();
+        fields.insert("projects".into(), json!(migrated.projects));
+        fields.insert("items".into(), json!(migrated.items));
+        fields.insert("skipped".into(), json!(migrated.skipped));
+        fields.insert("database".into(), json!(store.path.display().to_string()));
+        match &migrated.backup {
+            Some(backup) => {
+                fields.insert("backup".into(), json!(backup.display().to_string()));
+                deps.logger
+                    .info("Work board: work.json moved into work.sqlite", Some(&fields));
+            }
+            None => deps.logger.warn(
+                "Work board: work.json moved into work.sqlite but not renamed; the next start renames it",
+                Some(&fields),
+            ),
+        }
+    }
+    Ok(Board {
         service: WorkService::new(store, deps.clone(), cx.clock.clone()),
         deps,
-    }
+    })
 }
 
 fn params_of(value: &Value) -> Params {
@@ -516,6 +538,16 @@ impl WorkFamily {
     fn running(&self) -> Option<Board> {
         self.running.lock().unwrap().clone()
     }
+
+    /// The refusal of every call while the board's store cannot be served.
+    fn refused(&self) -> Option<RpcError> {
+        self.failed.lock().unwrap().as_ref().map(|reason| {
+            RpcError::with_code(
+                format!("the Work board is not served: {reason}"),
+                "unavailable",
+            )
+        })
+    }
 }
 
 impl CoreFamily for WorkFamily {
@@ -525,8 +557,12 @@ impl CoreFamily for WorkFamily {
 
     fn call(&self, cx: &FamilyContext, call: IncomingCall) -> PeerFuture<Result<Value, RpcError>> {
         let running = self.running();
+        let refused = self.refused();
         let cx = cx.clone();
         Box::pin(async move {
+            if let Some(refused) = refused {
+                return Err(refused);
+            }
             let method = call.method.as_str();
             let params = &call.params;
             if let Some(op) = method.strip_prefix("internal.work.") {
@@ -558,7 +594,7 @@ impl CoreFamily for WorkFamily {
                     )
                     .await;
             }
-            let board = browser_board(&cx, running).await;
+            let board = browser_board(&cx, running).await?;
             roamgate_work::rpc::handle_work_rpc(&board.service, method, &params_of(params))
                 .await
                 // As Bun's `work-error` reply: the message alone.
@@ -578,9 +614,13 @@ impl CoreFamily for WorkFamily {
             return Box::pin(async move { answer.await.map(Reply::Value) });
         }
         let running = self.running();
+        let refused = self.refused();
         let cx = cx.clone();
         Box::pin(async move {
-            let board = browser_board(&cx, running).await;
+            if let Some(refused) = refused {
+                return Err(refused);
+            }
+            let board = browser_board(&cx, running).await?;
             board
                 .service
                 .board_text()
@@ -595,26 +635,50 @@ impl CoreFamily for WorkFamily {
         if let Some(previous) = running.take() {
             previous.service.stop();
         }
+        let mut failed = self.failed.lock().unwrap();
+        *failed = None;
         if owned {
-            // The file as Bun left it; the checks start with the first call.
-            *running = Some(board(cx, true));
+            // The store as the last owner left it (work.json moved in
+            // first); the checks start with the first call.
+            match board(cx, true) {
+                Ok(board) => *running = Some(board),
+                Err(error) => {
+                    let mut fields = LogFields::new();
+                    fields.insert(
+                        "directory".into(),
+                        json!(
+                            work_directory(
+                                &ProcessEnv,
+                                &DataContext::from_env(&ProcessEnv).data_root()
+                            )
+                            .display()
+                            .to_string()
+                        ),
+                    );
+                    logger(cx).error(
+                        &format!("Work board not served: {}", error.message),
+                        Some(&fields),
+                    );
+                    *failed = Some(error.message);
+                }
+            }
         }
     }
 }
 
 /// The board a browser's call reads: the running one, or a shadow read's
 /// one look.
-async fn browser_board(cx: &FamilyContext, running: Option<Board>) -> Board {
+async fn browser_board(cx: &FamilyContext, running: Option<Board>) -> Result<Board, RpcError> {
     match running {
         Some(board) => {
             board.deps.ensure_checkout().await;
             board.service.start();
-            board
+            Ok(board)
         }
         None => {
-            let once = board(cx, false);
+            let once = board(cx, false).map_err(tool_error)?;
             once.deps.ensure_checkout().await;
-            once
+            Ok(once)
         }
     }
 }

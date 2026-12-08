@@ -56,9 +56,12 @@ steps:
   - call: bridge.work.reopen
     params: { item: "${item}" }
     reply: { item: { id: "${item}", state: open, doneAt: "{{absent}}" } }
-  - assert_file:
-      path: .config/roamgate/work/work.json
-      json: { items: { $contains: [{ id: "${item}", state: open }] } }
+  - assert_rows:
+      db: .config/roamgate/work/work.sqlite
+      sql: select id, data from items order by seq
+      json: data
+      rows:
+        { $contains: [{ id: "${item}", data: { id: "${item}", state: open } }] }
   - assert_file:
       path: .config/roamgate/work/history.jsonl
       text_contains: "${item}"

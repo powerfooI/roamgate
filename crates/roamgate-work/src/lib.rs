@@ -5,6 +5,7 @@
 //! (the review service, Herdr, git on a connection, notifications, the
 //! local history) goes through [`service::WorkDeps`].
 
+pub mod db;
 pub mod deployed;
 pub mod model;
 pub mod rpc;

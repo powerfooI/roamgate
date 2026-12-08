@@ -6,6 +6,33 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.93
+
+inventory: 6afc889eb9a099f26a624a16c13505845116339737fe2b8362936eb5237c8852
+
+The Work board's store is SQLite, with no cap on items or projects; an
+agent adds at most 60 items a minute.
+
+- storage `data:work`: `work.sqlite` (`file:work.sqlite`, user_version 1,
+  tables `sqlite:work/db.rs:projects`, `items` and `meta`, statements in
+  `storage/sqlite/work.sql`) holds the projects and items, a row each
+  written per change, in the board's order. On start the family's owner
+  moves a `work.json` in once (one transaction, then renamed
+  `work.json.migrated-<date>` and kept as a backup); a file that does not
+  parse, a board in both, or another `work.json` after the move is
+  refused and left as it is, and the family then answers every call with
+  `unavailable` saying why (and logs it). The readers that do not own
+  the board (a shadow read, the voice companion's state line, the local
+  history) read `work.sqlite`, or a `work.json` not moved in yet.
+  `history.jsonl` and the local history's copy are unchanged. Family:
+  work (history reads it).
+- rpc `bridge.work.add`, `bridge.work.project.set`, agent socket `work`
+  and tools `work_add`, `work_project`: the 2000-item and 500-project caps
+  ("at most 2000 items", "at most 500 projects") are gone. An agent's new
+  item past 60 in the last minute (per session address, else agent name)
+  is refused (`invalid`, 400) with the limit and the seconds to wait;
+  the user's adds and every change are never limited. Family: work.
+
 ## 1.92
 
 inventory: 4537f4c3d8e6effb7e1e6ff0db6fd5b6d2c6e377eeb5fec71d8ddffd54e8a4b5

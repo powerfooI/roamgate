@@ -66,26 +66,19 @@ pub fn work_description_of(source: Option<&dyn ReviewSource>, item: &Value) -> O
         .map(|comment| comment.body.clone())
 }
 
-/// work.json's projects and items.
+/// The board's projects and items (work.sqlite, or a work.json not
+/// moved in yet).
 type Board = (Vec<Value>, Vec<Value>);
 
 fn read_work(dir: &std::path::Path) -> Result<Option<Board>, String> {
-    let path = dir.join("work.json");
-    let bytes = match std::fs::read(&path) {
-        Ok(bytes) => bytes,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(error.to_string()),
-    };
-    let raw: Value = serde_json::from_str(&String::from_utf8_lossy(&bytes))
-        .map(js::js_value)
-        .map_err(|error| error.to_string())?;
-    let list = |key: &str| {
-        raw.get(key)
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default()
-    };
-    Ok(Some((list("projects"), list("items"))))
+    Ok(
+        roamgate_work::store::read_board(dir)?.map(|(projects, items)| {
+            (
+                projects.into_iter().map(js::js_value).collect(),
+                items.into_iter().map(js::js_value).collect(),
+            )
+        }),
+    )
 }
 
 /// The work area: the board's store, and the review store for the items'
@@ -100,8 +93,8 @@ impl HistoryArea for WorkArea {
         "work"
     }
 
-    // Not watched: the store says each change, and the server writes
-    // work.json whole from memory, so a hand edit would not last.
+    // Not watched: the store says each change, and the server keeps the
+    // board in memory, so a hand edit would not last.
 
     fn render(&self, ids: Option<&[String]>) -> Result<AreaRender, String> {
         let mut render = AreaRender::default();

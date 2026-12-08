@@ -82,10 +82,16 @@ steps:
   - agent: work
     body: { tool: work_list, params: '{"boards": "yes"}' }
     expect: { status: 400, json: { error: "{{contains:boards}}" } }
-  - assert_file:
-      path: .config/roamgate/work/work.json
-      json:
+  - assert_rows:
+      db: .config/roamgate/work/work.sqlite
+      sql: select data from projects order by seq
+      json: data
+      rows:
         {
-          projects:
-            { $unordered: [{ id: roamgate }, { id: tasks }, { id: gim }] },
+          $unordered:
+            [
+              { data: { id: roamgate } },
+              { data: { id: tasks } },
+              { data: { id: gim } },
+            ],
         }
