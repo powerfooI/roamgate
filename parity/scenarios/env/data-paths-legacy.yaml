@@ -60,7 +60,11 @@ steps:
       { path: "${ROOT}/legacy/settings.json", json: { ui: { parity: legacy } } }
   - call: bridge.work.add
     params: { title: Placed by the legacy variable }
-  - wait_file: "${ROOT}/legacy/work/work.json"
+  - wait_file: "${ROOT}/legacy/work/work.sqlite"
+  - assert_rows:
+      db: "${ROOT}/legacy/work/work.sqlite"
+      sql: select json_extract(data, '$.title') as title from items order by seq
+      rows: [{ title: Placed by the legacy variable }]
   - restart:
       env:
         ROAMGATE_REVIEW_DIR: "${ROOT}/new/reviews"
@@ -83,14 +87,12 @@ steps:
       { path: "${ROOT}/legacy/settings.json", json: { ui: { parity: legacy } } }
   - call: bridge.work.add
     params: { title: Placed by the new variable }
-  - wait_file: "${ROOT}/new/work/work.json"
-  - assert_file:
-      {
-        path: "${ROOT}/new/work/work.json",
-        text_contains: Placed by the new variable,
-      }
-  - assert_file:
-      {
-        path: "${ROOT}/legacy/work/work.json",
-        text_contains: Placed by the legacy variable,
-      }
+  - wait_file: "${ROOT}/new/work/work.sqlite"
+  - assert_rows:
+      db: "${ROOT}/new/work/work.sqlite"
+      sql: select json_extract(data, '$.title') as title from items order by seq
+      rows: [{ title: Placed by the new variable }]
+  - assert_rows:
+      db: "${ROOT}/legacy/work/work.sqlite"
+      sql: select json_extract(data, '$.title') as title from items order by seq
+      rows: [{ title: Placed by the legacy variable }]
