@@ -251,6 +251,10 @@ impl StreamParser {
         if !model.is_empty() && model != "<synthetic>" {
             items.push(obj! {"kind" => "model", "model" => model});
         }
+        // An API error Claude Code reports as its message
+        // (`authentication_failed`, `rate_limit`...): its text shows as
+        // said, and the error is named for the session to act on.
+        let api_error = filled(event.get("error"));
         let uuid = str_of(event.get("uuid"));
         let command_output = (event.contains_key("local_command_source") && !uuid.is_empty())
             .then(|| obj! {"uuid" => uuid});
@@ -283,6 +287,9 @@ impl StreamParser {
                     "input" => part.get("input").cloned(),
                 });
             }
+        }
+        if let Some(error) = api_error {
+            items.push(obj! {"kind" => "api_error", "error" => error});
         }
         items
     }

@@ -5,7 +5,7 @@
       "kind": "data",
       "used_in": ["crates/roamgate-accounts/src/lib.rs"],
       "format": "dir",
-      "description": "account profiles' own configuration directories, accounts/<agent>/<id>/ (0700): the agent's sign-in and identity, the rest linked to the user's own configuration",
+      "description": "account profiles' own configuration directories, accounts/<agent>/<id>/ (0700): the agent's sign-in and identity, the rest linked to the user's own configuration. A Claude sign-in clauth manages (.roamgate/clauth.json) is always a link to clauth's credentials file: on start, each minute and before each start, a file found in its place (Claude Code's own save) is kept as .credentials.json.replaced-<YYYYMMDD-HHMMSS> and the link made again",
       "status": "inventoried"
     },
     "data:agent-seen.json": {

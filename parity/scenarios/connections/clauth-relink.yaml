@@ -1,0 +1,98 @@
+name: an account clauth manages has its sign-in linked to clauth's again, its stale copy kept aside
+family: agent_profile
+description: >
+  The account work was imported from clauth (its sign-in a link to
+  clauth's credentials file), then Claude Code saved its credentials by
+  writing a file of its own in place of the link: a copy holding a refresh
+  token clauth has since spent, with expiresAt 0. On start Roamgate moves that copy aside as .credentials.json.replaced-<date> and
+  makes the link again; clauth's file is left as it was. The account own,
+  which clauth does not manage, keeps its own sign-in file. The usage
+  readings go to the fake HTTP server, never to the network.
+server:
+  env: { ROAMGATE_TEST_ACCOUNTS_URL: "${FAKE_HTTP}" }
+  files:
+    .clauth/profiles.toml:
+      text: "active_profile = \"work\"\nprofiles = [\"work\"]\nfallback_chain = []\n"
+    .clauth/profiles/work/credentials.json:
+      mode: "0600"
+      json:
+        {
+          claudeAiOauth:
+            {
+              accessToken: fresh,
+              refreshToken: head,
+              expiresAt: 4102444800000,
+            },
+        }
+    .config/roamgate/accounts/claude/work/.roamgate/clauth.json:
+      mode: "0600"
+      json:
+        {
+          profile: work,
+          file: "${HOME}/.clauth/profiles/work/credentials.json",
+        }
+    .config/roamgate/accounts/claude/work/.credentials.json:
+      mode: "0600"
+      json:
+        {
+          claudeAiOauth:
+            { accessToken: old, refreshToken: spent, expiresAt: 0 },
+        }
+    .config/roamgate/accounts/claude/work/.claude.json:
+      mode: "0600"
+      json: { oauthAccount: { accountUuid: u-work } }
+    .config/roamgate/accounts/claude/own/.credentials.json:
+      mode: "0600"
+      json:
+        {
+          claudeAiOauth:
+            { accessToken: b, refreshToken: s, expiresAt: 4102444800000 },
+        }
+    .config/roamgate/accounts/claude/own/.claude.json:
+      mode: "0600"
+      json: { oauthAccount: { accountUuid: u-own } }
+    .config/roamgate/settings.json:
+      mode: "0600"
+      json:
+        version: 1
+        profiles:
+          list:
+            - { name: work, agent: claude, account: { id: work } }
+            - { name: own, agent: claude, account: { id: own } }
+          default: Claude
+steps:
+  - login: {}
+  - connect: {}
+  - expect_log:
+      { contains: "sign-in linked to clauth's again", within_ms: 10000 }
+  - assert_file:
+      path: .config/roamgate/accounts/claude/work/.credentials.json
+      link: "${HOME}/.clauth/profiles/work/credentials.json"
+      json: { claudeAiOauth: { refreshToken: head } }
+  - assert_file:
+      path: .config/roamgate/accounts/claude/work/.credentials.json.replaced-20260101-000000
+      link: false
+      json: { claudeAiOauth: { refreshToken: spent, expiresAt: 0 } }
+      mode: "0600"
+  - assert_file:
+      path: .clauth/profiles/work/credentials.json
+      link: false
+      json: { claudeAiOauth: { refreshToken: head } }
+  - assert_file:
+      path: .config/roamgate/accounts/claude/own/.credentials.json
+      link: false
+      json: { claudeAiOauth: { refreshToken: s } }
+  - call: settings.profiles.get
+    reply:
+      profiles:
+        - { name: Claude }
+        - { name: work, account: { id: work, clauth: work, auth: signed_in } }
+        - { name: own, account: { id: own, auth: signed_in } }
+  # The minute's upkeep finds the link in place: nothing more is moved.
+  - advance: 60000
+  - assert_file:
+      path: .config/roamgate/accounts/claude/work/.credentials.json.replaced-20260101-000100
+      exists: false
+  - assert_file:
+      path: .config/roamgate/accounts/claude/work/.credentials.json
+      link: "${HOME}/.clauth/profiles/work/credentials.json"

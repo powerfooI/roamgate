@@ -981,6 +981,31 @@ impl Inner {
                 })
             }));
         }
+        {
+            // The session's account, as its next start would take it: which
+            // sign-in expired, and how to sign it in again.
+            let me = me.clone();
+            let pane = pane.clone();
+            let agent = self.driver_of(pane_id).protocol.agent().to_owned();
+            options.auth_hint = Some(Arc::new(move || {
+                let me = me.upgrade()?;
+                let session_id = me
+                    .options
+                    .leases
+                    .get(&pane)
+                    .and_then(|lease| lease_str(&lease, "session_id").map(str::to_owned))
+                    .unwrap_or_default();
+                let command = me.command_of_for(&session_id, &agent).ok().flatten()?;
+                let (_, dir) = command
+                    .env
+                    .iter()
+                    .find(|(name, _)| name == "CLAUDE_CONFIG_DIR" || name == "CODEX_HOME")?;
+                Some(roamgate_accounts::clauth::sign_in_hint(
+                    std::path::Path::new(dir),
+                    &command.profile,
+                ))
+            }));
+        }
         if let Some(seconds) = self.options.permission_timeout_seconds.clone() {
             options.permission_timeout = Some(Arc::new(move || {
                 let seconds = seconds();

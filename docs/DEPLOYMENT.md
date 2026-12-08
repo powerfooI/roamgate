@@ -1310,6 +1310,16 @@ sign-in stays clauth's. Its `.credentials.json` (Codex: `auth.json`) is a
 link to clauth's own file: Claude Code and Codex use it, Roamgate takes
 its usage from clauth's `status.json` (see Usage), but never refreshes
 it, signs it out, shares MCP logins into it or rewrites it; the settings say "clauth manages this sign-in".
+Claude Code saves its credentials by writing a new file, which replaces
+the link with a copy of its own; at clauth's next refresh that copy holds
+a spent refresh token and the session fails to authenticate. So on start,
+at each minute's upkeep and before each start, Roamgate moves such a file
+aside as `.credentials.json.replaced-<YYYYMMDD-HHMMSS>` and makes the link
+again. When clauth's daemon says a profile's sign-in is dead
+(`auth_status: "broken"`), the account reads as needing a new sign-in
+and the account chain passes it by; a session whose Claude fails to
+authenticate is told in its chat which account it is and to run
+`clauth login <profile>`.
 Once clauth no longer manages that profile (remove it from clauth, or
 stop clauth), **Take over** (`agent_profile.import.take_over`) makes the
 sign-in Roamgate's own: the link becomes a copy of what clauth's file

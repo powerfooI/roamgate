@@ -40,7 +40,7 @@ mod test_server;
 pub mod usage;
 
 pub use files::fingerprint;
-pub use logins::{Logins, Started, maintain};
+pub use logins::{Logins, Started, maintain, relink_all};
 pub use oauth::{Endpoints, Http};
 pub use prepare::{Prepared, UserDirs, prepare};
 pub use usage::{
@@ -195,6 +195,11 @@ pub fn launch_env(agent: AccountAgent, dir: &Path) -> LaunchEnv {
 /// (a refused refresh token is `needs_relogin`), from `agy`'s own last
 /// answer for `agy`.
 pub fn auth_state(agent: AccountAgent, dir: &Path) -> AuthState {
+    // A sign-in clauth manages and says is dead needs a `clauth login`,
+    // whatever the file still holds (on macOS too).
+    if agent != AccountAgent::Agy && clauth::broken_profile(dir).is_some() {
+        return AuthState::NeedsRelogin;
+    }
     match agent {
         // Claude Code keeps a macOS sign-in in the Keychain, not the file.
         AccountAgent::Claude if cfg!(target_os = "macos") => AuthState::Unknown,

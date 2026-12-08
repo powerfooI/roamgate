@@ -1,0 +1,163 @@
+name: the account chain skips an account whose clauth sign-in is dead
+family: limit_resume
+description: >
+  The session of account-chain, on Work, in a chain [Work, Perso, Spare].
+  Perso was imported from clauth, and clauth's daemon says its sign-in is
+  dead (auth_status broken in its status.json, written after its
+  credentials: a refresh refused, a `clauth login perso` needed), though
+  the file still holds a refresh token. When the usage limit stops the
+  session, the chain passes Perso by and moves it to Spare.
+  settings.profiles.get says Perso needs a new sign-in. The usage
+  readings go to the fake HTTP server, never to the network.
+server:
+  env: { ROAMGATE_TEST_ACCOUNTS_URL: "${FAKE_HTTP}" }
+  herdr:
+    workspaces: [{ workspace_id: w1, label: work }]
+    panes: [{ pane_id: p1, workspace_id: w1, cwd: /work, agent: claude }]
+    agents:
+      - pane_id: p1
+        agent: claude
+        agent_status: idle
+        agent_session:
+          {
+            source: claude,
+            agent: claude,
+            kind: id,
+            value: 11111111-2222-4333-8444-555555555555,
+          }
+  files:
+    .claude/projects/-work/11111111-2222-4333-8444-555555555555.jsonl:
+      jsonl:
+        - {
+            type: user,
+            uuid: u1,
+            timestamp: "2025-12-31T23:59:00.000Z",
+            sessionId: 11111111-2222-4333-8444-555555555555,
+            cwd: /work,
+            message: { role: user, content: keep going },
+          }
+        - type: assistant
+          uuid: a1
+          timestamp: "2025-12-31T23:59:30.000Z"
+          sessionId: 11111111-2222-4333-8444-555555555555
+          cwd: /work
+          isApiErrorMessage: true
+          apiError: usage_limit_reached
+          apiErrorParams:
+            {
+              rate_limit_info:
+                {
+                  status: rejected,
+                  resetsAt: 1767229200,
+                  rateLimitType: five_hour,
+                },
+            }
+          message:
+            {
+              role: assistant,
+              content: [{ type: text, text: "5-hour limit reached" }],
+            }
+    .config/roamgate/session-profiles.json:
+      mode: "0600"
+      json:
+        version: 1
+        sessions:
+          11111111-2222-4333-8444-555555555555:
+            { profile: Work, at: "2025-12-31T23:00:00.000Z" }
+    # clauth: its daemon runs (pid 1 is always there), its credentials are
+    # written before its status.json (seeds go in path order).
+    .clauth/clauthd.pid:
+      text: "1\n"
+    .clauth/profiles.toml:
+      text: "active_profile = \"perso\"\nprofiles = [\"perso\"]\nfallback_chain = []\n"
+    .clauth/profiles/perso/credentials.json:
+      mode: "0600"
+      json:
+        {
+          claudeAiOauth:
+            { accessToken: c, refreshToken: dead, expiresAt: 4102444800000 },
+        }
+    .clauth/status.json:
+      json:
+        {
+          schema: 2,
+          generated_at: "2026-01-01T00:00:00+00:00",
+          active_profile: perso,
+          active_codex_profile: null,
+          profiles:
+            [{ name: perso, auth_status: broken, fetch_status: Cached }],
+        }
+    .config/roamgate/accounts/claude/perso/.roamgate/clauth.json:
+      mode: "0600"
+      json:
+        {
+          profile: perso,
+          file: "${HOME}/.clauth/profiles/perso/credentials.json",
+        }
+    .config/roamgate/accounts/claude/work/.claude.json:
+      mode: "0600"
+      json: { oauthAccount: { accountUuid: u-work } }
+    .config/roamgate/accounts/claude/perso/.claude.json:
+      mode: "0600"
+      json: { oauthAccount: { accountUuid: u-perso } }
+    .config/roamgate/accounts/claude/spare/.claude.json:
+      mode: "0600"
+      json: { oauthAccount: { accountUuid: u-spare } }
+    .config/roamgate/accounts/claude/work/.credentials.json:
+      mode: "0600"
+      json:
+        {
+          claudeAiOauth:
+            { accessToken: a, refreshToken: r, expiresAt: 4102444800000 },
+        }
+    .config/roamgate/accounts/claude/spare/.credentials.json:
+      mode: "0600"
+      json:
+        {
+          claudeAiOauth:
+            { accessToken: b, refreshToken: s, expiresAt: 4102444800000 },
+        }
+    .config/roamgate/settings.json:
+      mode: "0600"
+      json:
+        version: 1
+        profiles:
+          list:
+            - { name: Work, agent: claude, account: { id: work } }
+            - { name: Perso, agent: claude, account: { id: perso } }
+            - { name: Spare, agent: claude, account: { id: spare } }
+          default: Work
+          chain: { accounts: [Work, Perso, Spare], auto_switch: true }
+steps:
+  - login: {}
+  - connect: {}
+  - call: settings.profiles.get
+    reply:
+      profiles:
+        - { name: Claude }
+        - { name: Work, account: { id: work, auth: signed_in } }
+        - {
+            name: Perso,
+            account: { id: perso, clauth: perso, auth: needs_relogin },
+          }
+        - { name: Spare, account: { id: spare, auth: signed_in } }
+  - advance: 5000
+  - expect_push: "event:roamgate.limit_pauses"
+    message:
+      {
+        event: roamgate.limit_pauses,
+        data: { pauses: [{ pane_id: p1, resets_at: 1767229200000 }] },
+      }
+  - expect_log:
+      { contains: "from=Work to=Spare why=usage_limit", within_ms: 10000 }
+  - call: agent_profile.account.switches
+    reply:
+      switches:
+        - {
+            kind: session,
+            from: Work,
+            to: Spare,
+            why: usage_limit,
+            session_id: 11111111-2222-4333-8444-555555555555,
+            ok: false,
+          }

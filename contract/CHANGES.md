@@ -6,6 +6,31 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.95
+
+inventory: 138d216537908e5f57278e4f8aedba57b32c347656a27eafcf89b221051de323
+
+A Claude account clauth manages keeps one sign-in: clauth's (no name
+added or removed).
+
+- storage `data:accounts`: the `.credentials.json` of an account clauth
+  manages is always the link to clauth's credentials file. Claude Code's
+  own save replaces the link with a file (which goes stale at clauth's
+  next refresh, its refresh token spent); on start, at each minute's
+  upkeep and before each start that file is kept as
+  `.credentials.json.replaced-<YYYYMMDD-HHMMSS>` and the link is made
+  again. clauth's files are never written; accounts clauth does not
+  manage are unchanged. Family: agent_profile.
+- rpc `settings.profiles.get`, the account chain and `account_usage`: an
+  account clauth manages whose sign-in clauth's running daemon says is
+  dead (`auth_status: "broken"` in its `status.json`, written after its
+  credentials file) is `needs_relogin` (its usage `auth_expired`), and
+  the chain passes it by. Family: agent_profile.
+- agent chat `notice` (kind `error`): when Claude Code reports
+  `authentication_failed`, the chat says which account's sign-in expired
+  and how to sign it in again (`clauth login <profile>` for an account
+  clauth manages, Roamgate's settings for another). Family: conversation.
+
 ## 1.94
 
 inventory: 138d216537908e5f57278e4f8aedba57b32c347656a27eafcf89b221051de323

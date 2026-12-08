@@ -21,7 +21,8 @@ use roamgate_conversation::headless::{HeadlessSpawnOptions, SpawnHeadless};
 use roamgate_conversation::images::ConversationImage;
 use roamgate_conversation::reviewer::{ReviewPermission, Stage};
 use roamgate_conversation::session::{
-    ConversationPrompt, ConversationSession, ResumeState, SessionOptions, is_spoken_stop,
+    AUTH_FAILED_TEXT, AuthHintFn, ConversationPrompt, ConversationSession, ResumeState,
+    SessionOptions, is_spoken_stop,
 };
 use roamgate_conversation::shared::Obj;
 use roamgate_conversation::testing::{FakeClaude, Respond, answer_interrupts, result_line, settle};
@@ -209,6 +210,8 @@ struct Setup {
     reviewer: Option<ReviewPermission>,
     /// Claude's codec in a reviewed mode ("auto").
     auto_mode: bool,
+    /// What the chat says of a failed authentication of the account.
+    auth_hint: Option<AuthHintFn>,
 }
 
 struct Context {
@@ -282,6 +285,7 @@ fn setup(options: Setup) -> Context {
         },
     );
     session_options.review_permission = options.reviewer;
+    session_options.auth_hint = options.auth_hint;
     session_options.interrupt_wait_ms = 50;
     session_options.stop_wait_ms = options.stop_wait_ms.unwrap_or(50);
     session_options.queue = options.queue;
@@ -1108,6 +1112,55 @@ async fn status_follows_the_turn_its_tools_and_compaction() {
         context.statuses(),
         vec!["starting", "working", "working", "idle"]
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_authentication_names_the_account_and_how_to_sign_it_in_again() {
+    let failed = || {
+        json!({
+            "type": "assistant",
+            "message": {
+                "id": "m1",
+                "model": "<synthetic>",
+                "content": [{
+                    "type": "text",
+                    "text": "Failed to authenticate: OAuth session expired and could not be refreshed",
+                }],
+            },
+            "error": "authentication_failed",
+            "parent_tool_use_id": null,
+        })
+    };
+    let errors = |context: &Context| -> Vec<String> {
+        context
+            .events()
+            .into_iter()
+            .filter(|event| event["type"] == "notice" && event["kind"] == "error")
+            .map(|event| event["text"].as_str().unwrap_or("").to_owned())
+            .collect()
+    };
+    let hint = "The sign-in of the account work has expired (clauth's profile work). \
+                Run `clauth login work` on this machine, then send your message again.";
+    let context = setup(Setup {
+        auth_hint: Some(Arc::new(move || Some(hint.to_owned()))),
+        ..Setup::default()
+    });
+    context.start_turn("hi").await;
+    context.proc().fake.push(failed());
+    settle().await;
+    assert_eq!(errors(&context), [hint]);
+    // Another API error is the agent's own message only.
+    let mut limited = failed();
+    limited["error"] = json!("rate_limit");
+    context.proc().fake.push(limited);
+    settle().await;
+    assert_eq!(errors(&context).len(), 1);
+    // A session on no account of its own: the general words.
+    let context = setup(Setup::default());
+    context.start_turn("hi").await;
+    context.proc().fake.push(failed());
+    settle().await;
+    assert_eq!(errors(&context), [AUTH_FAILED_TEXT]);
 }
 
 // ------------------------------------------------------------ the process

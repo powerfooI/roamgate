@@ -166,7 +166,20 @@ pub struct SessionOptions {
     pub review_timeouts_ms: (u64, u64),
     /// Persists a newly approved always-allow rule into the agent's own settings.
     pub save_always_allow: Option<SaveAlwaysAllowFn>,
+    /// What the chat says when the agent could not authenticate: which
+    /// account's sign-in expired and the command that signs it in again
+    /// (None: the session runs on no account of its own).
+    pub auth_hint: Option<AuthHintFn>,
 }
+
+/// The words for a failed authentication of the session's account.
+pub type AuthHintFn = Arc<dyn Fn() -> Option<String> + Send + Sync>;
+
+/// What the chat says when the agent could not authenticate and the
+/// session runs on no account of its own.
+pub const AUTH_FAILED_TEXT: &str = "Claude Code could not authenticate: its sign-in has expired. \
+     Sign in again (`claude /login` in a terminal, or `clauth login <profile>` when clauth \
+     manages it), then send your message again.";
 
 impl SessionOptions {
     /// The options with Bun's defaults for what is not given.
@@ -219,6 +232,7 @@ impl SessionOptions {
                 crate::reviewer::STAGE2_TIMEOUT_MS,
             ),
             save_always_allow: None,
+            auth_hint: None,
         }
     }
 }
@@ -1147,6 +1161,24 @@ impl ConversationSession {
                 fx,
                 json!({"type": "notice", "kind": "permission_denied", "text": item["message"]}),
             ),
+            "api_error" => {
+                // The agent's own words ("Failed to authenticate...") are its
+                // message; the chat adds which account and how to fix it.
+                if s(item.get("error")) == "authentication_failed" {
+                    let text = self
+                        .o()
+                        .auth_hint
+                        .as_ref()
+                        .and_then(|hint| hint())
+                        .unwrap_or_else(|| AUTH_FAILED_TEXT.to_owned());
+                    self.log(
+                        fx,
+                        "the agent could not authenticate",
+                        obj(json!({"hint": text})),
+                    );
+                    self.emit(st, fx, json!({"type": "notice", "kind": "error", "text": text}));
+                }
+            }
             "task_started" => {
                 st.tasks.insert(s(item.get("task_id")).to_owned());
             }

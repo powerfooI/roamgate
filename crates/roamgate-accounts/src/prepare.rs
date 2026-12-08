@@ -169,6 +169,11 @@ pub fn prepare(agent: AccountAgent, dir: &Path, user: &UserDirs) -> io::Result<P
     create_private_dir(dir)?;
     match agent {
         AccountAgent::Claude => {
+            // A sign-in clauth manages starts as the link to its file.
+            let now_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |elapsed| elapsed.as_millis() as i64);
+            let _ = crate::clauth::keep_linked(dir, agent, now_ms);
             let mut prepared = share(&user.claude_dir, dir, &CLAUDE)?;
             if seed_claude_json(&user.claude_json, &dir.join(".claude.json"))? {
                 prepared.copied.push(".claude.json".into());

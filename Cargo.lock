@@ -3243,6 +3243,7 @@ dependencies = [
  "hex",
  "indexmap",
  "regex",
+ "roamgate-accounts",
  "roamgate-agent-client",
  "roamgate-agents",
  "roamgate-agy",

@@ -129,6 +129,37 @@ fn an_answer_says_which_model_it_came_from_claude_codes_own_do_not() {
 }
 
 #[test]
+fn an_api_error_claude_code_reports_as_its_message_is_named_after_its_text() {
+    let items = parse_all(json!([
+      {
+        "type": "assistant",
+        "message": {
+          "id": "msg_5",
+          "model": "<synthetic>",
+          "content": [{
+            "type": "text",
+            "text": "Failed to authenticate: OAuth session expired and could not be refreshed",
+          }],
+        },
+        "error": "authentication_failed",
+        "parent_tool_use_id": null,
+      },
+    ]));
+    assert_eq!(
+        json!(kinds(&items, &["assistant_text", "api_error"])),
+        json!([
+          {
+            "kind": "assistant_text",
+            "message_id": "msg_5",
+            "index": 0,
+            "text": "Failed to authenticate: OAuth session expired and could not be refreshed",
+          },
+          { "kind": "api_error", "error": "authentication_failed" },
+        ])
+    );
+}
+
+#[test]
 fn text_blocks_carry_the_api_message_id_and_block_index() {
     let items = parse_all(json!([
       {

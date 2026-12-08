@@ -155,6 +155,32 @@ impl Logins {
     }
 }
 
+/// Links the sign-in of each Claude account clauth manages to clauth's
+/// file again where Claude Code left a copy of its own
+/// ([`crate::clauth::keep_linked`]). What it did, for the log.
+pub fn relink_all(accounts: &[(AccountAgent, PathBuf)], now_ms: i64) -> Vec<String> {
+    let mut said = Vec::new();
+    for (agent, dir) in accounts {
+        if *agent != AccountAgent::Claude || !dir.is_dir() {
+            continue;
+        }
+        match crate::clauth::keep_linked(dir, *agent, now_ms) {
+            Ok(crate::clauth::Relink::Relinked(kept)) => said.push(format!(
+                "{}: sign-in linked to clauth's again{}",
+                dir.display(),
+                kept.map(|kept| format!(", the copy found kept as {}", kept.display()))
+                    .unwrap_or_default()
+            )),
+            Ok(_) => {}
+            Err(error) => said.push(format!(
+                "{}: the sign-in could not be linked to clauth's: {error}",
+                dir.display()
+            )),
+        }
+    }
+    said
+}
+
 /// One upkeep pass over the accounts: tokens refreshed when due, MCP
 /// logins shared, `.claude.json` kept in step. What it did, for the log.
 pub async fn maintain(
@@ -177,6 +203,9 @@ pub async fn maintain(
         let refreshed = match agent {
             AccountAgent::Claude => {
                 claude_dirs.push(dir.clone());
+                // A sign-in clauth manages stays the link to its file, which
+                // Claude Code's own save turns into a copy (it goes stale).
+                said.extend(relink_all(&[(*agent, dir.clone())], now_ms));
                 if cfg!(target_os = "macos") && crate::live::in_use(*agent, dir, now_ms) {
                     continue;
                 }

@@ -113,6 +113,9 @@ fn running_store(cx: &FamilyContext) -> Running {
         let notifier = notifier.clone();
         let logger = logger.clone();
         tokio::spawn(async move {
+            // The sign-ins clauth manages are linked to its files again
+            // from the start, before the first upkeep.
+            relink_accounts(&cx, &logger).await;
             let mut ticks = cx.clock.interval(RETURN_CHECK);
             loop {
                 ticks.tick().await;
@@ -723,24 +726,42 @@ fn is_own_agy(profile: &Value) -> bool {
     roamgate_connections::agent_profiles::shared::is_own_agy(profile)
 }
 
-/// The account profiles' upkeep (roamgate_accounts::maintain): tokens
-/// refreshed before they expire, MCP logins shared, `.claude.json` kept
-/// in step. Each minute, with the return after a reset.
-async fn account_upkeep(cx: &FamilyContext, logger: &Logger) {
+/// The account profiles' directories, by agent, on this machine.
+async fn account_dirs(
+    cx: &FamilyContext,
+) -> Vec<(roamgate_accounts::AccountAgent, std::path::PathBuf)> {
     use roamgate_connections::agent_profiles::store::{account_dir_of, profiles_list, profiles_of};
     let Ok(settings) = cx.reverse("profiles.host", json!({"op": "settings"})).await else {
-        return;
+        return Vec::new();
     };
     let home = std::env::var_os("HOME")
         .map(std::path::PathBuf::from)
         .unwrap_or_default();
-    let accounts: Vec<_> = profiles_list(&profiles_of(Some(&settings)))
+    profiles_list(&profiles_of(Some(&settings)))
         .iter()
         .filter_map(|profile| account_dir_of(profile, &home))
-        .collect();
+        .collect()
+}
+
+/// Links each Claude sign-in clauth manages to clauth's file again
+/// (roamgate_accounts::clauth::keep_linked), once at the start.
+async fn relink_accounts(cx: &FamilyContext, logger: &Logger) {
+    for line in roamgate_accounts::relink_all(&account_dirs(cx).await, cx.clock.now()) {
+        logger.info(&format!("accounts: {line}"), None);
+    }
+}
+
+/// The account profiles' upkeep (roamgate_accounts::maintain): tokens
+/// refreshed before they expire, MCP logins shared, `.claude.json` kept
+/// in step. Each minute, with the return after a reset.
+async fn account_upkeep(cx: &FamilyContext, logger: &Logger) {
+    let accounts = account_dirs(cx).await;
     if accounts.is_empty() {
         return;
     }
+    let home = std::env::var_os("HOME")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_default();
     let user = roamgate_accounts::UserDirs::of(&home, &|name| std::env::var(name).ok());
     let data_root = roamgate_connections::agent_profiles::store::data_root_for(&home);
     for line in

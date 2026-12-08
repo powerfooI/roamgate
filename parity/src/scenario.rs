@@ -2159,6 +2159,9 @@ impl Runner {
         Ok(())
     }
 
+    /// `assert_file: {path, exists?, json?, jsonl?, text?, text_contains?,
+    /// zstd_contains?, mode?, link?}`; `link` is the path the file must be a
+    /// symbolic link to, or false when it must not be a link.
     fn assert_file(&mut self, step: &Map<String, Value>) -> Result<()> {
         let spec = step["assert_file"]
             .as_object()
@@ -2174,6 +2177,27 @@ impl Runner {
         }
         if !path.exists() {
             bail!("{what} does not exist");
+        }
+        if let Some(expected) = spec.get("link") {
+            let is_link = std::fs::symlink_metadata(&path)?.file_type().is_symlink();
+            if expected == &Value::Bool(false) {
+                if is_link {
+                    bail!("{what} is a link");
+                }
+            } else {
+                if !is_link {
+                    bail!("{what} is not a link");
+                }
+                let wanted = self.path(expected)?;
+                let target = std::fs::read_link(&path)?;
+                if target != wanted {
+                    bail!(
+                        "{what} links to {}, not {}",
+                        target.display(),
+                        wanted.display()
+                    );
+                }
+            }
         }
         if let Some(expected) = spec.get("json") {
             let value = crate::inspect::json_file(&path)?;

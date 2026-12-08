@@ -113,6 +113,11 @@ pub(crate) fn clauth_reading(
     if profile.get("stale").and_then(Value::as_bool) == Some(true) && state == UsageStatus::Fresh {
         state = UsageStatus::Cached;
     }
+    // A dead sign-in (clauth's `auth_status: "broken"`) says so, whatever
+    // reading clauth still has cached.
+    if profile.get("auth_status").and_then(Value::as_str) == Some("broken") {
+        state = UsageStatus::AuthExpired;
+    }
     Some((
         state,
         Usage {
@@ -1185,6 +1190,13 @@ mod tests {
             2
         );
         assert!(clauth_reading(&status, "nobody", now).is_none());
+        // A sign-in clauth says is dead: expired, whatever it has cached.
+        let mut broken = status.clone();
+        broken["profiles"][1]["auth_status"] = json!("broken");
+        assert_eq!(
+            clauth_reading(&broken, "perso", now).unwrap().0,
+            UsageStatus::AuthExpired
+        );
         // Stale: Roamgate polls.
         assert!(clauth_reading(&status, "work", now + CLAUTH_STALE_MS + 60_000).is_none());
     }

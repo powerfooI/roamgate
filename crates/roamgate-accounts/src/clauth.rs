@@ -298,6 +298,150 @@ pub fn managed_by_clauth(dir: &Path) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// The clauth profile an account's sign-in is, and clauth's file holding
+/// it, when clauth manages it.
+fn clauth_record(dir: &Path) -> Option<(String, PathBuf)> {
+    let record = read_object(&state_dir(dir).join("clauth.json"))?;
+    let profile = record.get("profile")?.as_str()?.to_owned();
+    let file = PathBuf::from(record.get("file")?.as_str()?);
+    Some((profile, file))
+}
+
+/// What [`keep_linked`] found and did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Relink {
+    /// Not an account clauth manages, or clauth's file is not there: left
+    /// as it is.
+    Untouched,
+    /// Already the link to clauth's file.
+    Linked,
+    /// The link was made again; what stood there instead (a copy Claude
+    /// Code wrote in its place, which goes stale at clauth's next refresh)
+    /// was kept under this name, when there was one.
+    Relinked(Option<PathBuf>),
+}
+
+/// `20260101-000000` for an instant (UTC), for a backup's name.
+fn stamp(now_ms: i64) -> String {
+    let iso = roamgate_base::log::iso_millis(now_ms);
+    let digits: String = iso.chars().take(19).filter(char::is_ascii_digit).collect();
+    if digits.len() == 14 {
+        format!("{}-{}", &digits[..8], &digits[8..])
+    } else {
+        now_ms.to_string()
+    }
+}
+
+/// Keeps the sign-in of an account clauth manages the link to clauth's
+/// own file: one file, so a refresh (which rotates the refresh token) is
+/// seen by both and no stale copy is left to refresh with a spent token.
+///
+/// Claude Code saves its credentials by removing the file and writing a
+/// new one, which turns the link into a copy of its own; at clauth's next
+/// refresh that copy holds a refresh token already spent, and the
+/// session fails to authenticate. So whatever stands there instead of the
+/// link is moved aside as `<name>.replaced-<date>` (never deleted, never
+/// written into clauth's file) and the link is made again, in one rename.
+/// Accounts clauth does not manage are left as they are.
+pub fn keep_linked(dir: &Path, agent: AccountAgent, now_ms: i64) -> io::Result<Relink> {
+    let Some((_, file)) = clauth_record(dir) else {
+        return Ok(Relink::Untouched);
+    };
+    if std::fs::metadata(&file).is_err() {
+        return Ok(Relink::Untouched);
+    }
+    let name = sign_in_name(agent);
+    let path = dir.join(name);
+    let found = std::fs::symlink_metadata(&path).ok();
+    if found
+        .as_ref()
+        .is_some_and(|meta| meta.file_type().is_symlink())
+        && std::fs::read_link(&path).is_ok_and(|target| target == file)
+    {
+        return Ok(Relink::Linked);
+    }
+    let kept = match &found {
+        None => None,
+        Some(_) => {
+            let base = format!("{name}.replaced-{}", stamp(now_ms));
+            let mut backup = dir.join(&base);
+            let mut n = 2;
+            while std::fs::symlink_metadata(&backup).is_ok() {
+                backup = dir.join(format!("{base}-{n}"));
+                n += 1;
+            }
+            // A hard link keeps the copy under its new name while the
+            // sign-in path never goes missing; a copy where none can be made.
+            if std::fs::hard_link(&path, &backup).is_err() {
+                let bytes = std::fs::read(&path)?;
+                write_private_bytes(&backup, &bytes)?;
+            }
+            Some(backup)
+        }
+    };
+    let staged = dir.join(format!("{name}.link-{}", std::process::id()));
+    let _ = std::fs::remove_file(&staged);
+    link(&file, &staged)?;
+    if let Err(error) = std::fs::rename(&staged, &path) {
+        let _ = std::fs::remove_file(&staged);
+        return Err(error);
+    }
+    Ok(Relink::Relinked(kept))
+}
+
+/// The clauth profile of an account clauth manages whose sign-in clauth
+/// itself says is dead (`auth_status: "broken"` in its status.json: its
+/// refresh was refused, a new `clauth login` is needed). Only while
+/// clauth's daemon runs (it writes that file), and only when the file was
+/// written after clauth's sign-in file: a login since then counts until
+/// clauth says otherwise.
+pub fn broken_profile(dir: &Path) -> Option<String> {
+    let (profile, file) = clauth_record(dir)?;
+    let clauth = file.parent()?.parent()?.parent()?;
+    if !daemon_running(clauth) {
+        return None;
+    }
+    let status_path = clauth.join("status.json");
+    let modified = |path: &Path| {
+        std::fs::metadata(path)
+            .and_then(|meta| meta.modified())
+            .ok()
+    };
+    if let (Some(status_at), Some(file_at)) = (modified(&status_path), modified(&file))
+        && file_at > status_at
+    {
+        return None;
+    }
+    let status = read_object(&status_path)?;
+    if status.get("schema").and_then(Value::as_i64) != Some(2) {
+        return None;
+    }
+    let broken = status
+        .get("profiles")?
+        .as_array()?
+        .iter()
+        .find(|each| each.get("name").and_then(Value::as_str) == Some(profile.as_str()))?
+        .get("auth_status")
+        .and_then(Value::as_str)
+        == Some("broken");
+    broken.then_some(profile)
+}
+
+/// What the user is told when an account's agent could not authenticate:
+/// which account, and the command that signs it in again.
+pub fn sign_in_hint(dir: &Path, account: &str) -> String {
+    match managed_by_clauth(dir) {
+        Some(profile) => format!(
+            "The sign-in of the account {account} has expired (clauth's profile {profile}). \
+             Run `clauth login {profile}` on this machine, then send your message again."
+        ),
+        None => format!(
+            "The sign-in of the account {account} has expired. Sign it in again in Roamgate's \
+             settings (Agent profiles, {account}), then send your message again."
+        ),
+    }
+}
+
 /// Gives a Claude account clauth manages the identity Claude Code starts
 /// with (`oauthAccount` in its `.claude.json`), when it has none: the
 /// user's own `.claude.json` names it while that account is clauth's
@@ -447,6 +591,149 @@ mod tests {
         assert_eq!(perso.weekly_threshold, Some(97.5));
         assert!(perso.last_resort);
         assert!(scan(&temp.path().join("nobody")).is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_copy_claude_code_left_in_place_of_clauth_s_link_is_replaced_by_the_link() {
+        let temp = tempfile::tempdir().unwrap();
+        fake_clauth(temp.path());
+        let found = scan(temp.path()).unwrap();
+        let data = temp.path().join("data");
+        let work = &found.accounts[0];
+        let clauth_before = std::fs::read(&work.credentials).unwrap();
+        let dir = link_sign_in(&data, work, "work").unwrap();
+        let own = dir.join(".credentials.json");
+        let now = roamgate_base::log::parse_iso_millis("2026-12-08T17:08:00Z").unwrap();
+        assert_eq!(
+            keep_linked(&dir, AccountAgent::Claude, now).unwrap(),
+            Relink::Linked
+        );
+        // Claude Code's save: the link removed, a file of its own written
+        // (with a spent refresh token and expiresAt 0).
+        std::fs::remove_file(&own).unwrap();
+        let stale =
+            r#"{"claudeAiOauth":{"accessToken":"old","refreshToken":"spent","expiresAt":0}}"#;
+        std::fs::write(&own, stale).unwrap();
+        let Relink::Relinked(Some(kept)) = keep_linked(&dir, AccountAgent::Claude, now).unwrap()
+        else {
+            panic!("relinked, the copy kept");
+        };
+        assert_eq!(kept, dir.join(".credentials.json.replaced-20261208-170800"));
+        assert_eq!(std::fs::read_to_string(&kept).unwrap(), stale);
+        assert_eq!(std::fs::read_link(&own).unwrap(), work.credentials);
+        assert_eq!(std::fs::read(&work.credentials).unwrap(), clauth_before);
+        // Twice in the same second: a second backup, never overwritten.
+        std::fs::remove_file(&own).unwrap();
+        std::fs::write(&own, "{}").unwrap();
+        assert_eq!(
+            keep_linked(&dir, AccountAgent::Claude, now).unwrap(),
+            Relink::Relinked(Some(
+                dir.join(".credentials.json.replaced-20261208-170800-2")
+            ))
+        );
+        // A missing sign-in is linked, with nothing to keep.
+        std::fs::remove_file(&own).unwrap();
+        assert_eq!(
+            keep_linked(&dir, AccountAgent::Claude, now).unwrap(),
+            Relink::Relinked(None)
+        );
+        assert_eq!(std::fs::read_link(&own).unwrap(), work.credentials);
+        // Nothing staged is left behind.
+        let names: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+            .filter(|name| name.contains(".link-"))
+            .collect();
+        assert!(names.is_empty(), "{names:?}");
+    }
+
+    #[test]
+    fn an_account_clauth_does_not_manage_keeps_its_own_sign_in() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().join("own");
+        std::fs::create_dir_all(&dir).unwrap();
+        let own = dir.join(".credentials.json");
+        std::fs::write(&own, r#"{"claudeAiOauth":{"refreshToken":"r"}}"#).unwrap();
+        assert_eq!(
+            keep_linked(&dir, AccountAgent::Claude, 0).unwrap(),
+            Relink::Untouched
+        );
+        assert!(!std::fs::symlink_metadata(&own).unwrap().is_symlink());
+        assert!(broken_profile(&dir).is_none());
+        assert_eq!(
+            sign_in_hint(&dir, "own"),
+            "The sign-in of the account own has expired. Sign it in again in Roamgate's \
+             settings (Agent profiles, own), then send your message again."
+        );
+        // clauth's file gone (the profile removed there): left as it is.
+        crate::files::write_private(
+            &state_file(&dir, "clauth.json").unwrap(),
+            &serde_json::from_str(r#"{"profile":"gone","file":"/nowhere/credentials.json"}"#)
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            keep_linked(&dir, AccountAgent::Claude, 0).unwrap(),
+            Relink::Untouched
+        );
+        assert!(!std::fs::symlink_metadata(&own).unwrap().is_symlink());
+    }
+
+    #[test]
+    fn an_account_clauth_says_is_broken_needs_a_clauth_login() {
+        let temp = tempfile::tempdir().unwrap();
+        let clauth = fake_clauth(temp.path());
+        let found = scan(temp.path()).unwrap();
+        let data = temp.path().join("data");
+        let work = link_sign_in(&data, &found.accounts[0], "work").unwrap();
+        let status = |work_status: &str| {
+            std::fs::write(
+                clauth.join("status.json"),
+                json!({"schema": 2, "profiles": [
+                    {"name": "work", "auth_status": work_status},
+                    {"name": "perso", "auth_status": "ok"},
+                ]})
+                .to_string(),
+            )
+            .unwrap();
+        };
+        status("ok");
+        assert!(broken_profile(&work).is_none());
+        status("expired");
+        assert!(broken_profile(&work).is_none());
+        status("broken");
+        assert_eq!(broken_profile(&work).as_deref(), Some("work"));
+        if !cfg!(target_os = "macos") {
+            assert_eq!(
+                crate::auth_state(AccountAgent::Claude, &work),
+                crate::AuthState::NeedsRelogin
+            );
+        }
+        assert_eq!(
+            sign_in_hint(&work, "Work"),
+            "The sign-in of the account Work has expired (clauth's profile work). \
+             Run `clauth login work` on this machine, then send your message again."
+        );
+        // A login since clauth's last word counts until clauth says again.
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
+        std::fs::File::options()
+            .write(true)
+            .open(clauth.join("profiles/work/credentials.json"))
+            .unwrap()
+            .set_modified(later)
+            .unwrap();
+        assert!(broken_profile(&work).is_none());
+        // Without clauth's daemon its status.json is not taken.
+        std::fs::File::options()
+            .write(true)
+            .open(clauth.join("status.json"))
+            .unwrap()
+            .set_modified(later + std::time::Duration::from_secs(5))
+            .unwrap();
+        assert_eq!(broken_profile(&work).as_deref(), Some("work"));
+        std::fs::remove_file(clauth.join("clauthd.pid")).unwrap();
+        assert!(broken_profile(&work).is_none());
     }
 
     #[test]
