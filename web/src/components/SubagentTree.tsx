@@ -10,9 +10,11 @@ import {
   X,
 } from "lucide-react";
 import {
+  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -26,10 +28,7 @@ import "./SubagentTree.css";
 /** How long finished subagents stay listed beside their parent chat (24h). */
 export const SUBAGENT_LIST_TTL_MS = 24 * 60 * 60 * 1000;
 
-/** Segments shown on a wide screen before the rest fold behind "+N". */
-export const SUBAGENT_SEGMENT_LIMIT = 4;
-
-/** Finished subagents the phone sheet shows before "Show finished". */
+/** Finished subagents the tree shows before "Show finished". */
 export const SUBAGENT_SHEET_FINISHED_SHOWN = 3;
 
 /** How long the swipe position dots stay after a swipe. */
@@ -48,13 +47,32 @@ function isWithinListWindow(task: AgentTask, now: number): boolean {
   return now - ended <= SUBAGENT_LIST_TTL_MS;
 }
 
+/**
+ * The subagent a reference names: its task's id, or the agent id its spawn
+ * gave (a Work item's owner task), whole or its first characters.
+ */
+export function findSubagentTask(
+  tasks: readonly AgentTask[],
+  ref: string,
+): AgentTask | null {
+  if (!ref) return null;
+  const subagents = tasks.filter(isSubagentTask);
+  const exact = subagents.find(
+    (task) => task.id === ref || task.agentId === ref,
+  );
+  if (exact) return exact;
+  if (ref.length < 6) return null;
+  const prefixed = subagents.filter((task) => task.agentId?.startsWith(ref));
+  return prefixed.length === 1 ? (prefixed[0] ?? null) : null;
+}
+
 /** A subagent's short name: its teammate name, else what it was started for. */
 export function subagentName(task: AgentTask): string {
   return task.name || task.title;
 }
 
 /** The line under its name: what it was started for, or its type. */
-function subagentTaskLine(task: AgentTask): string {
+export function subagentTaskLine(task: AgentTask): string {
   const line = task.name && task.title !== task.name ? task.title : task.detail;
   return (line ?? "").split("\n")[0]?.trim() ?? "";
 }
@@ -162,7 +180,7 @@ function StatusMark({ status }: { status: AgentTask["status"] }) {
 }
 
 /** Spinner and time while running, a check and total time when done, ! when failed. */
-function SubagentStatus({
+export function SubagentStatus({
   task,
   now,
   verbose = false,
@@ -188,7 +206,7 @@ function SubagentStatus({
   );
 }
 
-function ForkGlyph() {
+export function ForkGlyph() {
   return (
     <GitFork size={12} className="subagent-tree-fork" aria-hidden="true" />
   );
@@ -198,148 +216,24 @@ function ParentDot() {
   return <span className="subagent-tree-parent-dot" aria-hidden="true" />;
 }
 
-export type SubagentSegmentsProps = {
-  list: SubagentList;
-  activeId: string | null;
-  onSelect: (taskId: string | null) => void;
-  /** The parent session's name, shown first. */
-  parentLabel: string;
-  /** Desktop split-beside-parent state and toggle (at the end of the bar). */
-  split?: boolean;
-  onToggleSplit?: () => void;
-  /** Resets the "+N" expansion when switching panes. */
-  scopeKey?: string;
-};
-
-/**
- * Wide screens: the parent on its own, then its subagents grouped in one
- * segmented control joined to it by a branch line, flush on top of the chat.
- */
-export function SubagentSegments({
-  list,
-  activeId,
-  onSelect,
-  parentLabel,
-  split = false,
-  onToggleSplit,
-  scopeKey = "",
-}: SubagentSegmentsProps) {
-  const [expanded, setExpanded] = useState(false);
-  useEffect(() => {
-    setExpanded(false);
-  }, [scopeKey]);
-  const { items, now, dismiss } = list;
-  const groupRef = useRef<HTMLDivElement>(null);
-  // The active segment stays in sight when the group scrolls sideways.
-  useEffect(() => {
-    groupRef.current
-      ?.querySelector<HTMLElement>(".subagent-tree-segment.is-active")
-      ?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-  }, [activeId]);
-  if (items.length === 0) return null;
-
-  const canCollapse = items.length > SUBAGENT_SEGMENT_LIMIT;
-  let shown = items;
-  if (canCollapse && !expanded) {
-    shown = items.slice(0, SUBAGENT_SEGMENT_LIMIT);
-    const active = activeId ? items.find((task) => task.id === activeId) : null;
-    if (active && !shown.includes(active))
-      shown = [...shown.slice(0, SUBAGENT_SEGMENT_LIMIT - 1), active];
-  }
-  const hiddenCount = items.length - shown.length;
-
-  return (
-    <div className="subagent-tree" role="tablist" aria-label="Subagents">
-      <button
-        type="button"
-        role="tab"
-        className={`subagent-tree-parent${activeId === null ? " is-active" : ""}`}
-        aria-selected={activeId === null}
-        title={`Main chat: ${parentLabel}`}
-        onClick={() => onSelect(null)}
-      >
-        <ParentDot />
-        <span className="subagent-tree-name">{parentLabel}</span>
-      </button>
-      <span className="subagent-tree-branch" aria-hidden="true" />
-      <div ref={groupRef} className="subagent-tree-segments">
-        {shown.map((task) => {
-          const active = task.id === activeId;
-          const name = subagentName(task);
-          const done = task.status !== "running";
-          return (
-            <div
-              key={task.id}
-              className={`subagent-tree-segment is-${task.status}${active ? " is-active" : ""}${done ? " is-done" : ""}`}
-              data-subagent-id={task.id}
-            >
-              <button
-                type="button"
-                role="tab"
-                className="subagent-tree-segment-main"
-                aria-selected={active}
-                title={[
-                  name,
-                  subagentTaskLine(task),
-                  taskStatusLabel(task),
-                  taskElapsed(task, now),
-                ]
-                  .filter(Boolean)
-                  .join(" - ")}
-                onClick={() => onSelect(task.id)}
-              >
-                <ForkGlyph />
-                <span className="subagent-tree-name">{name}</span>
-                <SubagentStatus task={task} now={now} />
-              </button>
-              {done ? (
-                <button
-                  type="button"
-                  className="subagent-tree-close"
-                  aria-label={`Close ${name}`}
-                  title={`Close ${name}`}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    dismiss(task.id);
-                    if (active) onSelect(null);
-                  }}
-                >
-                  <X size={11} aria-hidden="true" />
-                </button>
-              ) : null}
-            </div>
-          );
-        })}
-        {canCollapse ? (
-          <button
-            type="button"
-            className="subagent-tree-more"
-            aria-expanded={expanded}
-            onClick={() => setExpanded((current) => !current)}
-          >
-            {expanded ? "Less" : `+${hiddenCount}`}
-          </button>
-        ) : null}
-      </div>
-      {activeId !== null && onToggleSplit ? (
-        <button
-          type="button"
-          className={`agent-history-icon subagent-tree-split${split ? " is-active" : ""}`}
-          aria-label="Split beside parent"
-          aria-pressed={split}
-          title={split ? "Focus subagent view" : "Split beside parent"}
-          onClick={onToggleSplit}
-        >
-          <Columns2 size={14} aria-hidden="true" />
-        </button>
-      ) : null}
-    </div>
-  );
+/** The fork count: `running/total` while some run, else the total. */
+function subagentCount(items: readonly AgentTask[]): {
+  running: number;
+  label: string;
+} {
+  const running = items.filter((task) => task.status === "running").length;
+  const label =
+    running > 0 && running < items.length
+      ? `${running}/${items.length}`
+      : `${items.length}`;
+  return { running, label };
 }
 
 /**
- * Phone header: `◉ gym ─┬─ ⑂ 2 ▾` in the parent, `‹ gym / ⑂ tricks ▾ ◌ 1m 34s`
- * in a subagent. The fork part opens the sheet; "‹ gym" goes back.
+ * The chat header's subagents switcher. In the parent: `◉ gym ─┬─ ⑂ 2 ▾`
+ * on a phone, `⑂ 1/7 ▾` beside the session's own name on a wide screen;
+ * in a subagent: `‹ gym / ⑂ tricks ▾ ◌ 1m 34s`. The fork part opens the
+ * tree (the phone's sheet, the desktop's popover); "‹ gym" goes back.
  */
 export function SubagentHeaderSwitcher({
   list,
@@ -347,12 +241,24 @@ export function SubagentHeaderSwitcher({
   parentLabel,
   onSelect,
   onOpenSheet,
+  withParentName = true,
+  expanded,
+  split,
+  onToggleSplit,
 }: {
   list: SubagentList;
   activeId: string | null;
   parentLabel: string;
   onSelect: (taskId: string | null) => void;
-  onOpenSheet: () => void;
+  /** Opens the tree; the button it hangs under. */
+  onOpenSheet: (anchor: HTMLElement) => void;
+  /** In the parent, the session's name is part of it (the phone's header). */
+  withParentName?: boolean;
+  /** Whether the tree it opens is shown. */
+  expanded?: boolean;
+  /** Inside a subagent on a wide screen: the split beside the parent. */
+  split?: boolean;
+  onToggleSplit?: () => void;
 }) {
   const { items, now } = list;
   const active = activeId
@@ -379,42 +285,425 @@ export function SubagentHeaderSwitcher({
           type="button"
           className="subagent-switcher-open"
           aria-haspopup="dialog"
+          aria-expanded={expanded}
           aria-label={`Subagent ${name}: switch`}
-          onClick={onOpenSheet}
+          title={name}
+          onClick={(event) => onOpenSheet(event.currentTarget)}
         >
           <ForkGlyph />
           <span className="subagent-tree-name">{name}</span>
           <ChevronDown size={11} aria-hidden="true" />
         </button>
         <SubagentStatus task={active} now={now} />
+        {onToggleSplit ? (
+          <button
+            type="button"
+            className={`agent-history-icon subagent-switcher-split${split ? " is-active" : ""}`}
+            aria-label="Split beside parent"
+            aria-pressed={!!split}
+            title={split ? "Focus subagent view" : "Split beside parent"}
+            onClick={onToggleSplit}
+          >
+            <Columns2 size={14} aria-hidden="true" />
+          </button>
+        ) : null}
       </span>
     );
   }
-  const running = items.filter((task) => task.status === "running").length;
-  const count =
-    running > 0 && running < items.length
-      ? `${running}/${items.length}`
-      : `${items.length}`;
+  const { running, label } = subagentCount(items);
   return (
     <button
       type="button"
-      className={`subagent-switcher is-parent${running ? " is-running" : ""}`}
+      className={`subagent-switcher is-parent${running ? " is-running" : ""}${withParentName ? "" : " is-count"}`}
       aria-haspopup="dialog"
+      aria-expanded={expanded}
       aria-label={`${parentLabel}: ${running} of ${items.length} subagents running, switch`}
-      title={parentLabel}
-      onClick={onOpenSheet}
+      title={
+        withParentName
+          ? parentLabel
+          : `Subagents: ${running} of ${items.length} running`
+      }
+      onClick={(event) => onOpenSheet(event.currentTarget)}
     >
-      <ParentDot />
-      <span className="subagent-tree-name subagent-switcher-title">
-        {parentLabel}
-      </span>
-      <span className="subagent-tree-branch is-compact" aria-hidden="true" />
+      {withParentName ? (
+        <>
+          <ParentDot />
+          <span className="subagent-tree-name subagent-switcher-title">
+            {parentLabel}
+          </span>
+          <span
+            className="subagent-tree-branch is-compact"
+            aria-hidden="true"
+          />
+        </>
+      ) : null}
       <span className="subagent-switcher-count">
         <ForkGlyph />
-        {count}
+        {label}
       </span>
       <ChevronDown size={11} aria-hidden="true" />
     </button>
+  );
+}
+
+/** Inline tabs show once at least this many subagents fit, else the count. */
+export const SUBAGENT_INLINE_MIN = 2;
+
+/** The subagents shown inline when `fit` fit: the first ones, the active one kept. */
+function inlineShown(
+  items: readonly AgentTask[],
+  fit: number,
+  activeId: string | null,
+): AgentTask[] {
+  const shown = items.slice(0, fit);
+  const active = activeId ? items.find((task) => task.id === activeId) : null;
+  if (active && fit > 0 && !shown.includes(active))
+    return [...shown.slice(0, fit - 1), active];
+  return shown;
+}
+
+/** An element's laid out width, 0 when it is not drawn. */
+function widthOf(element: Element | null | undefined): number {
+  return element instanceof HTMLElement ? element.offsetWidth : 0;
+}
+
+/**
+ * How many subagents fit inline in what the header leaves free: the parent's
+ * tab, the branch, the shown segments and "+N" when some are left out (and
+ * the split toggle in a subagent). 0: fewer than SUBAGENT_INLINE_MIN fit.
+ */
+function measureInlineFit(
+  root: HTMLElement,
+  probe: HTMLElement,
+  items: readonly AgentTask[],
+  activeId: string | null,
+): number {
+  const header = root.parentElement;
+  if (!header || items.length === 0) return 0;
+  const style = header.ownerDocument.defaultView?.getComputedStyle(header);
+  const gap = Number.parseFloat(style?.columnGap ?? "") || 0;
+  let free =
+    header.clientWidth -
+    (Number.parseFloat(style?.paddingLeft ?? "") || 0) -
+    (Number.parseFloat(style?.paddingRight ?? "") || 0);
+  for (const child of header.children) {
+    if (child === root || !(child instanceof HTMLElement)) continue;
+    const width = widthOf(child);
+    if (width > 0) free -= width + gap;
+  }
+  const part = (name: string) =>
+    widthOf(probe.querySelector(`[data-probe="${name}"]`));
+  const segment = new Map<string, number>();
+  for (const element of probe.querySelectorAll<HTMLElement>(
+    "[data-probe-segment]",
+  ))
+    segment.set(element.dataset.probeSegment ?? "", widthOf(element));
+  const base =
+    part("parent") +
+    part("branch") +
+    part("frame") +
+    (activeId ? part("split") : 0) +
+    gap * (activeId ? 3 : 2);
+  const fits = (count: number) => {
+    const shown = inlineShown(items, count, activeId);
+    const used = shown.reduce(
+      (sum, task) => sum + (segment.get(task.id) ?? 0),
+      base + (count < items.length ? part("more") : 0),
+    );
+    return used <= free;
+  };
+  let fit = 0;
+  for (let count = 1; count <= items.length; count += 1) {
+    if (!fits(count)) break;
+    fit = count;
+  }
+  return fit >= Math.min(SUBAGENT_INLINE_MIN, items.length) ? fit : 0;
+}
+
+/** A subagent as a tab: its fork mark, name, status, and × once it is done. */
+function SubagentTab({
+  task,
+  now,
+  active,
+  onSelect,
+  onDismiss,
+  probe = false,
+}: {
+  task: AgentTask;
+  now: number;
+  active: boolean;
+  onSelect?: () => void;
+  onDismiss?: () => void;
+  probe?: boolean;
+}) {
+  const name = subagentName(task);
+  const done = task.status !== "running";
+  return (
+    <span
+      className={`subagent-tree-segment is-${task.status}${active ? " is-active" : ""}${done ? " is-done" : ""}`}
+      data-subagent-id={probe ? undefined : task.id}
+      data-probe-segment={probe ? task.id : undefined}
+    >
+      <button
+        type="button"
+        role={probe ? undefined : "tab"}
+        className="subagent-tree-segment-main"
+        aria-selected={probe ? undefined : active}
+        tabIndex={probe ? -1 : undefined}
+        title={[
+          name,
+          subagentTaskLine(task),
+          taskStatusLabel(task),
+          taskElapsed(task, now),
+        ]
+          .filter(Boolean)
+          .join(" - ")}
+        onClick={onSelect}
+      >
+        <ForkGlyph />
+        <span className="subagent-tree-name">{name}</span>
+        <SubagentStatus task={task} now={now} />
+      </button>
+      {done ? (
+        <button
+          type="button"
+          className="subagent-tree-close"
+          aria-label={`Close ${name}`}
+          title={`Close ${name}`}
+          tabIndex={probe ? -1 : undefined}
+          onClick={(event) => {
+            event.stopPropagation();
+            onDismiss?.();
+          }}
+        >
+          <X size={11} aria-hidden="true" />
+        </button>
+      ) : null}
+    </span>
+  );
+}
+
+/**
+ * A wide screen's chat header, where the session's name is: with room for
+ * at least two of them, the parent and its subagents as tabs inline,
+ * `◉ gym ─┬─[ ⑂ tricks ◌ 1m 34s │ ⑂ salute ✓ 4m × │ +3 ▾ ]`, the rest
+ * behind "+N" (the tree's popover); without, the name and `⑂ 1/7 ▾`, or
+ * `‹ gym / ⑂ tricks ▾ ◌ 1m 34s` in a subagent. What fits is measured
+ * from what the header's other items leave, as they and the window change.
+ */
+export function SubagentHeaderBar({
+  list,
+  activeId,
+  parentLabel,
+  placeholder = false,
+  onSelect,
+  onOpenTree,
+  treeOpen,
+  split,
+  onToggleSplit,
+}: {
+  list: SubagentList;
+  activeId: string | null;
+  parentLabel: string;
+  /** The name is the workspace's, until the session's title is read. */
+  placeholder?: boolean;
+  onSelect: (taskId: string | null) => void;
+  /** Opens (or closes) the tree's popover under the given button. */
+  onOpenTree: (anchor: HTMLElement) => void;
+  treeOpen?: boolean;
+  split?: boolean;
+  onToggleSplit?: () => void;
+}) {
+  const { items, now, dismiss } = list;
+  const rootRef = useRef<HTMLSpanElement>(null);
+  const probeRef = useRef<HTMLSpanElement>(null);
+  const [fit, setFit] = useState(0);
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  const activeRef = useRef(activeId);
+  activeRef.current = activeId;
+
+  const measure = useCallback(() => {
+    const root = rootRef.current;
+    const probe = probeRef.current;
+    if (!root || !probe) return;
+    setFit(measureInlineFit(root, probe, itemsRef.current, activeRef.current));
+  }, []);
+
+  // Each drawing (a name, a time, a status changed): measured again.
+  useLayoutEffect(measure);
+
+  // The window, the header and its other items changing size.
+  useEffect(() => {
+    const header = rootRef.current?.parentElement;
+    window.addEventListener("resize", measure);
+    if (!header || typeof ResizeObserver === "undefined")
+      return () => window.removeEventListener("resize", measure);
+    const sizes = new ResizeObserver(() => measure());
+    const observeAll = () => {
+      sizes.disconnect();
+      sizes.observe(header);
+      for (const child of header.children)
+        if (child !== rootRef.current) sizes.observe(child);
+    };
+    observeAll();
+    const children =
+      typeof MutationObserver === "undefined"
+        ? null
+        : new MutationObserver(() => {
+            observeAll();
+            measure();
+          });
+    children?.observe(header, { childList: true });
+    return () => {
+      window.removeEventListener("resize", measure);
+      sizes.disconnect();
+      children?.disconnect();
+    };
+  }, [measure]);
+
+  const shown = inlineShown(items, fit, activeId);
+  const hidden = items.length - shown.length;
+  const splitButton =
+    activeId !== null && onToggleSplit ? (
+      <button
+        type="button"
+        className={`agent-history-icon subagent-switcher-split subagent-tabs-split${split ? " is-active" : ""}`}
+        aria-label="Split beside parent"
+        aria-pressed={!!split}
+        title={split ? "Focus subagent view" : "Split beside parent"}
+        onClick={onToggleSplit}
+      >
+        <Columns2 size={14} aria-hidden="true" />
+      </button>
+    ) : null;
+
+  // What each part takes, drawn out of sight, whatever is shown.
+  const probe = (
+    <span
+      ref={probeRef}
+      className="subagent-tabs-probe"
+      aria-hidden="true"
+      inert
+    >
+      <span className="subagent-tree-parent" data-probe="parent">
+        <ParentDot />
+        <span className="subagent-tree-name">{parentLabel}</span>
+      </span>
+      <span className="subagent-tree-branch" data-probe="branch" />
+      <span className="subagent-tree-segments" data-probe="frame" />
+      {items.map((task) => (
+        <SubagentTab
+          key={task.id}
+          task={task}
+          now={now}
+          active={task.id === activeId}
+          probe
+        />
+      ))}
+      <span className="subagent-tree-more" data-probe="more">
+        +{items.length}
+        <ChevronDown size={11} aria-hidden="true" />
+      </span>
+      <span
+        className="agent-history-icon subagent-tabs-split"
+        data-probe="split"
+      >
+        <Columns2 size={14} aria-hidden="true" />
+      </span>
+    </span>
+  );
+
+  if (fit === 0) {
+    return (
+      <span ref={rootRef} className="subagent-tabs is-collapsed">
+        {activeId ? (
+          <SubagentHeaderSwitcher
+            list={list}
+            activeId={activeId}
+            parentLabel={parentLabel}
+            onSelect={onSelect}
+            onOpenSheet={onOpenTree}
+            expanded={treeOpen}
+            split={split}
+            onToggleSplit={onToggleSplit}
+          />
+        ) : (
+          <>
+            <span
+              className={`agent-chat-title${placeholder ? " is-placeholder" : ""}`}
+              title={parentLabel}
+            >
+              {parentLabel}
+            </span>
+            <SubagentHeaderSwitcher
+              list={list}
+              activeId={null}
+              parentLabel={parentLabel}
+              onSelect={onSelect}
+              onOpenSheet={onOpenTree}
+              expanded={treeOpen}
+              withParentName={false}
+            />
+          </>
+        )}
+        {probe}
+      </span>
+    );
+  }
+
+  return (
+    <span ref={rootRef} className="subagent-tabs">
+      <span
+        className="subagent-tabs-list"
+        role="tablist"
+        aria-label="Subagents"
+      >
+        <button
+          type="button"
+          role="tab"
+          className={`subagent-tree-parent${activeId === null ? " is-active" : ""}`}
+          aria-selected={activeId === null}
+          title={`Main chat: ${parentLabel}`}
+          onClick={() => onSelect(null)}
+        >
+          <ParentDot />
+          <span className="subagent-tree-name">{parentLabel}</span>
+        </button>
+        <span className="subagent-tree-branch" aria-hidden="true" />
+        <span className="subagent-tree-segments">
+          {shown.map((task) => (
+            <SubagentTab
+              key={task.id}
+              task={task}
+              now={now}
+              active={task.id === activeId}
+              onSelect={() => onSelect(task.id)}
+              onDismiss={() => {
+                dismiss(task.id);
+                if (task.id === activeId) onSelect(null);
+              }}
+            />
+          ))}
+          {hidden > 0 ? (
+            <button
+              type="button"
+              className="subagent-tree-more"
+              aria-haspopup="dialog"
+              aria-expanded={treeOpen}
+              aria-label={`${hidden} more subagents: show them all`}
+              title="All the subagents"
+              onClick={(event) => onOpenTree(event.currentTarget)}
+            >
+              +{hidden}
+              <ChevronDown size={11} aria-hidden="true" />
+            </button>
+          ) : null}
+        </span>
+      </span>
+      {splitButton}
+      {probe}
+    </span>
   );
 }
 
@@ -437,46 +726,41 @@ export function subagentForest(items: readonly AgentTask[]): TreeNode[] {
   return roots;
 }
 
+const TREE_ITEMS = ".subagent-sheet-row, .subagent-sheet-fold";
+
 /**
- * Phone: the bottom sheet drawing the parent and its subagents as a tree.
- * A tap switches the chat and closes it; older finished ones fold under
- * "Show finished".
+ * The parent and its subagents drawn as a tree, as the phone's sheet and the
+ * desktop's popover both show it: the parent on top, its subagents hanging
+ * off it (├─ / └─) with their status, time and task, their own subagents one
+ * step further, older finished ones folded under "Show finished". Up and
+ * down move between the rows, Enter opens one.
  */
-export function SubagentSheet({
+export function SubagentTreeList({
   list,
   activeId,
   parentLabel,
-  onSelect,
-  onClose,
+  onChoose,
+  focusActive = false,
 }: {
   list: SubagentList;
   activeId: string | null;
   parentLabel: string;
-  onSelect: (taskId: string | null) => void;
-  onClose: () => void;
+  onChoose: (taskId: string | null) => void;
+  /** Puts the focus on the shown row once drawn (the popover). */
+  focusActive?: boolean;
 }) {
   const { items, now } = list;
   const [showAll, setShowAll] = useState(false);
-  const sheetRef = useRef<HTMLDivElement>(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+  const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const previous = document.activeElement;
-    sheetRef.current?.focus({ preventScroll: true });
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopPropagation();
-      onCloseRef.current();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => {
-      window.removeEventListener("keydown", onKey, true);
-      if (previous instanceof HTMLElement && previous.isConnected)
-        previous.focus({ preventScroll: true });
-    };
-  }, []);
+    if (!focusActive) return;
+    const root = listRef.current;
+    (
+      root?.querySelector<HTMLElement>(".subagent-sheet-row.is-active") ??
+      root?.querySelector<HTMLElement>(".subagent-sheet-row")
+    )?.focus({ preventScroll: true });
+  }, [focusActive]);
 
   const roots = subagentForest(items);
   // The running ones, the failed ones, the active one and the last few
@@ -499,9 +783,26 @@ export function SubagentSheet({
   }
   const rootsToDraw = showAll ? roots : shownRoots;
 
-  const choose = (taskId: string | null) => {
-    onSelect(taskId);
-    onClose();
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const root = listRef.current;
+    if (!root) return;
+    const rows = [...root.querySelectorAll<HTMLElement>(TREE_ITEMS)];
+    const index = rows.indexOf(document.activeElement as HTMLElement);
+    let next: number | null = null;
+    if (event.key === "ArrowDown")
+      next = index < 0 ? 0 : Math.min(rows.length - 1, index + 1);
+    else if (event.key === "ArrowUp")
+      next = index < 0 ? rows.length - 1 : Math.max(0, index - 1);
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = rows.length - 1;
+    else if (event.key === "Enter" && index >= 0) {
+      event.preventDefault();
+      rows[index]?.click();
+      return;
+    }
+    if (next === null) return;
+    event.preventDefault();
+    rows[next]?.focus({ preventScroll: false });
   };
 
   const renderNodes = (nodes: TreeNode[]): ReactNode => (
@@ -517,15 +818,19 @@ export function SubagentSheet({
               className={`subagent-sheet-row is-${task.status}${active ? " is-active" : ""}`}
               data-subagent-id={task.id}
               aria-current={active ? "true" : undefined}
-              onClick={() => choose(task.id)}
+              onClick={() => onChoose(task.id)}
             >
               <span className="subagent-sheet-row-head">
                 <ForkGlyph />
-                <span className="subagent-tree-name">{subagentName(task)}</span>
+                <span className="subagent-tree-name" title={subagentName(task)}>
+                  {subagentName(task)}
+                </span>
                 <SubagentStatus task={task} now={now} verbose />
               </span>
               {line ? (
-                <span className="subagent-sheet-row-line">{line}</span>
+                <span className="subagent-sheet-row-line" title={line}>
+                  {line}
+                </span>
               ) : null}
             </button>
             {node.children.length ? renderNodes(node.children) : null}
@@ -534,6 +839,95 @@ export function SubagentSheet({
       })}
     </ul>
   );
+
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: arrow keys between the rows' buttons
+    <div ref={listRef} className="subagent-sheet-content" onKeyDown={onKeyDown}>
+      <button
+        type="button"
+        className={`subagent-sheet-row is-parent${activeId === null ? " is-active" : ""}`}
+        aria-current={activeId === null ? "true" : undefined}
+        onClick={() => onChoose(null)}
+      >
+        <span className="subagent-sheet-row-head">
+          <ParentDot />
+          <span className="subagent-tree-name">{parentLabel}</span>
+          {activeId === null ? (
+            <span className="subagent-sheet-here">
+              <Check size={12} aria-hidden="true" /> here
+            </span>
+          ) : null}
+        </span>
+        <span className="subagent-sheet-row-line">Main chat</span>
+      </button>
+      {rootsToDraw.length ? renderNodes(rootsToDraw) : null}
+      {foldedRoots.length ? (
+        <button
+          type="button"
+          className="subagent-sheet-fold"
+          aria-expanded={showAll}
+          onClick={() => setShowAll((current) => !current)}
+        >
+          {showAll ? (
+            <>
+              Hide older finished
+              <ChevronDown size={12} aria-hidden="true" />
+            </>
+          ) : (
+            <>
+              Show finished ({foldedRoots.length})
+              <ChevronRight size={12} aria-hidden="true" />
+            </>
+          )}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+/** Escape closes it; the focus goes back where it was once it closes. */
+function useCloseOnEscape(onClose: () => void) {
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  // Taken while drawing: the tree's rows take the focus before this runs.
+  const [previous] = useState(() => document.activeElement);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      onCloseRef.current();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      if (previous instanceof HTMLElement && previous.isConnected)
+        previous.focus({ preventScroll: true });
+    };
+  }, [previous]);
+}
+
+type SubagentTreeProps = {
+  list: SubagentList;
+  activeId: string | null;
+  parentLabel: string;
+  onSelect: (taskId: string | null) => void;
+  onClose: () => void;
+};
+
+/** Phone: the bottom sheet drawing the tree; a tap switches the chat and closes it. */
+export function SubagentSheet({
+  list,
+  activeId,
+  parentLabel,
+  onSelect,
+  onClose,
+}: SubagentTreeProps) {
+  const sheetRef = useRef<HTMLDivElement>(null);
+  useCloseOnEscape(onClose);
+  useEffect(() => {
+    sheetRef.current?.focus({ preventScroll: true });
+  }, []);
 
   return createPortal(
     <div
@@ -552,47 +946,97 @@ export function SubagentSheet({
         tabIndex={-1}
       >
         <MobileSheetHandle label="Close subagents" onClose={onClose} />
-        <div className="subagent-sheet-content">
-          <button
-            type="button"
-            className={`subagent-sheet-row is-parent${activeId === null ? " is-active" : ""}`}
-            aria-current={activeId === null ? "true" : undefined}
-            onClick={() => choose(null)}
-          >
-            <span className="subagent-sheet-row-head">
-              <ParentDot />
-              <span className="subagent-tree-name">{parentLabel}</span>
-              {activeId === null ? (
-                <span className="subagent-sheet-here">
-                  <Check size={12} aria-hidden="true" /> here
-                </span>
-              ) : null}
-            </span>
-            <span className="subagent-sheet-row-line">Main chat</span>
-          </button>
-          {rootsToDraw.length ? renderNodes(rootsToDraw) : null}
-          {foldedRoots.length ? (
-            <button
-              type="button"
-              className="subagent-sheet-fold"
-              aria-expanded={showAll}
-              onClick={() => setShowAll((current) => !current)}
-            >
-              {showAll ? (
-                <>
-                  Hide older finished
-                  <ChevronDown size={12} aria-hidden="true" />
-                </>
-              ) : (
-                <>
-                  Show finished ({foldedRoots.length})
-                  <ChevronRight size={12} aria-hidden="true" />
-                </>
-              )}
-            </button>
-          ) : null}
-        </div>
+        <SubagentTreeList
+          list={list}
+          activeId={activeId}
+          parentLabel={parentLabel}
+          onChoose={(taskId) => {
+            onSelect(taskId);
+            onClose();
+          }}
+        />
       </div>
+    </div>,
+    document.body,
+  );
+}
+
+const POPOVER_MARGIN = 8;
+
+/**
+ * Wide screens: the same tree in a popover under the header's switcher. A
+ * click (or Enter) switches the chat and closes it; Escape or a click
+ * outside closes it.
+ */
+export function SubagentPopover({
+  list,
+  activeId,
+  parentLabel,
+  onSelect,
+  onClose,
+  anchor,
+}: SubagentTreeProps & { anchor: HTMLElement | null }) {
+  const popoverRef = useRef<HTMLDivElement>(null);
+  const [position, setPosition] = useState<{
+    top: number;
+    left: number;
+  } | null>(null);
+  useCloseOnEscape(onClose);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useLayoutEffect(() => {
+    const place = () => {
+      const popover = popoverRef.current;
+      if (!anchor || !popover) return;
+      const rect = anchor.getBoundingClientRect();
+      const width = popover.offsetWidth;
+      const left = Math.max(
+        POPOVER_MARGIN,
+        Math.min(rect.left, window.innerWidth - width - POPOVER_MARGIN),
+      );
+      setPosition({ top: rect.bottom + 4, left });
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [anchor]);
+
+  useEffect(() => {
+    const onPointer = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (popoverRef.current?.contains(target)) return;
+      // The switcher toggles it itself.
+      if (anchor?.contains(target)) return;
+      onCloseRef.current();
+    };
+    document.addEventListener("pointerdown", onPointer, true);
+    return () => document.removeEventListener("pointerdown", onPointer, true);
+  }, [anchor]);
+
+  return createPortal(
+    <div
+      ref={popoverRef}
+      className="subagent-popover"
+      role="dialog"
+      aria-label="Subagents"
+      style={
+        position
+          ? { top: position.top, left: position.left }
+          : { visibility: "hidden" }
+      }
+    >
+      <SubagentTreeList
+        list={list}
+        activeId={activeId}
+        parentLabel={parentLabel}
+        focusActive
+        onChoose={(taskId) => {
+          onSelect(taskId);
+          onClose();
+        }}
+      />
     </div>,
     document.body,
   );

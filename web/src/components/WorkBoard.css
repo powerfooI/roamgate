@@ -153,6 +153,38 @@
   display: inline-flex;
   align-items: center;
   gap: 3px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* A subagent of the session owns it: its name and status, and a click
+   opens its chat. */
+button.work-owner.is-subagent {
+  cursor: pointer;
+}
+
+.work-owner-name {
+  min-width: 0;
+  max-width: 18em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.work-owner-of {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.work-owner.is-gone {
+  opacity: 0.7;
+}
+
+.work-owner-detail {
+  display: block;
+  flex-basis: 100%;
+  color: var(--muted);
+  font-size: 12px;
 }
 
 /* A card's title wraps, long words and paths too: the card keeps the

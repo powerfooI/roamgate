@@ -181,15 +181,21 @@ if (
           },
         };
       }
-      if (method === "owner_target")
+      if (method === "owner_target") {
+        const owned = board.items.find((each) => each.id === params.item) as
+          | { owner?: { task?: string } }
+          | undefined;
+        const task = owned?.owner?.task;
         return {
           target: {
             connectionId: "desktop",
             runtimeGeneration: 1,
             workspaceId: "w9",
             paneId: "w9:p1",
+            ...(task ? { task } : {}),
           },
         };
+      }
       if (method === "place") return placeAnswer;
       if (method !== "add") return {};
       if (addFails) {
@@ -358,6 +364,20 @@ if (
       : original(method, ...(rest as []));
   }) as typeof bridge.call;
   bridge.onMrReviews = (() => () => {}) as typeof bridge.onMrReviews;
+  /** The tasks the owners' sessions report, by pane; the calls made. */
+  let ownerTasks: Record<string, unknown[]> = {};
+  const taskReads: [string, string, Record<string, unknown>][] = [];
+  const connection = bridge.connection.bind(bridge);
+  bridge.connection = ((id?: string, generation?: number | null) => {
+    const real = connection(id, generation ?? null);
+    return Object.assign(Object.create(real), {
+      call: async (method: string, params: Record<string, unknown> = {}) => {
+        if (method !== "agent_tasks.get") return real.call(method, params);
+        taskReads.push([String(id), method, params]);
+        return { tasks: ownerTasks[String(params.pane_id)] ?? [] };
+      },
+    });
+  }) as typeof bridge.connection;
   const { MrReviewsPanel } = await import("./MrReviewsPanel");
   const { InspectorHeaderSlotContext } = await import("./inspectorHeaderSlot");
   const { InspectorViewContext, InspectorCommandsContext } = await import(
@@ -636,7 +656,12 @@ if (
         [...doing.querySelectorAll(".mr-reviews-chip")].map(
           (chip) => chip.textContent,
         ),
-      ).toEqual(["caps", "docs", "desktop/w32:p1 · abc12345", "commit"]);
+      ).toEqual([
+        "caps",
+        "docs",
+        "subagent abc12345 of desktop/w32:p1",
+        "commit",
+      ]);
 
       // j selects the first card; l the column beside; k stays in it.
       await view.key("j");
@@ -685,7 +710,7 @@ if (
         )?.value,
       ).toBe("doing");
       expect(view.text(".work-detail .work-owner")).toBe(
-        "desktop/w32:p1 · abc12345",
+        "subagent abc12345 of desktop/w32:p1",
       );
       // dd in the detail: done.
       await view.key("d");
@@ -2018,7 +2043,7 @@ if (
       await act(async () => {
         await new Promise((resolve) => setTimeout(resolve, 10));
       });
-      expect(calls).toEqual([
+      expect(calls.filter(([method]) => method !== "owner_target")).toEqual([
         ["session_target", { session: "desktop/w36:p2" }],
       ]);
       expect(items.panel.textContent).toContain(
@@ -2082,6 +2107,123 @@ if (
     } finally {
       window.removeEventListener(TASK_NOTIFICATION_ACTIVATE_EVENT, onActivate);
       board.items = board.items.filter((each) => each.id !== ownerItem.id);
+    }
+  });
+  test("an item a subagent works on says so: its name, status and session on the card and in the detail; a click opens its chat in its session", async () => {
+    const { TASK_NOTIFICATION_ACTIVATE_EVENT } = await import(
+      "../taskNotifications"
+    );
+    const { onAgentTasksRequest } = await import("../agentTasksOpen");
+    const activated: unknown[] = [];
+    const onActivate = (event: Event) =>
+      activated.push((event as CustomEvent).detail);
+    window.addEventListener(TASK_NOTIFICATION_ACTIVATE_EVENT, onActivate);
+    const requested: string[] = [];
+    const stopRequests = onAgentTasksRequest("w9:p1", (request) => {
+      if (request) requested.push(request.taskId);
+    });
+    // The session reports it: the spawn's agent id, its first characters
+    // on the item.
+    ownerTasks = {
+      "w9:p1": [
+        {
+          id: "toolu_01",
+          kind: "agent",
+          name: "caps",
+          title: "Fix caps negotiation",
+          status: "running",
+          agentId: "abc12345ffff0000",
+          startedAt: new Date(Date.now() - 94_000).toISOString(),
+        },
+        { id: "cmd-1", kind: "command", title: "abc12345", status: "running" },
+      ],
+    };
+    const settle = () =>
+      act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+    const view = await mount();
+    try {
+      await settle();
+      expect(
+        taskReads.some(
+          ([id, , params]) => id === "desktop" && params.pane_id === "w9:p1",
+        ),
+      ).toBe(true);
+      const chip = () =>
+        view.panel.querySelector<HTMLButtonElement>(
+          "[data-work-item='1200000000000000'] button.work-owner.is-subagent",
+        )!;
+      expect(chip()).not.toBeNull();
+      expect(chip().querySelector(".subagent-tree-fork")).not.toBeNull();
+      expect(chip().querySelector(".work-owner-name")?.textContent).toBe(
+        "caps",
+      );
+      expect(chip().querySelector(".subagent-tree-spinner")).not.toBeNull();
+      expect(chip().textContent).toContain("1m 34s");
+      expect(chip().textContent).toContain("of desktop/w32:p1");
+      expect(chip().title).toContain(
+        'Subagent "caps" of desktop/w32:p1: running',
+      );
+      // A click on it opens its chat in its session, not the item.
+      await view.click(chip());
+      await settle();
+      expect(activated).toEqual([
+        {
+          connectionId: "desktop",
+          runtimeGeneration: 1,
+          workspaceId: "w9",
+          paneId: "w9:p1",
+        },
+      ]);
+      expect(requested).toEqual(["abc12345"]);
+      expect(
+        view.panel.querySelector(".work-detail[data-work-detail]"),
+      ).toBeNull();
+    } finally {
+      await view.unmount();
+    }
+    // The detail: the chip, what it was started for, and its button.
+    const detail = await mount({ initialWorkItem: "1200000000000000" });
+    try {
+      await settle();
+      expect(detail.text(".work-detail .work-owner .work-owner-name")).toBe(
+        "caps",
+      );
+      expect(detail.text(".work-detail .work-owner-detail")).toBe(
+        "Fix caps negotiation",
+      );
+      const open = [
+        ...detail.panel.querySelectorAll<HTMLButtonElement>(
+          ".work-detail button",
+        ),
+      ].find((button) => button.textContent === "Open the subagent's chat")!;
+      expect(open).not.toBeNull();
+      await detail.click(open);
+      await settle();
+      expect(requested).toEqual(["abc12345", "abc12345"]);
+      // Gone from the session's tasks: said, and the chip names its id.
+      ownerTasks = { "w9:p1": [] };
+    } finally {
+      await detail.unmount();
+    }
+    const gone = await mount({ initialWorkItem: "1200000000000000" });
+    try {
+      await settle();
+      expect(gone.text(".work-detail .work-owner")).toBe(
+        "subagent abc12345 of desktop/w32:p1",
+      );
+      expect(
+        gone.panel.querySelector(".work-detail .work-owner.is-gone"),
+      ).not.toBeNull();
+      expect(gone.text(".work-detail .work-owner-detail")).toContain(
+        "No longer in desktop/w32:p1's tasks",
+      );
+    } finally {
+      await gone.unmount();
+      ownerTasks = {};
+      stopRequests();
+      window.removeEventListener(TASK_NOTIFICATION_ACTIVATE_EVENT, onActivate);
     }
   });
   test("a column is resized by its handle, kept for the scope, reset by a double-click; zf or its button shows it alone, h l the next one, Esc every column", async () => {

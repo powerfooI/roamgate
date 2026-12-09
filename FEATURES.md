@@ -1333,20 +1333,28 @@ limit](docs/DEPLOYMENT.md#resuming-after-a-usage-limit).
   teammate waiting for a message does not count. Herdr's own status is left
   as it is.
 - A chat's subagents (running ones, and those finished in the last day)
-  show as a tree joined to it. On a wide screen a row sits on top of the
-  chat: the session first, then a branch line into one segmented control
-  of its subagents, each with its fork mark, name, and status (a spinner
-  and its time while it runs, a check and its total time once done, **!**
-  when it failed); a click switches the chat to it, the shown one is
-  filled, finished ones are dimmed and closable, and more than four fold
-  under **+N**. On a phone there is no row: the header shows
-  the session's name, a branch and the count of its subagents, and a tap opens a sheet drawing the session and its
-  subagents as a tree (a subagent's own ones one step further), each with
-  its status, time and task; a tap switches to it, and older finished ones
-  fold under **Show finished**. Inside a subagent the header shows
-  the way back to the session, then the subagent's name and status. Swiping
-  left or right on the chat moves between the session and its subagents,
-  with dots showing where you are for a moment.
+  show in the chat's header, joined to it. On a wide screen with room for
+  at least two of them, they sit as tabs after the session's name: the
+  session first, then a branch line into one segmented control of its
+  subagents, each with its fork mark, name and status (a spinner and its
+  time while it runs, a check and its total time once done, **!** when it
+  failed); the shown one is filled, finished ones are dimmed and closable,
+  and those that do not fit fold under **+N**. What fits follows what the
+  header's other items leave free, as the window or they change. Without
+  room for two, the session's name stays with **⑂ 1/7 ▾** beside it
+  (running out of all, or the total once none runs). **+N** and the count
+  open a popover drawing the session and its subagents as a tree (a
+  subagent's own ones one step further), each with its status, time and
+  task, older finished ones folded under **Show finished**; the arrow keys
+  move between its rows, Enter or a click switches the chat and closes it,
+  Escape or a click outside closes it. On a phone the header shows the
+  session's name, a branch and the count, and a tap opens the same tree in
+  a bottom sheet. Inside a subagent, collapsed or on a phone, the header
+  shows the way back to the session, then the subagent's name (which opens
+  the tree again) and status; on a wide screen a button beside them splits
+  the subagent beside the session. Swiping left or right on a phone's chat
+  moves between the session and its subagents, with dots showing where
+  you are for a moment.
 - **Claude Code mod**: Configuration > Integrations > Claude Code mod
   installs, on this machine or an SSH host, a Claude Code mod that runs
   inside each Claude session in a Herdr pane. What Roamgate has for a
@@ -2500,7 +2508,10 @@ form, and where each list was scrolled. Opened on an item (a notification,
 a link), it shows that item.
 
 Each card is an item: its title (wrapping, the card as wide as its
-column), tags, owner (the session or subagent working on it), its links
+column), tags, owner (the session working on it; a subagent of a session
+shows as one, with its name and status, a spinner and its time while it
+runs, a check once done, **!** when it failed, as its session reports it,
+and a click opens its chat in that session), its links
 (a review thread, an effort, a request, a commit, a branch, an RFC's
 decision, a file such as the plan or doc it follows, shown by its name,
 another item it waits for) and when it moved. A For you or
@@ -2526,9 +2537,10 @@ shows the item's detail in the view, as a request's detail is shown, with
 width; an item's design doc is its description: with a heading it reads
 as a document, its wrapped lines joined, its headings, tables and task
 lists drawn, at a larger size on a phone, and you comment on its parts
-right there, where the owner asks its open questions too), a state menu (`s`), tags (`t`), its owner with **Open the agent's
-work** (`o`: the owner's pane, and its subagent's task in the Background
-tasks sheet), its project, links (a commit, a branch or a landing opens its review in
+right there, where the owner asks its open questions too), a state menu (`s`), tags (`t`), its owner with **Open the session** (`o`: the owner's pane) or, for a
+subagent, what it was started for and **Open the subagent's chat** (its
+chat in its session's pane, as the subagents' tree opens it; when the
+session no longer lists it, the board and the chat say so), its project, links (a commit, a branch or a landing opens its review in
 Changes, in whichever of the project's repositories holds it, or says it
 is in none of them; the copy button beside takes its sha or name; a
 file, listed with its path, opens in Files, rendered for Markdown, HTML,

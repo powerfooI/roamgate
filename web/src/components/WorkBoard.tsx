@@ -70,6 +70,17 @@ import {
   workTagLabel,
 } from "../../../shared/work";
 import { openAgentTask } from "../agentTasksOpen";
+import {
+  type OwnerSubagent,
+  ownerSubagentTitle,
+  useOwnerSubagents,
+} from "../workOwnerSubagents";
+import {
+  ForkGlyph,
+  SubagentStatus,
+  subagentName,
+  subagentTaskLine,
+} from "./SubagentTree";
 import { WorkProjectPicker, workProjectChoices } from "./WorkProjectPicker";
 import { nextColumn, nextRow } from "../boardNavigation";
 import { roamgateLocalStorage } from "../browserStorage";
@@ -1285,6 +1296,16 @@ export function useWorkMode({
     ? (boardItems.find((item) => item.id === detail) ??
       (watching?.id === detail && !watchSeen.current ? watching : null))
     : null;
+  // The subagents owning the live items shown, and the open one's.
+  const ownerSubagentItems = useMemo(() => {
+    const owned = items.filter(
+      (item) => item.owner?.task && item.state !== "done",
+    );
+    if (detailItem?.owner?.task && !owned.includes(detailItem))
+      owned.push(detailItem);
+    return owned;
+  }, [items, detailItem]);
+  const ownerSubagents = useOwnerSubagents(ownerSubagentItems, enabled);
   // Watching ends when its detail is left (Esc, back, another item); an
   // item that leaves the board while sorted was split or removed: said so.
   useEffect(() => {
@@ -1927,6 +1948,7 @@ export function useWorkMode({
             onComposeDone={() => setCompose(null)}
             onBack={closeDetail}
             onOpenOwner={() => void openOwner(detailItem)}
+            ownerSubagent={ownerSubagents.get(detailItem.id)}
             onLink={(link) => openLink(link, detailItem.id)}
             linkNames={linkNames}
             canOpenEffort={!!onOpenEffort}
@@ -2094,6 +2116,7 @@ export function useWorkMode({
                           onSelect={() => select(item.id)}
                           onOpen={() => openDetail(item)}
                           onOpenOwner={() => void openOwner(item)}
+                          ownerSubagent={ownerSubagents.get(item.id)}
                           onTag={searchTag}
                           onDone={() => markDone(item)}
                           mobile={mobile}
@@ -2161,21 +2184,53 @@ export function useWorkMode({
   };
 }
 
-/** The owner as a chip: the session, and its subagent's task. */
-function OwnerChip({ owner }: { owner: NonNullable<WorkItem["owner"]> }) {
+/**
+ * The owner as a chip: its session; a subagent of it shows as one, by its
+ * name and status once the session reports it, and opens its chat.
+ */
+function OwnerChip({
+  owner,
+  subagent,
+  onOpen,
+}: {
+  owner: NonNullable<WorkItem["owner"]>;
+  subagent?: OwnerSubagent;
+  onOpen?: () => void;
+}) {
+  if (!owner.task)
+    return (
+      <span
+        className="mr-reviews-chip is-wait work-owner"
+        title={owner.session}
+      >
+        <Bot size={11} aria-hidden="true" />
+        {owner.session}
+      </span>
+    );
+  const found = subagent?.state === "found" ? subagent.task : null;
+  const gone = subagent?.state === "gone";
   return (
-    <span
-      className="mr-reviews-chip is-wait work-owner"
-      title={
-        owner.task
-          ? `Subagent ${owner.task} of ${owner.session}`
-          : owner.session
-      }
+    <button
+      type="button"
+      className={`mr-reviews-chip is-wait work-owner is-subagent${gone ? " is-gone" : ""}`}
+      title={ownerSubagentTitle(owner, subagent)}
+      onClick={(event) => {
+        event.stopPropagation();
+        onOpen?.();
+      }}
     >
-      <Bot size={11} aria-hidden="true" />
-      {owner.session}
-      {owner.task ? ` · ${owner.task.slice(0, 8)}` : ""}
-    </span>
+      <ForkGlyph />
+      <span className="work-owner-name">
+        {found ? subagentName(found) : `subagent ${owner.task.slice(0, 8)}`}
+      </span>
+      {found ? (
+        <>
+          {" "}
+          <SubagentStatus task={found} now={Date.now()} />
+        </>
+      ) : null}{" "}
+      <span className="work-owner-of">of {owner.session}</span>
+    </button>
   );
 }
 
@@ -2376,6 +2431,7 @@ function WorkCard({
   onSelect,
   onOpen,
   onOpenOwner,
+  ownerSubagent,
   onTag,
   onDone,
   mobile = false,
@@ -2398,6 +2454,8 @@ function WorkCard({
   onSelect: () => void;
   onOpen: () => void;
   onOpenOwner: () => void;
+  /** The subagent its owner names, as its session reports it. */
+  ownerSubagent?: OwnerSubagent;
   /** A tag's chip: the search keeps that tag's items. */
   onTag: (tag: string) => void;
   onDone: () => void;
@@ -2514,7 +2572,13 @@ function WorkCard({
               {workTagLabel(tag)}
             </button>
           ))}
-          {item.owner ? <OwnerChip owner={item.owner} /> : null}
+          {item.owner ? (
+            <OwnerChip
+              owner={item.owner}
+              subagent={ownerSubagent}
+              onOpen={onOpenOwner}
+            />
+          ) : null}
         </span>
       </div>
       <span className="mr-reviews-next">
@@ -2868,6 +2932,7 @@ function WorkDetail({
   onComposeDone,
   onBack,
   onOpenOwner,
+  ownerSubagent,
   onLink,
   linkNames,
   canOpenEffort,
@@ -2895,6 +2960,8 @@ function WorkDetail({
   onComposeDone: () => void;
   onBack: () => void;
   onOpenOwner: () => void;
+  /** The subagent its owner names, as its session reports it. */
+  ownerSubagent?: OwnerSubagent;
   onLink: (link: WorkLink) => void;
   /** What names its links better than their ids. */
   linkNames: WorkLinkNames;
@@ -3069,19 +3136,34 @@ function WorkDetail({
             <dd className="mr-reviews-own">
               {owner ? (
                 <>
-                  <OwnerChip owner={owner} />
+                  <OwnerChip
+                    owner={owner}
+                    subagent={ownerSubagent}
+                    onOpen={onOpenOwner}
+                  />
                   <button
                     type="button"
                     className="ghost"
                     title={
                       owner.task
-                        ? `Open the subagent's work in ${owner.session} (o)`
+                        ? `Open the subagent's chat in ${owner.session} (o)`
                         : `Open the session ${owner.session} (o)`
                     }
                     onClick={onOpenOwner}
                   >
-                    {owner.task ? "Open the agent's work" : "Open the session"}
+                    {owner.task
+                      ? "Open the subagent's chat"
+                      : "Open the session"}
                   </button>
+                  {owner.task ? (
+                    <span className="work-owner-detail">
+                      {ownerSubagent?.state === "found"
+                        ? subagentTaskLine(ownerSubagent.task)
+                        : ownerSubagent?.state === "gone"
+                          ? `No longer in ${owner.session}'s tasks: its chat opens only while the session has it.`
+                          : `A subagent of ${owner.session}.`}
+                    </span>
+                  ) : null}
                 </>
               ) : (
                 "nobody yet"

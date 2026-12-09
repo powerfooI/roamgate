@@ -135,9 +135,11 @@ import { AgentPermissionCard } from "./AgentPermissionCard";
 import { AgentTasksSheet, RunningNowLink } from "./AgentTasksSheet";
 import { SubagentChatView } from "./SubagentChatView";
 import {
+  findSubagentTask,
   isSubagentTask,
+  SubagentHeaderBar,
   SubagentHeaderSwitcher,
-  SubagentSegments,
+  SubagentPopover,
   SubagentSheet,
   SubagentSwipeArea,
   useSubagentList,
@@ -561,7 +563,17 @@ export function AgentHistoryDrawer({
     () => [null, ...subagentList.items.map((task) => task.id)],
     [subagentList.items],
   );
-  const [subagentSheetOpen, setSubagentSheetOpen] = useState(false);
+  // The tree's sheet (phone) or popover (wide screen), and the header
+  // button it hangs under.
+  const [subagentTreeAnchor, setSubagentTreeAnchor] =
+    useState<HTMLElement | null>(null);
+  const subagentSheetOpen = subagentTreeAnchor !== null;
+  const closeSubagentTree = useCallback(() => setSubagentTreeAnchor(null), []);
+  const toggleSubagentTree = useCallback(
+    (anchor: HTMLElement) =>
+      setSubagentTreeAnchor((current) => (current ? null : anchor)),
+    [],
+  );
   const selectSubagent = useCallback((id: string | null) => {
     setActiveSubagentId(id);
     if (id) setTasksOpen(false);
@@ -569,7 +581,7 @@ export function AgentHistoryDrawer({
   // Reset virtual subagent view when switching panes or connections.
   useEffect(() => {
     setActiveSubagentId(null);
-    setSubagentSheetOpen(false);
+    setSubagentTreeAnchor(null);
     setPendingTaskRequestId(null);
   }, [pane.pane_id, activeConnectionId]);
   // Clear active subagent if it disappears from the loaded task list.
@@ -578,6 +590,17 @@ export function AgentHistoryDrawer({
       setActiveSubagentId(null);
     }
   }, [activeSubagentId, tasksLoaded, tasksById]);
+  // A task asked for by id (a Work item's subagent) that the session's
+  // tasks no longer have: said, with its list shown instead.
+  const notifyTaskGone = useCallback(
+    (id: string) =>
+      store.notify({
+        kind: "info",
+        message: "That task is no longer in this session",
+        detail: `${id}: the session in this pane does not list it any more (it ended long ago, or the pane runs another session now).`,
+      }),
+    [],
+  );
   const openTask = useCallback(
     (id: string | null) => {
       if (id === null) {
@@ -598,10 +621,11 @@ export function AgentHistoryDrawer({
         setTasksOpen(true);
         return;
       }
-      const found = tasksById.get(id);
+      // A task's id, or a subagent's agent id (a Work item's owner).
+      const found = tasksById.get(id) ?? findSubagentTask(tasks, id);
       if (found && isSubagentTask(found)) {
         setPendingTaskRequestId(null);
-        setActiveSubagentId(id);
+        setActiveSubagentId(found.id);
         setTasksOpen(false);
         return;
       }
@@ -610,11 +634,13 @@ export function AgentHistoryDrawer({
         return;
       }
       setPendingTaskRequestId(null);
-      setOpenTaskId(id);
+      if (!found) notifyTaskGone(id);
+      setOpenTaskId(found ? id : null);
       setTasksOpen(true);
     },
     [
       nonSubagentTasks.length,
+      notifyTaskGone,
       readRunningNow.length,
       tasks,
       tasksById,
@@ -626,15 +652,16 @@ export function AgentHistoryDrawer({
     if (!pendingTaskRequestId || !tasksLoaded) return;
     const id = pendingTaskRequestId;
     setPendingTaskRequestId(null);
-    const found = tasksById.get(id);
+    const found = tasksById.get(id) ?? findSubagentTask(tasks, id);
     if (found && isSubagentTask(found)) {
-      setActiveSubagentId(id);
+      setActiveSubagentId(found.id);
       setTasksOpen(false);
     } else {
-      setOpenTaskId(id);
+      if (!found) notifyTaskGone(id);
+      setOpenTaskId(found ? id : null);
       setTasksOpen(true);
     }
-  }, [pendingTaskRequestId, tasksLoaded, tasksById]);
+  }, [pendingTaskRequestId, tasksLoaded, tasksById, tasks, notifyTaskGone]);
   // Its shortcut and the command menu open (or close) the list here, where
   // it was left; a subagent request opens it directly in the virtual view.
   const openTaskRef = useRef(openTask);
@@ -4119,14 +4146,31 @@ export function AgentHistoryDrawer({
                     )
                   : null}
                 {/* The workspace names it until its title is read; on a
-                  phone with subagents, it is their switcher. */}
-                {mobile && subagentList.items.length ? (
+                  phone with subagents, it is their switcher; on a wide
+                  screen, their tabs when there is room, else their count
+                  beside it. */}
+                {subagentList.items.length && mobile ? (
                   <SubagentHeaderSwitcher
                     list={subagentList}
                     activeId={activeSubagent?.id ?? null}
                     parentLabel={sessionTitle ?? workspaceLabel}
                     onSelect={selectSubagent}
-                    onOpenSheet={() => setSubagentSheetOpen(true)}
+                    onOpenSheet={toggleSubagentTree}
+                    expanded={subagentSheetOpen}
+                  />
+                ) : subagentList.items.length ? (
+                  <SubagentHeaderBar
+                    list={subagentList}
+                    activeId={activeSubagent?.id ?? null}
+                    parentLabel={sessionTitle ?? workspaceLabel}
+                    placeholder={!sessionTitle}
+                    onSelect={selectSubagent}
+                    onOpenTree={toggleSubagentTree}
+                    treeOpen={subagentSheetOpen}
+                    split={splitSubagent}
+                    onToggleSplit={() =>
+                      setSplitSubagent((current) => !current)
+                    }
                   />
                 ) : (
                   <span
@@ -4136,14 +4180,25 @@ export function AgentHistoryDrawer({
                     {sessionTitle ?? workspaceLabel}
                   </span>
                 )}
-                {mobile && subagentSheetOpen ? (
-                  <SubagentSheet
-                    list={subagentList}
-                    activeId={activeSubagent?.id ?? null}
-                    parentLabel={sessionTitle ?? workspaceLabel}
-                    onSelect={selectSubagent}
-                    onClose={() => setSubagentSheetOpen(false)}
-                  />
+                {subagentSheetOpen ? (
+                  mobile ? (
+                    <SubagentSheet
+                      list={subagentList}
+                      activeId={activeSubagent?.id ?? null}
+                      parentLabel={sessionTitle ?? workspaceLabel}
+                      onSelect={selectSubagent}
+                      onClose={closeSubagentTree}
+                    />
+                  ) : (
+                    <SubagentPopover
+                      list={subagentList}
+                      activeId={activeSubagent?.id ?? null}
+                      parentLabel={sessionTitle ?? workspaceLabel}
+                      onSelect={selectSubagent}
+                      onClose={closeSubagentTree}
+                      anchor={subagentTreeAnchor}
+                    />
+                  )
                 ) : null}
               </>
             ) : (
@@ -4370,19 +4425,6 @@ export function AgentHistoryDrawer({
               {!detailsOpen ? (
                 chatView ? (
                   <>
-                    {paneChat && !mobile ? (
-                      <SubagentSegments
-                        scopeKey={subagentScope}
-                        list={subagentList}
-                        activeId={activeSubagent?.id ?? null}
-                        parentLabel={sessionTitle ?? workspaceLabel}
-                        split={splitSubagent}
-                        onToggleSplit={() =>
-                          setSplitSubagent((current) => !current)
-                        }
-                        onSelect={selectSubagent}
-                      />
-                    ) : null}
                     <SubagentSwipeArea
                       enabled={!!paneChat && mobile}
                       order={subagentOrder}

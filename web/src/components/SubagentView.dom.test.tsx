@@ -143,8 +143,10 @@ if (process.env.ROAMGATE_SUBAGENT_VIEW_DOM_TEST !== "1") {
     initializeLayoutPreferences();
 
     const {
+      findSubagentTask,
+      SubagentHeaderBar,
       SubagentHeaderSwitcher,
-      SubagentSegments,
+      SubagentPopover,
       SubagentSheet,
       SubagentSwipeArea,
       useSubagentList,
@@ -214,7 +216,21 @@ if (process.env.ROAMGATE_SUBAGENT_VIEW_DOM_TEST !== "1") {
       },
     ];
 
+    // A Work item's owner names a subagent by its task's id or its spawn's
+    // agent id, whole or its first characters; never a command.
+    expect(findSubagentTask(treeTasks, "sub-run")?.id).toBe("sub-run");
+    expect(findSubagentTask(treeTasks, "a-tricks")?.id).toBe("sub-run");
+    expect(
+      findSubagentTask(
+        [{ ...treeTasks[1]!, agentId: "a86f4b66c0ffee12" }],
+        "a86f4b66",
+      )?.id,
+    ).toBe("sub-run");
+    expect(findSubagentTask(treeTasks, "cmd-1")).toBeNull();
+    expect(findSubagentTask(treeTasks, "a-t")).toBeNull();
+
     const selections: (string | null)[] = [];
+    const splits: number[] = [];
     function TreeHarness({
       tasks,
       mobile,
@@ -225,43 +241,60 @@ if (process.env.ROAMGATE_SUBAGENT_VIEW_DOM_TEST !== "1") {
       initial?: string | null;
     }) {
       const [activeId, setActiveId] = React.useState<string | null>(initial);
-      const [sheetOpen, setSheetOpen] = React.useState(false);
+      const [anchor, setAnchor] = React.useState<HTMLElement | null>(null);
       const list = useSubagentList(tasks, activeId, "scope");
       const select = (id: string | null) => {
         selections.push(id);
         setActiveId(id);
       };
+      const toggle = (next: HTMLElement) =>
+        setAnchor((current) => (current ? null : next));
+      const close = () => setAnchor(null);
+      // As the chat's header draws it.
       return (
         <div>
-          <header>
+          <header className="test-header">
             {mobile ? (
               <SubagentHeaderSwitcher
                 list={list}
                 activeId={activeId}
                 parentLabel="gym"
                 onSelect={select}
-                onOpenSheet={() => setSheetOpen(true)}
+                onOpenSheet={toggle}
+                expanded={anchor !== null}
               />
-            ) : null}
-            {mobile && sheetOpen ? (
+            ) : (
+              <SubagentHeaderBar
+                list={list}
+                activeId={activeId}
+                parentLabel="gym"
+                onSelect={select}
+                onOpenTree={toggle}
+                treeOpen={anchor !== null}
+                onToggleSplit={() => splits.push(splits.length)}
+              />
+            )}
+            <span className="test-actions">actions</span>
+            {anchor && mobile ? (
               <SubagentSheet
                 list={list}
                 activeId={activeId}
                 parentLabel="gym"
                 onSelect={select}
-                onClose={() => setSheetOpen(false)}
+                onClose={close}
+              />
+            ) : null}
+            {anchor && !mobile ? (
+              <SubagentPopover
+                list={list}
+                activeId={activeId}
+                parentLabel="gym"
+                onSelect={select}
+                onClose={close}
+                anchor={anchor}
               />
             ) : null}
           </header>
-          {!mobile ? (
-            <SubagentSegments
-              list={list}
-              activeId={activeId}
-              parentLabel="gym"
-              onSelect={select}
-              onToggleSplit={() => {}}
-            />
-          ) : null}
           <SubagentSwipeArea
             enabled={mobile}
             order={[null, ...list.items.map((task) => task.id)]}
@@ -276,75 +309,266 @@ if (process.env.ROAMGATE_SUBAGENT_VIEW_DOM_TEST !== "1") {
       );
     }
 
-    // Desktop: ◉ gym ─┬─[ ⑂ tricks ◌ 1m 34s │ ⑂ salute ✓ 4m │ ... ]
+    // No layout here: the widths the header's parts would take.
+    let headerWidth = 300;
+    const probeWidths: Record<string, number> = {
+      parent: 80,
+      branch: 18,
+      frame: 2,
+      more: 30,
+      split: 26,
+    };
+    Object.defineProperty(HTMLElement.prototype, "offsetWidth", {
+      configurable: true,
+      get(this: HTMLElement) {
+        if (this.dataset.probeSegment) return 150;
+        if (this.dataset.probe) return probeWidths[this.dataset.probe] ?? 0;
+        if (this.classList.contains("test-actions")) return 100;
+        return 0;
+      },
+    });
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.classList.contains("test-header") ? headerWidth : 0;
+      },
+    });
+    const resizeTo = async (width: number) => {
+      headerWidth = width;
+      await React.act(async () => {
+        window.dispatchEvent(new Event("resize"));
+      });
+    };
+
+    // Desktop, without room for two tabs: no row under the header; the name
+    // stays, and ⑂ 1/4 ▾ beside it.
     await React.act(async () => {
       root.render(<TreeHarness tasks={treeTasks} mobile={false} />);
     });
-    const segments = () =>
-      [
-        ...container.querySelectorAll<HTMLElement>(".subagent-tree-segment"),
-      ].map((el) => el.getAttribute("data-subagent-id"));
+    expect(
+      container.querySelector(".subagent-tabs.is-collapsed"),
+    ).not.toBeNull();
+    expect(container.querySelector(".subagent-tabs-list")).toBeNull();
+    expect(container.querySelector(".subagent-tree")).toBeNull();
+    expect(container.querySelector(".agent-chat-title")?.textContent).toBe(
+      "gym",
+    );
+    const countButton = () =>
+      container.querySelector<HTMLButtonElement>(
+        "button.subagent-switcher.is-parent.is-count",
+      );
+    expect(countButton()).not.toBeNull();
     // Running first, then finished in the last day; no command, no old one.
-    expect(segments()).toEqual([
-      "sub-run",
-      "sub-done",
-      "sub-fail",
-      "sub-nested",
-    ]);
+    expect(countButton()!.textContent).toBe("1/4");
+    expect(countButton()!.classList.contains("is-running")).toBe(true);
+    expect(countButton()!.getAttribute("aria-expanded")).toBe("false");
+
+    // A click opens the popover under it, drawing the same tree as the sheet.
+    await React.act(async () => {
+      countButton()!.focus();
+      countButton()!.click();
+    });
+    const popover = () =>
+      document.body.querySelector<HTMLElement>(".subagent-popover");
+    expect(popover()).not.toBeNull();
+    expect(document.body.querySelector(".subagent-sheet")).toBeNull();
+    expect(countButton()!.getAttribute("aria-expanded")).toBe("true");
+    const popRow = (id: string) =>
+      popover()!.querySelector<HTMLButtonElement>(
+        `.subagent-sheet-row[data-subagent-id="${id}"]`,
+      )!;
+    const popParent = popover()!.querySelector<HTMLButtonElement>(
+      ".subagent-sheet-row.is-parent",
+    )!;
+    expect(popParent.textContent).toContain("gym");
+    expect(popParent.textContent).toContain("here");
+    expect(popRow("sub-run").textContent).toContain("tricks");
+    expect(popRow("sub-run").textContent).toContain("1m 34s");
+    expect(popRow("sub-run").textContent).toContain(
+      "Trick controls and half turns",
+    );
+    expect(
+      popRow("sub-run").querySelector(".subagent-tree-spinner"),
+    ).not.toBeNull();
+    expect(popRow("sub-done").textContent).toContain("4m 00s");
+    expect(
+      popRow("sub-done").querySelector(".subagent-tree-icon.is-completed"),
+    ).not.toBeNull();
+    expect(popRow("sub-fail").textContent).toContain("failed");
+    expect(
+      popRow("sub-nested")
+        .closest(".subagent-sheet-node")
+        ?.parentElement?.closest(".subagent-sheet-node")
+        ?.querySelector(".subagent-sheet-row")
+        ?.getAttribute("data-subagent-id"),
+    ).toBe("sub-run");
+    expect(popRow("sub-old")).toBeNull();
+    // The focus is on the shown one; the arrows walk the rows.
+    expect(document.activeElement).toBe(popParent);
+    const key = async (target: Element, k: string) => {
+      await React.act(async () => {
+        target.dispatchEvent(
+          new KeyboardEvent("keydown", { key: k, bubbles: true }),
+        );
+      });
+    };
+    await key(document.activeElement!, "ArrowDown");
+    expect(document.activeElement).toBe(popRow("sub-run"));
+    await key(document.activeElement!, "ArrowDown");
+    expect(document.activeElement).toBe(popRow("sub-nested"));
+    await key(document.activeElement!, "ArrowUp");
+    expect(document.activeElement).toBe(popRow("sub-run"));
+    await key(document.activeElement!, "End");
+    expect(document.activeElement).toBe(popRow("sub-fail"));
+    await key(document.activeElement!, "Home");
+    expect(document.activeElement).toBe(popParent);
+    await key(document.activeElement!, "ArrowDown");
+    // Escape closes it and gives the focus back to the button.
+    await React.act(async () => {
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+    });
+    expect(popover()).toBeNull();
+    expect(document.activeElement).toBe(countButton());
+    expect(countButton()!.getAttribute("aria-expanded")).toBe("false");
+    // A second click on the button closes it again.
+    await React.act(async () => {
+      countButton()!.click();
+    });
+    expect(popover()).not.toBeNull();
+    await React.act(async () => {
+      countButton()!.click();
+    });
+    expect(popover()).toBeNull();
+    // A click outside closes it.
+    await React.act(async () => {
+      countButton()!.click();
+    });
+    await React.act(async () => {
+      container
+        .querySelector(".chat-body")!
+        .dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    });
+    expect(popover()).toBeNull();
+
+    // Enter on a row switches the chat to it and closes the popover.
+    await React.act(async () => {
+      countButton()!.click();
+    });
+    await key(document.activeElement!, "ArrowDown");
+    await key(document.activeElement!, "Enter");
+    expect(selections[selections.length - 1]).toBe("sub-run");
+    expect(popover()).toBeNull();
+    expect(
+      container.querySelector(".chat-body")?.getAttribute("data-active"),
+    ).toBe("sub-run");
+    // Inside it: ‹ gym / ⑂ tricks ▾ ◌ 1m 34s, with the split toggle.
+    const desktopChild = container.querySelector<HTMLElement>(
+      ".subagent-switcher.is-child",
+    )!;
+    expect(desktopChild.textContent).toContain("gym");
+    expect(desktopChild.textContent).toContain("tricks");
+    expect(desktopChild.textContent).toContain("1m 34s");
+    expect(container.querySelector(".agent-chat-title")).toBeNull();
+    const splitButton = desktopChild.querySelector<HTMLButtonElement>(
+      ".subagent-switcher-split",
+    )!;
+    expect(splitButton.getAttribute("aria-label")).toBe("Split beside parent");
+    await React.act(async () => {
+      splitButton.click();
+    });
+    expect(splits.length).toBe(1);
+    // Its name opens the popover too, with it marked; a click switches.
+    await React.act(async () => {
+      desktopChild
+        .querySelector<HTMLButtonElement>(".subagent-switcher-open")!
+        .click();
+    });
+    expect(popover()).not.toBeNull();
+    expect(popRow("sub-run").getAttribute("aria-current")).toBe("true");
+    expect(document.activeElement).toBe(popRow("sub-run"));
+    await React.act(async () => {
+      popRow("sub-fail").click();
+    });
+    expect(selections[selections.length - 1]).toBe("sub-fail");
+    expect(popover()).toBeNull();
+    // ‹ gym goes back to the parent.
+    await React.act(async () => {
+      container
+        .querySelector<HTMLButtonElement>(".subagent-switcher-back")!
+        .click();
+    });
+    expect(selections[selections.length - 1]).toBe(null);
+    expect(countButton()).not.toBeNull();
+
+    // With room for two: the parent and two tabs inline, the rest behind +2.
+    const tabs = () =>
+      [
+        ...container.querySelectorAll<HTMLElement>(
+          ".subagent-tabs-list .subagent-tree-segment",
+        ),
+      ].map((el) => el.getAttribute("data-subagent-id"));
+    const tab = (id: string) =>
+      container.querySelector<HTMLElement>(
+        `.subagent-tabs-list [data-subagent-id="${id}"]`,
+      )!;
+    await resizeTo(600);
+    expect(container.querySelector(".subagent-tabs.is-collapsed")).toBeNull();
+    expect(countButton()).toBeNull();
+    expect(container.querySelector(".agent-chat-title")).toBeNull();
     const parentTab = container.querySelector<HTMLElement>(
-      ".subagent-tree-parent",
+      ".subagent-tabs-list .subagent-tree-parent",
     )!;
     expect(parentTab.textContent).toBe("gym");
     expect(parentTab.classList.contains("is-active")).toBe(true);
-    expect(container.querySelector(".subagent-tree-branch")).not.toBeNull();
-    const segment = (id: string) =>
-      container.querySelector<HTMLElement>(`[data-subagent-id="${id}"]`)!;
-    // Running: fork glyph, name, spinner and elapsed time; no close.
-    const running = segment("sub-run");
-    expect(running.querySelector(".subagent-tree-fork")).not.toBeNull();
-    expect(running.querySelector(".subagent-tree-name")?.textContent).toBe(
-      "tricks",
-    );
-    expect(running.querySelector(".subagent-tree-spinner")).not.toBeNull();
-    expect(running.querySelector(".subagent-tree-time")?.textContent).toBe(
-      "1m 34s",
-    );
-    expect(running.querySelector(".subagent-tree-close")).toBeNull();
-    expect(running.classList.contains("is-done")).toBe(false);
-    // Done: check and total time, dimmed, closable.
-    const done = segment("sub-done");
+    expect(tabs()).toEqual(["sub-run", "sub-done"]);
+    // Running: spinner and time, no close; done: check, time, dimmed, ×.
     expect(
-      done.querySelector(".subagent-tree-icon.is-completed"),
+      tab("sub-run").querySelector(".subagent-tree-spinner"),
     ).not.toBeNull();
-    expect(done.querySelector(".subagent-tree-time")?.textContent).toBe(
-      "4m 00s",
-    );
-    expect(done.classList.contains("is-done")).toBe(true);
-    expect(done.querySelector(".subagent-tree-close")).not.toBeNull();
-    // Failed: ! and "failed".
-    const failed = segment("sub-fail");
     expect(
-      failed.querySelector(".subagent-tree-icon.is-failed"),
+      tab("sub-run").querySelector(".subagent-tree-time")?.textContent,
+    ).toBe("1m 34s");
+    expect(tab("sub-run").querySelector(".subagent-tree-close")).toBeNull();
+    expect(tab("sub-done").classList.contains("is-done")).toBe(true);
+    expect(
+      tab("sub-done").querySelector(".subagent-tree-close"),
     ).not.toBeNull();
-    expect(failed.textContent).toContain("failed");
-
-    // A click switches the chat to it; the active one is filled.
+    const more = () =>
+      container.querySelector<HTMLButtonElement>(
+        ".subagent-tabs-list .subagent-tree-more",
+      );
+    expect(more()!.textContent).toBe("+2");
+    // +2 opens the same tree's popover; a row there switches.
     await React.act(async () => {
-      running
-        .querySelector<HTMLButtonElement>(".subagent-tree-segment-main")!
-        .click();
+      more()!.click();
     });
-    expect(selections[selections.length - 1]).toBe("sub-run");
-    expect(segment("sub-run").classList.contains("is-active")).toBe(true);
+    expect(popover()).not.toBeNull();
+    await React.act(async () => {
+      popRow("sub-fail").click();
+    });
+    expect(selections[selections.length - 1]).toBe("sub-fail");
+    expect(popover()).toBeNull();
+    // The active one stays in sight, in the accent, in place of the last.
+    expect(tabs()).toEqual(["sub-run", "sub-fail"]);
+    expect(tab("sub-fail").classList.contains("is-active")).toBe(true);
     expect(
-      segment("sub-run")
+      tab("sub-fail")
         .querySelector('[role="tab"]')
         ?.getAttribute("aria-selected"),
     ).toBe("true");
     expect(parentTab.classList.contains("is-active")).toBe(false);
-    // Clicking it again keeps it; the parent tab goes back.
+    // In a subagent, the split toggle is beside the tabs.
     await React.act(async () => {
-      segment("sub-run")
+      container
+        .querySelector<HTMLButtonElement>(".subagent-tabs-split")!
+        .click();
+    });
+    expect(splits.length).toBe(2);
+    // A tab's click switches; the parent's goes back.
+    await React.act(async () => {
+      tab("sub-run")
         .querySelector<HTMLButtonElement>(".subagent-tree-segment-main")!
         .click();
     });
@@ -353,36 +577,36 @@ if (process.env.ROAMGATE_SUBAGENT_VIEW_DOM_TEST !== "1") {
       parentTab.click();
     });
     expect(selections[selections.length - 1]).toBe(null);
-
-    // Closing a finished one hides it without switching.
-    const selectionsBeforeClose = selections.length;
+    // × hides a finished one without switching.
+    const before = selections.length;
     await React.act(async () => {
-      segment("sub-done")
+      tab("sub-done")
         .querySelector<HTMLButtonElement>(".subagent-tree-close")!
         .click();
     });
-    expect(segments()).toEqual(["sub-run", "sub-fail", "sub-nested"]);
-    expect(selections.length).toBe(selectionsBeforeClose);
+    expect(selections.length).toBe(before);
+    expect(tabs()).toEqual(["sub-run", "sub-fail"]);
+    expect(more()!.textContent).toBe("+1");
 
-    // More than four fold behind "+N".
-    const manyTasks: AgentTask[] = Array.from({ length: 6 }, (_, index) => ({
-      id: `many-${index + 1}`,
-      kind: "agent" as const,
-      title: `Worker ${index + 1}`,
-      status: index === 0 ? ("running" as const) : ("completed" as const),
-    }));
+    // Room for all: no +N.
+    await resizeTo(1000);
+    expect(tabs()).toEqual(["sub-run", "sub-fail", "sub-nested"]);
+    expect(more()).toBeNull();
+    // Narrowed again: collapsed to the count.
+    await resizeTo(300);
+    expect(tabs()).toEqual([]);
+    expect(countButton()!.textContent).toBe("1/3");
+    await resizeTo(300);
+
+    // All finished: the plain total.
+    const allDone: AgentTask[] = treeTasks.filter(
+      (task) => task.status !== "running",
+    );
     await React.act(async () => {
-      root.render(<TreeHarness key="many" tasks={manyTasks} mobile={false} />);
+      root.render(<TreeHarness key="done" tasks={allDone} mobile={false} />);
     });
-    expect(segments().length).toBe(4);
-    const more = container.querySelector<HTMLButtonElement>(
-      ".subagent-tree-more",
-    )!;
-    expect(more.textContent).toBe("+2");
-    await React.act(async () => {
-      more.click();
-    });
-    expect(segments().length).toBe(6);
+    expect(countButton()!.textContent).toBe("3");
+    expect(countButton()!.classList.contains("is-running")).toBe(false);
 
     // Phone: no tab row; the header reads ◉ gym ─┬─ ⑂ 1/4 ▾.
     await React.act(async () => {
