@@ -30,7 +30,7 @@ steps:
       {
         tool: work_add,
         agent: Claude,
-        params: '{"title": "Pick a voice", "state": "you", "ask": "Choose: the bright voice or the warm one"}',
+        params: '{"project": "roamgate", "title": "Pick a voice", "state": "you", "ask": "Choose: the bright voice or the warm one"}',
       }
     expect: { status: 200 }
     save: { item: /json/result/item/id }

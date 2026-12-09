@@ -2450,9 +2450,14 @@ folder holds it (made with it). `place {connectionId, workspaceId |
 paneId}` answers `{project, new}`: the board as the workspace's first item
 leaves it (`project: null` when the connection does not answer). Nothing
 is written until an `add` from that workspace (`workspace`, or the adding
-agent's address) names that project (its id or name): the projects are
-saved then, parents first, and a parentless project with an `auto` root
-inside a new one's folder becomes its subproject. A workspace already
+agent's address) names that project (its id or name), or names none: the
+projects are saved then, parents first, and a parentless project with an
+`auto` root inside a new one's folder becomes its subproject. An `add`
+naming no project goes to that board (`project_for_add`), whichever
+connection the workspace is on; an agent's with no workspace to place (no
+address, or a pane its connection does not answer for in time) is
+refused, asking for `project`, and only the user's own (the board's form
+with no workspace, the voice companion) falls back to `roamgate`. A workspace already
 held, the declared projects and their items are left as they are. `add` with `workspace:
 {connectionId, workspaceId | paneId}` (the board's add form, a
 conversation's pane), or from an agent (`WorkMeta.address`), adds that tag

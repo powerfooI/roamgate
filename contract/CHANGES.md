@@ -6,6 +6,23 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.100
+
+inventory: 02ddb31452af2a5e26b6ed567cf3d22c4acbad9fd52d5a0e69f0da11ef4b34fe
+
+An agent's Work item naming no project goes to its workspace's board, never
+silently to roamgate's.
+
+- agent socket `work` (and the tools' `work_add`): with no `project`, an
+  agent's item goes to the project of the calling pane's workspace, on
+  whichever connection it is: the closest root holding its folder, else the
+  project its repository or name belongs to, else a new project named after
+  the workspace, rooted at its folder, made with this item (as a named first
+  item did already). A call from no pane, or from a pane its connection does
+  not place in time, is refused (400, "project is required: ..."). The
+  user's own add (voice, the board) with none still goes to roamgate, and
+  `workspace: false` only leaves the workspace's tag out. Family: work.
+
 ## 1.99
 
 inventory: 02ddb31452af2a5e26b6ed567cf3d22c4acbad9fd52d5a0e69f0da11ef4b34fe

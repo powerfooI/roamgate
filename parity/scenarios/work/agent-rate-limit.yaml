@@ -8,17 +8,17 @@ description: >
 steps:
   - login: {}
   - connect: {}
-  - client: [work, work_add, '{"title": "Task 1"}']
+  - client: [work, work_add, '{"project": "roamgate", "title": "Task 1"}']
     expect: { exit: 0 }
   - sh: |
       set -e
       client="$HOME/.cache/roamgate/bin/roamgate-review"
       i=2
       while [ "$i" -le 60 ]; do
-        "$client" work work_add "{\"title\": \"Task $i\"}" > /dev/null
+        "$client" work work_add "{\"project\": \"roamgate\", \"title\": \"Task $i\"}" > /dev/null
         i=$((i + 1))
       done
-  - client: [work, work_add, '{"title": "Task 61"}']
+  - client: [work, work_add, '{"project": "roamgate", "title": "Task 61"}']
     expect:
       {
         exit: 1,
@@ -33,7 +33,7 @@ steps:
   - client: [work, work_update, '{"item": "${first}", "state": "doing"}']
     expect: { exit: 0 }
   - advance: 60000
-  - client: [work, work_add, '{"title": "Task 61"}']
+  - client: [work, work_add, '{"project": "roamgate", "title": "Task 61"}']
     expect: { exit: 0, stdout_contains: Task 61 }
   - assert_rows:
       db: .config/roamgate/work/work.sqlite

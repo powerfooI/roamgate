@@ -3941,6 +3941,13 @@ paths:
                   description: the tool's parameters, a JSON object as text
                 pane:
                   type: string
+                  description:
+                    'The calling pane, on the connection herdr_socket names. work_add naming no
+                    project adds to that pane''s workspace''s project (the closest root holding its
+                    folder, else the one its repository or name belongs to, else a new one named
+                    after the workspace, rooted at its folder), on any connection; with no pane,
+                    or a pane its connection does not place in time, it is refused (400,
+                    "project is required: ...").'
                 workspace:
                   type: string
                 herdr_socket:

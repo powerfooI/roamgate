@@ -1187,11 +1187,8 @@ impl WorkService {
     }
 
     /// The workspace an item is added from: the one the add names, else
-    /// the adding agent's; None with `workspace: false`.
+    /// the adding agent's (on whichever connection its session is).
     async fn added_from(&self, params: &Params, meta: &WorkMeta) -> Option<Placed> {
-        if params.get("workspace") == Some(&Value::Bool(false)) {
-            return None;
-        }
         if let Some(workspace) = record(params.get("workspace")) {
             let connection_id = workspace
                 .get("connectionId")
@@ -1367,10 +1364,12 @@ impl WorkService {
     /// project is changed instead of added, never silently retitled.
     pub async fn add_or_update(&self, params: &Params, meta: &WorkMeta) -> WorkResult<WorkAdded> {
         self.seed().await?;
-        let from = self.added_from(params, meta).await;
+        let placed = self.added_from(params, meta).await;
         let project = self
-            .project_for_add(str_param(params, "project"), from.as_ref(), meta)
+            .project_for_add(str_param(params, "project"), placed.as_ref(), meta)
             .await?;
+        // workspace: false keeps the item off the workspace's tag, not its board.
+        let from = placed.filter(|_| params.get("workspace") != Some(&Value::Bool(false)));
         let source = parse_work_source(params.get("source"))?;
         let existing = source.as_ref().and_then(|source| {
             self.read(|store| {

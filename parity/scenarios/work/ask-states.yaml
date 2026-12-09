@@ -4,7 +4,11 @@ steps:
   - login: {}
   - connect: {}
   - agent: work
-    body: { tool: work_add, params: '{"title": "Car audio"}' }
+    body:
+      {
+        tool: work_add,
+        params: '{"project": "roamgate", "title": "Car audio"}',
+      }
     expect: { status: 200 }
     save: { item: /json/result/item/id }
   - agent: work
@@ -12,7 +16,10 @@ steps:
     expect: { status: 400, json: { error: "{{contains:give ask}}" } }
   - agent: work
     body:
-      { tool: work_add, params: '{"title": "Dictation", "state": "verify"}' }
+      {
+        tool: work_add,
+        params: '{"project": "roamgate", "title": "Dictation", "state": "verify"}',
+      }
     expect:
       {
         status: 400,

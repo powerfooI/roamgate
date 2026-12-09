@@ -2463,7 +2463,10 @@ subproject of the outer workspace's project. A board is the project's on
 every machine: a workspace on another connection, or another checkout of
 the same repository, shows the board of the project its repository (the
 same `origin`, else the same first commit) or its name belongs to, and its
-first item adds its folder to that project's roots. A
+first item adds its folder to that project's roots. An agent adding an
+item without naming a project adds it to its own workspace's board, on
+whichever machine it runs (never to another project's by default); one
+Roamgate cannot place is asked to name the project. A
 project can be made of several (**subprojects**: `gst2` is part of
 `gstreamer`): a parent's board shows its own items and its subprojects',
 each card naming its subproject, and the project picker lists the

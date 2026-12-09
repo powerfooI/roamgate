@@ -8,7 +8,7 @@ steps:
       {
         tool: work_add,
         agent: Claude,
-        params: '{"title": "From a tool", "tags": ["voice"], "text": "First words", "source": "voice job 12"}',
+        params: '{"project": "roamgate", "title": "From a tool", "tags": ["voice"], "text": "First words", "source": "voice job 12"}',
       }
     expect:
       status: 200
@@ -34,7 +34,7 @@ steps:
       {
         tool: work_add,
         agent: Claude,
-        params: '{"title": "From a tool", "tags": ["voice", "calls"], "text": "Other words", "source": "voice job 12"}',
+        params: '{"project": "roamgate", "title": "From a tool", "tags": ["voice", "calls"], "text": "Other words", "source": "voice job 12"}',
       }
     expect:
       status: 200
@@ -54,7 +54,7 @@ steps:
     body:
       {
         tool: work_add,
-        params: '{"title": "Another title", "source": "voice job 12"}',
+        params: '{"project": "roamgate", "title": "Another title", "source": "voice job 12"}',
       }
     expect: { status: 400, json: { error: "{{contains:replace: true}}" } }
   - agent: work

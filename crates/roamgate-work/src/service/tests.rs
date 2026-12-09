@@ -592,7 +592,7 @@ async fn seeds_the_roamgate_project_and_adds_moves_finishes_and_reopens_items() 
     assert_eq!(board["projects"][0]["done"], json!({"kind": "deployed"}));
     let item = service
         .add(
-            &p(json!({"title": "  Fix the keys  ", "tags": ["Reviews"], "owner": "desktop/w35:p1"})),
+            &p(json!({"project": "roamgate", "title": "  Fix the keys  ", "tags": ["Reviews"], "owner": "desktop/w35:p1"})),
             &agent(Some("Claude in roamgate"), None),
         )
         .await
@@ -701,6 +701,7 @@ async fn an_import_keeps_its_dates_and_its_source_and_the_same_source_changes_th
     let first = service
         .add(
             &p(json!({
+                "project": "roamgate",
                 "title": "Headset muting after each turn", "state": "done", "tags": ["voice"],
                 "source": source, "created_at": "2026-11-19T08:00:00Z", "done_at": "2026-11-19T18:30:00.000Z",
             })),
@@ -714,6 +715,7 @@ async fn an_import_keeps_its_dates_and_its_source_and_the_same_source_changes_th
     let again = service
         .add_or_update(
             &p(json!({
+                "project": "roamgate",
                 "title": "Headset muting after each turn", "state": "done", "tags": ["voice", "calls"],
                 "text": "A description the item already has", "source": source, "created_at": "2026-11-19T08:00:00Z",
             })),
@@ -731,7 +733,7 @@ async fn an_import_keeps_its_dates_and_its_source_and_the_same_source_changes_th
     );
     let refused = service
         .add(
-            &p(json!({"title": "Headset (boom mic) muting after each turn", "source": source})),
+            &p(json!({"project": "roamgate", "title": "Headset (boom mic) muting after each turn", "source": source})),
             &agent(None, None),
         )
         .await
@@ -743,7 +745,7 @@ async fn an_import_keeps_its_dates_and_its_source_and_the_same_source_changes_th
     assert_eq!(kit.item(&first.id).title, "Headset muting after each turn");
     let retitled = service
         .add_or_update(
-            &p(json!({"title": "Headset (boom mic) muting after each turn", "source": source, "replace": true})),
+            &p(json!({"project": "roamgate", "title": "Headset (boom mic) muting after each turn", "source": source, "replace": true})),
             &agent(None, None),
         )
         .await
@@ -755,7 +757,7 @@ async fn an_import_keeps_its_dates_and_its_source_and_the_same_source_changes_th
     assert_eq!(retitled.item.tags, ["voice", "calls"]);
     let same = service
         .add_or_update(
-            &p(json!({"title": "Headset (boom mic) muting after each turn", "source": source})),
+            &p(json!({"project": "roamgate", "title": "Headset (boom mic) muting after each turn", "source": source})),
             &agent(None, None),
         )
         .await
@@ -777,7 +779,7 @@ async fn an_import_keeps_its_dates_and_its_source_and_the_same_source_changes_th
     assert!(
         service
             .add(
-                &p(json!({"title": "x", "created_at": "yesterday"})),
+                &p(json!({"project": "roamgate", "title": "x", "created_at": "yesterday"})),
                 &user()
             )
             .await
@@ -871,28 +873,28 @@ async fn the_done_rule_a_commit_on_the_deployed_build_finishes_the_item_a_rebase
     let service = &kit.service;
     let landed = service
         .add(
-            &p(json!({"title": "Landed", "state": "verify", "links": [{"kind": "commit", "sha": "aaaa1111"}]})),
+            &p(json!({"project": "roamgate", "title": "Landed", "state": "verify", "links": [{"kind": "commit", "sha": "aaaa1111"}]})),
             &user(),
         )
         .await
         .unwrap();
     let rebased = service
         .add(
-            &p(json!({"title": "Rebased", "state": "doing", "links": [{"kind": "commit", "sha": "bbbb2222", "subject": "Rebased fix"}]})),
+            &p(json!({"project": "roamgate", "title": "Rebased", "state": "doing", "links": [{"kind": "commit", "sha": "bbbb2222", "subject": "Rebased fix"}]})),
             &user(),
         )
         .await
         .unwrap();
     let unrelated = service
         .add(
-            &p(json!({"title": "No commit", "links": [{"kind": "pr", "url": "https://x/1"}]})),
+            &p(json!({"project": "roamgate", "title": "No commit", "links": [{"kind": "pr", "url": "https://x/1"}]})),
             &user(),
         )
         .await
         .unwrap();
     let lost = service
         .add(
-            &p(json!({"title": "Lost", "links": [{"kind": "commit", "sha": "dddd3333"}]})),
+            &p(json!({"project": "roamgate", "title": "Lost", "links": [{"kind": "commit", "sha": "dddd3333"}]})),
             &user(),
         )
         .await
@@ -1185,10 +1187,12 @@ async fn existing_items_commit_links_without_a_root_get_one_when_the_service_sta
     );
     let old = before
         .add(
-            &p(json!({"title": "Gaming", "state": "done", "links": [
-                {"kind": "commit", "sha": "85bbb76eafbcb5973af4f8070bbebb500dcdded5"},
-                {"kind": "branch", "name": "up/voice-setup"},
-            ]})),
+            &p(
+                json!({"project": "roamgate", "title": "Gaming", "state": "done", "links": [
+                    {"kind": "commit", "sha": "85bbb76eafbcb5973af4f8070bbebb500dcdded5"},
+                    {"kind": "branch", "name": "up/voice-setup"},
+                ]}),
+            ),
             &agent(None, None),
         )
         .await
@@ -1260,7 +1264,7 @@ async fn an_owner_s_session_must_be_one_roamgate_manages_its_task_is_taken_as_gi
     let service = &kit.service;
     let refused = service
         .add(
-            &p(json!({"title": "Nobody's", "owner": {"session": "desktop/w99:p9"}})),
+            &p(json!({"project": "roamgate", "title": "Nobody's", "owner": {"session": "desktop/w99:p9"}})),
             &agent(None, None),
         )
         .await
@@ -1274,7 +1278,7 @@ async fn an_owner_s_session_must_be_one_roamgate_manages_its_task_is_taken_as_gi
     assert_eq!(refused.code, Some("not_found"));
     let item = service
         .add(
-            &p(json!({"title": "A subagent's", "owner": {"session": "mac/w2:p4", "task": "a0a5b2a0a1e034112"}})),
+            &p(json!({"project": "roamgate", "title": "A subagent's", "owner": {"session": "mac/w2:p4", "task": "a0a5b2a0a1e034112"}})),
             &agent(None, None),
         )
         .await
@@ -1306,7 +1310,7 @@ async fn an_owner_s_session_must_be_one_roamgate_manages_its_task_is_taken_as_gi
     let any = loose
         .service
         .add(
-            &p(json!({"title": "Any", "owner": {"session": "x/y:z"}})),
+            &p(json!({"project": "roamgate", "title": "Any", "owner": {"session": "x/y:z"}})),
             &agent(None, None),
         )
         .await
@@ -1329,7 +1333,7 @@ async fn a_subagent_s_call_makes_the_item_its_own_and_its_spawner_s_names_the_on
     // Added doing by a subagent: its session's, the subagent its task.
     let added = service
         .add(
-            &p(json!({"title": "Gienger", "state": "doing"})),
+            &p(json!({"project": "roamgate", "title": "Gienger", "state": "doing"})),
             &sub("a1", false),
         )
         .await
@@ -1339,7 +1343,7 @@ async fn a_subagent_s_call_makes_the_item_its_own_and_its_spawner_s_names_the_on
     // Taken (doing) by another subagent of the session: now its.
     let open = service
         .add(
-            &p(json!({"title": "Strengths"})),
+            &p(json!({"project": "roamgate", "title": "Strengths"})),
             &agent(Some("Claude"), Some(me)),
         )
         .await
@@ -1389,7 +1393,7 @@ async fn a_subagent_s_call_makes_the_item_its_own_and_its_spawner_s_names_the_on
     // owns: that subagent's, with no other change; not another's item.
     let mine = service
         .add(
-            &p(json!({"title": "Mine", "state": "doing"})),
+            &p(json!({"project": "roamgate", "title": "Mine", "state": "doing"})),
             &agent(Some("Claude"), Some(me)),
         )
         .await
@@ -1430,7 +1434,7 @@ async fn an_agent_rewrites_or_deletes_its_own_comments_on_an_item_not_the_user_s
     let service = &kit.service;
     let item = service
         .add(
-            &p(json!({"title": "Comments", "owner": {"session": "desktop/w35:p1"}, "text": "First words"})),
+            &p(json!({"project": "roamgate", "title": "Comments", "owner": {"session": "desktop/w35:p1"}, "text": "First words"})),
             &agent(Some("Claude in roamgate"), Some("desktop/w35:p1")),
         )
         .await
@@ -1529,7 +1533,7 @@ async fn the_design_doc_is_the_item_s_description_set_whole_revised_in_place_its
     let service = &kit.service;
     let item = service
         .add(
-            &p(json!({"title": "Data history", "text": "Keep everything in git"})),
+            &p(json!({"project": "roamgate", "title": "Data history", "text": "Keep everything in git"})),
             &user(),
         )
         .await
@@ -1678,7 +1682,7 @@ async fn an_item_s_threads_are_a_review_of_the_item_its_comments_going_to_the_ow
     let service = &kit.service;
     let own = service
         .add(
-            &p(json!({"title": "Mine", "owner": "desktop/w35:p1"})),
+            &p(json!({"project": "roamgate", "title": "Mine", "owner": "desktop/w35:p1"})),
             &agent(Some("Claude in roamgate"), Some("desktop/w35:p1")),
         )
         .await
@@ -1686,7 +1690,7 @@ async fn an_item_s_threads_are_a_review_of_the_item_its_comments_going_to_the_ow
     assert!(service.threads(&own.id, false).await.unwrap().is_none());
     let item = service
         .add(
-            &p(json!({"title": "Talk", "owner": {"session": "desktop/w35:p1", "task": "a1b2c3"}})),
+            &p(json!({"project": "roamgate", "title": "Talk", "owner": {"session": "desktop/w35:p1", "task": "a1b2c3"}})),
             &user(),
         )
         .await
@@ -1748,7 +1752,7 @@ async fn an_item_s_threads_are_a_review_of_the_item_its_comments_going_to_the_ow
     let owned = with_panes
         .service
         .add(
-            &p(json!({"title": "Owned", "owner": {"session": "desktop/w35:p1", "task": "a1b2c3"}})),
+            &p(json!({"project": "roamgate", "title": "Owned", "owner": {"session": "desktop/w35:p1", "task": "a1b2c3"}})),
             &user(),
         )
         .await
@@ -2006,7 +2010,7 @@ async fn an_item_nobody_owns_is_the_project_s_coordinator_s_told_of_it_as_a_revi
     );
     let mine = service
         .add(
-            &p(json!({"title": "Remember the milk", "state": "you"})),
+            &p(json!({"project": "roamgate", "title": "Remember the milk", "state": "you"})),
             &user(),
         )
         .await
@@ -2024,7 +2028,7 @@ async fn an_item_nobody_owns_is_the_project_s_coordinator_s_told_of_it_as_a_revi
     assert_eq!(taken.state, "you");
     let given = service
         .add(
-            &p(json!({"title": "For the coordinator", "text": "Please do this."})),
+            &p(json!({"project": "roamgate", "title": "For the coordinator", "text": "Please do this."})),
             &agent(Some("Claude in gst2"), Some("desktop/w32:p1")),
         )
         .await
@@ -2039,7 +2043,7 @@ async fn an_item_nobody_owns_is_the_project_s_coordinator_s_told_of_it_as_a_revi
     );
     let own = service
         .add(
-            &p(json!({"title": "My own", "text": "Notes.", "owner": "desktop/w32:p1"})),
+            &p(json!({"project": "roamgate", "title": "My own", "text": "Notes.", "owner": "desktop/w32:p1"})),
             &agent(Some("Claude in gst2"), Some("desktop/w32:p1")),
         )
         .await
@@ -2054,7 +2058,7 @@ async fn an_item_nobody_owns_is_the_project_s_coordinator_s_told_of_it_as_a_revi
     );
     let orphan = service
         .add(
-            &p(json!({"title": "Orphan", "owner": "desktop/w9:p1"})),
+            &p(json!({"project": "roamgate", "title": "Orphan", "owner": "desktop/w9:p1"})),
             &user(),
         )
         .await
@@ -2084,7 +2088,7 @@ async fn an_item_nobody_owns_is_the_project_s_coordinator_s_told_of_it_as_a_revi
         .push(pane("w35:p1", Some("w35"), None));
     let old = service
         .add(
-            &p(json!({"title": "Old one", "state": "done", "done_at": "2026-11-01T10:00:00Z"})),
+            &p(json!({"project": "roamgate", "title": "Old one", "state": "done", "done_at": "2026-11-01T10:00:00Z"})),
             &agent(Some("Claude in roamgate"), None),
         )
         .await
@@ -2103,7 +2107,7 @@ async fn an_item_nobody_owns_is_the_project_s_coordinator_s_told_of_it_as_a_revi
     assert!(
         service
             .add(
-                &p(json!({"title": "x", "text": "y", "images": [{"token": "t", "type": "image/png"}]})),
+                &p(json!({"project": "roamgate", "title": "x", "text": "y", "images": [{"token": "t", "type": "image/png"}]})),
                 &user()
             )
             .await
@@ -2123,7 +2127,7 @@ async fn an_item_nobody_owns_is_the_project_s_coordinator_s_told_of_it_as_a_revi
     for state in ["you", "verify", "doing"] {
         let asked = service
             .add(
-                &p(json!({"title": format!("Decide {state}"), "state": state, "ask": "Choose."})),
+                &p(json!({"project": "roamgate", "title": format!("Decide {state}"), "state": state, "ask": "Choose."})),
                 &agent(Some("Claude in gym"), Some("desktop/w4E:p1")),
             )
             .await
@@ -2136,7 +2140,7 @@ async fn an_item_nobody_owns_is_the_project_s_coordinator_s_told_of_it_as_a_revi
     }
     let filed = service
         .add(
-            &p(json!({"title": "For someone"})),
+            &p(json!({"project": "roamgate", "title": "For someone"})),
             &agent(Some("Claude in gym"), Some("desktop/w4E:p1")),
         )
         .await
@@ -2162,7 +2166,7 @@ async fn the_real_review_service_tells_the_coordinator_of_the_user_s_new_item_an
         .unwrap();
     let item = service
         .add(
-            &p(json!({"title": "Copy a picture", "text": "When adding a task, paste one."})),
+            &p(json!({"project": "roamgate", "title": "Copy a picture", "text": "When adding a task, paste one."})),
             &user(),
         )
         .await
@@ -2171,7 +2175,7 @@ async fn the_real_review_service_tells_the_coordinator_of_the_user_s_new_item_an
     assert_eq!(kit.reviews.last_added().2, "When adding a task, paste one.");
     let orphan = service
         .add(
-            &p(json!({"title": "Orphan", "owner": "desktop/w9:p1"})),
+            &p(json!({"project": "roamgate", "title": "Orphan", "owner": "desktop/w9:p1"})),
             &agent(Some("Claude in roamgate"), Some("desktop/w9:p1")),
         )
         .await
@@ -2286,7 +2290,7 @@ async fn free_text_from_the_board_a_provisional_title_from_its_first_line_the_co
     );
     let titled = service
         .add(
-            &p(json!({"title": "Has a title", "text": "Body."})),
+            &p(json!({"project": "roamgate", "title": "Has a title", "text": "Body."})),
             &user(),
         )
         .await
@@ -2327,7 +2331,7 @@ async fn an_item_given_no_tags_gets_them_from_its_words_the_project_s_own_and_th
         .unwrap();
     service
         .add(
-            &p(json!({"title": "Earlier", "tags": ["rfc-0052"]})),
+            &p(json!({"project": "roamgate", "title": "Earlier", "tags": ["rfc-0052"]})),
             &claude,
         )
         .await
@@ -2342,19 +2346,25 @@ async fn an_item_given_no_tags_gets_them_from_its_words_the_project_s_own_and_th
     assert_eq!(free.tags, ["mobile", "reviews", "rfc-0052"]);
     let words = service
         .add(
-            &p(json!({"title": "Voice starts late", "text": "In a call, TTS lags."})),
+            &p(json!({"project": "roamgate", "title": "Voice starts late", "text": "In a call, TTS lags."})),
             &claude,
         )
         .await
         .unwrap();
     assert_eq!(words.tags, ["voice"]);
     let given = service
-        .add(&p(json!({"title": "Voice again", "tags": ["x"]})), &claude)
+        .add(
+            &p(json!({"project": "roamgate", "title": "Voice again", "tags": ["x"]})),
+            &claude,
+        )
         .await
         .unwrap();
     assert_eq!(given.tags, ["x"]);
     let none = service
-        .add(&p(json!({"title": "Voice once more", "tags": []})), &claude)
+        .add(
+            &p(json!({"project": "roamgate", "title": "Voice once more", "tags": []})),
+            &claude,
+        )
         .await
         .unwrap();
     assert!(none.tags.is_empty());
@@ -2465,7 +2475,7 @@ async fn a_call_s_description_is_for_the_user_s_chat_taken_never_kept() {
     let added = tool(
         &kit,
         "work_add",
-        json!({"title": "Fix the bar", "description": "Add the bar fix"}),
+        json!({"project": "roamgate", "title": "Fix the bar", "description": "Add the bar fix"}),
         "Claude",
         None,
     )
@@ -2549,11 +2559,14 @@ async fn the_user_s_tools_write_in_their_name_words_for_its_owner_to_sort_commen
     assert_eq!(kit.reviews.last_added().1, "you");
     assert_eq!(kit.reviews.last_added().2, "Call drops when the car starts");
     assert!(
-        run("work_add", json!({"title": "x", "text": "y"}))
-            .await
-            .unwrap_err()
-            .message
-            .contains("invalid work_add")
+        run(
+            "work_add",
+            json!({"project": "roamgate", "title": "x", "text": "y"})
+        )
+        .await
+        .unwrap_err()
+        .message
+        .contains("invalid work_add")
     );
     let moved = run(
         "work_update",
@@ -2603,7 +2616,7 @@ async fn the_tools_take_an_ask_and_answers_list_them_and_say_how_to_give_one() {
     let made = tool(
         &kit,
         "work_add",
-        json!({"title": "Car audio"}),
+        json!({"project": "roamgate", "title": "Car audio"}),
         "Claude",
         None,
     )
@@ -2963,7 +2976,7 @@ async fn with_the_rules_and_the_work_tools_a_triage_a_task_and_a_comment_each_en
     );
     let task = service
         .add(
-            &p(json!({"title": "Fold the header", "text": "Fold it on scroll."})),
+            &p(json!({"project": "roamgate", "title": "Fold the header", "text": "Fold it on scroll."})),
             &user(),
         )
         .await
@@ -3140,7 +3153,7 @@ async fn the_board_written_as_text_is_the_board_serialised() {
     for title in ["Fix the keys", "Quote \"this\" \u{2028} 1.5e3"] {
         service
             .add(
-                &p(json!({"title": title, "tags": ["Reviews"], "owner": "desktop/w35:p1"})),
+                &p(json!({"project": "roamgate", "title": title, "tags": ["Reviews"], "owner": "desktop/w35:p1"})),
                 &agent(Some("Claude in roamgate"), None),
             )
             .await
@@ -3275,13 +3288,32 @@ async fn a_workspace_s_board_is_its_folder_s_whichever_pane_is_focused() {
     tool(
         &kit,
         "work_add",
-        json!({"title": "For roamgate"}),
+        json!({"project": "roamgate", "title": "For roamgate"}),
         "Claude in misc",
         Some("desktop/w3:p2"),
     )
     .await
     .unwrap();
     assert!(kit.service.read(|store| store.project("misc").is_none()));
+    // Naming none, its item makes misc's board, not roamgate's.
+    let added = tool(
+        &kit,
+        "work_add",
+        json!({"title": "Tidy up"}),
+        "Claude in misc",
+        Some("desktop/w3:p2"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(added["item"]["project"], "misc");
+    assert_eq!(
+        kit.service
+            .read(|store| store.project("misc").cloned())
+            .unwrap()
+            .roots[0]
+            .path,
+        "/u/devel"
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -3568,14 +3600,20 @@ async fn an_agent_adds_at_most_60_items_a_minute_the_user_and_updates_never_limi
     let mut first = None;
     for n in 0..60 {
         let item = service
-            .add(&p(json!({"title": format!("Task {n}")})), &busy)
+            .add(
+                &p(json!({"project": "roamgate", "title": format!("Task {n}")})),
+                &busy,
+            )
             .await
             .unwrap();
         first.get_or_insert(item.id);
         tokio::time::advance(Duration::from_millis(500)).await;
     }
     let refused = service
-        .add(&p(json!({"title": "One more"})), &busy)
+        .add(
+            &p(json!({"project": "roamgate", "title": "One more"})),
+            &busy,
+        )
         .await
         .unwrap_err();
     assert_eq!(refused.code, Some("invalid"));
@@ -3589,7 +3627,7 @@ async fn an_agent_adds_at_most_60_items_a_minute_the_user_and_updates_never_limi
     // Another agent, the user, and changes are not held back.
     service
         .add(
-            &p(json!({"title": "Elsewhere"})),
+            &p(json!({"project": "roamgate", "title": "Elsewhere"})),
             &agent(Some("Claude"), Some("desktop/w2:p1")),
         )
         .await
@@ -3605,7 +3643,10 @@ async fn an_agent_adds_at_most_60_items_a_minute_the_user_and_updates_never_limi
     // A minute after its first add, the oldest has left the window.
     tokio::time::advance(Duration::from_millis(30_000)).await;
     service
-        .add(&p(json!({"title": "One more"})), &busy)
+        .add(
+            &p(json!({"project": "roamgate", "title": "One more"})),
+            &busy,
+        )
         .await
         .unwrap();
     assert_eq!(service.read(|store| store.items().len()), 63);
@@ -3944,4 +3985,150 @@ async fn an_import_waits_out_the_limit_on_an_agent_s_new_items() {
     assert!(done.problems.is_empty(), "{:?}", done.problems);
     assert_eq!(done.rfcs.len(), 65);
     assert!(done.rfcs.iter().all(|rfc| rfc.item.is_some()));
+}
+
+/// Workspaces on the Mac: the bank's letters folder, under no project,
+/// and the matrix checkout, under two nested roots.
+async fn mac() -> Kit {
+    let kit = setup_with(|fake| {
+        fake.sessions = Some(vec!["mac/w1A:p1".into(), "mac/w14:p1".into()]);
+        fake.panes = Some(Mutex::new(vec![
+            pane("w1A:p1", Some("w1A"), Some("/Users/me/Admin/banco/letters")),
+            pane(
+                "w14:p1",
+                Some("w14"),
+                Some("/Users/me/devel/matrix-mcp/src"),
+            ),
+        ]));
+        let workspace = |id: &str, label: &str| Workspace {
+            workspace_id: id.into(),
+            label: Some(label.into()),
+            cwd: None,
+            worktree: None,
+        };
+        fake.workspaces = Some(vec![
+            workspace("w1A", "banque"),
+            workspace("w14", "matrix-mcp"),
+        ]);
+    });
+    for (name, root) in [
+        ("devel", "/Users/me/devel"),
+        ("matrix", "/Users/me/devel/matrix-mcp"),
+    ] {
+        kit.service
+            .project_set(
+                &p(json!({"name": name, "roots": [{"connectionId": "mac", "path": root}]})),
+                &user(),
+            )
+            .await
+            .unwrap();
+    }
+    kit
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_agent_naming_no_project_adds_to_its_workspace_s_board_on_any_connection() {
+    // Under a project's root: the closest root's project.
+    let kit = mac().await;
+    let held = tool(
+        &kit,
+        "work_add",
+        json!({"title": "Answer the sync question"}),
+        "Claude in matrix-mcp",
+        Some("mac/w14:p1"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(held["item"]["project"], "matrix");
+    // Under none: a project named after its workspace, made with it.
+    let made = tool(
+        &kit,
+        "work_add",
+        json!({"title": "Follow up on the bank's reply", "state": "you", "ask": "Read the reply."}),
+        "Claude in banque",
+        Some("mac/w1A:p1"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(made["item"]["project"], "banque");
+    let banque = kit
+        .service
+        .read(|store| store.project("banque").cloned())
+        .unwrap();
+    assert_eq!(banque.roots[0].connection_id, "mac");
+    assert_eq!(banque.roots[0].path, "/Users/me/Admin/banco/letters");
+    assert_eq!(
+        banque.coordinator.map(|coordinator| coordinator.session),
+        Some("mac/w1A:p1".to_owned())
+    );
+    // workspace: false leaves the tag out, not the board.
+    let untagged = kit
+        .service
+        .add(
+            &p(json!({"title": "Not about here", "workspace": false})),
+            &agent(None, Some("mac/w14:p1")),
+        )
+        .await
+        .unwrap();
+    assert_eq!(untagged.project, "matrix");
+    assert!(!has_ws_tag(&untagged));
+    assert!(
+        kit.service
+            .read(|store| store.items().iter().all(|item| item.project != "roamgate"))
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_agent_whose_workspace_cannot_be_told_names_the_project_or_is_refused() {
+    let kit = mac().await;
+    let unknown = kit
+        .service
+        .add(
+            &p(json!({"title": "Lost"})),
+            &agent(None, Some("mac/w99:p9")),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(unknown.code, Some("invalid"));
+    assert!(
+        unknown
+            .message
+            .starts_with("project is required: the workspace of mac/w99:p9")
+    );
+    let nameless = kit
+        .service
+        .add(&p(json!({"title": "Lost"})), &agent(None, None))
+        .await
+        .unwrap_err();
+    assert!(nameless.message.contains("names no agent session"));
+    let away = gstreamer(|fake| fake.panes_hang = true).await;
+    assert!(
+        away.service
+            .add(
+                &p(json!({"title": "Slow"})),
+                &agent(None, Some("desktop/w36:p1"))
+            )
+            .await
+            .unwrap_err()
+            .message
+            .starts_with("project is required")
+    );
+    // Nothing landed on roamgate; naming it still works, and the user's
+    // own add with none still goes there.
+    assert!(kit.service.read(|store| store.items().is_empty()));
+    let named = kit
+        .service
+        .add(
+            &p(json!({"project": "roamgate", "title": "Named"})),
+            &agent(None, None),
+        )
+        .await
+        .unwrap();
+    assert_eq!(named.project, "roamgate");
+    let users = kit
+        .service
+        .add(&p(json!({"title": "Mine"})), &user())
+        .await
+        .unwrap();
+    assert_eq!(users.project, "roamgate");
 }

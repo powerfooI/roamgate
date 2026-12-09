@@ -628,21 +628,28 @@ impl WorkService {
         Ok(())
     }
 
-    /// The project an item is added to: the one named (roamgate by
-    /// default). A workspace with no project yet makes its own, or joins
-    /// the one its repository or name belongs to, with its first item:
-    /// the add names it (its name), from that workspace.
+    /// The project an item is added to: the one named, else the board of
+    /// the workspace it is added from (the project whose root holds it,
+    /// the closest, else the one its repository or name belongs to, else
+    /// its own, made with this first item), whatever connection it is on.
+    /// An agent whose workspace cannot be told names the project or is
+    /// refused; the user's own add with none goes to roamgate. A workspace
+    /// with no project yet also makes its own when the add names it (its
+    /// name), from that workspace.
     pub(super) async fn project_for_add(
         &self,
         requested: Option<&str>,
         from: Option<&Placed>,
         meta: &WorkMeta,
     ) -> WorkResult<WorkProject> {
+        let wanted = requested.map(js_trim).filter(|named| !named.is_empty());
+        if wanted.is_none() {
+            return self.workspace_project(from, meta).await;
+        }
         let named = self.project_of(requested);
         let Some(from) = from else {
             return named;
         };
-        let wanted = requested.map(js_trim).filter(|named| !named.is_empty());
         let fits = |board: &PlaceBoard| match (&named, wanted) {
             (Ok(project), _) => board.project.id == project.id,
             (Err(_), Some(wanted)) => {
@@ -664,6 +671,37 @@ impl WorkService {
             }
             _ => named,
         }
+    }
+
+    /// The project of an add that names none: its workspace's board, made
+    /// when new.
+    async fn workspace_project(
+        &self,
+        from: Option<&Placed>,
+        meta: &WorkMeta,
+    ) -> WorkResult<WorkProject> {
+        let Some(from) = from else {
+            if !meta.is_agent() {
+                return self.project_of(None);
+            }
+            return Err(WorkError::invalid(match meta.address.as_deref() {
+                Some(address) => format!(
+                    "project is required: the workspace of {} could not be told (its connection did not answer, or does not know that pane); name the project (work_list lists them), or the new one to make",
+                    slice_utf16(address, 80)
+                ),
+                None => "project is required: this call names no agent session, so its workspace is unknown; name the project (work_list lists them), or the new one to make".to_owned(),
+            }));
+        };
+        let Some(board) = self.place_board(from, meta).await else {
+            return Err(WorkError::invalid(format!(
+                "project is required: workspace \"{}\" has no folder to make its project at; name the project (work_list lists them)",
+                one_line(&from.place.label, 60)
+            )));
+        };
+        self.make_board(&board, meta).await?;
+        Ok(self
+            .read(|store| store.project(&board.project.id).cloned())
+            .unwrap_or(board.project))
     }
 
     /// `bridge.work.place`: the board of a workspace (by its id, or a
