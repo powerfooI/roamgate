@@ -1124,7 +1124,11 @@ account (see "Your own sign-in").
 **Configuration > Integrations > Agent profiles** shows each account's
 sign-in (`settings.profiles.get`: its directory and `auth`) with **Sign
 in** (again) and **Sign out** buttons; the profile editor's **Account**
-field makes a profile an account profile.
+field makes a profile an account profile. Wherever an account is said to
+be signed out (its state there, its row in a session's profile menu, the
+menu's header when the session runs on it, its card in the Usage view), a
+click opens the same sign-in for it. In the Android app the sign-in link
+opens in the system browser.
 
 - **Claude**: **Sign in** gives Claude Code's own sign-in link. Open it in
   any browser (the one you use Roamgate from is fine: nothing needs this
