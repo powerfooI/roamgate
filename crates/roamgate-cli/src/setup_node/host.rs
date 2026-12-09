@@ -496,10 +496,21 @@ exit 1
 /// node starts one: the node binary's `debug claude-launch --exec`, in a
 /// fresh login shell's environment, runs `claude auth status`. Prints
 /// `no-claude` when the login shell has no claude.
+///
+/// On macOS the probe runs as a one-shot launchd job in the user's GUI
+/// domain, where the node's agent runs: an ssh login is another security
+/// session whose login keychain stays locked, so Claude Code there cannot
+/// read the sign-in the node's sessions use.
 pub fn claude_probe_script(limit_seconds: u32) -> String {
+    let wait = limit_seconds + 15;
     format!(
-        r#"B="$HOME/{ROOT}/bin/roamgate"
-S="${{SHELL:-/bin/sh}}"
+        r#"q() {{ printf "'%s'" "$(printf %s "$1" | sed "s/'/'\\''/g")"; }}
+cd "$HOME" || exit 1
+job=$(mktemp -d "${{TMPDIR:-/tmp}}/roamgate-probe.XXXXXX") || exit 1
+{{
+    printf 'HOME=%s USER=%s S=%s\n' "$(q "$HOME")" "$(q "$USER")" "$(q "${{SHELL:-/bin/sh}}")"
+    cat <<'ROAMGATE_PROBE'
+B="$HOME/{ROOT}/bin/roamgate"
 clean() {{ env -i HOME="$HOME" USER="$USER" LOGNAME="$USER" PATH=/usr/bin:/bin:/usr/sbin:/sbin LANG=en_US.UTF-8 TERM=dumb ROAMGATE_DATA_ROOT="$HOME/{CONFIG}" "$S" -l -c "$1" </dev/null 2>&1; }}
 if ! clean 'command -v claude' >/dev/null 2>&1; then echo no-claude; exit 0; fi
 cd "$HOME" || exit 1
@@ -513,6 +524,41 @@ if command -v timeout >/dev/null 2>&1; then
 else
     clean "perl -e 'alarm shift; exec @ARGV' {limit_seconds} sh -c \"$run\""
 fi
+ROAMGATE_PROBE
+}} > "$job/run"
+uid=$(id -u)
+if [ "$(uname -s)" = Darwin ] && launchctl print "gui/$uid" >/dev/null 2>&1; then
+    label=dev.roamgate.probe.$$
+    printf '/bin/sh %s > %s 2>&1\necho $? > %s.tmp\nmv %s.tmp %s\n' "$(q "$job/run")" "$(q "$job/out")" "$(q "$job/rc")" "$(q "$job/rc")" "$(q "$job/rc")" > "$job/job"
+    cat > "$job/$label.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>$label</string>
+<key>ProgramArguments</key><array><string>/bin/sh</string><string>$job/job</string></array>
+<key>WorkingDirectory</key><string>$HOME</string>
+<key>RunAtLoad</key><true/>
+</dict></plist>
+PLIST
+    if launchctl bootstrap "gui/$uid" "$job/$label.plist"; then
+        waited=0
+        while [ ! -e "$job/rc" ] && [ "$waited" -lt {wait} ]; do
+            sleep 1
+            waited=$((waited + 1))
+        done
+        launchctl bootout "gui/$uid/$label" >/dev/null 2>&1
+        cat "$job/out" 2>/dev/null
+        if [ -e "$job/rc" ]; then rc=$(cat "$job/rc"); else echo "the probe's launchd job did not finish in $waited s"; rc=124; fi
+    else
+        echo "launchctl bootstrap gui/$uid of the probe's job failed"
+        rc=1
+    fi
+else
+    /bin/sh "$job/run"
+    rc=$?
+fi
+rm -rf "$job"
+exit $rc
 "#
     )
 }
@@ -546,6 +592,20 @@ mod tests {
             Some("https://mac.example.ts.net")
         );
         assert_eq!(detected.tailscale_origin_for(9000), None);
+    }
+
+    #[test]
+    fn the_claude_probe_is_a_shell_script() {
+        let script = claude_probe_script(20);
+        if std::env::var_os("ROAMGATE_PRINT_CLAUDE_PROBE").is_some() {
+            println!("{script}");
+        }
+        let checked = std::process::Command::new("sh")
+            .args(["-n", "-c", &script])
+            .status()
+            .expect("sh runs");
+        assert!(checked.success());
+        assert!(script.contains("launchctl bootstrap \"gui/$uid\""));
     }
 
     #[test]
