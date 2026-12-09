@@ -346,6 +346,9 @@ export function SubagentHeaderSwitcher({
   );
 }
 
+/** How narrow a tab's name gets before fewer tabs show, in pixels. */
+export const SUBAGENT_TAB_NAME_MIN = 110;
+
 /** Inline tabs show once at least this many subagents fit, else the count. */
 export const SUBAGENT_INLINE_MIN = 2;
 
@@ -393,11 +396,18 @@ function measureInlineFit(
   }
   const part = (name: string) =>
     widthOf(probe.querySelector(`[data-probe="${name}"]`));
+  // Each tab at its narrowest: its name cut to SUBAGENT_TAB_NAME_MIN, the
+  // rest (its mark, status, ×) whole; the tabs share what is left.
   const segment = new Map<string, number>();
   for (const element of probe.querySelectorAll<HTMLElement>(
     "[data-probe-segment]",
-  ))
-    segment.set(element.dataset.probeSegment ?? "", widthOf(element));
+  )) {
+    const name = widthOf(element.querySelector(".subagent-tree-name"));
+    segment.set(
+      element.dataset.probeSegment ?? "",
+      widthOf(element) - Math.max(0, name - SUBAGENT_TAB_NAME_MIN),
+    );
+  }
   const base =
     part("parent") +
     part("branch") +
@@ -1021,10 +1031,12 @@ export function SubagentPopover({
       className="subagent-popover"
       role="dialog"
       aria-label="Subagents"
+      // Out of sight until placed, yet focusable: its shown row takes the
+      // focus as it opens.
       style={
         position
           ? { top: position.top, left: position.left }
-          : { visibility: "hidden" }
+          : { top: -10000, left: -10000 }
       }
     >
       <SubagentTreeList
