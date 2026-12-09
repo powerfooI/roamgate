@@ -699,3 +699,98 @@ async fn entry_and_retained_payload_budgets_evict_the_cursor_holds() {
     assert_eq!(mode(&again), "delta");
     assert_eq!(s.fixture.reads(), 5);
 }
+
+fn indexed_large(bytes: usize) -> Arc<Large> {
+    let mut index = SlimIndex::new("/tmp/indexed.jsonl");
+    index.bytes = bytes;
+    Arc::new(Large {
+        state: Mutex::new(LargeState {
+            identity: None,
+            records: Vec::new(),
+            start: 0,
+            end: 0,
+            first_span: 1,
+            aggregates: None,
+            computed: None,
+            saved: None,
+            warming: false,
+            persisted: None,
+        }),
+        index: Arc::new(Mutex::new(Some(index))),
+    })
+}
+
+/// The whole-session indexes held in memory stay within their budget,
+/// every cache counted: the least recently used are let go, the one in use
+/// is not (2026-12-09: the Work board's tasks of every owner kept 2 to 3
+/// GB of them).
+#[tokio::test]
+async fn indexes_held_in_memory_stay_within_their_budget() {
+    let pool = ResidentIndexes::default();
+    let mb = 1024 * 1024;
+    let (a, b, c) = (
+        indexed_large(40 * mb),
+        indexed_large(40 * mb),
+        indexed_large(40 * mb),
+    );
+    pool.keep(&a.index, 40 * mb, 100 * mb);
+    pool.keep(&b.index, 40 * mb, 100 * mb);
+    // a used again: b is now the least recently used.
+    pool.keep(&a.index, 40 * mb, 100 * mb);
+    pool.keep(&c.index, 40 * mb, 100 * mb);
+    assert!(a.index.lock().await.is_some());
+    assert!(
+        b.index.lock().await.is_none(),
+        "the least recently used is let go"
+    );
+    assert!(c.index.lock().await.is_some());
+    assert_eq!(pool.bytes(), 80 * mb);
+
+    // One being read is kept, another goes in its place.
+    let d = indexed_large(40 * mb);
+    let held = a.index.lock().await;
+    pool.keep(&d.index, 40 * mb, 100 * mb);
+    drop(held);
+    assert!(a.index.lock().await.is_some());
+    assert!(c.index.lock().await.is_none());
+    assert_eq!(pool.bytes(), 80 * mb);
+
+    // One alone past the budget stays: it is the one in use.
+    let big = indexed_large(300 * mb);
+    pool.keep(&big.index, 300 * mb, 100 * mb);
+    assert!(big.index.lock().await.is_some());
+    assert!(a.index.lock().await.is_none() && d.index.lock().await.is_none());
+
+    // A dropped cache's index is no longer counted.
+    drop(big);
+    assert_eq!(pool.bytes(), 0);
+}
+
+#[test]
+fn an_index_counts_about_what_its_records_hold() {
+    let record = json!({"type": "assistant", "message": {"usage": {"input_tokens": 3}, "content": "x".repeat(1000)}});
+    let bytes = crate::tail::retained_bytes(&record);
+    assert!((1000..3000).contains(&bytes), "{bytes}");
+}
+
+/// Two caches of one machine reading the same large file share its index;
+/// a remote host's file is its cache's own.
+#[test]
+fn caches_of_one_machine_share_a_file_s_index() {
+    let file = SessionFile {
+        path: "/tmp/shared-index.jsonl".into(),
+        identity: Some("7".into()),
+        ..Default::default()
+    };
+    let one = ProjectionCache::new(Arc::new(crate::files::LocalSessionFiles::default()), None);
+    let two = ProjectionCache::new(Arc::new(crate::files::LocalSessionFiles::default()), None);
+    assert!(Arc::ptr_eq(&one.index_slot(&file), &two.index_slot(&file)));
+    let rewritten = SessionFile {
+        identity: Some("8".into()),
+        ..file.clone()
+    };
+    assert!(!Arc::ptr_eq(
+        &one.index_slot(&file),
+        &one.index_slot(&rewritten)
+    ));
+}

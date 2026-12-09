@@ -51,6 +51,12 @@ struct Finds {
 /// How a transcript is read (`AgentSessionFileAccess`).
 pub trait SessionFiles: Send + Sync {
     fn remote(&self) -> bool;
+    /// What reads the same files as this does, for caches to share what
+    /// they derive from them (a large session's index); None: shared with
+    /// no other.
+    fn share_scope(&self) -> Option<&'static str> {
+        None
+    }
     fn stat_file<'a>(&'a self, path: &'a str) -> BoxFut<'a, io::Result<Option<SessionFile>>>;
     fn read_text<'a>(&'a self, path: &'a str) -> BoxFut<'a, io::Result<String>>;
     fn read_prefix<'a>(&'a self, path: &'a str, limit: u64) -> BoxFut<'a, io::Result<Vec<u8>>>;
@@ -389,6 +395,10 @@ fn blocking<'a, T: Send + 'static>(
 impl SessionFiles for LocalSessionFiles {
     fn remote(&self) -> bool {
         false
+    }
+
+    fn share_scope(&self) -> Option<&'static str> {
+        Some("local")
     }
 
     fn stat_file<'a>(&'a self, path: &'a str) -> BoxFut<'a, io::Result<Option<SessionFile>>> {

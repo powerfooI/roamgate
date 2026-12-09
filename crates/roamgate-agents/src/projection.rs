@@ -370,7 +370,109 @@ struct LargeState {
 /// (held long while it reads: never while `state` is held).
 struct Large {
     state: Mutex<LargeState>,
-    index: Mutex<Option<SlimIndex>>,
+    index: Arc<IndexSlot>,
+}
+
+/// A large session's whole index, shared by every cache that reads that
+/// file (a connection's readers and its chats' each had their own copy:
+/// two of the coordinator's 400 MB).
+type IndexSlot = Mutex<Option<SlimIndex>>;
+
+static SHARED_INDEXES: LazyLock<std::sync::Mutex<HashMap<String, std::sync::Weak<IndexSlot>>>> =
+    LazyLock::new(Default::default);
+
+/// The index slot of `key` (a file, as one host has it, and its
+/// identity), shared while any cache holds it.
+fn shared_index(key: String) -> Arc<IndexSlot> {
+    let mut shared = SHARED_INDEXES.lock().unwrap();
+    shared.retain(|_, slot| slot.strong_count() > 0);
+    if let Some(slot) = shared.get(&key).and_then(std::sync::Weak::upgrade) {
+        return slot;
+    }
+    let slot = Arc::new(Mutex::new(None));
+    shared.insert(key, Arc::downgrade(&slot));
+    slot
+}
+
+/// What the whole-session indexes of large sessions may hold in memory
+/// together, every connection's cache counted: past it the least recently
+/// used are let go (read again from the saved index, else the transcript,
+/// when next needed). Each session asked for its tasks or token totals
+/// kept its index for good, 8 per cache, and a connection's readers and its
+/// chats' each their own: on 2026-12-09, with the Work board asking for
+/// every owner's tasks, the core held 0.8 GB more with them than without
+/// (the coordinator's alone some 400 MB, twice). Large enough for the
+/// biggest in use together: past it, one let go is read again.
+pub const RESIDENT_INDEX_BYTES: usize = 1024 * 1024 * 1024;
+
+struct Resident {
+    slot: std::sync::Weak<IndexSlot>,
+    bytes: usize,
+    used: u64,
+}
+
+/// The indexes held in memory, least recently used first once trimmed.
+#[derive(Default)]
+struct ResidentIndexes(std::sync::Mutex<(u64, Vec<Resident>)>);
+
+static RESIDENT: LazyLock<ResidentIndexes> = LazyLock::new(Default::default);
+
+impl ResidentIndexes {
+    /// `large`'s index, of `bytes`, was just used: the least recently used
+    /// others are let go while all of them hold more than `budget`.
+    fn keep(&self, slot: &Arc<IndexSlot>, bytes: usize, budget: usize) {
+        let mut resident = self.0.lock().unwrap();
+        let (clock, list) = &mut *resident;
+        *clock += 1;
+        let used = *clock;
+        list.retain(|r| r.slot.strong_count() > 0);
+        match list
+            .iter_mut()
+            .find(|r| std::ptr::eq(r.slot.as_ptr(), Arc::as_ptr(slot)))
+        {
+            Some(r) => {
+                r.bytes = bytes;
+                r.used = used;
+            }
+            None => list.push(Resident {
+                slot: Arc::downgrade(slot),
+                bytes,
+                used,
+            }),
+        }
+        let mut total: usize = list.iter().map(|r| r.bytes).sum();
+        if total <= budget {
+            return;
+        }
+        list.sort_by_key(|r| r.used);
+        list.retain(|r| {
+            if total <= budget || r.used == used {
+                return true;
+            }
+            let Some(other) = r.slot.upgrade() else {
+                return false;
+            };
+            // One in use stays: it is let go another time.
+            let Ok(mut index) = other.try_lock() else {
+                return true;
+            };
+            *index = None;
+            total -= r.bytes.min(total);
+            false
+        });
+    }
+
+    /// What the indexes held hold together.
+    #[cfg(test)]
+    fn bytes(&self) -> usize {
+        let resident = self.0.lock().unwrap();
+        resident
+            .1
+            .iter()
+            .filter(|r| r.slot.strong_count() > 0)
+            .map(|r| r.bytes)
+            .sum()
+    }
 }
 
 #[derive(Clone)]
@@ -592,6 +694,7 @@ pub struct ProjectionCache {
     limit_entries: usize,
     limit_bytes: usize,
     large_limit: usize,
+    resident_budget: usize,
     persist_ms: f64,
     inner: Mutex<Inner>,
     /// The last aggregates of each large session, by path.
@@ -650,6 +753,7 @@ impl ProjectionCache {
             limit_entries: entries,
             limit_bytes: bytes,
             large_limit: 8,
+            resident_budget: RESIDENT_INDEX_BYTES,
             persist_ms: 30_000.0,
             inner: Mutex::new(Inner {
                 cache: Vec::new(),
@@ -658,6 +762,21 @@ impl ProjectionCache {
             }),
             known: std::sync::Mutex::new(Vec::new()),
         })
+    }
+
+    /// The shared index slot of `file`: by its path and identity where its
+    /// reader says the same files are read ([`SessionFiles::share_scope`]:
+    /// this machine's), else only within this cache.
+    fn index_slot(&self, file: &SessionFile) -> Arc<IndexSlot> {
+        let scope = match self.files.share_scope() {
+            Some(scope) => scope.to_owned(),
+            None => format!("{:p}", Arc::as_ptr(&self.files).cast::<()>()),
+        };
+        shared_index(js::stringify(&serde_json::json!([
+            scope,
+            file.path,
+            file.identity
+        ])))
     }
 
     pub fn files(&self) -> &Arc<dyn SessionFiles> {
@@ -729,6 +848,10 @@ impl ProjectionCache {
             let stale = !same || cut;
             drop(s);
             if stale {
+                // Its shared index is of the file before the cut.
+                if cut && let Ok(mut index) = existing.index.try_lock() {
+                    *index = None;
+                }
                 large = None;
                 inner.larges.retain(|(k, _)| k != key);
             }
@@ -781,7 +904,7 @@ impl ProjectionCache {
                         warming: false,
                         persisted: None,
                     }),
-                    index: Mutex::new(None),
+                    index: self.index_slot(current),
                 })
             }
         };
@@ -1121,7 +1244,7 @@ impl ProjectionCache {
     /// index lock held by the caller).
     async fn index_aggregates(
         &self,
-        large: &Large,
+        large: &Arc<Large>,
         index: &mut Option<SlimIndex>,
         path: &str,
     ) -> io::Result<Aggregates> {
@@ -1129,6 +1252,10 @@ impl ProjectionCache {
             let s = large.state.lock().await;
             (s.identity.clone(), s.end)
         };
+        // Read past the file's end: another cache's, of the file before a cut.
+        if index.as_ref().is_some_and(|i| i.end > end) {
+            *index = None;
+        }
         if index.is_none() {
             let mut fresh = SlimIndex::new(path);
             if let Some(store) = &self.store
@@ -1147,6 +1274,7 @@ impl ProjectionCache {
         }
         let built = index.as_mut().unwrap();
         built.update(self.files.as_ref(), end).await?;
+        RESIDENT.keep(&large.index, built.bytes, self.resident_budget);
         let index_end = built.end;
         let cached = {
             let s = large.state.lock().await;
