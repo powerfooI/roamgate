@@ -92,10 +92,16 @@ import {
 import { WORK_KEYS } from "../mrReviewsKeys";
 import { EMPTY_KEY_STATE, feedKey } from "../reviewNavigation";
 import {
+  keepClosedOpen,
   keepFoldedLanes,
   type MrLaneRow,
+  mrFoldedAway,
   mrLaneGroups,
   mrLaneSiblings,
+  mrNewestFirst,
+  mrSearchWantsClosed,
+  mrUrlKey,
+  storedClosedOpen,
   storedFoldedLanes,
 } from "../mrReviewsLanes";
 import { type BoardMode, requestMrFileOpen } from "../mrReviewsOpen";
@@ -115,7 +121,8 @@ import {
   localReviewsOf,
   movedReviews,
 } from "../localReviews";
-import { LocalReviewsLane } from "./LocalReviewsLane";
+import { FoldLane } from "./FoldLane";
+import { LocalReviewCard, LocalReviewsLane } from "./LocalReviewsLane";
 import { MrOverrideForm, MrOverrideSummary, refOfKey } from "./MrOverrideForm";
 import { store, useStoreSelector } from "../store";
 import { formatUiDateTime } from "../uiLocale";
@@ -1700,7 +1707,9 @@ export function MrReviewsPanel({
       authored: [],
       suggested: [],
     };
-    for (const entry of entries) groups[entry.section].push(entry);
+    // Merged and closed ones are drawn in Merged / closed only.
+    for (const entry of entries)
+      if (!mrFoldedAway(entry)) groups[entry.section].push(entry);
     return {
       pinned: orderMrEntries(groups.pinned, order),
       mine: orderMrEntries(groups.mine, order),
@@ -1815,6 +1824,33 @@ export function MrReviewsPanel({
       suggested: bySection.suggested.filter(wanted),
     };
   }, [bySection, query, filter, views]);
+  /**
+   * Merged and closed requests (a pin stays pinned, back in its section if
+   * reopened), out of the active lanes: in the folded Merged / closed
+   * section, newest first. A search for them (state:merged) unfolds it.
+   */
+  const closedShown = useMemo(
+    () =>
+      mrNewestFirst(
+        entries.filter(
+          (entry) =>
+            mrFoldedAway(entry) &&
+            filtered(entry, filter, views) &&
+            mrMatches(entry, query),
+        ),
+        (entry) => entry.updatedAt,
+      ),
+    [entries, query, filter, views],
+  );
+  const [closedOpen, setClosedOpenState] = useState(storedClosedOpen);
+  const setClosedOpen = (open: boolean) => {
+    setClosedOpenState(open);
+    keepClosedOpen(open);
+  };
+  const searchWantsClosed = mrSearchWantsClosed(query);
+  useEffect(() => {
+    if (searchWantsClosed) setClosedOpenState(true);
+  }, [searchWantsClosed]);
   // One's own requests in lanes: folded lanes kept on this device, the
   // requests under a parent folded with it (za).
   const [folded, setFoldedState] = useState<Set<string>>(storedFoldedLanes);
@@ -1844,6 +1880,10 @@ export function MrReviewsPanel({
       ? laneGroups.flatMap((group) => group.rows.map((row) => row.entry))
       : shown[section],
   );
+  /** The closed ones walked (j / k) after them, when unfolded. */
+  const closedWalked = closedOpen ? closedShown : [];
+  /** Every request a key may act on, as drawn. */
+  const listed = [...ordered, ...closedWalked];
   /** The sections the filter shows. */
   const visibleSections = SECTIONS.filter(
     (section) =>
@@ -1941,7 +1981,24 @@ export function MrReviewsPanel({
       },
     );
   }, [localReviews, localBranches, query]);
-  const localKeys = localItems.map((item) =>
+  /** Each closed request, by its page: its local reviews are closed too. */
+  const closedByUrl = useMemo(
+    () =>
+      new Map(
+        entries
+          .filter(mrFoldedAway)
+          .map((entry) => [mrUrlKey(entry.url), entry] as const),
+      ),
+    [entries],
+  );
+  const localClosedOf = (item: (typeof localItems)[number]) => {
+    const target = item.snapshot.session.target;
+    return target?.kind === "mr"
+      ? closedByUrl.get(mrUrlKey(target.url))
+      : undefined;
+  };
+  const localActive = localItems.filter((item) => !localClosedOf(item));
+  const localKeys = localActive.map((item) =>
     localReviewKey(item.snapshot.session.id),
   );
   /** Drawn when the page knows a local review, or when asked for. */
@@ -1983,14 +2040,48 @@ export function MrReviewsPanel({
           : [shown[section]],
       )
     : [];
+  /**
+   * Merged / closed: the closed requests and the local reviews of closed
+   * merge requests, newest first; the board's last column.
+   */
+  const closedRows = mrNewestFirst<
+    { key: string; at: string } & (
+      | { entry: MrInboxEntry; item?: undefined }
+      | { entry?: undefined; item: (typeof localItems)[number] }
+    )
+  >(
+    [
+      ...closedShown.map((entry) => ({
+        key: entry.key,
+        at: entry.updatedAt,
+        entry,
+      })),
+      ...(localShown ? localItems : []).flatMap((item) => {
+        const closed = localClosedOf(item);
+        return closed
+          ? [
+              {
+                key: localReviewKey(item.snapshot.session.id),
+                at: closed.updatedAt,
+                item,
+              },
+            ]
+          : [];
+      }),
+    ],
+    (row) => row.at,
+  );
+  const closedKeys = closedOpen ? closedRows.map((row) => row.key) : [];
   const columnKeys = [
     ...(board && localShown ? [localKeys] : []),
     ...columns.map((rows) => rows.map((entry) => entry.key)),
+    ...(board && closedRows.length ? [closedKeys] : []),
   ];
   /** Every row's key as drawn, in order: what j / k, gg and G walk. */
   const walkKeys = [
     ...(localShown ? localKeys : []),
     ...ordered.map((entry) => entry.key),
+    ...closedKeys,
   ];
   /** h / l, Tab: the column on the left or right, at the same height. */
   const moveColumn = (step: number) => {
@@ -2449,8 +2540,8 @@ export function MrReviewsPanel({
       );
       return;
     }
-    const at = ordered.findIndex((each) => each.key === entry.key);
-    const next = ordered[at + 1] ?? ordered[at - 1];
+    const at = listed.findIndex((each) => each.key === entry.key);
+    const next = listed[at + 1] ?? listed[at - 1];
     if (selected === entry.key) setSelected(next?.key ?? null);
     setDetail(null);
     // A button that goes with its row leaves the focus on nothing: the
@@ -2970,7 +3061,7 @@ export function MrReviewsPanel({
   const runCommand = (text: string) => {
     const [name = "", ...rest] = text.trim().replace(/^:/, "").split(/\s+/);
     const current =
-      detailEntry ?? ordered.find((entry) => entry.key === selected);
+      detailEntry ?? listed.find((entry) => entry.key === selected);
     setCommand(null);
     panelRef.current?.focus({ preventScroll: true });
     if (!name) return;
@@ -3311,8 +3402,8 @@ export function MrReviewsPanel({
       } else if (key === "Enter") {
         const found =
           pastedEntry ??
-          ordered.find((entry) => entry.key === selected) ??
-          ordered[0];
+          listed.find((entry) => entry.key === selected) ??
+          listed[0];
         panelRef.current?.focus({ preventScroll: true });
         if (found) enter(found);
       } else return false;
@@ -3368,7 +3459,7 @@ export function MrReviewsPanel({
     keyState.current = fed.state;
     if (fed.type === "wait") return true;
     const count = fed.count ?? 1;
-    const current = ordered.find((entry) => entry.key === selected);
+    const current = listed.find((entry) => entry.key === selected);
     const localCurrent = localReviewOfKey(selected);
     if (
       board &&
@@ -3444,29 +3535,48 @@ export function MrReviewsPanel({
       openLink(current);
     } else if (fed.key === "gH" && current) {
       void startHome(current);
-    } else if (
-      (fed.key === "za" || fed.key === "zc" || fed.key === "zo") &&
-      current
-    ) {
-      const row = laneGroups
-        .flatMap((group) => group.rows)
-        .find((each) => each.entry.key === current.key);
-      if (row?.children) toggleChildren(current.key);
-      else if (current.lane && current.section === "authored") {
+    } else if (fed.key === "za" || fed.key === "zc" || fed.key === "zo") {
+      const row = current
+        ? laneGroups
+            .flatMap((group) => group.rows)
+            .find((each) => each.entry.key === current.key)
+        : undefined;
+      const lane =
+        current?.lane && current.section === "authored"
+          ? laneGroups.find((group) =>
+              group.rows.some((each) => each.entry.key === current.key),
+            )?.lane
+          : undefined;
+      if (selected && closedKeys.includes(selected)) {
+        // Merged / closed folds away: the selection goes to the last row
+        // above it.
+        if (fed.key !== "zo") {
+          setClosedOpen(false);
+          const above = [
+            ...(localShown ? localKeys : []),
+            ...ordered.map((each) => each.key),
+          ];
+          setSelected(above[above.length - 1] ?? null);
+        }
+      } else if (current && row?.children) toggleChildren(current.key);
+      else if (current && lane) {
         // The lane folds away: the selection goes to the next row shown.
-        const lane = laneGroups.find((group) =>
-          group.rows.some((each) => each.entry.key === current.key),
-        )?.lane;
-        if (lane) {
-          const after = ordered.slice(ordered.indexOf(current) + 1);
-          const next = after.find(
-            (each) =>
-              !laneGroups
-                .find((g) => g.lane === lane)
-                ?.rows.some((r) => r.entry.key === each.key),
-          );
-          toggleLane(lane);
-          if (next) setSelected(next.key);
+        const after = ordered.slice(ordered.indexOf(current) + 1);
+        const next = after.find(
+          (each) =>
+            !laneGroups
+              .find((g) => g.lane === lane)
+              ?.rows.some((r) => r.entry.key === each.key),
+        );
+        toggleLane(lane);
+        if (next) setSelected(next.key);
+      } else if (closedRows.length && fed.key !== "zc") {
+        // Nothing of its own folds (or no row): Merged / closed does, its
+        // first row selected once unfolded.
+        if (closedOpen) setClosedOpen(false);
+        else {
+          setClosedOpen(true);
+          setSelected(closedRows[0]!.key);
         }
       }
     } else if (event.key === "f") {
@@ -3575,7 +3685,7 @@ export function MrReviewsPanel({
   /** Local reviews: the first column of the board, atop the list. */
   const localLane = localShown ? (
     <LocalReviewsLane
-      items={localItems}
+      items={localActive}
       branches={localBranches}
       selected={selected}
       scope={{
@@ -4319,6 +4429,7 @@ export function MrReviewsPanel({
                           {
                             entries.filter(
                               (entry) =>
+                                !mrFoldedAway(entry) &&
                                 filtered(entry, each, views) &&
                                 (entry.section !== "suggested" ||
                                   each !== "mine"),
@@ -4389,32 +4500,18 @@ export function MrReviewsPanel({
                     {section === "authored" && !board ? effortCards : null}
                     {section === "authored" && lanesOn ? (
                       laneGroups.map((group) => (
-                        <div
+                        <FoldLane
                           key={group.lane}
-                          className={`mr-reviews-lane is-${group.lane}${group.folded ? " is-folded" : ""}`}
-                          role="group"
-                          aria-label={MR_LANE_TITLE[group.lane]}
+                          title={MR_LANE_TITLE[group.lane]}
+                          count={group.count}
+                          folded={group.folded}
+                          onToggle={() => toggleLane(group.lane)}
+                          className={` is-${group.lane}`}
                         >
-                          <button
-                            type="button"
-                            className="mr-reviews-lane-title"
-                            aria-expanded={!group.folded}
-                            title={`${group.folded ? "Expand" : "Fold"} ${MR_LANE_TITLE[group.lane]} (za)`}
-                            onClick={() => toggleLane(group.lane)}
-                          >
-                            {group.folded ? (
-                              <ChevronRight size={13} />
-                            ) : (
-                              <ChevronDown size={13} />
-                            )}
-                            {MR_LANE_TITLE[group.lane]}
-                            <span>{group.count}</span>
-                          </button>
-                          {!group.folded &&
-                          group.count >
-                            group.rows.filter(
-                              (row) => row.entry.lane === group.lane,
-                            ).length ? (
+                          {group.count >
+                          group.rows.filter(
+                            (row) => row.entry.lane === group.lane,
+                          ).length ? (
                             <p className="assistant-hint mr-reviews-lane-hint">
                               {(() => {
                                 const under =
@@ -4451,7 +4548,7 @@ export function MrReviewsPanel({
                               ))}
                             </ul>
                           ) : null}
-                        </div>
+                        </FoldLane>
                       ))
                     ) : shown[section].length ? (
                       <ul className="assistant-task-list">
@@ -4492,14 +4589,64 @@ export function MrReviewsPanel({
                     )}
                   </section>
                 ))}
+                {closedRows.length ? (
+                  <FoldLane
+                    title="Merged / closed"
+                    count={closedRows.length}
+                    folded={!closedOpen}
+                    onToggle={() => setClosedOpen(!closedOpen)}
+                    className=" is-done mr-reviews-closed"
+                  >
+                    <ul className="assistant-task-list">
+                      {closedRows.map((row) =>
+                        row.entry ? (
+                          <MrReviewRow
+                            key={row.key}
+                            entry={row.entry}
+                            selected={row.key === selected}
+                            onSelect={() => setSelected(row.key)}
+                            onOpen={() => enter(row.entry)}
+                            onRemove={() => remove(row.entry)}
+                            links={links[row.key]}
+                            onGoWorkspace={(link) =>
+                              goWorkspace(row.entry, link)
+                            }
+                            onTogglePin={() => togglePin(row.entry)}
+                            onStartHome={() => void startHome(row.entry)}
+                          />
+                        ) : (
+                          <LocalReviewCard
+                            key={row.key}
+                            item={row.item}
+                            branch={localBranches.get(
+                              row.item.snapshot.session.id,
+                            )}
+                            selected={row.key === selected}
+                            where={
+                              !localScope &&
+                              row.item.snapshot.session.workspaceId
+                                ? localWorkspaceLabels.get(
+                                    row.item.snapshot.session.workspaceId,
+                                  )
+                                : undefined
+                            }
+                            onSelect={setSelected}
+                            onOpen={openLocal}
+                            onDiscard={(id) => void discardLocal(id)}
+                          />
+                        ),
+                      )}
+                    </ul>
+                  </FoldLane>
+                ) : null}
               </div>
               {!mobile ? (
                 <p className="assistant-hint mr-reviews-keys">
                   j/k move · Enter its review in its home, else review · gH a
                   home · i details · e set next step, who is it on · w workspace
-                  · P pin · f all, to review, mine · za fold · c Claude · o on
-                  the forge · J/K reorder · / search · : command · p add by URL
-                  · dd remove · ? all keys
+                  · P pin · f all, to review, mine · za fold (a lane, Merged /
+                  closed) · c Claude · o on the forge · J/K reorder · / search ·
+                  : command · p add by URL · dd remove · ? all keys
                 </p>
               ) : null}
               {toast}

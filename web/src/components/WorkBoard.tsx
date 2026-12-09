@@ -1,9 +1,7 @@
 import {
   Bot,
   Check,
-  ChevronDown,
   ChevronLeft,
-  ChevronRight,
   Copy,
   FileDiff,
   FileText,
@@ -143,6 +141,7 @@ import {
   isCoordinatorWorkspace,
 } from "../workScope";
 import { BoardCard, BoardUndoToast } from "./BoardCard";
+import { FoldLane } from "./FoldLane";
 import type { ReviewMenuItem } from "./ReviewMenu";
 import { ResizeSeparator } from "./ResizeSeparator";
 import { ThreadEditor, type ThreadBox } from "./ThreadEditor";
@@ -2006,12 +2005,14 @@ export function useWorkMode({
               const width =
                 board && !focus && !isFolded ? widths[state] : undefined;
               return (
-                <div
+                <FoldLane
                   key={state}
-                  className={`mr-reviews-lane is-${state}${isFolded ? " is-folded" : ""}${focus === state ? " is-focused-column" : ""}${width ? " has-width" : ""}${drag?.over === state ? " is-drop-target" : ""}${drag?.item.state === state ? " is-drop-source" : ""}`}
-                  role="group"
-                  aria-label={WORK_STATE_TITLE[state]}
-                  data-work-column={state}
+                  title={WORK_STATE_TITLE[state]}
+                  count={inColumn.length}
+                  folded={isFolded}
+                  onToggle={() => toggleFold(state)}
+                  className={` is-${state}${focus === state ? " is-focused-column" : ""}${width ? " has-width" : ""}${drag?.over === state ? " is-drop-target" : ""}${drag?.item.state === state ? " is-drop-source" : ""}`}
+                  data={{ "data-work-column": state }}
                   {...(width
                     ? {
                         style: {
@@ -2019,112 +2020,101 @@ export function useWorkMode({
                         } as CSSProperties,
                       }
                     : {})}
-                >
-                  {board && !isFolded ? (
-                    <button
-                      type="button"
-                      className="assistant-icon-button work-column-focus"
-                      aria-pressed={focus === state}
-                      aria-label={
-                        focus === state
-                          ? "Show every column"
-                          : `Focus on ${WORK_STATE_TITLE[state]}`
-                      }
-                      title={
-                        focus === state
-                          ? "Show every column (zf, Esc)"
-                          : `${WORK_STATE_TITLE[state]} alone, full width (zf)`
-                      }
-                      onClick={() => {
-                        focusColumn(focus === state ? null : state);
-                        back();
-                      }}
-                    >
-                      {focus === state ? (
-                        <Minimize2 size={12} />
-                      ) : (
-                        <Maximize2 size={12} />
-                      )}
-                    </button>
-                  ) : null}
-                  {board && !focus && !isFolded ? (
-                    <ResizeSeparator
-                      className="work-column-resizer"
-                      label={`Resize ${WORK_STATE_TITLE[state]}`}
-                      title="Drag to resize; double-click to reset"
-                      value={width ?? 0}
-                      valueMin={WORK_COLUMN_MIN_WIDTH}
-                      valueMax={WORK_COLUMN_MAX_WIDTH}
-                      {...(width ? { valueNow: width } : {})}
-                      at={(clientX, separator) =>
-                        clampWorkColumnWidth(
-                          clientX -
-                            (separator.parentElement?.getBoundingClientRect()
-                              .left ?? 0),
-                        )
-                      }
-                      step={(key, current, separator) => {
-                        const from =
-                          current ||
-                          separator.parentElement?.getBoundingClientRect()
-                            .width ||
-                          WORK_COLUMN_MIN_WIDTH;
-                        return clampWorkColumnWidth(
-                          key === "Home"
-                            ? WORK_COLUMN_MIN_WIDTH
-                            : key === "End"
-                              ? WORK_COLUMN_MAX_WIDTH
-                              : from + (key === "ArrowLeft" ? -16 : 16),
-                        );
-                      }}
-                      onChange={(next) => setColumnWidth(state, next, false)}
-                      onCommit={(next) => setColumnWidth(state, next, true)}
-                      onReset={() => setColumnWidth(state, null, true)}
-                    />
-                  ) : null}
-                  <button
-                    type="button"
-                    className="mr-reviews-lane-title"
-                    aria-expanded={!isFolded}
-                    title={`${isFolded ? "Expand" : "Fold"} ${WORK_STATE_TITLE[state]} (za)`}
-                    onClick={() => toggleFold(state)}
-                  >
-                    {isFolded ? (
-                      <ChevronRight size={13} />
-                    ) : (
-                      <ChevronDown size={13} />
-                    )}
-                    {WORK_STATE_TITLE[state]}
-                    <span>{inColumn.length}</span>
-                  </button>
-                  {isFolded ? null : (
-                    <ul className="assistant-task-list">
-                      {inColumn.map((item) => (
-                        <WorkCard
-                          key={item.id}
-                          item={item}
-                          project={
-                            item.project === scope
-                              ? null
-                              : projectName(item.project)
+                  before={
+                    <>
+                      {board && !isFolded ? (
+                        <button
+                          type="button"
+                          className="assistant-icon-button work-column-focus"
+                          aria-pressed={focus === state}
+                          aria-label={
+                            focus === state
+                              ? "Show every column"
+                              : `Focus on ${WORK_STATE_TITLE[state]}`
                           }
-                          selected={item.id === selected}
-                          drafted={draftItems.has(item.id)}
-                          queued={queuedItems.get(item.id)}
-                          dragging={drag?.item.id === item.id}
-                          onDragStart={dragStart(item)}
-                          onSelect={() => select(item.id)}
-                          onOpen={() => openDetail(item)}
-                          onOpenOwner={() => void openOwner(item)}
-                          ownerSubagent={ownerSubagents.get(item.id)}
-                          onTag={searchTag}
-                          onDone={() => markDone(item)}
-                          mobile={mobile}
+                          title={
+                            focus === state
+                              ? "Show every column (zf, Esc)"
+                              : `${WORK_STATE_TITLE[state]} alone, full width (zf)`
+                          }
+                          onClick={() => {
+                            focusColumn(focus === state ? null : state);
+                            back();
+                          }}
+                        >
+                          {focus === state ? (
+                            <Minimize2 size={12} />
+                          ) : (
+                            <Maximize2 size={12} />
+                          )}
+                        </button>
+                      ) : null}
+                      {board && !focus && !isFolded ? (
+                        <ResizeSeparator
+                          className="work-column-resizer"
+                          label={`Resize ${WORK_STATE_TITLE[state]}`}
+                          title="Drag to resize; double-click to reset"
+                          value={width ?? 0}
+                          valueMin={WORK_COLUMN_MIN_WIDTH}
+                          valueMax={WORK_COLUMN_MAX_WIDTH}
+                          {...(width ? { valueNow: width } : {})}
+                          at={(clientX, separator) =>
+                            clampWorkColumnWidth(
+                              clientX -
+                                (separator.parentElement?.getBoundingClientRect()
+                                  .left ?? 0),
+                            )
+                          }
+                          step={(key, current, separator) => {
+                            const from =
+                              current ||
+                              separator.parentElement?.getBoundingClientRect()
+                                .width ||
+                              WORK_COLUMN_MIN_WIDTH;
+                            return clampWorkColumnWidth(
+                              key === "Home"
+                                ? WORK_COLUMN_MIN_WIDTH
+                                : key === "End"
+                                  ? WORK_COLUMN_MAX_WIDTH
+                                  : from + (key === "ArrowLeft" ? -16 : 16),
+                            );
+                          }}
+                          onChange={(next) =>
+                            setColumnWidth(state, next, false)
+                          }
+                          onCommit={(next) => setColumnWidth(state, next, true)}
+                          onReset={() => setColumnWidth(state, null, true)}
                         />
-                      ))}
-                    </ul>
-                  )}
-                </div>
+                      ) : null}
+                    </>
+                  }
+                >
+                  <ul className="assistant-task-list">
+                    {inColumn.map((item) => (
+                      <WorkCard
+                        key={item.id}
+                        item={item}
+                        project={
+                          item.project === scope
+                            ? null
+                            : projectName(item.project)
+                        }
+                        selected={item.id === selected}
+                        drafted={draftItems.has(item.id)}
+                        queued={queuedItems.get(item.id)}
+                        dragging={drag?.item.id === item.id}
+                        onDragStart={dragStart(item)}
+                        onSelect={() => select(item.id)}
+                        onOpen={() => openDetail(item)}
+                        onOpenOwner={() => void openOwner(item)}
+                        ownerSubagent={ownerSubagents.get(item.id)}
+                        onTag={searchTag}
+                        onDone={() => markDone(item)}
+                        mobile={mobile}
+                      />
+                    ))}
+                  </ul>
+                </FoldLane>
               );
             })}
           </div>

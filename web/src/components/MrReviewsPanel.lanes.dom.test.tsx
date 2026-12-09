@@ -207,9 +207,10 @@ if (
         "Needs you2",
         "Waiting1",
         "Blocked2",
-        "Merged or closed1",
+        "Merged / closed1",
       ]);
-      expect(rows()).toEqual([1, 2, 3, 4, 5, 6]);
+      // The merged one waits folded in Merged / closed.
+      expect(rows()).toEqual([1, 2, 3, 4, 5]);
       const item = (n: number) =>
         document.querySelector(`[data-mr-key='${key(n)}']`)!.closest("li")!;
       expect(item(4).className).toContain("is-child");
@@ -232,12 +233,12 @@ if (
       await keys("jjj");
       expect(selected()).toBe(key(3));
       await keys("za");
-      expect(rows()).toEqual([1, 2, 3, 6]);
+      expect(rows()).toEqual([1, 2, 3]);
       await keys("za");
-      expect(rows()).toEqual([1, 2, 3, 4, 5, 6]);
+      expect(rows()).toEqual([1, 2, 3, 4, 5]);
       await keys("gg");
       await keys("za");
-      expect(rows()).toEqual([3, 4, 5, 6]);
+      expect(rows()).toEqual([3, 4, 5]);
       expect(localStorage.getItem("roamgate:mrReviewsLanesFolded")).toBe(
         '["your_move"]',
       );
@@ -247,7 +248,7 @@ if (
           .querySelector<HTMLButtonElement>(".mr-reviews-lane-title")!
           .click(),
       );
-      expect(rows()).toEqual([1, 2, 3, 4, 5, 6]);
+      expect(rows()).toEqual([1, 2, 3, 4, 5]);
 
       // J / K move within the lane only.
       await keys("gg");

@@ -4,6 +4,7 @@ import {
   type MrLane,
   mrRefLabel,
 } from "../../shared/mrReviews";
+import { parseMrFilter } from "../../shared/mrReviewsFilter";
 import { roamgateLocalStorage } from "./browserStorage";
 
 /**
@@ -133,6 +134,77 @@ export function storedFoldedLanes(): Set<string> {
 export function keepFoldedLanes(folded: ReadonlySet<string>) {
   try {
     roamgateLocalStorage.setItem(FOLDED_KEY, JSON.stringify([...folded]));
+  } catch {
+    // Kept for this page only.
+  }
+}
+
+/**
+ * Merged and closed requests leave the active lanes (Pinned, To review,
+ * Mine's lanes, Suggested, the Local reviews of a merge request) for the
+ * folded Merged / closed section, newest first. One the user's move is on
+ * (set by hand, or Roamgate's lane) stays where it is and counts.
+ */
+
+/** Merged or closed on its forge (a branch never is). */
+export function mrIsClosed(entry: MrInboxEntry): boolean {
+  return (
+    !entry.key.startsWith("branch:") &&
+    (entry.state === "merged" || entry.state === "closed")
+  );
+}
+
+/** Its move is the user's: set by hand (still holding), else its lane. */
+export function mrWaitsOnUser(entry: MrInboxEntry): boolean {
+  const whose = entry.override?.whose;
+  if (whose && !entry.overrideOutdated) return whose === "me";
+  return entry.lane === "your_move";
+}
+
+/** Drawn in Merged / closed only: closed, and nothing waits on the user. */
+export function mrFoldedAway(entry: MrInboxEntry): boolean {
+  return mrIsClosed(entry) && !mrWaitsOnUser(entry);
+}
+
+/** Newest first: when each last changed (its merge, its close). */
+export function mrNewestFirst<T>(
+  items: readonly T[],
+  at: (item: T) => string,
+): T[] {
+  return [...items].sort((a, b) => at(b).localeCompare(at(a)));
+}
+
+/** A request's web page, compared without a trailing slash, query or anchor. */
+export function mrUrlKey(url: string): string {
+  return url.replace(/[?#].*$/, "").replace(/\/+$/, "");
+}
+
+/** A search that asks for merged or closed requests: the section unfolds. */
+export function mrSearchWantsClosed(query: string): boolean {
+  return parseMrFilter(query).tokens.some(
+    (token) =>
+      !token.not &&
+      ((token.key === "state" &&
+        ["merged", "closed"].includes(token.value.toLowerCase())) ||
+        (token.key === "lane" && token.value.toLowerCase() === "done")),
+  );
+}
+
+const CLOSED_OPEN_KEY = "mrReviewsClosedOpen";
+
+/** Merged / closed unfolded on this device (folded by default). */
+export function storedClosedOpen(): boolean {
+  try {
+    return roamgateLocalStorage.getItem(CLOSED_OPEN_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function keepClosedOpen(open: boolean) {
+  try {
+    if (open) roamgateLocalStorage.setItem(CLOSED_OPEN_KEY, "1");
+    else roamgateLocalStorage.removeItem(CLOSED_OPEN_KEY);
   } catch {
     // Kept for this page only.
   }

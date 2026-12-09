@@ -262,7 +262,13 @@ if (
     expect(row5.querySelector(".mr-reviews-unread")?.textContent).toBe(
       "pipeline failed, approved by bob, 1 new comment",
     );
-    expect(mine.textContent).toContain("merged");
+    // The merged one is out of Mine: in Merged / closed, folded.
+    expect(mine.textContent).not.toContain("merged");
+    const closed = document.querySelector(
+      ".mr-reviews-closed > .mr-reviews-lane-title",
+    );
+    expect(closed?.textContent).toBe("Merged / closed1");
+    expect(closed?.getAttribute("aria-expanded")).toBe("false");
 
     // Filter: f cycles all, to review, mine; :all goes back.
     await press("f");

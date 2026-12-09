@@ -1962,10 +1962,17 @@ since you last looked (new commits, new comments) and how many drafts you
 have pending on the forge. On a phone it fills the screen. **All**, **To
 review** and **Mine** above the list (`f`, `:all`, `:review`, `:mine`) show
 everything or one side only; the choice is kept in the browser.
+Merged and closed requests leave Pinned, To review, Mine's lanes,
+Suggested and Local reviews (a merge request's review goes with it) for
+**Merged / closed**, folded at the end (the board's last column), newest
+first; `za` on a row with nothing of its own to fold (or a click on its
+title) unfolds it, `state:merged` in the search too. A pinned one stays
+pinned, back in Pinned if reopened. One whose move is yours (set by hand)
+stays in its lane and counts; the others are left out of the counts.
 
 **Mine is a status board of your own work**, in lanes saying who it is on
 is: **Needs you**, **Waiting**, **Merging**, **Blocked**, **Not proposed
-upstream yet**, **Stale** and **Merged or closed**, each with its count; `za` (or a click on
+upstream yet** and **Stale**, each with its count; `za` (or a click on
 its title) folds a lane, kept in the browser. Each row is one line
 (reference, title, chips) and a second line saying the **next step**.
 Before anything is set by hand, the lane and the next step come from what

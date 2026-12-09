@@ -177,7 +177,10 @@ export const MR_REVIEWS_KEYS: readonly ShortcutRow[] = [
     "set by hand: who it is on, next step, what it waits for, labels, link",
   ],
   ["E :clear", "clear what was set by hand (:clear FIELD: one of them)", "E"],
-  ["za", "fold the requests after it, or its lane"],
+  [
+    "za",
+    "fold the requests after it, or its lane; elsewhere, Merged / closed (starts folded)",
+  ],
   ["gx", "open its link (a URL, or a file in its workspace)"],
   [
     "gH :home",
