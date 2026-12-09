@@ -24,8 +24,11 @@ if-addrs = "0.15"
 # 0.1.52 (mimalloc 3.3.2) at least: before it, an acquire load built by an
 # MSVC-compatible compiler for ARM64 was a compare-exchange, which wrote to
 # the read-only empty heap as each thread exited (windows-arm64 crashed
-# with 0xc0000005).
-mimalloc = { version = "0.1.52", default-features = false }
+# with 0xc0000005). no_thp: its arenas are not advised into transparent
+# huge pages (Linux), which khugepaged then filled whole around the few
+# objects left in them: 0.8 GB of a 1.6 GB core on 2026-12-09, beyond the
+# reach of its purges.
+mimalloc = { version = "0.1.52", default-features = false, features = ["no_thp"] }
 roamgate-accounts = { path = "../roamgate-accounts" }
 roamgate-activity = { path = "../roamgate-activity" }
 roamgate-agent-client = { path = "../roamgate-agent-client" }
