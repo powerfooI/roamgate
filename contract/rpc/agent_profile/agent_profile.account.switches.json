@@ -24,7 +24,8 @@
               "type": "integer"
             },
             "kind": {
-              "enum": ["default", "session"]
+              "enum": ["default", "session", "own"],
+              "description": "own: the account the user's own sign-in follows moved"
             },
             "from": {
               "type": "string"

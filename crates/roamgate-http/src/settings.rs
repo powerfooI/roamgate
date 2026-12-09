@@ -743,6 +743,8 @@ pub fn profiles_reply(settings: &Settings, home: &std::path::Path) -> Value {
     if let Some(chain) = profiles.get("chain") {
         reply["chain"] = chain.clone();
     }
+    // The account each agent's own sign-in follows (roamgate_accounts::own).
+    reply["own"] = roamgate_connections::agent_profiles::own_account::own_reply(Some(&raw), home);
     reply
 }
 

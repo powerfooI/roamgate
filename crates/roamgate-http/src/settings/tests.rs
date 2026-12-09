@@ -633,6 +633,7 @@ async fn agent_profiles_listed_with_the_built_in_secrets_by_path_validated_on_up
             }],
             "default": "Claude",
             "return_after_reset": false,
+            "own": {"claude": null, "codex": null},
         })
     );
     // Nothing written until the user saves profiles.

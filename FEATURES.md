@@ -1210,9 +1210,12 @@ mode](docs/DEPLOYMENT.md#starting-claude-in-conversation-mode).
   to** an account. That menu also shows each account's 5-hour and weekly
   use as the Usage view's bars, with its next reset, beside **Move to**
   and **Run with**, the session's own account usage under its
-  header, and a link to the Usage view. Coming from clauth, the settings offer to import its
-  accounts, chain and lines; their sign-ins stay clauth's until you
-  **Take over** each. See [Agent
+  header, and a link to the Usage view. Your own `claude` and `codex` (a plain one in a terminal,
+  a session that chose no account) run on the account the Usage view
+  names for them, which moves with the chain. Coming from clauth, the
+  settings offer to import its accounts, chain and lines; **Take over from
+  clauth** (or **Take all over**) then makes each sign-in Roamgate's own
+  without signing in again. See [Agent
 profiles](docs/DEPLOYMENT.md#agent-profiles) and [Account
 profiles](docs/DEPLOYMENT.md#account-profiles).
   With Roamgate's Claude Code mod the chip's title and menu also show the

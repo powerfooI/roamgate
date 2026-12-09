@@ -1,7 +1,8 @@
 //! The account each live session runs on, as the agent list and the
 //! session's chip say it: its own account profile (or the user's own agy,
 //! which the chain may hold), else, for a session on the user's normal
-//! configuration, the account clauth runs that configuration on now.
+//! configuration, the account the user's own sign-in follows
+//! (roamgate_accounts::own), else the one clauth runs it on now.
 
 use std::path::Path;
 
@@ -12,16 +13,21 @@ use super::store::{
     SessionProfiles, account_dir_of, profile_for_session, profiles_list, profiles_of,
 };
 
-/// clauth's active profiles: Claude's and Codex's.
+/// What the user's normal configuration runs on: the account profiles the
+/// user's own sign-ins follow (`own_*`), and clauth's active profiles.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ClauthActive {
     pub claude: Option<String>,
     pub codex: Option<String>,
+    pub own_claude: Option<String>,
+    pub own_codex: Option<String>,
 }
 
 /// The account a session of `agent` runs on, and how it is known: None
-/// (its own choice) or `clauth` (the user's normal configuration, on
-/// clauth's active account). None when nothing is known.
+/// (its own choice), `own` (the user's normal configuration, whose
+/// sign-in follows that account) or `clauth` (the user's normal
+/// configuration, on clauth's active account). None when nothing is
+/// known.
 pub fn session_account(
     settings: Option<&Value>,
     store: Option<&SessionProfiles>,
@@ -43,6 +49,14 @@ pub fn session_account(
             .find(|each| is_own_agy(each))
             .map(|own| (profile_name(own).to_owned(), None)),
         "claude" | "codex" => {
+            let own = if agent == "claude" {
+                clauth.own_claude.as_deref()
+            } else {
+                clauth.own_codex.as_deref()
+            };
+            if let Some(own) = own {
+                return Some((own.to_owned(), Some("own")));
+            }
             let active = if agent == "claude" {
                 clauth.claude.as_deref()
             } else {
@@ -131,7 +145,7 @@ mod tests {
         store.set("s-work", Some("work"), None, None);
         let clauth = ClauthActive {
             claude: Some("perso".into()),
-            codex: None,
+            ..ClauthActive::default()
         };
         let at = |session: &str, agent: &str, clauth: &ClauthActive| {
             session_account(Some(&settings), Some(&store), session, agent, home, clauth)
@@ -157,11 +171,21 @@ mod tests {
         std::fs::write(dir.join(".roamgate/clauth.json"), r#"{"profile":"main"}"#).unwrap();
         let main = ClauthActive {
             claude: Some("main".into()),
-            codex: None,
+            ..ClauthActive::default()
         };
         assert_eq!(
             at("s-other", "claude", &main),
             Some(("work".into(), Some("clauth")))
         );
+        // The user's own sign-in follows an account: that one.
+        let own = ClauthActive {
+            own_claude: Some("Perso".into()),
+            ..main
+        };
+        assert_eq!(
+            at("s-other", "claude", &own),
+            Some(("Perso".into(), Some("own")))
+        );
+        assert_eq!(at("s-work", "claude", &own), Some(("work".into(), None)));
     }
 }

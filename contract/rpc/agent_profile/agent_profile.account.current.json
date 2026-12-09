@@ -33,8 +33,8 @@
               "description": "the profile of the account it runs on; null when not known"
             },
             "via": {
-              "enum": ["clauth"],
-              "description": "set: the session runs on the user's normal configuration, which clauth runs on that account now"
+              "enum": ["clauth", "own"],
+              "description": "set: the session runs on the user's normal configuration: own, whose sign-in follows that account; clauth, which clauth runs on that account now"
             }
           },
           "required": [

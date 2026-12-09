@@ -97,6 +97,57 @@ pub fn in_use(agent: AccountAgent, dir: &Path, now_ms: i64) -> bool {
     }
 }
 
+/// Whether a process's command line runs `program` (its first or second
+/// word, by its file name: a script's interpreter comes first).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn runs_program(cmdline: &[u8], program: &str) -> bool {
+    cmdline.split(|byte| *byte == 0).take(2).any(|word| {
+        let word = String::from_utf8_lossy(word);
+        Path::new(word.as_ref())
+            .file_name()
+            .is_some_and(|name| name == program)
+    })
+}
+
+/// Whether a Codex runs on the user's own configuration (`codex_home`):
+/// a `codex` process with no `CODEX_HOME`, or that one. Only Linux can
+/// tell; elsewhere none is seen.
+pub fn own_codex_running(codex_home: &Path) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        let Ok(entries) = std::fs::read_dir("/proc") else {
+            return false;
+        };
+        let own = std::process::id().to_string();
+        let values = vec![codex_home.to_string_lossy().into_owned()];
+        entries.filter_map(Result::ok).any(|entry| {
+            let pid = entry.file_name();
+            let pid = pid.to_string_lossy();
+            if !pid.bytes().all(|byte| byte.is_ascii_digit()) || pid == own {
+                return false;
+            }
+            let Ok(cmdline) = std::fs::read(entry.path().join("cmdline")) else {
+                return false;
+            };
+            if !runs_program(&cmdline, "codex") {
+                return false;
+            }
+            let Ok(environ) = std::fs::read(entry.path().join("environ")) else {
+                return false;
+            };
+            let has_home = environ
+                .split(|byte| *byte == 0)
+                .any(|entry| entry.starts_with(b"CODEX_HOME="));
+            !has_home || environ_names(&environ, "CODEX_HOME", &values)
+        })
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = codex_home;
+        false
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -138,6 +189,14 @@ mod tests {
         child.kill().unwrap();
         child.wait().unwrap();
         assert!(!in_use(AccountAgent::Codex, &dir, 0));
+    }
+
+    #[test]
+    fn a_command_line_runs_codex_by_its_file_name() {
+        assert!(runs_program(b"/usr/bin/codex\0exec\0", "codex"));
+        assert!(runs_program(b"node\0/opt/bin/codex\0resume\0", "codex"));
+        assert!(!runs_program(b"node\0/opt/x.js\0codex\0", "codex"));
+        assert!(!runs_program(b"/usr/bin/codexer\0", "codex"));
     }
 
     #[test]

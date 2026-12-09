@@ -496,20 +496,362 @@ pub fn active_profiles(dir: &Path) -> (Option<String>, Option<String>) {
     (text("active_profile"), text("active_codex_profile"))
 }
 
-/// Takes an account's sign-in over from clauth: its link becomes a copy of
-/// what clauth's file holds now, Roamgate's own from then on (clauth must
-/// stop managing that profile). clauth's file is left as it is.
-pub fn take_over(dir: &Path, agent: AccountAgent) -> io::Result<()> {
-    if managed_by_clauth(dir).is_none() {
+/// How a take-over reaches clauth and the user's own sign-ins.
+#[derive(Clone, Debug)]
+pub struct TakeOverOptions {
+    /// clauth's program (`clauth`, or what `ROAMGATE_CLAUTH` names).
+    pub program: String,
+    /// The user's own directories: the sign-in clauth keeps in step with
+    /// its active account is one of the copies looked at.
+    pub user: crate::UserDirs,
+    /// How long clauth's running daemon is given to read a disable
+    /// (it looks at its configuration each second).
+    pub settle: std::time::Duration,
+    /// How long a refresh clauth is making of the profile is waited out.
+    pub lock_wait: std::time::Duration,
+}
+
+impl TakeOverOptions {
+    pub fn new(program: &str, user: crate::UserDirs) -> Self {
+        Self {
+            program: program.to_owned(),
+            user,
+            settle: std::time::Duration::from_secs(3),
+            lock_wait: std::time::Duration::from_secs(30),
+        }
+    }
+}
+
+/// What a take-over did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TakenOver {
+    /// The clauth profile it was.
+    pub profile: String,
+    /// clauth disabled the profile (`clauth disable`): it neither refreshes
+    /// nor switches to it any more.
+    pub disabled: bool,
+    /// Where the newest copy of the sign-in was: `clauth` (its own file),
+    /// `account` (Claude Code's own save in the account's directory) or
+    /// `user` (the user's own sign-in, clauth's active account).
+    pub from: &'static str,
+    /// The sign-in is dead (clauth said so, or there is none): the account
+    /// needs a new sign-in from Roamgate's settings.
+    pub needs_sign_in: bool,
+    /// What it replaced, kept beside the sign-in.
+    pub backup: PathBuf,
+}
+
+/// The clauth profile marked dead in clauth's `status.json` (its last
+/// word, whether its daemon runs or not).
+fn said_broken(clauth: &Path, profile: &str) -> bool {
+    read_object(&clauth.join("status.json"))
+        .and_then(|status| {
+            Some(
+                status
+                    .get("profiles")?
+                    .as_array()?
+                    .iter()
+                    .find(|each| each.get("name").and_then(Value::as_str) == Some(profile))?
+                    .get("auth_status")
+                    .and_then(Value::as_str)
+                    == Some("broken"),
+            )
+        })
+        .unwrap_or(false)
+}
+
+/// The profile clauth runs the user's own agent on: Claude's
+/// `active_profile` of `profiles.toml`, Codex's of `status.json` (or of
+/// `codex-profiles.toml`).
+fn clauth_active(clauth: &Path, agent: AccountAgent) -> Option<String> {
+    let (status_key, file) = match agent {
+        AccountAgent::Codex => ("active_codex_profile", "codex-profiles.toml"),
+        _ => ("active_profile", "profiles.toml"),
+    };
+    read_toml(&clauth.join(file))
+        .and_then(|table| table.get("active_profile")?.as_str().map(str::to_owned))
+        .or_else(|| {
+            read_object(&clauth.join("status.json"))?
+                .get(status_key)?
+                .as_str()
+                .filter(|name| !name.is_empty())
+                .map(str::to_owned)
+        })
+}
+
+/// How fresh a sign-in is: Claude's `expiresAt`, Codex's `last_refresh`
+/// (ms). None: no sign-in in it.
+pub(crate) fn freshness(agent: AccountAgent, file: &Map<String, Value>) -> Option<i64> {
+    match agent {
+        AccountAgent::Codex => {
+            file.get("tokens")?.get("refresh_token")?.as_str()?;
+            Some(
+                file.get("last_refresh")
+                    .and_then(Value::as_str)
+                    .and_then(roamgate_base::log::parse_iso_millis)
+                    .unwrap_or(0),
+            )
+        }
+        _ => {
+            let oauth = file.get("claudeAiOauth")?;
+            oauth.get("refreshToken")?.as_str()?;
+            Some(oauth.get("expiresAt").and_then(Value::as_i64).unwrap_or(0))
+        }
+    }
+}
+
+/// The refresh token of a sign-in file.
+pub(crate) fn refresh_token(agent: AccountAgent, file: &Map<String, Value>) -> Option<String> {
+    match agent {
+        AccountAgent::Codex => file.get("tokens")?.get("refresh_token"),
+        _ => file.get("claudeAiOauth")?.get("refreshToken"),
+    }?
+    .as_str()
+    .filter(|token| !token.is_empty())
+    .map(str::to_owned)
+}
+
+/// Runs `clauth disable --yes <profile>`; Err says why clauth refused (or
+/// could not be run).
+fn clauth_disable(program: &str, home: &Path, profile: &str) -> Result<(), String> {
+    let output = std::process::Command::new(program)
+        .args(["disable", "--yes", profile])
+        .env("HOME", home)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|error| format!("clauth could not be run ({error})"))?;
+    if output.status.success() {
         return Ok(());
     }
-    let target = dir.join(sign_in_name(agent));
-    let bytes = std::fs::read(&target)?;
-    // The link itself goes, never what it names.
-    std::fs::remove_file(&target)?;
-    write_private_bytes(&target, &bytes)?;
-    std::fs::remove_file(state_dir(dir).join("clauth.json"))?;
-    Ok(())
+    let said = String::from_utf8_lossy(&output.stderr);
+    let line = said
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or("it refused")
+        .trim_start_matches("Error:")
+        .trim()
+        .to_owned();
+    Err(line)
+}
+
+/// clauth's own lock of a profile's refresh (`rotation-locks/<name>.lock`,
+/// held by every clauth process while it refreshes the profile), taken so
+/// that a refresh clauth started is over before the sign-in is copied.
+/// None when clauth has no such file (it is never made here).
+fn clauth_refresh_lock(
+    clauth: &Path,
+    profile: &str,
+    wait: std::time::Duration,
+) -> Result<Option<std::fs::File>, String> {
+    let path = clauth
+        .join("rotation-locks")
+        .join(format!("{profile}.lock"));
+    let Ok(file) = std::fs::File::open(&path) else {
+        return Ok(None);
+    };
+    let until = std::time::Instant::now() + wait;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(Some(file)),
+            Err(std::fs::TryLockError::WouldBlock) if std::time::Instant::now() < until => {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            Err(std::fs::TryLockError::WouldBlock) => {
+                return Err(format!(
+                    "clauth is still refreshing {profile} (its lock held for {}s); try again",
+                    wait.as_secs()
+                ));
+            }
+            Err(std::fs::TryLockError::Error(error)) => {
+                return Err(format!(
+                    "clauth's lock of {profile} could not be taken: {error}"
+                ));
+            }
+        }
+    }
+}
+
+/// A name beside `path` not taken yet: `<name>.<what>-<date>` (then `-2`...).
+fn free_name(path: &Path, what: &str, now_ms: i64) -> PathBuf {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let base = format!("{name}.{what}-{}", stamp(now_ms));
+    let mut candidate = path.with_file_name(&base);
+    let mut n = 2;
+    while std::fs::symlink_metadata(&candidate).is_ok() {
+        candidate = path.with_file_name(format!("{base}-{n}"));
+        n += 1;
+    }
+    candidate
+}
+
+/// Puts `bytes` at `path` as a file of its own (0600), in one rename: a
+/// link standing there is replaced, never written through.
+pub(crate) fn replace_with_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let staged = path.with_file_name(format!(
+        "{}.roamgate-new-{}",
+        path.file_name().unwrap_or_default().to_string_lossy(),
+        std::process::id()
+    ));
+    let _ = std::fs::remove_file(&staged);
+    std::fs::write(&staged, bytes)?;
+    roamgate_base::private::set_mode(&staged, 0o600)?;
+    std::fs::rename(&staged, path).inspect_err(|_| {
+        let _ = std::fs::remove_file(&staged);
+    })
+}
+
+/// Takes an account's sign-in over from clauth, for good: Roamgate alone
+/// refreshes it from then on.
+///
+/// 1. clauth lets the profile go: `clauth disable` (it then neither
+///    refreshes it, nor reads its usage, nor switches to it). clauth
+///    refuses for its active account, for a profile a session of its own
+///    runs on, and for every Codex profile: while its daemon runs the
+///    take-over is then refused too (stop clauth first); with no daemon
+///    running nothing refreshes it.
+/// 2. With its daemon running, it is given [`TakeOverOptions::settle`] to
+///    read the change, and a refresh it is making of the profile is waited
+///    out under its own lock, held until the copy is made.
+/// 3. The newest copy of the sign-in (clauth's file, Claude Code's own
+///    save in the account's directory, or the user's own sign-in while it
+///    is clauth's active account) becomes the account's own file (0600),
+///    in place of the link; what stood there is kept as
+///    `<name>.clauth-<date>` (its content), and clauth's record as
+///    `.roamgate/clauth.json.taken-over-<date>`.
+/// 4. A sign-in clauth says is dead is quarantined: the account needs a
+///    new sign-in from Roamgate.
+///
+/// Nothing under `~/.clauth` is written by Roamgate itself.
+pub fn take_over(
+    dir: &Path,
+    agent: AccountAgent,
+    options: &TakeOverOptions,
+    now_ms: i64,
+) -> Result<TakenOver, String> {
+    let Some((profile, file)) = clauth_record(dir) else {
+        return Err("clauth does not manage this sign-in".into());
+    };
+    let clauth = file
+        .parent()
+        .and_then(Path::parent)
+        .and_then(Path::parent)
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| options.user.home.join(".clauth"));
+    let disabled = match agent {
+        AccountAgent::Codex => Err("clauth cannot disable a Codex profile".to_owned()),
+        _ => clauth_disable(&options.program, &options.user.home, &profile),
+    };
+    let running = daemon_running(&clauth);
+    if running && let Err(why) = &disabled {
+        return Err(format!(
+            "clauth still manages {profile} and did not let it go ({why}). Stop clauth \
+             (systemctl --user stop clauth.service), then take it over."
+        ));
+    }
+    if running {
+        std::thread::sleep(options.settle);
+    }
+    let _lock = clauth_refresh_lock(&clauth, &profile, options.lock_wait)?;
+
+    let name = sign_in_name(agent);
+    let path = dir.join(name);
+    let found = std::fs::symlink_metadata(&path).ok();
+    let own_copy = found
+        .as_ref()
+        .is_some_and(|meta| !meta.file_type().is_symlink());
+    let user_file = match agent {
+        AccountAgent::Codex => options.user.codex_home.join("auth.json"),
+        _ => options.user.claude_dir.join(".credentials.json"),
+    };
+    let user_is_file = std::fs::symlink_metadata(&user_file)
+        .is_ok_and(|meta| meta.file_type().is_file())
+        && clauth_active(&clauth, agent).as_deref() == Some(profile.as_str());
+    // The candidates, clauth's own first: a tie keeps it.
+    let mut candidates: Vec<(&'static str, PathBuf)> = vec![("clauth", file.clone())];
+    if own_copy {
+        candidates.push(("account", path.clone()));
+    }
+    if user_is_file && !cfg!(target_os = "macos") {
+        candidates.push(("user", user_file));
+    }
+    let mut newest: Option<(&'static str, Vec<u8>, i64)> = None;
+    for (from, candidate) in candidates {
+        let Ok(bytes) = std::fs::read(&candidate) else {
+            continue;
+        };
+        let fresh = serde_json::from_slice::<Value>(&bytes)
+            .ok()
+            .and_then(|value| value.as_object().cloned())
+            .and_then(|object| freshness(agent, &object))
+            .unwrap_or(i64::MIN);
+        if newest.as_ref().is_none_or(|(_, _, best)| fresh > *best) {
+            newest = Some((from, bytes, fresh));
+        }
+    }
+    let Some((from, bytes, fresh)) = newest else {
+        return Err(format!("clauth's file of {profile} could not be read"));
+    };
+
+    // What stood at the sign-in's place, kept.
+    let backup = free_name(&path, "clauth", now_ms);
+    let before = std::fs::read(&path).unwrap_or_default();
+    write_private_bytes_new(&backup, &before)
+        .map_err(|error| format!("what the sign-in was could not be kept: {error}"))?;
+    replace_with_file(&path, &bytes)
+        .map_err(|error| format!("the sign-in could not be written: {error}"))?;
+    let record = state_dir(dir).join("clauth.json");
+    let kept = free_name(&record, "taken-over", now_ms);
+    std::fs::rename(&record, &kept)
+        .map_err(|error| format!("clauth's record could not be moved aside: {error}"))?;
+
+    let refresh = serde_json::from_slice::<Value>(&bytes)
+        .ok()
+        .and_then(|value| value.as_object().cloned())
+        .and_then(|object| refresh_token(agent, &object));
+    let mut needs_sign_in = refresh.is_none() || fresh == i64::MIN;
+    if let Some(refresh) = &refresh
+        && said_broken(&clauth, &profile)
+    {
+        crate::files::quarantine(dir, refresh, "clauth said it is dead", now_ms)
+            .map_err(|error| format!("the dead sign-in could not be marked: {error}"))?;
+        needs_sign_in = true;
+    }
+    Ok(TakenOver {
+        profile,
+        disabled: disabled.is_ok(),
+        from,
+        needs_sign_in,
+        backup,
+    })
+}
+
+/// Whether the user's own sign-in of `agent` is the account's clauth
+/// profile now: clauth's active account (Claude), or a link to its file
+/// (clauth's way for Codex). A take-over then makes the user's own sign-in
+/// follow the account (crate::own).
+pub fn followed_by_user(dir: &Path, agent: AccountAgent, user: &crate::UserDirs) -> bool {
+    let Some((profile, file)) = clauth_record(dir) else {
+        return false;
+    };
+    let user_file = match agent {
+        AccountAgent::Codex => user.codex_home.join("auth.json"),
+        _ => user.claude_dir.join(".credentials.json"),
+    };
+    if std::fs::read_link(&user_file).is_ok_and(|target| target == file) {
+        return true;
+    }
+    let clauth = file.parent().and_then(Path::parent).and_then(Path::parent);
+    clauth
+        .and_then(|clauth| clauth_active(clauth, agent))
+        .as_deref()
+        == Some(profile.as_str())
+}
+
+/// Writes a new private file (never through a link).
+fn write_private_bytes_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    std::fs::write(path, bytes)?;
+    roamgate_base::private::set_mode(path, 0o600)
 }
 
 #[cfg(test)]
@@ -736,35 +1078,219 @@ mod tests {
         assert!(broken_profile(&work).is_none());
     }
 
+    /// A clauth that logs each call in `$HOME/clauth-calls.log` and refuses
+    /// to disable a profile named in `$HOME/refuse`.
+    #[cfg(unix)]
+    fn fake_clauth_program(dir: &Path) -> String {
+        use std::os::unix::fs::PermissionsExt;
+        let program = dir.join("clauth");
+        std::fs::write(
+            &program,
+            "#!/bin/sh\necho \"$*\" >> \"$HOME/clauth-calls.log\"\n\
+             if [ -f \"$HOME/refuse\" ] && [ \"$(cat \"$HOME/refuse\")\" = \"$3\" ]; then\n\
+             echo \"Error: '$3' is the active account, switch away first\" >&2\n\
+             echo \"\" >&2\necho \"Stack backtrace:\" >&2\nexit 1\nfi\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        program.to_string_lossy().into_owned()
+    }
+
+    #[cfg(unix)]
+    fn options(home: &Path, program: &str) -> TakeOverOptions {
+        let mut options = TakeOverOptions::new(program, crate::UserDirs::of(home, &|_| None));
+        options.settle = std::time::Duration::ZERO;
+        options.lock_wait = std::time::Duration::from_millis(200);
+        options
+    }
+
+    fn calls(home: &Path) -> String {
+        std::fs::read_to_string(home.join("clauth-calls.log")).unwrap_or_default()
+    }
+
+    #[cfg(unix)]
     #[test]
-    fn an_import_links_clauth_s_sign_in_and_a_take_over_copies_it() {
+    fn a_take_over_disables_the_profile_in_clauth_and_copies_the_newest_sign_in() {
         let temp = tempfile::tempdir().unwrap();
-        fake_clauth(temp.path());
-        let found = scan(temp.path()).unwrap();
-        let data = temp.path().join("data");
+        let home = temp.path();
+        let clauth = fake_clauth(home);
+        let program = fake_clauth_program(home);
+        let found = scan(home).unwrap();
+        let data = home.join("data");
         let work = &found.accounts[0];
         let before = std::fs::read(&work.credentials).unwrap();
         let dir = link_sign_in(&data, work, "work").unwrap();
-        assert_eq!(managed_by_clauth(&dir).as_deref(), Some("work"));
-        if cfg!(unix) {
+        // Claude Code's own save in the account, fresher than clauth's.
+        let own = dir.join(".credentials.json");
+        std::fs::remove_file(&own).unwrap();
+        let fresher = r#"{"claudeAiOauth":{"accessToken":"a2","refreshToken":"r2","expiresAt":5}}"#;
+        std::fs::write(&own, fresher).unwrap();
+        let now = roamgate_base::log::parse_iso_millis("2026-12-09T10:00:00Z").unwrap();
+        let taken = take_over(&dir, AccountAgent::Claude, &options(home, &program), now).unwrap();
+        assert_eq!(calls(home), "disable --yes work\n");
+        assert_eq!(
+            taken,
+            TakenOver {
+                profile: "work".into(),
+                disabled: true,
+                from: "account",
+                needs_sign_in: false,
+                backup: dir.join(".credentials.json.clauth-20261209-100000"),
+            }
+        );
+        assert!(managed_by_clauth(&dir).is_none());
+        let meta = std::fs::symlink_metadata(&own).unwrap();
+        assert!(meta.file_type().is_file());
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+        }
+        assert_eq!(std::fs::read_to_string(&own).unwrap(), fresher);
+        assert_eq!(std::fs::read_to_string(&taken.backup).unwrap(), fresher);
+        assert!(
+            state_dir(&dir)
+                .join("clauth.json.taken-over-20261209-100000")
+                .is_file()
+        );
+        // clauth's own file is never touched, nor the user's.
+        assert_eq!(std::fs::read(&work.credentials).unwrap(), before);
+        if !cfg!(target_os = "macos") {
             assert_eq!(
-                std::fs::read_link(dir.join(".credentials.json")).unwrap(),
-                work.credentials
+                crate::auth_state(AccountAgent::Claude, &dir),
+                crate::AuthState::SignedIn
             );
         }
-        assert!(link_sign_in(&data, work, "work").is_err());
-        take_over(&dir, AccountAgent::Claude).unwrap();
-        assert!(managed_by_clauth(&dir).is_none());
-        let own = dir.join(".credentials.json");
+        // Taken over: nothing more to take.
+        assert!(take_over(&dir, AccountAgent::Claude, &options(home, &program), now).is_err());
+        assert!(clauth.join("profiles.toml").is_file());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_profile_clauth_will_not_let_go_is_not_taken_while_its_daemon_runs() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path();
+        let clauth = fake_clauth(home);
+        let program = fake_clauth_program(home);
+        std::fs::write(home.join("refuse"), "work").unwrap();
+        let found = scan(home).unwrap();
+        let data = home.join("data");
+        let dir = link_sign_in(&data, &found.accounts[0], "work").unwrap();
+        let error = take_over(&dir, AccountAgent::Claude, &options(home, &program), 0).unwrap_err();
         assert!(
-            !std::fs::symlink_metadata(&own)
+            error.contains("'work' is the active account, switch away first")
+                && error.contains("systemctl --user stop clauth.service"),
+            "{error}"
+        );
+        assert_eq!(managed_by_clauth(&dir).as_deref(), Some("work"));
+        assert!(
+            std::fs::symlink_metadata(dir.join(".credentials.json"))
                 .unwrap()
                 .file_type()
                 .is_symlink()
         );
-        assert_eq!(std::fs::read(&own).unwrap(), before);
-        // clauth's own file is never touched.
-        assert_eq!(std::fs::read(&work.credentials).unwrap(), before);
+        // A Codex profile cannot be disabled in clauth at all.
+        let codex = link_sign_in(&data, &found.accounts[3], "codex").unwrap();
+        let error =
+            take_over(&codex, AccountAgent::Codex, &options(home, &program), 0).unwrap_err();
+        assert!(error.contains("cannot disable a Codex profile"), "{error}");
+        // With clauth stopped, both are taken: nothing refreshes them.
+        std::fs::remove_file(clauth.join("clauthd.pid")).unwrap();
+        let taken = take_over(&dir, AccountAgent::Claude, &options(home, &program), 0).unwrap();
+        assert!(!taken.disabled);
+        let taken = take_over(&codex, AccountAgent::Codex, &options(home, &program), 0).unwrap();
+        assert_eq!((taken.from, taken.disabled), ("clauth", false));
+        assert!(
+            std::fs::symlink_metadata(codex.join("auth.json"))
+                .unwrap()
+                .is_file()
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_user_s_own_copy_of_clauth_s_active_account_counts_and_a_dead_one_needs_a_sign_in() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path();
+        let clauth = fake_clauth(home);
+        let program = fake_clauth_program(home);
+        std::fs::remove_file(clauth.join("clauthd.pid")).unwrap();
+        // clauth keeps the user's own sign-in a copy of its active account
+        // (work), which a plain claude refreshed last.
+        std::fs::create_dir_all(home.join(".claude")).unwrap();
+        let users = r#"{"claudeAiOauth":{"accessToken":"u","refreshToken":"ru","expiresAt":9}}"#;
+        std::fs::write(home.join(".claude/.credentials.json"), users).unwrap();
+        let found = scan(home).unwrap();
+        let data = home.join("data");
+        let dir = link_sign_in(&data, &found.accounts[0], "work").unwrap();
+        let taken = take_over(&dir, AccountAgent::Claude, &options(home, &program), 0).unwrap();
+        assert_eq!(taken.from, "user");
+        assert_eq!(
+            std::fs::read_to_string(dir.join(".credentials.json")).unwrap(),
+            users
+        );
+        // The user's own file stays as it was.
+        assert_eq!(
+            std::fs::read_to_string(home.join(".claude/.credentials.json")).unwrap(),
+            users
+        );
+        // perso: clauth said its sign-in is dead.
+        std::fs::write(
+            clauth.join("profiles/perso/credentials.json"),
+            r#"{"claudeAiOauth":{"accessToken":"p","refreshToken":"rp","expiresAt":1}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            clauth.join("status.json"),
+            json!({"schema": 2, "profiles": [{"name": "perso", "auth_status": "broken"}]})
+                .to_string(),
+        )
+        .unwrap();
+        let found = scan(home).unwrap();
+        let perso = link_sign_in(&data, &found.accounts[1], "perso").unwrap();
+        let taken = take_over(&perso, AccountAgent::Claude, &options(home, &program), 0).unwrap();
+        assert!(taken.needs_sign_in);
+        if !cfg!(target_os = "macos") {
+            assert_eq!(
+                crate::auth_state(AccountAgent::Claude, &perso),
+                crate::AuthState::NeedsRelogin
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_refresh_clauth_is_making_is_waited_out() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path();
+        let clauth = fake_clauth(home);
+        let program = fake_clauth_program(home);
+        let locks = clauth.join("rotation-locks");
+        std::fs::create_dir_all(&locks).unwrap();
+        std::fs::write(locks.join("work.lock"), "").unwrap();
+        let found = scan(home).unwrap();
+        let dir = link_sign_in(&home.join("data"), &found.accounts[0], "work").unwrap();
+        let held = std::fs::File::open(locks.join("work.lock")).unwrap();
+        held.lock().unwrap();
+        let error = take_over(&dir, AccountAgent::Claude, &options(home, &program), 0).unwrap_err();
+        assert!(error.contains("still refreshing work"), "{error}");
+        assert_eq!(managed_by_clauth(&dir).as_deref(), Some("work"));
+        let releaser = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            // clauth's refresh lands, then its lock goes.
+            std::fs::write(
+                clauth.join("profiles/work/credentials.json"),
+                r#"{"claudeAiOauth":{"accessToken":"a3","refreshToken":"r3","expiresAt":7}}"#,
+            )
+            .unwrap();
+            drop(held);
+        });
+        let mut waiting = options(home, &program);
+        waiting.lock_wait = std::time::Duration::from_secs(5);
+        take_over(&dir, AccountAgent::Claude, &waiting, 0).unwrap();
+        releaser.join().unwrap();
+        let own = read_object(&dir.join(".credentials.json")).unwrap();
+        assert_eq!(own["claudeAiOauth"]["refreshToken"], "r3");
     }
 
     #[test]

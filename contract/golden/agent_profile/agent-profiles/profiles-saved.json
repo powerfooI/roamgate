@@ -30,6 +30,10 @@
       }
     ],
     "default": "Claude",
-    "return_after_reset": true
+    "return_after_reset": true,
+    "own": {
+      "claude": null,
+      "codex": null
+    }
   }
 }

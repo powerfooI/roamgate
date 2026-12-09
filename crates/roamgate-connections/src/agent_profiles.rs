@@ -13,7 +13,8 @@
 //! | [`account_usage`] | which sessions ran on each account, and the tokens they spent there |
 //! | [`chain`] | the account chain over the settings: its members, and the account a session of another agent starts on |
 //! | [`clauth_import`] | importing clauth's profiles as account profiles |
-//! | [`current_account`] | the account each live session runs on (its own, or clauth's active one) |
+//! | [`current_account`] | the account each live session runs on (its own, the one the user's own sign-in follows, or clauth's active one) |
+//! | [`own_account`] | the accounts the user's own sign-ins follow, and where the chain moves them |
 //! | [`rpc`] | `agent_profile.*` and the return after a limit's reset (profiles/rpc.ts) |
 
 pub mod account_usage;
@@ -21,6 +22,7 @@ pub mod chain;
 pub mod clauth_import;
 pub mod current_account;
 pub mod discovery;
+pub mod own_account;
 pub mod rpc;
 pub mod shared;
 pub mod store;

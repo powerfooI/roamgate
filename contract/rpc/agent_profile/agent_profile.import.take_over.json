@@ -24,9 +24,41 @@
       "warning": {
         "type": "string",
         "description": "why the account cannot start a session yet"
+      },
+      "clauth_profile": {
+        "type": "string",
+        "description": "the clauth profile it was"
+      },
+      "disabled": {
+        "type": "boolean",
+        "description": "clauth disabled the profile (clauth disable): it no longer refreshes or switches to it"
+      },
+      "from": {
+        "enum": ["clauth", "account", "user"],
+        "description": "where the newest copy of the sign-in was: clauth's file, Claude Code's own save in the account, or the user's own sign-in (clauth's active account)"
+      },
+      "needs_sign_in": {
+        "type": "boolean",
+        "description": "the sign-in is dead (clauth said so): sign it in again from Roamgate"
+      },
+      "backup": {
+        "type": "string",
+        "description": "what the sign-in was before, kept beside it (<name>.clauth-<date>)"
+      },
+      "own": {
+        "const": true,
+        "description": "the user's own sign-in follows this account from now on (it was clauth's account for them)"
       }
     },
-    "required": ["profile", "auth"]
+    "required": [
+      "profile",
+      "auth",
+      "clauth_profile",
+      "disabled",
+      "from",
+      "needs_sign_in",
+      "backup"
+    ]
   },
   "error": {
     "type": "object",
@@ -38,5 +70,6 @@
     "required": ["message"]
   },
   "status": "typed",
-  "x-typed-from": "crates/roamgate-connections/src/agent_profiles/clauth_import.rs"
+  "x-typed-from": "crates/roamgate-connections/src/agent_profiles/clauth_import.rs",
+  "description": "Takes an imported account's sign-in over from clauth: `clauth disable <profile>` first (refused while clauth's daemon runs and clauth will not let the profile go: its active account, a Codex profile), a refresh clauth is making waited out under its own lock, then the newest copy becomes the account's own file (0600) and clauth's record is moved aside."
 }

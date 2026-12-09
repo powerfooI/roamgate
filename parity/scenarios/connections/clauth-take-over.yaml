@@ -1,0 +1,243 @@
+name: the sign-ins clauth manages are taken over, and the user's own sign-ins follow their accounts
+family: agent_profile
+description: >
+  Three accounts imported from clauth (work, clauth's active account; perso,
+  whose sign-in clauth says is dead; codex), each sign-in a link to
+  clauth's file, the user's own Claude sign-in clauth's copy of work (which
+  a plain claude refreshed last) and their own Codex sign-in a link to
+  clauth's codex file. While clauth's daemon runs, taking them all over
+  disables perso in clauth and takes it (dead: it needs a sign-in), and
+  refuses work (clauth will not let its active account go) and codex
+  (clauth cannot disable a Codex profile). With clauth stopped, work and
+  codex are taken: each sign-in a file of the account's own (work's the
+  user's fresher copy), what it replaced kept, clauth's files untouched,
+  and the user's own sign-ins become the links to those accounts (the
+  first file kept). Choosing another account moves the link; a file Claude
+  Code saves in its place is kept and the link made again at the minute's
+  upkeep.
+server:
+  start: false
+  env:
+    ROAMGATE_TEST_ACCOUNTS_URL: "${FAKE_HTTP}"
+    ROAMGATE_CLAUTH: "${ROOT}/clauth-bin/clauth"
+  files:
+    ${ROOT}/clauth-bin/clauth:
+      text: "#!/bin/sh\necho \"$*\" >> \"$HOME/clauth-calls.log\"\ncase \"$3\" in\n  work) echo \"Error: 'work' is the active account, switch away first\" >&2; exit 1 ;;\nesac\necho \"clauth: disabled '$3'.\"\n"
+      mode: "0755"
+    .clauth/profiles.toml:
+      text: "active_profile = \"work\"\nprofiles = [\"work\", \"perso\"]\nfallback_chain = []\n"
+    .clauth/codex-profiles.toml:
+      text: "profiles = [\"codex\"]\nfallback_chain = []\n"
+    .clauth/clauthd.pid:
+      text: "1\n"
+    .clauth/status.json:
+      json:
+        {
+          schema: 2,
+          active_profile: work,
+          profiles:
+            [
+              { name: work, auth_status: ok },
+              { name: perso, auth_status: broken },
+              { name: codex, auth_status: ok },
+            ],
+        }
+    .clauth/profiles/work/credentials.json:
+      mode: "0600"
+      json:
+        {
+          claudeAiOauth:
+            { accessToken: a1, refreshToken: r1, expiresAt: 4102444800000 },
+        }
+    .clauth/profiles/perso/credentials.json:
+      mode: "0600"
+      json:
+        { claudeAiOauth: { accessToken: p, refreshToken: rp, expiresAt: 1 } }
+    .clauth/profiles/codex/config.toml:
+      text: "harness = \"codex\"\n"
+    .clauth/profiles/codex/auth.json:
+      mode: "0600"
+      json:
+        {
+          auth_mode: chatgpt,
+          tokens: { refresh_token: rc },
+          last_refresh: "2099-01-01T00:00:00Z",
+        }
+    .claude/.credentials.json:
+      mode: "0600"
+      json:
+        {
+          claudeAiOauth:
+            { accessToken: a2, refreshToken: r2, expiresAt: 4102444900000 },
+          mcpOAuth: { gh: { refreshToken: g, expiresAt: 4102444800000 } },
+        }
+    .claude.json:
+      json: { oauthAccount: { accountUuid: u-spa }, numStartups: 3 }
+    .config/roamgate/accounts/claude/work/.roamgate/clauth.json:
+      mode: "0600"
+      json:
+        {
+          profile: work,
+          file: "${HOME}/.clauth/profiles/work/credentials.json",
+        }
+    .config/roamgate/accounts/claude/work/.claude.json:
+      mode: "0600"
+      json: { oauthAccount: { accountUuid: u-work }, numStartups: 3 }
+    .config/roamgate/accounts/claude/perso/.roamgate/clauth.json:
+      mode: "0600"
+      json:
+        {
+          profile: perso,
+          file: "${HOME}/.clauth/profiles/perso/credentials.json",
+        }
+    .config/roamgate/accounts/claude/perso/.claude.json:
+      mode: "0600"
+      json: { oauthAccount: { accountUuid: u-perso }, numStartups: 3 }
+    .config/roamgate/accounts/codex/codex/.roamgate/clauth.json:
+      mode: "0600"
+      json: { profile: codex, file: "${HOME}/.clauth/profiles/codex/auth.json" }
+    .config/roamgate/settings.json:
+      mode: "0600"
+      json:
+        version: 1
+        profiles:
+          list:
+            - { name: work, agent: claude, account: { id: work } }
+            - { name: perso, agent: claude, account: { id: perso } }
+            - { name: codex, agent: codex, account: { id: codex } }
+          default: Claude
+steps:
+  - sh: >
+      A="$HOME/.config/roamgate/accounts" &&
+      ln -s "$HOME/.clauth/profiles/work/credentials.json" "$A/claude/work/.credentials.json" &&
+      ln -s "$HOME/.clauth/profiles/perso/credentials.json" "$A/claude/perso/.credentials.json" &&
+      ln -s "$HOME/.clauth/profiles/codex/auth.json" "$A/codex/codex/auth.json" &&
+      mkdir -p "$HOME/.codex" &&
+      ln -s "$HOME/.clauth/profiles/codex/auth.json" "$HOME/.codex/auth.json"
+  - start: {}
+  - login: {}
+  - connect: {}
+  # clauth's daemon runs: only what it lets go is taken.
+  - call: agent_profile.import.take_over_all
+    reply:
+      taken:
+        - $exact: true
+          profile: perso
+          auth: needs_relogin
+          clauth_profile: perso
+          disabled: true
+          from: clauth
+          needs_sign_in: true
+          backup: "{{string}}"
+      refused:
+        - profile: work
+          reason: "{{contains:systemctl --user stop clauth.service}}"
+        - profile: codex
+          reason: "{{contains:cannot disable a Codex profile}}"
+  - assert_file:
+      path: clauth-calls.log
+      text: "disable --yes work\ndisable --yes perso\n"
+  - assert_file:
+      path: .config/roamgate/accounts/claude/perso/.credentials.json
+      link: false
+      mode: "0600"
+      json: { claudeAiOauth: { refreshToken: rp } }
+  - assert_file:
+      path: .config/roamgate/accounts/claude/perso/.credentials.json.clauth-20260101-000000
+      link: false
+      json: { claudeAiOauth: { refreshToken: rp } }
+  - assert_file:
+      path: .config/roamgate/accounts/claude/perso/.roamgate/clauth.json.taken-over-20260101-000000
+      json: { profile: perso }
+  - assert_file:
+      path: .config/roamgate/accounts/claude/work/.credentials.json
+      link: "${HOME}/.clauth/profiles/work/credentials.json"
+  # clauth stopped: the rest is taken, and the user's own sign-ins follow.
+  - sh: rm "$HOME/.clauth/clauthd.pid"
+  - call: agent_profile.import.take_over_all
+    reply:
+      taken:
+        - profile: work
+          auth: signed_in
+          from: user
+          needs_sign_in: false
+          own: true
+        - profile: codex
+          from: clauth
+          disabled: false
+          own: true
+      refused: []
+  - assert_file:
+      path: .config/roamgate/accounts/claude/work/.credentials.json
+      link: false
+      mode: "0600"
+      json: { claudeAiOauth: { refreshToken: r2 } }
+  - assert_file:
+      path: .clauth/profiles/work/credentials.json
+      link: false
+      json: { claudeAiOauth: { refreshToken: r1 } }
+  - assert_file:
+      path: .config/roamgate/accounts/codex/codex/auth.json
+      link: false
+      json: { tokens: { refresh_token: rc } }
+  - assert_file:
+      path: .claude/.credentials.json
+      link: "${HOME}/.config/roamgate/accounts/claude/work/.credentials.json"
+      json:
+        {
+          claudeAiOauth: { refreshToken: r2 },
+          mcpOAuth: { gh: { refreshToken: g } },
+        }
+  - assert_file:
+      path: .claude/.credentials.json.before-roamgate-20260101-000000
+      link: false
+      json: { claudeAiOauth: { refreshToken: r2 } }
+  - assert_file:
+      path: .claude.json
+      json: { oauthAccount: { accountUuid: u-work }, numStartups: 3 }
+  - assert_file:
+      path: .codex/auth.json
+      link: "${HOME}/.config/roamgate/accounts/codex/codex/auth.json"
+  - call: settings.profiles.get
+    reply:
+      own: { claude: work, codex: codex }
+      profiles:
+        - { name: Claude }
+        - {
+            name: work,
+            account:
+              { $exact: true, id: work, dir: "{{string}}", auth: signed_in },
+          }
+        - { name: perso, account: { auth: needs_relogin } }
+        - { name: codex }
+  # The user picks another account: the link follows at once.
+  - call: agent_profile.account.own
+    params: { agent: claude, profile: perso }
+    reply: { own: { claude: perso, codex: codex } }
+  - assert_file:
+      path: .claude/.credentials.json
+      link: "${HOME}/.config/roamgate/accounts/claude/perso/.credentials.json"
+  - call: agent_profile.account.switches
+    reply:
+      switches:
+        - { kind: own, from: work, to: perso, why: user, ok: true }
+  - call: agent_profile.account.own
+    params: { agent: claude, profile: nobody }
+    error: { message: "{{contains:not a claude account profile}}" }
+  - call: agent_profile.account.own
+    params: { agent: claude, profile: work }
+    reply: { own: { claude: work } }
+  # Claude Code's own save: a file in place of the link, kept, and the
+  # link made again at the minute's upkeep.
+  - sh: >
+      rm "$HOME/.claude/.credentials.json" &&
+      printf '{"claudeAiOauth":{"accessToken":"a2","refreshToken":"r2","expiresAt":4102444900000}}' > "$HOME/.claude/.credentials.json"
+  - advance: 60000
+  - expect_log: { contains: "the file found kept as", within_ms: 10000 }
+  - assert_file:
+      path: .claude/.credentials.json
+      link: "${HOME}/.config/roamgate/accounts/claude/work/.credentials.json"
+  - assert_file:
+      path: .claude/.credentials.json.replaced-20260101-000100
+      link: false
+      json: { claudeAiOauth: { refreshToken: r2 } }

@@ -10,8 +10,9 @@ export type SessionAccount = {
   agent: string;
   /** Its account profile's name; null when not known. */
   account: string | null;
-  /** `clauth`: the user's normal configuration, on clauth's active account. */
-  via?: "clauth";
+  /** The user's normal configuration: `own`, whose sign-in follows that
+   * account; `clauth`, which clauth runs on that account now. */
+  via?: "clauth" | "own";
 };
 
 export type SessionAccountBoard = ReadonlyMap<string, SessionAccount>;
@@ -39,7 +40,7 @@ export function parseSessionAccounts(value: unknown): SessionAccountBoard {
       session_id: typeof pane.session_id === "string" ? pane.session_id : "",
       agent: pane.agent,
       account: typeof pane.account === "string" ? pane.account : null,
-      ...(pane.via === "clauth" ? { via: "clauth" as const } : {}),
+      ...(pane.via === "clauth" || pane.via === "own" ? { via: pane.via } : {}),
     });
   }
   return board;
@@ -75,13 +76,15 @@ export function runningWords(account: SessionAccount | undefined): {
   const repeats =
     !!account.account &&
     account.account.toLowerCase() === agent.toLowerCase() &&
-    account.via !== "clauth";
+    !account.via;
   return { agent, account: repeats ? "" : tag };
 }
 
 /** Its tooltip: where the account comes from. */
 export function accountTitle(account: SessionAccount | undefined): string {
   if (!account?.account) return "";
+  if (account.via === "own")
+    return `Runs on your normal configuration, whose sign-in follows the ${account.account} account now`;
   return account.via === "clauth"
     ? `Runs on your normal configuration, which clauth runs on ${account.account} now`
     : `Runs on the ${account.account} account`;

@@ -110,10 +110,14 @@ export function useAccountUsage(): AccountUsageBoard {
 
 /** Fast profile/chain snapshot from `settings.profiles.get`, shared between
  * the header chip and the Usage dialog so opening Usage renders immediately. */
+/** The account profile each agent's own sign-in follows (null: none). */
+export type OwnAccounts = { claude: string | null; codex: string | null };
+
 export type CachedProfilesSnapshot = {
   profiles: UsageProfile[];
   defaultName: string;
   chain?: AccountChain;
+  own?: OwnAccounts;
 };
 
 let cachedProfiles: CachedProfilesSnapshot | null = null;

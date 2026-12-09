@@ -142,6 +142,19 @@
       "chain": {
         "type": "object",
         "description": "the account chain (shared/agentProfiles.ts AccountChain)"
+      },
+      "own": {
+        "type": "object",
+        "description": "the account profile each agent's own sign-in (~/.claude/.credentials.json, ~/.codex/auth.json) follows: a link to that account's sign-in (null: none, left as it is)",
+        "properties": {
+          "claude": {
+            "type": ["string", "null"]
+          },
+          "codex": {
+            "type": ["string", "null"]
+          }
+        },
+        "required": ["claude", "codex"]
       }
     },
     "required": ["default", "profiles", "return_after_reset"]

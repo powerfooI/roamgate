@@ -157,9 +157,11 @@ pub const PROFILE_RPC_METHODS: &[&str] = &[
     "agent_profile.account.sessions",
     "agent_profile.account.switches",
     "agent_profile.account.current",
+    "agent_profile.account.own",
     "agent_profile.import.scan",
     "agent_profile.import.apply",
     "agent_profile.import.take_over",
+    "agent_profile.import.take_over_all",
 ];
 
 /// A refusal said of the agent, not of its program; commands stay.

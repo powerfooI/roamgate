@@ -100,6 +100,36 @@ const AUTH_WORDS: Record<string, string> = {
   unknown: "Sign-in unknown",
 };
 
+/** What agent_profile.import.take_over answers. */
+export type TakenOver = {
+  profile: string;
+  auth: string;
+  needs_sign_in?: boolean;
+  own?: boolean;
+  warning?: string;
+};
+export type TakeOverRefusal = { profile: string; reason: string };
+
+/** What the user is told after a take-over, when there is something to do
+ * or to know; null when every sign-in was taken and works. */
+export function takenOverWords(
+  taken: TakenOver[],
+  refused: TakeOverRefusal[],
+): string | null {
+  const lines: string[] = [];
+  for (const each of taken) {
+    if (each.needs_sign_in)
+      lines.push(
+        `${each.profile}: taken over, but its sign-in is dead: sign it in again.`,
+      );
+    if (each.own)
+      lines.push(`${each.profile}: your own sign-in follows it now.`);
+    if (each.warning) lines.push(`${each.profile}: ${each.warning}`);
+  }
+  for (const each of refused) lines.push(`${each.profile}: ${each.reason}`);
+  return lines.length ? lines.join(" ") : null;
+}
+
 /** What agent_profile.account.login.start answers. */
 export type AccountLoginStart =
   | {
@@ -198,6 +228,45 @@ export function AgentProfilesSettings() {
         </button>
       </div>
       <ClauthImport onImported={() => void load()} />
+      {state.profiles.some((each) => each.account?.clauth) ? (
+        <div className="config-preference-row agent-profiles-take-over">
+          <div className="config-item-copy">
+            <strong>clauth still manages some sign-ins</strong>
+            <span>
+              Take them over: Roamgate disables each profile in clauth, copies
+              its newest sign-in into the account and refreshes it itself from
+              then on. Your own sign-in follows the account clauth ran it on.
+              clauth refuses to let go of its active account while it runs: stop
+              clauth, then take that one over.
+            </span>
+          </div>
+          <button
+            type="button"
+            className="ghost"
+            disabled={saving}
+            onClick={async () => {
+              if (
+                !window.confirm(
+                  "Take every sign-in clauth manages over? clauth stops refreshing each one Roamgate takes.",
+                )
+              )
+                return;
+              try {
+                const done = (await client.call(
+                  "agent_profile.import.take_over_all",
+                )) as { taken: TakenOver[]; refused: TakeOverRefusal[] };
+                await load();
+                const said = takenOverWords(done.taken, done.refused);
+                if (said && client.isCurrent()) setError(said);
+              } catch (e) {
+                if (client.isCurrent()) setError((e as Error).message);
+              }
+            }}
+          >
+            Take all over
+          </button>
+        </div>
+      ) : null}
       <ul className="agent-profiles-list">
         {state.profiles.map((profile, index) => (
           <li key={profile.name}>
@@ -258,7 +327,7 @@ export function AgentProfilesSettings() {
                   onClick={async () => {
                     if (
                       !window.confirm(
-                        `Take ${profile.name}'s sign-in over from clauth? Roamgate then refreshes it itself: first remove the profile ${profile.account?.clauth} from clauth (or stop clauth), or both will refresh it and sign it out.`,
+                        `Take ${profile.name}'s sign-in over from clauth? Roamgate disables the profile ${profile.account?.clauth} in clauth, copies its newest sign-in into the account and refreshes it itself from then on.`,
                       )
                     )
                       return;
@@ -266,16 +335,16 @@ export function AgentProfilesSettings() {
                       const taken = (await client.call(
                         "agent_profile.import.take_over",
                         { profile: profile.name },
-                      )) as { warning?: string };
+                      )) as TakenOver;
                       await load();
-                      if (taken.warning && client.isCurrent())
-                        setError(taken.warning);
+                      const said = takenOverWords([taken], []);
+                      if (said && client.isCurrent()) setError(said);
                     } catch (e) {
                       if (client.isCurrent()) setError((e as Error).message);
                     }
                   }}
                 >
-                  Take over
+                  Take over from clauth
                 </button>
               </span>
             ) : profile.account ? (

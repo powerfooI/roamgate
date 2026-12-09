@@ -427,6 +427,153 @@ async fn chain_tick(cx: &FamilyContext, store: &Arc<SessionProfiles>, logger: &L
     for movement in &moves {
         let _ = move_session(cx, store, logger, movement, "account_line").await;
     }
+    own_tick(cx, &chain, &members, &settings, &home, logger).await;
+}
+
+/// The reading of a crossing, as the switch log says it.
+fn reading_of(crossing: &roamgate_accounts::chain::Crossing) -> String {
+    format!(
+        "{} at {:.1}% (line {:.0}%{})",
+        crossing.label,
+        crossing.utilization,
+        crossing.line,
+        if crossing.projected {
+            ", projected"
+        } else {
+            ""
+        }
+    )
+}
+
+/// Each minute, with auto-switch on: the account each agent's own
+/// sign-in follows leaves an account past its lines for that agent's next
+/// (or goes back to the preferred one on its day), as the default does.
+async fn own_tick(
+    cx: &FamilyContext,
+    chain: &roamgate_connections::agent_profiles::chain::ChainSettings,
+    members: &[roamgate_accounts::chain::Member],
+    settings: &Value,
+    home: &std::path::Path,
+    logger: &Logger,
+) {
+    use roamgate_connections::agent_profiles::chain::today;
+    use roamgate_connections::agent_profiles::own_account::{OWN_AGENTS, own_move, own_profile};
+    use roamgate_connections::agent_profiles::shared::profile_name;
+    let now = cx.clock.now();
+    let data_root = roamgate_connections::agent_profiles::store::data_root_for(home);
+    let mut moved_any = false;
+    for agent in OWN_AGENTS {
+        let Some(current) = own_profile(Some(settings), home, agent) else {
+            continue;
+        };
+        let current = profile_name(&current).to_owned();
+        let Some(moved) = own_move(chain, members, agent, &current, now, today(now)) else {
+            continue;
+        };
+        let signed_out = members
+            .iter()
+            .any(|member| member.name == current && !member.signed_in);
+        let written =
+            roamgate_accounts::own::set_own_account(&data_root, agent, Some(&moved.to), now);
+        let _ = switch_log().append(&roamgate_accounts::sessions::SwitchEntry {
+            at: now,
+            kind: "own".into(),
+            from: moved.from.clone(),
+            to: moved.to.clone(),
+            why: if signed_out {
+                "signed_out".into()
+            } else if moved.crossing.is_some() {
+                "account_line".into()
+            } else {
+                "preferred_day".into()
+            },
+            reading: moved.crossing.as_ref().map(reading_of),
+            session_id: None,
+            ok: written.is_ok(),
+            error: written.as_ref().err().map(ToString::to_string),
+        });
+        let line = if signed_out {
+            format!(
+                "accounts: your own {} account moved: {} -> {} (it needs a new sign-in)",
+                agent.id(),
+                moved.from,
+                moved.to
+            )
+        } else {
+            roamgate_accounts::chain::move_log(
+                &moved,
+                &format!("accounts: your own {} account moved", agent.id()),
+            )
+        };
+        match written {
+            Ok(()) => {
+                logger.info(&line, None);
+                moved_any = true;
+            }
+            Err(error) => logger.warn(&format!("{line}: not written: {error}"), None),
+        }
+    }
+    if moved_any {
+        keep_own_linked(cx, settings, home).await;
+    }
+}
+
+/// A usage limit stopped a session on the user's own configuration: the
+/// account its sign-in follows is limited, so it moves to that agent's
+/// next account of the chain (the session itself is left to
+/// limit_resume).
+async fn own_limited(
+    cx: &FamilyContext,
+    chain: &roamgate_connections::agent_profiles::chain::ChainSettings,
+    members: &[roamgate_accounts::chain::Member],
+    settings: &Value,
+    home: &std::path::Path,
+    logger: &Logger,
+) {
+    use roamgate_connections::agent_profiles::chain::today;
+    use roamgate_connections::agent_profiles::own_account::{own_limit_move, own_profile};
+    use roamgate_connections::agent_profiles::shared::profile_name;
+    let agent = roamgate_accounts::AccountAgent::Claude;
+    let Some(current) = own_profile(Some(settings), home, agent) else {
+        return;
+    };
+    let current = profile_name(&current).to_owned();
+    let now = cx.clock.now();
+    let Some(to) = own_limit_move(chain, members, agent, &current, now, today(now)) else {
+        logger.warn(
+            "accounts: your own claude account hit a usage limit, and no other has headroom",
+            None,
+        );
+        return;
+    };
+    let data_root = roamgate_connections::agent_profiles::store::data_root_for(home);
+    let written = roamgate_accounts::own::set_own_account(&data_root, agent, Some(&to), now);
+    let _ = switch_log().append(&roamgate_accounts::sessions::SwitchEntry {
+        at: now,
+        kind: "own".into(),
+        from: current.clone(),
+        to: to.clone(),
+        why: "usage_limit".into(),
+        reading: None,
+        session_id: None,
+        ok: written.is_ok(),
+        error: written.as_ref().err().map(ToString::to_string),
+    });
+    match written {
+        Ok(()) => {
+            logger.info(
+                &format!(
+                    "accounts: your own claude account moved: {current} -> {to} (usage limit)"
+                ),
+                None,
+            );
+            keep_own_linked(cx, settings, home).await;
+        }
+        Err(error) => logger.warn(
+            &format!("accounts: your own claude account could not move to {to}: {error}"),
+            None,
+        ),
+    }
 }
 
 /// `internal.agent_profiles.chain_switch {connection_id, pane_id}`, from
@@ -493,6 +640,13 @@ async fn chain_switch(
                 Err(reason) => json!({"applies": true, "ok": false, "reason": reason}),
             };
         }
+        // A session on no account runs on the user's own sign-in: the
+        // account it follows moves on.
+        if profile.get("account").is_none()
+            && roamgate_connections::agent_profiles::shared::profile_agent(&profile) == "claude"
+        {
+            own_limited(cx, &chain, &members, &settings, &home, logger).await;
+        }
     }
     // No chain for this session: limit_resume's fallback agent applies.
     json!({"applies": false})
@@ -502,7 +656,8 @@ async fn chain_switch(
 /// `~/.clauth` (and the user's own agy) holds, no secret; `apply
 /// {accounts, agy_default}` imports the chosen profiles as account
 /// profiles whose sign-ins stay clauth's; `take_over {profile}` makes an
-/// imported account's sign-in Roamgate's own.
+/// imported account's sign-in Roamgate's own (clauth lets it go first,
+/// roamgate_accounts::clauth::take_over), `take_over_all` each of them.
 async fn import_rpc(cx: &FamilyContext, action: &str, params: &Value) -> Result<Value, RpcError> {
     use roamgate_connections::agent_profiles::clauth_import;
     let home = std::env::var_os("HOME")
@@ -558,33 +713,198 @@ async fn import_rpc(cx: &FamilyContext, action: &str, params: &Value) -> Result<
         }
         "take_over" => {
             use roamgate_connections::agent_profiles::shared::profile_named;
-            use roamgate_connections::agent_profiles::store::{
-                account_dir_of, profiles_list, profiles_of,
-            };
+            use roamgate_connections::agent_profiles::store::{profiles_list, profiles_of};
             let wanted = params.get("profile").and_then(Value::as_str).unwrap_or("");
             let list = profiles_list(&profiles_of(Some(&settings)));
             let profile = profile_named(&list, Some(wanted))
                 .ok_or_else(|| RpcError::new(format!("{wanted} is not an account profile")))?;
-            let (agent, dir) = account_dir_of(&profile, &home)
-                .ok_or_else(|| RpcError::new(format!("{wanted} is not an account profile")))?;
-            roamgate_accounts::clauth::take_over(&dir, agent).map_err(|error| {
-                RpcError::new(format!("The sign-in could not be taken over: {error}"))
+            let reply = take_over_one(cx, &profile, &home).await.map_err(|reason| {
+                RpcError::new(format!("The sign-in could not be taken over: {reason}"))
             })?;
-            let mut reply = json!({
-                "profile": wanted,
-                "auth": roamgate_accounts::auth_state(agent, &dir).as_str(),
-            });
-            if let Err(reason) =
-                roamgate_connections::agent_profiles::store::prepare_account(&profile, &home)
-            {
-                reply["warning"] = json!(reason);
-            }
+            keep_own_linked(cx, &settings, &home).await;
             Ok(reply)
+        }
+        "take_over_all" => {
+            use roamgate_connections::agent_profiles::shared::profile_name;
+            use roamgate_connections::agent_profiles::store::{
+                account_dir_of, profiles_list, profiles_of,
+            };
+            let list = profiles_list(&profiles_of(Some(&settings)));
+            let mut taken = Vec::new();
+            let mut refused = Vec::new();
+            for profile in &list {
+                let Some((_, dir)) = account_dir_of(profile, &home) else {
+                    continue;
+                };
+                if roamgate_accounts::clauth::managed_by_clauth(&dir).is_none() {
+                    continue;
+                }
+                match take_over_one(cx, profile, &home).await {
+                    Ok(reply) => taken.push(reply),
+                    Err(reason) => {
+                        refused.push(json!({"profile": profile_name(profile), "reason": reason}))
+                    }
+                }
+            }
+            keep_own_linked(cx, &settings, &home).await;
+            Ok(json!({"taken": taken, "refused": refused}))
         }
         _ => Err(RpcError::new(format!(
             "unknown method agent_profile.import.{action}"
         ))),
     }
+}
+
+/// clauth's program: `ROAMGATE_CLAUTH`, else `clauth` on the PATH.
+fn clauth_program() -> String {
+    std::env::var("ROAMGATE_CLAUTH")
+        .ok()
+        .filter(|program| !program.trim().is_empty())
+        .unwrap_or_else(|| "clauth".into())
+}
+
+/// Takes one account profile's sign-in over from clauth; the user's own
+/// sign-in then follows it when it was clauth's account for them (and no
+/// account is followed yet). The reply of `agent_profile.import.take_over`.
+async fn take_over_one(
+    cx: &FamilyContext,
+    profile: &Value,
+    home: &std::path::Path,
+) -> Result<Value, String> {
+    use roamgate_connections::agent_profiles::shared::profile_name;
+    use roamgate_connections::agent_profiles::store::{account_dir_of, data_root_for};
+    let name = profile_name(profile).to_owned();
+    let (agent, dir) =
+        account_dir_of(profile, home).ok_or_else(|| format!("{name} is not an account profile"))?;
+    let user = roamgate_accounts::UserDirs::of(home, &|name| std::env::var(name).ok());
+    let followed = roamgate_accounts::clauth::followed_by_user(&dir, agent, &user);
+    let options = roamgate_accounts::clauth::TakeOverOptions::new(&clauth_program(), user);
+    let now = cx.clock.now();
+    let taken = {
+        let dir = dir.clone();
+        tokio::task::spawn_blocking(move || {
+            roamgate_accounts::clauth::take_over(&dir, agent, &options, now)
+        })
+        .await
+        .map_err(|error| error.to_string())??
+    };
+    let data_root = data_root_for(home);
+    let mut reply = json!({
+        "profile": name,
+        "auth": roamgate_accounts::auth_state(agent, &dir).as_str(),
+        "clauth_profile": taken.profile,
+        "disabled": taken.disabled,
+        "from": taken.from,
+        "needs_sign_in": taken.needs_sign_in,
+        "backup": taken.backup.to_string_lossy(),
+    });
+    if followed && roamgate_accounts::own::own_account(&data_root, agent).is_none() {
+        match roamgate_accounts::own::set_own_account(&data_root, agent, Some(&name), now) {
+            Ok(()) => reply["own"] = json!(true),
+            Err(error) => {
+                reply["warning"] = json!(format!(
+                    "Your own sign-in could not be set to follow it: {error}"
+                ))
+            }
+        }
+    }
+    if let Err(reason) = roamgate_connections::agent_profiles::store::prepare_account(profile, home)
+    {
+        reply["warning"] = json!(reason);
+    }
+    let mut fields = LogFields::new();
+    fields.insert("profile".into(), json!(name));
+    fields.insert("clauth_profile".into(), json!(taken.profile));
+    fields.insert("disabled".into(), json!(taken.disabled));
+    fields.insert("from".into(), json!(taken.from));
+    fields.insert("needs_sign_in".into(), json!(taken.needs_sign_in));
+    fields.insert("backup".into(), json!(taken.backup.to_string_lossy()));
+    scoped_logger(cx, "bridge.profiles")
+        .info("accounts: sign-in taken over from clauth", Some(&fields));
+    Ok(reply)
+}
+
+/// Each agent's own sign-in made the link to the account it follows
+/// (roamgate_accounts::own), now; what it did is logged.
+async fn keep_own_linked(cx: &FamilyContext, settings: &Value, home: &std::path::Path) {
+    let own = roamgate_connections::agent_profiles::own_account::own_dirs(Some(settings), home);
+    if own.is_empty() {
+        return;
+    }
+    let user = roamgate_accounts::UserDirs::of(home, &|name| std::env::var(name).ok());
+    let data_root = roamgate_connections::agent_profiles::store::data_root_for(home);
+    let logger = scoped_logger(cx, "bridge.profiles");
+    for line in roamgate_accounts::own::keep_all_linked(&user, &data_root, &own, cx.clock.now()) {
+        logger.info(&format!("accounts: {line}"), None);
+    }
+}
+
+/// `agent_profile.account.own {agent, profile}`: the account profile the
+/// user's own sign-in of `agent` (`claude`, `codex`) follows from now on
+/// (null: none; the sign-in then stays as it is). Its reply: `own`, each
+/// agent's.
+async fn own_rpc(cx: &FamilyContext, params: &Value) -> Result<Value, RpcError> {
+    use roamgate_connections::agent_profiles::shared::{
+        profile_agent, profile_name, profile_named,
+    };
+    use roamgate_connections::agent_profiles::store::{
+        account_dir_of, data_root_for, profiles_list, profiles_of,
+    };
+    let home = std::env::var_os("HOME")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_default();
+    let settings = Value::Object(super::settings::read_shared(cx).await.as_map().clone());
+    let agent = params
+        .get("agent")
+        .and_then(Value::as_str)
+        .and_then(roamgate_accounts::AccountAgent::from_id)
+        .filter(|agent| *agent != roamgate_accounts::AccountAgent::Agy)
+        .ok_or_else(|| RpcError::new("agent must be claude or codex"))?;
+    let wanted = match params.get("profile") {
+        Some(Value::String(name)) => {
+            let list = profiles_list(&profiles_of(Some(&settings)));
+            let profile = profile_named(&list, Some(name))
+                .filter(|profile| profile_agent(profile) == agent.id())
+                .filter(|profile| account_dir_of(profile, &home).is_some())
+                .ok_or_else(|| {
+                    RpcError::new(format!("{name} is not a {} account profile", agent.id()))
+                })?;
+            let dir = account_dir_of(&profile, &home)
+                .map(|(_, dir)| dir)
+                .unwrap_or_default();
+            if let Some(clauth) = roamgate_accounts::clauth::managed_by_clauth(&dir) {
+                return Err(RpcError::new(format!(
+                    "clauth manages {name}'s sign-in (its profile {clauth}): take it over first"
+                )));
+            }
+            Some(profile_name(&profile).to_owned())
+        }
+        _ => None,
+    };
+    let now = cx.clock.now();
+    let data_root = data_root_for(&home);
+    let before = roamgate_accounts::own::own_account(&data_root, agent);
+    roamgate_accounts::own::set_own_account(&data_root, agent, wanted.as_deref(), now)
+        .map_err(|error| RpcError::new(format!("It could not be saved: {error}")))?;
+    if let Some(to) = &wanted
+        && before.as_ref().map(|own| own.profile.as_str()) != Some(to.as_str())
+    {
+        let _ = switch_log().append(&roamgate_accounts::sessions::SwitchEntry {
+            at: now,
+            kind: "own".into(),
+            from: before.map(|own| own.profile).unwrap_or_default(),
+            to: to.clone(),
+            why: "user".into(),
+            reading: None,
+            session_id: None,
+            ok: true,
+            error: None,
+        });
+    }
+    keep_own_linked(cx, &settings, &home).await;
+    Ok(json!({
+        "own": roamgate_connections::agent_profiles::own_account::own_reply(Some(&settings), &home)
+    }))
 }
 
 /// The account each live session of this machine runs on (its own, or
@@ -604,7 +924,22 @@ async fn session_accounts(cx: &FamilyContext, store: &Arc<SessionProfiles>) -> V
         .await
         .ok();
     let (claude, codex) = roamgate_accounts::clauth::active_profiles(&home.join(".clauth"));
-    let clauth = ClauthActive { claude, codex };
+    let own = |agent| {
+        roamgate_connections::agent_profiles::own_account::own_profile(
+            settings.as_ref(),
+            &home,
+            agent,
+        )
+        .map(|profile| {
+            roamgate_connections::agent_profiles::shared::profile_name(&profile).to_owned()
+        })
+    };
+    let clauth = ClauthActive {
+        claude,
+        codex,
+        own_claude: own(roamgate_accounts::AccountAgent::Claude),
+        own_codex: own(roamgate_accounts::AccountAgent::Codex),
+    };
     let logger = scoped_logger(cx, "bridge.profiles");
     let ids = local_connections(cx, &logger).await;
     let mut panes = Vec::new();
@@ -768,6 +1103,11 @@ async fn account_upkeep(cx: &FamilyContext, logger: &Logger) {
         roamgate_accounts::maintain(&LOGINS, &accounts, &user, &data_root, cx.clock.now()).await
     {
         logger.info(&format!("accounts: {line}"), None);
+    }
+    // The user's own sign-ins stay the links to the accounts they follow
+    // (Claude Code's own save replaces a link with a file).
+    if let Ok(settings) = cx.reverse("profiles.host", json!({"op": "settings"})).await {
+        keep_own_linked(cx, &settings, &home).await;
     }
 }
 
@@ -1070,6 +1410,13 @@ impl CoreFamily for AgentProfilesFamily {
             let running = running.ok_or_else(not_owner)?;
             if let Some(action) = call.method.strip_prefix("agent_profile.import.") {
                 return import_rpc(&cx, action, &call.params).await;
+            }
+            if call.method == "agent_profile.account.own" {
+                let reply = own_rpc(&cx, &call.params).await;
+                if reply.is_ok() {
+                    session_accounts_due(&cx, &running.store).await;
+                }
+                return reply;
             }
             if call.method == "agent_profile.account.current" {
                 return Ok(session_accounts(&cx, &running.store).await);

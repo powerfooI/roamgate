@@ -1115,8 +1115,9 @@ stays the account's own: a Claude account's `projects` or a Codex
 account's `sessions` that could not be linked is then read by session
 discovery, the agent history and the archive beside yours, as every
 `agy` account's conversations are. Your own `~/.claude`, `~/.codex` and
-`~/.gemini` are never changed but for the stores made when missing and
-`.claude.json` kept in step.
+`~/.gemini` are never changed but for the stores made when missing,
+`.claude.json` kept in step and your own sign-in once it follows an
+account (see "Your own sign-in").
 
 #### Signing in
 
@@ -1161,7 +1162,8 @@ MCP server logins (Claude Code keeps them with the sign-in, as
 `mcpOAuth` in `.credentials.json`) are shared: each minute every
 server's freshest login reaches every Claude account, and a sign-out
 from one server in any of them removes that login from all. Your own
-`.credentials.json` is only read, never written.
+`.credentials.json` is only read (once it follows an account, see "Your
+own sign-in", it is that account's file).
 
 #### Usage
 
@@ -1276,8 +1278,42 @@ did not choose it.
   cannot change agent and is left as it is. A conversation's chat says
   "Continued on <account>", and every move is logged with the reading
   that caused it.
-- Roamgate never touches `~/.claude/.credentials.json`: a plain `claude`
-  outside Roamgate is not moved.
+- The account your own sign-in follows moves with the chain too (see
+  below).
+
+#### Your own sign-in
+
+Roamgate owns every Claude and Codex sign-in it knows of, and runs your
+own Claude Code and Codex on one of them: a plain `claude` (or `codex`) in
+a terminal pane, and a session that never chose an account, run on the
+account your own sign-in follows. `accounts/own.json` names it per agent;
+the **Usage** view shows it ("Your own Claude Code (~/.claude) runs on")
+and changes it (`agent_profile.account.own {agent, profile}`, `null`:
+none). A take-over from clauth sets it to the account clauth ran your
+own sign-in on.
+
+- Your `~/.claude/.credentials.json` (`~/.codex/auth.json`) is then a
+  link to that account's sign-in, made at once and checked each minute:
+  Roamgate's own refresh of the account is what your own Claude Code
+  uses. The file it replaced the first time is kept as
+  `.credentials.json.before-roamgate-<YYYYMMDD-HHMMSS>`, and your
+  `.claude.json` takes the account's identity (`oauthAccount`).
+- Claude Code saves its credentials by writing a new file, which replaces
+  the link. Each minute such a file is kept as
+  `.credentials.json.replaced-<YYYYMMDD-HHMMSS>`, its MCP logins and, when
+  Claude Code refreshed the sign-in itself (written at least two minutes
+  after the link last moved, fresher than the account's), its sign-in are
+  taken into the account, and the link is made again.
+- With `auto_switch`, it leaves an account past its lines for the next of
+  the same agent (and goes back to the preferred account on its days), as
+  the default does; a usage limit in a session on your own configuration
+  moves it on too. Each move is in the switch log (`kind: own`). A
+  running plain `claude` picks the new account up when it next reads its
+  sign-in; a plain `codex` keeps its sign-in in memory, so Roamgate does
+  not refresh the Codex account your own sign-in follows while a plain
+  `codex` runs (Linux).
+- Without an account set, your own sign-in is left as it is. On macOS
+  Claude Code keeps it in the Keychain: only Codex's follows there.
 
 #### Moving from clauth
 
@@ -1305,29 +1341,50 @@ own agy when `~/.gemini/antigravity-cli` is there. **Import**
   that cannot start yet (not signed in) is listed with the reason
   (`not_ready`). **Take over** completes the directory the same way.
 
-Two managers must never refresh one sign-in: an imported account's
-sign-in stays clauth's. Its `.credentials.json` (Codex: `auth.json`) is a
-link to clauth's own file: Claude Code and Codex use it, Roamgate takes
-its usage from clauth's `status.json` (see Usage), but never refreshes
-it, signs it out, shares MCP logins into it or rewrites it; the settings say "clauth manages this sign-in".
-Claude Code saves its credentials by writing a new file, which replaces
-the link with a copy of its own; at clauth's next refresh that copy holds
-a spent refresh token and the session fails to authenticate. So on start,
-at each minute's upkeep and before each start, Roamgate moves such a file
-aside as `.credentials.json.replaced-<YYYYMMDD-HHMMSS>` and makes the link
-again. When clauth's daemon says a profile's sign-in is dead
-(`auth_status: "broken"`), the account reads as needing a new sign-in
-and the account chain passes it by; a session whose Claude fails to
-authenticate is told in its chat which account it is and to run
-`clauth login <profile>`.
-Once clauth no longer manages that profile (remove it from clauth, or
-stop clauth), **Take over** (`agent_profile.import.take_over`) makes the
-sign-in Roamgate's own: the link becomes a copy of what clauth's file
-holds then, and Roamgate refreshes it from then on. Where no link can be
-made (Windows without the right to make one) the profile is not imported:
-sign it in from Roamgate instead. Nothing under `~/.clauth` is ever
-written, moved or removed, and Roamgate never touches
-`~/.claude/.credentials.json`.
+Roamgate owns the sign-ins: clauth is only what they are moved from. Two
+managers must never refresh one sign-in, so until it is taken over an
+imported account's sign-in stays clauth's: its `.credentials.json`
+(Codex: `auth.json`) is a link to clauth's own file, which Claude Code and
+Codex use and Roamgate only reads (its usage from clauth's `status.json`,
+see Usage): the settings say "clauth manages this sign-in". Claude Code's
+own save, which replaces the link with a file, is moved aside as
+`.credentials.json.replaced-<YYYYMMDD-HHMMSS>` and the link made again (on
+start, each minute and before each start). An account whose sign-in
+clauth's daemon says is dead (`auth_status: "broken"`) reads as needing a
+new sign-in, and the chain passes it by.
+
+**Take over from clauth** (each account's button,
+`agent_profile.import.take_over {profile}`; **Take all over**,
+`agent_profile.import.take_over_all`, every one clauth still manages)
+makes a sign-in Roamgate's own, without signing in again:
+
+1. `clauth disable --yes <profile>` (`ROAMGATE_CLAUTH` names another
+   program): clauth no longer refreshes the profile, reads its usage or
+   switches to it. clauth refuses for its active account, for a profile a
+   session of its own runs on, and for every Codex profile; while its
+   daemon runs (`~/.clauth/clauthd.pid`) the take-over of such a profile
+   is refused too, saying so: stop clauth (`systemctl --user stop
+   clauth.service`) and take it over then, when nothing refreshes it.
+2. With clauth's daemon running, it is given three seconds to read the
+   change, and a refresh it is making of the profile is waited out under
+   its own lock (`~/.clauth/rotation-locks/<profile>.lock`), held until
+   the copy is made.
+3. The newest copy of the sign-in (clauth's file; Claude Code's own save
+   in the account; your own sign-in, while it is clauth's active account)
+   becomes the account's own file (0600) in place of the link. What it
+   replaced is kept as `<name>.clauth-<YYYYMMDD-HHMMSS>` and clauth's
+   record as `.roamgate/clauth.json.taken-over-<YYYYMMDD-HHMMSS>`.
+   Roamgate refreshes it from then on.
+4. A sign-in clauth says is dead is quarantined: the account says **Sign
+   in again**; sign it in from the settings. The account your own sign-in
+   follows is set to the one clauth ran it on (see "Your own sign-in").
+
+The take-over completes the account's directory as the import does. Once
+every sign-in is taken over, clauth's service, its Herdr plugin (`clauth
+herdr uninstall`) and its MCP server in Claude Code's settings can go;
+`~/.clauth` stays as it is. Where no link can be made (Windows without
+the right to make one) a profile is not imported: sign it in from Roamgate
+instead. Nothing under `~/.clauth` is written by Roamgate itself.
 
 On macOS Claude Code keeps its sign-in in the Keychain, not in the file:
 a Claude account signed in from Roamgate is not seen by Claude Code

@@ -212,7 +212,13 @@ pub async fn maintain(
                 claude_auth::refresh_if_due(logins.http(), logins.endpoints(), dir, now_ms).await
             }
             AccountAgent::Codex => {
-                if crate::live::in_use(*agent, dir, now_ms) {
+                // The account the user's own sign-in follows also runs a
+                // plain codex (crate::own).
+                let own = std::fs::read_link(user.codex_home.join("auth.json"))
+                    .is_ok_and(|target| target == dir.join("auth.json"));
+                if crate::live::in_use(*agent, dir, now_ms)
+                    || (own && crate::live::own_codex_running(&user.codex_home))
+                {
                     continue;
                 }
                 codex_auth::refresh_if_due(logins.http(), logins.endpoints(), dir, now_ms).await

@@ -5,6 +5,7 @@ import {
   type AccountUsage,
   type AccountUsageBoard,
   type CachedProfilesSnapshot,
+  type OwnAccounts,
   getCachedProfiles,
   setCachedProfiles,
   useAccountUsage,
@@ -40,7 +41,7 @@ import "./UsageView.css";
 /** One move of the chain (agent_profile.account.switches). */
 export type SwitchEntry = {
   at: number;
-  kind: "default" | "session";
+  kind: "default" | "session" | "own";
   from: string;
   to: string;
   why: string;
@@ -76,7 +77,20 @@ const WHY_WORDS: Record<string, string> = {
   account_line: "past a line",
   usage_limit: "usage limit",
   preferred_day: "preferred day",
+  user: "by you",
+  signed_out: "needs a new sign-in",
 };
+
+const SWITCH_KIND_WORDS: Record<SwitchEntry["kind"], string> = {
+  default: "Default",
+  session: "A session",
+  own: "Your own sign-in",
+};
+
+const OWN_AGENTS = [
+  { agent: "claude", words: "Claude Code", file: "~/.claude" },
+  { agent: "codex", words: "Codex", file: "~/.codex" },
+] as const;
 
 /** What the view shows; everything it reads, given (tests, a harness). */
 export type UsageViewData = {
@@ -91,6 +105,8 @@ export type UsageViewData = {
   switches: SwitchEntry[];
   period: Period;
   now?: number;
+  /** The account each agent's own sign-in follows. */
+  own?: OwnAccounts;
 };
 
 export type UsageViewActions = {
@@ -100,6 +116,8 @@ export type UsageViewActions = {
   onOpenSettings: () => void;
   onToggleSessions?: (name: string) => void;
   onRefreshSessions?: (name: string) => void;
+  /** Makes an agent's own sign-in follow another account (null: none). */
+  onSetOwn?: (agent: "claude" | "codex", profile: string | null) => void;
 };
 
 function SessionList({
@@ -394,6 +412,38 @@ export function UsageViewBody({
             ? ` (${Math.round(defaultWindow.utilization)}% ${defaultWindow.label})`
             : ""}
         </p>
+        {OWN_AGENTS.map(({ agent, words, file }) => {
+          const choices = accounts.filter(
+            (profile) =>
+              profile.agent === agent &&
+              profile.account &&
+              !profile.account.clauth,
+          );
+          const current = data.own?.[agent] ?? null;
+          if (!choices.length && !current) return null;
+          return (
+            <p key={agent} className="usage-own">
+              <label>
+                Your own {words} ({file}) runs on{" "}
+                <select
+                  aria-label={`The account your own ${words} runs on`}
+                  value={current ?? ""}
+                  disabled={!actions.onSetOwn}
+                  onChange={(event) =>
+                    actions.onSetOwn?.(agent, event.target.value || null)
+                  }
+                >
+                  <option value="">its own sign-in (not followed)</option>
+                  {choices.map((profile) => (
+                    <option key={profile.name} value={profile.name}>
+                      {profile.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </p>
+          );
+        })}
         <button
           type="button"
           className="usage-button"
@@ -454,8 +504,8 @@ export function UsageViewBody({
                   })}
                 </span>
                 <span>
-                  {entry.kind === "default" ? "Default" : "A session"}:{" "}
-                  {entry.from} → {entry.to}
+                  {SWITCH_KIND_WORDS[entry.kind] ?? entry.kind}: {entry.from} →{" "}
+                  {entry.to}
                 </span>
                 <span className="usage-switch-why">
                   {WHY_WORDS[entry.why] ?? entry.why}
@@ -503,6 +553,7 @@ type ProfilesReply = {
   profiles: UsageProfile[];
   default: string;
   chain?: AccountChain;
+  own?: OwnAccounts;
 };
 
 /** The Usage view: shows accounts, usage meters, and the chain immediately
@@ -552,6 +603,7 @@ export function UsageView({ onClose }: { onClose: () => void }) {
           profiles: settings.profiles,
           defaultName: settings.default,
           chain: settings.chain,
+          own: settings.own,
         };
         setCachedProfiles(next);
         if (!mountedRef.current) return;
@@ -760,6 +812,7 @@ export function UsageView({ onClose }: { onClose: () => void }) {
               profiles: reply.profiles,
               defaultName: reply.default ?? name,
               chain: reply.chain,
+              own: reply.own,
             };
             setCachedProfiles(next);
             if (mountedRef.current) {
@@ -771,6 +824,14 @@ export function UsageView({ onClose }: { onClose: () => void }) {
           }
           return undefined;
         })
+        .catch((e: Error) => {
+          if (mountedRef.current) setError(e.message);
+        });
+    },
+    onSetOwn: (agent, profile) => {
+      void bridge
+        .call("agent_profile.account.own", { agent, profile })
+        .then(() => refreshMetadata())
         .catch((e: Error) => {
           if (mountedRef.current) setError(e.message);
         });
@@ -827,6 +888,7 @@ export function UsageView({ onClose }: { onClose: () => void }) {
               profiles: snapshot.profiles,
               defaultName: snapshot.defaultName,
               chain: snapshot.chain,
+              own: snapshot.own,
               board,
               sessions: {},
               sessionStates,

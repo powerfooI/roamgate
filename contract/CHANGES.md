@@ -6,6 +6,39 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.96
+
+inventory: c1d532a44baf9b91c63fb61d1f3928e16fa08486a76a75e46cf5f8667b36749f
+
+Roamgate owns the Claude and Codex sign-ins: those clauth manages are
+taken over, and the user's own sign-ins follow an account.
+
+- rpc `agent_profile.import.take_over`: runs `clauth disable --yes
+  <profile>` first (refused while clauth's daemon runs and clauth does
+  not let the profile go: its active account, a Codex profile), waits out
+  a refresh clauth is making under its own rotation lock, then copies the
+  newest sign-in (clauth's file, Claude Code's save in the account, or the
+  user's own while it is clauth's active account) as the account's own
+  file, keeping what it replaced (`<name>.clauth-<date>`) and clauth's
+  record (`.roamgate/clauth.json.taken-over-<date>`); a sign-in clauth
+  says is dead is quarantined. Its reply gains `clauth_profile`,
+  `disabled`, `from`, `needs_sign_in`, `backup` and `own`. Family:
+  agent_profile.
+- rpc `agent_profile.import.take_over_all` (new): the same for every
+  account clauth manages, `{taken, refused}`. Family: agent_profile.
+- rpc `agent_profile.account.own` (new): the account profile each agent's
+  own sign-in follows (`accounts/own.json`); `settings.profiles.get`
+  gains `own`, `agent_profile.account.current` the `via: own`, and
+  `agent_profile.account.switches` the `kind: own` (the chain moves it
+  past its lines and at a usage limit). Family: agent_profile.
+- storage `data:accounts`: `own.json`; the user's own
+  `~/.claude/.credentials.json` (`~/.codex/auth.json`) is kept a link to
+  that account's sign-in, a file found in its place kept beside it
+  (`.replaced-<date>`, the first `.before-roamgate-<date>`). Family:
+  agent_profile.
+- env `ROAMGATE_CLAUTH`, exec `program clauth`: the clauth a take-over
+  runs. Family: agent_profile.
+
 ## 1.95
 
 inventory: 138d216537908e5f57278e4f8aedba57b32c347656a27eafcf89b221051de323

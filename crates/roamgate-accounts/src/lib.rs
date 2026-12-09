@@ -32,7 +32,9 @@ pub mod json_sync;
 pub mod live;
 mod logins;
 pub mod mcp_sync;
+
 mod oauth;
+pub mod own;
 mod prepare;
 pub mod sessions;
 #[cfg(test)]
