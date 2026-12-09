@@ -16,6 +16,24 @@ use roamgate::{Options, parse_args};
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
+#[allow(unsafe_code)]
+unsafe extern "C" {
+    /// mimalloc's own (linked with the allocator above).
+    fn mi_collect(force: bool);
+}
+
+/// Gives the OS back the memory mimalloc freed and still holds. Its purges
+/// are delayed and only run as later allocations come by: a core whose
+/// large transcript reads were done sat at 2.2 GB resident for some
+/// 400 MB in use (2026-12-09); forced every ten seconds, a test of those
+/// reads went from 790 MB to 96 MB at no measurable cost, where purging
+/// at once (`purge_delay` 0) tripled the system time.
+#[allow(unsafe_code)]
+fn collect_freed_memory() {
+    // SAFETY: mi_collect takes no pointer and may run on any thread.
+    unsafe { mi_collect(true) }
+}
+
 fn main() -> ExitCode {
     let argv: Vec<String> = std::env::args().collect();
     // The clients block on their own threads: no runtime.
@@ -43,7 +61,7 @@ async fn serve(args: Vec<String>) -> ExitCode {
             } else {
                 roamgate::core_families()
             };
-            roamgate::watchdog::start();
+            roamgate::watchdog::start(Some(collect_freed_memory));
             let recorder = roamgate::start_core_recorder(&env);
             let profile = roamgate::start_core_profile(&env)
                 .map(|(profile, duration)| (std::sync::Arc::new(profile), duration));

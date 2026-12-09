@@ -172,8 +172,10 @@ fn logger() -> Logger {
     })
 }
 
-/// Looks at the core's load every [`TICK`] on the current runtime.
-pub fn start() {
+/// Looks at the core's load every [`TICK`] on the current runtime, first
+/// running `collect` (the allocator's: let the OS have back what was
+/// freed) when given.
+pub fn start(collect: Option<fn()>) {
     let handle = tokio::runtime::Handle::current();
     tokio::spawn(async move {
         let metrics = handle.metrics();
@@ -192,6 +194,9 @@ pub fn start() {
         let mut last = std::time::Instant::now();
         loop {
             interval.tick().await;
+            if let Some(collect) = collect {
+                collect();
+            }
             let now = std::time::Instant::now();
             let tick_s = now.duration_since(last).as_secs_f64();
             last = now;
