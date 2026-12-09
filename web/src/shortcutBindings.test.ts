@@ -730,3 +730,55 @@ describe("terminal copy shortcuts", () => {
     }
   });
 });
+
+test("the subagent keys are Option/Alt with the brackets and S everywhere", () => {
+  const ids = [
+    ["subagent.previous", "Alt+BracketLeft", "[", "BracketLeft", false],
+    ["subagent.next", "Alt+BracketRight", "]", "BracketRight", false],
+    ["subagent.parent", "Alt+Shift+BracketLeft", "{", "BracketLeft", true],
+    ["subagent.tree", "Alt+S", "s", "KeyS", false],
+  ] as const;
+  for (const base of ["mac", "windows", "linux"] as const) {
+    const bindings = defaultShortcutBindings(base);
+    for (const [id, key, typed, code, shiftKey] of ids) {
+      expect(bindings[id]).toEqual([key]);
+      expect(shortcutConflicts(id, [key], bindings)).toEqual([]);
+      expect(
+        matchesShortcut(
+          event({ key: typed, code, altKey: true, shiftKey }),
+          id,
+          bindings,
+          base,
+        ),
+      ).toBe(true);
+    }
+    // Option types a character on a Mac; its key's place still matches.
+    expect(
+      matchesShortcut(
+        event({ key: "“", code: "BracketLeft", altKey: true }),
+        "subagent.previous",
+        bindings,
+        base,
+      ),
+    ).toBe(true);
+    expect(
+      matchesShortcut(
+        event({ key: "ß", code: "KeyS", altKey: true }),
+        "subagent.tree",
+        bindings,
+        base,
+      ),
+    ).toBe(true);
+  }
+  expect(formatShortcut("Alt+Shift+BracketLeft", "mac")).toBe("Option+Shift+[");
+  expect(formatShortcut("Alt+BracketRight", "linux")).toBe("Alt+]");
+  // A preset saved before them gains them, unless their keys are taken.
+  const defaults = linux();
+  const bindings: Partial<ShortcutBindings> = { ...defaults };
+  delete bindings["subagent.next"];
+  delete bindings["subagent.tree"];
+  bindings["work.board"] = ["Alt+S"];
+  const loaded = validateShortcutPreset({ ...preset(), bindings });
+  expect(loaded.bindings["subagent.next"]).toEqual(["Alt+BracketRight"]);
+  expect(loaded.bindings["subagent.tree"]).toEqual([]);
+});

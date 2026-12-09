@@ -61,6 +61,10 @@ const LATE_SHORTCUT_IDS: ShortcutId[] = [
   "work.board",
   "companion.ask",
   "usage.open",
+  "subagent.previous",
+  "subagent.next",
+  "subagent.parent",
+  "subagent.tree",
 ];
 /** Actions renamed since presets could be saved: old id -> new id. */
 const RENAMED_SHORTCUT_IDS: Record<string, ShortcutId> = {

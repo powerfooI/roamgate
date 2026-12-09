@@ -21,6 +21,13 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { type AgentTask, taskElapsed, taskStatusLabel } from "../agentTasks";
+import { appKeyInMessageBox } from "../messageBoxKeys";
+import type { ShortcutId } from "../shortcutBindings";
+import {
+  shortcutLabel,
+  shortcutMatches,
+  shortcutTitle,
+} from "../shortcutPreferences";
 import { useFlash, useHorizontalSwipe } from "../useHorizontalSwipe";
 import { MobileSheetHandle } from "./MobileSheetHandle";
 import "./SubagentTree.css";
@@ -272,7 +279,7 @@ export function SubagentHeaderSwitcher({
           type="button"
           className="subagent-switcher-back"
           aria-label={`Back to ${parentLabel}`}
-          title={`Back to ${parentLabel}`}
+          title={shortcutTitle(`Back to ${parentLabel}`, "subagent.parent")}
           onClick={() => onSelect(null)}
         >
           <ChevronLeft size={14} aria-hidden="true" />
@@ -287,7 +294,7 @@ export function SubagentHeaderSwitcher({
           aria-haspopup="dialog"
           aria-expanded={expanded}
           aria-label={`Subagent ${name}: switch`}
-          title={name}
+          title={shortcutTitle(`${name}: all the subagents`, "subagent.tree")}
           onClick={(event) => onOpenSheet(event.currentTarget)}
         >
           <ForkGlyph />
@@ -318,11 +325,12 @@ export function SubagentHeaderSwitcher({
       aria-haspopup="dialog"
       aria-expanded={expanded}
       aria-label={`${parentLabel}: ${running} of ${items.length} subagents running, switch`}
-      title={
+      title={shortcutTitle(
         withParentName
           ? parentLabel
-          : `Subagents: ${running} of ${items.length} running`
-      }
+          : `Subagents: ${running} of ${items.length} running`,
+        "subagent.tree",
+      )}
       onClick={(event) => onOpenSheet(event.currentTarget)}
     >
       {withParentName ? (
@@ -460,14 +468,16 @@ function SubagentTab({
         className="subagent-tree-segment-main"
         aria-selected={probe ? undefined : active}
         tabIndex={probe ? -1 : undefined}
-        title={[
-          name,
-          subagentTaskLine(task),
-          taskStatusLabel(task),
-          taskElapsed(task, now),
-        ]
-          .filter(Boolean)
-          .join(" - ")}
+        title={
+          [
+            name,
+            subagentTaskLine(task),
+            taskStatusLabel(task),
+            taskElapsed(task, now),
+          ]
+            .filter(Boolean)
+            .join(" - ") + subagentStepHint()
+        }
         onClick={onSelect}
       >
         <ForkGlyph />
@@ -674,7 +684,7 @@ export function SubagentHeaderBar({
           role="tab"
           className={`subagent-tree-parent${activeId === null ? " is-active" : ""}`}
           aria-selected={activeId === null}
-          title={`Main chat: ${parentLabel}`}
+          title={shortcutTitle(`Main chat: ${parentLabel}`, "subagent.parent")}
           onClick={() => onSelect(null)}
         >
           <ParentDot />
@@ -702,7 +712,7 @@ export function SubagentHeaderBar({
               aria-haspopup="dialog"
               aria-expanded={treeOpen}
               aria-label={`${hidden} more subagents: show them all`}
-              title="All the subagents"
+              title={shortcutTitle("All the subagents", "subagent.tree")}
               onClick={(event) => onOpenTree(event.currentTarget)}
             >
               +{hidden}
@@ -1054,16 +1064,123 @@ export function SubagentPopover({
   );
 }
 
+/** A tab's tooltip line: the keys stepping through the subagents. */
+function subagentStepHint(): string {
+  const previous = shortcutLabel("subagent.previous");
+  const next = shortcutLabel("subagent.next");
+  if (previous === "Unassigned" && next === "Unassigned") return "";
+  return `\nPrevious / next: ${previous} / ${next}`;
+}
+
+/**
+ * The button the tree's popover (or sheet) hangs under, in a chat's header:
+ * "+N", the subagent's name, the count, else the tabs themselves.
+ */
+export function subagentTreeAnchor(
+  root: ParentNode | null | undefined,
+): HTMLElement | null {
+  if (!root) return null;
+  for (const selector of [
+    "button.subagent-tree-more",
+    "button.subagent-switcher-open",
+    "button.subagent-switcher.is-parent",
+    ".subagent-tabs-list",
+  ]) {
+    const found = root.querySelector<HTMLElement>(selector);
+    if (found) return found;
+  }
+  return null;
+}
+
+const SUBAGENT_KEYS: readonly ShortcutId[] = [
+  "subagent.previous",
+  "subagent.next",
+  "subagent.parent",
+  "subagent.tree",
+];
+
+function typingField(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  if (target.closest(".xterm")) return false;
+  if (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return true;
+  return target instanceof HTMLElement && target.isContentEditable;
+}
+
+/**
+ * The keyboard's way through a chat's subagents, while its pane has the
+ * focus: previous and next in the swipe's order (the parent, then running,
+ * then finished ones), stopping at the ends as the swipe does; back to the
+ * parent; the tree's popover. They reach past the chat's message box, as
+ * the app's other shortcuts do, but not past another field or a dialog.
+ */
+export function useSubagentKeys({
+  enabled,
+  order,
+  activeId,
+  onSelect,
+  onToggleTree,
+  onStep,
+}: {
+  enabled: boolean;
+  /** The parent (null), then its subagents' ids. */
+  order: readonly (string | null)[];
+  activeId: string | null;
+  onSelect: (taskId: string | null) => void;
+  onToggleTree: () => void;
+  /** After each step (even one held at an end): show where it is. */
+  onStep: () => void;
+}) {
+  const latest = useRef({ order, activeId, onSelect, onToggleTree, onStep });
+  latest.current = { order, activeId, onSelect, onToggleTree, onStep };
+  const active = enabled && order.length > 1;
+  useEffect(() => {
+    if (!active) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing) return;
+      const id = SUBAGENT_KEYS.find((each) => shortcutMatches(event, each));
+      if (!id) return;
+      if (
+        document.querySelector(
+          ".modal-backdrop, .agent-tasks-backdrop, .command-popover",
+        ) ||
+        (typingField(event.target) && !appKeyInMessageBox(event))
+      )
+        return;
+      event.preventDefault();
+      event.stopPropagation();
+      const { order, activeId, onSelect, onToggleTree, onStep } =
+        latest.current;
+      if (id === "subagent.tree") {
+        if (!event.repeat) onToggleTree();
+        return;
+      }
+      const index = Math.max(0, order.indexOf(activeId));
+      const next =
+        id === "subagent.parent"
+          ? 0
+          : Math.min(
+              order.length - 1,
+              Math.max(0, index + (id === "subagent.next" ? 1 : -1)),
+            );
+      if (next !== index) onSelect(order[next] ?? null);
+      onStep();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [active]);
+}
+
 /**
  * Phone: swiping left or right on the chat moves to the next or previous of
  * the parent, then its subagents in list order; dots show the position for
- * a moment after each swipe.
+ * a moment after each swipe (and each step of the keyboard's, everywhere).
  */
 export function SubagentSwipeArea({
   enabled,
   order,
   activeId,
   onSelect,
+  steps = 0,
   children,
 }: {
   enabled: boolean;
@@ -1071,9 +1188,16 @@ export function SubagentSwipeArea({
   order: readonly (string | null)[];
   activeId: string | null;
   onSelect: (taskId: string | null) => void;
+  /** Counts the keyboard's steps: each shows the dots too. */
+  steps?: number;
   children: ReactNode;
 }) {
   const [dots, flashDots] = useFlash(SUBAGENT_SWIPE_DOTS_MS);
+  const flashRef = useRef(flashDots);
+  flashRef.current = flashDots;
+  useEffect(() => {
+    if (steps) flashRef.current();
+  }, [steps]);
   const swipeRef = useHorizontalSwipe({
     enabled: enabled && order.length > 1,
     ignore: ".agent-history-composer, .subagent-chat-composer",
@@ -1090,7 +1214,7 @@ export function SubagentSwipeArea({
   return (
     <div ref={swipeRef} className="subagent-swipe">
       {children}
-      {enabled && dots && order.length > 1 ? (
+      {dots && order.length > 1 ? (
         <div
           className="subagent-swipe-dots"
           role="status"

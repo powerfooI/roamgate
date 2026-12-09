@@ -142,6 +142,8 @@ import {
   SubagentPopover,
   SubagentSheet,
   SubagentSwipeArea,
+  subagentTreeAnchor as findSubagentTreeAnchor,
+  useSubagentKeys,
   useSubagentList,
 } from "./SubagentTree";
 import { AgentStatusChip } from "./AgentStatusChip";
@@ -3193,6 +3195,22 @@ export function AgentHistoryDrawer({
   );
   // An agent's question takes the keys in its card, as in the terminal.
   const paneActive = paneChat?.active !== false;
+  // The focused pane's chat: its subagents by keys, with the swipe's dots.
+  const [subagentSteps, setSubagentSteps] = useState(0);
+  useSubagentKeys({
+    enabled: !!paneChat && paneActive && chatView && !detailsOpen,
+    order: subagentOrder,
+    activeId: activeSubagent?.id ?? null,
+    onSelect: (id) => {
+      selectSubagent(id);
+      closeSubagentTree();
+    },
+    onToggleTree: () => {
+      const anchor = findSubagentTreeAnchor(drawerRef.current);
+      if (anchor) toggleSubagentTree(anchor);
+    },
+    onStep: () => setSubagentSteps((count) => count + 1),
+  });
   // Ctrl+Z, as in a shell: the conversation stops as a job of the pane's
   // shell, and `fg` there brings it back. Never where Ctrl+Z undoes: in a
   // message box with text (outside Vim's normal mode; Cmd+Z undoes on a
@@ -4430,6 +4448,7 @@ export function AgentHistoryDrawer({
                       order={subagentOrder}
                       activeId={activeSubagent?.id ?? null}
                       onSelect={selectSubagent}
+                      steps={subagentSteps}
                     >
                       {paneChat && activeSubagent ? (
                         splitSubagent && !mobile ? (

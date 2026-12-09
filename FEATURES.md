@@ -1354,7 +1354,14 @@ limit](docs/DEPLOYMENT.md#resuming-after-a-usage-limit).
   the tree again) and status; on a wide screen a button beside them splits
   the subagent beside the session. Swiping left or right on a phone's chat
   moves between the session and its subagents, with dots showing where
-  you are for a moment.
+  you are for a moment. On a keyboard, in the focused pane's chat,
+  `Option+[` / `Option+]` (`Alt+[` / `Alt+]` elsewhere) do the same, in
+  the same order and stopping at the ends, with the same dots;
+  `Option+Shift+[` (`Alt+Shift+[`) goes back to the session and
+  `Option+S` (`Alt+S`) opens the tree's popover, whose arrow keys and
+  Enter then pick one. They work from the chat's message box too, and
+  are rebindable like the other shortcuts; the header's buttons name
+  them in their tooltips.
 - **Claude Code mod**: Configuration > Integrations > Claude Code mod
   installs, on this machine or an SSH host, a Claude Code mod that runs
   inside each Claude session in a Herdr pane. What Roamgate has for a
@@ -2952,6 +2959,9 @@ and is skipped, with a note, on a browser that does not match.
 | Split right / down                                                    | `Cmd+D` / `Cmd+Shift+D`   | `Ctrl+Alt+D` / `Ctrl+Alt+Shift+D`       |
 | Zoom / restore pane                                                   | `Cmd+Shift+Enter`         | `Ctrl+Alt+Enter`                        |
 | Claude pane's background tasks                                        | `Cmd+Ctrl+T`              | `Ctrl+Alt+Shift+M`                      |
+| Previous / next subagent of the focused chat (stops at the ends)      | `Option+[` / `Option+]`   | `Alt+[` / `Alt+]`                       |
+| Back from a subagent to its session                                   | `Option+Shift+[`          | `Alt+Shift+[`                           |
+| Open / close the chat's subagents tree                                | `Option+S`                | `Alt+S`                                 |
 | Move what a conversation's turn runs to the background (chat)         | `Ctrl+B`                  | `Ctrl+B`                                |
 | Suspend a conversation to its shell (chat; `fg` resumes it)           | `Ctrl+Z`                  | `Ctrl+Z` (box empty or Vim normal mode) |
 | Numbered tab                                                          | `Ctrl+1…9`                | `Ctrl+Alt+1…9`                          |

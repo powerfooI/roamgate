@@ -57,6 +57,14 @@ const descriptions: [ShortcutId, string, string][] = [
     "Show what the active Claude pane runs in the background",
     "Tabs & panes",
   ],
+  [
+    "subagent.previous",
+    "Show the chat's previous subagent (or the session)",
+    "Agent chat",
+  ],
+  ["subagent.next", "Show the chat's next subagent", "Agent chat"],
+  ["subagent.parent", "Back from a subagent to its session", "Agent chat"],
+  ["subagent.tree", "Open or close the chat's subagents tree", "Agent chat"],
   ...SHORTCUT_NUMBERS.map((n): [ShortcutId, string, string] => [
     `tab.${n}`,
     `Switch to tab ${n}`,
