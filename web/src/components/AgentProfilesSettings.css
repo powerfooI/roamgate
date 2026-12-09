@@ -205,7 +205,7 @@
   margin-left: 20px;
   text-align: center;
   color: var(--muted);
-  font-size: 11px;
+  font-size: smaller;
 }
 
 .agent-profiles-chain-row {
@@ -284,4 +284,28 @@
     appearance: none;
     margin: 0;
   }
+}
+
+/* "Sign in again" / "Signed out": a button that signs the account in. */
+.agent-profiles-auth-action {
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--warning-text);
+  font: inherit;
+  font-size: smaller;
+  white-space: nowrap;
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.agent-profiles-auth-action:hover {
+  text-decoration-style: solid;
+}
+
+/* The sign-in opens under its account's row. */
+.agent-profiles-list li > .agent-profiles-login {
+  grid-column: 1 / -1;
+  margin-left: 22px;
 }

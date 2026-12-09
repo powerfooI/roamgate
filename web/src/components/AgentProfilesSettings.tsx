@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
-  Copy,
   Gauge,
   LogIn,
   LogOut,
@@ -23,6 +22,7 @@ import {
 } from "../useConnectionClient";
 import { type AccountUsage, useAccountUsage } from "../accountUsage";
 import { OWN_AGY_KEY, isOwnAgy, readingWords, sourceWords } from "../usageView";
+import { AUTH_WORDS, AccountLogin } from "./AccountSignIn";
 import "./AgentProfilesSettings.css";
 
 /** A profile as settings.profiles.get shows it: secret files by path. */
@@ -93,13 +93,6 @@ function parseState(value: unknown): ProfilesState {
   };
 }
 
-const AUTH_WORDS: Record<string, string> = {
-  signed_in: "Signed in",
-  signed_out: "Signed out",
-  needs_relogin: "Sign in again",
-  unknown: "Sign-in unknown",
-};
-
 /** What agent_profile.import.take_over answers. */
 export type TakenOver = {
   profile: string;
@@ -130,15 +123,10 @@ export function takenOverWords(
   return lines.length ? lines.join(" ") : null;
 }
 
-/** What agent_profile.account.login.start answers. */
-export type AccountLoginStart =
-  | {
-      kind: "link";
-      login: string;
-      url: string;
-      paste: "code" | "address";
-    }
-  | { kind: "terminal"; message: string };
+/** An account whose sign-in is gone: its state says to sign it in. */
+function needsSignIn(auth: string | undefined): boolean {
+  return auth === "signed_out" || auth === "needs_relogin";
+}
 
 function blankProfile(): ProfileRow {
   return { name: "", agent: "claude", builtin: false, env: [], unset: [] };
@@ -349,9 +337,22 @@ export function AgentProfilesSettings() {
               </span>
             ) : profile.account ? (
               <span className="agent-profiles-account">
-                <small data-auth={profile.account.auth ?? "unknown"}>
-                  {AUTH_WORDS[profile.account.auth ?? "unknown"]}
-                </small>
+                {needsSignIn(profile.account.auth) ? (
+                  <button
+                    type="button"
+                    className="agent-profiles-auth-action"
+                    data-auth={profile.account.auth}
+                    title={`Sign ${profile.name} in`}
+                    disabled={saving}
+                    onClick={() => setSigningIn(profile.name)}
+                  >
+                    {AUTH_WORDS[profile.account.auth ?? "unknown"]}
+                  </button>
+                ) : (
+                  <small data-auth={profile.account.auth ?? "unknown"}>
+                    {AUTH_WORDS[profile.account.auth ?? "unknown"]}
+                  </small>
+                )}
                 <button
                   type="button"
                   className="ghost"
@@ -361,7 +362,7 @@ export function AgentProfilesSettings() {
                       ? "Sign in again"
                       : "Sign in"
                   }
-                  disabled={saving || !!signingIn}
+                  disabled={saving}
                   onClick={() => setSigningIn(profile.name)}
                 >
                   <LogIn size={14} aria-hidden="true" />
@@ -373,7 +374,7 @@ export function AgentProfilesSettings() {
                     className="ghost"
                     aria-label={`Sign ${profile.name} out`}
                     title="Sign out"
-                    disabled={saving || !!signingIn}
+                    disabled={saving || signingIn === profile.name}
                     onClick={async () => {
                       try {
                         await client.call("agent_profile.account.logout", {
@@ -420,6 +421,22 @@ export function AgentProfilesSettings() {
                 sessions={false}
               />
             ) : null}
+            {signingIn === profile.name ? (
+              <AccountLogin
+                key={profile.name}
+                client={client}
+                target={{
+                  profile: profile.name,
+                  usageKey: profile.account
+                    ? `${profile.agent}/${profile.account.id}`
+                    : undefined,
+                }}
+                onDone={() => {
+                  setSigningIn(null);
+                  void load();
+                }}
+              />
+            ) : null}
           </li>
         ))}
       </ul>
@@ -442,15 +459,6 @@ export function AgentProfilesSettings() {
         After a usage limit sent a session to another profile, go back to the
         default once the limit resets
       </label>
-      {signingIn ? (
-        <AccountLogin
-          profile={signingIn}
-          onDone={() => {
-            setSigningIn(null);
-            void load();
-          }}
-        />
-      ) : null}
       {editing ? (
         <ProfileEditor
           draft={editing.draft}
@@ -1005,127 +1013,6 @@ function AccountUsageRow({
       ) : null}
       {problem ? <em role="alert">{problem}</em> : null}
     </div>
-  );
-}
-
-/** An account profile's sign-in: the link to open and the code to paste
- * back, or for agy, a check once it is signed in inside agy. */
-function AccountLogin({
-  profile,
-  onDone,
-}: {
-  profile: string;
-  onDone: () => void;
-}) {
-  const client = useConnectionClient();
-  const [started, setStarted] = useState<AccountLoginStart | null>(null);
-  const [pasted, setPasted] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [auth, setAuth] = useState<string | null>(null);
-
-  useEffect(() => {
-    let live = true;
-    client
-      .call("agent_profile.account.login.start", { profile })
-      .then((result) => {
-        if (live && client.isCurrent()) setStarted(result as AccountLoginStart);
-      })
-      .catch((e: Error) => {
-        if (live && client.isCurrent()) setProblem(e.message);
-      });
-    return () => {
-      live = false;
-    };
-  }, [client, profile]);
-
-  const complete = async () => {
-    setBusy(true);
-    setProblem(null);
-    try {
-      const result = (await client.call(
-        "agent_profile.account.login.complete",
-        {
-          profile,
-          ...(started?.kind === "link"
-            ? { login: started.login, code: pasted.trim() }
-            : {}),
-        },
-      )) as { auth: string };
-      if (!client.isCurrent()) return;
-      setAuth(result.auth);
-      if (result.auth === "signed_in") onDone();
-    } catch (e) {
-      if (client.isCurrent()) setProblem((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <form
-      className="agent-profiles-editor agent-profiles-login"
-      aria-label={`Sign ${profile} in`}
-      onSubmit={(event) => {
-        event.preventDefault();
-        void complete();
-      }}
-    >
-      <strong>Sign {profile} in</strong>
-      {started?.kind === "link" ? (
-        <>
-          <span>
-            Open this link in your browser and sign in to the account; the page
-            then gives{" "}
-            {started.paste === "code"
-              ? "a code"
-              : "nothing (it does not load): copy its address from the address bar"}
-            .
-          </span>
-          <span className="agent-profiles-login-link">
-            <a href={started.url} target="_blank" rel="noreferrer noopener">
-              Open the sign-in page
-            </a>
-            <button
-              type="button"
-              className="ghost"
-              aria-label="Copy the sign-in link"
-              onClick={() => void navigator.clipboard?.writeText(started.url)}
-            >
-              <Copy size={14} aria-hidden="true" />
-            </button>
-          </span>
-          <label>
-            {started.paste === "code"
-              ? "The code the page shows"
-              : "The address the page ended on"}
-            <input
-              value={pasted}
-              required
-              autoComplete="off"
-              spellCheck={false}
-              onChange={(event) => setPasted(event.target.value)}
-            />
-          </label>
-        </>
-      ) : started?.kind === "terminal" ? (
-        <span>{started.message}</span>
-      ) : problem ? null : (
-        <span role="status">Starting...</span>
-      )}
-      {auth && auth !== "signed_in" ? (
-        <em role="alert">{AUTH_WORDS[auth] ?? auth}</em>
-      ) : null}
-      {problem ? <em role="alert">{problem}</em> : null}
-      <div className="agent-profiles-editor-actions">
-        <button type="button" className="ghost" onClick={onDone}>
-          Close
-        </button>
-        <button type="submit" disabled={busy || !started}>
-          {started?.kind === "terminal" ? "Check the sign-in" : "Sign in"}
-        </button>
-      </div>
-    </form>
   );
 }
 

@@ -108,6 +108,20 @@ export function useAccountUsage(): AccountUsageBoard {
   return useSyncExternalStore(subscribe, () => board);
 }
 
+/** An account just signed in (its board key, `claude/perso`): its "not
+ * signed in" reading is from before, so it no longer says so until the
+ * server's next reading of it replaces it (about 90 s). */
+export function markAccountSignedIn(key: string) {
+  const usage = board.get(key);
+  if (usage?.status !== "auth_expired") return;
+  const next = new Map(board);
+  next.set(key, {
+    ...usage,
+    status: usage.usage?.windows.length ? "cached" : "unknown",
+  });
+  set(next);
+}
+
 /** Fast profile/chain snapshot from `settings.profiles.get`, shared between
  * the header chip and the Usage dialog so opening Usage renders immediately. */
 /** The account profile each agent's own sign-in follows (null: none). */
