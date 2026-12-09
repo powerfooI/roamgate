@@ -317,28 +317,6 @@ pub struct SlimIndex {
     pub parsed: usize,
     pub end: u64,
     carry: Vec<u8>,
-    /// About what `records` hold in memory ([`retained_bytes`]).
-    pub bytes: usize,
-}
-
-/// About what a value holds in memory: its strings and the maps' and
-/// arrays' own room, allocator rounding included (measured on saved
-/// indexes of 35 and 63 MB: 160 and 311 MB of values, within 15%).
-pub fn retained_bytes(value: &Value) -> usize {
-    match value {
-        Value::String(s) => 40 + s.len(),
-        Value::Array(items) => 48 + items.iter().map(|v| 16 + retained_bytes(v)).sum::<usize>(),
-        Value::Object(map) => obj_retained_bytes(map),
-        _ => 16,
-    }
-}
-
-/// [`retained_bytes`] of a record.
-pub fn obj_retained_bytes(map: &Obj) -> usize {
-    128 + map
-        .iter()
-        .map(|(k, v)| 112 + k.len() + retained_bytes(v))
-        .sum::<usize>()
 }
 
 impl SlimIndex {
@@ -354,7 +332,6 @@ impl SlimIndex {
         if self.end > 0 || !self.records.is_empty() {
             return;
         }
-        self.bytes = records.iter().map(obj_retained_bytes).sum();
         self.records = records;
         self.parsed = parsed;
         self.end = end;
@@ -375,7 +352,6 @@ impl SlimIndex {
             for record in records {
                 self.parsed += 1;
                 if let Some(slim) = slim_record(&record) {
-                    self.bytes += obj_retained_bytes(&slim);
                     self.records.push(slim);
                 }
             }
