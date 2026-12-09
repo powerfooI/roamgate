@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Copy } from "lucide-react";
 import type { ConnectionClient } from "../api";
 import { markAccountSignedIn } from "../accountUsage";
+import { focusDialogElement } from "./dialogFocus";
 import "./AgentProfilesSettings.css";
 
 /** How an account's sign-in state reads (settings.profiles.get's auth). */
@@ -175,5 +177,60 @@ export function AccountLogin({
         </button>
       </div>
     </form>
+  );
+}
+
+/** The sign-in of an account, over the page (from the profile menu, which
+ * closes as it starts it). */
+export function AccountSignInDialog({
+  client,
+  target,
+  onClose,
+  onSignedIn,
+}: {
+  client: SignInClient;
+  target: SignInTarget;
+  onClose: () => void;
+  onSignedIn?: () => void;
+}) {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  // Its opener re-renders (a pane's chip polls): focus is taken once.
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => {
+    const cancelFocus = focusDialogElement(dialogRef.current);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeRef.current();
+    };
+    window.addEventListener("keydown", onKeyDown, { capture: true });
+    return () => {
+      cancelFocus();
+      window.removeEventListener("keydown", onKeyDown, { capture: true });
+    };
+  }, []);
+  // At the document root: a pane's toolbar must not clip or cover it.
+  return createPortal(
+    <div className="modal-backdrop" onMouseDown={onClose}>
+      <div
+        ref={dialogRef}
+        className="modal account-sign-in-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Sign ${target.profile} in`}
+        tabIndex={-1}
+        onMouseDown={(event) => event.stopPropagation()}
+      >
+        <AccountLogin
+          client={client}
+          target={target}
+          onDone={onClose}
+          onSignedIn={onSignedIn}
+        />
+      </div>
+    </div>,
+    document.body,
   );
 }

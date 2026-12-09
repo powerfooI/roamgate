@@ -375,3 +375,12 @@
     align-items: flex-start;
   }
 }
+
+/* A signed-out account's state: a button that opens its sign-in. */
+.usage-sign-in {
+  color: var(--warning-text);
+}
+
+.usage-card .agent-profiles-login {
+  margin: 8px 0 0;
+}

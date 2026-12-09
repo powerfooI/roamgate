@@ -9,6 +9,7 @@ import {
   modelTitle,
   type OfferedProfile,
   resetTime,
+  refreshSessionProfile,
   retrySession,
   type SessionProfile,
   usageSummary,
@@ -28,6 +29,7 @@ import {
 } from "../accountUsage";
 import {
   isOwnAgy,
+  isSignedOut,
   menuMeter,
   OWN_AGY_KEY,
   readingWords,
@@ -37,6 +39,7 @@ import {
 } from "../usageView";
 import { openUsageView } from "../usageViewOpen";
 import { useLimitPause } from "../limitPauses";
+import { AccountSignInDialog, type SignInTarget } from "./AccountSignIn";
 import { shortcutLabel } from "../shortcutPreferences";
 import {
   accountTitle,
@@ -93,6 +96,7 @@ export function ProfileChip({
   const paused = !!useLimitPause(client.connectionId, paneId);
   const board = useAccountUsage();
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [signingIn, setSigningIn] = useState<SignInTarget | null>(null);
   const chipRef = useRef<HTMLButtonElement | null>(null);
   const room = usePaneRoom(chipRef);
   const data = profile.data;
@@ -173,6 +177,13 @@ export function ProfileChip({
       pin: (pinned) => void profile.pin(pinned).then(report),
       move: (name) => void profile.switchTo(name, null, true).then(report),
       openUsage: openUsageView,
+      signIn: (each) =>
+        setSigningIn({
+          profile: each.name,
+          usageKey: each.account
+            ? `${each.agent}/${each.account.id}`
+            : undefined,
+        }),
     },
   };
   return (
@@ -253,6 +264,14 @@ export function ProfileChip({
             document.body,
           )
         : null}
+      {signingIn ? (
+        <AccountSignInDialog
+          client={client}
+          target={signingIn}
+          onClose={() => setSigningIn(null)}
+          onSignedIn={() => void refreshSessionProfile(client, paneId)}
+        />
+      ) : null}
     </>
   );
 }
@@ -306,6 +325,8 @@ export type ProfileMenuInput = {
     pin: (pinned: boolean) => void;
     move: (name: string) => void;
     openUsage: () => void;
+    /** Starts an account profile's sign-in. */
+    signIn: (profile: OfferedProfile) => void;
   };
   now?: Date;
 };
@@ -352,17 +373,6 @@ function periodWindows(
   return { live, periods };
 }
 
-function isExpiredAuth(
-  auth: string | undefined,
-  usage: AccountUsage | undefined,
-): boolean {
-  return (
-    auth === "signed_out" ||
-    auth === "needs_relogin" ||
-    usage?.status === "auth_expired"
-  );
-}
-
 function isNotReadyAuth(auth: string | undefined): boolean {
   return !!auth && auth !== "signed_in" && auth !== "unknown";
 }
@@ -377,6 +387,10 @@ type RowState = {
 
 type AccountRowInfo = {
   unusable: boolean;
+  /** Signed out: the row signs it in. */
+  signIn?: boolean;
+  /** Why it cannot be used, said under the row. */
+  reason?: string;
   state?: RowState;
   compact?: CompactUsage;
   title?: string;
@@ -403,7 +417,12 @@ function runningUsage(
   current: string,
   account: SessionAccount | undefined,
   board: AccountUsageBoard,
-): { usage?: AccountUsage; auth?: string; name: string } {
+): {
+  usage?: AccountUsage;
+  auth?: string;
+  name: string;
+  profile?: OfferedProfile;
+} {
   const onProfile = account
     ? ((account.account
         ? data.profiles.find(
@@ -423,6 +442,7 @@ function runningUsage(
   return {
     usage,
     auth: onProfile?.account?.auth,
+    profile: onProfile,
     name:
       onProfile?.name ??
       account?.account ??
@@ -440,7 +460,7 @@ export function fiveHourPercent(
   now: Date = new Date(),
 ): number | null {
   const { usage, auth } = runningUsage(data, current, account, board);
-  if (isExpiredAuth(auth, usage) || isNotReadyAuth(auth)) return null;
+  if (isSignedOut(auth, usage) || isNotReadyAuth(auth)) return null;
   const five = periodWindows(usage, now.getTime()).periods.find(
     (each) => each.period === "5h",
   );
@@ -455,9 +475,10 @@ function accountRowInfo(
   isCurrent: boolean,
 ): AccountRowInfo {
   const auth = profile.account?.auth;
-  if (isExpiredAuth(auth, usage)) {
+  if (isSignedOut(auth, usage)) {
     return {
       unusable: true,
+      signIn: !!profile.account,
       state: {
         text: isCurrent
           ? "current · signed out: sign in again"
@@ -465,7 +486,9 @@ function accountRowInfo(
         tone: "warn",
         alert: true,
       },
-      title: "Signed out: sign in again",
+      title: profile.account
+        ? `Signed out: sign ${profile.name} in again`
+        : "Signed out: sign in again",
     };
   }
   if (isNotReadyAuth(auth)) {
@@ -475,6 +498,7 @@ function accountRowInfo(
         text: isCurrent ? "current · not ready" : "not ready",
         tone: "muted",
       },
+      reason: `Its sign-in is not ready (${auth?.replace(/_/g, " ")})`,
       title: "Not ready",
     };
   }
@@ -497,6 +521,9 @@ function accountRowInfo(
         text: isCurrent ? `current · ${limitText}` : limitText,
         tone: "high",
       },
+      reason: reset
+        ? `At its usage limit until ${reset}: nothing left to run on`
+        : "At its usage limit: nothing left to run on",
       compact,
       title,
     };
@@ -530,17 +557,32 @@ function HeaderUsage({
   auth,
   usage,
   now,
+  onSignIn,
 }: {
   name: string;
   auth: string | undefined;
   usage: AccountUsage | undefined;
   now: Date;
+  /** Signs the running account in (when it is an account profile). */
+  onSignIn?: () => void;
 }) {
-  if (isExpiredAuth(auth, usage)) {
+  if (isSignedOut(auth, usage)) {
     return (
-      <span className="profile-menu-state is-warn">
-        <TriangleAlert size={12} aria-hidden="true" />
-        <span>signed out: sign in again</span>
+      <span className="profile-menu-signed-out">
+        <span className="profile-menu-state is-warn">
+          <TriangleAlert size={12} aria-hidden="true" />
+          <span>signed out: sign in again</span>
+        </span>
+        {onSignIn ? (
+          <button
+            type="button"
+            className="profile-menu-sign-in"
+            aria-label={`Sign ${name} in`}
+            onClick={onSignIn}
+          >
+            Sign in
+          </button>
+        ) : null}
       </span>
     );
   }
@@ -606,6 +648,35 @@ function AccountRowMeta({ info }: { info: AccountRowInfo }) {
       ) : null}
     </span>
   );
+}
+
+/**
+ * Whether an account row can be clicked, and what it says of it: a
+ * signed-out one signs it in, and one that cannot be used says why under
+ * it (a disabled row's tooltip does not show on a phone, nor on every
+ * desktop browser), so no click is swallowed without a word.
+ */
+function rowUse(
+  info: AccountRowInfo,
+  active: boolean,
+  switching: boolean,
+): Pick<ActionsMenuItem, "disabled" | "extra" | "title"> {
+  if (info.signIn)
+    return {
+      disabled: switching,
+      title: info.title,
+      extra: <span className="profile-menu-item-sub">Opens its sign-in</span>,
+    };
+  const reason = !active && info.unusable ? info.reason : undefined;
+  return {
+    disabled: switching || active || info.unusable,
+    title: reason
+      ? `${reason}${info.title ? `\n${info.title}` : ""}`
+      : info.title,
+    ...(reason
+      ? { extra: <span className="profile-menu-item-sub">{reason}</span> }
+      : {}),
+  };
 }
 
 /** How another agent's profile reads in "Hand it to another agent…". */
@@ -703,9 +774,10 @@ export function profileMenu({
     usage: headerUsage,
     auth: headerAuth,
     name: headerBarName,
+    profile: headerProfile,
   } = runningUsage(data, current, account, board);
   const headerHasExtra =
-    isExpiredAuth(headerAuth, headerUsage) ||
+    isSignedOut(headerAuth, headerUsage) ||
     isNotReadyAuth(headerAuth) ||
     (!!headerUsage &&
       (periodWindows(headerUsage, now.getTime()).periods.length > 0 ||
@@ -818,13 +890,17 @@ export function profileMenu({
                     info.state || info.compact ? (
                       <AccountRowMeta info={info} />
                     ) : undefined,
-                  title: info.title,
+                  ...rowUse(info, active, switching),
                   className: active ? "is-current" : undefined,
-                  disabled: switching || active || info.unusable,
-                  action: () => {
-                    close();
-                    actions.move(each.name);
-                  },
+                  action: info.signIn
+                    ? () => {
+                        close();
+                        actions.signIn(each);
+                      }
+                    : () => {
+                        close();
+                        actions.move(each.name);
+                      },
                 };
               }),
               pinItem,
@@ -864,12 +940,16 @@ export function profileMenu({
                       info.state || info.compact ? (
                         <AccountRowMeta info={info} />
                       ) : undefined,
-                    title: info.title,
-                    disabled: switching || info.unusable,
-                    action: () => {
-                      close();
-                      actions.run(each.name, limit && !each.default);
-                    },
+                    ...rowUse(info, false, switching),
+                    action: info.signIn
+                      ? () => {
+                          close();
+                          actions.signIn(each);
+                        }
+                      : () => {
+                          close();
+                          actions.run(each.name, limit && !each.default);
+                        },
                   };
                 })
               : [],
@@ -935,6 +1015,14 @@ export function profileMenu({
                 auth={headerAuth}
                 usage={headerUsage}
                 now={now}
+                onSignIn={
+                  headerProfile?.account
+                    ? () => {
+                        close();
+                        actions.signIn(headerProfile);
+                      }
+                    : undefined
+                }
               />
             ),
           }

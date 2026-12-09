@@ -15,6 +15,7 @@ import { openConfiguration } from "../configurationOpen";
 import { shortcutMatches } from "../shortcutPreferences";
 import {
   hasUsage,
+  isSignedOut,
   type LivePane,
   type NamedSession,
   nameSession,
@@ -33,6 +34,7 @@ import {
   openServerSession,
   useAllServerAgentSessions,
 } from "../useAllServerAgentSessions";
+import { AUTH_WORDS, AccountLogin, type SignInClient } from "./AccountSignIn";
 import { CloseButton } from "./CloseButton";
 import { focusDialogElement } from "./dialogFocus";
 import { UsageMeter } from "./UsageMeter";
@@ -58,13 +60,6 @@ export type AccountSessionsState = {
   status: "idle" | "loading" | "loaded" | "error";
   sessions: NamedSession[];
   error?: string;
-};
-
-const AUTH_WORDS: Record<string, string> = {
-  signed_in: "Signed in",
-  signed_out: "Signed out",
-  needs_relogin: "Sign in again",
-  unknown: "Sign-in unknown",
 };
 
 const AGENT_WORDS: Record<string, string> = {
@@ -118,6 +113,8 @@ export type UsageViewActions = {
   onRefreshSessions?: (name: string) => void;
   /** Makes an agent's own sign-in follow another account (null: none). */
   onSetOwn?: (agent: "claude" | "codex", profile: string | null) => void;
+  /** Signs a signed-out account in from its card (the server's). */
+  signIn?: { client: SignInClient; onSignedIn: (name: string) => void };
 };
 
 function SessionList({
@@ -194,11 +191,32 @@ function AccountCard({
     (sum, each) => sum + each.tokensOut,
     0,
   );
-  const signIn = account?.clauth
+  const [signingIn, setSigningIn] = useState(false);
+  // A signed-out account (its sign-in file, or its reading refused) says
+  // so as a button that signs it in, unless clauth manages it.
+  const signedOut =
+    !!account && !account.clauth && isSignedOut(account.auth, usage);
+  const signInWords = account?.clauth
     ? "clauth manages this sign-in"
     : account
-      ? AUTH_WORDS[account.auth ?? "unknown"]
+      ? signedOut && account.auth !== "signed_out"
+        ? AUTH_WORDS.needs_relogin
+        : AUTH_WORDS[account.auth ?? "unknown"]
       : "your own sign-in";
+  const signIn =
+    signedOut && actions.signIn ? (
+      <button
+        type="button"
+        className="usage-link usage-sign-in"
+        aria-label={`Sign ${profile.name} in`}
+        aria-expanded={signingIn}
+        onClick={() => setSigningIn(true)}
+      >
+        {signInWords}
+      </button>
+    ) : (
+      signInWords
+    );
   return (
     <article className="usage-card" aria-label={profile.name}>
       <header className="usage-card-head">
@@ -243,6 +261,17 @@ function AccountCard({
           </button>
         )}
       </header>
+      {signingIn && account && actions.signIn ? (
+        <AccountLogin
+          client={actions.signIn.client}
+          target={{
+            profile: profile.name,
+            usageKey: `${profile.agent}/${account.id}`,
+          }}
+          onDone={() => setSigningIn(false)}
+          onSignedIn={() => actions.signIn?.onSignedIn(profile.name)}
+        />
+      ) : null}
       <div className="usage-meters">
         {usage?.usage?.windows.length ? (
           usage.usage.windows.map((window) => (
@@ -632,6 +661,15 @@ export function UsageView({ onClose }: { onClose: () => void }) {
     void refreshMetadata();
   }, [refreshMetadata]);
 
+  // The sign-in calls the server the view reads its accounts from.
+  const signInClient = useMemo<SignInClient>(
+    () => ({
+      call: (method, params) => bridge.call(method, params),
+      isCurrent: () => mountedRef.current,
+    }),
+    [],
+  );
+
   useEffect(() => focusDialogElement(dialogRef.current), []);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -763,6 +801,10 @@ export function UsageView({ onClose }: { onClose: () => void }) {
   ]);
 
   const actions: UsageViewActions = {
+    signIn: {
+      client: signInClient,
+      onSignedIn: () => void refreshMetadata(),
+    },
     onPeriod: (nextPeriod) => {
       setPeriod(nextPeriod);
       for (const name of expanded) {

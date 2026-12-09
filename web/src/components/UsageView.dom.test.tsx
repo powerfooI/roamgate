@@ -265,6 +265,114 @@ if (
     }
   });
 
+  test("a signed-out account's card signs it in from its state, and says signed in after without a reload", async () => {
+    const now = Date.parse("2026-11-27T12:00:00Z");
+    const fixture = usageFixture(now);
+    clearUsageViewCache();
+    const board = new Map(fixture.board);
+    board.set("claude/perso", {
+      ...board.get("claude/perso")!,
+      status: "auth_expired",
+    });
+    resetAccountUsageForTests(board);
+    let auth = "needs_relogin";
+    const calls: { method: string; params?: Record<string, unknown> }[] = [];
+    const originalCall = bridge.call.bind(bridge);
+    bridge.call = ((method: string, params?: Record<string, unknown>) => {
+      calls.push({ method, params });
+      if (method === "settings.profiles.get")
+        return Promise.resolve({
+          profiles: fixture.profiles.map((profile) =>
+            profile.name === "perso"
+              ? { ...profile, account: { id: "perso", auth } }
+              : profile,
+          ),
+          default: fixture.defaultName,
+          return_after_reset: true,
+          chain: fixture.chain,
+        });
+      if (method === "agent_profile.account.switches")
+        return Promise.resolve({ switches: [] });
+      if (method === "agent_profile.account.login.start")
+        return Promise.resolve({
+          profile: "perso",
+          kind: "link",
+          login: "L2",
+          url: "https://claude.com/cai/oauth/authorize?code=true",
+          paste: "code",
+        });
+      if (method === "agent_profile.account.login.complete") {
+        auth = "signed_in";
+        return Promise.resolve({ profile: "perso", auth });
+      }
+      return Promise.resolve({});
+    }) as typeof bridge.call;
+    const view = await mount(<UsageView onClose={() => {}} />);
+    try {
+      await React.act(async () => {});
+      const card = () =>
+        view.container.querySelector('.usage-card[aria-label="perso"]')!;
+      const button = card().querySelector<HTMLButtonElement>(
+        'button[aria-label="Sign perso in"]',
+      )!;
+      expect(button.textContent).toBe("Sign in again");
+      // Signed-in accounts say so as plain words.
+      expect(
+        view.container.querySelector(
+          '.usage-card[aria-label="codex"] button[aria-label="Sign codex in"]',
+        ),
+      ).toBeNull();
+      await React.act(async () => button.click());
+      await React.act(async () => {});
+      expect(
+        calls.filter((each) =>
+          each.method.startsWith("agent_profile.account.login"),
+        ),
+      ).toEqual([
+        {
+          method: "agent_profile.account.login.start",
+          params: { profile: "perso" },
+        },
+      ]);
+      const form = card().querySelector<HTMLFormElement>(
+        'form[aria-label="Sign perso in"]',
+      )!;
+      expect(form.querySelector("a")!.getAttribute("href")).toBe(
+        "https://claude.com/cai/oauth/authorize?code=true",
+      );
+      const input = form.querySelector<HTMLInputElement>("input")!;
+      await React.act(async () => {
+        Object.getOwnPropertyDescriptor(
+          window.HTMLInputElement.prototype,
+          "value",
+        )!.set!.call(input, "the-code");
+        input.dispatchEvent(new window.Event("input", { bubbles: true }));
+      });
+      await React.act(async () => {
+        form.dispatchEvent(
+          new window.Event("submit", { bubbles: true, cancelable: true }),
+        );
+      });
+      await React.act(async () => {});
+      expect(
+        calls.find(
+          (each) => each.method === "agent_profile.account.login.complete",
+        )?.params,
+      ).toEqual({ profile: "perso", login: "L2", code: "the-code" });
+      // The view read the accounts again: perso says signed in.
+      expect(card().querySelector("form")).toBeNull();
+      expect(
+        card().querySelector('button[aria-label="Sign perso in"]'),
+      ).toBeNull();
+      expect(card().textContent).toContain("Signed in");
+    } finally {
+      await React.act(async () => view.root.unmount());
+      bridge.call = originalCall;
+      clearUsageViewCache();
+      resetAccountUsageForTests();
+    }
+  });
+
   test("Show sessions loads lazily with local status, caches across toggle/reopen/period, refreshes on demand, and handles errors", async () => {
     const now = Date.parse("2026-11-27T12:00:00Z");
     const fixture = usageFixture(now);

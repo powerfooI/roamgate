@@ -350,6 +350,20 @@ export function menuMeter(
   };
 }
 
+/** An account whose sign-in is gone: signed out, to sign in again, or
+ * its usage reading refused for an expired sign-in. Everywhere that says
+ * so offers its sign-in. */
+export function isSignedOut(
+  auth: string | undefined,
+  usage: AccountUsage | undefined,
+): boolean {
+  return (
+    auth === "signed_out" ||
+    auth === "needs_relogin" ||
+    usage?.status === "auth_expired"
+  );
+}
+
 /** How an account's sign-in reads in a menu ("signed in", "not ready"). */
 export function authWords(auth: string | undefined): string {
   switch (auth) {

@@ -215,3 +215,26 @@
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
+
+/* The header's "signed out" and its Sign in button. */
+.profile-menu-signed-out {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.profile-menu-sign-in {
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.profile-menu-sign-in:hover {
+  background: var(--accent-hover);
+}

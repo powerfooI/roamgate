@@ -123,6 +123,7 @@ if (
         pin: () => {},
         move: () => {},
         openUsage: () => {},
+        signIn: () => {},
       },
       now: new Date("2026-11-27T12:00:00Z"),
     });
@@ -204,6 +205,7 @@ if (
         pin: () => {},
         move: () => {},
         openUsage: () => {},
+        signIn: () => {},
       },
       now: new Date("2026-11-27T12:00:00Z"),
     });

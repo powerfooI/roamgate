@@ -253,6 +253,7 @@ if (
         pin: (pinned) => calls.push(`pin ${pinned}`),
         move: (name) => calls.push(`move ${name}`),
         openUsage: () => calls.push("usage"),
+        signIn: (profile) => calls.push(`sign in ${profile.name}`),
       },
       now: NOW,
     });
@@ -318,27 +319,43 @@ if (
       ).toEqual(["high", "warn"]);
       expect(workRow.getAttribute("title")).toContain("5h: 98%");
 
-      // Expired clauth login: "signed out: sign in again", disabled, no stale percentages.
+      // Expired clauth login: "signed out: sign in again", no stale
+      // percentages, and a click starts its sign-in (not a move).
       const persoRow = row("perso", continueGroup);
-      expect(persoRow.disabled).toBe(true);
+      expect(persoRow.disabled).toBe(false);
       expect(persoRow.querySelector(".profile-menu-state")!.textContent).toBe(
         "signed out: sign in again",
       );
       expect(persoRow.querySelector(".profile-menu-compact-usage")).toBeNull();
+      expect(persoRow.textContent).toContain("Opens its sign-in");
+      await React.act(async () => persoRow.click());
+      expect(calls).toContain("sign in perso");
+      expect(calls).not.toContain("move perso");
 
-      // At its limit (100%): "at its limit (resets …)", disabled.
+      // At its limit (100%): "at its limit (resets …)", disabled, and
+      // says why under the row.
       const cappedRow = row("capped", continueGroup);
       expect(cappedRow.disabled).toBe(true);
       expect(
         cappedRow.querySelector(".profile-menu-state")!.textContent,
       ).toMatch(/^at its limit \(resets .+\)$/);
+      expect(
+        cappedRow.querySelector(".profile-menu-item-sub")!.textContent,
+      ).toMatch(/^At its usage limit until resets .+: nothing left to run on$/);
+      expect(cappedRow.getAttribute("title")).toMatch(/^At its usage limit/);
 
-      // Not ready: "not ready", disabled.
+      // Not ready: "not ready", disabled, with its reason.
       const draftRow = row("draft", continueGroup);
       expect(draftRow.disabled).toBe(true);
       expect(draftRow.querySelector(".profile-menu-state")!.textContent).toBe(
         "not ready",
       );
+      expect(
+        draftRow.querySelector(".profile-menu-item-sub")!.textContent,
+      ).toBe("Its sign-in is not ready (not ready)");
+
+      // The current account needs no reason: "current" says it.
+      expect(currentRow.querySelector(".profile-menu-item-sub")).toBeNull();
 
       // Pin toggle below the account list.
       const pinRow = row("Keep this conversation on SaunierSPA", continueGroup);
@@ -372,8 +389,9 @@ if (
       ).toBe("Restarts the agent; the conversation starts fresh.");
       expect(startGroup.querySelector(".context-menu-subitems")).toBeNull();
 
+      const before = calls.length;
       await React.act(async () => disclosure.click());
-      expect(calls).toEqual([]);
+      expect(calls.slice(before)).toEqual([]);
       expect(disclosure.getAttribute("aria-expanded")).toBe("true");
       const subitems = startGroup.querySelector(".context-menu-subitems")!;
       expect(
@@ -449,6 +467,7 @@ if (
         pin: () => {},
         move: () => {},
         openUsage: () => {},
+        signIn: () => {},
       },
       now: NOW,
     });
@@ -492,6 +511,7 @@ if (
         pin: (pinned) => calls.push(`pin ${pinned}`),
         move: (name) => calls.push(`move ${name}`),
         openUsage: () => calls.push("usage"),
+        signIn: (profile) => calls.push(`sign in ${profile.name}`),
       },
       now: NOW,
     });
@@ -517,17 +537,23 @@ if (
       await React.act(async () => unpinRow.click());
       expect(calls).toContain("pin false");
 
-      // Both needs_relogin (perso) and signed_out (codex) show "signed out: sign in again" and are disabled.
+      // Both needs_relogin (perso) and signed_out (codex) show "signed
+      // out: sign in again", and a click signs them in.
       const persoRow = row("perso", group("Continue this conversation on…"));
-      expect(persoRow.disabled).toBe(true);
+      expect(persoRow.disabled).toBe(false);
       expect(persoRow.querySelector(".profile-menu-state")!.textContent).toBe(
         "signed out: sign in again",
       );
+      await React.act(async () => persoRow.click());
+      expect(calls).toContain("sign in perso");
       const codexRow = row("Codex (codex)", group("Hand it to another agent…"));
-      expect(codexRow.disabled).toBe(true);
+      expect(codexRow.disabled).toBe(false);
       expect(codexRow.querySelector(".profile-menu-state")!.textContent).toBe(
         "signed out: sign in again",
       );
+      await React.act(async () => codexRow.click());
+      expect(calls).toContain("sign in codex");
+      expect(calls.filter((each) => each.startsWith("run "))).toEqual([]);
     });
   });
 
@@ -555,6 +581,7 @@ if (
         pin: () => {},
         move: () => {},
         openUsage: () => {},
+        signIn: () => {},
       },
       now: NOW,
     });
@@ -572,5 +599,188 @@ if (
         handoffGroup.querySelectorAll('[role="menuitem"]').length,
       ).toBeGreaterThan(0);
     });
+  });
+
+  test("the header of a signed-out running account offers its sign-in", async () => {
+    const calls: string[] = [];
+    const { data, board } = buildFixture();
+    const onPerso: SessionProfile = {
+      ...data,
+      profile: "perso",
+      profiles: data.profiles.map((each) =>
+        each.name === "perso"
+          ? { ...each, account: { id: "perso", auth: "needs_relogin" } }
+          : each,
+      ),
+    };
+    const menu = profileMenu({
+      data: onPerso,
+      current: "perso",
+      usage: "",
+      limitResets: null,
+      switching: false,
+      board,
+      close: () => calls.push("close"),
+      actions: {
+        retry: () => {},
+        run: (name) => calls.push(`run ${name}`),
+        pin: () => {},
+        move: (name) => calls.push(`move ${name}`),
+        openUsage: () => {},
+        signIn: (profile) => calls.push(`sign in ${profile.name}`),
+      },
+      now: NOW,
+    });
+    await renderMenu(menu, async ({ container, group, row }) => {
+      const head = container.querySelector(".context-menu-header")!;
+      const button = head.querySelector<HTMLButtonElement>(
+        'button[aria-label="Sign perso in"]',
+      )!;
+      expect(button.textContent).toBe("Sign in");
+      await React.act(async () => button.click());
+      expect(calls).toEqual(["close", "sign in perso"]);
+      // The current row, signed out, signs it in too.
+      const current = row("perso", group("Continue this conversation on…"));
+      expect(current.disabled).toBe(false);
+      await React.act(async () => current.click());
+      expect(calls.slice(2)).toEqual(["close", "sign in perso"]);
+    });
+  });
+
+  test("a click on a signed-out account in the chip's menu starts its sign-in, and the menu says signed in after", async () => {
+    const { ProfileChip } = await import("./ProfileChip");
+    const { resetAccountUsageForTests, useAccountUsage } = await import(
+      "../accountUsage"
+    );
+    const { data, board } = buildFixture();
+    resetAccountUsageForTests(board);
+    let auth = "needs_relogin";
+    const calls: { method: string; params?: Record<string, unknown> }[] = [];
+    const profileNow = (): SessionProfile => ({
+      ...data,
+      profiles: data.profiles.map((each) =>
+        each.name === "perso"
+          ? { ...each, account: { id: "perso", auth } }
+          : each,
+      ),
+    });
+    const client = {
+      connectionId: "local",
+      generation: 1,
+      serverRuntimeGeneration: null,
+      isCurrent: () => true,
+      acceptsServerGeneration: () => true,
+      call: async (method: string, params?: Record<string, unknown>) => {
+        calls.push({ method, params });
+        if (method === "agent_profile.get") return profileNow();
+        if (method === "agent_profile.account.login.start")
+          return {
+            profile: "perso",
+            kind: "link",
+            login: "L1",
+            url: "https://claude.com/cai/oauth/authorize?code=true",
+            paste: "code",
+          };
+        if (method === "agent_profile.account.login.complete") {
+          auth = "signed_in";
+          return { profile: "perso", auth };
+        }
+        return {};
+      },
+    };
+    let seen: string | undefined;
+    function Probe() {
+      seen = useAccountUsage().get("claude/perso")?.status;
+      return null;
+    }
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const element = (
+      <>
+        <ProfileChip
+          client={client}
+          paneId="p1"
+          enabled
+          agentStatus="idle"
+          chatMode
+        />
+        <Probe />
+      </>
+    );
+    try {
+      await React.act(async () => root.render(element));
+      await React.act(async () => {});
+      const chip = container.querySelector<HTMLButtonElement>(".profile-chip")!;
+      await React.act(async () => chip.click());
+      const persoRow = [
+        ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+      ].find(
+        (item) =>
+          item.querySelector(".context-menu-item-label")?.textContent ===
+          "perso",
+      )!;
+      expect(persoRow.disabled).toBe(false);
+      await React.act(async () => persoRow.click());
+      await React.act(async () => {});
+      // The menu closed; the sign-in shows, started.
+      expect(document.querySelector('[role="menuitem"]')).toBeNull();
+      const dialog = document.querySelector(
+        '[role="dialog"][aria-label="Sign perso in"]',
+      )!;
+      expect(dialog).not.toBeNull();
+      expect(
+        calls.filter((each) => each.method.startsWith("agent_profile.account")),
+      ).toEqual([
+        {
+          method: "agent_profile.account.login.start",
+          params: { profile: "perso" },
+        },
+      ]);
+      const link = dialog.querySelector<HTMLAnchorElement>("a")!;
+      expect(link.getAttribute("href")).toBe(
+        "https://claude.com/cai/oauth/authorize?code=true",
+      );
+      expect(link.getAttribute("target")).toBe("_blank");
+      // Paste the code and sign in.
+      const input = dialog.querySelector<HTMLInputElement>("input")!;
+      await React.act(async () => {
+        const setter = Object.getOwnPropertyDescriptor(
+          window.HTMLInputElement.prototype,
+          "value",
+        )!.set!;
+        setter.call(input, "the-code");
+        input.dispatchEvent(new window.Event("input", { bubbles: true }));
+      });
+      const form = dialog.querySelector("form")!;
+      await React.act(async () => {
+        form.dispatchEvent(
+          new window.Event("submit", { bubbles: true, cancelable: true }),
+        );
+      });
+      await React.act(async () => {});
+      expect(
+        calls.find(
+          (each) => each.method === "agent_profile.account.login.complete",
+        )?.params,
+      ).toEqual({ profile: "perso", login: "L1", code: "the-code" });
+      // Closed; the profile asked again, its stale reading no longer says
+      // signed out: the menu shows perso usable without a reload.
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+      expect(seen).toBe("cached");
+      await React.act(async () => chip.click());
+      const again = [
+        ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+      ].find(
+        (item) =>
+          item.querySelector(".context-menu-item-label")?.textContent ===
+          "perso",
+      )!;
+      expect(again.textContent).not.toContain("signed out");
+    } finally {
+      await React.act(async () => root.unmount());
+      container.remove();
+      resetAccountUsageForTests();
+    }
   });
 }

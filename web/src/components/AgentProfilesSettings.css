@@ -309,3 +309,14 @@
   grid-column: 1 / -1;
   margin-left: 22px;
 }
+
+/* The sign-in over the page (from the profile menu). */
+.account-sign-in-modal {
+  width: min(480px, 100%);
+}
+
+.account-sign-in-modal .agent-profiles-login {
+  margin-left: 0;
+  border: 0;
+  padding: 0;
+}

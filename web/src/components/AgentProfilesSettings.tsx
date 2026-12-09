@@ -21,7 +21,13 @@ import {
   useConnectionReady,
 } from "../useConnectionClient";
 import { type AccountUsage, useAccountUsage } from "../accountUsage";
-import { OWN_AGY_KEY, isOwnAgy, readingWords, sourceWords } from "../usageView";
+import {
+  OWN_AGY_KEY,
+  isOwnAgy,
+  isSignedOut,
+  readingWords,
+  sourceWords,
+} from "../usageView";
 import { AUTH_WORDS, AccountLogin } from "./AccountSignIn";
 import "./AgentProfilesSettings.css";
 
@@ -121,11 +127,6 @@ export function takenOverWords(
   }
   for (const each of refused) lines.push(`${each.profile}: ${each.reason}`);
   return lines.length ? lines.join(" ") : null;
-}
-
-/** An account whose sign-in is gone: its state says to sign it in. */
-function needsSignIn(auth: string | undefined): boolean {
-  return auth === "signed_out" || auth === "needs_relogin";
 }
 
 function blankProfile(): ProfileRow {
@@ -337,7 +338,7 @@ export function AgentProfilesSettings() {
               </span>
             ) : profile.account ? (
               <span className="agent-profiles-account">
-                {needsSignIn(profile.account.auth) ? (
+                {isSignedOut(profile.account.auth, undefined) ? (
                   <button
                     type="button"
                     className="agent-profiles-auth-action"
