@@ -332,10 +332,17 @@ and says `updated: true` with what changed; a different title is refused
 unless `replace: true`), `created_at` / `done_at`, and `adopt_thread`
 (the answer's `adopted_thread`; `thread` is the description's). An owner's
 `session` must be one `agent_sessions` lists (its `task`, a subagent's
-id, is taken as given). Keep the board true as you
-work: take an item (doing, owner: your address or the subagent's task id),
-link the commit its fix landed in (the server fills in its checkout when
-you give no `root`); a doing or open item becomes done by itself once
+id, is taken as given). When a background subagent works an item, the
+item's owner is `{session: your address, task: the subagent's agent id}`:
+set it when you spawn the subagent (the Agent tool's answer gives the id),
+and a subagent that takes an item sets its own. The Claude mod adds the
+task by itself when a subagent's call takes an item (doing, or an owner
+of its session), and when you give the owner right before or after
+spawning a subagent whose prompt names the item id (or quotes its
+title); the item keeps it when the subagent ends, so its chat stays
+openable. Keep the board true as you work: take an item (doing, owner:
+your address), link the commit its fix landed in (the server fills in
+its checkout when you give no `root`); a doing or open item becomes done by itself once
 the commit is on the deployed build or the project's branch (an item whose
 links are all decisions, once every decision is ticked in the file,
 committed or in the working tree). When the user has to try it, move it

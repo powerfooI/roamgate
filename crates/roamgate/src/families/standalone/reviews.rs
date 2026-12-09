@@ -211,6 +211,12 @@ async fn socket(layer: &Arc<Layer>, cx: &FamilyContext, args: &Value) -> Result<
                 json!({"tool": input["tool"], "params": input["params"], "caller": caller});
             if !pane_id.is_empty() {
                 params["address"] = json!(format!("{connection_id}/{pane_id}"));
+                // A subagent of that pane's session: the Claude mod says.
+                for key in ["subagent", "spawned"] {
+                    if let Some(id) = input[key].as_str().filter(|id| !id.is_empty()) {
+                        params[key] = json!(id);
+                    }
+                }
             }
             let answer = call(cx, "internal.work.tool", params).await?;
             Ok(answer.get("text").cloned().unwrap_or(Value::Null))

@@ -418,6 +418,62 @@ export function toolArguments(event: Record<string, unknown>): ToolInput {
   return input;
 }
 
+/** A Work item id (or its first 8 or more characters) as a text gives it. */
+const ITEM_REF = /\b[0-9a-f]{8,32}\b/g;
+
+/** The shortest title a text names an item by: shorter ones are words. */
+const TITLE_MIN = 12;
+
+/**
+ * Whether a text (a subagent's description and prompt) names the Work item
+ * `ref`: a hex word of 8 or more characters, the one the start of the
+ * other; or its title, when known, word for word.
+ */
+export function namesItem(text: string, ref: string, title?: string): boolean {
+  const lower = text.toLowerCase();
+  const named = title?.trim().toLowerCase() ?? "";
+  if (named.length >= TITLE_MIN && lower.includes(named)) return true;
+  const wanted = ref.trim().toLowerCase();
+  if (!/^[0-9a-f]{8,32}$/.test(wanted)) return false;
+  for (const word of lower.match(ITEM_REF) ?? [])
+    if (word.startsWith(wanted) || wanted.startsWith(word)) return true;
+  return false;
+}
+
+/** The items a Work tool's answer gives (one, or a list): id and title. */
+export function itemTitles(answer: unknown): [string, string][] {
+  if (!isRecord(answer)) return [];
+  const result = isRecord(answer.result) ? answer.result : answer;
+  const items = [
+    result.item,
+    ...(Array.isArray(result.items) ? result.items : []),
+  ];
+  return items.flatMap((item) =>
+    isRecord(item) &&
+    typeof item.id === "string" &&
+    typeof item.title === "string"
+      ? [[item.id, item.title] as [string, string]]
+      : [],
+  );
+}
+
+/**
+ * The item a Work tool's answer gives with an owner and no task: its id
+ * and owner session; none otherwise (or done).
+ */
+export function untaskedItem(
+  answer: unknown,
+): { id: string; session: string } | undefined {
+  if (!isRecord(answer)) return undefined;
+  const result = isRecord(answer.result) ? answer.result : answer;
+  const item = isRecord(result.item) ? result.item : undefined;
+  if (!item || typeof item.id !== "string") return undefined;
+  if (typeof item.owner_session !== "string" || item.owner_task)
+    return undefined;
+  if (item.state === "done") return undefined;
+  return { id: item.id, session: item.owner_session };
+}
+
 /** What the model reads of an answer: the server's JSON, compact. */
 export function toolResultText(answer: unknown): string {
   return JSON.stringify(answer ?? {});

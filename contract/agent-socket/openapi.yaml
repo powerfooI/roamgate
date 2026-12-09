@@ -3953,6 +3953,20 @@ paths:
                   type: string
                 description:
                   type: string
+                subagent:
+                  type: string
+                  description:
+                    "The Claude mod's: the agent id of the pane session's subagent making the call.
+                    work_add and work_update give an owner of the pane's session (given with no
+                    task, or the one an item added for you, verify or doing gets) that task, and
+                    an item moved to doing, owned by nobody or by the pane's session, becomes
+                    {session, task: subagent}."
+                spawned:
+                  type: string
+                  description:
+                    "The Claude mod's, from the main loop: the agent id of the subagent it spawned
+                    whose prompt names the item. Taken as subagent is; besides, an item the pane's
+                    session owns (not done) gets it as its task with no other change."
       responses:
         "200":
           description:

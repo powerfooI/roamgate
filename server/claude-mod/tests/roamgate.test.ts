@@ -986,3 +986,173 @@ test("where classic.Stop reaches the mod, the end of the turn checks nothing mor
   expect(asked).toHaveLength(1);
   expect(submitted).toHaveLength(0);
 });
+
+/** A Roamgate whose Work board answers each call with `item`. */
+function workBoard(on: On, item: (body: Record<string, unknown>) => unknown) {
+  const sent: Sent[] = [];
+  on("fs.exists", () => ({ value: true }));
+  on("http.fetch", async (_, e) => {
+    const command = e.url.replace(/^.*\/v1\//, "");
+    const body = JSON.parse(e.init?.body ?? "{}") as Record<string, unknown>;
+    sent.push({ command, body });
+    const answer =
+      command === "work"
+        ? { tool: body.tool, result: { item: item(body) } }
+        : command === "mod_poll"
+          ? { protocol: 1, epoch: "e1", messages: [] }
+          : {};
+    return {
+      value: {
+        status: 200,
+        ok: true,
+        headers: {},
+        text: JSON.stringify(answer),
+      },
+    };
+  });
+  return sent;
+}
+
+test("a subagent's Work call names it, so the item it takes is its", async ($, on) => {
+  const clock = mock.clock(on);
+  session(on, []);
+  registry(on);
+  const sent = workBoard(on, () => ({
+    id: "623568ce37b4706c",
+    state: "doing",
+  }));
+
+  await $.session.start({ cwd: "/work", surface: null, isInteractive: false });
+  await clock.settle();
+  await $.tool.call({
+    tool: "mcp__roamgate__work_update",
+    item: "623568ce",
+    state: "doing",
+    agentId: "a77f00d5e1",
+  });
+  const work = sent.filter((each) => each.command === "work");
+  expect(work[0]?.body).toMatchObject({
+    tool: "work_update",
+    subagent: "a77f00d5e1",
+  });
+  expect(JSON.parse(String(work[0]?.body.params))).toEqual({
+    item: "623568ce",
+    state: "doing",
+  });
+  // The main loop's own call names no subagent.
+  await $.tool.call({ tool: "mcp__roamgate__work_list" });
+  expect(sent.filter((each) => each.command === "work")[1]?.body.subagent).toBe(
+    undefined,
+  );
+});
+
+test("the owner the main loop gives after or before a spawn names the subagent spawned for the item", async ($, on) => {
+  const clock = mock.clock(on);
+  session(on, []);
+  registry(on);
+  const sent = workBoard(on, (body) => {
+    const params = JSON.parse(String(body.params)) as { item: string };
+    return {
+      id: params.item.startsWith("8362") ? "836202152485da47" : params.item,
+      state: "doing",
+      owner_session: "desktop/w4E:p1",
+    };
+  });
+  let spawned = 0;
+  on("tool.call", { tool: "Agent" }, () => ({
+    result: {
+      status: "async_launched",
+      agentId: `b0b0b0b0b${spawned++}`,
+      description: "Check muscle strengths",
+      prompt: "",
+      outputFile: "/tmp/out",
+    },
+  }));
+
+  await $.session.start({ cwd: "/work", surface: null, isInteractive: false });
+  await clock.settle();
+  // Spawned first, then the item taken: the owner is that subagent's.
+  await $.tool.call({
+    tool: "Agent",
+    description: "Check muscle strengths per side",
+    prompt: "Work item 83620215: verify the muscles' strengths.",
+  });
+  await $.tool.call({
+    tool: "mcp__roamgate__work_update",
+    item: "83620215",
+    state: "doing",
+  });
+  const taken = sent.filter((each) => each.command === "work").at(-1);
+  expect(taken?.body.spawned).toBe("b0b0b0b0b0");
+  expect(taken?.body.subagent).toBe(undefined);
+  // A change that takes nothing (a title) names none.
+  await $.tool.call({
+    tool: "mcp__roamgate__work_update",
+    item: "83620215",
+    title: "Strengths",
+  });
+  expect(
+    sent.filter((each) => each.command === "work").at(-1)?.body.spawned,
+  ).toBe(undefined);
+
+  // Taken first, then spawned with the item in its prompt: Roamgate is
+  // told at once.
+  await $.tool.call({
+    tool: "mcp__roamgate__work_update",
+    item: "fedcba9876543210",
+    state: "doing",
+  });
+  const before = sent.length;
+  await $.tool.call({
+    tool: "Agent",
+    description: "Gienger release",
+    prompt: "Take item fedcba98 and build the release.",
+  });
+  const told = sent.slice(before).filter((each) => each.command === "work");
+  expect(told).toHaveLength(1);
+  expect(told[0]?.body).toMatchObject({
+    tool: "work_update",
+    spawned: "b0b0b0b0b1",
+  });
+  expect(JSON.parse(String(told[0]?.body.params))).toEqual({
+    item: "fedcba9876543210",
+  });
+});
+
+test("a spawn whose prompt quotes an item's title, as an answer gave it, is that item's", async ($, on) => {
+  const clock = mock.clock(on);
+  session(on, []);
+  registry(on);
+  const sent = workBoard(on, () => ({
+    id: "836202152485da47",
+    title: "Verify the muscles' strengths: per side or both sides?",
+    state: "doing",
+  }));
+  on("tool.call", { tool: "Agent" }, () => ({
+    result: {
+      status: "async_launched",
+      agentId: "a0fe32709116aa469",
+      description: "Check muscle strengths per side",
+      prompt: "",
+      outputFile: "/tmp/out",
+    },
+  }));
+
+  await $.session.start({ cwd: "/work", surface: null, isInteractive: false });
+  await clock.settle();
+  await $.tool.call({ tool: "mcp__roamgate__work_list", item: "83620215" });
+  await $.tool.call({
+    tool: "Agent",
+    description: "Check muscle strengths per side",
+    prompt:
+      'On the work item "Verify the muscles\' strengths: per side or both sides?": check the sources.',
+  });
+  await $.tool.call({
+    tool: "mcp__roamgate__work_update",
+    item: "83620215",
+    owner: { session: "desktop/w4E:p1" },
+  });
+  expect(
+    sent.filter((each) => each.command === "work").at(-1)?.body.spawned,
+  ).toBe("a0fe32709116aa469");
+});

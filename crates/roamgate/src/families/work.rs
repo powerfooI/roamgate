@@ -736,6 +736,17 @@ async fn internal(board: &Board, op: &str, params: &Value) -> Result<Value, RpcE
             } else {
                 By::Agent
             };
+            // The subagent the call comes from, or the one spawned for it.
+            let subagent = [("subagent", false), ("spawned", true)]
+                .into_iter()
+                .find_map(|(key, spawned)| {
+                    params[key].as_str().filter(|id| !id.is_empty()).map(|id| {
+                        roamgate_work::service::CallSubagent {
+                            id: id.to_owned(),
+                            spawned,
+                        }
+                    })
+                });
             let text = roamgate_work::tools::work_tool(
                 service,
                 tool,
@@ -743,6 +754,7 @@ async fn internal(board: &Board, op: &str, params: &Value) -> Result<Value, RpcE
                 caller,
                 address,
                 by,
+                subagent,
             )
             .await
             .map_err(tool_error)?;

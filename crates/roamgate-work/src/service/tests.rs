@@ -516,6 +516,7 @@ fn agent(caller: Option<&str>, address: Option<&str>) -> WorkMeta {
         caller: caller.map(str::to_owned),
         address: address.map(str::to_owned),
         summary: None,
+        subagent: None,
     }
 }
 
@@ -534,9 +535,17 @@ async fn tool(
     caller: &str,
     address: Option<&str>,
 ) -> WorkResult<Value> {
-    work_tool(&kit.service, name, &params, caller, address, By::Agent)
-        .await
-        .map(|answer| answer_json(&answer))
+    work_tool(
+        &kit.service,
+        name,
+        &params,
+        caller,
+        address,
+        By::Agent,
+        None,
+    )
+    .await
+    .map(|answer| answer_json(&answer))
 }
 
 fn has_ws_tag(item: &WorkItem) -> bool {
@@ -1303,6 +1312,115 @@ async fn an_owner_s_session_must_be_one_roamgate_manages_its_task_is_taken_as_gi
         .await
         .unwrap();
     assert_eq!(any.owner.unwrap().session, "x/y:z");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_subagent_s_call_makes_the_item_its_own_and_its_spawner_s_names_the_one_spawned() {
+    let kit = setup();
+    let service = &kit.service;
+    let me = "desktop/w4E:p1";
+    let sub = |id: &str, spawned: bool| {
+        agent(Some("Claude"), Some(me)).with_subagent(Some(CallSubagent {
+            id: id.into(),
+            spawned,
+        }))
+    };
+    let task = |item: &WorkItem| item.owner.as_ref().and_then(|owner| owner.task.clone());
+    // Added doing by a subagent: its session's, the subagent its task.
+    let added = service
+        .add(
+            &p(json!({"title": "Gienger", "state": "doing"})),
+            &sub("a1", false),
+        )
+        .await
+        .unwrap();
+    assert_eq!(added.owner.as_ref().unwrap().session, me);
+    assert_eq!(task(&added).as_deref(), Some("a1"));
+    // Taken (doing) by another subagent of the session: now its.
+    let open = service
+        .add(
+            &p(json!({"title": "Strengths"})),
+            &agent(Some("Claude"), Some(me)),
+        )
+        .await
+        .unwrap();
+    let taken = service
+        .update(
+            &p(json!({"item": open.id, "state": "doing"})),
+            &sub("b2", false),
+        )
+        .await
+        .unwrap();
+    assert_eq!(task(&taken).as_deref(), Some("b2"));
+    // An owner given as the session's own, with no task: the subagent's.
+    let given = service
+        .update(&p(json!({"item": open.id, "owner": me})), &sub("c3", false))
+        .await
+        .unwrap();
+    assert_eq!(task(&given).as_deref(), Some("c3"));
+    // A task given stands; another session's owner is left alone.
+    let other = service
+        .update(
+            &p(json!({"item": open.id, "owner": {"session": "mac/w1:p1"}})),
+            &sub("d4", false),
+        )
+        .await
+        .unwrap();
+    assert_eq!(task(&other), None);
+    let theirs = service
+        .update(
+            &p(json!({"item": open.id, "state": "doing"})),
+            &sub("e5", false),
+        )
+        .await
+        .unwrap();
+    assert_eq!(theirs.owner.as_ref().unwrap().session, "mac/w1:p1");
+    assert_eq!(task(&theirs), None);
+    // A subagent's other changes (a title) take nothing.
+    let titled = service
+        .update(
+            &p(json!({"item": added.id, "title": "Gienger, half twist"})),
+            &sub("f6", false),
+        )
+        .await
+        .unwrap();
+    assert_eq!(task(&titled).as_deref(), Some("a1"));
+    // The main loop, its mod having seen a subagent spawned for an item it
+    // owns: that subagent's, with no other change; not another's item.
+    let mine = service
+        .add(
+            &p(json!({"title": "Mine", "state": "doing"})),
+            &agent(Some("Claude"), Some(me)),
+        )
+        .await
+        .unwrap();
+    assert_eq!(task(&mine), None);
+    let spawned = service
+        .update(&p(json!({"item": mine.id})), &sub("g7", true))
+        .await
+        .unwrap();
+    assert_eq!(task(&spawned).as_deref(), Some("g7"));
+    let not_mine = service
+        .update(&p(json!({"item": open.id})), &sub("h8", true))
+        .await
+        .unwrap();
+    assert_eq!(task(&not_mine), None);
+    // Through the tool, as the socket gives it.
+    let answer = work_tool(
+        service,
+        "work_update",
+        &json!({"item": mine.id, "state": "doing"}),
+        "Claude",
+        Some(me),
+        By::Agent,
+        Some(CallSubagent {
+            id: "i9".into(),
+            spawned: false,
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(answer_json(&answer)["item"]["owner_task"], "i9");
 }
 
 #[tokio::test(start_paused = true)]
@@ -2530,9 +2648,17 @@ async fn the_tools_take_an_ask_and_answers_list_them_and_say_how_to_give_one() {
         .contains("invalid work_update")
     );
     let help: Value = serde_json::from_str(
-        &work_tool(&kit.service, "help", &json!({}), "Claude", None, By::Agent)
-            .await
-            .unwrap(),
+        &work_tool(
+            &kit.service,
+            "help",
+            &json!({}),
+            "Claude",
+            None,
+            By::Agent,
+            None,
+        )
+        .await
+        .unwrap(),
     )
     .unwrap();
     let update = help["tools"]

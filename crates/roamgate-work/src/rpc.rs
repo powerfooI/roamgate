@@ -19,6 +19,7 @@ fn meta_of(params: &Params) -> WorkMeta {
             by: By::Agent,
             caller: None,
             address: None,
+            subagent: None,
             summary: params
                 .get("summary")
                 .and_then(Value::as_str)

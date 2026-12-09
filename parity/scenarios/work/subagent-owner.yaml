@@ -1,0 +1,165 @@
+name: a subagent's Work call makes the item its own; the main loop's names the subagent it spawned
+family: work
+description: >
+  The Claude mod says which subagent of the pane's session makes a Work
+  call (subagent), or which one the main loop spawned for the item
+  (spawned). An item the subagent adds or moves to doing is owned by the
+  pane's session with that subagent as its task; an owner given as the
+  session's own gets the task; an item the session owns gets the task the
+  main loop's spawned names; another session's item is left alone.
+platforms: [linux, macos]
+server:
+  herdr:
+    workspaces: [{ workspace_id: w1, label: Roamgate work }]
+    panes:
+      - { pane_id: p1, workspace_id: w1, cwd: /work, agent: claude }
+      - { pane_id: p2, workspace_id: w1, cwd: /work, agent: claude }
+    agents:
+      - {
+          pane_id: p1,
+          agent: claude,
+          agent_status: idle,
+          agent_session:
+            {
+              source: claude,
+              agent: claude,
+              kind: id,
+              value: 11111111-2222-4333-8444-555555555555,
+            },
+        }
+      - {
+          pane_id: p2,
+          agent: claude,
+          agent_status: idle,
+          agent_session:
+            {
+              source: claude,
+              agent: claude,
+              kind: id,
+              value: 21111111-2222-4333-8444-555555555555,
+            },
+        }
+steps:
+  - expect_log:
+      { contains: "the Claude mod hub runs in the Rust core", within_ms: 10000 }
+  - login: {}
+  - connect: {}
+  # Added doing by a subagent: the session's, the subagent its task.
+  - agent: work
+    body:
+      {
+        tool: work_add,
+        pane: p1,
+        subagent: a1b2c3d4e5f60718,
+        params: '{"title": "Gienger", "state": "doing"}',
+      }
+    expect:
+      status: 200
+      json:
+        result:
+          item: { owner_session: "{{re:/p1$}}", owner_task: a1b2c3d4e5f60718 }
+  # An open item the main loop added: no owner, then taken by a subagent.
+  - agent: work
+    body: { tool: work_add, pane: p1, params: '{"title": "Muscle strengths"}' }
+    expect:
+      { status: 200, json: { result: { item: { owner_task: "{{absent}}" } } } }
+    save: { open: /json/result/item/id }
+  - agent: work
+    body:
+      {
+        tool: work_update,
+        pane: p1,
+        subagent: b2c3d4e5f6071829,
+        params: '{"item": "${open}", "state": "doing"}',
+      }
+    expect:
+      status: 200
+      json:
+        result:
+          item:
+            {
+              state: doing,
+              owner_session: "{{re:/p1$}}",
+              owner_task: b2c3d4e5f6071829,
+            }
+    save: { me: /json/result/item/owner_session }
+  # The owner given as the session's own, with no task: the subagent's.
+  - agent: work
+    body:
+      {
+        tool: work_update,
+        pane: p1,
+        subagent: c3d4e5f607182930,
+        params: '{"item": "${open}", "owner": {"session": "${me}"}}',
+      }
+    expect:
+      {
+        status: 200,
+        json: { result: { item: { owner_task: c3d4e5f607182930 } } },
+      }
+  # The main loop owns an item (doing, no task); its mod saw a subagent
+  # spawned for it: the item is that subagent's.
+  - agent: work
+    body:
+      {
+        tool: work_add,
+        pane: p1,
+        params: '{"title": "The hall", "state": "doing"}',
+      }
+    expect:
+      {
+        status: 200,
+        json:
+          {
+            result:
+              { item: { owner_session: "${me}", owner_task: "{{absent}}" } },
+          },
+      }
+    save: { mine: /json/result/item/id }
+  - agent: work
+    body:
+      {
+        tool: work_update,
+        pane: p1,
+        spawned: d4e5f60718293041,
+        params: '{"item": "${mine}"}',
+      }
+    expect:
+      {
+        status: 200,
+        json: { result: { item: { owner_task: d4e5f60718293041 } } },
+      }
+  # Another session's item: a subagent of p1 moving it to doing takes nothing.
+  - agent: work
+    body:
+      {
+        tool: work_add,
+        pane: p2,
+        params: '{"title": "Theirs", "state": "doing"}',
+      }
+    expect:
+      {
+        status: 200,
+        json: { result: { item: { owner_session: "{{re:/p2$}}" } } },
+      }
+    save: { theirs: /json/result/item/id }
+  - agent: work
+    body:
+      {
+        tool: work_update,
+        pane: p1,
+        subagent: e5f6071829304152,
+        params: '{"item": "${theirs}", "state": "doing"}',
+      }
+    expect:
+      {
+        status: 200,
+        json:
+          {
+            result:
+              {
+                item:
+                  { owner_session: "{{re:/p2$}}", owner_task: "{{absent}}" },
+              },
+          },
+      }

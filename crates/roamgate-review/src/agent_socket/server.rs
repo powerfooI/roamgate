@@ -1284,6 +1284,8 @@ impl AgentSocket {
                 "paneId": form.get("pane").unwrap_or(""),
                 "workspaceId": form.get("workspace").unwrap_or(""),
                 "agent": roamgate_agents::js::trim(form.get("agent").unwrap_or("")),
+                "subagent": roamgate_agents::js::trim(form.get("subagent").unwrap_or("")),
+                "spawned": roamgate_agents::js::trim(form.get("spawned").unwrap_or("")),
                 "tool": tool,
                 "params": params,
             })

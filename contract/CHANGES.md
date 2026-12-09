@@ -6,6 +6,21 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.99
+
+inventory: 02ddb31452af2a5e26b6ed567cf3d22c4acbad9fd52d5a0e69f0da11ef4b34fe
+
+A Work item a subagent works shows that subagent.
+
+- agent socket `work`: gains `subagent` (the agent id of the pane
+  session's subagent making the call, which the Claude mod reads from the
+  tool call's loop) and `spawned` (the subagent the main loop spawned
+  whose prompt names the item). work_add and work_update give an owner of
+  the pane's own session with no task that subagent as its `task`; an item
+  moved to doing, nobody's or the session's, becomes `{session, task}`;
+  with `spawned`, an item the session owns gets the task with no other
+  change. Family: work.
+
 ## 1.98
 
 inventory: 02ddb31452af2a5e26b6ed567cf3d22c4acbad9fd52d5a0e69f0da11ef4b34fe

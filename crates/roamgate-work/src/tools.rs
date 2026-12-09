@@ -9,7 +9,7 @@ use serde_json::{Map, Value, json};
 use roamgate_claude::{ToolCallError, table};
 
 use crate::model::{By, REVIEW_USER, ReviewThread, WorkDoneRule, WorkItem, WorkProject};
-use crate::service::{Boards, WorkAdded, WorkMeta, WorkService};
+use crate::service::{Boards, CallSubagent, WorkAdded, WorkMeta, WorkService};
 use crate::shared::{
     describe_work_link, describe_work_owner, work_ask_of, work_description_thread, work_done_when,
 };
@@ -341,7 +341,8 @@ fn line_of(service: &WorkService, item: &WorkItem) -> Value {
 /// One of the board's tools for an agent session: `caller` names it in
 /// what the user is told ("Claude in roamgate"). Answers JSON after the
 /// line saying what in it other people wrote. `by: User`: the user's own
-/// change, made for them (the voice companion).
+/// change, made for them (the voice companion). `subagent`: the subagent
+/// of the session the call is for (an item it takes is its).
 pub async fn work_tool(
     service: &WorkService,
     tool: &str,
@@ -349,6 +350,7 @@ pub async fn work_tool(
     caller: &str,
     address: Option<&str>,
     by: By,
+    subagent: Option<CallSubagent>,
 ) -> WorkResult<String> {
     let work = table("work");
     if tool == "help" {
@@ -361,7 +363,7 @@ pub async fn work_tool(
     let meta = if by == By::User {
         WorkMeta::user()
     } else {
-        WorkMeta::agent(caller, address.map(str::to_owned))
+        WorkMeta::agent(caller, address.map(str::to_owned)).with_subagent(subagent)
     };
     match tool {
         "work_list" => {
@@ -497,7 +499,7 @@ pub async fn work_user_tool(
         )));
     }
     if !WORK_USER_OWN.contains(&tool) {
-        return work_tool(service, tool, params, "", None, By::User).await;
+        return work_tool(service, tool, params, "", None, By::User, None).await;
     }
     table("voice-work").check(tool, params).map_err(refusal)?;
     let mut input: Params = params.as_object().cloned().unwrap_or_default();

@@ -7,6 +7,8 @@ import {
 } from "./client.ts";
 import {
   identityBody,
+  itemTitles,
+  namesItem,
   openedText,
   ROAMGATE_TOOLS,
   type RoamgateTool,
@@ -21,6 +23,7 @@ import {
   toolArguments,
   toolRequest,
   toolResultText,
+  untaskedItem,
   waitingText,
 } from "./tools.ts";
 
@@ -111,6 +114,26 @@ const asks = new Map<
 >();
 /** Questions being asked. */
 let questions = 0;
+/**
+ * How long a subagent the main loop spawned and an item it gave itself
+ * stay linkable: the owner set right after the spawn, or right before.
+ */
+const SPAWN_LINK_MS = 30 * 60_000;
+/** The main loop's Agent spawns: the agent's id, what it was told, when. */
+const spawns: { agentId: string; text: string; at: number }[] = [];
+/** Items the main loop's Work calls left owned with no task, and when. */
+const untasked = new Map<string, number>();
+/** The titles of the items the main loop's Work calls answered, by id. */
+const titles = new Map<string, string>();
+/** The most titles kept: the oldest go first. */
+const TITLES_MAX = 500;
+
+/** The title of the item `ref` names, when one known item has it. */
+function titleOf(ref: string): string | undefined {
+  const wanted = ref.toLowerCase();
+  const found = [...titles].filter(([id]) => id.startsWith(wanted));
+  return found.length === 1 ? found[0]?.[1] : undefined;
+}
 let blocked = false;
 let blockTimer: { cancel(): void } | null = null;
 
@@ -354,6 +377,7 @@ async function callTool(
   $: EngineInterface,
   tool: RoamgateTool,
   input: Record<string, unknown>,
+  agentId: string | undefined,
 ) {
   let call: { command: string; body: ToolBody };
   try {
@@ -363,11 +387,100 @@ async function callTool(
       return { deny: `${tool.name}: ${error.message}` };
     throw error;
   }
+  const work = tool.command === "work";
+  // The calls that give an item an owner or a state.
+  const taking = tool.name === "work_update" || tool.name === "work_add";
+  const now = work ? await $.clock.now() : 0;
+  if (work && agentId !== undefined) {
+    // A subagent's call: an item it takes is its (the owner's task).
+    call.body.subagent = agentId;
+  } else if (taking) {
+    const spawned = spawnedFor(input, now);
+    if (spawned) call.body.spawned = spawned;
+  }
   try {
-    return { result: toolResultText(await send($, call.command, call.body)) };
+    const answer = await send($, call.command, call.body);
+    if (work && agentId === undefined)
+      for (const [id, title] of itemTitles(answer)) {
+        titles.delete(id);
+        titles.set(id, title);
+        if (titles.size > TITLES_MAX)
+          titles.delete(titles.keys().next().value ?? "");
+      }
+    if (taking && agentId === undefined && !call.body.spawned) {
+      const item = untaskedItem(answer);
+      if (item) untasked.set(item.id, now);
+    }
+    return { result: toolResultText(answer) };
   } catch (error) {
     if (error instanceof NotRunning) return { deny: error.message };
     return { deny: `Roamgate: ${messageOf(error)}` };
+  }
+}
+
+/**
+ * The subagent the main loop spawned for the item a Work call takes (state
+ * or owner given): the one recent spawn whose description or prompt names
+ * it (its id, or its title as an answer gave it); none when none does, or
+ * several.
+ */
+function spawnedFor(
+  input: Record<string, unknown>,
+  now: number,
+): string | undefined {
+  if (input.state === undefined && input.owner === undefined) return;
+  if (typeof input.item !== "string") return;
+  const ref = input.item;
+  const found = new Set(
+    spawns
+      .filter((each) => now - each.at <= SPAWN_LINK_MS)
+      .filter((each) => namesItem(each.text, ref, titleOf(ref)))
+      .map((each) => each.agentId),
+  );
+  return found.size === 1 ? [...found][0] : undefined;
+}
+
+/**
+ * The main loop spawned a subagent: kept, so the owner given after it names
+ * it; and the items it gave itself just before, named in the prompt, become
+ * the subagent's at once (Roamgate checks the owner is this session).
+ */
+async function spawnSeen(
+  $: EngineInterface,
+  input: Record<string, unknown>,
+  answered: unknown,
+): Promise<void> {
+  const result =
+    answered && typeof answered === "object"
+      ? (answered as { result?: unknown }).result
+      : undefined;
+  const agentId =
+    result && typeof result === "object"
+      ? (result as { agentId?: unknown }).agentId
+      : undefined;
+  if (typeof agentId !== "string" || !agentId) return;
+  const now = await $.clock.now();
+  const text = `${String(input.description ?? "")}\n${String(input.prompt ?? "")}`;
+  while (spawns.length && now - (spawns[0]?.at ?? now) > SPAWN_LINK_MS)
+    spawns.shift();
+  spawns.push({ agentId, text, at: now });
+  for (const [item, at] of untasked) {
+    if (now - at > SPAWN_LINK_MS) {
+      untasked.delete(item);
+      continue;
+    }
+    if (!namesItem(text, item, titles.get(item))) continue;
+    untasked.delete(item);
+    try {
+      await send($, "work", {
+        ...identityBody(await toolIdentity($)),
+        tool: "work_update",
+        params: JSON.stringify({ item }),
+        spawned: agentId,
+      });
+    } catch (error) {
+      debug($, `item ${item} not given to ${agentId}: ${messageOf(error)}`);
+    }
   }
 }
 
@@ -709,14 +822,20 @@ export const register: Register = (on) => {
   on("tool.call", async ($, e, next) => {
     // Roamgate's own tools: answered here, one request each.
     const tool = served.get(e.tool);
-    if (tool) return callTool($, tool, toolArguments(e));
+    if (tool) return callTool($, tool, toolArguments(e), e.agentId);
     const question = client !== null && e.tool === "AskUserQuestion";
     if (question) {
       questions += 1;
       settleBlocked($);
     }
     try {
-      return await next(e);
+      const answered = await next(e);
+      // The main loop's subagent: the Work items it is for name it.
+      if (e.tool === "Agent" && e.agentId === undefined)
+        await spawnSeen($, e as Record<string, unknown>, answered).catch(
+          (error) => debug($, `spawn not noted: ${messageOf(error)}`),
+        );
+      return answered;
     } finally {
       if (question) questions = Math.max(0, questions - 1);
       // Ran, refused or aborted: whatever its ask was, it is over.

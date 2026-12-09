@@ -72,6 +72,20 @@ pub struct WorkMeta {
     /// The agent's session address: its own items need no telling.
     pub address: Option<String>,
     pub summary: Option<String>,
+    /// The subagent of that session the call is for: the one making it,
+    /// or the one its mod saw spawned to work the item.
+    pub subagent: Option<CallSubagent>,
+}
+
+/// A subagent a session's call names (the Claude mod's `subagent` and
+/// `spawned` fields).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CallSubagent {
+    /// Its agent id, as the session's tasks name it.
+    pub id: String,
+    /// The main loop made the call: its mod found this subagent spawned
+    /// with the item named in its prompt.
+    pub spawned: bool,
 }
 
 impl WorkMeta {
@@ -81,6 +95,7 @@ impl WorkMeta {
             caller: None,
             address: None,
             summary: None,
+            subagent: None,
         }
     }
 
@@ -90,11 +105,56 @@ impl WorkMeta {
             caller: Some(caller.into()),
             address,
             summary: None,
+            subagent: None,
         }
+    }
+
+    /// The same, for that subagent of the session.
+    pub fn with_subagent(mut self, subagent: Option<CallSubagent>) -> Self {
+        self.subagent = subagent.filter(|subagent| !subagent.id.is_empty());
+        self
     }
 
     fn is_agent(&self) -> bool {
         self.by == By::Agent
+    }
+
+    /// The subagent's id, when the call is an agent session's with one.
+    fn subagent_task(&self) -> Option<(&str, &CallSubagent)> {
+        if !self.is_agent() {
+            return None;
+        }
+        Some((self.address.as_deref()?, self.subagent.as_ref()?))
+    }
+
+    /// An owner the call gives: its own session's, with no task, is its
+    /// subagent's.
+    fn with_task(&self, mut owner: WorkOwner) -> WorkOwner {
+        if let Some((address, subagent)) = self.subagent_task()
+            && owner.session == address
+            && owner.task.as_deref().is_none_or(str::is_empty)
+        {
+            owner.task = Some(subagent.id.clone());
+        }
+        owner
+    }
+
+    /// The owner an item gets from a call that names no owner: its
+    /// subagent's, when it takes the item (doing) or, spawned for it, works
+    /// an item the session owns. None when the call changes no owner.
+    fn takes(&self, before: &WorkItem, next: &WorkItem, state_given: bool) -> Option<WorkOwner> {
+        let (address, subagent) = self.subagent_task()?;
+        let own = before.owner.as_ref().map(|owner| owner.session.as_str());
+        let taken = state_given && next.state == "doing" && own.is_none_or(|own| own == address);
+        let spawned = subagent.spawned && own == Some(address) && next.state != "done";
+        if !(taken || spawned) {
+            return None;
+        }
+        let owner = WorkOwner {
+            session: address.to_owned(),
+            task: Some(subagent.id.clone()),
+        };
+        (before.owner.as_ref() != Some(&owner)).then_some(owner)
     }
 }
 
@@ -1169,10 +1229,10 @@ impl WorkService {
         }
         let address = meta.address.as_deref()?;
         parse_agent_address(address)?;
-        Some(WorkOwner {
+        Some(meta.with_task(WorkOwner {
             session: address.to_owned(),
             task: None,
-        })
+        }))
     }
 
     /// The owner an item gets when given none: the project's coordinator,
@@ -1374,6 +1434,7 @@ impl WorkService {
         };
         let given_owner = parse_work_owner(params.get("owner"))?;
         self.assert_owner_known(given_owner.as_ref()).await?;
+        let given_owner = given_owner.map(|owner| meta.with_task(owner));
         let given_owner = given_owner.or_else(|| Self::adder_owns(&state, meta));
         let owner = Self::owner_for(&project, &state, given_owner);
         let (text, images) = Self::parse_add_text(params)?;
@@ -1554,7 +1615,7 @@ impl WorkService {
             change.insert("tags".into(), json!(next.tags));
         }
         if params.contains_key("owner") {
-            let owner = parse_work_owner(params.get("owner"))?;
+            let owner = parse_work_owner(params.get("owner"))?.map(|owner| meta.with_task(owner));
             if let Some(owner) = &owner
                 && Some(&owner.session) != before.owner.as_ref().map(|owner| &owner.session)
             {
@@ -1564,6 +1625,10 @@ impl WorkService {
             if owner != before.owner {
                 change.insert("owner".into(), json!(owner));
             }
+        } else if let Some(owner) = meta.takes(&before, &next, given(params.get("state"))) {
+            // The caller's own session: known.
+            change.insert("owner".into(), json!(owner));
+            next.owner = Some(owner);
         }
         if params.contains_key("links") {
             next.links = merge_work_links(&[], &parse_work_links(params.get("links"))?);
@@ -2292,6 +2357,7 @@ impl WorkService {
         let meta = WorkMeta {
             by: By::Agent,
             caller: None,
+            subagent: None,
             address: Some(session.to_owned()),
             summary: Some(format!(
                 "The coordinator took \"{}\", nobody's, with its comments",
@@ -2502,6 +2568,7 @@ impl WorkService {
             let agent = |summary: String| WorkMeta {
                 by: By::Agent,
                 caller: None,
+                subagent: None,
                 address: None,
                 summary: Some(summary),
             };
