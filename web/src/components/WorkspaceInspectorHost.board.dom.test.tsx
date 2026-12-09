@@ -76,6 +76,7 @@ if (
     view: View;
     expanded?: boolean;
     workForYou?: number;
+    workForYouAll?: number;
   }) {
     let view = options.view;
     const views: View[] = [];
@@ -101,6 +102,9 @@ if (
                 expanded: options.expanded ?? false,
               } as Props["state"],
               workForYou: options.workForYou ?? 0,
+              ...(options.workForYouAll !== undefined
+                ? { workForYouAll: options.workForYouAll }
+                : {}),
               onViewChange: (next) => {
                 views.push(next);
                 view = next;
@@ -203,6 +207,49 @@ if (
       expect(full.calls).toEqual(["aside"]);
     } finally {
       await full.unmount();
+    }
+  });
+
+  test("the Work tab wears the For you count of the board shown, the tooltip every board's", async () => {
+    // A board with one item for the user, forty on every board.
+    const small = await mountInspector({
+      view: "files",
+      workForYou: 1,
+      workForYouAll: 40,
+    });
+    try {
+      const work = small.tab("Work");
+      expect(
+        work.querySelector(".workspace-inspector-count")?.textContent,
+      ).toBe("1");
+      expect(work.title).toContain("1 for you here, 40 on all boards");
+      expect(work.getAttribute("aria-description")).toBe(
+        "1 for you here, 40 on all boards",
+      );
+    } finally {
+      await small.unmount();
+    }
+    // Nothing here, some elsewhere: no badge, the tooltip says where.
+    const none = await mountInspector({
+      view: "files",
+      workForYou: 0,
+      workForYouAll: 40,
+    });
+    try {
+      const work = none.tab("Work");
+      expect(work.querySelector(".workspace-inspector-count")).toBeNull();
+      expect(work.title).toContain("0 for you here, 40 on all boards");
+    } finally {
+      await none.unmount();
+    }
+    // The board is every board: the count alone.
+    const all = await mountInspector({ view: "files", workForYou: 3 });
+    try {
+      expect(all.tab("Work").getAttribute("aria-description")).toBe(
+        "3 for you",
+      );
+    } finally {
+      await all.unmount();
     }
   });
 

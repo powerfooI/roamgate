@@ -9,6 +9,7 @@ import {
 import { bridge, type ConnectionSummary } from "./api";
 import type { FileLink } from "./reviewFileLinks";
 import { TASK_NOTIFICATION_ACTIVATE_EVENT } from "./taskNotifications";
+import { workCounts } from "./workScope";
 
 /**
  * The Work board for the page: `bridge.work.*`, machine-wide. The server
@@ -140,9 +141,9 @@ export function useWorkBoard(): {
   };
 }
 
-/** The For you items of the board as last read: the badge's count. */
+/** The For you items of every board as last read: the badge's tooltip. */
 export function workForYouCount(board: WorkBoard | null = latest): number {
-  return board ? board.items.filter((item) => item.state === "you").length : 0;
+  return board ? workCounts(board.items).forYou : 0;
 }
 
 /**
@@ -150,15 +151,17 @@ export function workForYouCount(board: WorkBoard | null = latest): number {
  * chat's items): read once the socket is up, then kept by the pushes,
  * through `select`. Off when not `enabled`: nothing read.
  */
-function useWorkBoardCount(
-  select: (board: WorkBoard | null) => number,
+export function useWorkBoardCount<T = number>(
+  select: (board: WorkBoard | null) => T,
   enabled: boolean,
   /** Read again when mounted, though read already (the badge: once). */
   fresh: boolean,
-): number {
+  /** What it is when not `enabled`. */
+  off: T = 0 as T,
+): T {
   const selectRef = useRef(select);
   selectRef.current = select;
-  const [, setCount] = useState(() => (enabled ? select(latest) : 0));
+  const [, setCount] = useState(() => (enabled ? select(latest) : off));
   useEffect(() => {
     if (!enabled) return;
     follow();
@@ -177,12 +180,7 @@ function useWorkBoardCount(
       offStatus();
     };
   }, [enabled, fresh]);
-  return enabled ? select(latest) : 0;
-}
-
-/** The For you count for a badge (the phone menu's Work entry). */
-export function useWorkForYouCount(enabled = true): number {
-  return useWorkBoardCount(workForYouCount, enabled, true);
+  return enabled ? select(latest) : off;
 }
 
 /** The live items a session owns (its subagents' too), by its address. */

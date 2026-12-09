@@ -1,6 +1,11 @@
-import { type WorkBoard, workProjectFamily } from "../../shared/work";
+import type { WorkBoard } from "../../shared/work";
 import type { Pane, Workspace } from "./types";
-import { projectForWorkspace, type WorkWorkspace } from "./workScope";
+import {
+  projectForWorkspace,
+  type WorkWorkspace,
+  workCounts,
+  workScopeItems,
+} from "./workScope";
 
 /**
  * Option-K on the Work board: the switcher lists workspaces, each with
@@ -44,14 +49,9 @@ export function workSwitchLine(
     projectForWorkspace(workspace, board.projects) ??
     board.projects.find((each) => each.name === name);
   if (!project) return `${workspace.label}: no item yet`;
-  const family = workProjectFamily(board.projects, project.id);
-  let open = 0;
-  let forYou = 0;
-  for (const item of board.items) {
-    if (!family.includes(item.project) || item.state === "done") continue;
-    open++;
-    if (item.state === "you") forYou++;
-  }
+  const { open, forYou } = workCounts(
+    workScopeItems(board.items, board.projects, project.id),
+  );
   return [
     project.name,
     `${open} open`,

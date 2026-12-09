@@ -29,9 +29,9 @@ if (process.env.ROAMGATE_APP_WORK_PHONE_TEST !== "1") {
   await installAppReviewDom("http://localhost/?layout=mobile");
   const React = await import("react");
   const { bridge } = await import("./api");
-  const item = (id: string, state: string) => ({
+  const item = (id: string, state: string, project = "roamgate") => ({
     id,
-    project: "roamgate",
+    project,
     title: `Item ${id}`,
     state,
     tags: ["reviews"],
@@ -48,11 +48,21 @@ if (process.env.ROAMGATE_APP_WORK_PHONE_TEST !== "1") {
         roots: [{ connectionId: "local", path: "/repo/r1" }],
         done: { kind: "deployed" },
       },
+      {
+        id: "gim",
+        name: "gim",
+        roots: [{ connectionId: "local", path: "/elsewhere/gim" }],
+        done: { kind: "deployed" },
+      },
     ],
     items: [
       item("1111111111111111", "you"),
       item("2222222222222222", "you"),
       item("3333333333333333", "doing"),
+      // Another board's: not this workspace's badge, its tooltip's total.
+      item("4444444444444444", "you", "gim"),
+      item("5555555555555555", "you", "gim"),
+      item("6666666666666666", "you", "gim"),
     ],
   };
   let workPushes: ((push: unknown) => void)[] = [];
@@ -100,7 +110,9 @@ if (process.env.ROAMGATE_APP_WORK_PHONE_TEST !== "1") {
       expect(labels.indexOf("Reviews")).toBe(labels.indexOf("Work") + 1);
       expect(work().querySelector("svg")).not.toBeNull();
       expect(work().querySelector(".mobile-nav-badge")?.textContent).toBe("2");
-      expect(work().getAttribute("aria-description")).toBe("2 for you");
+      expect(work().getAttribute("aria-description")).toBe(
+        "2 for you here, 5 on all boards",
+      );
 
       await app.click(work());
       await app.settle(100);

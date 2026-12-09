@@ -76,7 +76,8 @@ import {
 } from "./workOpen";
 import { workSwitchLine, workWorkspaceOf } from "./workSwitcher";
 import { watchReviewHash } from "./reviewOpenAt";
-import { latestWorkBoard, useWorkForYouCount } from "./work";
+import { latestWorkBoard } from "./work";
+import { useWorkBadge, workBadgeTitle } from "./workBadge";
 import {
   CompanionChip,
   CompanionStrip,
@@ -1909,8 +1910,12 @@ export default function App() {
   const inspectorStateRef = useRef<WorkspaceInspectorState | null>(null);
   /** The Work tab shows: Option-K switches its board then. */
   const workTabShownRef = useRef(false);
-  /** The Work items for you: the phone's Work entry and the Work tab wear it. */
-  const workForYou = useWorkForYouCount(mobile || !!inspectorState?.open);
+  /**
+   * The Work items for you on the board the workspace shows, and on every
+   * board: the phone's Work entry and the Work tab wear it.
+   */
+  const workBadge = useWorkBadge(mobile || !!inspectorState?.open);
+  const workForYou = workBadge.here;
   const resourceUiKey = connectionClientScopeKey(
     connectionClient,
     "resource-ui",
@@ -6512,9 +6517,7 @@ export default function App() {
             className={mobileView === "work" ? "active" : ""}
             title={shortcutTitle("Work", "work.board")}
             aria-label="Open the Work board"
-            aria-description={
-              workForYou > 0 ? `${workForYou} for you` : undefined
-            }
+            aria-description={workBadgeTitle(workBadge)}
             onClick={() => {
               setMobileMoreOpen(false);
               openWork();
@@ -7213,6 +7216,7 @@ export default function App() {
                       onShowReviews={openLocalReviews}
                       onBack={clearInspectorDetail}
                       workForYou={workForYou}
+                      workForYouAll={workBadge.all}
                       onStepAside={stepInspectorAside}
                     />
                   </Suspense>

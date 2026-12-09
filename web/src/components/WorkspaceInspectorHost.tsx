@@ -146,6 +146,7 @@ import {
   InspectorHeaderSlotContext,
 } from "./inspectorHeaderSlot";
 import { useLayoutPreferences } from "../layoutPreferences";
+import { workBadgeTitle } from "../workBadge";
 import "./WorkspaceInspectorHost.css";
 
 const DiffContentView = lazyWithReload("diff-content-view", () =>
@@ -307,6 +308,7 @@ export function WorkspaceInspectorHost({
   onShowReviews,
   onBack,
   workForYou = 0,
+  workForYouAll = workForYou,
   onStepAside,
 }: {
   state: WorkspaceInspectorState;
@@ -386,8 +388,13 @@ export function WorkspaceInspectorHost({
   /** `:reviews` in Changes: the board's Local reviews. */
   onShowReviews?: () => void;
   onBack: () => void;
-  /** The Work items waiting on the user, in every project: the Work tab's badge. */
+  /**
+   * The Work items waiting on the user on the board the workspace shows
+   * (its project and subprojects): the Work tab's badge.
+   */
   workForYou?: number;
+  /** The Work items waiting on the user on every board: its tooltip says so. */
+  workForYouAll?: number;
   /**
    * The board opened a session, a workspace or a review: the inspector,
    * filling the window or a phone's screen, steps aside (hidden, the focus
@@ -399,6 +406,8 @@ export function WorkspaceInspectorHost({
   // Its views load again once the connection is back.
   const connectionClient = useLiveClient(givenClient);
   const hostRef = useRef<HTMLElement | null>(null);
+  /** The Work tab's badge in words: here, and on every board. */
+  const workTitle = workBadgeTitle({ here: workForYou, all: workForYouAll });
   const [fileTabs, setFileTabs] = useState(() =>
     readResourceFileTabs(roamgateLocalStorage, state.scope),
   );
@@ -1624,6 +1633,9 @@ export function WorkspaceInspectorHost({
                     icon: <Icon size={15} />,
                     checked: state.view === view,
                     ...(count ? { count } : {}),
+                    ...(view === "work" && workTitle
+                      ? { title: workTitle }
+                      : {}),
                     ...(view === "history" && !historyAvailable
                       ? {
                           disabled: state.view !== view,
@@ -1670,12 +1682,19 @@ export function WorkspaceInspectorHost({
                         ? historyAvailable
                           ? "Agent history"
                           : "Select an active agent pane to view history"
-                        : tab.shortcut
-                          ? shortcutTitle(tab.label, tab.shortcut)
-                          : tab.label
+                        : [
+                            tab.shortcut
+                              ? shortcutTitle(tab.label, tab.shortcut)
+                              : tab.label,
+                            view === "work" ? workTitle : undefined,
+                          ]
+                            .filter(Boolean)
+                            .join("\n")
                     }
-                    {...(view === "work" && badge
-                      ? { "aria-description": `${badge} for you` }
+                    {...(view === "work" && workTitle
+                      ? {
+                          "aria-description": workTitle,
+                        }
                       : {})}
                     disabled={unavailable}
                     onClick={() => {

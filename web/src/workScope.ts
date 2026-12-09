@@ -251,6 +251,35 @@ export function rememberWorkScope(
   return next;
 }
 
+/**
+ * The items a scope's board shows: its project's and its subprojects'
+ * (every item for null, all projects).
+ */
+export function workScopeItems<T extends Pick<WorkItem, "project">>(
+  items: readonly T[],
+  projects: readonly Pick<WorkProject, "id" | "parent">[],
+  scope: WorkScope,
+): readonly T[] {
+  if (!scope) return items;
+  const family = workProjectFamily(projects, scope);
+  return items.filter((item) => family.includes(item.project));
+}
+
+/** The items' counts as a board's head says them: For you, and open. */
+export function workCounts(items: readonly Pick<WorkItem, "state">[]): {
+  forYou: number;
+  open: number;
+} {
+  let forYou = 0;
+  let open = 0;
+  for (const item of items) {
+    if (item.state === "done") continue;
+    open++;
+    if (item.state === "you") forYou++;
+  }
+  return { forYou, open };
+}
+
 /** The tags of the items, most used first, then by name. */
 export function workTagCounts(
   items: readonly WorkItem[],

@@ -137,11 +137,8 @@ import { MrReviewsSettingsView } from "./MrReviewsSettings";
 import { BoardCard, BoardUndoToast } from "./BoardCard";
 import { ShortcutHelp } from "./ShortcutHelp";
 import type { WorkOpen } from "../workOpen";
-import {
-  type BoardCloseOptions,
-  useWorkMode,
-  useWorkWorkspace,
-} from "./WorkBoard";
+import { type BoardCloseOptions, useWorkMode } from "./WorkBoard";
+import { useWorkWorkspace } from "../workBadge";
 import "./AssistantPanel.css";
 import "./AssistantTasks.css";
 import "./AgentTasksSheet.css";

@@ -62,7 +62,6 @@ import {
   type WorkState,
   workDescriptionThread,
   workDoneWhen,
-  workProjectFamily,
   workQueryWithTag,
   workTagCompletions,
   workTagLabel,
@@ -95,8 +94,6 @@ import {
   REVIEW_KEY_SEQUENCES,
 } from "../reviewNavigation";
 import {
-  shallowEqual,
-  type State,
   store,
   TASK_NOTIFICATION_ACTIVATE_EVENT,
   useStoreSelector,
@@ -116,6 +113,7 @@ import {
   workFileOpen,
   workFileWorkspace,
 } from "../work";
+import { showWorkBoardScope, useWorkWorkspace } from "../workBadge";
 import { openWorkspaceList, type WorkAddDraft } from "../workOpen";
 import { useFlash, useHorizontalSwipe } from "../useHorizontalSwipe";
 import {
@@ -133,9 +131,10 @@ import {
   rememberWorkScope,
   rememberWorkWide,
   type WorkScope,
-  type WorkWorkspace,
   workScopeFor,
   workspaceScopeKey,
+  workCounts,
+  workScopeItems,
   workTagCounts,
   workWorkspaceFilter,
   isCoordinatorWorkspace,
@@ -198,32 +197,6 @@ const WORK_KEY_SEQUENCES: ReadonlySet<string> = new Set([
   "zf",
 ]);
 
-/** The focused workspace, its panes' directories and ids as lines. */
-type WorkWorkspaceSelection = Omit<WorkWorkspace, "cwds" | "paneIds"> & {
-  cwds: string;
-  paneIds: string;
-};
-
-function selectWorkWorkspace(state: State): WorkWorkspaceSelection | null {
-  const workspace = state.workspaces.find((each) => each.focused);
-  if (!workspace) return null;
-  const panes = state.panes.filter(
-    (pane) => pane.workspace_id === workspace.workspace_id,
-  );
-  return {
-    connectionId: state.activeConnectionId,
-    workspaceId: workspace.workspace_id,
-    label: workspace.label,
-    checkoutPath: workspace.worktree?.checkout_path ?? workspace.cwd ?? null,
-    repoRoot: workspace.worktree?.repo_root ?? null,
-    cwds: panes
-      .map((pane) => pane.cwd ?? "")
-      .filter(Boolean)
-      .join("\n"),
-    paneIds: panes.map((pane) => pane.pane_id).join("\n"),
-  };
-}
-
 /**
  * Where an item added from a chat was added: its session's pane (the
  * server finds its workspace, and that workspace's tag).
@@ -242,22 +215,6 @@ function draftPlace(draft: WorkAddDraft): {
           ? { workspaceId: draft.workspace.workspaceId }
           : {}),
       };
-}
-
-/** The workspace the page shows, as the board scopes by it. */
-export function useWorkWorkspace(): WorkWorkspace | null {
-  const selected = useStoreSelector(selectWorkWorkspace, shallowEqual);
-  return useMemo(
-    () =>
-      selected
-        ? {
-            ...selected,
-            cwds: selected.cwds ? selected.cwds.split("\n") : [],
-            paneIds: selected.paneIds ? selected.paneIds.split("\n") : [],
-          }
-        : null,
-    [selected],
-  );
 }
 
 /** "3 min ago", "2 h ago", "4 d ago". */
@@ -582,8 +539,6 @@ export type WorkModeOptions = {
 };
 
 export type WorkMode = {
-  /** The For you items, in every project: the Work tab's badge. */
-  forYou: number;
   /** The head's second line: the scope and the counts. */
   meta: ReactNode;
   /**
@@ -825,16 +780,14 @@ export function useWorkMode({
     [projects, boardItems],
   );
   /** The project shown and its subprojects: their items show. */
-  const family = useMemo(
-    () => (scope ? workProjectFamily(projects, scope) : null),
-    [projects, scope],
-  );
   const projectItems = useMemo(
-    () =>
-      family
-        ? boardItems.filter((item) => family.includes(item.project))
-        : boardItems,
-    [boardItems, family],
+    () => workScopeItems(boardItems, projects, scope),
+    [boardItems, projects, scope],
+  );
+  // The Work badge counts the board shown here.
+  useEffect(
+    () => (enabled ? showWorkBoardScope(workspaceKey, scope) : undefined),
+    [enabled, workspaceKey, scope],
   );
   /**
    * Opened from a workspace of the project that is not its coordinator's:
@@ -926,9 +879,8 @@ export function useWorkMode({
       setSelected(column?.items[0]?.id ?? null);
   };
   const orderedKeys = useMemo(() => columnKeys.flat(), [columnKeys]);
-  const forYou = projectItems.filter((item) => item.state === "you").length;
-  const forYouAll = boardItems.filter((item) => item.state === "you").length;
-  const openCount = projectItems.filter((item) => item.state !== "done").length;
+  const { forYou, open: openCount } = workCounts(projectItems);
+  const forYouAll = workCounts(boardItems).forYou;
   const projectName = (id: string) =>
     projects.find((each) => each.id === id)?.name ?? id;
   /** The scope's name in the head: the workspace's when it is its project. */
@@ -2154,7 +2106,6 @@ export function useWorkMode({
   );
 
   return {
-    forYou: forYouAll,
     meta,
     actions,
     reload: () => void reload(),

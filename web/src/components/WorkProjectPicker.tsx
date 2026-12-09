@@ -3,13 +3,12 @@ import { useRef, useState } from "react";
 import {
   type WorkItem,
   type WorkProject,
-  workProjectFamily,
   workProjectTree,
 } from "../../../shared/work";
 import { compareSearchMatches, matchSearch, searchTokens } from "../fuzzyMatch";
 import { shortcutLabel } from "../shortcutPreferences";
 import { useSystemBack } from "../systemBack";
-import type { WorkScope } from "../workScope";
+import { type WorkScope, workCounts, workScopeItems } from "../workScope";
 import {
   ActionList,
   type ActionDefinition,
@@ -38,15 +37,8 @@ export function workProjectChoices(
   projects: readonly WorkProject[],
   items: readonly WorkItem[],
 ): WorkProjectChoice[] {
-  const count = (ids: readonly string[] | null) => {
-    const shown = ids
-      ? items.filter((item) => ids.includes(item.project))
-      : items;
-    return {
-      open: shown.filter((item) => item.state !== "done").length,
-      forYou: shown.filter((item) => item.state === "you").length,
-    };
-  };
+  const count = (scope: WorkScope) =>
+    workCounts(workScopeItems(items, projects, scope));
   const names = new Map(projects.map((each) => [each.id, each.name]));
   return [
     {
@@ -61,7 +53,7 @@ export function workProjectChoices(
       name: project.name,
       parent: project.parent ? (names.get(project.parent) ?? null) : null,
       depth,
-      ...count(workProjectFamily(projects, project.id)),
+      ...count(project.id),
     })),
   ];
 }
