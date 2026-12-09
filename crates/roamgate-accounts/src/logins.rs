@@ -216,7 +216,15 @@ pub async fn maintain(
                 // plain codex (crate::own).
                 let own = std::fs::read_link(user.codex_home.join("auth.json"))
                     .is_ok_and(|target| target == dir.join("auth.json"));
+                // A Codex on another machine holds it in memory too.
+                let elsewhere = dir
+                    .file_name()
+                    .and_then(|id| id.to_str())
+                    .is_some_and(|id| {
+                        crate::machines::in_use_elsewhere(data_root, *agent, id, now_ms)
+                    });
                 if crate::live::in_use(*agent, dir, now_ms)
+                    || elsewhere
                     || (own && crate::live::own_codex_running(&user.codex_home))
                 {
                     continue;

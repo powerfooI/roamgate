@@ -122,6 +122,7 @@ fn running_store(cx: &FamilyContext) -> Running {
                 return_due(&cx, &store, &logger).await;
                 account_upkeep(&cx, &logger).await;
                 chain_tick(&cx, &store, &logger).await;
+                machines_tick_once(&cx, &logger).await;
                 notifier.flush().await;
             }
         })
@@ -173,30 +174,74 @@ async fn return_due(cx: &FamilyContext, store: &Arc<SessionProfiles>, logger: &L
     return_after_reset(&settings, store, &connections, &log).await;
 }
 
-/// This machine's connections: this machine's accounts run only their
-/// sessions (an SSH connection's are left to that host's own
-/// configuration). `connections.list` does not say a connection's kind:
-/// each connection is asked (`profiles.host {op: remote}`).
-async fn local_connections(cx: &FamilyContext, logger: &Logger) -> Vec<String> {
-    let ids: Vec<String> = cx
-        .reverse("connections.list", json!({}))
+/// Every connection the front runs.
+async fn connection_ids(cx: &FamilyContext) -> Vec<String> {
+    cx.reverse("connections.list", json!({}))
         .await
         .ok()
         .and_then(|value| value.as_array().cloned())
         .unwrap_or_default()
         .into_iter()
         .filter_map(|status| status.get("id")?.as_str().map(str::to_owned))
-        .collect();
-    let mut local = Vec::new();
-    for id in ids {
-        if !ReverseHost::new(cx, Some(id.clone()), logger.clone())
-            .remote()
-            .await
-        {
-            local.push(id);
+        .collect()
+}
+
+/// Each other machine's connection kept in step with the home's accounts
+/// (roamgate_connections::agent_profiles::machines::keep_machine): the
+/// accounts given there and those the user's own sign-ins follow get the
+/// home's sign-ins (after each refresh here), a newer one an agent made
+/// there comes back here, and the user's own sign-ins there follow the
+/// same accounts as here. Each minute, after the upkeep and the chain;
+/// at once when the user's own account changes.
+async fn machines_tick(cx: &FamilyContext, logger: &Logger) {
+    use roamgate_connections::agent_profiles::machines::keep_machine;
+    let Ok(settings) = cx.reverse("profiles.host", json!({"op": "settings"})).await else {
+        return;
+    };
+    let home = std::env::var_os("HOME")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_default();
+    for id in connection_ids(cx).await {
+        let host = ReverseHost::new(cx, Some(id.clone()), logger.clone());
+        if !host.remote().await {
+            continue;
+        }
+        match keep_machine(&host, &settings, &home, cx.clock.now()).await {
+            Ok(applied) => {
+                for line in &applied.said {
+                    logger.info(&format!("accounts: {line}"), None);
+                }
+                MACHINE_FAILURES.lock().unwrap().remove(&id);
+            }
+            Err(error) => {
+                // Said once per connection until it works again.
+                if MACHINE_FAILURES
+                    .lock()
+                    .unwrap()
+                    .insert(id.clone(), error.clone())
+                    .as_ref()
+                    != Some(&error)
+                {
+                    logger.warn(
+                        &format!("accounts: {id}: its machine's accounts not kept: {error}"),
+                        None,
+                    );
+                }
+            }
         }
     }
-    local
+}
+
+/// The last failure of each connection's [`machines_tick`].
+static MACHINE_FAILURES: std::sync::LazyLock<Mutex<std::collections::HashMap<String, String>>> =
+    std::sync::LazyLock::new(Mutex::default);
+
+/// One [`machines_tick`] at a time.
+static MACHINES_RUNNING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+async fn machines_tick_once(cx: &FamilyContext, logger: &Logger) {
+    let _running = MACHINES_RUNNING.lock().await;
+    machines_tick(cx, logger).await;
 }
 
 /// The sessions running now on every connection, with their profile and
@@ -210,7 +255,7 @@ async fn live_sessions(
     use roamgate_connections::agent_profiles::rpc::pane_session_of;
     use roamgate_connections::agent_profiles::shared::profile_name;
     use roamgate_connections::agent_profiles::store::profile_for_session;
-    let ids = local_connections(cx, logger).await;
+    let ids = connection_ids(cx).await;
     let mut sessions = Vec::new();
     for id in ids {
         let host = ReverseHost::new(cx, Some(id.clone()), logger.clone());
@@ -603,9 +648,6 @@ async fn chain_switch(
     };
     let (connection_id, pane_id) = (text("connection_id"), text("pane_id"));
     let host = ReverseHost::new(cx, Some(connection_id.clone()), logger.clone());
-    if host.remote().await {
-        return json!({"applies": false});
-    }
     let Some((session_id, conversation)) = pane_session_of(&host, &pane_id).await else {
         return json!({"applies": false});
     };
@@ -902,6 +944,14 @@ async fn own_rpc(cx: &FamilyContext, params: &Value) -> Result<Value, RpcError> 
         });
     }
     keep_own_linked(cx, &settings, &home).await;
+    // Every other machine's own sign-in follows too, now.
+    {
+        let cx = cx.clone();
+        tokio::spawn(async move {
+            let logger = scoped_logger(&cx, "bridge.profiles");
+            machines_tick_once(&cx, &logger).await;
+        });
+    }
     Ok(json!({
         "own": roamgate_connections::agent_profiles::own_account::own_reply(Some(&settings), &home)
     }))
@@ -940,8 +990,7 @@ async fn session_accounts(cx: &FamilyContext, store: &Arc<SessionProfiles>) -> V
         own_claude: own(roamgate_accounts::AccountAgent::Claude),
         own_codex: own(roamgate_accounts::AccountAgent::Codex),
     };
-    let logger = scoped_logger(cx, "bridge.profiles");
-    let ids = local_connections(cx, &logger).await;
+    let ids = connection_ids(cx).await;
     let mut panes = Vec::new();
     for id in ids {
         let listed = cx
@@ -1347,6 +1396,17 @@ impl ProfileRpcHost for ReverseHost {
         Box::pin(
             async move { Some(self.pane_op("mod_usage", pane_id).await).filter(|v| !v.is_null()) },
         )
+    }
+
+    fn connection(&self) -> Option<String> {
+        self.connection_id.clone()
+    }
+
+    fn sync_accounts(&self, request: Value) -> HostFuture<'_, Result<Value, String>> {
+        Box::pin(async move {
+            self.op("accounts_sync", json!({ "request": request }))
+                .await
+        })
     }
 
     /// The connection's own log line, as Bun's runtime writes it.

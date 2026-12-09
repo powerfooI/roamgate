@@ -566,10 +566,9 @@ fn agent_command(
     }
 }
 
-/// A session's command on a connection: this machine's accounts only for
-/// this machine's sessions (`remote`: an SSH connection's run with that
-/// host's own configuration).
-fn command_for(session_id: &str, remote: bool) -> Result<AgentCommand, String> {
+/// A session's command on a connection (`remote`: another machine's, by
+/// its id: its accounts run where the home gave them there).
+fn command_for(session_id: &str, remote: Option<&str>) -> Result<AgentCommand, String> {
     let settings = read_settings();
     let store = session_profiles();
     command_for_session_on(
@@ -584,7 +583,11 @@ fn command_for(session_id: &str, remote: bool) -> Result<AgentCommand, String> {
 
 /// A session's command for `agent`: its own profile, else the account
 /// chain's first account of that agent with headroom.
-fn command_for_agent(session_id: &str, agent: &str, remote: bool) -> Result<AgentCommand, String> {
+fn command_for_agent(
+    session_id: &str,
+    agent: &str,
+    remote: Option<&str>,
+) -> Result<AgentCommand, String> {
     let settings = read_settings();
     let store = session_profiles();
     roamgate_connections::agent_profiles::chain::command_for_agent(
@@ -1089,11 +1092,16 @@ async fn build_connection(
             })
         }));
     }
-    options.command_for = Some(Arc::new(move |session_id: &str| {
-        command_for(session_id, ssh)
-    }));
+    // On another machine, its accounts run where the home gave them.
+    let remote = ssh.then(|| id.clone());
+    {
+        let remote = remote.clone();
+        options.command_for = Some(Arc::new(move |session_id: &str| {
+            command_for(session_id, remote.as_deref())
+        }));
+    }
     options.command_for_agent = Some(Arc::new(move |session_id: &str, agent: &str| {
-        command_for_agent(session_id, agent, ssh)
+        command_for_agent(session_id, agent, remote.as_deref())
     }));
     {
         let teller = teller.clone();

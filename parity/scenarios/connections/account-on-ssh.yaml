@@ -1,11 +1,16 @@
-name: a session on an SSH connection never runs on this machine's accounts
+name: a session on an SSH host runs on an account the home gives that host
 family: agent_profile
 description: >
-  This machine's default profile is the account Work, ready to start. On
-  an SSH connection, starting the default (agent_profile.launch without a
-  profile) starts the user's own Claude there, and asking for Work is
-  refused: an account's directory is this machine's. Nothing is prepared
-  for it, here or on the host.
+  This machine (the home) holds the account Work, signed in. Asked to
+  start a session on Work on an SSH connection whose host has no Roamgate
+  node, it is refused, saying how to install one. Once the node is there
+  (this build, where the deploy puts it), the home runs `roamgate node
+  accounts` on the host over ssh: the account's directory is made there
+  (~/.config/roamgate/accounts/claude/work, the host user's settings
+  linked in, the account's identity given) with the home's sign-in, 0600,
+  never its MCP logins; the home's record names the host's directory, and
+  the launch is typed. The default profile (Work) still starts from the
+  launcher there too.
 # Its SSH host is this machine playing a POSIX host (the fake ssh runs its
 # commands here, its paths are the run's), which Windows is not.
 platforms: [linux, macos]
@@ -35,6 +40,8 @@ server:
               auto_connect: true,
             }
     .claude/settings.json: { json: {} }
+    "${ROOT}/remote-home/.claude/settings.json": { json: { host: true } }
+    "${ROOT}/remote-home/.claude.json": { json: { numStartups: 3 } }
     .config/roamgate/settings.json:
       mode: "0600"
       json:
@@ -48,6 +55,7 @@ server:
         {
           claudeAiOauth:
             { accessToken: a, refreshToken: r, expiresAt: 4102444800000 },
+          mcpOAuth: { home-only: { accessToken: m } },
         }
     .config/roamgate/accounts/claude/work/.claude.json:
       mode: "0600"
@@ -64,19 +72,46 @@ steps:
     reply: { state: ready, type: ssh }
   - call: agent_profile.launch
     connection_id: remote
-    params: { pane_id: p1 }
-    reply: { $exact: true, text: null, profile: Claude }
+    params: { pane_id: p1, profile: Work }
+    error: { message: "{{contains:Roamgate's node is not installed on remote-host}}" }
+  - assert_absent: "${ROOT}/remote-home/.config/roamgate/accounts"
+  # The node the deploy installs: this build, under the host's HOME.
+  - sh: mkdir -p "$D" && ln -s "$B" "$D/roamgate"
+    env:
+      D: "${ROOT}/remote-home/.local/share/roamgate-node/bin"
+      B: "${SERVER_BIN}"
   - call: agent_profile.launch
     connection_id: remote
     params: { pane_id: p1, profile: Work }
-    error:
-      {
-        message: "Work is an account of the server's machine: it cannot start a session on another connection",
-      }
-  # Nothing was prepared for it: the account's directory has no link to
-  # the user's settings, and the host has no account directory.
-  - assert_absent: .config/roamgate/accounts/claude/work/settings.json
-  - assert_absent: "${ROOT}/remote-home/.config/roamgate/accounts"
+    reply: { text: "{{contains:--launch}}", profile: Work }
+  - fake_calls: { program: ssh, argv_match: "node accounts", min: 2 }
+  - assert_file:
+      path: "${ROOT}/remote-home/.config/roamgate/accounts/claude/work/.credentials.json"
+      link: false
+      mode: "0600"
+      json: { claudeAiOauth: { refreshToken: r }, mcpOAuth: "{{absent}}" }
+  - assert_file:
+      path: "${ROOT}/remote-home/.config/roamgate/accounts/claude/work/settings.json"
+      link: "${ROOT}/remote-home/.claude/settings.json"
+  - assert_file:
+      path: "${ROOT}/remote-home/.config/roamgate/accounts/claude/work/.claude.json"
+      json: { oauthAccount: { accountUuid: u-work }, numStartups: 3 }
+  - assert_file:
+      path: .config/roamgate/accounts/machines.json
+      mode: "0600"
+      json:
+        remote:
+          platform: "{{string}}"
+          accounts:
+            claude/work:
+              dir: "{{contains:/remote-home/.config/roamgate/accounts/claude/work}}"
+              fingerprint: "{{len:16}}"
+  # Nothing was made on the home but its own account.
+  - assert_absent: "${ROOT}/remote-home/.claude/.credentials.json"
+  - call: agent_profile.launch
+    connection_id: remote
+    params: { pane_id: p1 }
+    reply: { text: "{{contains:--launch}}", profile: Work }
 contract_exceptions:
   - {
       surface: rpc.request,

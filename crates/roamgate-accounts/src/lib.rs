@@ -29,8 +29,11 @@ pub mod clauth;
 pub mod codex_auth;
 mod files;
 pub mod json_sync;
+pub mod keychain;
 pub mod live;
 mod logins;
+pub mod machine;
+pub mod machines;
 pub mod mcp_sync;
 
 mod oauth;

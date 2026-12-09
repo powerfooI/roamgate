@@ -3,7 +3,7 @@
   "x-kind": "keyed",
   "x-sent-by": ["crates/roamgate/src/families/agent_profiles.rs"],
   "x-status": "typed",
-  "description": "The account each live session of the server's machine runs on: its own account profile (or the user's own agy), else clauth's active account for a session on the user's normal configuration. Sent once to every browser when it changes.",
+  "description": "The account each live session (on every connection) runs on: its own account profile (or the user's own agy), else clauth's active account for a session on the user's normal configuration. Sent once to every browser when it changes.",
   "type": "object",
   "required": ["session_accounts"],
   "properties": {

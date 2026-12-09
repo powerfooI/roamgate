@@ -134,7 +134,7 @@ pub enum OwnLink {
 }
 
 /// `20260101-000000` for an instant (UTC).
-fn stamp(now_ms: i64) -> String {
+pub(crate) fn stamp(now_ms: i64) -> String {
     let iso = roamgate_base::log::iso_millis(now_ms);
     let digits: String = iso.chars().take(19).filter(char::is_ascii_digit).collect();
     if digits.len() == 14 {
@@ -144,7 +144,7 @@ fn stamp(now_ms: i64) -> String {
     }
 }
 
-fn free_name(path: &Path, what: &str, now_ms: i64) -> PathBuf {
+pub(crate) fn free_name(path: &Path, what: &str, now_ms: i64) -> PathBuf {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let base = format!("{name}.{what}-{}", stamp(now_ms));
     let mut candidate = path.with_file_name(&base);
@@ -379,7 +379,11 @@ pub fn keep_own_linked(
 /// Gives the user's `.claude.json` the identity (`oauthAccount`) of the
 /// account its sign-in follows, when that account has one and it differs:
 /// what Claude Code shows and starts with.
-fn sync_identity(user: &UserDirs, agent: AccountAgent, account_dir: &Path) -> io::Result<()> {
+pub(crate) fn sync_identity(
+    user: &UserDirs,
+    agent: AccountAgent,
+    account_dir: &Path,
+) -> io::Result<()> {
     if agent != AccountAgent::Claude {
         return Ok(());
     }

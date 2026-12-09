@@ -1,0 +1,150 @@
+name: a macOS node keeps the home's accounts in its Keychain, the user's own claude there follows the home's, and a refresh made there comes home
+family: agent_profile
+description: >
+  The Mac is a node (`node: true`) whose Claude Code keeps sign-ins in the
+  Keychain (a fake `security`, ROAMGATE_SECURITY_PROGRAM, keeping each
+  item in a file). The home's own Claude sign-in follows the account Work.
+  At the minute's upkeep the home has the node take Work: its sign-in goes
+  to the item Claude Code reads for the account's directory there
+  (`Claude Code-credentials-<sha256(dir)[0:8]>`), and the user's own item
+  (`Claude Code-credentials`) takes it too, its MCP logins kept and what it
+  held before kept in a 0600 file. Then Claude Code on the Mac refreshes
+  the user's own item by itself: two minutes after Roamgate wrote it, the
+  node takes that newer sign-in into the account and the home takes it
+  into its own account; the next minute finds both the same.
+# Its SSH host is this machine playing a POSIX host (the fake ssh runs its
+# commands here, its paths are the run's), which Windows is not.
+platforms: [linux, macos]
+server:
+  start: false
+  herdr: false
+  herdrs:
+    mac:
+      workspaces: [{ workspace_id: w1, label: mac }]
+  env:
+    ROAMGATE_CONNECTIONS_PATH: "${ROOT}/connections.json"
+    ROAMGATE_ALLOW_SSH: "1"
+    ROAMGATE_SECURITY_PROGRAM: "${ROOT}/security"
+    USER: me
+  files:
+    "${ROOT}/connections.json":
+      mode: "0600"
+      json:
+        version: 2
+        default_connection_id: mac
+        profiles:
+          - {
+              id: mac,
+              label: MAC,
+              type: ssh,
+              ssh_destination: mac.example.test,
+              remote_control_socket_path: "${HERDR_mac_CONTROL}",
+              remote_client_socket_path: "${HERDR_mac_CLIENT}",
+              auto_connect: true,
+              node: true,
+            }
+    # Apple's security, as Roamgate calls it: find-generic-password -w
+    # (44 when absent) and add-generic-password -U, through -i's lines.
+    "${ROOT}/security":
+      mode: "0755"
+      text: |
+        #!/usr/bin/env python3
+        import os, sys, shlex
+        store = os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), "keychain")
+        os.makedirs(store, exist_ok=True)
+        def run(args):
+            if args and args[0] == "-i":
+                for line in sys.stdin:
+                    code = run(shlex.split(line))
+                    if code:
+                        return code
+                return 0
+            cmd, rest, opts, i = args[0], args[1:], {}, 0
+            while i < len(rest):
+                if rest[i] in ("-s", "-a") or (rest[i] == "-w" and cmd == "add-generic-password"):
+                    opts[rest[i]] = rest[i + 1]
+                    i += 2
+                else:
+                    i += 1
+            path = os.path.join(store, opts["-s"] + "@" + opts["-a"])
+            if cmd == "find-generic-password":
+                if not os.path.exists(path):
+                    return 44
+                sys.stdout.write(open(path).read() + "\n")
+                return 0
+            if cmd == "add-generic-password":
+                with open(path, "w") as f:
+                    f.write(opts["-w"])
+                return 0
+            return 2
+        sys.exit(run(sys.argv[1:]))
+    "${ROOT}/keychain/Claude Code-credentials@me":
+      text: '{"claudeAiOauth":{"refreshToken":"mac-before","expiresAt":1},"mcpOAuth":{"gh":{"accessToken":"m"}}}'
+    .claude/settings.json: { json: {} }
+    "${ROOT}/remote-home/.claude/settings.json": { json: { mac: true } }
+    .config/roamgate/settings.json:
+      mode: "0600"
+      json:
+        version: 1
+        profiles:
+          list: [{ name: Work, agent: claude, account: { id: work } }]
+          default: Claude
+    .config/roamgate/accounts/own.json:
+      mode: "0600"
+      json: { claude: { profile: Work, since: 0 } }
+    .config/roamgate/accounts/claude/work/.credentials.json:
+      mode: "0600"
+      json:
+        {
+          claudeAiOauth:
+            { accessToken: a, refreshToken: r1, expiresAt: 4102444800000 },
+        }
+    .config/roamgate/accounts/claude/work/.claude.json:
+      mode: "0600"
+      json: { oauthAccount: { accountUuid: u-work } }
+steps:
+  - sh: mkdir -p "$D" && ln -s "$B" "$D/roamgate"
+    env:
+      D: "${ROOT}/remote-home/.local/share/roamgate-node/bin"
+      B: "${SERVER_BIN}"
+  - start: {}
+  - login: {}
+  - connect: {}
+  - call: connections.connect
+    id: up
+    no_wait: true
+    params: { id: mac }
+  - await: up
+    advance_every: 50
+    reply: { state: ready, type: ssh }
+  - expect_log: { contains: ["node link up"] }
+  - advance: 60000
+  - expect_log:
+      contains: ["mac: claude/work: its sign-in given there", "Claude Code-credentials now holds work's sign-in"]
+      within_ms: 20000
+  # No ssh command of its own: the node ran it.
+  - fake_calls: { program: ssh, argv_match: "node accounts", count: 0 }
+  - sh: |
+      dir=$(cd "${ROOT}/remote-home/.config/roamgate/accounts/claude/work" && pwd -P)
+      service="Claude Code-credentials-$(printf %s "$dir" | sha256sum | cut -c1-8)"
+      python3 - "${ROOT}/keychain/$service@me" "${ROOT}/keychain/Claude Code-credentials@me" <<'PY'
+      import json, sys
+      account = json.load(open(sys.argv[1]))
+      own = json.load(open(sys.argv[2]))
+      assert account["claudeAiOauth"]["refreshToken"] == "r1", account
+      assert own["claudeAiOauth"]["refreshToken"] == "r1", own
+      assert own["mcpOAuth"]["gh"]["accessToken"] == "m", own
+      PY
+      [ ! -e "${ROOT}/remote-home/.config/roamgate/accounts/claude/work/.credentials.json" ]
+      ls "${ROOT}/remote-home/.config/roamgate/accounts/keychain-kept/" | grep -q '^Claude_Code-credentials.json.before-roamgate-'
+  # Claude Code on the Mac refreshes the user's own item by itself.
+  - sh: |
+      printf '%s' '{"claudeAiOauth":{"refreshToken":"mac-r2","expiresAt":4102444900000},"mcpOAuth":{"gh":{"accessToken":"m"}}}' > "${ROOT}/keychain/Claude Code-credentials@me"
+  - advance: 60000
+  - advance: 60000
+  - expect_log:
+      contains: ["mac: claude/work: the newer sign-in an agent made there taken here"]
+      within_ms: 20000
+  - assert_file:
+      path: .config/roamgate/accounts/claude/work/.credentials.json
+      json: { claudeAiOauth: { refreshToken: mac-r2 } }

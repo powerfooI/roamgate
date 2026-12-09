@@ -43,6 +43,18 @@ pub fn pid_alive(pid: i32) -> bool {
     }
 }
 
+/// This process's user id (Unix).
+#[cfg(unix)]
+pub fn uid() -> Option<u32> {
+    Some(rustix::process::getuid().as_raw())
+}
+
+/// No user id on Windows.
+#[cfg(not(unix))]
+pub fn uid() -> Option<u32> {
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

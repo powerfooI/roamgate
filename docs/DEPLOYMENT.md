@@ -1057,10 +1057,10 @@ moved on it (its profile menu, the command menu's Run with, a chain
 move), or started from Roamgate's launcher while it is the default (until
 it restarts: choose the account in the session's menu to keep it). A
 session that never chose one keeps your own configuration, even when the
-default profile is an account, and so do Roamgate's helpers. An account's
-directory is this machine's: a session on an SSH connection always runs
-with that host's own configuration (starting or moving one there on an
-account is refused), and no account directory is made on a host.
+default profile is an account, and so do Roamgate's helpers. Accounts
+work on every machine: a session on an SSH connection runs on an account
+too, in the directory this machine gives it there (see "Accounts on
+other machines").
 
 An account starts its agent only once its directory is complete: signed
 in (Claude's `.credentials.json` holding a sign-in, but on macOS where the
@@ -1316,8 +1316,63 @@ own sign-in on.
   sign-in; a plain `codex` keeps its sign-in in memory, so Roamgate does
   not refresh the Codex account your own sign-in follows while a plain
   `codex` runs (Linux).
-- Without an account set, your own sign-in is left as it is. On macOS
-  Claude Code keeps it in the Keychain: only Codex's follows there.
+- Without an account set, your own sign-in is left as it is. Where
+  Roamgate itself runs on macOS, Claude Code keeps it in the Keychain:
+  only Codex's follows there. On every other machine your own sign-in
+  follows the same account (see "Accounts on other machines").
+
+#### Accounts on other machines
+
+The machine Roamgate runs on (the home) owns every Claude and Codex
+sign-in and is the only one to refresh them; the other machines its SSH
+connections reach (nodes or not) get them from it. They need Roamgate's
+node installed (`roamgate setup node <host>`, see "Node link"): the home
+runs `~/.local/share/roamgate-node/bin/roamgate node accounts` there (over
+the node link when it is up, else over ssh), the sign-ins on its standard
+input, never in an argument or a log. A host without it refuses an account
+("Roamgate's node is not installed on <host>"); a Windows host takes
+none. agy accounts stay on the machine that holds them.
+
+- **Starting or moving a session there on an account** gives the
+  account to that machine first: its directory there,
+  `~/.config/roamgate/accounts/<agent>/<id>/`, is prepared as the home's
+  (that machine's own configuration linked in, the account's identity
+  given) and gets the home's current sign-in (`.credentials.json` or
+  `auth.json`, 0600; only the sign-in, that machine's MCP logins are its
+  own); the session starts there with that directory. On macOS Claude
+  Code reads its sign-in from the login Keychain: the account's goes to
+  the item Claude Code reads for that directory,
+  `Claude Code-credentials-<first 8 hex digits of the SHA-256 of its
+  path>`, through `/usr/bin/security`, run as a one-shot launchd job in
+  your GUI session (an ssh login cannot reach the unlocked Keychain).
+  Each write reads the item first and replaces only the sign-in (its MCP
+  logins stay), is read back and compared, and bytes that are not
+  Claude Code's JSON are kept in `accounts/keychain-kept/` (0600) before
+  the item is written again. A copy there Roamgate never wrote is kept as
+  `.before-roamgate-<date>` (an item: in `accounts/keychain-kept/`) the
+  first time it is replaced. A default account that cannot be given there
+  starts the launcher's session on your own configuration instead.
+- **Each minute** the home goes over every such machine: the accounts it
+  gave there, and those your own sign-ins follow, get the home's sign-in
+  when it changed (a refresh here), and a sign-in an agent refreshed
+  there by itself (it changed since Roamgate wrote it there and is
+  fresher than the home's) is taken into the home's account, then given
+  to every other machine. The home does not refresh a Codex account a
+  Codex runs on there. `accounts/machines.json` records what each
+  machine holds (directories and fingerprints, no token); each machine
+  records what the home last wrote there in its `accounts/machine.json`.
+- **Your own sign-in there** follows the same account as on the home
+  (see "Your own sign-in"): on Linux `~/.claude/.credentials.json` and
+  `~/.codex/auth.json` become links to the account's files there, a file
+  found in their place kept as on the home; on macOS the
+  `Claude Code-credentials` item your own `claude` reads takes the
+  account's sign-in, its MCP logins kept, what it held before kept in
+  `accounts/keychain-kept/`, and a sign-in Claude Code refreshes there by
+  itself goes back to the account (two minutes after Roamgate wrote it,
+  as on the home). When the chain or you move your own account, every
+  machine follows within the minute. Not while clauth's daemon runs on
+  that machine (`~/.clauth/clauthd.pid`): clauth switches that sign-in
+  itself there; stop it to let Roamgate do it.
 
 #### Moving from clauth
 
@@ -1390,11 +1445,12 @@ herdr uninstall`) and its MCP server in Claude Code's settings can go;
 the right to make one) a profile is not imported: sign it in from Roamgate
 instead. Nothing under `~/.clauth` is written by Roamgate itself.
 
-On macOS Claude Code keeps its sign-in in the Keychain, not in the file:
-a Claude account signed in from Roamgate is not seen by Claude Code
-there yet (sign in with `/login` in a session on the profile instead),
-and its state shows `unknown`. An account directory is on this machine:
-account profiles are for agents running here, not on SSH hosts.
+On macOS Claude Code keeps its sign-in in the Keychain, not in the file.
+Where Roamgate itself runs on macOS, a Claude account signed in from
+Roamgate is not seen by Claude Code there yet (sign in with `/login` in a
+session on the profile instead), and its state shows `unknown`. A Mac
+reached as an SSH host or a node gets its Keychain items from the home
+(see "Accounts on other machines").
 
 Nothing secret is ever typed into a pane. When the profile is not plain
 `claude`, what Roamgate types is `roamgate-hold --launch <token>`: the

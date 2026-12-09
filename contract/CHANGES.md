@@ -6,6 +6,40 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.97
+
+inventory: 02ddb31452af2a5e26b6ed567cf3d22c4acbad9fd52d5a0e69f0da11ef4b34fe
+
+Accounts work on every machine: the home owns and refreshes every
+sign-in, and gives it to the SSH hosts and nodes its sessions run on.
+
+- rpc `agent_profile.launch`, `agent_profile.switch`: an account profile
+  on an SSH connection is no longer refused. The home first gives the
+  account to that machine (its node's `roamgate node accounts`, the
+  account's directory prepared there with the home's sign-in; on macOS the
+  Keychain item Claude Code reads for it) and the session starts there in
+  that directory. Refused with why when the machine cannot take it (no node
+  installed: "Roamgate's node is not installed on <host>: `roamgate setup
+  node <host>` installs it"; an agy account; not signed in); a launch of
+  the default account there falls back to the own configuration instead.
+  A session there records its account (`agent_profile.account.sessions`,
+  `session_accounts`), and the chain moves sessions on every connection.
+  Family: agent_profile.
+- wire `profiles.host {op: accounts_sync, request}` (new op), and
+  contract/wire/node-link.md, Account work: the request and reply of
+  `roamgate node accounts`. Each minute the home keeps each other
+  machine's accounts (those given there and those the user's own sign-ins
+  follow) the home's, takes a newer sign-in an agent made there, and has
+  the user's own sign-in there follow the same account as on the home
+  (not while clauth's daemon runs there). Family: agent_profile.
+- storage `data:accounts`: `accounts/machines.json` on the home,
+  `accounts/machine.json` and `accounts/keychain-kept/` on the other
+  machine. Family: agent_profile.
+- env `ROAMGATE_SECURITY_PROGRAM`, `ROAMGATE_ACCOUNTS_GUI_JOB`; exec
+  `program security`, `program launchctl` (the accounts job in the GUI
+  session), `program ssh` (the account work on a host). Family:
+  agent_profile.
+
 ## 1.96
 
 inventory: c1d532a44baf9b91c63fb61d1f3928e16fa08486a76a75e46cf5f8667b36749f

@@ -239,6 +239,33 @@ fn without_account(profile: &Value) -> Value {
 /// An account profile's directory is made ready first.
 pub fn profile_command(profile: &Value, home: &Path) -> Result<AgentCommand, String> {
     if is_plain_profile(profile) {
+        return command_with(profile, home, None);
+    }
+    let account = account_launch(profile, home)?;
+    command_with(profile, home, account)
+}
+
+/// The command an account profile starts on another machine, where its
+/// directory is `dir` (given there by the home, roamgate_accounts::machines).
+/// The account must be signed in here, the home: the machine's copy is
+/// the home's.
+pub fn profile_command_at(profile: &Value, home: &Path, dir: &str) -> Result<AgentCommand, String> {
+    let Some((agent, _)) = account_dir_of(profile, home) else {
+        return profile_command(profile, home);
+    };
+    command_with(
+        profile,
+        home,
+        Some(roamgate_accounts::launch_env(agent, Path::new(dir))),
+    )
+}
+
+fn command_with(
+    profile: &Value,
+    home: &Path,
+    account: Option<LaunchEnv>,
+) -> Result<AgentCommand, String> {
+    if is_plain_profile(profile) {
         return Ok(AgentCommand {
             profile: profile_name(profile).into(),
             agent: profile_agent(profile).into(),
@@ -247,7 +274,6 @@ pub fn profile_command(profile: &Value, home: &Path) -> Result<AgentCommand, Str
     }
     let mut env = IndexMap::new();
     let mut unset = profile_unset(profile);
-    let account = account_launch(profile, home)?;
     if let Some(entries) = profile.get("env").and_then(Value::as_object) {
         for (name, value) in entries {
             let value = match value {
@@ -676,35 +702,52 @@ pub fn command_for_session(
     store: Option<&SessionProfiles>,
     home: &Path,
 ) -> Result<AgentCommand, String> {
-    command_for_session_on(session_id, settings, store, home, false).map(|(command, _)| command)
+    command_for_session_on(session_id, settings, store, home, None).map(|(command, _)| command)
 }
 
 /// [`command_for_session`] for a session on a connection, with what the
-/// user is told when its account cannot be used. An account is this
-/// machine's: a session on another connection (`remote`) runs with that
-/// host's own configuration, and an account not ready to start leaves its
-/// session on the user's own configuration, said in the warning.
+/// user is told when its account cannot be used. On another machine
+/// (`remote`, the connection's id) an account runs in the directory the
+/// home gave it there (roamgate_accounts::machines); one not given there
+/// yet, or not ready to start, leaves its session on the user's own
+/// configuration, said in the warning.
 pub fn command_for_session_on(
     session_id: Option<&str>,
     settings: Option<&Value>,
     store: Option<&SessionProfiles>,
     home: &Path,
-    remote: bool,
+    remote: Option<&str>,
 ) -> Result<(AgentCommand, Option<String>), String> {
     let chosen = profile_for_session(settings, session_id, store);
+    let on_host = |chosen: &Value| -> Result<AgentCommand, String> {
+        let connection = remote.unwrap_or_default();
+        let (agent, _) = account_dir_of(chosen, home).ok_or("not an account")?;
+        let id = profile_account_id(chosen).unwrap_or_default();
+        if agent == AccountAgent::Agy {
+            return Err(format!(
+                "{} is an agy account: agy's sign-ins stay on the machine that holds them",
+                profile_name(chosen)
+            ));
+        }
+        let dir = roamgate_accounts::machines::dir_on(&data_root_for(home), connection, agent, id)
+            .ok_or_else(|| {
+                format!(
+                    "{} has not been given to this connection's machine yet",
+                    profile_name(chosen)
+                )
+            })?;
+        profile_command_at(chosen, home, &dir)
+    };
     let (profile, mut command, warning) = if profile_account_id(&chosen).is_none() {
         let command = profile_command(&chosen, home)?;
         (chosen, command, None)
-    } else if remote {
-        let normal = without_account(&chosen);
-        let command = profile_command(&normal, home)?;
-        let warning = format!(
-            "{} is an account of the server's machine: this session runs with its host's own configuration",
-            profile_name(&chosen)
-        );
-        (normal, command, Some(warning))
     } else {
-        match profile_command(&chosen, home) {
+        let tried = if remote.is_some() {
+            on_host(&chosen)
+        } else {
+            profile_command(&chosen, home)
+        };
+        match tried {
             Ok(command) => (chosen, command, None),
             Err(error) => {
                 let normal = without_account(&chosen);

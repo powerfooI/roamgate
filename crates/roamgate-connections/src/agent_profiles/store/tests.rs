@@ -441,7 +441,7 @@ fn a_session_without_a_choice_keeps_the_normal_config_when_the_default_is_an_acc
     runs.record("s-1", Some(("claude", "work", "Work")), 1_000)
         .unwrap();
     let (command, warning) =
-        command_for_session_on(Some("s-1"), Some(&settings), Some(&store), home, false).unwrap();
+        command_for_session_on(Some("s-1"), Some(&settings), Some(&store), home, None).unwrap();
     assert!(command.plain, "{command:?}");
     assert!(!command.env.contains_key("CLAUDE_CONFIG_DIR"));
     assert_eq!(warning, None);
@@ -458,7 +458,7 @@ fn a_session_without_a_choice_keeps_the_normal_config_when_the_default_is_an_acc
     // Chosen for the session, the account is used.
     store.set("s-1", Some("Work"), None, None);
     let (command, warning) =
-        command_for_session_on(Some("s-1"), Some(&settings), Some(&store), home, false).unwrap();
+        command_for_session_on(Some("s-1"), Some(&settings), Some(&store), home, None).unwrap();
     assert_eq!(
         command.env["CLAUDE_CONFIG_DIR"],
         data.join("accounts/claude/work").to_str().unwrap()
@@ -467,7 +467,7 @@ fn a_session_without_a_choice_keeps_the_normal_config_when_the_default_is_an_acc
 }
 
 #[test]
-fn a_session_on_another_connection_never_runs_on_this_machine_s_account() {
+fn a_session_on_another_connection_runs_where_the_home_gave_the_account() {
     if std::env::var_os("ROAMGATE_DATA_ROOT").is_some() {
         return;
     }
@@ -476,13 +476,51 @@ fn a_session_on_another_connection_never_runs_on_this_machine_s_account() {
     let settings = account_settings("Claude");
     let store = store_at(Some(temp.path().join("s.json")), None);
     store.set("s-1", Some("Work"), None, None);
-    let (command, warning) =
-        command_for_session_on(Some("s-1"), Some(&settings), Some(&store), home, true).unwrap();
+    // Not given to that machine yet: its own configuration, said.
+    let (command, warning) = command_for_session_on(
+        Some("s-1"),
+        Some(&settings),
+        Some(&store),
+        home,
+        Some("mac"),
+    )
+    .unwrap();
     assert!(command.plain);
     assert!(!command.env.contains_key("CLAUDE_CONFIG_DIR"));
-    assert!(warning.unwrap().contains("server's machine"));
+    assert!(warning.unwrap().contains("not been given"));
     // Nothing is made for it here.
     assert!(!data_root_for(home).join("accounts").exists());
+    // Given there: its directory there.
+    let data = data_root_for(home);
+    std::fs::create_dir_all(data.join("accounts")).unwrap();
+    std::fs::write(
+        roamgate_accounts::machines::record_path(&data),
+        json!({"mac": {"accounts": {"claude/work": {"dir": "/Users/me/.config/roamgate/accounts/claude/work"}}}}).to_string(),
+    )
+    .unwrap();
+    let (command, warning) = command_for_session_on(
+        Some("s-1"),
+        Some(&settings),
+        Some(&store),
+        home,
+        Some("mac"),
+    )
+    .unwrap();
+    assert_eq!(warning, None);
+    assert_eq!(
+        command.env["CLAUDE_CONFIG_DIR"],
+        "/Users/me/.config/roamgate/accounts/claude/work"
+    );
+    // Not on another connection.
+    let (command, _) = command_for_session_on(
+        Some("s-1"),
+        Some(&settings),
+        Some(&store),
+        home,
+        Some("box"),
+    )
+    .unwrap();
+    assert!(command.plain);
 }
 
 #[test]
@@ -499,7 +537,7 @@ fn an_account_not_ready_starts_its_session_on_the_normal_config_with_a_warning()
     let perso = data_root_for(home).join("accounts/claude/perso");
     std::fs::create_dir_all(&perso).unwrap();
     let (command, warning) =
-        command_for_session_on(Some("s-1"), Some(&settings), Some(&store), home, false).unwrap();
+        command_for_session_on(Some("s-1"), Some(&settings), Some(&store), home, None).unwrap();
     assert!(command.plain);
     assert!(!command.env.contains_key("CLAUDE_CONFIG_DIR"));
     let warning = warning.unwrap();

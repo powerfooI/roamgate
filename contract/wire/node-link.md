@@ -170,3 +170,87 @@ Added within contract 2: a node that does not know it answers
 page navigation needs it (docs/ARCHITECTURE.md, Node pages): it keeps a
 host's addresses a minute and whether its page is up 5 s, and waits 2 s at
 most.
+
+## Account work
+
+`roamgate node accounts` (the node's binary,
+`~/.local/share/roamgate-node/bin/roamgate`, on any SSH host it is
+installed on, with or without the link) is how the home keeps its
+accounts on that machine. The home runs it as a host command (through
+`node.run` while the link is up, else over ssh), the request as JSON on
+its stdin, and reads its JSON reply on stdout. Sign-ins travel only there,
+never in an argument or a log. A host without it exits 127: the home says
+`roamgate setup node <host>` installs it.
+
+The request:
+
+```json
+{
+  "now_ms": 1767225600000,
+  "accounts": [
+    {
+      "agent": "claude",
+      "id": "work",
+      "fingerprint": "0123456789abcdef",
+      "freshness": 1767229200000,
+      "login": { "claudeAiOauth": { "refreshToken": "...", "expiresAt": 1767229200000 } },
+      "identity": { "accountUuid": "..." }
+    }
+  ],
+  "own": [{ "agent": "claude", "id": "work" }]
+}
+```
+
+- `accounts`: the accounts the home keeps there (Claude, Codex; agy
+  sign-ins stay on their machine): the fingerprint of the home's sign-in
+  (the first 8 bytes of its refresh token's SHA-256, hex), its freshness
+  (Claude's `expiresAt`, Codex's `last_refresh` in ms), the sign-in itself
+  (`claudeAiOauth`, or Codex's whole `auth.json`) when the home thinks the
+  machine lacks it, and Claude's `oauthAccount`.
+- `own`: the account each agent's own sign-in follows on the home: the
+  user's own follows it there too (`id` null: left as it is).
+- `now_ms`: the home's time, which the machine's decisions go by.
+
+The machine prepares each account's directory as the home does
+(`<data>/accounts/<agent>/<id>`, the user's configuration there linked in,
+`oauthAccount` given), reads its copy of the sign-in (Claude on macOS: the
+Keychain item `Claude Code-credentials-<sha256(dir)[0:8]>`, through
+`/usr/bin/security` in a launchd job of the user's GUI session; else
+`.credentials.json` or `auth.json`, 0600) and answers, per account:
+
+```json
+{
+  "platform": "macos",
+  "keychain": true,
+  "accounts": [
+    {
+      "agent": "claude",
+      "id": "work",
+      "dir": "/Users/me/.config/roamgate/accounts/claude/work",
+      "state": "written",
+      "fingerprint": "0123456789abcdef",
+      "in_use": false
+    }
+  ],
+  "own": [{ "agent": "claude", "id": "work", "state": "linked" }],
+  "said": []
+}
+```
+
+- `same`: it holds the home's sign-in. `written`: it did not, and wrote
+  the one sent (what it held there first, Roamgate's never, kept as
+  `.before-roamgate-<date>`). `stale`: it holds another, not newer, and
+  none was sent: the home asks again with every sign-in. `newer`: its copy
+  changed since Roamgate last wrote it there and is fresher than the
+  home's (an agent there refreshed it): `login` carries it, and the home
+  takes it. `error`: `error` says why.
+- `dir`: the account's directory there, which a session there starts
+  with (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`); `in_use`: an agent runs on it
+  there (Linux tells), so the home does not rotate a Codex sign-in.
+- `own`: `linked` (the user's own sign-in there is the account's: on Linux
+  `~/.claude/.credentials.json` and `~/.codex/auth.json` are links to the
+  account's files; on macOS the `Claude Code-credentials` item holds the
+  account's sign-in beside its own MCP logins), `skipped` (`said`: clauth's
+  daemon runs there and switches it itself; the account is not signed in
+  there), `error`, `none`.
+- `said`: what was done, for the home's log.

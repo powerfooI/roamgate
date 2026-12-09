@@ -79,6 +79,9 @@ async fn host(layer: &Layer, cx: &FamilyContext, args: &Value) -> Result<Value, 
             lease.runtime.ssh_host().is_some() || lease.runtime.remote_platform().is_some()
         ));
     }
+    if op == "accounts_sync" {
+        return accounts_sync(layer, &lease, args).await;
+    }
     if op == "log" {
         let message = match args.get("message") {
             Some(Value::String(message)) => message.clone(),
@@ -191,4 +194,67 @@ async fn host(layer: &Layer, cx: &FamilyContext, args: &Value) -> Result<Value, 
             .unwrap_or(Value::Null)),
         other => Err(RpcError::new(format!("profiles.host: unknown op {other}"))),
     }
+}
+
+/// `profiles.host {op: accounts_sync, request}`: the home's account work
+/// on the connection's machine, done by Roamgate's node there (`roamgate
+/// node accounts`, the request on its stdin): through the node link when
+/// it is up, else an ssh command. Its JSON reply.
+async fn accounts_sync(layer: &Layer, lease: &Lease, args: &Value) -> Result<Value, RpcError> {
+    let host = lease
+        .runtime
+        .ssh_host()
+        .ok_or_else(|| RpcError::new("accounts on this machine are its own"))?
+        .to_owned();
+    if lease.runtime.remote_platform().is_some() {
+        return Err(RpcError::new(
+            "accounts are not given to a Windows host: its Claude and Codex run on its own sign-in",
+        ));
+    }
+    let request = args
+        .get("request")
+        .filter(|request| request.is_object())
+        .ok_or_else(|| RpcError::new("accounts_sync needs a request"))?;
+    let stdin = serde_json::to_vec(request).map_err(|error| RpcError::new(error.to_string()))?;
+    let command = format!(
+        "exec {} node accounts",
+        roamgate_connections::node_host::DEFAULT_NODE_PATH
+    );
+    let ran = super::connections::run_ssh(
+        layer,
+        &host,
+        &command,
+        super::connections::SshRun {
+            read: false,
+            tag: "accounts-sync",
+            connection: Some(&lease.connection_id),
+            stdin: Some(stdin),
+            timeout_ms: 120_000,
+            lane: roamgate_exec::lanes::Lane::Background,
+        },
+    )
+    .await
+    .map_err(RpcError::new)?;
+    if ran.code == 127 || ran.code == 126 {
+        return Err(RpcError::new(format!(
+            "Roamgate's node is not installed on {host}: `roamgate setup node {host}` installs it, and accounts then work there"
+        )));
+    }
+    if ran.code != 0 {
+        let said = ran
+            .stderr
+            .lines()
+            .map(str::trim)
+            .rfind(|line| !line.is_empty())
+            .unwrap_or("it failed");
+        return Err(RpcError::new(format!(
+            "the account work on {host} failed (exit {}): {said}",
+            ran.code
+        )));
+    }
+    serde_json::from_slice(&ran.stdout).map_err(|_| {
+        RpcError::new(format!(
+            "the account work on {host} answered nothing readable (an older node? update it)"
+        ))
+    })
 }

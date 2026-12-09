@@ -106,10 +106,20 @@ pub trait ProfileRpcHost: Send + Sync {
         Box::pin(async { None })
     }
     fn log(&self, _message: &str, _fields: Value) {}
-    /// Whether the connection is another machine (SSH): this machine's
-    /// accounts never start sessions there.
+    /// Whether the connection is another machine (SSH): an account starts
+    /// a session there in the directory the home gives it there
+    /// ([`super::machines`]).
     fn remote(&self) -> HostFuture<'_, bool> {
         Box::pin(async { false })
+    }
+    /// The connection's id, when known.
+    fn connection(&self) -> Option<String> {
+        None
+    }
+    /// The home's account work on the connection's machine
+    /// (roamgate_accounts::machine's request): its reply.
+    fn sync_accounts(&self, _request: Value) -> HostFuture<'_, Result<Value, String>> {
+        Box::pin(async { Err("this connection's machine cannot take accounts".to_owned()) })
     }
 }
 
@@ -351,18 +361,32 @@ pub async fn handle_profile_rpc(
         let wanted = asked.clone().unwrap_or_else(|| default_name.clone());
         let mut profile = profile_named(&list, Some(&wanted))
             .ok_or_else(|| err(format!("No profile is named {wanted}")))?;
+        // On another machine, the account is given there first.
+        let mut on_host = None;
         if profile_account_id(&profile).is_some() && host.remote().await {
-            if asked.is_some() {
-                return Err(err(format!(
-                    "{wanted} is an account of the server's machine: it cannot start a session on another connection"
-                )));
+            match super::machines::command_on_host(host, &profile, &context.home, now()).await {
+                Ok(command) => on_host = Some(command),
+                Err(error) if asked.is_none() => {
+                    host.log(
+                        "the default account is not given to this connection's machine: own configuration",
+                        json!({"profile": wanted, "error": error}),
+                    );
+                    profile = profile_for_session(Some(&settings), None, None);
+                }
+                Err(error) => {
+                    return Err(err(format!(
+                        "{wanted} cannot start a session there: {error}"
+                    )));
+                }
             }
-            profile = profile_for_session(Some(&settings), None, None);
         }
         if is_plain_profile(&profile) {
             return Ok(json!({"text": null, "profile": profile_name(&profile)}));
         }
-        let command = profile_command(&profile, &context.home).map_err(err)?;
+        let command = match on_host {
+            Some(command) => command,
+            None => profile_command(&profile, &context.home).map_err(err)?,
+        };
         let typed = host
             .typed_launch(
                 &pane_id,
@@ -398,16 +422,10 @@ pub async fn handle_profile_rpc(
             return Ok(Value::Object(result));
         };
         let profile = profile_for_session(Some(&settings), Some(&pane.session_id), Some(store));
-        // An account runs only the sessions of this machine.
-        let ran = if profile_account_id(&profile).is_some() && host.remote().await {
-            json!({})
-        } else {
-            profile.clone()
-        };
         super::account_usage::record_session_in(
             &context.home,
             &pane.session_id,
-            &ran,
+            &profile,
             context
                 .connection_id
                 .as_deref()
@@ -564,14 +582,16 @@ pub async fn handle_profile_rpc(
         let profile = profile_named(&list, Some(&wanted))
             .ok_or_else(|| err(format!("No profile is named {wanted}")))?;
         let name = profile_name(&profile).to_owned();
+        // A secret that cannot be read, or an account not ready to start
+        // (or that another machine cannot take), refuses here, before
+        // Claude exits. On another machine, the account is given there.
         if profile_account_id(&profile).is_some() && host.remote().await {
-            return Err(err(format!(
-                "{name} is an account of the server's machine: a session on another connection cannot move to it"
-            )));
+            super::machines::command_on_host(host, &profile, &context.home, now())
+                .await
+                .map_err(|error| err(format!("{name} cannot run a session there: {error}")))?;
+        } else {
+            profile_command(&profile, &context.home).map_err(err)?;
         }
-        // A secret that cannot be read, or an account not ready to start,
-        // refuses here, before Claude exits.
-        profile_command(&profile, &context.home).map_err(err)?;
         let previous = store.get(Some(&pane.session_id));
         let resets_at = params
             .get("resets_at")

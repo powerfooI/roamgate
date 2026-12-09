@@ -164,10 +164,10 @@ pub fn command_for_agent(
     home: &Path,
     usage: Option<&UsagePoller>,
     now_ms: i64,
-    remote: bool,
+    remote: Option<&str>,
 ) -> Result<(AgentCommand, Option<String>), String> {
     let profile = profile_for_session(settings, Some(session_id), store);
-    if !remote
+    if remote.is_none()
         && profile_agent(&profile) != agent
         && let Some(usage) = usage
         && let Some(chain) = chain_settings(settings)
@@ -347,7 +347,7 @@ mod tests {
             home,
             Some(&usage),
             0,
-            false,
+            None,
         )
         .unwrap()
         .0;
@@ -361,7 +361,7 @@ mod tests {
             home,
             Some(&usage),
             0,
-            false,
+            None,
         )
         .unwrap()
         .0;
