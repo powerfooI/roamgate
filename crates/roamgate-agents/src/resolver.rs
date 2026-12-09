@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use regex::Regex;
 use serde_json::Value;
@@ -75,46 +75,59 @@ impl ResolverContext {
 const CLAUDE_SUCCESSOR_CHECK_MS: f64 = 30_000.0;
 
 fn walk_files(root: &Path, matches: &dyn Fn(&Path) -> bool) -> Vec<PathBuf> {
-    fn visit(
-        dir: &Path,
-        depth: usize,
-        matches: &dyn Fn(&Path) -> bool,
-        results: &mut Vec<PathBuf>,
-    ) {
-        if depth > 8 || results.len() > 200 {
-            return;
+    let mut results = Vec::new();
+    visit_files(root, 0, &mut |path| {
+        if matches(path) {
+            results.push(path.to_path_buf());
         }
-        let Ok(entries) = std::fs::read_dir(dir) else {
-            return;
+        results.len() <= 200
+    });
+    results
+}
+
+/// Every file under `root`, to `seen` (no cap on how many).
+fn walk_files_unbounded(root: &Path, seen: &mut dyn FnMut(&Path)) {
+    visit_files(root, 0, &mut |path| {
+        seen(path);
+        true
+    });
+}
+
+/// The files under `dir`, to `seen` until it says to stop (false).
+fn visit_files(dir: &Path, depth: usize, seen: &mut dyn FnMut(&Path) -> bool) -> bool {
+    if depth > 8 {
+        return true;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return true;
+    };
+    let mut entries: Vec<_> = entries.filter_map(Result::ok).collect();
+    entries.sort_by_key(|e| e.file_name());
+    for entry in entries {
+        let path = entry.path();
+        // The entry's own type, as Bun's `withFileTypes`: only a link
+        // is followed with a stat (a project folder may link to where
+        // sessions are kept; the depth limit ends a loop of links).
+        let Ok(kind) = entry.file_type() else {
+            continue;
         };
-        let mut entries: Vec<_> = entries.filter_map(Result::ok).collect();
-        entries.sort_by_key(|e| e.file_name());
-        for entry in entries {
-            let path = entry.path();
-            // The entry's own type, as Bun's `withFileTypes`: only a link
-            // is followed with a stat (a project folder may link to where
-            // sessions are kept; the depth limit ends a loop of links).
-            let Ok(kind) = entry.file_type() else {
-                continue;
-            };
-            let (is_dir, is_file) = if kind.is_symlink() {
-                match std::fs::metadata(&path) {
-                    Ok(meta) => (meta.is_dir(), meta.is_file()),
-                    Err(_) => continue,
-                }
-            } else {
-                (kind.is_dir(), kind.is_file())
-            };
-            if is_dir {
-                visit(&path, depth + 1, matches, results);
-            } else if is_file && matches(&path) {
-                results.push(path);
+        let (is_dir, is_file) = if kind.is_symlink() {
+            match std::fs::metadata(&path) {
+                Ok(meta) => (meta.is_dir(), meta.is_file()),
+                Err(_) => continue,
             }
+        } else {
+            (kind.is_dir(), kind.is_file())
+        };
+        if is_dir {
+            if !visit_files(&path, depth + 1, seen) {
+                return false;
+            }
+        } else if is_file && !seen(&path) {
+            return false;
         }
     }
-    let mut results = Vec::new();
-    visit(root, 0, matches, &mut results);
-    results
+    true
 }
 
 fn newest_file(paths: Vec<PathBuf>) -> Option<String> {
@@ -151,6 +164,110 @@ fn cached_path(
     Some(path)
 }
 
+/// The session files of the Claude projects trees, by file name, from one
+/// walk of them: what every lookup of an id not straight under its
+/// project's folder reads, on every connection, until it is a minute old.
+/// Before it each such id walked the whole tree itself, once a minute per
+/// id and per connection, and lookups of the same id while one walked each
+/// walked too: on 2026-12-09 eight ids of chats long asleep kept three or
+/// four walks of the user's 85,000 entries going at any time.
+struct ClaudeTree {
+    built_ms: f64,
+    files: HashMap<String, Vec<PathBuf>>,
+}
+
+/// The trees walked, by their roots (a test's home is its own), at most
+/// this many.
+const CLAUDE_TREES_KEPT: usize = 8;
+
+type ClaudeTrees = tokio::sync::Mutex<Vec<(Vec<PathBuf>, Arc<ClaudeTree>)>>;
+
+static CLAUDE_TREES: LazyLock<ClaudeTrees> = LazyLock::new(Default::default);
+
+/// Walks `roots` for every Claude session file (`<id>.jsonl`).
+fn walk_claude_tree(roots: &[PathBuf]) -> ClaudeTree {
+    #[cfg(test)]
+    {
+        *CLAUDE_TREE_WALKS
+            .lock()
+            .unwrap()
+            .entry(roots.to_vec())
+            .or_default() += 1;
+    }
+    let built_ms = js::now_ms();
+    let mut files: HashMap<String, Vec<PathBuf>> = HashMap::new();
+    for root in roots {
+        walk_files_unbounded(root, &mut |path| {
+            let Some(name) = path.file_name().map(|n| n.to_string_lossy()) else {
+                return;
+            };
+            let is_session = name.strip_suffix(".jsonl").is_some_and(|stem| {
+                stem.len() == 36 && stem.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
+            });
+            if is_session {
+                files
+                    .entry(name.into_owned())
+                    .or_default()
+                    .push(path.to_path_buf());
+            }
+        });
+    }
+    ClaudeTree { built_ms, files }
+}
+
+/// The newest session file `name` of the trees under `roots`, from a walk
+/// at most [`CLAUDE_WALK_MISS_MS`] old: one walk at a time, the lookups
+/// meanwhile wait for it.
+async fn claude_tree_find(roots: Vec<PathBuf>, name: &str) -> Option<String> {
+    let tree = {
+        let mut trees = CLAUDE_TREES.lock().await;
+        let now = js::now_ms();
+        let fresh = trees
+            .iter()
+            .find(|(r, t)| *r == roots && now - t.built_ms < CLAUDE_WALK_MISS_MS)
+            .map(|(_, t)| t.clone());
+        match fresh {
+            Some(tree) => tree,
+            None => {
+                let walked = roots.clone();
+                let tree = Arc::new(
+                    tokio::task::spawn_blocking(move || walk_claude_tree(&walked))
+                        .await
+                        .ok()?,
+                );
+                trees.retain(|(r, _)| *r != roots);
+                trees.push((roots, tree.clone()));
+                while trees.len() > CLAUDE_TREES_KEPT {
+                    trees.remove(0);
+                }
+                tree
+            }
+        }
+    };
+    let paths = tree.files.get(name)?.clone();
+    tokio::task::spawn_blocking(move || newest_file(paths))
+        .await
+        .ok()
+        .flatten()
+}
+
+/// How many times each set of roots was walked (tests).
+#[cfg(test)]
+pub(crate) static CLAUDE_TREE_WALKS: LazyLock<Mutex<HashMap<Vec<PathBuf>, usize>>> =
+    LazyLock::new(Default::default);
+
+/// Ages every walked tree by `ms` (a test's minute passing).
+#[cfg(test)]
+pub(crate) async fn age_claude_trees(ms: f64) {
+    let mut trees = CLAUDE_TREES.lock().await;
+    for (_, tree) in trees.iter_mut() {
+        *tree = Arc::new(ClaudeTree {
+            built_ms: tree.built_ms - ms,
+            files: tree.files.clone(),
+        });
+    }
+}
+
 /// How long a Claude session id the whole projects tree did not have is
 /// not searched for there again (its project folder still is, each time):
 /// the walk is hundreds of thousands of entries on a busy machine, and an
@@ -181,41 +298,32 @@ async fn find_claude_session(id: &str, context: &ResolverContext) -> Option<Stri
             .account_session_roots(roamgate_accounts::AccountAgent::Claude),
     );
     let name = format!("{id}.jsonl");
-    // Off the async workers: a walk is long, and blocking work.
-    let found = tokio::task::spawn_blocking(move || {
+    // Off the async workers: blocking work.
+    let direct_roots = roots.clone();
+    let direct_name = name.clone();
+    let direct = tokio::task::spawn_blocking(move || {
         // Where Claude Code keeps it: straight under its project's folder.
-        // Only when it is not there is the whole tree walked.
-        let direct: Vec<PathBuf> = roots
+        // Only when it is not there is the whole tree looked in.
+        let direct: Vec<PathBuf> = direct_roots
             .iter()
             .filter_map(|root| std::fs::read_dir(root).ok())
             .flat_map(|entries| {
                 entries
                     .filter_map(Result::ok)
-                    .map(|e| e.path().join(&name))
+                    .map(|e| e.path().join(&direct_name))
                     .filter(|p| std::fs::metadata(p).is_ok_and(|m| m.is_file()))
             })
             .collect();
-        if !direct.is_empty() {
-            return newest_file(direct);
-        }
-        if !walk {
-            return None;
-        }
-        newest_file(
-            roots
-                .iter()
-                .flat_map(|root| {
-                    walk_files(root, &|path| {
-                        path.file_name()
-                            .is_some_and(|n| n.to_string_lossy() == name)
-                    })
-                })
-                .collect(),
-        )
+        newest_file(direct)
     })
     .await
     .ok()
     .flatten();
+    let found = match direct {
+        Some(path) => Some(path),
+        None if walk => claude_tree_find(roots, &name).await,
+        None => None,
+    };
     let mut misses = context.claude_walk_misses.lock().unwrap();
     match &found {
         Some(path) => {

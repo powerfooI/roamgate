@@ -2959,6 +2959,12 @@ export function DiffViewerPanel({
             </span>
           </div>
         )}
+        {cache.summary?.omitted ? (
+          <div className="diff-truncated diff-omitted" role="note">
+            {cache.summary.omitted.toLocaleString()} more files not listed: too
+            many changes to show
+          </div>
+        ) : null}
         {groupByStatus && otherFiles.length ? (
           <div className="diff-tree-group diff-tree-other" key="other">
             <button

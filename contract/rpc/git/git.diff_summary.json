@@ -97,18 +97,14 @@
               "type": "string"
             }
           },
-          "required": [
-            "additions",
-            "deletions",
-            "file_size",
-            "kind",
-            "path",
-            "status"
-          ]
+          "required": ["kind", "path", "status"]
         }
       },
       "mode": {
         "type": "string"
+      },
+      "omitted": {
+        "type": "number"
       },
       "repo_name": {
         "type": "string"

@@ -6,6 +6,19 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.98
+
+inventory: 02ddb31452af2a5e26b6ed567cf3d22c4acbad9fd52d5a0e69f0da11ef4b34fe
+
+A checkout full of changes no longer makes Changes' summary unbounded.
+
+- rpc `git.diff_summary`: lists at most 2,000 entries, the changes to
+  tracked files first and untracked files with the room left; the reply
+  gains `omitted` (how many it left out, absent when none) while `counts`
+  still counts every entry. An entry's `additions`, `deletions` and
+  `file_size` are optional, as they already were past the untracked line
+  count cap. Family: git.
+
 ## 1.97
 
 inventory: 02ddb31452af2a5e26b6ed567cf3d22c4acbad9fd52d5a0e69f0da11ef4b34fe

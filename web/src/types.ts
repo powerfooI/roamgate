@@ -254,6 +254,11 @@ export interface GitDiffSummary {
   step?: LastStepTarget;
   entries: GitDiffEntry[];
   counts: Record<Exclude<GitDiffKind, "combined">, number>;
+  /**
+   * The entries left out past the server's limit (untracked files first;
+   * `counts` still counts them): absent when every change is listed.
+   */
+  omitted?: number;
 }
 
 export interface GitDiffFile {

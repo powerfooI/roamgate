@@ -11,6 +11,7 @@ pub mod front_tls;
 pub mod idempotency;
 pub mod node;
 pub mod reviews_cmd;
+pub mod watchdog;
 
 pub use families::core_families;
 

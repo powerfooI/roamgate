@@ -1,0 +1,43 @@
+name: a checkout full of untracked files lists at most the summary's limit
+family: git
+tier: T2
+description: >
+  An agent's output left 2,010 untracked files beside one change to a
+  tracked file: Changes' summary lists the change and untracked files up
+  to its limit of 2,000 entries, says how many it left out and counts
+  them all (what deleting every untracked file confirms), rather
+  than counting, fingerprinting and sending every one (2026-12-09: 188,295
+  untracked logs made each summary a 50 MB reply and a minute of work).
+server:
+  herdr:
+    workspaces: [{ workspace_id: w1, label: repo }]
+    panes:
+      [
+        {
+          pane_id: p1,
+          workspace_id: w1,
+          cwd: "${ROOT}/repo",
+          foreground_cwd: "${ROOT}",
+          focused: true,
+        },
+      ]
+steps:
+  - sh: |
+      export GIT_AUTHOR_DATE=2025-01-01T00:00:00Z GIT_COMMITTER_DATE=2025-01-01T00:00:00Z
+      git init -q repo && cd repo &&
+      git -c user.email=t@example.com -c user.name=T commit -q --allow-empty -m first &&
+      printf 'one\n' > a.txt && git add a.txt &&
+      git -c user.email=t@example.com -c user.name=T commit -q -m second &&
+      printf 'two\n' >> a.txt && mkdir logs &&
+      i=0; while [ $i -lt 2010 ]; do : > logs/run-$i.log; i=$((i + 1)); done
+  - login: {}
+  - connect: {}
+  - call: git.diff_summary
+    params: { workspace_id: w1 }
+    normalize: [run-paths, timestamps-ms]
+    reply:
+      {
+        omitted: 11,
+        counts: { unstaged: 1, untracked: 2010 },
+        entries: { "$len": 2000 },
+      }

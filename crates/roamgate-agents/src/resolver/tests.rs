@@ -196,6 +196,7 @@ async fn a_claude_id_the_tree_lacks_is_walked_for_again_only_after_a_minute() {
         })
         .count();
     assert_eq!(missed, 1);
+    age_claude_trees(CLAUDE_WALK_MISS_MS).await;
     assert_eq!(
         resolve(&herdr, &files, &context).await["path"],
         json!(text(&nested))
@@ -210,6 +211,59 @@ async fn a_claude_id_the_tree_lacks_is_walked_for_again_only_after_a_minute() {
         resolve(&herdr, &files, &context).await["path"],
         json!(text(&kept))
     );
+}
+
+/// Ids the projects tree lacks, looked up at once on two connections: one
+/// walk of the tree answers them all (2026-12-09: eight ids of chats long
+/// asleep, each walked for on its own, on each connection, and again while
+/// a walk for it ran, kept the core's CPU busy).
+#[tokio::test]
+async fn ids_the_tree_lacks_share_one_walk_across_lookups_and_connections() {
+    let home = tempfile::tempdir().unwrap();
+    let projects = home.path().join(".claude").join("projects");
+    for i in 0..50 {
+        std::fs::create_dir_all(projects.join(format!("-repo-{i}")).join("nested")).unwrap();
+    }
+    let nested_id = "4b9e7c1e-2f0a-4d43-9a57-0c1f00a1c0ff";
+    let nested = projects
+        .join("-repo-7")
+        .join("nested")
+        .join(format!("{nested_id}.jsonl"));
+    write(&nested, "{}\n");
+    let agent_env = env(home.path(), &[]);
+    let files = LocalSessionFiles {
+        env: agent_env.clone(),
+    };
+    let contexts = [
+        ResolverContext::new(agent_env.clone()),
+        ResolverContext::new(agent_env.clone()),
+    ];
+    let ids: Vec<String> = (0..8)
+        .map(|i| format!("4b9e7c1e-2f0a-4d43-9a57-0c1f00a1c{i:03}"))
+        .collect();
+    let herdrs: Vec<Herdr> = ids
+        .iter()
+        .chain([nested_id.to_owned()].iter())
+        .map(|id| agent("claude", "id", id, None))
+        .collect();
+    let files_ref: &dyn SessionFiles = &files;
+    let herdrs = &herdrs;
+    let lookups = contexts.iter().flat_map(|context| {
+        herdrs
+            .iter()
+            .map(move |herdr| resolve(herdr, files_ref, context))
+    });
+    let found = futures_util::future::join_all(lookups).await;
+    for (i, result) in found.iter().enumerate() {
+        let wanted = if i % herdrs.len() == herdrs.len() - 1 {
+            json!(text(&nested))
+        } else {
+            json!("")
+        };
+        assert_eq!(result["path"], wanted);
+    }
+    let roots = vec![projects.clone()];
+    assert_eq!(CLAUDE_TREE_WALKS.lock().unwrap().get(&roots), Some(&1));
 }
 
 async fn omp(home: &Path, vars: &[(&str, String)], id: &str) -> Value {

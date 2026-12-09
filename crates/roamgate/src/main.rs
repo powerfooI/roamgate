@@ -43,6 +43,7 @@ async fn serve(args: Vec<String>) -> ExitCode {
             } else {
                 roamgate::core_families()
             };
+            roamgate::watchdog::start();
             let recorder = roamgate::start_core_recorder(&env);
             let profile = roamgate::start_core_profile(&env)
                 .map(|(profile, duration)| (std::sync::Arc::new(profile), duration));

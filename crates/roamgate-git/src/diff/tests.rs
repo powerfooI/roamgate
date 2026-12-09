@@ -2036,3 +2036,77 @@ async fn counts_the_untracked_files_still_there_when_one_is_gone() {
         ]
     );
 }
+
+/// A checkout an agent filled with untracked output: the summary lists the
+/// tracked changes and as many untracked files as the limit leaves room
+/// for, says how many it left out, and reads nothing of those it left out
+/// (2026-12-09: 188,295 untracked logs made each summary a 50 MB reply and
+/// a minute of work).
+#[tokio::test]
+async fn lists_at_most_the_limit_of_entries_tracked_changes_first() {
+    let untracked: Vec<String> = (0..SUMMARY_ENTRY_LIMIT + 500)
+        .map(|i| format!("logs/run-{i:05}.log"))
+        .collect();
+    let status: String = [" M a.txt\n", "M  z.txt\n", " M zz.txt\n"].concat()
+        + &untracked
+            .iter()
+            .map(|p| format!("?? {p}\n"))
+            .collect::<String>();
+    let runner = Scripted::new(move |request: &Request| {
+        let stdout = if text(request).contains("status --porcelain") {
+            status.clone()
+        } else {
+            String::new()
+        };
+        Ok(Ran::new(0, stdout, ""))
+    });
+    let cx = GitContext::local(runner.clone());
+    let result = summary(
+        &cx,
+        "/repo",
+        json!({"label": "Repo"}),
+        json!({"mode": "working"}),
+        None,
+    )
+    .await
+    .unwrap();
+    let entries = result["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), SUMMARY_ENTRY_LIMIT);
+    assert_eq!(result["omitted"], json!(503));
+    let paths: Vec<&str> = entries
+        .iter()
+        .map(|e| e["path"].as_str().unwrap())
+        .collect();
+    for tracked in ["a.txt", "z.txt", "zz.txt"] {
+        assert!(paths.contains(&tracked), "{tracked} is listed");
+    }
+    // Counted whole: what deleting every untracked file confirms.
+    assert_eq!(
+        result["counts"]["untracked"],
+        json!(SUMMARY_ENTRY_LIMIT + 500)
+    );
+    assert_eq!(result["counts"]["unstaged"], json!(2));
+    let last = &untracked[untracked.len() - 1];
+    assert!(
+        !runner
+            .calls()
+            .iter()
+            .any(|c| text(c).contains(last.as_str())),
+        "nothing is read of an entry left out"
+    );
+}
+
+#[test]
+fn a_summary_within_the_limit_is_left_whole() {
+    let entries = vec![
+        DiffEntry::new("a".into(), None, "untracked", "untracked"),
+        DiffEntry::new("b".into(), None, "unstaged", "modified"),
+    ];
+    let (kept, omitted) = limit_summary_entries(entries, 2);
+    assert_eq!((kept.len(), omitted), (2, 0));
+    let many = (0..5)
+        .map(|i| DiffEntry::new(format!("{i}"), None, "unstaged", "modified"))
+        .collect();
+    let (kept, omitted) = limit_summary_entries(many, 3);
+    assert_eq!((kept.len(), omitted), (3, 2));
+}

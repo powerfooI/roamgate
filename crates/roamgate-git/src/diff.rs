@@ -1063,12 +1063,17 @@ async fn resolve_last_step_range(
 }
 
 fn counts(entries: &[Value]) -> Value {
-    let count = |kind: &str| {
+    entry_counts(
         entries
             .iter()
-            .filter(|e| e.get("kind").and_then(Value::as_str) == Some(kind))
-            .count()
-    };
+            .map(|e| e.get("kind").and_then(Value::as_str).unwrap_or("")),
+    )
+}
+
+/// The entries of each kind.
+fn entry_counts<'a>(kinds: impl Iterator<Item = &'a str>) -> Value {
+    let kinds: Vec<&str> = kinds.collect();
+    let count = |kind: &str| kinds.iter().filter(|k| **k == kind).count();
     json!({
         "staged": count("staged"),
         "unstaged": count("unstaged"),
@@ -1086,6 +1091,42 @@ fn repo_name(workspace: &Value) -> String {
         .or_else(|| workspace.get("label").and_then(Value::as_str))
         .unwrap_or("")
         .to_owned()
+}
+
+/// Most entries a summary lists. A checkout an agent filled with untracked
+/// output (188,295 validate logs on 2026-12-09) otherwise had every one
+/// counted, fingerprinted and sent: a 50 MB reply each time Changes asked,
+/// a minute of the core's workers and gigabytes held while it was built.
+pub const SUMMARY_ENTRY_LIMIT: usize = 2000;
+
+/// The entries a summary lists, at most `limit`, and how many it leaves
+/// out: the changes to tracked files first, the untracked ones with the
+/// room left; in their order.
+pub fn limit_summary_entries(entries: Vec<DiffEntry>, limit: usize) -> (Vec<DiffEntry>, usize) {
+    if entries.len() <= limit {
+        return (entries, 0);
+    }
+    let tracked = entries.iter().filter(|e| e.kind != "untracked").count();
+    let mut untracked_room = limit.saturating_sub(tracked);
+    let mut tracked_room = limit;
+    let total = entries.len();
+    let kept: Vec<DiffEntry> = entries
+        .into_iter()
+        .filter(|e| {
+            let room = if e.kind == "untracked" {
+                &mut untracked_room
+            } else {
+                &mut tracked_room
+            };
+            if *room == 0 {
+                return false;
+            }
+            *room -= 1;
+            true
+        })
+        .collect();
+    let omitted = total - kept.len();
+    (kept, omitted)
 }
 
 /// What `readDiffSummary` needs.
@@ -1272,6 +1313,10 @@ pub async fn read_diff_summary(args: SummaryArgs<'_>) -> Result<Value> {
             git_line("rev-parse --abbrev-ref HEAD".into()).await,
         ),
     };
+    // The counts are of every entry, listed or not: what a bulk action
+    // (delete every untracked file) confirms and checks is still so.
+    let all_counts = entry_counts(entries.iter().map(|e| e.kind.as_str()));
+    let (entries, omitted) = limit_summary_entries(entries, SUMMARY_ENTRY_LIMIT);
     let listing_ms = listing_started.elapsed().as_millis() as u64;
     let details_started = Instant::now();
     let timeout = details_timeout(started);
@@ -1298,6 +1343,7 @@ pub async fn read_diff_summary(args: SummaryArgs<'_>) -> Result<Value> {
     tracing::debug!(
         mode,
         entries = entries.len(),
+        omitted,
         kept,
         listing_ms,
         details_ms = details_started.elapsed().as_millis() as u64,
@@ -1376,7 +1422,10 @@ pub async fn read_diff_summary(args: SummaryArgs<'_>) -> Result<Value> {
         }
         result.insert("step".into(), Value::Object(target));
     }
-    result.insert("counts".into(), counts(&with_stats));
+    result.insert("counts".into(), all_counts);
+    if omitted > 0 {
+        result.insert("omitted".into(), json!(omitted));
+    }
     result.insert("entries".into(), Value::Array(with_stats));
     Ok(Value::Object(result))
 }

@@ -606,6 +606,7 @@ impl Inner {
         };
         let started = Instant::now();
         let meta = RpcMeta::parse(&raw);
+        let _flight = crate::watchdog::in_flight(meta.method.as_deref().unwrap_or("unknown"));
         let label = clients
             .get(socket_id)
             .map(|info| info.label)
