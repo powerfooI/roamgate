@@ -6,6 +6,30 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.106
+
+inventory: ad92ada601b54756a3c7109f3eb6256d0200da7a3ab130ca6658e8bb711f9407
+
+The design repository import brings the answered decisions in too, and
+takes the two choices a real board needs.
+
+- rpc `bridge.work.import_docs`: an answered decision becomes a resolved
+  thread on its part (`resolved`, the count of them; `threads` still counts
+  the open ones), a decision stated as taken (`**Dn. ...**` opening a
+  paragraph, `- **Dn:** ...`) among them. `states` (`{file: open | done}`)
+  sets the state of the items the import makes, on a rerun too; another
+  state is refused. `wait_on_rfc` (`{rfc path: item | [items]}`): those
+  items wait for the RFC's item (an item link), their asks dropped (For you
+  or Verify moves to open), and the RFC's item never links them back
+  (`waits`). `rfc_items` (`{rfc path: item}`): an item that already is the
+  RFC becomes its item (`action: adopt`: its title, tags, source,
+  description and ask the RFC's). `features` (`{file: item}`): a tracking
+  file's feature item where the board's links do not say it; it gets a
+  file link to the file, so a rerun finds it. An item added done keeps its
+  description. Family: work.
+- rpc `review` (internal `resolve`): the work family resolves a thread of
+  an item's review through the review service. Family: review.
+
 ## 1.105
 
 inventory: ad92ada601b54756a3c7109f3eb6256d0200da7a3ab130ca6658e8bb711f9407

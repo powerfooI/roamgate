@@ -273,6 +273,24 @@ impl WorkReviews for FakeReviews {
         ready(Err(WorkError::other("no such comment")))
     }
 
+    fn resolve(
+        &self,
+        session_id: &str,
+        comment_id: &str,
+        resolved: bool,
+    ) -> BoxFuture<'_, WorkResult<ReviewThread>> {
+        let mut sessions = self.sessions.lock().unwrap();
+        let (_, threads) = sessions
+            .iter_mut()
+            .find(|(session, _)| session["id"] == session_id)
+            .expect("the session");
+        let Some(thread) = threads.iter_mut().find(|thread| thread["id"] == comment_id) else {
+            return ready(Err(WorkError::other("no such thread")));
+        };
+        thread["resolved"] = json!(resolved);
+        ready(Ok(ReviewThread::from_value(thread.clone()).unwrap()))
+    }
+
     fn delete_comment(
         &self,
         session_id: &str,
@@ -3778,13 +3796,20 @@ async fn a_design_repository_s_rfcs_and_tracking_files_become_items_once() {
         panic!("{:?}", done.rfcs)
     };
     assert_eq!(video_rfc.title, "RFC-0053: Video elements");
-    assert_eq!((video_rfc.state.as_str(), video_rfc.threads), ("done", 0));
+    assert_eq!(
+        (
+            video_rfc.state.as_str(),
+            video_rfc.threads,
+            video_rfc.resolved
+        ),
+        ("done", 0, 1)
+    );
     assert_eq!(demux.state, "you");
     assert_eq!(
         (demux.open.clone(), demux.decided.clone()),
         (vec!["D1".to_owned()], vec!["D3".to_owned()])
     );
-    assert_eq!(demux.threads, 1);
+    assert_eq!((demux.threads, demux.resolved), (1, 1));
     assert_eq!(demux.linked, std::slice::from_ref(&pointing.id));
     let demux_item = kit.item(demux.item.as_ref().unwrap());
     assert_eq!(demux_item.tags[..2], ["rfc", "rfc-0054"]);
@@ -3804,6 +3829,15 @@ async fn a_design_repository_s_rfcs_and_tracking_files_become_items_once() {
         .unwrap();
     assert_eq!(part.message("quote"), Some(&json!("D1. First codec.")));
     assert!(part.comments[0].body.contains("b) AV1"));
+    assert!(!part.resolved);
+    // An answered decision: a resolved thread on its part, its answer in
+    // the text.
+    let answered = threads
+        .iter()
+        .find(|thread| thread.message("quote") == Some(&json!("D3. Which decoder.")))
+        .unwrap();
+    assert!(answered.resolved);
+    assert!(answered.comments[0].body.contains("Pure Rust."));
     assert!(has_item_link(&kit.item(&demux_item.id), &pointing.id));
 
     // Tracking files: the video worktree's item takes its file; the
@@ -3836,12 +3870,10 @@ async fn a_design_repository_s_rfcs_and_tracking_files_become_items_once() {
     let again = crate::import::import_docs(service, &p(json!({"dir": dir, "project": "gst2"})))
         .await
         .unwrap();
-    assert!(
-        again
-            .rfcs
-            .iter()
-            .all(|rfc| rfc.action == "update" && rfc.threads == 0 && rfc.linked.is_empty())
-    );
+    assert!(again.rfcs.iter().all(|rfc| rfc.action == "update"
+        && rfc.threads == 0
+        && rfc.resolved == 0
+        && rfc.linked.is_empty()));
     assert!(
         again
             .tracking
@@ -3862,6 +3894,166 @@ fn has_item_link(item: &WorkItem, id: &str) -> bool {
     item.links
         .iter()
         .any(|link| matches!(link, WorkLink::Item { id: each } if each == id))
+}
+
+#[tokio::test]
+async fn an_import_sets_the_states_asked_and_hands_an_item_s_ask_to_its_rfc() {
+    let kit = setup();
+    let service = &kit.service;
+    let repo = tempfile::tempdir().unwrap();
+    let root = repo.path();
+    std::fs::create_dir_all(root.join("rfcs")).unwrap();
+    std::fs::write(
+        root.join("rfcs/0054-demux.md"),
+        "# RFC-0054: A real demuxer\n\n- **Status:** draft\n\n- [ ] **D1. First codec.** Which one?\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("gst2-buffer.md"),
+        "# gst2-buffer: buffers\n\nINTEGRATED.\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("gst2-pad-contract.md"),
+        "# gst2-pad-contract\n\nThe split pad.\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("rfcs/0055-in-flight.md"),
+        "# RFC-0055: Data in flight\n\n- **Status:** draft\n\n- [ ] **D1. Quiet or drained.** Which?\n",
+    )
+    .unwrap();
+    gst2_project(service, root).await;
+    let dir = root.to_string_lossy().into_owned();
+    // The landed work a tracking file describes, unlinked to it.
+    let landed = service
+        .add(
+            &p(json!({"project": "gst2", "title": "Pushers, events and pulling", "state": "done", "text": "Landed."})),
+            &user(),
+        )
+        .await
+        .unwrap();
+    // A step of the pad contract's worktree, waiting for it already.
+    let waiting_step = service
+        .add(
+            &p(json!({"project": "gst2", "title": "Pad contract: a fix", "links": [{"kind": "item", "id": landed.id}, {"kind": "branch", "name": "task/pads", "root": format!("{dir}/gst2-pad-contract")}]})),
+            &user(),
+        )
+        .await
+        .unwrap();
+    // An item that already is RFC-0055, by another name.
+    let drafted = service
+        .add(
+            &p(json!({"project": "gst2", "title": "RFC: buffers in flight", "tags": ["scheduling"], "state": "you", "ask": "Read the summary", "answers": ["Open a review", "Later"], "text": "A summary."})),
+            &user(),
+        )
+        .await
+        .unwrap();
+    // An item asking RFC-0054's D1 itself.
+    let asking = service
+        .add(
+            &p(json!({"project": "gst2", "title": "Demux: answer D1", "state": "you", "ask": "Answer D1", "links": [{"kind": "decision", "path": "rfcs/0054-demux.md", "id": "D1"}]})),
+            &user(),
+        )
+        .await
+        .unwrap();
+    assert!(
+        crate::import::import_docs(
+            service,
+            &p(json!({"dir": dir, "project": "gst2", "states": {"gst2-buffer.md": "you"}})),
+        )
+        .await
+        .unwrap_err()
+        .message
+        .contains("open or done")
+    );
+    let wait = json!({"rfcs/0054-demux.md": [&asking.id[..8]]});
+    let dry = crate::import::import_docs(
+        service,
+        &p(json!({"dir": dir, "project": "gst2", "dry_run": true, "wait_on_rfc": wait, "states": {"gst2-buffer.md": "done"}})),
+    )
+    .await
+    .unwrap();
+    assert_eq!(dry.rfcs[0].waits, std::slice::from_ref(&asking.id));
+    assert!(dry.rfcs[0].linked.is_empty());
+    assert_eq!(dry.tracking[0].state, "done");
+
+    let done = crate::import::import_docs(
+        service,
+        &p(json!({"dir": dir, "project": "gst2", "wait_on_rfc": wait, "rfc_items": {"rfcs/0055-in-flight.md": &drafted.id[..8]}, "features": {"gst2-pad-contract.md": &landed.id[..8]}})),
+    )
+    .await
+    .unwrap();
+    assert!(done.problems.is_empty(), "{:?}", done.problems);
+    // The item that was RFC-0055 is its item now.
+    let in_flight = &done.rfcs[1];
+    assert_eq!(
+        (in_flight.action.as_str(), in_flight.item.as_deref()),
+        ("adopt", Some(drafted.id.as_str()))
+    );
+    let adopted = kit.item(&drafted.id);
+    assert_eq!(adopted.title, "RFC-0055: Data in flight");
+    assert_eq!(adopted.source.as_deref(), Some("rfcs/0055-in-flight.md"));
+    assert_eq!(adopted.tags, ["rfc", "rfc-0055", "scheduling"]);
+    assert!(adopted.ask.as_deref().unwrap().contains("D1"));
+    assert_eq!(adopted.answers, None);
+    assert_eq!(in_flight.threads, 1);
+    let rfc = done.rfcs[0].item.clone().unwrap();
+    // The old item waits for the RFC, its ask gone; the RFC asks.
+    let old = kit.item(&asking.id);
+    assert_eq!((old.state.as_str(), old.ask.as_deref()), ("open", None));
+    assert!(has_item_link(&old, &rfc));
+    let rfc_item = kit.item(&rfc);
+    assert!(!has_item_link(&rfc_item, &asking.id));
+    assert_eq!(rfc_item.state, "you");
+    // The named feature took its file, and stays done.
+    let pads = &done.tracking[1];
+    assert_eq!(
+        (pads.action.as_str(), pads.item.as_deref()),
+        ("update", Some(landed.id.as_str()))
+    );
+    assert_eq!(kit.item(&landed.id).state, "done");
+    // Its step waits for it: no link back.
+    assert!(pads.linked.is_empty());
+    assert!(!has_item_link(&kit.item(&landed.id), &waiting_step.id));
+    assert!(
+        kit.item(&landed.id).links.iter().any(
+            |link| matches!(link, WorkLink::File { path, .. } if path == "gst2-pad-contract.md")
+        )
+    );
+    // The new feature came in open; a rerun with its state sets it done.
+    let feature = done.tracking[0].item.clone().unwrap();
+    assert_eq!(kit.item(&feature).state, "open");
+    let again = crate::import::import_docs(
+        service,
+        &p(json!({"dir": dir, "project": "gst2", "wait_on_rfc": wait, "states": {"gst2-buffer.md": "done"}})),
+    )
+    .await
+    .unwrap();
+    assert_eq!(again.tracking[0].item.as_deref(), Some(feature.as_str()));
+    // Found again by its file link, without `features`.
+    assert_eq!(again.tracking[1].item.as_deref(), Some(landed.id.as_str()));
+    assert_eq!(
+        (again.rfcs[1].action.as_str(), again.rfcs[1].threads),
+        ("update", 0)
+    );
+    assert_eq!(kit.item(&feature).state, "done");
+    assert!(again.rfcs[0].waits == [asking.id.clone()]);
+    assert_eq!(
+        kit.item(&asking.id)
+            .links
+            .iter()
+            .filter(|link| matches!(link, WorkLink::Item { .. }))
+            .count(),
+        1
+    );
+    let unknown = crate::import::import_docs(
+        service,
+        &p(json!({"dir": dir, "project": "gst2", "dry_run": true, "wait_on_rfc": {"rfcs/0099-x.md": &asking.id[..8]}})),
+    )
+    .await
+    .unwrap();
+    assert!(unknown.problems[0].contains("not an RFC here"));
 }
 
 #[tokio::test(start_paused = true)]

@@ -23,6 +23,40 @@
       },
       "dry_run": {
         "type": "boolean"
+      },
+      "states": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string"
+        }
+      },
+      "wait_on_rfc": {
+        "type": "object",
+        "additionalProperties": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        }
+      },
+      "rfc_items": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string"
+        }
+      },
+      "features": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string"
+        }
       }
     },
     "required": ["dir", "project"],
@@ -46,7 +80,7 @@
               "type": "string"
             },
             "action": {
-              "enum": ["add", "update"]
+              "enum": ["add", "update", "adopt"]
             },
             "item": {
               "type": "string"
@@ -82,6 +116,16 @@
               "type": "integer",
               "minimum": 0
             },
+            "resolved": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "waits": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
             "note": {
               "type": "string"
             }
@@ -95,7 +139,9 @@
             "open",
             "decided",
             "linked",
-            "threads"
+            "threads",
+            "resolved",
+            "waits"
           ],
           "additionalProperties": false
         }
@@ -148,6 +194,16 @@
               "type": "integer",
               "minimum": 0
             },
+            "resolved": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "waits": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
             "note": {
               "type": "string"
             }
@@ -161,7 +217,9 @@
             "open",
             "decided",
             "linked",
-            "threads"
+            "threads",
+            "resolved",
+            "waits"
           ],
           "additionalProperties": false
         }

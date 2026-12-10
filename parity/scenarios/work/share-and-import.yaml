@@ -5,9 +5,12 @@ description: >
   after the project, a passphrase, 90 days), its pages written to
   <work>/share/<project>/ with nothing private in them, and `share publish`
   run by hand, its passphrase answered once and never kept. The import
-  makes each RFC an item (its open decisions threads on their parts) and
-  moves each tracking file into its feature's item, once: a second run adds
-  nothing.
+  makes each RFC an item (its open decisions threads on their parts, its
+  answered ones resolved threads) and moves each tracking file into its
+  feature's item, once: a second run adds nothing. A state asked for a file
+  is set on the item the import made, on a rerun too, and an item named to
+  wait on an RFC links it instead, its ask dropped; an item that already
+  is an RFC becomes its item.
 covers:
   - rpc:bridge.work.share.get
   - rpc:bridge.work.share.set
@@ -34,6 +37,12 @@ server:
       }
     "${ROOT}/design/gst2-video.md":
       { text: "# gst2-video: the first video elements\n\nWhere it stands.\n" }
+    "${ROOT}/design/rfcs/0055-in-flight.md":
+      {
+        text: "# RFC-0055: Data in flight\n\n- **Status:** draft\n\n- [ ] **D1. Quiet or drained.** Which?\n",
+      }
+    "${ROOT}/design/gst2-buffer.md":
+      { text: "# gst2-buffer: buffers\n\nINTEGRATED.\n" }
 steps:
   - login: {}
   - connect: {}
@@ -49,6 +58,20 @@ steps:
         - { kind: branch, name: task/video, root: "${ROOT}/design/gst2-video" }
         - { kind: decision, path: rfcs/0054-demux.md, id: D1 }
     save: { video: /result/item/id }
+  - call: bridge.work.add
+    params:
+      project: gst2
+      title: Demux, asked by desktop/w32:p1
+      state: you
+      ask: Answer D1
+      links: [{ kind: decision, path: rfcs/0054-demux.md, id: D1 }]
+    save: { asking: /result/item/id }
+  - call: bridge.work.add
+    params:
+      project: gst2
+      title: "RFC: buffers in flight"
+      text: A summary.
+    save: { drafted: /result/item/id }
 
   # Off until turned on; the page is named after the project.
   - call: bridge.work.share.get
@@ -77,7 +100,7 @@ steps:
   # The pages, nothing private in them.
   - call: bridge.work.share.render
     params: { project: gst2 }
-    reply: { items: 1 }
+    reply: { items: 3 }
     save: { folder: /result/folder }
   - assert_file:
       path: "${folder}/index.html"
@@ -109,7 +132,12 @@ steps:
 
   # The import: planned, then done, then done again with nothing new.
   - call: bridge.work.import_docs
-    params: { dir: "${ROOT}/design", project: gst2, dry_run: true }
+    params:
+      dir: "${ROOT}/design"
+      project: gst2
+      dry_run: true
+      wait_on_rfc: { rfcs/0054-demux.md: ["${asking}"] }
+      rfc_items: { rfcs/0055-in-flight.md: "${drafted}" }
     reply:
       dry_run: true
       rfcs:
@@ -120,12 +148,28 @@ steps:
             state: you,
             open: [D1],
             decided: [D3],
+            waits: ["${asking}"],
+          },
+          {
+            file: rfcs/0055-in-flight.md,
+            action: adopt,
+            item: "${drafted}",
+            title: "RFC-0055: Data in flight",
+            state: you,
           },
         ]
-      tracking: [{ file: gst2-video.md, action: update, item: "${video}" }]
+      tracking:
+        [
+          { file: gst2-buffer.md, action: add, state: open },
+          { file: gst2-video.md, action: update, item: "${video}" },
+        ]
       problems: []
   - call: bridge.work.import_docs
-    params: { dir: "${ROOT}/design", project: gst2 }
+    params:
+      dir: "${ROOT}/design"
+      project: gst2
+      wait_on_rfc: { rfcs/0054-demux.md: ["${asking}"] }
+      rfc_items: { rfcs/0055-in-flight.md: "${drafted}" }
     reply:
       dry_run: false
       rfcs:
@@ -134,12 +178,19 @@ steps:
             title: "RFC-0054: A real demuxer",
             action: add,
             threads: 1,
+            resolved: 1,
             linked: ["${video}"],
+            waits: ["${asking}"],
             tags: { $contains: [rfc, rfc-0054] },
           },
+          { action: adopt, item: "${drafted}", threads: 1 },
         ]
-      tracking: [{ action: update, item: "${video}" }]
-    save: { rfc: /result/rfcs/0/item }
+      tracking:
+        [
+          { file: gst2-buffer.md, action: add, state: open },
+          { action: update, item: "${video}" },
+        ]
+    save: { rfc: /result/rfcs/0/item, buffer: /result/tracking/0/item }
   - call: bridge.work.threads
     params: { item: "${rfc}" }
     reply:
@@ -152,12 +203,44 @@ steps:
                   anchor: { message: { quote: D1. First codec. } },
                   resolved: false,
                 },
+                {
+                  anchor: { message: { quote: D3. Which decoder. } },
+                  resolved: true,
+                },
               ],
           }
-  - call: bridge.work.import_docs
-    params: { dir: "${ROOT}/design", project: gst2 }
+  # The item that asked RFC-0054's question waits for it, its ask gone.
+  - call: bridge.work.list
+    params: { project: gst2, query: "Demux, asked" }
     reply:
-      rfcs: [{ action: update, threads: 0, linked: [] }]
-      tracking: [{ action: update, linked: [] }]
+      items:
+        [
+          {
+            id: "${asking}",
+            state: open,
+            ask: "{{absent}}",
+            links: { $contains: [{ kind: item, id: "${rfc}" }] },
+          },
+        ]
+  # Again, the new feature asked done: nothing new, its state set.
+  - call: bridge.work.import_docs
+    params:
+      dir: "${ROOT}/design"
+      project: gst2
+      states: { gst2-buffer.md: done }
+    reply:
+      rfcs:
+        [
+          { action: update, threads: 0, resolved: 0, linked: [] },
+          { action: update, item: "${drafted}", threads: 0 },
+        ]
+      tracking:
+        [
+          { action: update, item: "${buffer}", state: done },
+          { action: update, linked: [] },
+        ]
+  - call: bridge.work.import_docs
+    params: { dir: "${ROOT}/design", project: gst2, states: { x.md: you } }
+    error: { message: "{{contains:open or done}}" }
   - call: bridge.work.board
-    reply: { items: { $len: 2 } }
+    reply: { items: { $len: 5 } }

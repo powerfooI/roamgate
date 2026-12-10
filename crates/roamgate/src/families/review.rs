@@ -755,6 +755,8 @@ impl ReviewFamily {
             // A mirrored collaborator's answer in a work item's thread.
             "reply" => value(service.reply(&asked).await?),
             "deleteComment" => service.delete_comment(&asked).await,
+            // A decision imported answered (bridge.work.import_docs).
+            "resolve" => value(service.resolve(&asked)?),
             // A headless claude's permission or question: answered by a
             // browser, or null. The prompt goes when the front stops asking.
             "prompts.request" => {

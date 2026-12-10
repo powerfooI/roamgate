@@ -10,8 +10,13 @@
 //!   done; else open, or For you when decisions wait). Each open decision
 //!   (`- [ ] **Dn. ...**`, or a `### Dn. ...` section with no `Answered`
 //!   line) becomes a thread on its part; an answered one stays in the text
-//!   as it reads. The RFC's item gets an item link to each item that points
-//!   to its file (a decision or a file link): the work it waits for.
+//!   as it reads, and a thread on its part comes in resolved. The RFC's item
+//!   gets an item link to each item that points to its file (a decision or
+//!   a file link): the work it waits for. An item named in `wait_on_rfc`
+//!   (`{rfc path: [item, ...]}`) asks the RFC's questions itself: it waits
+//!   for the RFC's item instead, its ask dropped. An item named in
+//!   `rfc_items` (`{rfc path: item}`) already is the RFC: it becomes its
+//!   item (its title, tags, source and description the RFC's).
 //! - each tracking file, `gst2-*.md` at the top (`<prefix>*.md` for
 //!   another prefix), moves into its feature's item: the item linking the
 //!   file, else the only item of its worktree (a branch or file link in
@@ -20,6 +25,10 @@
 //!   steps: the feature gets an item link to each (what it waits for, its
 //!   subtasks). An item's description before the move stays after the
 //!   file's text.
+//! - `features` (`{file: item}`) names a tracking file's feature item where
+//!   the board's links do not.
+//! - `states` (`{file: open | done}`) sets the state of the items the import
+//!   makes (an RFC's, a new feature's), on a rerun too.
 //!
 //! Idempotent: an RFC's item is found again by its source
 //! (`rfcs/NNNN-....md`), a new feature's by its file's name, a thread by the
@@ -27,7 +36,7 @@
 //! write goes through the [`WorkService`], as the project's coordinator
 //! when it has one (so the items are its, and nothing is told to it).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -61,6 +70,9 @@ re!(
 re!(HEADING, r"^(#{2,6})\s+(D\d+)\b[.:)]?\s*(.*?)\s*$");
 re!(ANY_HEADING, r"^(#{1,6})\s");
 re!(ANSWERED, r"(?i)^\s*>\s*\*\*\s*(?:answered|decided)");
+// A decision stated as taken: `**D1. ...**` opening a paragraph, or
+// `- **D1:** ...` in a list (no box to tick).
+re!(STATED, r"^(\s*)([-*+]\s+)?\*\*(D\d+)[.:]");
 re!(WS, r"\s+");
 // The limit on an agent's new items: "add the next one in 12 s".
 re!(WAIT_SECONDS, r"too many new items.* in (\d+) s\b");
@@ -124,6 +136,7 @@ fn question_of(lines: &[String]) -> String {
 }
 
 re!(ITEM_MARK, r"^\s*[-*+]\s+\[[ xX]\]\s+");
+re!(ITEM_BULLET, r"^\s*[-*+]\s+");
 
 /// A checklist item's lines as a text of its own: its mark gone, its
 /// continuation lines brought back to the margin.
@@ -154,12 +167,35 @@ fn section_lines(heading: &str, body: &[&str]) -> Vec<String> {
     out
 }
 
-/// The decisions of a document: its checklist (`- [ ] **Dn. ...**`) and
-/// its decision sections (`### Dn. ...`, answered when a quote says so),
-/// the first of each id.
+/// A stated decision's lines: a list item's (deeper lines after it), or
+/// its paragraph (up to a blank line); where they end.
+fn stated_end(lines: &[&str], index: usize, indent: usize, listed: bool) -> usize {
+    let mut end = index + 1;
+    while end < lines.len() {
+        let next = lines[end];
+        if next.trim().is_empty() {
+            break;
+        }
+        if listed && next.len() - next.trim_start().len() <= indent {
+            break;
+        }
+        if !listed && (ANY_HEADING.is_match(next) || STATED.is_match(next)) {
+            break;
+        }
+        end += 1;
+    }
+    end
+}
+
+/// The decisions of a document: its checklist (`- [ ] **Dn. ...**`), its
+/// decision sections (`### Dn. ...`, answered when a quote says so), and
+/// the decisions it states as taken (`**Dn. ...**` opening a paragraph,
+/// `- **Dn:** ...`; those only for an id the others do not have): the
+/// first of each id, in the text's order.
 pub fn parse_decisions(text: &str) -> Vec<Decision> {
     let lines: Vec<&str> = text.lines().collect();
-    let mut out: Vec<Decision> = Vec::new();
+    let mut out: Vec<(usize, Decision)> = Vec::new();
+    let mut stated: Vec<(usize, Decision)> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
     let mut fence = false;
     let mut index = 0;
@@ -198,13 +234,25 @@ pub fn parse_decisions(text: &str) -> Vec<Decision> {
                 end += 1;
             }
             if seen.insert(id.clone()) {
-                let bold = format!("{}{}", &found[3], &found[4]);
-                out.push(Decision {
-                    id,
-                    quote: quote_of(&bold),
-                    question: question_of(&item_lines(&lines[index..end], indent)),
-                    decided: &found[2] != " ",
-                });
+                // The bold words, or the whole line when they are only
+                // the id: a quote has to be found once in the text.
+                let bold = if found[4]
+                    .trim_matches(|c: char| c.is_ascii_punctuation() || c.is_whitespace())
+                    .is_empty()
+                {
+                    format!("{}{}{}", &found[3], &found[4], &found[5])
+                } else {
+                    format!("{}{}", &found[3], &found[4])
+                };
+                out.push((
+                    index,
+                    Decision {
+                        id,
+                        quote: quote_of(&bold),
+                        question: question_of(&item_lines(&lines[index..end], indent)),
+                        decided: &found[2] != " ",
+                    },
+                ));
             }
             index = end;
             continue;
@@ -229,19 +277,60 @@ pub fn parse_decisions(text: &str) -> Vec<Decision> {
             }
             let body = &lines[index + 1..end];
             if seen.insert(id.clone()) {
-                out.push(Decision {
-                    id,
-                    quote: quote_of(line),
-                    question: question_of(&section_lines(line, body)),
-                    decided: body.iter().any(|line| ANSWERED.is_match(line)),
-                });
+                out.push((
+                    index,
+                    Decision {
+                        id,
+                        quote: quote_of(line),
+                        question: question_of(&section_lines(line, body)),
+                        decided: body.iter().any(|line| ANSWERED.is_match(line)),
+                    },
+                ));
             }
+            index = end;
+            continue;
+        }
+        if let Some(found) = STATED.captures(line) {
+            let indent = found[1].len();
+            let listed = found.get(2).is_some();
+            let end = stated_end(&lines, index, indent, listed);
+            let first = line.trim_start();
+            let first = if listed {
+                ITEM_BULLET.replace(first, "").into_owned()
+            } else {
+                first.to_owned()
+            };
+            let question = if listed {
+                let mut question = item_lines(&lines[index..end], indent);
+                question[0] = ITEM_BULLET.replace(&question[0], "").into_owned();
+                question
+            } else {
+                lines[index..end]
+                    .iter()
+                    .map(|line| (*line).to_owned())
+                    .collect()
+            };
+            stated.push((
+                index,
+                Decision {
+                    id: found[3].to_owned(),
+                    quote: quote_of(&first),
+                    question: question_of(&question),
+                    decided: true,
+                },
+            ));
             index = end;
             continue;
         }
         index += 1;
     }
-    out
+    for (index, decision) in stated {
+        if seen.insert(decision.id.clone()) {
+            out.push((index, decision));
+        }
+    }
+    out.sort_by_key(|(index, _)| *index);
+    out.into_iter().map(|(_, decision)| decision).collect()
 }
 
 /// An RFC's file read: None for a file that is not one.
@@ -305,8 +394,13 @@ pub struct Planned {
     /// The items it got an item link to: those that pointed to the file,
     /// or a feature's steps.
     pub linked: Vec<String>,
-    /// Threads made on its parts (after a run).
+    /// Threads made on its parts (after a run): open ones, for its open
+    /// decisions.
     pub threads: usize,
+    /// Resolved threads made on its answered decisions' parts (after a run).
+    pub resolved: usize,
+    /// The items that wait for it now, their asks dropped (`wait_on_rfc`).
+    pub waits: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
 }
@@ -382,11 +476,20 @@ fn has_item_link(item: &WorkItem, id: &str) -> bool {
 
 /// A thread's text for an open decision.
 fn decision_question(decision: &Decision) -> String {
+    if decision.decided {
+        return format!(
+            "{}\n\n(Imported with the document: decided, as the text says.)",
+            decision.question
+        );
+    }
     format!(
         "{}\n\n(Imported with the document: answer here, and the text is revised to say what was decided.)",
         decision.question
     )
 }
+
+/// The states `states` may set.
+const SETTABLE_STATES: [&str; 2] = ["open", "done"];
 
 fn ask_of(open: &[String]) -> String {
     let list = open.join(", ");
@@ -410,6 +513,16 @@ pub struct DocImport<'a> {
     pub rfcs: bool,
     pub tracking: bool,
     pub dry_run: bool,
+    /// The state of an item the import makes, by its file.
+    pub states: HashMap<String, String>,
+    /// Items that wait for an RFC's item, their asks dropped: (item id,
+    /// the RFC's path).
+    pub wait_on_rfc: Vec<(String, String)>,
+    /// Items that already are an RFC, by its path: they become its item.
+    pub rfc_items: HashMap<String, String>,
+    /// A tracking file's feature item, by the file's name, where the
+    /// board's links do not say it.
+    pub features: HashMap<String, String>,
 }
 
 impl DocImport<'_> {
@@ -536,21 +649,71 @@ impl DocImport<'_> {
         }
     }
 
-    /// Adds the open decisions' threads; how many were made.
-    async fn threads(&self, item: &str, decisions: &[Decision]) -> WorkResult<usize> {
+    /// Adds an item with its description: an item added done keeps none,
+    /// so a done one's is written after.
+    async fn add_described(&self, params: &Params) -> WorkResult<String> {
+        let id = self.add(params).await?.id;
+        if params.get("state") == Some(&json!("done"))
+            && let Some(text) = params.get("text")
+        {
+            let mut write = Params::new();
+            Self::set_param(&mut write, "item", json!(id));
+            Self::set_param(&mut write, "text", text.clone());
+            self.service.update(&write, &self.meta()).await?;
+        }
+        Ok(id)
+    }
+
+    /// Adds the decisions' threads, an answered one's resolved; how many
+    /// were made, open and resolved.
+    async fn threads(&self, item: &str, decisions: &[Decision]) -> WorkResult<(usize, usize)> {
         let meta = self.meta();
-        let mut made = 0;
-        for decision in decisions.iter().filter(|decision| !decision.decided) {
-            if self
+        let (mut open, mut resolved) = (0, 0);
+        for decision in decisions {
+            let Some(thread) = self
                 .service
                 .comment_on_part(item, &decision.quote, &decision_question(decision), &meta)
                 .await?
-                .is_some()
-            {
-                made += 1;
+            else {
+                continue;
+            };
+            if decision.decided {
+                self.service.resolve_thread(&thread.id).await?;
+                resolved += 1;
+            } else {
+                open += 1;
             }
         }
-        Ok(made)
+        Ok((open, resolved))
+    }
+
+    /// `item` waits for the RFC's item `rfc`, its ask dropped: out of For
+    /// you and Verify, into open.
+    async fn wait_on(&self, item: &str, rfc: &str) -> WorkResult<()> {
+        let Some(waiting) = self.service.read(|store| store.item(item).cloned()) else {
+            return Err(WorkError::not_found(format!("no work item {item}")));
+        };
+        let mut params = Params::new();
+        Self::set_param(&mut params, "item", json!(waiting.id));
+        if !has_item_link(&waiting, rfc) {
+            Self::set_param(
+                &mut params,
+                "add_links",
+                json!([{"kind": "item", "id": rfc}]),
+            );
+        }
+        if matches!(waiting.state.as_str(), "you" | "verify") {
+            Self::set_param(&mut params, "state", json!("open"));
+        }
+        if params.len() > 1 {
+            self.service.update(&params, &self.meta()).await?;
+        }
+        Ok(())
+    }
+
+    /// The state `states` sets for a file, when it does.
+    fn state_of(&self, file: &str) -> Option<&str> {
+        self.states.get(file).map(String::as_str)
     }
 
     /// Gives `item` an item link to each of `to` (what it waits for: its
@@ -586,10 +749,20 @@ impl DocImport<'_> {
 
     async fn rfc(&self, rfc: &RfcDoc, items: &[WorkItem]) -> WorkResult<Planned> {
         let file = normal(&self.dir.join(&rfc.path).to_string_lossy());
-        let existing = items
+        let found = items
             .iter()
             .find(|item| item.source.as_deref() == Some(rfc.path.as_str()))
             .cloned();
+        // An item that already is the RFC (`rfc_items`): it becomes its item.
+        let adopted = found
+            .is_none()
+            .then(|| {
+                self.rfc_items
+                    .get(&rfc.path)
+                    .and_then(|id| items.iter().find(|item| item.id == *id).cloned())
+            })
+            .flatten();
+        let existing = found.or_else(|| adopted.clone());
         let open: Vec<String> = rfc
             .decisions
             .iter()
@@ -602,13 +775,26 @@ impl DocImport<'_> {
             .filter(|decision| decision.decided)
             .map(|decision| decision.id.clone())
             .collect();
-        let state = if rfc.closed || rfc.status.as_deref().is_some_and(status_settled) {
+        let state = if let Some(state) = self.state_of(&rfc.path) {
+            state
+        } else if rfc.closed || rfc.status.as_deref().is_some_and(status_settled) {
             "done"
         } else if !open.is_empty() {
             "you"
         } else {
             "open"
         };
+        let handed: HashSet<&str> = self
+            .wait_on_rfc
+            .iter()
+            .map(|(item, _)| item.as_str())
+            .collect();
+        let waits: Vec<String> = self
+            .wait_on_rfc
+            .iter()
+            .filter(|(_, path)| *path == rfc.path)
+            .map(|(item, _)| item.clone())
+            .collect();
         let mut fixed = vec!["rfc".to_owned(), format!("rfc-{}", rfc.number)];
         if rfc.closed {
             fixed.push("closed".into());
@@ -617,11 +803,18 @@ impl DocImport<'_> {
         let mut planned = Planned {
             file: rfc.path.clone(),
             title: rfc.title.clone(),
-            action: if existing.is_some() { "update" } else { "add" }.into(),
+            action: match (&adopted, &existing) {
+                (Some(_), _) => "adopt",
+                (None, Some(_)) => "update",
+                (None, None) => "add",
+            }
+            .into(),
             item: existing.as_ref().map(|item| item.id.clone()),
-            state: existing
-                .as_ref()
-                .map_or(state.to_owned(), |item| item.state.clone()),
+            state: match (&existing, self.state_of(&rfc.path)) {
+                (None, _) => state.to_owned(),
+                (Some(_), Some(state)) => state.to_owned(),
+                (Some(item), None) => item.state.clone(),
+            },
             tags: existing
                 .as_ref()
                 .map_or(tags.clone(), |item| item.tags.clone()),
@@ -631,6 +824,13 @@ impl DocImport<'_> {
                 .iter()
                 .filter(|item| Some(&item.id) != existing.as_ref().map(|each| &each.id))
                 .filter(|item| points_to(item, &file, &self.dir.to_string_lossy()))
+                .filter(|item| !handed.contains(item.id.as_str()))
+                // One waiting for the RFC already: never both ways.
+                .filter(|item| {
+                    existing
+                        .as_ref()
+                        .is_none_or(|existing| !has_item_link(item, &existing.id))
+                })
                 .filter(|item| {
                     existing
                         .as_ref()
@@ -639,8 +839,21 @@ impl DocImport<'_> {
                 .map(|item| item.id.clone())
                 .collect(),
             threads: 0,
+            resolved: 0,
+            waits,
             note: None,
         };
+        if let Some(adopted) = &adopted {
+            let mut tags = fixed.clone();
+            for tag in &adopted.tags {
+                if tags.len() < limits::TAGS_PER_ITEM && !tags.contains(tag) {
+                    tags.push(tag.clone());
+                }
+            }
+            planned.title = rfc.title.clone();
+            planned.state = state.to_owned();
+            planned.tags = tags;
+        }
         if self.dry_run {
             return Ok(planned);
         }
@@ -649,6 +862,22 @@ impl DocImport<'_> {
             Some(existing) => {
                 Self::set_param(&mut params, "item", json!(existing.id));
                 Self::set_param(&mut params, "text", json!(rfc.text));
+                if adopted.is_some() {
+                    // Named, tagged and found again as the RFC; its ask
+                    // the RFC's open decisions.
+                    Self::set_param(&mut params, "title", json!(rfc.title));
+                    Self::set_param(&mut params, "source", json!(rfc.path));
+                    Self::set_param(&mut params, "tags", json!(planned.tags));
+                    Self::set_param(&mut params, "state", json!(state));
+                    if state == "you" {
+                        Self::set_param(&mut params, "ask", json!(ask_of(&open)));
+                        Self::set_param(&mut params, "answers", json!([]));
+                    }
+                } else if let Some(state) = self.state_of(&rfc.path)
+                    && state != existing.state
+                {
+                    Self::set_param(&mut params, "state", json!(state));
+                }
                 self.service.update(&params, &self.meta()).await?;
                 existing.id.clone()
             }
@@ -662,12 +891,15 @@ impl DocImport<'_> {
                 if state == "you" {
                     Self::set_param(&mut params, "ask", json!(ask_of(&open)));
                 }
-                self.add(&params).await?.id
+                self.add_described(&params).await?
             }
         };
         planned.item = Some(id.clone());
-        planned.threads = self.threads(&id, &rfc.decisions).await?;
+        (planned.threads, planned.resolved) = self.threads(&id, &rfc.decisions).await?;
         planned.note = self.link_from(&id, &planned.linked).await?;
+        for waiting in &planned.waits {
+            self.wait_on(waiting, &id).await?;
+        }
         Ok(planned)
     }
 
@@ -703,13 +935,26 @@ impl DocImport<'_> {
             .filter(|item| points_to(item, &file, &dir) || item.source.as_deref() == Some(name))
             .collect();
         linking.sort_by_key(|item| item.state == "done");
-        let feature: Option<WorkItem> = linking
-            .first()
-            .map(|item| (**item).clone())
-            .or_else(|| (candidates.len() == 1).then(|| candidates[0].clone()));
+        // The item `features` names for the file wins.
+        let named = self
+            .features
+            .get(name)
+            .and_then(|id| items.iter().find(|item| item.id == *id).cloned());
+        let feature: Option<WorkItem> = named.or_else(|| {
+            linking
+                .first()
+                .map(|item| (**item).clone())
+                .or_else(|| (candidates.len() == 1).then(|| candidates[0].clone()))
+        });
         let steps: Vec<String> = candidates
             .iter()
             .filter(|item| Some(&item.id) != feature.as_ref().map(|feature| &feature.id))
+            // One waiting for the feature already: never both ways.
+            .filter(|item| {
+                feature
+                    .as_ref()
+                    .is_none_or(|feature| !has_item_link(item, &feature.id))
+            })
             .filter(|item| {
                 feature
                     .as_ref()
@@ -721,7 +966,16 @@ impl DocImport<'_> {
         let heading = heading_of(text).unwrap_or_else(|| stem.to_owned());
         let title = slice_utf16(&heading, limits::TITLE_CHARS).to_owned();
         let all_done = !candidates.is_empty() && candidates.iter().all(|item| item.state == "done");
-        let state = if all_done { "done" } else { "open" };
+        let state = match self.state_of(name) {
+            Some(state) => state,
+            None if all_done => "done",
+            None => "open",
+        };
+        // A feature the import made: `states` sets its state again.
+        let restate = feature
+            .as_ref()
+            .filter(|feature| feature.source.as_deref() == Some(name))
+            .and_then(|feature| self.state_of(name).filter(|state| *state != feature.state));
         let tags = self.tags_for(&["feature".into()], &title);
         let mut planned = Planned {
             file: name.to_owned(),
@@ -730,9 +984,11 @@ impl DocImport<'_> {
                 .map_or(title.clone(), |feature| feature.title.clone()),
             action: if feature.is_some() { "update" } else { "add" }.into(),
             item: feature.as_ref().map(|feature| feature.id.clone()),
-            state: feature
-                .as_ref()
-                .map_or(state.to_owned(), |feature| feature.state.clone()),
+            state: restate.map(str::to_owned).unwrap_or_else(|| {
+                feature
+                    .as_ref()
+                    .map_or(state.to_owned(), |feature| feature.state.clone())
+            }),
             tags: feature
                 .as_ref()
                 .map_or(tags.clone(), |feature| feature.tags.clone()),
@@ -748,6 +1004,8 @@ impl DocImport<'_> {
                 .collect(),
             linked: steps,
             threads: 0,
+            resolved: 0,
+            waits: Vec::new(),
             note: None,
         };
         if self.dry_run {
@@ -788,6 +1046,18 @@ impl DocImport<'_> {
                 let mut params = Params::new();
                 Self::set_param(&mut params, "item", json!(feature.id));
                 Self::set_param(&mut params, "text", json!(description));
+                if let Some(state) = restate {
+                    Self::set_param(&mut params, "state", json!(state));
+                }
+                // Linked to its file, so a rerun finds it without `features`.
+                if !points_to(feature, &file, &dir) && feature.links.len() < limits::LINKS_PER_ITEM
+                {
+                    Self::set_param(
+                        &mut params,
+                        "add_links",
+                        json!([{"kind": "file", "path": name, "root": dir, "label": "Tracking file"}]),
+                    );
+                }
                 self.service.update(&params, &self.meta()).await?;
                 feature.id.clone()
             }
@@ -796,15 +1066,20 @@ impl DocImport<'_> {
                 Self::set_param(&mut params, "project", json!(self.project.id));
                 Self::set_param(&mut params, "title", json!(title));
                 Self::set_param(&mut params, "source", json!(name));
+                Self::set_param(
+                    &mut params,
+                    "links",
+                    json!([{"kind": "file", "path": name, "root": dir, "label": "Tracking file"}]),
+                );
                 Self::set_param(&mut params, "tags", json!(tags));
                 Self::set_param(&mut params, "state", json!(state));
                 Self::set_param(&mut params, "text", json!(body));
-                self.add(&params).await?.id
+                self.add_described(&params).await?
             }
         };
         planned.item = Some(id.clone());
         claimed.insert(id.clone());
-        planned.threads = self.threads(&id, &decisions).await?;
+        (planned.threads, planned.resolved) = self.threads(&id, &decisions).await?;
         if let Some(note) = self.link_from(&id, &planned.linked).await? {
             planned.note = Some(match planned.note.take() {
                 Some(before) => format!("{before}; {note}"),
@@ -821,6 +1096,25 @@ impl DocImport<'_> {
             ..Imported::default()
         };
         let (rfcs, tracking) = self.files(&mut out.problems);
+        for (item, path) in &self.wait_on_rfc {
+            if !rfcs.iter().any(|rfc| rfc.path == *path) {
+                out.problems
+                    .push(format!("wait_on_rfc: {item} names {path}, not an RFC here"));
+            }
+        }
+        for (name, item) in &self.features {
+            if !tracking.iter().any(|(file, _)| file == name) {
+                out.problems.push(format!(
+                    "features: {item} names {name}, not a tracking file here"
+                ));
+            }
+        }
+        for (path, item) in &self.rfc_items {
+            if !rfcs.iter().any(|rfc| rfc.path == *path) {
+                out.problems
+                    .push(format!("rfc_items: {item} names {path}, not an RFC here"));
+            }
+        }
         for rfc in &rfcs {
             if rfc.text.chars().count() > crate::model::WORK_DESCRIPTION_CHARS {
                 out.problems
@@ -854,7 +1148,7 @@ impl DocImport<'_> {
 }
 
 /// `bridge.work.import_docs {dir, project, rfcs?, tracking?, prefix?,
-/// dry_run?}`.
+/// dry_run?, states?, wait_on_rfc?, rfc_items?, features?}`.
 pub async fn import_docs(service: &WorkService, params: &Params) -> WorkResult<Imported> {
     let dir = params
         .get("dir")
@@ -887,14 +1181,84 @@ pub async fn import_docs(service: &WorkService, params: &Params) -> WorkResult<I
             "prefix: the tracking files' name prefix",
         ));
     }
+    let map = |key: &str| -> WorkResult<Vec<(String, Vec<String>)>> {
+        match params.get(key) {
+            None | Some(Value::Null) => Ok(Vec::new()),
+            Some(Value::Object(map)) => map
+                .iter()
+                .map(|(name, value)| {
+                    let values = match value {
+                        Value::String(one) => Some(vec![one.clone()]),
+                        Value::Array(many) => many
+                            .iter()
+                            .map(|one| one.as_str().map(str::to_owned))
+                            .collect(),
+                        _ => None,
+                    };
+                    values
+                        .map(|values| (name.clone(), values))
+                        .ok_or_else(|| WorkError::invalid(format!("{key}: {name}'s value is text")))
+                })
+                .collect(),
+            Some(_) => Err(WorkError::invalid(format!("{key}: an object"))),
+        }
+    };
+    let mut states: HashMap<String, String> = HashMap::new();
+    for (file, values) in map("states")? {
+        let [state] = &values[..] else {
+            return Err(WorkError::invalid(format!("states: {file}: one state")));
+        };
+        states.insert(file, state.clone());
+    }
+    if let Some((file, state)) = states
+        .iter()
+        .find(|(_, state)| !SETTABLE_STATES.contains(&state.as_str()))
+    {
+        return Err(WorkError::invalid(format!(
+            "states: {file} is {state}; an import sets open or done"
+        )));
+    }
+    let mut wait_on_rfc = Vec::new();
+    for (path, items) in map("wait_on_rfc")? {
+        for item in items {
+            let id = service
+                .read(|store| store.find(&item).map(|item| item.id.clone()))
+                .ok_or_else(|| WorkError::not_found(format!("wait_on_rfc: no work item {item}")))?;
+            wait_on_rfc.push((id, path.clone()));
+        }
+    }
+    let mut rfc_items = HashMap::new();
+    for (path, items) in map("rfc_items")? {
+        let [item] = &items[..] else {
+            return Err(WorkError::invalid(format!("rfc_items: {path}: one item")));
+        };
+        let id = service
+            .read(|store| store.find(item).map(|item| item.id.clone()))
+            .ok_or_else(|| WorkError::not_found(format!("rfc_items: no work item {item}")))?;
+        rfc_items.insert(path, id);
+    }
+    let mut features = HashMap::new();
+    for (name, items) in map("features")? {
+        let [item] = &items[..] else {
+            return Err(WorkError::invalid(format!("features: {name}: one item")));
+        };
+        let id = service
+            .read(|store| store.find(item).map(|item| item.id.clone()))
+            .ok_or_else(|| WorkError::not_found(format!("features: no work item {item}")))?;
+        features.insert(name, id);
+    }
     DocImport {
         service,
         project,
         dir,
         prefix,
+        features,
         rfcs: flag("rfcs", true),
         tracking: flag("tracking", true),
         dry_run: flag("dry_run", false),
+        states,
+        wait_on_rfc,
+        rfc_items,
     }
     .run()
     .await
@@ -935,6 +1299,46 @@ mod tests {
         assert!(!rfc.decisions[2].question.contains("Next"));
         assert!(parse_rfc("rfcs/0000-template.md", RFC).is_none());
         assert!(parse_rfc("rfcs/README.md", RFC).is_none());
+    }
+
+    #[test]
+    fn decisions_stated_as_taken_come_in_decided_unless_asked_elsewhere() {
+        let text = "## Decisions this RFC takes\n\n**D1. The seam is a small crate; the pool\nis a crate of its own. Settled.**\n\nThree crates.\n\n- **D2:** an executor runs a task\n  whether or not it is awaited.\n- **D2's guard** is not one.\n\n**D6**, **D7** list where it departs.\n\n- [ ] **D7. Asked.** Which?\n";
+        let decisions = parse_decisions(text);
+        let found: Vec<(&str, bool, &str)> = decisions
+            .iter()
+            .map(|decision| {
+                (
+                    decision.id.as_str(),
+                    decision.decided,
+                    decision.quote.as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("D1", true, "D1. The seam is a small crate; the pool"),
+                ("D2", true, "D2: an executor runs a task"),
+                ("D7", false, "D7. Asked."),
+            ]
+        );
+        assert_eq!(
+            decisions[0].question,
+            "**D1. The seam is a small crate; the pool\nis a crate of its own. Settled.**"
+        );
+        assert_eq!(
+            decisions[1].question,
+            "**D2:** an executor runs a task\nwhether or not it is awaited."
+        );
+    }
+
+    #[test]
+    fn a_decision_bold_only_in_its_id_is_quoted_by_its_line() {
+        let decisions =
+            parse_decisions("- [x] **D1** Plain first: stage, commit.\n- [ ] **D10.** Which?\n");
+        assert_eq!(decisions[0].quote, "D1 Plain first: stage, commit.");
+        assert_eq!(decisions[1].quote, "D10. Which?");
     }
 
     #[test]

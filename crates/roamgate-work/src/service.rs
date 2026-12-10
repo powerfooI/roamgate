@@ -283,6 +283,15 @@ pub trait WorkReviews: Send + Sync {
     ) -> BoxFuture<'_, WorkResult<ReviewThread>> {
         Box::pin(async { Err(WorkError::other("replies are not served here")) })
     }
+    /// A thread (its id or one of its comments') resolved, or reopened.
+    fn resolve(
+        &self,
+        _session_id: &str,
+        _comment_id: &str,
+        _resolved: bool,
+    ) -> BoxFuture<'_, WorkResult<ReviewThread>> {
+        Box::pin(async { Err(WorkError::other("resolving is not served here")) })
+    }
     /// Deletes a comment (its thread, when the first): the id deleted and
     /// the thread left, if any.
     fn delete_comment(
@@ -1809,18 +1818,25 @@ impl WorkService {
 
     /// An item's review changed: its open questions counted on its card.
     pub fn questions_seen(&self, item_id: &str, threads: &[ReviewThread]) -> WorkResult<()> {
-        let Some(item) = self.read(|store| store.item(item_id).cloned()) else {
-            return Ok(());
-        };
-        let open = work_open_questions(threads, &item.created_at) as u64;
-        if item.questions.unwrap_or(0) == open {
+        // Read and written under one lock: a change committed meanwhile
+        // (an import adding links) is never written over.
+        let saved = self.write(|store| {
+            let Some(item) = store.item(item_id).cloned() else {
+                return Ok(false);
+            };
+            let open = work_open_questions(threads, &item.created_at) as u64;
+            if item.questions.unwrap_or(0) == open {
+                return Ok(false);
+            }
+            let next = WorkItem {
+                questions: (open > 0).then_some(open),
+                ..item
+            };
+            store.save_item(next, None, None).map(|_| true)
+        })?;
+        if !saved {
             return Ok(());
         }
-        let next = WorkItem {
-            questions: (open > 0).then_some(open),
-            ..item
-        };
-        self.write(|store| store.save_item(next, None, None))?;
         self.push(WorkPush {
             changed: vec!["item"],
             item: Some(item_id.to_owned()),
@@ -2072,6 +2088,15 @@ impl WorkService {
             )
             .await
             .map(Some)
+    }
+
+    /// A thread of an item's review (its id or a comment's) resolved.
+    pub async fn resolve_thread(&self, reference: &str) -> WorkResult<ReviewThread> {
+        let (session, thread) = self.thread_ref(reference).await?;
+        if thread.resolved {
+            return Ok(thread);
+        }
+        self.reviews()?.resolve(&session.id, &thread.id, true).await
     }
 
     /// A thread by its id (or a comment's), with the review it is in.

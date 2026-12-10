@@ -275,6 +275,17 @@ impl WorkReviews for ReverseDeps {
         Box::pin(async move { thread_of(self.review("reply", args).await?) })
     }
 
+    fn resolve(
+        &self,
+        session_id: &str,
+        comment_id: &str,
+        resolved: bool,
+    ) -> BoxFuture<'_, WorkResult<ReviewThread>> {
+        let args =
+            json!({"session_id": session_id, "comment_id": comment_id, "resolved": resolved});
+        Box::pin(async move { thread_of(self.review("resolve", args).await?) })
+    }
+
     fn delete_comment(
         &self,
         session_id: &str,

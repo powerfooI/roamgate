@@ -2867,10 +2867,11 @@ comments come back. It posts with the user's own `gh` account.
 ### Importing a design repository
 
 `bridge.work.import_docs {dir, project, rfcs?, tracking?, prefix?,
-dry_run?}` (`crates/roamgate-work/src/import.rs`) moves a design
-repository's documents onto a project's board once, through the board's own
-service, as the project's coordinator when it has one (the items are its,
-and nothing is told to it):
+dry_run?, states?, wait_on_rfc?, rfc_items?, features?}`
+(`crates/roamgate-work/src/import.rs`) moves a design repository's
+documents onto a project's board once, through the board's own service, as
+the project's coordinator when it has one (the items are its, and nothing
+is told to it):
 
 - each RFC (`rfcs/NNNN-*.md`, not `0000-template.md`) becomes an item,
   `RFC-NNNN: <title>`, tagged `rfc`, `rfc-NNNN` and the project's tags its
@@ -2881,15 +2882,34 @@ and nothing is told to it):
   `- [ ] **Dn. ...**` or a `### Dn. ...` section without an `> **Answered`
   line, becomes a thread on its part (its words as they read, the review's
   `read_words`), asking its question and options; an answered one stays in
-  the text as written. The RFC's item gets an item link to each item that
-  points to its file (a decision or file link): the work it waits for.
+  the text as written, and a thread on its part comes in resolved, its
+  question and answer as the text has them. A decision the RFC states as
+  taken (`**Dn. ...**` opening a paragraph, or `- **Dn:** ...`) is an
+  answered one too, unless a box or section of the same id asks it. The RFC's item gets an item
+  link to each item that points to its file (a decision or file link): the
+  work it waits for. The items `wait_on_rfc` names for an RFC (`{rfc path:
+  [item, ...]}`) asked its questions themselves: each waits for the RFC's
+  item instead (an item link to it, its ask dropped, out of For you or
+  Verify into open), and the RFC's item never links back to an item that
+  waits for it. An item `rfc_items` names for an RFC (`{rfc path: item}`)
+  already is that RFC under another name: it becomes the RFC's item
+  (`adopt`), taking its title, tags, source, description and, with open
+  decisions, the ask naming them.
 - each tracking file (`<prefix>*.md` at the top, `<project>-` by default)
   moves into its feature's item: the item linking the file or made from
   it, else the only item of its worktree (`<dir>/<stem>`: a branch, commit
   or file link there, its `ws:<stem>` tag, or the file as its source). With
   none or several, a new item is the feature (titled by the file's
-  heading), and it gets an item link to each of the others, its steps. A
+  heading), and it gets an item link to each of the others, its steps
+  (not to one that already waits for it: never both ways). A
   feature item's description before the move follows the file's text.
+  `features` (`{file: item}`) names the feature item where the board's
+  links do not; it then gets a file link to the file, so a second run finds
+  it by itself.
+- `states` (`{file: open | done}`, by the RFC's path or the tracking
+  file's name) sets the state of an item the import makes, on a second run
+  too; items that were there before keep theirs. An item added done keeps
+  its description (written after it is added).
 
 A second run finds every item again (by source, by the file, by the
 words a thread is on) and adds nothing; `dry_run` answers the plan and
