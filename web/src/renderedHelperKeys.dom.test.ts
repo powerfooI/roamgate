@@ -227,4 +227,66 @@ if (process.env.ROAMGATE_RENDERED_KEYS_DOM_TEST !== "1") {
       { roamgate: "rendered", type: "location", url: "next.html?tab=2" },
     ]);
   });
+
+  test("the frame tells Roamgate what went wrong in the page, its first few", () => {
+    const said = () =>
+      posted
+        .filter((message) => (message as { type?: string }).type === "error")
+        .map((message) => parseFrameMessage(message));
+    posted.length = 0;
+    // A module the page could not load (a CDN out of reach).
+    const script = page.createElement("script");
+    // A type happy-dom does not load: the error is this test's alone.
+    script.setAttribute("type", "text/x-test");
+    script.setAttribute("src", "https://cdn.example/three.module.js");
+    page.head.appendChild(script);
+    script.dispatchEvent(new browser.Event("error") as unknown as Event);
+    // An error thrown by its script.
+    window.dispatchEvent(
+      new browser.ErrorEvent("error", {
+        message: "TypeError: x is undefined",
+        filename: "http://localhost/rendered/x/page.html",
+        lineno: 12,
+      }) as unknown as Event,
+    );
+    // A request its policy refused.
+    const refused = new browser.Event("securitypolicyviolation") as unknown as {
+      effectiveDirective: string;
+      blockedURI: string;
+    };
+    Object.assign(refused, {
+      effectiveDirective: "script-src-elem",
+      blockedURI: "https://cdn.example/a.js",
+    });
+    page.dispatchEvent(refused as unknown as Event);
+    expect(said()).toEqual([
+      {
+        roamgate: "rendered",
+        type: "error",
+        kind: "load",
+        message: "Could not load script https://cdn.example/three.module.js",
+      },
+      {
+        roamgate: "rendered",
+        type: "error",
+        kind: "script",
+        message: "TypeError: x is undefined (page.html:12)",
+      },
+      {
+        roamgate: "rendered",
+        type: "error",
+        kind: "csp",
+        message: "script-src-elem refused https://cdn.example/a.js",
+        directive: "script-src-elem",
+      },
+    ]);
+    // A page in a loop of errors: a few, not a flood.
+    for (let index = 0; index < 20; index += 1)
+      window.dispatchEvent(
+        new browser.ErrorEvent("error", {
+          message: `e${index}`,
+        }) as unknown as Event,
+      );
+    expect(said().length).toBe(5);
+  });
 }

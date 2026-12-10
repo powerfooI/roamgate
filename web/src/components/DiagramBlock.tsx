@@ -1,6 +1,5 @@
-import type { RenderedFrameMessage } from "../../../shared/renderedPage";
 import { isAnimatedSvg } from "../renderedSource";
-import { RenderedFrame } from "./RenderedFrame";
+import { RenderedFrame, type RenderedPageMessage } from "./RenderedFrame";
 import { Code2, Copy, Image as ImageIcon, Maximize2, X } from "lucide-react";
 import {
   useEffect,
@@ -121,10 +120,7 @@ export const DiagramFrameContext = createContext<{
   /** The user asked for this file's scripts to run. */
   scripts: boolean;
   onMessage: (
-    message: Exclude<
-      RenderedFrameMessage,
-      { type: "ready" | "size" | "stray" | "storage" | "missing" | "home" }
-    >,
+    message: RenderedPageMessage,
     box: DOMRect,
     frame: HTMLIFrameElement,
   ) => void;

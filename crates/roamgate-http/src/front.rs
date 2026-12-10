@@ -435,7 +435,19 @@ impl Front {
         let stray_frame = !is_upgrade(&parts)
             && crate::rendered_pages::rendered_stray(&target, &parts.headers).is_some();
         if path.starts_with(RENDERED_PREFIX) || stray_frame {
-            return self.forward(parts, body, client_ip).await;
+            let mut response = self.forward(parts, body, client_ip).await;
+            // A node's page frames the home's rendered pages too.
+            let origins = self.node_origins.current();
+            let headers = response.headers_mut();
+            if let Some(csp) = headers
+                .get("content-security-policy")
+                .and_then(|value| value.to_str().ok())
+                .and_then(|csp| origins.framing_rendered(csp))
+                .and_then(|csp| http::HeaderValue::from_str(&csp).ok())
+            {
+                headers.insert("content-security-policy", csp);
+            }
+            return response;
         }
         if let Some(response) = self.auth.handle_token_login(&parts, &client_ip) {
             return into_axum(response);

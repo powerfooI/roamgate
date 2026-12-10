@@ -1385,7 +1385,8 @@ export class RoutedBridge {
   /**
    * Where the page fetches an HTTP path from: the node's connection's
    * scoped routes from the node while its socket serves it, and every
-   * other `/api/` route from the home, by absolute URL.
+   * other `/api/` route from the home, by absolute URL. The rendered pages
+   * (`/rendered/<token>/`) are the home's: its reviews mint their tokens.
    */
   routeHttp(path: string): string {
     const node = this.node ?? this.announced;
@@ -1404,7 +1405,12 @@ export class RoutedBridge {
       return nodeUp ? relative : `${node.home}${relative}`;
     }
     if (nodeServesHttpPath(path, local)) return path;
-    if (path === "/api" || path.startsWith("/api/") || path.startsWith("/api?"))
+    if (
+      path === "/api" ||
+      path.startsWith("/api/") ||
+      path.startsWith("/api?") ||
+      path.startsWith("/rendered/")
+    )
       return `${node.home}${path}`;
     return path;
   }

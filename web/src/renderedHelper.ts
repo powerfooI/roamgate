@@ -184,6 +184,66 @@ export default function renderedHelper(
       /* The parent is gone. */
     }
   };
+  // What goes wrong in the page, told to the parent so that a page that
+  // shows nothing never does so silently: its first few errors.
+  let told = 0;
+  const tell = (kind: string, message: string, directive?: string) => {
+    if (told >= 5 || !message.trim()) return;
+    told += 1;
+    post({
+      type: "error",
+      kind,
+      message: message.trim().slice(0, 500),
+      ...(directive ? { directive: directive.slice(0, 100) } : {}),
+    });
+  };
+  w.addEventListener(
+    "error",
+    (event) => {
+      const target = event.target as Element | null;
+      if (target && target !== (w as unknown) && "tagName" in target) {
+        const url =
+          target.getAttribute("src") ?? target.getAttribute("href") ?? "";
+        tell(
+          "load",
+          `Could not load ${target.tagName.toLowerCase()}${url ? ` ${url}` : ""}`,
+        );
+        return;
+      }
+      const error = event as ErrorEvent;
+      const where = error.filename
+        ? ` (${error.filename.split("/").pop()}:${error.lineno})`
+        : "";
+      tell("script", `${error.message || "Script error"}${where}`);
+    },
+    true,
+  );
+  w.addEventListener("unhandledrejection", (event) => {
+    const reason = (event as PromiseRejectionEvent).reason as unknown;
+    tell(
+      "script",
+      reason instanceof Error
+        ? `${reason.name}: ${reason.message}`
+        : `Unhandled rejection: ${String(reason)}`,
+    );
+  });
+  d.addEventListener("securitypolicyviolation", (event) => {
+    const directive = event.effectiveDirective || event.violatedDirective;
+    const blocked = event.blockedURI || "inline";
+    tell("csp", `${directive} refused ${blocked}`, directive);
+  });
+  // A page loaded and drawing nothing at all (no text, no picture).
+  w.addEventListener("load", () => {
+    w.setTimeout(() => {
+      const body = d.body;
+      if (!body) return post({ type: "blank" });
+      const text = (body.innerText ?? body.textContent ?? "").trim();
+      const drawn = body.querySelector(
+        "img,svg,canvas,video,iframe,object,embed,picture,input,button,select,textarea",
+      );
+      if (!text && !drawn) post({ type: "blank" });
+    }, 1000);
+  });
   const pageUrl = () => {
     const path = location.pathname;
     const rest = path.indexOf(PREFIX) === 0 ? path.slice(PREFIX.length) : path;

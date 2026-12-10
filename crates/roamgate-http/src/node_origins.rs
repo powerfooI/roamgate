@@ -81,6 +81,29 @@ impl NodeOrigins {
         self.0.iter().find(|item| item.as_str() == origin).cloned()
     }
 
+    /// A rendered page's policy (`rendered_pages::rendered_csp`) framed by
+    /// a node's page too: the Files preview on a node's page frames the
+    /// home's `/rendered/<token>/` (the token is the home's), which
+    /// `frame-ancestors 'self'` alone refuses, leaving the frame blank.
+    /// None when there is nothing to add.
+    pub fn framing_rendered(&self, csp: &str) -> Option<String> {
+        const SELF_ONLY: &str = "frame-ancestors 'self'";
+        if self.0.is_empty() {
+            return None;
+        }
+        let at = csp.find(SELF_ONLY)?;
+        let end = at + SELF_ONLY.len();
+        if csp[end..].starts_with(|c: char| c != ';') {
+            return None;
+        }
+        Some(format!(
+            "{}{SELF_ONLY} {}{}",
+            &csp[..at],
+            self.0.join(" "),
+            &csp[end..]
+        ))
+    }
+
     /// The headers of a node's request's answer.
     pub fn headers(origin: &str) -> Vec<(&'static str, String)> {
         vec![
@@ -232,6 +255,28 @@ mod tests {
         assert!(!page.contains("__ORIGINS__"));
         // The node page's one-time copy of the home page's browser state.
         assert!(page.contains(r#"message.type === "export""#));
+    }
+
+    #[test]
+    fn a_rendered_page_is_framed_by_the_node_pages_too() {
+        let origins = NodeOrigins::parse(Some("https://mac.example.ts.net"));
+        assert_eq!(
+            origins
+                .framing_rendered("sandbox allow-scripts; frame-ancestors 'self'")
+                .as_deref(),
+            Some("sandbox allow-scripts; frame-ancestors 'self' https://mac.example.ts.net")
+        );
+        assert_eq!(
+            origins
+                .framing_rendered("frame-ancestors 'self'; base-uri 'self'")
+                .as_deref(),
+            Some("frame-ancestors 'self' https://mac.example.ts.net; base-uri 'self'")
+        );
+        assert_eq!(origins.framing_rendered("default-src 'none'"), None);
+        assert_eq!(
+            NodeOrigins::default().framing_rendered("frame-ancestors 'self'"),
+            None
+        );
     }
 
     #[test]

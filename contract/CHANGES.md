@@ -6,6 +6,21 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.102
+
+inventory: 02ddb31452af2a5e26b6ed567cf3d22c4acbad9fd52d5a0e69f0da11ef4b34fe
+
+A node's page shows the home's rendered pages.
+
+- http `GET /rendered/{token}/...`: on a home with node origins (settings'
+  `node_pages`, `ROAMGATE_NODE_ORIGINS`), the policy's `frame-ancestors`
+  names them besides `'self'`, so a node's page (which mints its tokens on
+  the home and frames the home's `/rendered/`) may show them. Family:
+  standalone.
+- rendered page frame messages: `error` (`kind` script, load or csp, the
+  page's first few errors) and `blank` (the page drew nothing), shown by
+  the Files preview over the page. Family: review.
+
 ## 1.101
 
 inventory: 02ddb31452af2a5e26b6ed567cf3d22c4acbad9fd52d5a0e69f0da11ef4b34fe

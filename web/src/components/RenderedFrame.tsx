@@ -15,7 +15,51 @@ import {
   strayTarget,
 } from "../../../shared/renderedPage";
 import { createPortal } from "react-dom";
+import { routeHttpUrl } from "../httpRoute";
 import { reviewCall } from "../review";
+
+/** What a frame's page says that its parent acts on (RenderedFrame keeps the rest). */
+export type RenderedPageMessage = Exclude<
+  RenderedFrameMessage,
+  {
+    type:
+      | "ready"
+      | "size"
+      | "stray"
+      | "storage"
+      | "missing"
+      | "home"
+      | "error"
+      | "blank";
+  }
+>;
+
+/** How long after its load a frame has to say it is there. */
+export const RENDERED_SILENT_MS = 2500;
+
+/**
+ * What to say about a page that showed nothing or went wrong: its first
+ * error, or null when there is nothing to say. A static page's scripts are
+ * blocked on purpose: their refusals are not errors.
+ */
+export function renderedProblem(
+  message:
+    | { type: "error"; kind: string; message: string; directive?: string }
+    | { type: "blank" }
+    | { type: "silent" },
+  mode: RenderedMode,
+): string | null {
+  if (message.type === "silent")
+    return "Nothing came back from this page: it did not load here.";
+  if (message.type === "blank") return "This page shows nothing.";
+  if (
+    mode === "static" &&
+    message.kind === "csp" &&
+    message.directive?.startsWith("script-src")
+  )
+    return null;
+  return message.message;
+}
 
 /*
  * An HTML page or a site's page in the Files preview, served from
@@ -53,10 +97,7 @@ export function RenderedFrame({
   autoHeight?: boolean;
   pointMode: boolean;
   onMessage: (
-    message: Exclude<
-      RenderedFrameMessage,
-      { type: "ready" | "size" | "stray" | "storage" | "missing" | "home" }
-    >,
+    message: RenderedPageMessage,
     box: DOMRect,
     frame: HTMLIFrameElement,
   ) => void;
@@ -89,6 +130,33 @@ export function RenderedFrame({
   const [error, setError] = useState("");
   const [shown, setShown] = useState("");
   const [height, setHeight] = useState<number | null>(null);
+  /** The first thing that went wrong in the page shown, and how many. */
+  const [problem, setProblem] = useState<{
+    first: string;
+    count: number;
+    blank: boolean;
+  } | null>(null);
+  /** Loads of the frame, and the last load its page spoke for. */
+  const loads = useRef(0);
+  const answered = useRef(0);
+  const modeRef = useRef<RenderedMode>("static");
+  modeRef.current = page?.mode ?? "static";
+  const report = useCallback(
+    (message: Parameters<typeof renderedProblem>[0], mode: RenderedMode) => {
+      const text = renderedProblem(message, mode);
+      if (!text) return;
+      const blank = message.type !== "error";
+      // An error says more than "shows nothing": it takes its place.
+      setProblem((was) =>
+        !was || (was.blank && !blank)
+          ? { first: text, count: 1, blank }
+          : blank
+            ? was
+            : { ...was, count: was.count + 1 },
+      );
+    },
+    [],
+  );
   /** A page of this source was shown already: the next is a navigation. */
   const shownOnce = useRef(false);
   useEffect(() => {
@@ -96,6 +164,9 @@ export function RenderedFrame({
     shownOnce.current = false;
     setPage(null);
     setError("");
+    setProblem(null);
+    loads.current = 0;
+    answered.current = 0;
     void reviewCall<{ src: string; mode: RenderedMode; site?: string }>(
       connectionId,
       "review.rendered.page",
@@ -155,6 +226,12 @@ export function RenderedFrame({
       if (!frame || event.source !== frame.contentWindow) return;
       const message = parseFrameMessage(event.data);
       if (!message) return;
+      // The page of the coming load spoke (its helper runs before it ends).
+      answered.current = loads.current + 1;
+      if (message.type === "error" || message.type === "blank") {
+        report(message, modeRef.current);
+        return;
+      }
       if (message.type === "size") {
         setHeight(message.height);
         return;
@@ -182,9 +259,10 @@ export function RenderedFrame({
         rootRef.current = null;
         const target = root ? strayTarget(message.url, root) : null;
         if (target && root) {
-          const next = new URL(target, window.location.href);
+          // The frame's origin: the page's, or its home's on a node's page.
+          const next = new URL(routeHttpUrl(target), window.location.href);
           if (
-            next.origin === window.location.origin &&
+            next.origin === new URL(frame.src, window.location.href).origin &&
             next.pathname.startsWith(root.to)
           )
             frame.contentWindow?.location.replace(next.href);
@@ -201,6 +279,8 @@ export function RenderedFrame({
         return;
       }
       if (message.type === "ready") {
+        // A page that speaks: "nothing showed" was another load's.
+        setProblem((was) => (was?.blank ? null : was));
         rootRef.current = message.root ?? null;
         setShown(message.url);
         const first = !shownOnce.current;
@@ -216,7 +296,26 @@ export function RenderedFrame({
     };
     window.addEventListener("message", listen);
     return () => window.removeEventListener("message", listen);
-  }, [frameRef, toFrame]);
+  }, [frameRef, toFrame, report]);
+  // A frame whose page never speaks (an error page, a refused frame, a
+  // page that never ran Roamgate's script) says so rather than stay blank.
+  const silentTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (silentTimer.current) clearTimeout(silentTimer.current);
+    },
+    [page],
+  );
+  const onLoad = useCallback(() => {
+    loads.current += 1;
+    const load = loads.current;
+    if (silentTimer.current) clearTimeout(silentTimer.current);
+    silentTimer.current = setTimeout(() => {
+      silentTimer.current = null;
+      if (answered.current < load && loads.current === load)
+        report({ type: "silent" }, modeRef.current);
+    }, RENDERED_SILENT_MS);
+  }, [report]);
   if (error) return <div className="file-preview-state is-error">{error}</div>;
   if (!page) return null;
   const frame = (
@@ -230,10 +329,14 @@ export function RenderedFrame({
         page.mode === "site" ? "allow-scripts allow-forms" : "allow-scripts"
       }
       referrerPolicy="no-referrer"
-      src={page.src}
+      src={routeHttpUrl(page.src)}
+      onLoad={onLoad}
       aria-label={`Page: ${name}`}
     />
   );
+  const notice = problem
+    ? `${problem.first}${problem.count > 1 ? ` (and ${problem.count - 1} more)` : ""}`
+    : "";
   if (svg !== undefined) return frame;
   const banner = `${
     page.mode === "site"
@@ -246,11 +349,27 @@ export function RenderedFrame({
         createPortal(
           <span className="file-preview-zen-banner" title={banner}>
             {banner}
+            {notice ? (
+              <span className="rendered-frame-problem" role="status">
+                {` ${notice}`}
+              </span>
+            ) : null}
           </span>,
           bannerIn,
         )
       ) : (
-        <div className="file-preview-banner">{banner}</div>
+        <>
+          <div className="file-preview-banner">{banner}</div>
+          {notice ? (
+            <div
+              className="file-preview-banner rendered-frame-problem"
+              role="status"
+              title={notice}
+            >
+              {notice}
+            </div>
+          ) : null}
+        </>
       )}
       {frame}
     </>

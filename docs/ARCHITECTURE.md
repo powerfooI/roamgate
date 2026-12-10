@@ -1709,7 +1709,8 @@ HTML files and site pages are served under `/rendered/<token>/...`
 (`crates/roamgate-http/src/rendered_pages.rs`), before the authentication gate: the
 128-bit token, minted by `review.rendered.page` for a rendered review, is the
 only credential. Every response carries a CSP `sandbox` without
-`allow-same-origin` and `frame-ancestors 'self'`, so pages run in an opaque
+`allow-same-origin` and `frame-ancestors 'self'` (and the node origins, as a
+node's page frames the home's `/rendered/`), so pages run in an opaque
 origin even as a top-level tab: no Roamgate cookie reaches their requests
 (cross-site), and `/ws` refuses `Sec-Fetch-Site: cross-site` and
 `Origin: null`. Static mode allows only Roamgate's nonce'd helper script and

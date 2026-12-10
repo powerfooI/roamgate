@@ -589,3 +589,16 @@ body:has(.file-preview.is-zen) .topbar {
 .file-preview-unsaved .rc-failed {
   color: var(--danger-text);
 }
+
+/* A rendered page that showed nothing or went wrong: its first error. */
+.file-preview-banner.rendered-frame-problem {
+  background: var(--danger-soft);
+  overflow: hidden;
+  color: var(--danger-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-preview-zen-banner > .rendered-frame-problem {
+  color: var(--danger-text);
+}

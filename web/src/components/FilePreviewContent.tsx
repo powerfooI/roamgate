@@ -102,7 +102,7 @@ import {
   stepUnresolved,
   unresolvedPosition,
 } from "../unresolvedThreads";
-import { RenderedFrame } from "./RenderedFrame";
+import { RenderedFrame, type RenderedPageMessage } from "./RenderedFrame";
 import { UnsavedFileComments } from "./UnsavedFileComments";
 import { useGraphicPointing } from "./useGraphicPointing";
 import { useRenderedScripts } from "../useRenderedScripts";
@@ -1432,14 +1432,7 @@ export function FilePreviewContent({
     </>
   );
   const frameMessage = useCallback(
-    (
-      message: Exclude<
-        RenderedFrameMessage,
-        { type: "ready" | "size" | "stray" | "storage" | "missing" | "home" }
-      >,
-      box: DOMRect,
-      frame: HTMLIFrameElement,
-    ) => {
+    (message: RenderedPageMessage, box: DOMRect, frame: HTMLIFrameElement) => {
       if (message.type === "clear") {
         setMarkdownSelection(null);
         return;

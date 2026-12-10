@@ -41,6 +41,12 @@ impl Handler for FakeCore {
             });
             let mut response = HttpResponse::status(207);
             response.headers = vec![("x-core".into(), "core".into())];
+            if request.url.starts_with("/rendered/") {
+                response.headers.push((
+                    "content-security-policy".into(),
+                    "sandbox allow-scripts; frame-ancestors 'self'".into(),
+                ));
+            }
             let (tx, rx) = tokio::sync::mpsc::channel(1);
             tx.send(echo.to_string().into_bytes()).await.unwrap();
             response.body = Some(rx);
@@ -313,6 +319,33 @@ async fn rendered_pages_and_cross_site_frames_go_to_the_core_before_the_gate() {
             .await;
         assert_eq!(response.status(), 207, "{path}");
     }
+}
+
+#[tokio::test]
+async fn a_node_page_may_frame_the_rendered_pages() {
+    let csp = |origins: NodeOrigins| async move {
+        let setup = setup_with(true, origins).await;
+        let response = setup
+            .front
+            .handle(
+                request("GET", "/rendered/token/index.html", &[], ""),
+                "127.0.0.1".into(),
+            )
+            .await;
+        assert_eq!(response.status(), 207);
+        response.headers()["content-security-policy"]
+            .to_str()
+            .unwrap()
+            .to_owned()
+    };
+    assert_eq!(
+        csp(NodeOrigins::parse(Some("https://mac.example.ts.net"))).await,
+        "sandbox allow-scripts; frame-ancestors 'self' https://mac.example.ts.net"
+    );
+    assert_eq!(
+        csp(NodeOrigins::default()).await,
+        "sandbox allow-scripts; frame-ancestors 'self'"
+    );
 }
 
 #[tokio::test]

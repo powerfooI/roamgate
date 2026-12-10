@@ -306,6 +306,46 @@
         },
         {
           "type": "object",
+          "properties": {
+            "roamgate": {
+              "type": "string",
+              "const": "rendered"
+            },
+            "type": {
+              "type": "string",
+              "const": "error"
+            },
+            "kind": {
+              "type": "string",
+              "enum": ["script", "load", "csp"]
+            },
+            "message": {
+              "type": "string"
+            },
+            "directive": {
+              "type": "string"
+            }
+          },
+          "required": ["roamgate", "type", "kind", "message"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "roamgate": {
+              "type": "string",
+              "const": "rendered"
+            },
+            "type": {
+              "type": "string",
+              "const": "blank"
+            }
+          },
+          "required": ["roamgate", "type"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
           "additionalProperties": false,
           "properties": {
             "op": {

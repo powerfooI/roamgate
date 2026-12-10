@@ -770,6 +770,10 @@ describe("a node page", () => {
     expect(routeHttpUrl("/api/history")).toBe(`${HOME}/api/history`);
     expect(routeHttpUrl("/api/health")).toBe("/api/health");
     expect(routeHttpUrl("/assets/app.js")).toBe("/assets/app.js");
+    // A rendered page's token is the home's: its frame loads from there.
+    expect(routeHttpUrl("/rendered/0123/index.html")).toBe(
+      `${HOME}/rendered/0123/index.html`,
+    );
     // An upload or a file deletion may go to the page or to its home.
     expect(isPageHttpOrigin(PAGE)).toBe(true);
     expect(isPageHttpOrigin(HOME)).toBe(true);

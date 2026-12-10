@@ -161,6 +161,20 @@ export type RenderedFrameMessage =
   | { roamgate: "rendered"; type: "home" }
   /** How tall the page's content is, for a frame sized to it. */
   | { roamgate: "rendered"; type: "size"; height: number }
+  /**
+   * What went wrong in the page, as it said it (an error of its script, a
+   * file or module it could not load, a request its policy refused):
+   * `kind` csp for a refusal, `directive` the policy's directive then.
+   */
+  | {
+      roamgate: "rendered";
+      type: "error";
+      kind: "script" | "load" | "csp";
+      message: string;
+      directive?: string;
+    }
+  /** The page loaded and shows nothing: no text, no image, no drawing. */
+  | { roamgate: "rendered"; type: "blank" }
   /** A write of a listed site's page to its localStorage (see below). */
   | ({ roamgate: "rendered"; type: "storage" } & RenderedStorageWrite);
 
@@ -315,6 +329,21 @@ export function parseFrameMessage(data: unknown): RenderedFrameMessage | null {
   if (raw.roamgate !== "rendered") return null;
   if (raw.type === "clear") return { roamgate: "rendered", type: "clear" };
   if (raw.type === "home") return { roamgate: "rendered", type: "home" };
+  if (raw.type === "blank") return { roamgate: "rendered", type: "blank" };
+  if (raw.type === "error") {
+    const message = shortText(raw.message, 500)?.trim();
+    const kind = raw.kind;
+    if (!message || (kind !== "script" && kind !== "load" && kind !== "csp"))
+      return null;
+    const directive = shortText(raw.directive, 100);
+    return {
+      roamgate: "rendered",
+      type: "error",
+      kind,
+      message,
+      ...(kind === "csp" && directive ? { directive } : {}),
+    };
+  }
   if (raw.type === "storage") {
     const write = parseStorageWrite(raw);
     return write ? { roamgate: "rendered", type: "storage", ...write } : null;

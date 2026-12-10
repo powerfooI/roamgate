@@ -71,6 +71,65 @@
           "fn": "renderedPage.parseFrameMessage",
           "args": [{ "roamgate": "rendered", "type": "clear" }],
           "result": { "roamgate": "rendered", "type": "clear" }
+        },
+        {
+          "fn": "renderedPage.parseFrameMessage",
+          "args": [
+            {
+              "roamgate": "rendered",
+              "type": "error",
+              "kind": "load",
+              "message": " Failed to load script https://cdn.example/three.js "
+            }
+          ],
+          "result": {
+            "roamgate": "rendered",
+            "type": "error",
+            "kind": "load",
+            "message": "Failed to load script https://cdn.example/three.js"
+          }
+        },
+        {
+          "fn": "renderedPage.parseFrameMessage",
+          "args": [
+            {
+              "roamgate": "rendered",
+              "type": "error",
+              "kind": "csp",
+              "message": "script-src-elem refused https://x/a.js",
+              "directive": "script-src-elem"
+            }
+          ],
+          "result": {
+            "roamgate": "rendered",
+            "type": "error",
+            "kind": "csp",
+            "message": "script-src-elem refused https://x/a.js",
+            "directive": "script-src-elem"
+          }
+        },
+        {
+          "fn": "renderedPage.parseFrameMessage",
+          "args": [
+            {
+              "roamgate": "rendered",
+              "type": "error",
+              "kind": "script",
+              "message": "boom",
+              "directive": "x"
+            }
+          ],
+          "result": {
+            "roamgate": "rendered",
+            "type": "error",
+            "kind": "script",
+            "message": "boom"
+          }
+        },
+        {
+          "fn": "renderedPage.parseFrameMessage",
+          "args": [{ "roamgate": "rendered", "type": "blank" }],
+          "result": { "roamgate": "rendered", "type": "blank" }
         }
       ]
     },
@@ -96,6 +155,30 @@
         {
           "fn": "renderedPage.parseFrameMessage",
           "args": [{ "roamgate": "rendered", "type": "eval", "url": "a" }],
+          "result": null
+        },
+        {
+          "fn": "renderedPage.parseFrameMessage",
+          "args": [
+            {
+              "roamgate": "rendered",
+              "type": "error",
+              "kind": "script",
+              "message": "  "
+            }
+          ],
+          "result": null
+        },
+        {
+          "fn": "renderedPage.parseFrameMessage",
+          "args": [
+            {
+              "roamgate": "rendered",
+              "type": "error",
+              "kind": "eval",
+              "message": "x"
+            }
+          ],
           "result": null
         },
         {

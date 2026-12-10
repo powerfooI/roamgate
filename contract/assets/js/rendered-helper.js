@@ -232,6 +232,46 @@ var roamgateRenderedHelper = (function() {
 				}, "*");
 			} catch {}
 		};
+		let told = 0;
+		const tell = (kind, message, directive) => {
+			if (told >= 5 || !message.trim()) return;
+			told += 1;
+			post({
+				type: "error",
+				kind,
+				message: message.trim().slice(0, 500),
+				...directive ? { directive: directive.slice(0, 100) } : {}
+			});
+		};
+		w.addEventListener("error", (event) => {
+			const target = event.target;
+			if (target && target !== w && "tagName" in target) {
+				const url = target.getAttribute("src") ?? target.getAttribute("href") ?? "";
+				tell("load", `Could not load ${target.tagName.toLowerCase()}${url ? ` ${url}` : ""}`);
+				return;
+			}
+			const error = event;
+			const where = error.filename ? ` (${error.filename.split("/").pop()}:${error.lineno})` : "";
+			tell("script", `${error.message || "Script error"}${where}`);
+		}, true);
+		w.addEventListener("unhandledrejection", (event) => {
+			const reason = event.reason;
+			tell("script", reason instanceof Error ? `${reason.name}: ${reason.message}` : `Unhandled rejection: ${String(reason)}`);
+		});
+		d.addEventListener("securitypolicyviolation", (event) => {
+			const directive = event.effectiveDirective || event.violatedDirective;
+			const blocked = event.blockedURI || "inline";
+			tell("csp", `${directive} refused ${blocked}`, directive);
+		});
+		w.addEventListener("load", () => {
+			w.setTimeout(() => {
+				const body = d.body;
+				if (!body) return post({ type: "blank" });
+				const text = (body.innerText ?? body.textContent ?? "").trim();
+				const drawn = body.querySelector("img,svg,canvas,video,iframe,object,embed,picture,input,button,select,textarea");
+				if (!text && !drawn) post({ type: "blank" });
+			}, 1e3);
+		});
 		const pageUrl = () => {
 			const path = location.pathname;
 			return ((path.indexOf(PREFIX) === 0 ? path.slice(PREFIX.length) : path) + location.search).slice(0, 2048);
