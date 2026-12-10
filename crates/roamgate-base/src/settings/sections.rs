@@ -720,12 +720,31 @@ pub fn normalize_profiles_settings(raw: Option<&Value>) -> Value {
         Some(Value::String(text)) => js_trim(text).to_owned(),
         _ => BUILTIN_PROFILE_NAME.to_owned(),
     };
-    let default = profile_named(&list, &wanted).unwrap_or_else(|| BUILTIN_PROFILE_NAME.to_owned());
+    let mut default =
+        profile_named(&list, &wanted).unwrap_or_else(|| BUILTIN_PROFILE_NAME.to_owned());
+    let mut launch = match raw.get("launch") {
+        Some(Value::String(text)) => launch_profile_named(&list, text),
+        _ => None,
+    };
+    // The default account is an account (or the built-in Claude: the
+    // user's own sign-in, which the chain moves). A default that is a
+    // launch profile (older settings: "Proxy") becomes the default launch
+    // profile when none is set.
+    if !is_builtin_name(&default) && launch_profile_named(&list, &default).is_some() {
+        if !matches!(raw.get("launch"), Some(Value::String(_))) {
+            launch = Some(default.clone());
+        }
+        default = BUILTIN_PROFILE_NAME.to_owned();
+    }
     let mut out = json!({
         "list": list,
         "default": default,
-        "return_after_reset": raw.get("return_after_reset") == Some(&Value::Bool(true)),
     });
+    // The built-in Claude, as installed, is the launch profile by default.
+    if let Some(launch) = launch.filter(|launch| !is_builtin_name(launch)) {
+        out["launch"] = json!(launch);
+    }
+    out["return_after_reset"] = json!(raw.get("return_after_reset") == Some(&Value::Bool(true)));
     if let Some(chain) = raw.get("chain").and_then(Value::as_object) {
         out["chain"] = normalize_chain(chain, &list);
     }
@@ -921,6 +940,33 @@ pub fn chain_error(raw: &Value, list: &[Value]) -> Option<String> {
     None
 }
 
+fn is_builtin_name(name: &str) -> bool {
+    name.to_lowercase() == BUILTIN_PROFILE_NAME.to_lowercase()
+}
+
+/// A launch profile: how an agent starts (its command and environment),
+/// whatever account it runs on. Every profile whose usage Roamgate does
+/// not read (no account, not the user's own agy) is one; the built-in
+/// Claude, as installed, included.
+pub fn is_launch_profile(profile: &Value) -> bool {
+    usage_key(profile).is_none()
+}
+
+/// The name of the launch profile so named (case-insensitive), the
+/// built-in included.
+pub fn launch_profile_named(list: &[Value], name: &str) -> Option<String> {
+    let found = profile_named(list, name)?;
+    let wanted = found.to_lowercase();
+    match list
+        .iter()
+        .find(|each| each["name"].as_str().unwrap_or_default().to_lowercase() == wanted)
+    {
+        Some(each) => is_launch_profile(each).then_some(found),
+        // The built-in Claude.
+        None => Some(found),
+    }
+}
+
 /// The name of the profile so named (case-insensitive), the built-in
 /// included.
 fn profile_named(list: &[Value], name: &str) -> Option<String> {
@@ -940,6 +986,21 @@ fn profile_named(list: &[Value], name: &str) -> Option<String> {
                 .map(|each| each["name"].as_str().unwrap_or_default().to_owned()),
         )
         .find(|each| each.to_lowercase() == wanted)
+}
+
+/// Whether a `profiles` section is older settings whose default is a
+/// launch profile ("Proxy"), which normalising splits into the default
+/// launch profile and the default account (settings.json is rewritten once,
+/// its backup kept).
+pub fn profiles_need_launch_split(raw: Option<&Value>) -> bool {
+    let Some(raw) = as_object(raw) else {
+        return false;
+    };
+    if raw.contains_key("launch") {
+        return false;
+    }
+    let normalized = normalize_profiles_settings(Some(&Value::Object(raw.clone())));
+    normalized.get("launch").is_some()
 }
 
 /// The `profiles` section: normalised whenever the key is there.

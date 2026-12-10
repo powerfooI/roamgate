@@ -73,7 +73,8 @@ steps:
         profiles:
           {
             list: [{ name: Work, agent: claude, env: { A: "1" } }],
-            default: Work,
+            default: Claude,
+            launch: Work,
             return_after_reset: false,
           }
         mr_reviews: { checkout: on_demand, retention_days: 30, order: [a, b] }
@@ -82,6 +83,19 @@ steps:
         rendered_sites: ["https://docs.example.test/guide/"]
         rendered_site_roots:
           { "https://docs.example.test/guide/": "https://docs.example.test/" }
+  # An older default that is a launch profile: split once into the
+  # default launch profile and the default account, the file kept.
+  - assert_file:
+      {
+        path: .config/roamgate/settings.json,
+        json: { profiles: { default: Claude, launch: Work } },
+        mode: "0600",
+      }
+  - assert_file:
+      {
+        path: .config/roamgate/settings.json.bak-launch-profiles,
+        json: { profiles: { default: work }, unknown_key: dropped },
+      }
   - call: settings.agent_auto_rename.get
     reply: { enabled: false, $exact: true }
   - call: settings.claude_start.get

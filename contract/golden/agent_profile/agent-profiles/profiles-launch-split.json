@@ -1,0 +1,36 @@
+{
+  "connection_id": "legacy-default",
+  "connection_generation": 1,
+  "result": {
+    "profiles": [
+      {
+        "name": "Claude",
+        "agent": "claude",
+        "builtin": true,
+        "env": [],
+        "unset": [],
+        "label": "Claude"
+      },
+      {
+        "name": "Proxy",
+        "agent": "claude",
+        "builtin": false,
+        "env": [
+          {
+            "name": "ANTHROPIC_BASE_URL",
+            "value": "http://127.0.0.1:{{port}}"
+          }
+        ],
+        "unset": [],
+        "label": "Proxy"
+      }
+    ],
+    "default": "Claude",
+    "launch": "Proxy",
+    "return_after_reset": false,
+    "own": {
+      "claude": null,
+      "codex": null
+    }
+  }
+}

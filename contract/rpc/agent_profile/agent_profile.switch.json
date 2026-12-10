@@ -10,7 +10,8 @@
         "type": "string"
       },
       "profile": {
-        "type": "string"
+        "type": "string",
+        "description": "an account (the launch profile kept), or a launch profile alone (on the user's own sign-in)"
       },
       "session_id": {
         "type": "string"
@@ -18,9 +19,17 @@
       "pin": {
         "type": "boolean",
         "description": "pin the session to the profile it moves to"
+      },
+      "account": {
+        "type": ["string", "null"],
+        "description": "the account to run on, the launch profile kept; null: the user's own sign-in"
+      },
+      "launch": {
+        "type": "string",
+        "description": "the launch profile to start through, the account kept"
       }
     },
-    "required": ["pane_id", "profile", "session_id"]
+    "required": ["pane_id", "session_id"]
   },
   "reply": {
     "type": "object",
@@ -29,6 +38,12 @@
         "type": "boolean"
       },
       "reason": {
+        "type": "string"
+      },
+      "account": {
+        "type": ["string", "null"]
+      },
+      "launch": {
         "type": "string"
       }
     },

@@ -18,8 +18,9 @@ use sha2::{Digest, Sha256};
 use roamgate_accounts::{AccountAgent, LaunchEnv, UserDirs};
 
 use super::shared::{
-    BUILTIN_PROFILE_NAME, all_profiles, is_plain_profile, normalize_profiles_settings,
-    profile_account_id, profile_agent, profile_name, profile_named, profile_program, profile_unset,
+    BUILTIN_PROFILE_NAME, all_profiles, is_launch_profile, is_plain_profile, launch_profile_named,
+    normalize_profiles_settings, profile_account_id, profile_agent, profile_name, profile_named,
+    profile_program, profile_unset,
 };
 
 /// A profile ready to start an agent with: its program, the environment
@@ -445,7 +446,10 @@ impl SessionProfiles {
             };
             let kept = match choice.get("profile") {
                 Some(Value::String(_)) => true,
-                Some(Value::Null) => choice.get("model").is_some_and(Value::is_string),
+                Some(Value::Null) => {
+                    choice.get("model").is_some_and(Value::is_string)
+                        || choice.get("launch").is_some_and(Value::is_string)
+                }
                 _ => false,
             };
             if kept {
@@ -517,8 +521,9 @@ impl SessionProfiles {
         self.with(|sessions| sessions.get(session_id).cloned())
     }
 
-    /// Remembers a choice; None (the default profile) with no model clears
-    /// it. `back`: when (epoch ms) and to what it returns.
+    /// Remembers a choice; None (the default account) with no model nor
+    /// launch profile clears it. `back`: when (epoch ms) and to what it
+    /// returns. The session's launch profile stays.
     pub fn set(
         &self,
         session_id: &str,
@@ -528,13 +533,19 @@ impl SessionProfiles {
     ) {
         let at = self.iso_now();
         self.with(|sessions| {
-            sessions.shift_remove(session_id);
+            let launch = sessions
+                .shift_remove(session_id)
+                .and_then(|choice| choice.get("launch").cloned())
+                .filter(Value::is_string);
             let profile = profile.filter(|profile| !profile.is_empty());
             let model = model.filter(|model| !model.is_empty());
-            if profile.is_some() || model.is_some() {
+            if profile.is_some() || model.is_some() || launch.is_some() || back.is_some() {
                 let mut choice = Map::new();
                 choice.insert("profile".into(), json!(profile));
                 choice.insert("at".into(), json!(at));
+                if let Some(launch) = launch {
+                    choice.insert("launch".into(), launch);
+                }
                 if let Some((return_at, to)) = back {
                     choice.insert("return_at".into(), json!(return_at));
                     choice.insert("return_to".into(), json!(to));
@@ -542,6 +553,40 @@ impl SessionProfiles {
                 if let Some(model) = model {
                     choice.insert("model".into(), json!(model));
                 }
+                sessions.insert(session_id.to_owned(), choice);
+            }
+            self.save(sessions);
+        });
+    }
+
+    /// The session's own launch profile (None: the default one); its
+    /// account, model and return stay.
+    pub fn set_launch(&self, session_id: &str, launch: Option<&str>) {
+        let at = self.iso_now();
+        self.with(|sessions| {
+            let launch = launch.filter(|launch| !launch.is_empty());
+            let mut choice = match sessions.shift_remove(session_id) {
+                Some(choice) => choice,
+                None if launch.is_none() => return,
+                None => {
+                    let mut fresh = Map::new();
+                    fresh.insert("profile".into(), Value::Null);
+                    fresh.insert("at".into(), json!(at));
+                    fresh
+                }
+            };
+            match launch {
+                Some(launch) => {
+                    choice.insert("launch".into(), json!(launch));
+                }
+                None => {
+                    choice.shift_remove("launch");
+                }
+            }
+            let empty = choice.get("profile").is_none_or(Value::is_null)
+                && !choice.get("model").is_some_and(Value::is_string)
+                && !choice.contains_key("launch");
+            if !empty {
                 sessions.insert(session_id.to_owned(), choice);
             }
             self.save(sessions);
@@ -575,7 +620,10 @@ impl SessionProfiles {
                 }
             }
             sessions.shift_remove(session_id);
-            if !rest.get("profile").is_some_and(Value::is_null) || model.is_some() {
+            if !rest.get("profile").is_some_and(Value::is_null)
+                || model.is_some()
+                || rest.contains_key("launch")
+            {
                 sessions.insert(session_id.to_owned(), rest);
             }
             self.save(sessions);
@@ -594,7 +642,7 @@ impl SessionProfiles {
             {
                 return;
             }
-            if choice.get("profile").is_some_and(Value::is_null) {
+            if choice.get("profile").is_some_and(Value::is_null) && !choice.contains_key("launch") {
                 sessions.shift_remove(session_id);
             } else {
                 let mut rest = choice.clone();
@@ -664,34 +712,140 @@ impl SessionProfiles {
     }
 }
 
-/// The profile a session runs with: its choice, else the default. An
-/// account profile (or any profile the account chain can hold) is only
-/// ever a session's own choice: a default that is
-/// an account never moves a session onto it by itself (its sessions keep
-/// the user's own configuration), nor Roamgate's helpers.
+/// The default launch profile of a `profiles` section: its `launch`, else
+/// (older settings) a default that is a launch profile, else the built-in
+/// Claude, as installed.
+pub fn default_launch_profile(settings: Option<&Value>) -> Value {
+    let profiles = profiles_of(settings);
+    let list = profiles_list(&profiles);
+    let named = |key: &str| {
+        profiles
+            .get(key)
+            .and_then(Value::as_str)
+            .and_then(|name| launch_profile_named(&list, name))
+            .and_then(|name| profile_named(&list, Some(&name)))
+    };
+    named("launch")
+        .or_else(|| {
+            profiles
+                .get("launch")
+                .is_none()
+                .then(|| named("default"))
+                .flatten()
+        })
+        .unwrap_or_else(|| all_profiles(&list).remove(0))
+}
+
+/// An account run through a launch profile: the account's sign-in with
+/// the launch profile's command and environment (the account's own
+/// variables win), named as the account, `launch` naming the launch
+/// profile. A launch profile of another agent, or one that changes
+/// nothing (Claude, as installed), leaves the account as it is.
+pub fn with_launch(account: &Value, launch: &Value) -> Value {
+    if profile_agent(launch) != profile_agent(account)
+        || !is_launch_profile(launch)
+        || (launch.get("command").is_none()
+            && launch
+                .get("env")
+                .is_none_or(|env| env.as_object().is_none_or(Map::is_empty))
+            && launch
+                .get("unset")
+                .is_none_or(|unset| unset.as_array().is_none_or(Vec::is_empty)))
+    {
+        return account.clone();
+    }
+    let Some(own) = account.as_object() else {
+        return account.clone();
+    };
+    let mut out = own.clone();
+    if !own.contains_key("command")
+        && let Some(command) = launch.get("command")
+    {
+        out.insert("command".into(), command.clone());
+    }
+    let mut env = launch
+        .get("env")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    for (name, value) in own
+        .get("env")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+    {
+        env.insert(name.clone(), value.clone());
+    }
+    if !env.is_empty() {
+        out.insert("env".into(), Value::Object(env));
+    }
+    let mut unset: Vec<Value> = Vec::new();
+    for name in [launch.get("unset"), own.get("unset")]
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_array)
+        .flatten()
+    {
+        if !unset.contains(name) {
+            unset.push(name.clone());
+        }
+    }
+    if !unset.is_empty() {
+        out.insert("unset".into(), Value::Array(unset));
+    }
+    out.insert("launch".into(), json!(profile_name(launch)));
+    Value::Object(out)
+}
+
+/// The launch profile an account runs through, when it does (`launch` of
+/// [`with_launch`]).
+pub fn launch_of(profile: &Value) -> Option<&str> {
+    profile.get("launch").and_then(Value::as_str)
+}
+
+/// A session's two choices, each None when it made none: its account
+/// (an account profile, or the user's own agy), and its launch profile.
+/// An older choice naming a launch profile alone ("Proxy") is that launch
+/// profile, on no account of its own.
+pub fn session_choices(
+    settings: Option<&Value>,
+    session_id: Option<&str>,
+    store: Option<&SessionProfiles>,
+) -> (Option<Value>, Option<Value>) {
+    let list = profiles_list(&profiles_of(settings));
+    let choice = store.and_then(|store| store.get(session_id));
+    let text = |key: &str| {
+        choice
+            .as_ref()
+            .and_then(|choice| choice.get(key))
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    };
+    let launch = text("launch")
+        .and_then(|name| launch_profile_named(&list, &name))
+        .and_then(|name| profile_named(&list, Some(&name)));
+    match profile_named(&list, text("profile").as_deref()) {
+        Some(chosen) if is_launch_profile(&chosen) => (None, launch.or(Some(chosen))),
+        account => (account, launch),
+    }
+}
+
+/// The profile a session runs with: its account (its own choice: a
+/// default that is an account never moves a session onto it by itself,
+/// its sessions keep the user's own sign-in, which the chain moves; nor
+/// Roamgate's helpers) through its launch profile (its choice, else the
+/// default one). With no account, the launch profile itself.
 pub fn profile_for_session(
     settings: Option<&Value>,
     session_id: Option<&str>,
     store: Option<&SessionProfiles>,
 ) -> Value {
-    let profiles = profiles_of(settings);
-    let list = profiles_list(&profiles);
-    let chosen = store
-        .and_then(|store| store.get(session_id))
-        .and_then(|choice| {
-            choice
-                .get("profile")
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-        });
-    profile_named(&list, chosen.as_deref())
-        .or_else(|| {
-            profile_named(&list, profiles.get("default").and_then(Value::as_str))
-                // Nor any profile the chain can hold (the user's own agy):
-                // the chain moves the default among them.
-                .filter(|default| super::shared::usage_key(default).is_none())
-        })
-        .unwrap_or_else(|| all_profiles(&list).remove(0))
+    let (account, launch) = session_choices(settings, session_id, store);
+    let launch = launch.unwrap_or_else(|| default_launch_profile(settings));
+    match account {
+        Some(account) => with_launch(&account, &launch),
+        None => launch,
+    }
 }
 
 /// The command a session's agent starts with (its profile, else the

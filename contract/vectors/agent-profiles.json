@@ -952,7 +952,7 @@
       ]
     },
     {
-      "name": "the settings keep an account once, and older settings unchanged",
+      "name": "the settings keep an account once; an older default launch profile becomes the default launch profile",
       "group": ["profiles", "accounts"],
       "calls": [
         {
@@ -1062,7 +1062,8 @@
                 "env": { "ANTHROPIC_BASE_URL": "https://ai.example" }
               }
             ],
-            "default": "Igalia GLM",
+            "default": "Claude",
+            "launch": "Igalia GLM",
             "return_after_reset": true
           }
         }
@@ -1404,6 +1405,229 @@
             }
           ],
           "result": "Agy env has no usage Roamgate reads (an account profile, or your own agy)"
+        }
+      ]
+    },
+    {
+      "name": "an older default that is a launch profile splits into the default launch profile and the user's own sign-in",
+      "group": ["profiles"],
+      "calls": [
+        {
+          "fn": "agentProfiles.normalizeProfilesSettings",
+          "args": [
+            {
+              "list": [
+                {
+                  "name": "Proxy",
+                  "agent": "claude",
+                  "command": "claude",
+                  "env": {
+                    "ANTHROPIC_BASE_URL": "http://127.0.0.1:18765"
+                  }
+                },
+                {
+                  "name": "work",
+                  "agent": "claude",
+                  "account": {
+                    "id": "work"
+                  }
+                }
+              ],
+              "default": "Proxy",
+              "return_after_reset": true
+            }
+          ],
+          "result": {
+            "list": [
+              {
+                "name": "Proxy",
+                "agent": "claude",
+                "command": "claude",
+                "env": {
+                  "ANTHROPIC_BASE_URL": "http://127.0.0.1:18765"
+                }
+              },
+              {
+                "name": "work",
+                "agent": "claude",
+                "account": {
+                  "id": "work"
+                }
+              }
+            ],
+            "default": "Claude",
+            "launch": "Proxy",
+            "return_after_reset": true
+          }
+        },
+        {
+          "fn": "agentProfiles.normalizeProfilesSettings",
+          "args": [
+            {
+              "list": [
+                {
+                  "name": "Proxy",
+                  "agent": "claude",
+                  "env": {
+                    "ANTHROPIC_BASE_URL": "http://127.0.0.1:18765"
+                  }
+                },
+                {
+                  "name": "work",
+                  "agent": "claude",
+                  "account": {
+                    "id": "work"
+                  }
+                }
+              ],
+              "default": "work",
+              "launch": "proxy"
+            }
+          ],
+          "result": {
+            "list": [
+              {
+                "name": "Proxy",
+                "agent": "claude",
+                "env": {
+                  "ANTHROPIC_BASE_URL": "http://127.0.0.1:18765"
+                }
+              },
+              {
+                "name": "work",
+                "agent": "claude",
+                "account": {
+                  "id": "work"
+                }
+              }
+            ],
+            "default": "work",
+            "launch": "Proxy",
+            "return_after_reset": false
+          }
+        },
+        {
+          "fn": "agentProfiles.normalizeProfilesSettings",
+          "args": [
+            {
+              "list": [
+                {
+                  "name": "Proxy",
+                  "agent": "claude",
+                  "env": {
+                    "ANTHROPIC_BASE_URL": "http://127.0.0.1:18765"
+                  }
+                },
+                {
+                  "name": "work",
+                  "agent": "claude",
+                  "account": {
+                    "id": "work"
+                  }
+                }
+              ],
+              "default": "Proxy",
+              "launch": "Claude"
+            }
+          ],
+          "result": {
+            "list": [
+              {
+                "name": "Proxy",
+                "agent": "claude",
+                "env": {
+                  "ANTHROPIC_BASE_URL": "http://127.0.0.1:18765"
+                }
+              },
+              {
+                "name": "work",
+                "agent": "claude",
+                "account": {
+                  "id": "work"
+                }
+              }
+            ],
+            "default": "Claude",
+            "return_after_reset": false
+          }
+        },
+        {
+          "fn": "agentProfiles.normalizeProfilesSettings",
+          "args": [
+            {
+              "list": [
+                {
+                  "name": "work",
+                  "agent": "claude",
+                  "account": {
+                    "id": "work"
+                  }
+                }
+              ],
+              "default": "work",
+              "launch": "work"
+            }
+          ],
+          "result": {
+            "list": [
+              {
+                "name": "work",
+                "agent": "claude",
+                "account": {
+                  "id": "work"
+                }
+              }
+            ],
+            "default": "work",
+            "return_after_reset": false
+          }
+        },
+        {
+          "fn": "agentProfiles.profilesSettingsError",
+          "args": [
+            {
+              "list": [
+                {
+                  "name": "work",
+                  "agent": "claude",
+                  "account": {
+                    "id": "work"
+                  }
+                }
+              ],
+              "launch": "work"
+            }
+          ],
+          "result": "No launch profile is named work"
+        },
+        {
+          "fn": "agentProfiles.profilesSettingsError",
+          "args": [
+            {
+              "list": [],
+              "launch": 3
+            }
+          ],
+          "result": "profiles.launch must be a launch profile's name"
+        },
+        {
+          "fn": "agentProfiles.profilesSettingsError",
+          "args": [
+            {
+              "list": [
+                {
+                  "name": "Proxy",
+                  "agent": "claude",
+                  "env": {
+                    "ANTHROPIC_BASE_URL": "http://x"
+                  }
+                }
+              ],
+              "launch": "proxy",
+              "default": "Claude"
+            }
+          ],
+          "result": null
         }
       ]
     }

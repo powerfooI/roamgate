@@ -632,6 +632,7 @@ async fn agent_profiles_listed_with_the_built_in_secrets_by_path_validated_on_up
                 "label": "Claude",
             }],
             "default": "Claude",
+            "launch": "Claude",
             "return_after_reset": false,
             "own": {"claude": null, "codex": null},
         })
@@ -649,6 +650,7 @@ async fn agent_profiles_listed_with_the_built_in_secrets_by_path_validated_on_up
             "unset": [],
         }],
         "default": "Claude",
+        "launch": "igalia glm",
         "return_after_reset": true,
     }))
     .unwrap();
@@ -658,6 +660,8 @@ async fn agent_profiles_listed_with_the_built_in_secrets_by_path_validated_on_up
         .unwrap();
     let result = profiles_reply(&written.settings, home.path());
     assert_eq!(result["default"], "Claude");
+    // The default launch profile, by its own name.
+    assert_eq!(result["launch"], "Igalia GLM");
     assert_eq!(result["return_after_reset"], true);
     let glm = &result["profiles"][1];
     assert_eq!(glm["name"], "Igalia GLM");
@@ -680,6 +684,7 @@ async fn agent_profiles_listed_with_the_built_in_secrets_by_path_validated_on_up
         json!({"list": [], "default": "Nope"}),
         json!({"list": [{"name": "", "agent": "claude", "env": []}], "default": "Claude"}),
         json!({"list": [], "default": "Claude", "other": 1}),
+        json!({"list": [], "default": "Claude", "launch": "Nope"}),
     ] {
         assert!(profiles_update(&params).is_err(), "{params}");
     }

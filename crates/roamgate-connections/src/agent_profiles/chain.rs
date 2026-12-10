@@ -14,8 +14,8 @@ use serde_json::Value;
 
 use super::shared::{profile_agent, profile_name, profile_named, usage_key};
 use super::store::{
-    AgentCommand, SessionProfiles, account_dir_of, command_for_session_on, profile_command,
-    profile_for_session, profiles_list, profiles_of,
+    AgentCommand, SessionProfiles, account_dir_of, command_for_session_on, default_launch_profile,
+    profile_command, profile_for_session, profiles_list, profiles_of, with_launch,
 };
 
 /// The chain of a `profiles` section: its account profiles in order, their
@@ -184,7 +184,10 @@ pub fn command_for_agent(
         .first()
         .map(|member| member.name.clone());
         if let Some(account) = first.as_deref().and_then(|name| chain.account(name))
-            && let Ok(command) = profile_command(account, home)
+            && let Ok(command) = profile_command(
+                &with_launch(account, &default_launch_profile(settings)),
+                home,
+            )
         {
             return Ok((command, None));
         }

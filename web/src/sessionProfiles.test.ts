@@ -99,6 +99,7 @@ describe("session profiles", () => {
           },
         ],
         default: "Work",
+        launch: "Claude",
         return_after_reset: false,
       }).list,
     ).toEqual([
@@ -134,7 +135,8 @@ describe("session profiles", () => {
             unset: [],
           },
         ],
-        default: "GLM",
+        default: "Claude",
+        launch: "GLM",
         return_after_reset: false,
       }),
     ).toEqual({
@@ -149,7 +151,8 @@ describe("session profiles", () => {
           unset: [],
         },
       ],
-      default: "GLM",
+      default: "Claude",
+      launch: "GLM",
       return_after_reset: false,
     });
   });

@@ -783,4 +783,83 @@ if (
       resetAccountUsageForTests();
     }
   });
+
+  test("a server that splits launch profiles from accounts: the header names both, and each changes alone", async () => {
+    const calls: string[] = [];
+    const { data, board } = buildFixture();
+    const split: SessionProfile = {
+      ...data,
+      profile: "work",
+      account: "work",
+      launch: "Proxy",
+      default_launch: "Proxy",
+      profiles: data.profiles.map((each) => ({
+        ...each,
+        kind:
+          each.account || each.agent === "agy"
+            ? ("account" as const)
+            : ("launch" as const),
+        ...(each.name === "Proxy" ? { default_launch: true } : {}),
+      })),
+    };
+    const account: SessionAccount = {
+      connection_id: "local",
+      pane_id: "p1",
+      session_id: data.session_id!,
+      agent: "claude",
+      account: "work",
+    };
+    const menu = profileMenu({
+      data: split,
+      current: "work",
+      usage: "",
+      account,
+      limitResets: null,
+      switching: false,
+      board,
+      close: () => calls.push("close"),
+      actions: {
+        retry: () => calls.push("retry"),
+        run: (name, afterLimit) => calls.push(`run ${name} ${afterLimit}`),
+        launch: (name) => calls.push(`launch ${name}`),
+        ownSignIn: () => calls.push("own"),
+        pin: (pinned) => calls.push(`pin ${pinned}`),
+        move: (name) => calls.push(`move ${name}`),
+        openUsage: () => calls.push("usage"),
+        signIn: (profile) => calls.push(`sign in ${profile.name}`),
+      },
+      now: NOW,
+    });
+
+    await renderMenu(menu, async ({ container, group, row }) => {
+      const head = container.querySelector(".context-menu-header")!;
+      expect(head.querySelector("small")!.textContent).toBe(
+        "Claude on work · through Proxy",
+      );
+      // The launch profiles: the current one marked, the other a click away.
+      const launchGroup = group("Launch it with…");
+      expect(
+        [...launchGroup.querySelectorAll(".context-menu-item-label")].map(
+          (el) => el.textContent,
+        ),
+      ).toEqual(["Claude, as installed", "Proxy"]);
+      expect(row("Proxy", launchGroup).disabled).toBe(true);
+      await React.act(async () =>
+        row("Claude, as installed", launchGroup).click(),
+      );
+      expect(calls).toContain("launch Claude");
+      // On an account of its own: back to the user's own sign-in.
+      const continueGroup = group("Continue this conversation on…");
+      await React.act(async () =>
+        row("Your own sign-in", continueGroup).click(),
+      );
+      expect(calls).toContain("own");
+      // Launch profiles are not offered again as new sessions.
+      const labels = menu.groups
+        .find((each) => each.key === "start-new")!
+        .items.map((item) => item.label);
+      expect(labels).not.toContain("Proxy");
+      expect(labels).toContain("work");
+    });
+  });
 }

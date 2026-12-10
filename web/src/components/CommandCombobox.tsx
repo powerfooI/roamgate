@@ -1,5 +1,6 @@
 import { useCloseGlobalMenuForDialog } from "./useCloseGlobalMenuForDialog";
 import {
+  isLaunchOffered,
   switchSessionProfile,
   useSessionProfileEntry,
 } from "../sessionProfiles";
@@ -1223,13 +1224,22 @@ export function CommandCombobox({
   if (activePane && profileEntry.data?.session_id) {
     const data = profileEntry.data;
     const current = data.profile ?? data.default;
+    const launch = data.launch ?? current;
     for (const each of data.profiles) {
-      if (each.name === current) continue;
+      const isLaunch = isLaunchOffered(each);
+      // A launch profile changes how the session starts, an account whose
+      // sign-in it runs on: each keeps the other.
+      if (isLaunch ? each.name === launch : each.name === data.account)
+        continue;
+      if (!isLaunch && data.launch === undefined && each.name === current)
+        continue;
       profileActions.push({
         key: `run-with-${each.name}`,
         icon: <Gauge size={15} />,
-        title: `Run with: ${each.name}`,
-        detail: `${each.label !== each.name ? `${each.label}; ` : ""}now ${current}`,
+        title: isLaunch ? `Launch with: ${each.name}` : `Run on: ${each.name}`,
+        detail: `${each.label !== each.name ? `${each.label}; ` : ""}now ${
+          isLaunch ? launch : (data.account ?? current)
+        }`,
         keywords: [
           "profile",
           "model",
@@ -1243,7 +1253,9 @@ export function CommandCombobox({
           void switchSessionProfile(
             profileClient,
             activePane.pane_id,
-            each.name,
+            isLaunch && data.launch !== undefined
+              ? { launch: each.name }
+              : each.name,
           ).then((result) => {
             if (!result.ok && result.reason)
               store.notify({

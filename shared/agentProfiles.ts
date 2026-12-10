@@ -45,8 +45,17 @@ export type AgentProfile = {
 export type ProfilesSettings = {
   /** The user's profiles; the built-in Claude is added unless redefined. */
   list: AgentProfile[];
-  /** Used for new sessions, headless runs and Roamgate's helpers. */
+  /**
+   * The default account: an account profile, or the built-in Claude (the
+   * user's own sign-in, which the account chain moves).
+   */
   default: string;
+  /**
+   * The default launch profile (how an agent starts: its command and
+   * environment, whatever its account); absent: the built-in Claude, as
+   * installed.
+   */
+  launch?: string;
   /**
    * After a usage limit sent a session to another profile, go back to
    * the default once the limit resets.
@@ -248,6 +257,16 @@ export function profilesSettingsError(raw: unknown): string | null {
     )
   )
     return `No profile is named ${raw.default}`;
+  if (raw.launch !== undefined && typeof raw.launch !== "string")
+    return "profiles.launch must be a launch profile's name";
+  if (
+    typeof raw.launch === "string" &&
+    !launchProfileNamed(
+      raw.list.map((each) => normalizeProfile(each)!),
+      raw.launch,
+    )
+  )
+    return `No launch profile is named ${raw.launch}`;
   if (
     raw.return_after_reset !== undefined &&
     typeof raw.return_after_reset !== "boolean"
@@ -418,12 +437,54 @@ export function normalizeProfilesSettings(raw: unknown): ProfilesSettings {
   }
   const wanted =
     typeof raw.default === "string" ? raw.default.trim() : fallback.default;
+  let defaultName = profileNamed(list, wanted)?.name ?? BUILTIN_PROFILE_NAME;
+  let launch =
+    typeof raw.launch === "string"
+      ? (launchProfileNamed(list, raw.launch)?.name ?? null)
+      : null;
+  // The default account is an account (or the built-in Claude: the user's
+  // own sign-in, which the chain moves). A default that is a launch
+  // profile (older settings: "Proxy") becomes the default launch profile
+  // when none is set.
+  if (!isBuiltinName(defaultName) && launchProfileNamed(list, defaultName)) {
+    if (typeof raw.launch !== "string") launch = defaultName;
+    defaultName = BUILTIN_PROFILE_NAME;
+  }
   return {
     list,
-    default: profileNamed(list, wanted)?.name ?? BUILTIN_PROFILE_NAME,
+    default: defaultName,
+    ...(launch !== null && !isBuiltinName(launch) ? { launch } : {}),
     return_after_reset: raw.return_after_reset === true,
     ...(isRecord(raw.chain) ? { chain: normalizeChain(raw.chain, list) } : {}),
   };
+}
+
+function isBuiltinName(name: string): boolean {
+  return name.toLowerCase() === BUILTIN_PROFILE_NAME.toLowerCase();
+}
+
+/**
+ * A launch profile: how an agent starts (its command and environment),
+ * whatever account it runs on. Every profile whose usage Roamgate does not
+ * read (no account, not the user's own agy) is one; the built-in Claude,
+ * as installed, included.
+ */
+export function isLaunchProfile(profile: {
+  agent: string;
+  account?: unknown;
+  command?: unknown;
+  env?: unknown;
+}): boolean {
+  return !tracksUsage(profile);
+}
+
+/** The launch profile so named (case-insensitive), the built-in included. */
+export function launchProfileNamed(
+  list: readonly AgentProfile[],
+  name: string | null | undefined,
+): AgentProfile | null {
+  const found = profileNamed(list, name);
+  return found && isLaunchProfile(found) ? found : null;
 }
 
 /** Every profile offered: the built-in Claude first unless redefined. */

@@ -9,15 +9,36 @@ export type OfferedProfile = {
   /** The model it runs ("GLM 5p3"), else its name. */
   label: string;
   default: boolean;
+  /** How the agent starts (a launch profile: its command and environment),
+   * or whose sign-in it runs on (an account). */
+  kind?: "launch" | "account";
+  /** The default launch profile. */
+  default_launch?: boolean;
   /** An account profile's id and sign-in. */
   account?: { id: string; auth: string };
 };
+
+/** The built-in launch profile: Claude, as installed. */
+export const BUILTIN_LAUNCH = "Claude";
+
+/** Whether an offered profile is a launch profile (an older server says
+ * no kind: a profile with no account that is not the user's own agy). */
+export function isLaunchOffered(profile: OfferedProfile): boolean {
+  if (profile.kind) return profile.kind === "launch";
+  return !profile.account && profile.agent !== "agy";
+}
 
 /** A pane session's profile (agent_profile.get). */
 export type SessionProfile = {
   session_id: string | null;
   owner?: "terminal" | "conversation";
   profile?: string;
+  /** Its account (null: the user's own sign-in, which the chain moves). */
+  account?: string | null;
+  /** Its launch profile ("Claude": as installed). */
+  launch?: string;
+  /** The default launch profile. */
+  default_launch?: string;
   label?: string;
   /** The account chain leaves the session on its profile. */
   pinned?: boolean;
@@ -70,9 +91,15 @@ export function modelTitle(data: SessionProfile): string {
   const lines = data.model ? [`Model: ${data.model}`] : [];
   if (data.session_id && data.profiles.length > 1) {
     const current = data.profile ?? data.default;
-    lines.push(
-      `Profile: ${current}${current === data.default ? " (default)" : ""}`,
-    );
+    if (data.launch !== undefined) {
+      lines.push(`Account: ${data.account ?? "your own sign-in"}`);
+      lines.push(
+        `Launch profile: ${data.launch}${data.launch === data.default_launch ? " (default)" : ""}`,
+      );
+    } else
+      lines.push(
+        `Profile: ${current}${current === data.default ? " (default)" : ""}`,
+      );
   }
   const usage = usageSummary(data.usage);
   if (usage) lines.push(usage);
@@ -173,6 +200,21 @@ async function askSessionProfile(
   }
 }
 
+/** What a switch changes: a profile (an account keeps the session's
+ * launch profile; a launch profile alone runs on the user's own sign-in),
+ * or the account (null: the user's own sign-in) or the launch profile
+ * alone. */
+export type SessionChange =
+  | string
+  | { account: string | null }
+  | { launch: string };
+
+function changeName(change: SessionChange): string {
+  if (typeof change === "string") return change;
+  if ("launch" in change) return change.launch;
+  return change.account ?? "your own sign-in";
+}
+
 /**
  * Runs the pane's session with another profile: the same session resumes
  * with it (the terminal's TUI exits and comes back; conversation mode
@@ -182,18 +224,18 @@ async function askSessionProfile(
 export async function switchSessionProfile(
   client: ConnectionClient,
   paneId: string,
-  profile: string,
+  change: SessionChange,
   resetsAt?: number | null,
   pin = false,
 ): Promise<{ ok: boolean; reason?: string }> {
   const key = keyOf(client.connectionId, paneId);
   const current = sessionProfileOf(client.connectionId, paneId);
   if (current.switching) return { ok: false, reason: "A switch is running" };
-  update(key, { switching: profile, error: null });
+  update(key, { switching: changeName(change), error: null });
   try {
     const result = (await client.call("agent_profile.switch", {
       pane_id: paneId,
-      profile,
+      ...(typeof change === "string" ? { profile: change } : change),
       ...(current.data?.session_id
         ? { session_id: current.data.session_id }
         : {}),
@@ -252,8 +294,8 @@ export function useSessionProfile(
     return () => clearInterval(timer);
   }, [client, paneId, enabled, agentStatus, everyMs]);
   const switchTo = useCallback(
-    (profile: string, resetsAt?: number | null, pin = false) =>
-      switchSessionProfile(client, paneId, profile, resetsAt, pin),
+    (change: SessionChange, resetsAt?: number | null, pin = false) =>
+      switchSessionProfile(client, paneId, change, resetsAt, pin),
     [client, paneId],
   );
   const pin = useCallback(

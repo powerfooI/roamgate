@@ -1041,6 +1041,58 @@ pub enum SettingsError {
 
 static TEMPORARY_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
+/// Older settings whose default profile is a launch profile ("Proxy"):
+/// settings.json is rewritten once with it split into the default launch
+/// profile and the default account (sections::normalize_profiles_settings),
+/// every other byte of meaning kept, the file as it was copied first to
+/// `<file>.bak-launch-profiles` (never over an earlier backup). Answers the
+/// backup when it rewrote the file.
+pub fn split_launch_profiles_once(path: &Path) -> std::io::Result<Option<PathBuf>> {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let Ok(Value::Object(mut raw)) = serde_json::from_slice::<Value>(&bytes) else {
+        return Ok(None);
+    };
+    if !sections::profiles_need_launch_split(raw.get("profiles")) {
+        return Ok(None);
+    }
+    let split = sections::normalize_profiles_settings(raw.get("profiles"));
+    raw.insert("profiles".into(), split);
+    let text = to_js_json(&Value::Object(raw), JsonFormat::Pretty)
+        .map_err(|error| std::io::Error::other(error.to_string()))?;
+    let mut backup = PathBuf::from(format!("{}.bak-launch-profiles", path.display()));
+    let mut index = 1;
+    while backup.exists() {
+        index += 1;
+        backup = PathBuf::from(format!("{}.bak-launch-profiles-{index}", path.display()));
+    }
+    std::fs::copy(path, &backup)?;
+    let temporary = PathBuf::from(format!(
+        "{}.{}.{}.tmp",
+        path.display(),
+        std::process::id(),
+        TEMPORARY_SEQUENCE.fetch_add(1, Ordering::SeqCst) + 1
+    ));
+    let written = (|| -> std::io::Result<()> {
+        let mut file = std::fs::File::options()
+            .write(true)
+            .create_new(true)
+            .open(&temporary)?;
+        set_file_mode(&file, 0o600)?;
+        file.write_all(text.as_bytes())?;
+        file.sync_all()?;
+        std::fs::rename(&temporary, path)
+    })();
+    if let Err(error) = written {
+        let _ = std::fs::remove_file(&temporary);
+        return Err(error);
+    }
+    Ok(Some(backup))
+}
+
 /// The one owner of settings.json.
 pub struct SettingsStore {
     path: PathBuf,

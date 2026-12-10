@@ -194,7 +194,8 @@
   white-space: nowrap;
 }
 
-:where(html[data-layout="mobile"]) .profile-chip-agent {
+:where(html[data-layout="mobile"]) .profile-chip-agent,
+:where(html[data-layout="mobile"]) .profile-chip-launch {
   display: none;
 }
 

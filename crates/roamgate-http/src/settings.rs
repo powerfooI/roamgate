@@ -738,6 +738,11 @@ pub fn profiles_reply(settings: &Settings, home: &std::path::Path) -> Value {
     let mut reply = json!({
         "profiles": shown,
         "default": profiles.get("default").cloned().unwrap_or(Value::Null),
+        // The default launch profile (how sessions start, whatever their
+        // account).
+        "launch": roamgate_connections::agent_profiles::shared::profile_name(
+            &roamgate_connections::agent_profiles::store::default_launch_profile(Some(&raw)),
+        ),
         "return_after_reset": profiles.get("return_after_reset").cloned().unwrap_or(Value::Null),
     });
     if let Some(chain) = profiles.get("chain") {
@@ -825,7 +830,7 @@ pub fn profiles_update(params: &Value) -> Result<Value, String> {
             },
         );
     }
-    for key in ["default", "return_after_reset", "chain"] {
+    for key in ["default", "launch", "return_after_reset", "chain"] {
         if let Some(value) = params.get(key) {
             raw.insert(key.into(), value.clone());
         }
@@ -834,11 +839,12 @@ pub fn profiles_update(params: &Value) -> Result<Value, String> {
     if params.keys().any(|key| {
         !matches!(
             key.as_str(),
-            "list" | "default" | "return_after_reset" | "chain"
+            "list" | "default" | "launch" | "return_after_reset" | "chain"
         )
     }) {
         return Err(
-            "settings.profiles.update takes list, default, return_after_reset and chain".into(),
+            "settings.profiles.update takes list, default, launch, return_after_reset and chain"
+                .into(),
         );
     }
     if let Some(error) = roamgate_connections::agent_profiles::shared::profiles_settings_error(&raw)

@@ -11,6 +11,10 @@
       },
       "profile": {
         "type": "string"
+      },
+      "launch": {
+        "type": "string",
+        "description": "the launch profile an account starts through (else the default one)"
       }
     },
     "required": ["pane_id", "profile"]

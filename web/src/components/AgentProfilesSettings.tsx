@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import {
   type AccountChain,
+  BUILTIN_PROFILE_NAME,
   MODEL_SLOTS,
   type ProfileAccountView,
   tracksUsage,
@@ -51,7 +52,10 @@ export type ProfileRow = {
 };
 type ProfilesState = {
   profiles: ProfileRow[];
+  /** The default account ("Claude": the user's own sign-in). */
   default: string;
+  /** The default launch profile ("Claude": as installed). */
+  launch: string;
   return_after_reset: boolean;
   chain?: AccountChain;
 };
@@ -82,6 +86,7 @@ export function profilesUpdate(state: ProfilesState) {
         ...(account ? { account: { id: account.id } } : {}),
       })),
     default: state.default,
+    launch: state.launch,
     return_after_reset: state.return_after_reset,
     ...(state.chain ? { chain: state.chain } : {}),
   };
@@ -94,6 +99,7 @@ function parseState(value: unknown): ProfilesState {
   return {
     profiles: raw.profiles,
     default: raw.default,
+    launch: typeof raw.launch === "string" ? raw.launch : BUILTIN_PROFILE_NAME,
     return_after_reset: raw.return_after_reset === true,
     ...(raw.chain ? { chain: raw.chain } : {}),
   };
@@ -201,10 +207,13 @@ export function AgentProfilesSettings() {
         <div className="config-item-copy">
           <strong>Agent profiles</strong>
           <span>
-            How Roamgate starts Claude: the default runs new sessions,
-            conversation mode and Roamgate's helpers; any session can run with
-            another (its menu, or the command menu's Run with). An account runs
-            only the sessions of this machine you start or move on it.
+            Two choices for each session. Its launch profile is how the agent
+            starts (its command and environment: Claude as installed, through a
+            proxy...); its account is whose sign-in it runs on. The default
+            launch profile runs new sessions, conversation mode and Roamgate's
+            helpers; a session runs on your own sign-in (the one the account
+            chain moves) unless you start or move it on an account. Any session
+            can change either from its menu.
           </span>
         </div>
         <button
@@ -256,191 +265,267 @@ export function AgentProfilesSettings() {
           </button>
         </div>
       ) : null}
-      <ul className="agent-profiles-list">
-        {state.profiles.map((profile, index) => (
-          <li key={profile.name}>
-            <label className="agent-profiles-default">
-              <input
-                type="radio"
-                name="default-profile"
-                checked={state.default === profile.name}
-                disabled={saving}
-                onChange={() => void save({ ...state, default: profile.name })}
-              />
-              <span>
-                <strong>{profile.name}</strong>
-                {profile.label && profile.label !== profile.name ? (
-                  <small>{profile.label}</small>
-                ) : null}
-                {state.default === profile.name ? <small>Default</small> : null}
-              </span>
-            </label>
-            <span className="agent-profiles-env">
-              {profile.command ? `${profile.command} ` : ""}
-              {profile.env.length
-                ? profile.env.map((each) => each.name).join(", ")
-                : profile.builtin
-                  ? "claude, as installed"
-                  : ""}
-              {profile.env.some((each) => each.problem) ? (
-                <em role="alert">
-                  {profile.env.find((each) => each.problem)?.problem}
-                </em>
-              ) : null}
-            </span>
-            <button
-              type="button"
-              className="ghost"
-              aria-label={`Edit ${profile.name}`}
-              disabled={saving || !!editing}
-              onClick={() =>
-                setEditing({
-                  index,
-                  draft: { ...profile, builtin: false },
-                })
-              }
-            >
-              <Pencil size={14} aria-hidden="true" />
-            </button>
-            {profile.account?.clauth ? (
-              <span className="agent-profiles-account">
-                <small
-                  title={`Its sign-in is clauth's profile ${profile.account.clauth}: clauth refreshes it, Roamgate only reads it`}
-                >
-                  clauth manages this sign-in
-                </small>
-                <button
-                  type="button"
-                  className="ghost"
-                  disabled={saving}
-                  onClick={async () => {
-                    if (
-                      !window.confirm(
-                        `Take ${profile.name}'s sign-in over from clauth? Roamgate disables the profile ${profile.account?.clauth} in clauth, copies its newest sign-in into the account and refreshes it itself from then on.`,
+      {[
+        {
+          key: "launch",
+          title: "Launch profiles",
+          words: "How the agent starts, whatever its account.",
+          rows: state.profiles
+            .map((profile, index) => ({ profile, index }))
+            .filter(({ profile }) => !tracksUsage(profile)),
+        },
+        {
+          key: "accounts",
+          title: "Accounts",
+          words:
+            "Whose sign-in a session runs on. The account chain moves your own sign-in among them.",
+          rows: state.profiles
+            .map((profile, index) => ({ profile, index }))
+            .filter(({ profile }) => tracksUsage(profile)),
+        },
+      ].map((group) => (
+        <div key={group.key} className="agent-profiles-group">
+          <h4 className="agent-profiles-group-title">
+            {group.title} <small>{group.words}</small>
+          </h4>
+          <ul className="agent-profiles-list" aria-label={group.title}>
+            {group.key === "accounts" ? (
+              <li key="own-sign-in">
+                <label className="agent-profiles-default">
+                  <input
+                    type="radio"
+                    name="default-account"
+                    checked={
+                      !state.profiles.some(
+                        (each) =>
+                          tracksUsage(each) && each.name === state.default,
                       )
-                    )
-                      return;
-                    try {
-                      const taken = (await client.call(
-                        "agent_profile.import.take_over",
-                        { profile: profile.name },
-                      )) as TakenOver;
-                      await load();
-                      const said = takenOverWords([taken], []);
-                      if (said && client.isCurrent()) setError(said);
-                    } catch (e) {
-                      if (client.isCurrent()) setError((e as Error).message);
                     }
-                  }}
-                >
-                  Take over from clauth
-                </button>
-              </span>
-            ) : profile.account ? (
-              <span className="agent-profiles-account">
-                {isSignedOut(profile.account.auth, undefined) ? (
-                  <button
-                    type="button"
-                    className="agent-profiles-auth-action"
-                    data-auth={profile.account.auth}
-                    title={`Sign ${profile.name} in`}
                     disabled={saving}
-                    onClick={() => setSigningIn(profile.name)}
-                  >
-                    {AUTH_WORDS[profile.account.auth ?? "unknown"]}
-                  </button>
-                ) : (
-                  <small data-auth={profile.account.auth ?? "unknown"}>
-                    {AUTH_WORDS[profile.account.auth ?? "unknown"]}
-                  </small>
-                )}
+                    onChange={() =>
+                      void save({ ...state, default: BUILTIN_PROFILE_NAME })
+                    }
+                  />
+                  <span>
+                    <strong>Your own sign-in</strong>
+                    <small>The account the chain picks</small>
+                  </span>
+                </label>
+              </li>
+            ) : null}
+            {group.rows.map(({ profile, index }) => (
+              <li key={profile.name}>
+                <label className="agent-profiles-default">
+                  {group.key === "launch" ? (
+                    <input
+                      type="radio"
+                      name="default-launch"
+                      checked={state.launch === profile.name}
+                      disabled={saving}
+                      onChange={() =>
+                        void save({ ...state, launch: profile.name })
+                      }
+                    />
+                  ) : (
+                    <input
+                      type="radio"
+                      name="default-account"
+                      checked={state.default === profile.name}
+                      disabled={saving}
+                      onChange={() =>
+                        void save({ ...state, default: profile.name })
+                      }
+                    />
+                  )}
+                  <span>
+                    <strong>{profile.name}</strong>
+                    {profile.label && profile.label !== profile.name ? (
+                      <small>{profile.label}</small>
+                    ) : null}
+                    {(group.key === "launch" ? state.launch : state.default) ===
+                    profile.name ? (
+                      <small>Default</small>
+                    ) : null}
+                  </span>
+                </label>
+                <span className="agent-profiles-env">
+                  {profile.command ? `${profile.command} ` : ""}
+                  {profile.env.length
+                    ? profile.env.map((each) => each.name).join(", ")
+                    : profile.builtin
+                      ? "claude, as installed"
+                      : ""}
+                  {profile.env.some((each) => each.problem) ? (
+                    <em role="alert">
+                      {profile.env.find((each) => each.problem)?.problem}
+                    </em>
+                  ) : null}
+                </span>
                 <button
                   type="button"
                   className="ghost"
-                  aria-label={`Sign ${profile.name} in`}
-                  title={
-                    profile.account.auth === "signed_in"
-                      ? "Sign in again"
-                      : "Sign in"
+                  aria-label={`Edit ${profile.name}`}
+                  disabled={saving || !!editing}
+                  onClick={() =>
+                    setEditing({
+                      index,
+                      draft: { ...profile, builtin: false },
+                    })
                   }
-                  disabled={saving}
-                  onClick={() => setSigningIn(profile.name)}
                 >
-                  <LogIn size={14} aria-hidden="true" />
+                  <Pencil size={14} aria-hidden="true" />
                 </button>
-                {profile.account.auth === "signed_in" &&
-                profile.agent !== "agy" ? (
+                {profile.account?.clauth ? (
+                  <span className="agent-profiles-account">
+                    <small
+                      title={`Its sign-in is clauth's profile ${profile.account.clauth}: clauth refreshes it, Roamgate only reads it`}
+                    >
+                      clauth manages this sign-in
+                    </small>
+                    <button
+                      type="button"
+                      className="ghost"
+                      disabled={saving}
+                      onClick={async () => {
+                        if (
+                          !window.confirm(
+                            `Take ${profile.name}'s sign-in over from clauth? Roamgate disables the profile ${profile.account?.clauth} in clauth, copies its newest sign-in into the account and refreshes it itself from then on.`,
+                          )
+                        )
+                          return;
+                        try {
+                          const taken = (await client.call(
+                            "agent_profile.import.take_over",
+                            { profile: profile.name },
+                          )) as TakenOver;
+                          await load();
+                          const said = takenOverWords([taken], []);
+                          if (said && client.isCurrent()) setError(said);
+                        } catch (e) {
+                          if (client.isCurrent())
+                            setError((e as Error).message);
+                        }
+                      }}
+                    >
+                      Take over from clauth
+                    </button>
+                  </span>
+                ) : profile.account ? (
+                  <span className="agent-profiles-account">
+                    {isSignedOut(profile.account.auth, undefined) ? (
+                      <button
+                        type="button"
+                        className="agent-profiles-auth-action"
+                        data-auth={profile.account.auth}
+                        title={`Sign ${profile.name} in`}
+                        disabled={saving}
+                        onClick={() => setSigningIn(profile.name)}
+                      >
+                        {AUTH_WORDS[profile.account.auth ?? "unknown"]}
+                      </button>
+                    ) : (
+                      <small data-auth={profile.account.auth ?? "unknown"}>
+                        {AUTH_WORDS[profile.account.auth ?? "unknown"]}
+                      </small>
+                    )}
+                    <button
+                      type="button"
+                      className="ghost"
+                      aria-label={`Sign ${profile.name} in`}
+                      title={
+                        profile.account.auth === "signed_in"
+                          ? "Sign in again"
+                          : "Sign in"
+                      }
+                      disabled={saving}
+                      onClick={() => setSigningIn(profile.name)}
+                    >
+                      <LogIn size={14} aria-hidden="true" />
+                    </button>
+                    {profile.account.auth === "signed_in" &&
+                    profile.agent !== "agy" ? (
+                      <button
+                        type="button"
+                        className="ghost"
+                        aria-label={`Sign ${profile.name} out`}
+                        title="Sign out"
+                        disabled={saving || signingIn === profile.name}
+                        onClick={async () => {
+                          try {
+                            await client.call("agent_profile.account.logout", {
+                              profile: profile.name,
+                            });
+                            await load();
+                          } catch (e) {
+                            if (client.isCurrent())
+                              setError((e as Error).message);
+                          }
+                        }}
+                      >
+                        <LogOut size={14} aria-hidden="true" />
+                      </button>
+                    ) : null}
+                  </span>
+                ) : null}
+                {profile.builtin ? null : (
                   <button
                     type="button"
                     className="ghost"
-                    aria-label={`Sign ${profile.name} out`}
-                    title="Sign out"
-                    disabled={saving || signingIn === profile.name}
-                    onClick={async () => {
-                      try {
-                        await client.call("agent_profile.account.logout", {
-                          profile: profile.name,
-                        });
-                        await load();
-                      } catch (e) {
-                        if (client.isCurrent()) setError((e as Error).message);
-                      }
-                    }}
+                    aria-label={`Remove ${profile.name}`}
+                    disabled={saving || !!editing}
+                    onClick={() =>
+                      void save({
+                        ...state,
+                        profiles: state.profiles.filter(
+                          (_, at) => at !== index,
+                        ),
+                        default:
+                          state.default === profile.name
+                            ? "Claude"
+                            : state.default,
+                        launch:
+                          state.launch === profile.name
+                            ? "Claude"
+                            : state.launch,
+                      })
+                    }
                   >
-                    <LogOut size={14} aria-hidden="true" />
+                    <Trash2 size={14} aria-hidden="true" />
                   </button>
+                )}
+                {profile.account ? (
+                  <AccountUsageRow
+                    profile={profile.name}
+                    usage={usage.get(`${profile.agent}/${profile.account.id}`)}
+                  />
+                ) : isOwnAgy(profile) ? (
+                  <AccountUsageRow
+                    profile={profile.name}
+                    usage={usage.get(OWN_AGY_KEY)}
+                    sessions={false}
+                  />
                 ) : null}
-              </span>
-            ) : null}
-            {profile.builtin ? null : (
-              <button
-                type="button"
-                className="ghost"
-                aria-label={`Remove ${profile.name}`}
-                disabled={saving || !!editing}
-                onClick={() =>
-                  void save({
-                    ...state,
-                    profiles: state.profiles.filter((_, at) => at !== index),
-                    default:
-                      state.default === profile.name ? "Claude" : state.default,
-                  })
-                }
-              >
-                <Trash2 size={14} aria-hidden="true" />
-              </button>
-            )}
-            {profile.account ? (
-              <AccountUsageRow
-                profile={profile.name}
-                usage={usage.get(`${profile.agent}/${profile.account.id}`)}
-              />
-            ) : isOwnAgy(profile) ? (
-              <AccountUsageRow
-                profile={profile.name}
-                usage={usage.get(OWN_AGY_KEY)}
-                sessions={false}
-              />
-            ) : null}
-            {signingIn === profile.name ? (
-              <AccountLogin
-                key={profile.name}
-                client={client}
-                target={{
-                  profile: profile.name,
-                  usageKey: profile.account
-                    ? `${profile.agent}/${profile.account.id}`
-                    : undefined,
-                }}
-                onDone={() => {
-                  setSigningIn(null);
-                  void load();
-                }}
-              />
-            ) : null}
-          </li>
-        ))}
-      </ul>
+                {signingIn === profile.name ? (
+                  <AccountLogin
+                    key={profile.name}
+                    client={client}
+                    target={{
+                      profile: profile.name,
+                      usageKey: profile.account
+                        ? `${profile.agent}/${profile.account.id}`
+                        : undefined,
+                    }}
+                    onDone={() => {
+                      setSigningIn(null);
+                      void load();
+                    }}
+                  />
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
       {state.profiles.some((profile) => profile.account) ? (
         <ChainEditor
           state={state}
@@ -469,12 +554,13 @@ export function AgentProfilesSettings() {
             const profiles = [...state.profiles];
             if (editing.index === null) profiles.push(draft);
             else profiles[editing.index] = draft;
-            const renamed =
-              editing.index !== null &&
-              state.profiles[editing.index]!.name === state.default
-                ? draft.name
-                : state.default;
-            if (await save({ ...state, profiles, default: renamed }))
+            const was =
+              editing.index !== null
+                ? state.profiles[editing.index]!.name
+                : null;
+            const renamed = was === state.default ? draft.name : state.default;
+            const launch = was === state.launch ? draft.name : state.launch;
+            if (await save({ ...state, profiles, default: renamed, launch }))
               setEditing(null);
           }}
         />

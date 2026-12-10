@@ -581,3 +581,43 @@ fn settings_vectors() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
 }
+
+#[test]
+fn an_older_default_launch_profile_is_split_once_its_file_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    let before = json!({
+        "version": 1,
+        "theme": "dark",
+        "profiles": {
+            "list": [
+                {"name": "Proxy", "agent": "claude", "command": "claude",
+                 "env": {"ANTHROPIC_BASE_URL": "http://127.0.0.1:18765"}},
+                {"name": "work", "agent": "claude", "account": {"id": "work"}},
+            ],
+            "default": "Proxy",
+            "return_after_reset": true,
+            "chain": {"accounts": ["work"], "auto_switch": true},
+        },
+    });
+    let text = serde_json::to_string_pretty(&before).unwrap();
+    std::fs::write(&path, &text).unwrap();
+    let backup = split_launch_profiles_once(&path).unwrap().unwrap();
+    assert_eq!(std::fs::read_to_string(&backup).unwrap(), text);
+    let after = file(&path);
+    assert_eq!(after["theme"], json!("dark"));
+    assert_eq!(after["profiles"]["default"], json!("Claude"));
+    assert_eq!(after["profiles"]["launch"], json!("Proxy"));
+    assert_eq!(after["profiles"]["list"], before["profiles"]["list"]);
+    assert_eq!(after["profiles"]["chain"]["accounts"], json!(["work"]));
+    // Once: split settings stay as they are.
+    assert_eq!(split_launch_profiles_once(&path).unwrap(), None);
+    // Settings whose default is an account, or none: untouched.
+    let other = dir.path().join("other.json");
+    std::fs::write(&other, r#"{"profiles": {"list": [], "default": "Claude"}}"#).unwrap();
+    assert_eq!(split_launch_profiles_once(&other).unwrap(), None);
+    assert_eq!(
+        split_launch_profiles_once(&dir.path().join("none.json")).unwrap(),
+        None
+    );
+}

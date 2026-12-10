@@ -63,6 +63,10 @@
       "chain": {
         "type": "object",
         "description": "the account chain (shared/agentProfiles.ts AccountChain)"
+      },
+      "launch": {
+        "type": "string",
+        "description": "the default launch profile"
       }
     },
     "required": ["list"]
@@ -155,6 +159,10 @@
           }
         },
         "required": ["claude", "codex"]
+      },
+      "launch": {
+        "type": "string",
+        "description": "the default launch profile"
       }
     },
     "required": ["default", "profiles", "return_after_reset"]

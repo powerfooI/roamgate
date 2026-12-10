@@ -214,10 +214,14 @@ async fn get_the_sessions_profile_the_others_and_its_usage_limit() {
     assert_eq!(
         result["profiles"],
         json!([
-            {"name": "Claude", "agent": "claude", "label": "Claude", "default": true},
-            {"name": "Igalia GLM", "agent": "claude", "label": "GLM 5p3", "default": false},
+            {"name": "Claude", "agent": "claude", "label": "Claude", "default": true, "kind": "launch", "default_launch": true},
+            {"name": "Igalia GLM", "agent": "claude", "label": "GLM 5p3", "default": false, "kind": "launch"},
         ])
     );
+    // Its two choices: no account of its own, launched as installed.
+    assert_eq!(result["account"], Value::Null);
+    assert_eq!(result["launch"], json!("Claude"));
+    assert_eq!(result["default_launch"], json!("Claude"));
 }
 
 #[tokio::test]
@@ -235,8 +239,10 @@ async fn switch_in_the_terminal_remembered_then_the_tui_restarts() {
     assert_eq!(result["ok"], json!(true));
     assert_eq!(result["label"], json!("GLM 5p3"));
     assert_eq!(host.calls(), vec!["terminal p s-1"]);
+    // A launch profile: the session's launch choice, on no account.
     let choice = store.get(Some("s-1")).unwrap();
-    assert_eq!(choice["profile"], json!("Igalia GLM"));
+    assert_eq!(choice["profile"], Value::Null);
+    assert_eq!(choice["launch"], json!("Igalia GLM"));
     assert_eq!(choice["return_to"], json!("Claude"));
     // Back to the default: the choice goes.
     call(

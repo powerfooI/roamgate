@@ -6,6 +6,8 @@ import { ModelLabel } from "./ModelChip";
 import type { ConnectionClient } from "../api";
 import {
   activeLimit,
+  BUILTIN_LAUNCH,
+  isLaunchOffered,
   modelTitle,
   type OfferedProfile,
   resetTime,
@@ -114,9 +116,25 @@ export function ProfileChip({
       </span>
     ) : null;
   const current = data.profile ?? data.default;
-  const notDefault = current !== data.default;
-  const others = data.profiles.filter((each) => each.name !== current);
+  // A server that splits launch profiles from accounts says both.
+  const split = data.launch !== undefined;
+  const notDefault = split
+    ? (!!data.account && data.account !== data.default) ||
+      data.launch !== data.default_launch
+    : current !== data.default;
+  // Past a limit, the way on is another account (the launch profile stays).
+  const others = split
+    ? data.profiles.filter(
+        (each) =>
+          !isLaunchOffered(each) &&
+          each.name !== data.account &&
+          each.agent === (account?.agent ?? "claude"),
+      )
+    : data.profiles.filter((each) => each.name !== current);
   const limit = activeLimit(profile);
+  // How it starts, when not as installed: "Proxy".
+  const launchTag =
+    split && data.launch !== BUILTIN_LAUNCH ? (data.launch ?? "") : "";
   // The likeliest way on: back to the default, else the first other.
   const next =
     others.find((each) => each.default && notDefault) ?? others[0] ?? null;
@@ -140,7 +158,8 @@ export function ProfileChip({
     ? `${limit.message}${resets ? `\nResets ${resets} here.` : ""}`
     : "";
   // Said when it names an account, or an agent the profile does not (agy).
-  const saysRunning = !!account?.account || account?.agent === "agy";
+  const saysRunning =
+    !!account?.account || account?.agent === "agy" || !!launchTag;
   const shown = profileParts(
     compact ? 0 : room,
     !!limit && !paused,
@@ -151,7 +170,9 @@ export function ProfileChip({
     ? null
     : profile.switching
       ? `${profile.switching}...`
-      : (model ?? (notDefault ? (data.label ?? current) : null));
+      : (model ??
+        (notDefault ? (data.label ?? current) : null) ??
+        (launchTag || null));
   // The account it runs on: "Claude · work" (just the account at phone
   // width), when no switch or model says something else.
   const running = runningWords(account);
@@ -174,6 +195,9 @@ export function ProfileChip({
     actions: {
       retry,
       run: (name, afterLimit) => run(name, afterLimit),
+      launch: (name) => void profile.switchTo({ launch: name }).then(report),
+      ownSignIn: () =>
+        void profile.switchTo({ account: null }, null, false).then(report),
       pin: (pinned) => void profile.pin(pinned).then(report),
       move: (name) => void profile.switchTo(name, null, true).then(report),
       openUsage: openUsageView,
@@ -222,9 +246,11 @@ export function ProfileChip({
         type="button"
         className={`terminal-pane-action profile-chip${label || accountShown || fiveHour !== null ? " is-labelled" : ""}${label && notDefault ? " is-other" : ""}${compact ? " is-compact" : ""}`}
         title={`${data.model ? `Model: ${data.model}\n` : ""}${
-          notDefault
-            ? `Runs with the ${current} profile (${data.label ?? current}); default: ${data.default}${data.returns_at ? `. Back to ${data.returns_to} at ${new Date(data.returns_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}`
-            : `Runs with the ${current} profile`
+          split
+            ? `Runs on ${data.account ?? "your own sign-in"}, launched with ${data.launch === BUILTIN_LAUNCH ? "Claude, as installed" : `the ${data.launch} launch profile`}${data.returns_at ? `. Back to ${data.returns_to} at ${new Date(data.returns_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}`
+            : notDefault
+              ? `Runs with the ${current} profile (${data.label ?? current}); default: ${data.default}${data.returns_at ? `. Back to ${data.returns_to} at ${new Date(data.returns_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}`
+              : `Runs with the ${current} profile`
         }${account?.account ? `\n${accountTitle(account)}` : ""}${usage ? `\n${usage}` : ""}`}
         aria-label={`${
           notDefault ? `Profile: ${current}` : "Run with another profile"
@@ -238,9 +264,17 @@ export function ProfileChip({
             <span className="profile-chip-account">
               <span className="profile-chip-agent">{running.agent} · </span>
               {running.account}
+              {launchTag ? (
+                <span className="profile-chip-launch"> · {launchTag}</span>
+              ) : null}
             </span>
           ) : (
-            <span className="profile-chip-account">{running.agent}</span>
+            <span className="profile-chip-account">
+              {running.agent}
+              {launchTag ? (
+                <span className="profile-chip-launch"> · {launchTag}</span>
+              ) : null}
+            </span>
           )
         ) : label ? (
           <ModelLabel label={label} />
@@ -322,6 +356,11 @@ export type ProfileMenuInput = {
   actions: {
     retry: () => void;
     run: (name: string, afterLimit: boolean) => void;
+    /** Runs the session with another launch profile, same account. */
+    launch?: (name: string) => void;
+    /** Leaves the session's own account: the user's own sign-in, which
+     * the chain moves. */
+    ownSignIn?: () => void;
     pin: (pinned: boolean) => void;
     move: (name: string) => void;
     openUsage: () => void;
@@ -712,9 +751,14 @@ function headerSubtitle(
   } else {
     base = current;
   }
+  // The launch profile it runs through, said beside the account.
+  if (data.launch !== undefined)
+    base += ` · ${data.launch === BUILTIN_LAUNCH ? "as installed" : `through ${data.launch}`}`;
   const isDefault =
-    current === data.default &&
-    (!account || currentProfile?.agent === account.agent);
+    data.launch !== undefined
+      ? !data.account && data.launch === data.default_launch
+      : current === data.default &&
+        (!account || currentProfile?.agent === account.agent);
   let why = "";
   if (account?.via === "clauth") {
     why = data.pinned ? "chosen by clauth, pinned" : "chosen by clauth";
@@ -806,6 +850,37 @@ export function profileMenu({
   const otherAgentProfiles = data.profiles.filter(
     (each) => each.agent !== runningAgent,
   );
+
+  // The running agent's launch profiles, when the server tells them from
+  // accounts: how the agent starts, whatever account it runs on.
+  const split = data.launch !== undefined;
+  const launchProfiles = split
+    ? data.profiles.filter(
+        (each) => isLaunchOffered(each) && each.agent === runningAgent,
+      )
+    : [];
+  // A session on an account of its own can go back to the user's own
+  // sign-in (the one the chain moves).
+  const ownSignInItem: ActionsMenuItem[] =
+    split && data.account && actions.ownSignIn
+      ? [
+          {
+            key: "own-sign-in",
+            leading: <span className="profile-menu-dot" aria-hidden="true" />,
+            label: "Your own sign-in",
+            extra: (
+              <span className="profile-menu-item-sub">
+                The account the chain picks.
+              </span>
+            ),
+            disabled: switching,
+            action: () => {
+              close();
+              actions.ownSignIn?.();
+            },
+          },
+        ]
+      : [];
 
   const anyUsageProfile = data.profiles.some(
     (each) => !!each.account || isOwnAgy(each),
@@ -903,6 +978,7 @@ export function profileMenu({
                       },
                 };
               }),
+              ...ownSignInItem,
               pinItem,
             ],
           },
@@ -916,6 +992,47 @@ export function profileMenu({
             },
           ]
         : []),
+    ...(launchProfiles.length > 1 && actions.launch
+      ? [
+          {
+            key: "launch-with",
+            label: "Launch it with…",
+            description:
+              "Same conversation and account; how the agent starts changes.",
+            items: launchProfiles.map((each): ActionsMenuItem => {
+              const active = each.name === data.launch;
+              return {
+                key: `launch-${each.name}`,
+                leading: (
+                  <span
+                    className={`profile-menu-dot${active ? " is-current" : ""}`}
+                    aria-hidden="true"
+                  >
+                    {active ? "●" : ""}
+                  </span>
+                ),
+                label:
+                  each.name === BUILTIN_LAUNCH
+                    ? "Claude, as installed"
+                    : each.name,
+                detail:
+                  [
+                    each.label !== each.name ? each.label : "",
+                    each.default_launch ? "default" : "",
+                  ]
+                    .filter(Boolean)
+                    .join(", ") || undefined,
+                className: active ? "is-current" : undefined,
+                disabled: switching || active,
+                action: () => {
+                  close();
+                  actions.launch?.(each.name);
+                },
+              };
+            }),
+          },
+        ]
+      : []),
     ...(otherAgentProfiles.length > 0
       ? [
           {
@@ -963,23 +1080,26 @@ export function profileMenu({
       collapsible: true,
       defaultCollapsed:
         sameAgentAccounts.length > 0 || otherAgentProfiles.length > 0,
-      items: data.profiles.map(
-        (each): ActionsMenuItem => ({
-          key: `start-${each.name}`,
-          label: each.name,
-          detail:
-            each.label !== each.name
-              ? `${each.label}${each.default ? ", default" : ""}`
-              : each.default
-                ? "default"
-                : undefined,
-          disabled: each.name === current || switching,
-          action: () => {
-            close();
-            actions.run(each.name, false);
-          },
-        }),
-      ),
+      // Launch profiles have their own group.
+      items: data.profiles
+        .filter((each) => !launchProfiles.includes(each))
+        .map(
+          (each): ActionsMenuItem => ({
+            key: `start-${each.name}`,
+            label: each.name,
+            detail:
+              each.label !== each.name
+                ? `${each.label}${each.default ? ", default" : ""}`
+                : each.default
+                  ? "default"
+                  : undefined,
+            disabled: each.name === current || switching,
+            action: () => {
+              close();
+              actions.run(each.name, false);
+            },
+          }),
+        ),
     },
     ...(anyUsageProfile
       ? [

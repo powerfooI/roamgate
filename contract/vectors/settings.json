@@ -1026,7 +1026,8 @@
                   "agent": "claude"
                 }
               ],
-              "default": "Plain",
+              "default": "Claude",
+              "launch": "Plain",
               "return_after_reset": true
             },
             "custom": {},

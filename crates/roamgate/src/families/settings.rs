@@ -113,6 +113,20 @@ fn settings_file() -> std::io::Result<std::path::PathBuf> {
 
 fn new_service(cx: &FamilyContext) -> Result<Arc<SettingsService>, RpcError> {
     let path = settings_file().map_err(|error| RpcError::new(error.to_string()))?;
+    // Older settings whose default is a launch profile: split once, the
+    // file as it was kept beside it.
+    match roamgate_base::settings::split_launch_profiles_once(&path) {
+        Ok(Some(backup)) => tracing::info!(
+            scope = "core.settings",
+            backup = %backup.display(),
+            "settings: the default profile split into the default launch profile and account"
+        ),
+        Ok(None) => {}
+        Err(error) => tracing::warn!(
+            scope = "core.settings",
+            "settings: the default profile could not be split: {error}"
+        ),
+    }
     Ok(Arc::new(SettingsService::new(
         SettingsStore::new(path),
         cx.clock.now().max(0) as u64,

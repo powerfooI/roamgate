@@ -187,7 +187,7 @@
       "kind": "data",
       "used_in": ["server/src/profiles/profiles.ts"],
       "format": "json",
-      "description": "agent profile chosen per session, version 1",
+      "description": "agent profile chosen per session, version 1: its account (profile) and launch profile (launch)",
       "status": "inventoried"
     },
     "data:session-secret-*.json": {
@@ -225,7 +225,7 @@
         "server/src/history/area.ts"
       ],
       "format": "json",
-      "description": "GUI and server settings (ROAMGATE_SETTINGS_PATH), with the node pages `roamgate setup node` set up (node_pages); single writer per process",
+      "description": "GUI and server settings (ROAMGATE_SETTINGS_PATH), with the node pages `roamgate setup node` set up (node_pages); single writer per process; settings.json.bak-launch-profiles, the file of before kept once an older default launch profile was split from the default account",
       "status": "inventoried"
     },
     "data:trusted-folders.json": {

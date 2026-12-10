@@ -13,6 +13,7 @@
       }
     ],
     "default": "Claude",
+    "launch": "Claude",
     "return_after_reset": false,
     "own": {
       "claude": null,

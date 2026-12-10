@@ -11,6 +11,19 @@
   list-style: none;
 }
 
+.agent-profiles-group-title {
+  margin: 8px 0 4px;
+  padding: 0 0 0 30px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.agent-profiles-group-title small {
+  margin-left: 6px;
+  font-weight: 400;
+  opacity: 0.7;
+}
+
 .agent-profiles-list li {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto auto auto;

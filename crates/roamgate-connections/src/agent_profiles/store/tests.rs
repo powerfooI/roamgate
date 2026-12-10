@@ -570,3 +570,82 @@ fn an_account_with_only_its_sign_in_is_ready_once_its_claude_json_is_seeded() {
         "{}"
     );
 }
+
+fn split_settings(raw_default: &str, launch: Option<&str>) -> Value {
+    let mut profiles = json!({
+        "list": [
+            {"name": "Proxy", "agent": "claude", "command": "claude",
+             "env": {"ANTHROPIC_BASE_URL": "http://127.0.0.1:18765"}},
+            {"name": "work", "agent": "claude", "account": {"id": "work"}},
+            {"name": "codex", "agent": "codex", "account": {"id": "codex"}},
+        ],
+        "default": raw_default,
+    });
+    if let Some(launch) = launch {
+        profiles["launch"] = json!(launch);
+    }
+    json!({"version": 1, "profiles": profiles})
+}
+
+#[test]
+fn a_session_runs_its_account_through_its_launch_profile() {
+    // Older settings, as written before launch profiles: "Proxy" the
+    // default. Read as they are, or normalised: the same.
+    for settings in [
+        split_settings("Proxy", None),
+        json!({"profiles": normalize_profiles_settings(split_settings("Proxy", None).get("profiles"))}),
+    ] {
+        let store = store_at(None, None);
+        // No choice: the default launch profile, on the user's own sign-in.
+        let none = profile_for_session(Some(&settings), Some("s-1"), Some(&store));
+        assert_eq!(profile_name(&none), "Proxy");
+        assert!(none.get("account").is_none());
+        // An account: its sign-in, through the default launch profile.
+        store.set("s-1", Some("work"), None, None);
+        let work = profile_for_session(Some(&settings), Some("s-1"), Some(&store));
+        assert_eq!(
+            work,
+            json!({"name": "work", "agent": "claude", "account": {"id": "work"},
+                   "command": "claude",
+                   "env": {"ANTHROPIC_BASE_URL": "http://127.0.0.1:18765"},
+                   "launch": "Proxy"})
+        );
+        // Its own launch profile: as installed, the account alone.
+        store.set_launch("s-1", Some("Claude"));
+        let plain = profile_for_session(Some(&settings), Some("s-1"), Some(&store));
+        assert_eq!(
+            plain,
+            json!({"name": "work", "agent": "claude", "account": {"id": "work"}})
+        );
+        // A move to another account keeps the session's launch profile.
+        store.set("s-1", Some("work"), Some((5, "Proxy")), None);
+        assert_eq!(store.get(Some("s-1")).unwrap()["launch"], json!("Claude"));
+        // Another agent's account: no Claude launch profile applies.
+        store.set("s-2", Some("codex"), None, None);
+        let codex = profile_for_session(Some(&settings), Some("s-2"), Some(&store));
+        assert_eq!(profile_name(&codex), "codex");
+        assert!(codex.get("env").is_none());
+        // An older choice of a launch profile alone: that launch profile,
+        // on no account.
+        store.set("s-3", Some("Proxy"), None, None);
+        assert_eq!(
+            session_choices(Some(&settings), Some("s-3"), Some(&store))
+                .1
+                .map(|launch| profile_name(&launch).to_owned()),
+            Some("Proxy".into())
+        );
+        // Back to the default launch profile and no account: no choice.
+        store.set("s-1", None, None, None);
+        store.set_launch("s-1", None);
+        assert_eq!(store.get(Some("s-1")), None);
+    }
+}
+
+#[test]
+fn the_default_launch_profile_is_the_settings_launch_else_an_older_default() {
+    let name = |settings: &Value| profile_name(&default_launch_profile(Some(settings))).to_owned();
+    assert_eq!(name(&split_settings("Proxy", None)), "Proxy");
+    assert_eq!(name(&split_settings("work", Some("Proxy"))), "Proxy");
+    assert_eq!(name(&split_settings("Proxy", Some("Claude"))), "Claude");
+    assert_eq!(name(&split_settings("work", None)), "Claude");
+}

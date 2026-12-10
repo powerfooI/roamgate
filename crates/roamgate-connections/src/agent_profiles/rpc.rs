@@ -14,15 +14,15 @@ use std::sync::{Arc, LazyLock};
 use fancy_regex::Regex;
 use serde_json::{Map, Value, json};
 
-use super::shared::profile_account_id;
 use super::shared::{
     ModelChoice, all_profiles, chosen_model_answered, is_plain_profile, latest_session_answer,
     latest_session_model, latest_transcript_model, latest_usage_limit, profile_agent,
     profile_model_label, profile_name, profile_named, switch_model,
 };
+use super::shared::{is_launch_profile, launch_profile_named, profile_account_id};
 use super::store::{
-    LaunchSpec, NowMs, SessionProfiles, account_dir_of, profile_command, profile_for_session,
-    profiles_list, profiles_of,
+    LaunchSpec, NowMs, SessionProfiles, account_dir_of, default_launch_profile, launch_of,
+    profile_command, profile_for_session, profiles_list, profiles_of, session_choices, with_launch,
 };
 use roamgate_base::log::iso_millis;
 
@@ -324,9 +324,12 @@ pub async fn handle_profile_rpc(
     let default_name = profile_named(&list, profiles.get("default").and_then(Value::as_str))
         .map(|profile| profile_name(&profile).to_owned())
         .unwrap_or_else(|| profile_name(&offered[0]).to_owned());
-    // What a session without a choice runs with: never an account.
+    // What a session without a choice runs with: never an account, the
+    // default launch profile.
     let session_default =
         profile_name(&profile_for_session(Some(&settings), None, None)).to_owned();
+    let default_launch = default_launch_profile(Some(&settings));
+    let default_launch_name = profile_name(&default_launch).to_owned();
     if let Some(action) = method.strip_prefix("agent_profile.account.") {
         return account_rpc(action, params, &list, context).await;
     }
@@ -338,7 +341,13 @@ pub async fn handle_profile_rpc(
                 "agent": profile_agent(profile),
                 "label": profile_model_label(profile),
                 "default": profile_name(profile) == default_name,
+                // How it starts (a launch profile), or whose sign-in it
+                // runs on (an account).
+                "kind": if is_launch_profile(profile) { "launch" } else { "account" },
             });
+            if is_launch_profile(profile) && profile_name(profile) == default_launch_name {
+                entry["default_launch"] = json!(true);
+            }
             if let Some((agent, dir)) = account_dir_of(profile, &context.home) {
                 entry["account"] = json!({
                     "id": profile_account_id(profile),
@@ -358,9 +367,29 @@ pub async fn handle_profile_rpc(
             Some(Value::String(profile)) => Some(profile.clone()),
             _ => None,
         };
+        let launch = match params.get("launch") {
+            Some(Value::String(launch)) => Some(
+                launch_profile_named(&list, launch)
+                    .and_then(|name| profile_named(&list, Some(&name)))
+                    .ok_or_else(|| err(format!("No launch profile is named {launch}")))?,
+            ),
+            _ => None,
+        };
         let wanted = asked.clone().unwrap_or_else(|| default_name.clone());
-        let mut profile = profile_named(&list, Some(&wanted))
+        let named = profile_named(&list, Some(&wanted))
             .ok_or_else(|| err(format!("No profile is named {wanted}")))?;
+        // An account runs through the launch profile asked for, else the
+        // default one; a launch profile asked for alone runs on the user's
+        // own sign-in.
+        let mut profile = if is_launch_profile(&named) {
+            match (&asked, launch) {
+                (None, Some(launch)) => launch,
+                (None, None) => default_launch.clone(),
+                (Some(_), _) => named,
+            }
+        } else {
+            with_launch(&named, &launch.unwrap_or_else(|| default_launch.clone()))
+        };
         // On another machine, the account is given there first.
         let mut on_host = None;
         if profile_account_id(&profile).is_some() && host.remote().await {
@@ -416,6 +445,7 @@ pub async fn handle_profile_rpc(
             result.insert("session_id".into(), Value::Null);
             result.insert("profiles".into(), Value::Array(listed));
             result.insert("default".into(), json!(default_name));
+            result.insert("default_launch".into(), json!(default_launch_name));
             if let Some(model) = model {
                 result.insert("model".into(), json!(model));
             }
@@ -496,12 +526,31 @@ pub async fn handle_profile_rpc(
         result.insert("session_id".into(), json!(pane.session_id));
         result.insert("owner".into(), json!(pane.owner.as_str()));
         result.insert("profile".into(), json!(profile_name(&profile)));
+        // Its two choices: the account (null: the user's own sign-in,
+        // which the chain moves) and the launch profile.
+        result.insert(
+            "account".into(),
+            if is_launch_profile(&profile) {
+                Value::Null
+            } else {
+                json!(profile_name(&profile))
+            },
+        );
+        result.insert(
+            "launch".into(),
+            json!(if is_launch_profile(&profile) {
+                profile_name(&profile)
+            } else {
+                launch_of(&profile).unwrap_or(super::shared::BUILTIN_PROFILE_NAME)
+            }),
+        );
         result.insert("pinned".into(), json!(store.pinned(&pane.session_id)));
         result.insert("label".into(), json!(profile_model_label(&profile)));
         if let Some(model) = model {
             result.insert("model".into(), json!(model));
         }
         result.insert("default".into(), json!(default_name));
+        result.insert("default_launch".into(), json!(default_launch_name));
         result.insert("profiles".into(), Value::Array(listed));
         result.insert("limit".into(), limit);
         // Exact context and plan usage, from the session's Claude mod.
@@ -575,13 +624,63 @@ pub async fn handle_profile_rpc(
         {
             return Err(err("The pane now runs another session"));
         }
-        let wanted = match params.get("profile") {
-            Some(Value::String(profile)) => profile.clone(),
-            _ => String::new(),
+        // What the session runs on next: `profile` (an account keeps the
+        // session's launch profile; a launch profile alone runs on the
+        // user's own sign-in), `account` (null: the user's own sign-in)
+        // and `launch` change one choice each.
+        let (mut account, mut launch) =
+            session_choices(Some(&settings), Some(&pane.session_id), Some(store));
+        let mut asked_any = false;
+        if let Some(Value::String(wanted)) = params.get("profile") {
+            asked_any = true;
+            let named = profile_named(&list, Some(wanted))
+                .ok_or_else(|| err(format!("No profile is named {wanted}")))?;
+            if is_launch_profile(&named) {
+                account = None;
+                launch = Some(named);
+            } else {
+                account = Some(named);
+            }
+        }
+        match params.get("account") {
+            Some(Value::Null) => {
+                asked_any = true;
+                account = None;
+            }
+            Some(Value::String(wanted)) => {
+                asked_any = true;
+                account = Some(
+                    profile_named(&list, Some(wanted))
+                        .filter(|named| !is_launch_profile(named))
+                        .ok_or_else(|| err(format!("No account is named {wanted}")))?,
+                );
+            }
+            _ => {}
+        }
+        if let Some(Value::String(wanted)) = params.get("launch") {
+            asked_any = true;
+            launch = Some(
+                launch_profile_named(&list, wanted)
+                    .and_then(|name| profile_named(&list, Some(&name)))
+                    .ok_or_else(|| err(format!("No launch profile is named {wanted}")))?,
+            );
+        }
+        if !asked_any {
+            return Err(err("No profile is named "));
+        }
+        let launch_name = launch
+            .as_ref()
+            .map(|launch| profile_name(launch).to_owned())
+            .filter(|name| *name != default_launch_name);
+        let through = launch.unwrap_or_else(|| default_launch.clone());
+        let profile = match &account {
+            Some(account) => with_launch(account, &through),
+            None => through,
         };
-        let profile = profile_named(&list, Some(&wanted))
-            .ok_or_else(|| err(format!("No profile is named {wanted}")))?;
         let name = profile_name(&profile).to_owned();
+        let account_name = account
+            .as_ref()
+            .map(|account| profile_name(account).to_owned());
         // A secret that cannot be read, or an account not ready to start
         // (or that another machine cannot take), refuses here, before
         // Claude exits. On another machine, the account is given there.
@@ -607,10 +706,11 @@ pub async fn handle_profile_rpc(
         let model = switch_model(tail.as_deref(), &profile);
         store.set(
             &pane.session_id,
-            (name != session_default).then_some(name.as_str()),
+            account_name.as_deref(),
             back.as_ref().map(|(at, to)| (*at, to.as_str())),
             model.as_deref(),
         );
+        store.set_launch(&pane.session_id, launch_name.as_deref());
         let result = match pane.owner {
             Owner::Conversation => host.restart_process(&pane_id).await,
             Owner::Terminal => {
@@ -636,6 +736,12 @@ pub async fn handle_profile_rpc(
                     .as_ref()
                     .and_then(|choice| text_of(choice, "model")),
             );
+            store.set_launch(
+                &pane.session_id,
+                previous
+                    .as_ref()
+                    .and_then(|choice| text_of(choice, "launch")),
+            );
             return Ok(json!({
                 "ok": false,
                 "reason": agent_neutral(result.reason.as_deref().unwrap_or("The switch was refused")),
@@ -659,6 +765,12 @@ pub async fn handle_profile_rpc(
             "ok": true,
             "session_id": pane.session_id,
             "profile": name,
+            "account": account_name,
+            "launch": launch_of(&profile).unwrap_or(if account_name.is_some() {
+                super::shared::BUILTIN_PROFILE_NAME
+            } else {
+                name.as_str()
+            }),
             "label": profile_model_label(&profile),
         }));
     }

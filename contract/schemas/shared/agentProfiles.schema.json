@@ -184,7 +184,11 @@
         },
         "default": {
           "type": "string",
-          "description": "Used for new sessions, headless runs and Roamgate's helpers."
+          "description": "The default account: an account profile, or the built-in Claude (the user's own sign-in, which the account chain moves)."
+        },
+        "launch": {
+          "type": "string",
+          "description": "The default launch profile (how an agent starts: its command and environment, whatever its account); absent: the built-in Claude, as installed."
         },
         "return_after_reset": {
           "type": "boolean",

@@ -1,0 +1,33 @@
+{
+  "connection_id": "legacy-default",
+  "connection_generation": 1,
+  "result": {
+    "session_id": "22222222-2222-4222-8222-222222222222",
+    "owner": "terminal",
+    "profile": "Proxy",
+    "account": null,
+    "launch": "Proxy",
+    "pinned": false,
+    "label": "Proxy",
+    "default": "Claude",
+    "default_launch": "Proxy",
+    "profiles": [
+      {
+        "name": "Claude",
+        "agent": "claude",
+        "label": "Claude",
+        "default": true,
+        "kind": "launch"
+      },
+      {
+        "name": "Proxy",
+        "agent": "claude",
+        "label": "Proxy",
+        "default": false,
+        "kind": "launch",
+        "default_launch": true
+      }
+    ],
+    "limit": null
+  }
+}

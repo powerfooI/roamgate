@@ -15,8 +15,9 @@ use regex::Regex;
 use roamgate_base::log::{parse_iso_millis, slice_utf16};
 pub use roamgate_base::settings::sections::{
     BUILTIN_PROFILE_NAME, CHAIN_WALKS, MAX_PROFILE_ENV, MAX_PROFILES, PROFILE_AGENTS,
-    account_id_valid, chain_error, is_own_agy, normalize_chain, normalize_profile,
-    normalize_profiles_settings, profile_account_id, profile_error, usage_key,
+    account_id_valid, chain_error, is_launch_profile, is_own_agy, launch_profile_named,
+    normalize_chain, normalize_profile, normalize_profiles_settings, profile_account_id,
+    profile_error, usage_key,
 };
 use serde_json::{Map, Value, json};
 
@@ -121,6 +122,16 @@ pub fn profiles_settings_error(raw: &Value) -> Option<String> {
             }
         }
         Some(_) => return Some("profiles.default must be a profile name".into()),
+    }
+    match raw.get("launch") {
+        None => {}
+        Some(Value::String(launch)) => {
+            let normalized: Vec<Value> = list.iter().filter_map(normalize_profile).collect();
+            if launch_profile_named(&normalized, launch).is_none() {
+                return Some(format!("No launch profile is named {launch}"));
+            }
+        }
+        Some(_) => return Some("profiles.launch must be a launch profile's name".into()),
     }
     match raw.get("return_after_reset") {
         None | Some(Value::Bool(_)) => {}

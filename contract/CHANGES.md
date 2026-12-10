@@ -6,6 +6,33 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.104
+
+inventory: bf091c88e70fda9e3e69346c786acb60561e8dd75a1e1b4ebf0ce7df7d03a2d7
+
+Launch profiles apart from accounts (family agent_profile, settings).
+
+- settings `profiles.launch`: the default launch profile (how sessions
+  start: command and environment), absent for the built-in Claude, as
+  installed. `profiles.default` is the default account (the built-in
+  Claude: the user's own sign-in, which the chain moves). Older settings
+  whose default is a launch profile normalise to it as `launch`, the
+  default reset to Claude; settings.json is rewritten so once, at the
+  settings family's first use, the file as it was kept as
+  `settings.json.bak-launch-profiles`.
+- rpc `settings.profiles.get` answers `launch`; `settings.profiles.update`
+  takes it ("No launch profile is named X").
+- rpc `agent_profile.get`: each profile's `kind` (`launch` or `account`)
+  and `default_launch`; the session's `account` (null: the user's own
+  sign-in) and `launch`, and the `default_launch`.
+- rpc `agent_profile.switch` takes `account` (null: the user's own
+  sign-in) and `launch`, each changing that choice alone; `profile` naming
+  an account keeps the session's launch profile. It answers `account` and
+  `launch`. `agent_profile.launch` takes `launch`.
+- storage `session-profiles.json`: a choice may carry `launch`, its launch
+  profile; an older choice naming a launch profile as `profile` is read as
+  that launch profile on no account.
+
 ## 1.103
 
 inventory: bf091c88e70fda9e3e69346c786acb60561e8dd75a1e1b4ebf0ce7df7d03a2d7

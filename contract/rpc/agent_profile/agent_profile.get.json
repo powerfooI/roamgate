@@ -64,6 +64,14 @@
               },
               "required": ["id", "auth"],
               "description": "an account profile's id and sign-in"
+            },
+            "kind": {
+              "enum": ["launch", "account"],
+              "description": "a launch profile (how the agent starts) or an account (whose sign-in it runs on)"
+            },
+            "default_launch": {
+              "type": "boolean",
+              "description": "the default launch profile"
             }
           },
           "required": ["agent", "default", "label", "name"]
@@ -89,6 +97,18 @@
       "pinned": {
         "type": "boolean",
         "description": "the account chain leaves the session on its profile (but past an account's hard cap)"
+      },
+      "account": {
+        "type": ["string", "null"],
+        "description": "the session's account; null: the user's own sign-in, which the account chain moves"
+      },
+      "launch": {
+        "type": "string",
+        "description": "the session's launch profile: how its agent starts (Claude: as installed)"
+      },
+      "default_launch": {
+        "type": "string",
+        "description": "the default launch profile"
       }
     },
     "required": [
