@@ -4,11 +4,11 @@ import process from "node:process";
 import { fileURLToPath, URL } from "node:url";
 
 const publicRoot = fileURLToPath(new URL("../server/public/", import.meta.url));
-const maxFileCount = 161;
+const maxFileCount = 163;
 // PDF.js and its worker load only when the native viewer is unavailable.
 const maxTotalBytes = 16 * 1024 * 1024;
-const maxInitialJsBytes = 837 * 1024;
-const maxInitialJsGzipBytes = 258 * 1024;
+const maxInitialJsBytes = 838 * 1024;
+const maxInitialJsGzipBytes = 259 * 1024;
 const maxInitialCssBytes = 196 * 1024;
 
 /** Follow eager imports only, from app entries or explicitly selected features. */

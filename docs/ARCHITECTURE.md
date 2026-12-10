@@ -396,6 +396,13 @@ push providers with a 10-second deadline, 4 concurrent requests, and a
 256-message memory queue. Failures are logged, not replayed. See
 [delivery limits](./DEPLOYMENT.md#web-push-notifications).
 
+The task inbox stores the newest 500 received task events from the last 24
+hours in a private SQLite file next to the bridge's GUI settings file. The
+authenticated inbox endpoint shares the same history across clients, regardless
+of Web Push enrollment. The history contains event labels and routing metadata.
+Opening an entry checks the original connection destination and terminal ID
+before navigating with the current runtime generation.
+
 ## SSH transport
 
 Unix SSH runtimes run one OpenSSH process forwarding both sockets into a private

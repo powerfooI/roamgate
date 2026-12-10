@@ -16,6 +16,7 @@ import { createAssistantContext } from "./assistant/context";
 import { isHtmlPath } from "../../shared/filePreview";
 import { DOWNLOAD_TIMEOUT_MS } from "./workspace/file-constants";
 import { canRevealFiles } from "./workspace/file-manager";
+import { createTaskInbox } from "./notifications/task-inbox";
 import { createWebPushService } from "./notifications/web-push";
 import { rmSync } from "node:fs";
 import packageJson from "../../package.json";
@@ -104,6 +105,7 @@ import { createAuthHandlers, unauthenticatedLoginRedirect } from "./http/auth";
 import { serveStatic } from "./http/static-files";
 import { handleInstanceSettings } from "./http/instance-settings";
 import {
+  guiSettingsPath,
   readGuiSettings,
   worktreeRemoveCommandFor,
 } from "./config/gui-settings";
@@ -199,6 +201,14 @@ const herdrBoots = createHerdrBootCache();
 const forgeCache = createForgeCache();
 const webPush = createWebPushService({
   warn: (message) => logger.warn(message),
+});
+const taskInbox = createTaskInbox(
+  () => `${guiSettingsPath()}.task-inbox.sqlite`,
+);
+const taskInboxRecovery = createRecoveryReporter({
+  logger: logger.child("notifications"),
+  failureMessage: "Task inbox storage failed",
+  recoveryMessage: "Task inbox storage recovered",
 });
 const downstreamConnectionConfig = {
   socketPath: config.socketPath,
@@ -610,6 +620,7 @@ function runtimeFactoryForProfile(
   profile: ConnectionProfile | SyntheticLocalProfile,
 ) {
   const identity = connectionIdentityForProfile(profile);
+  const fingerprint = connectionRecoveryFingerprint(profile);
   return (context: ConnectionRuntimeContext) => {
     const profileConfig: SshTunnelConfig =
       profile.id === LEGACY_DEFAULT_CONNECTION_ID
@@ -640,17 +651,61 @@ function runtimeFactoryForProfile(
         markRpcError,
         taskNotificationSource: config.taskNotificationSource,
         onTaskEvent: (event) => {
+          if (!context.isCurrent()) return;
+          const receivedAt = Date.now();
           const connections = connectionProfiles.list();
+          const connectionLabel =
+            connections.find((connection) => connection.id === identity.id)
+              ?.label ?? identity.label;
+          void taskInbox
+            .add(
+              event,
+              { connectionId: identity.id, fingerprint, connectionLabel },
+              receivedAt,
+              async () => {
+                const [paneResult, workspaceResult] = await Promise.all([
+                  event.paneId && event.workspaceId && !event.terminalId
+                    ? runtime.herdr
+                        .call("pane.get", { pane_id: event.paneId }, 3_000)
+                        .catch(() => null)
+                    : null,
+                  event.workspaceId && !event.workspaceLabel
+                    ? runtime.herdr
+                        .call(
+                          "workspace.get",
+                          { workspace_id: event.workspaceId },
+                          3_000,
+                        )
+                        .catch(() => null)
+                    : null,
+                ]);
+                const pane = paneResult?.pane;
+                const workspaceLabel = workspaceResult?.workspace?.label;
+                return {
+                  terminalId:
+                    context.isCurrent() &&
+                    pane?.workspace_id === event.workspaceId &&
+                    typeof pane?.terminal_id === "string"
+                      ? pane.terminal_id
+                      : undefined,
+                  workspaceLabel:
+                    typeof workspaceLabel === "string"
+                      ? workspaceLabel
+                      : undefined,
+                };
+              },
+            )
+            .then(
+              () => taskInboxRecovery.recovered(),
+              (error) =>
+                taskInboxRecovery.failure(sanitizeConnectionError(error)),
+            );
           webPush.notify(
             {
               ...event,
               connectionId: identity.id,
               connectionLabel:
-                connections.length > 1
-                  ? (connections.find(
-                      (connection) => connection.id === identity.id,
-                    )?.label ?? identity.label)
-                  : undefined,
+                connections.length > 1 ? connectionLabel : undefined,
               runtimeGeneration: context.generation,
             },
             context.isCurrent,
@@ -1862,6 +1917,42 @@ function main() {
           if (url.pathname === "/api/notifications/push") {
             return webPush.handle(req);
           }
+          if (url.pathname === "/api/notifications/inbox") {
+            const headers = { "Cache-Control": "no-store" };
+            if (req.method !== "GET") {
+              return new Response(null, {
+                status: 405,
+                headers: { ...headers, Allow: "GET" },
+              });
+            }
+            try {
+              const profiles = new Map(
+                connectionProfiles
+                  .list()
+                  .filter((profile) => profile.state === "ready")
+                  .map((profile) => [
+                    profile.id,
+                    {
+                      fingerprint: connectionRecoveryFingerprint(profile),
+                      generation: profile.generation,
+                    },
+                  ]),
+              );
+              const entries = taskInbox.list((connectionId, fingerprint) => {
+                const profile = profiles.get(connectionId);
+                if (profile?.fingerprint === fingerprint)
+                  return profile.generation;
+              });
+              taskInboxRecovery.recovered();
+              return Response.json({ entries }, { headers });
+            } catch (error) {
+              taskInboxRecovery.failure(sanitizeConnectionError(error));
+              return Response.json(
+                { error: "Task inbox unavailable" },
+                { status: 503, headers },
+              );
+            }
+          }
           if (url.pathname === "/api/instance-settings") {
             return handleInstanceSettings(req);
           }
@@ -2135,6 +2226,7 @@ function stopManagerOnce(): Promise<void> {
       ?.then((assistant) => assistant.dispose())
       .catch(() => undefined);
     await Promise.all([connectionManager.stopAll(), cpuProfile?.stop()]);
+    taskInbox.close();
   })();
   return managerStopTask;
 }

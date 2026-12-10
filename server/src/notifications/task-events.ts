@@ -5,6 +5,7 @@ export interface TaskEvent {
   /** Absent for Herdr notifications that are not tied to a pane. */
   workspaceId?: string;
   paneId?: string;
+  terminalId?: string;
   tabId?: string;
   workspaceLabel?: string;
   tabLabel?: string;
@@ -18,6 +19,7 @@ type Pane = {
   pane_id: string;
   workspace_id: string;
   tab_id?: string;
+  terminal_id?: string;
   agent?: string;
   agent_status: string;
 };
@@ -49,6 +51,9 @@ export function createTaskEventTracker(notify: (event: TaskEvent) => void) {
       kind: status === "blocked" ? "blocked" : "completed",
       workspaceId: pane.workspace_id,
       paneId: pane.pane_id,
+      ...(typeof pane.terminal_id === "string" && pane.terminal_id
+        ? { terminalId: pane.terminal_id }
+        : {}),
       tabId: typeof pane.tab_id === "string" ? pane.tab_id : undefined,
       agent:
         typeof pane.agent === "string"

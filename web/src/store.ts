@@ -836,7 +836,7 @@ export function numberedCreatedTabRename(
 }
 
 let refreshTimer: ReturnType<typeof setTimeout> | null = null;
-const refreshingConnectionKeys = new Set<string>();
+const refreshingConnectionKeys = new Map<string, Promise<void>>();
 const queuedConnectionKeys = new Set<string>();
 // Git status pushes received while a refresh is in flight. That refresh's
 // workspace.list reply predates them, so it must not publish older statuses.
@@ -1431,7 +1431,10 @@ async function paneIsInWorkspace(
   }
 }
 
-async function refreshNow(lease = captureConnectionLease()) {
+async function refreshNow(
+  lease = captureConnectionLease(),
+  joinInFlight = false,
+) {
   if (
     state.connectionPaused ||
     state.status !== "connected" ||
@@ -1440,11 +1443,19 @@ async function refreshNow(lease = captureConnectionLease()) {
     return;
   }
   const refreshKey = `${lease.connectionId}:${lease.generation}`;
-  if (refreshingConnectionKeys.has(refreshKey)) {
+  const pending = refreshingConnectionKeys.get(refreshKey);
+  if (pending) {
+    if (joinInFlight) return pending;
     queuedConnectionKeys.add(refreshKey);
     return;
   }
-  refreshingConnectionKeys.add(refreshKey);
+  let finish!: () => void;
+  refreshingConnectionKeys.set(
+    refreshKey,
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
   // Snapshot the pending-focus marker when the fetch actually starts. Only a
   // refresh that began after the focus action settled may declare the focus
   // lost, and only while the marker still belongs to that same attempt.
@@ -1635,6 +1646,7 @@ async function refreshNow(lease = captureConnectionLease()) {
   } catch (error) {
     setForConnection(lease, { error: (error as Error).message });
   } finally {
+    finish();
     refreshingConnectionKeys.delete(refreshKey);
     gitStatusPushesDuringRefresh.delete(refreshKey);
     if (queuedConnectionKeys.delete(refreshKey) && leaseIsCurrent(lease)) {
@@ -3415,34 +3427,41 @@ export const store = {
    * shows (the switcher, the Workspaces tree), so where it last was is
    * where to go at once.
    */
-  focusWorkspaceSource(
+  async focusWorkspaceSource(
     target: WorkspaceSourceTarget,
-    options: { fromKnownList?: boolean } = {},
+    options: { fromKnownList?: boolean; terminalId?: string } = {},
   ): Promise<boolean> {
     if (!taskNotificationTargetIsCurrent(state, target)) {
-      return Promise.resolve(false);
+      return false;
     }
     if (
-      target.connectionId !== state.activeConnectionId &&
+      state.activeConnectionId !== target.connectionId &&
       !selectConnectionNow(target.connectionId)
-    ) {
-      return Promise.resolve(false);
+    )
+      return false;
+    if (options.terminalId && state.lastRefresh === 0) {
+      // First-visit navigation needs the mode published by the active refresh.
+      const lease = captureConnectionLease();
+      await refreshNow(lease, true);
+      if (!leaseIsCurrent(lease) || state.lastRefresh === 0) return false;
     }
     if (
+      state.activeConnectionId !== target.connectionId ||
       !taskNotificationTargetIsCurrent(state, target) ||
       state.serverRuntimeGeneration !== target.runtimeGeneration
     ) {
-      return Promise.resolve(false);
+      return false;
     }
     // Known from the connection's last list and shown by the browser alone:
     // go there now. The refresh navigateBrowser starts corrects the rest,
     // instead of the switch waiting on a round trip to the host.
     const known =
       options.fromKnownList &&
+      !options.terminalId &&
       knownBrowserTarget(target.workspaceId, target.paneId);
     if (known) {
       void navigateBrowser(known.workspaceId, known.tabId, known.paneId);
-      return Promise.resolve(true);
+      return true;
     }
     if (!target.paneId) {
       return action(
@@ -3502,20 +3521,38 @@ export const store = {
         { refresh: "immediate" },
       ).then((opened) => opened === true);
     }
+    const readSourcePane = async (
+      lease: StoreConnectionLease,
+    ): Promise<Pane | null> => {
+      const result = await lease.client
+        .call("pane.get", { pane_id: target.paneId })
+        .catch(() => null);
+      const pane = (result?.pane ?? null) as Pane | null;
+      if (!options.terminalId || pane?.terminal_id === options.terminalId)
+        return pane;
+      if (!leaseIsCurrent(lease)) return null;
+      // A move across workspaces changes the pane ID but keeps its terminal.
+      const listed = await lease.client.call("pane.list", {}).catch(() => null);
+      const panes: Pane[] = Array.isArray(listed?.panes) ? listed.panes : [];
+      return (
+        panes.find(
+          (candidate) => candidate.terminal_id === options.terminalId,
+        ) ?? null
+      );
+    };
     if (state.navigationMode === "browser-local") {
       const navigation = state.browserNavigation;
       return action(
         async (lease) => {
-          const result = await lease.client
-            .call("pane.get", { pane_id: target.paneId })
-            .catch(() => null);
+          const pane = await readSourcePane(lease);
           if (
             !leaseIsCurrent(lease) ||
             !taskNotificationTargetIsCurrent(state, target)
           )
             return false;
           if (!browserSelectionIsCurrent(navigation)) return false;
-          if (result?.pane) adoptBrowserTarget(lease, result);
+          if (pane) adoptBrowserTarget(lease, { pane });
+          else if (options.terminalId) return false;
           else
             setForConnection(lease, {
               browserNavigation: selectBrowserTarget(
@@ -3536,15 +3573,7 @@ export const store = {
     return action(
       (lease) =>
         enqueueFocusAction(async () => {
-          let pane: Pane | null = null;
-          try {
-            const result = await lease.client.call("pane.get", {
-              pane_id: target.paneId,
-            });
-            pane = (result?.pane ?? null) as Pane | null;
-          } catch {
-            // The pane may have closed after the notification was shown.
-          }
+          const pane = await readSourcePane(lease);
 
           if (
             !leaseIsCurrent(lease) ||
@@ -3552,6 +3581,7 @@ export const store = {
           )
             return false;
 
+          if (!pane && options.terminalId) return false;
           const workspaceId = pane?.workspace_id ?? target.workspaceId;
           await lease.client.call("workspace.focus", {
             workspace_id: workspaceId,
@@ -3563,7 +3593,7 @@ export const store = {
             await lease.client.call("tab.focus", { tab_id: pane.tab_id });
           } catch {
             // The pane or tab can close between pane.get and tab.focus.
-            return leaseIsCurrent(lease);
+            return !options.terminalId && leaseIsCurrent(lease);
           }
           setForConnection(lease, { selectedPaneId: pane.pane_id });
           return (
