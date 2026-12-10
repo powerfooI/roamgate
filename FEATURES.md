@@ -480,10 +480,11 @@ Drafts stay in this browser and re-anchor to changed files on refresh.
 - Task notifications for input-required and completed agents, delivered by
   [Web Push](docs/DEPLOYMENT.md#web-push-notifications) even with the page
   closed. Delivery is best-effort.
-- **Task inbox** in the desktop top bar or mobile **More options** shows up to
+- **Inbox** in the desktop top bar or **Task inbox** in mobile **More options**
+  opens a notification panel with up to
   500 task events the bridge received in the last 24 hours across its Herdr
   connections, even when browser notifications are off. Each entry names its
-  server. **Open** returns to the original session when it is still available.
+  server. Select an event to open its original session when available.
 - Themes, accents, interface scale (80–150%), terminal font, font size, and
   terminal color themes. Preferences sync across tabs in the same browser.
 - A black background option turns the dark theme pure black with neutral

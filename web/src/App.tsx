@@ -102,6 +102,11 @@ import { CloseButton } from "./components/CloseButton";
 import { Toast } from "./components/Toast";
 import { focusIfUnchanged } from "./components/dialogFocus";
 import { CommandCombobox } from "./components/CommandCombobox";
+import {
+  Popover,
+  PopoverAnchor,
+  PopoverTrigger,
+} from "./components/ui/popover";
 import { CONFIG_MENU_ID, ConfigMenu } from "./components/ConfigMenu";
 import { ConnectionSwitcher } from "./components/ConnectionSwitcher";
 import {
@@ -254,9 +259,9 @@ const AssistantPanel = lazyWithReload("assistant", () =>
     default: module.AssistantPanel,
   })),
 );
-const TaskInboxDialog = lazyWithReload("task-inbox", () =>
-  import("./components/TaskInboxDialog").then((module) => ({
-    default: module.TaskInboxDialog,
+const TaskInboxPopover = lazyWithReload("task-inbox", () =>
+  import("./components/TaskInboxPopover").then((module) => ({
+    default: module.TaskInboxPopover,
   })),
 );
 
@@ -1375,10 +1380,10 @@ export default function App() {
   // Finished agents on screen are seen: no longer Done anywhere.
   useMarkAgentsSeen(!mobile || mobileView === "session", mobile);
   const [assistantOpen, setAssistantOpen] = useState(false);
-  const [taskInboxOpener, setTaskInboxOpener] =
-    useState<HTMLButtonElement | null>(null);
-  const closeTaskInbox = () => setTaskInboxOpener(null);
-  useSystemBack(taskInboxOpener !== null, closeTaskInbox, "popup");
+  const [taskInboxOpen, setTaskInboxOpen] = useState(false);
+  const mobileMoreButtonRef = useRef<HTMLButtonElement>(null);
+  const closeTaskInbox = () => setTaskInboxOpen(false);
+  useSystemBack(taskInboxOpen, closeTaskInbox, "popup");
   const [assistantMounted, setAssistantMounted] = useState(false);
   const [assistantTaskTarget, setAssistantTaskTarget] =
     useState<RangerTaskNotificationTarget | null>(null);
@@ -1444,8 +1449,9 @@ export default function App() {
     () => setShortcutCheatSheetOpen(false),
     [],
   );
-  // The sheet is desktop-only; do not let it reappear after a mobile layout.
+  // Discard popup placement when the layout changes.
   useEffect(() => {
+    setTaskInboxOpen(false);
     if (mobile) setShortcutCheatSheetOpen(false);
   }, [mobile]);
   const [sidebarHidden, setSidebarHidden] = useState(loadZenMode);
@@ -3330,7 +3336,7 @@ export default function App() {
       if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
       if (
         document.querySelector(
-          ".modal-backdrop, .command-popover, .context-menu",
+          ".modal-backdrop, .command-popover, .context-menu, .task-inbox-popover",
         ) ||
         document.getElementById(CONFIG_MENU_ID)
       )
@@ -4152,7 +4158,7 @@ export default function App() {
       onClick={toggleAssistant}
     >
       <Compass size={mobile ? 16 : 15} aria-hidden="true" />
-      <span className={mobile ? "mobile-nav-label" : "assistant-entry-label"}>
+      <span className={mobile ? "mobile-nav-label" : "topbar-action-label"}>
         Ranger
       </span>
       {assistantSnapshot?.running ||
@@ -4164,17 +4170,28 @@ export default function App() {
   const taskInboxEntry = (
     <button
       type="button"
-      className={mobile ? undefined : "topbar-button icon-button"}
+      className={mobile ? undefined : "topbar-button"}
       title="Task inbox"
       aria-label="Open task inbox"
       aria-haspopup="dialog"
       onPointerDown={mobile ? blurActiveInput : undefined}
-      onClick={(event) => setTaskInboxOpener(event.currentTarget)}
+      onClick={mobile ? () => setTaskInboxOpen(true) : undefined}
     >
       <Inbox size={16} aria-hidden="true" />
-      {mobile ? <span className="mobile-nav-label">Task inbox</span> : null}
+      <span className={mobile ? "mobile-nav-label" : "topbar-action-label"}>
+        {mobile ? "Task inbox" : "Inbox"}
+      </span>
     </button>
   );
+  const taskInboxPopover = taskInboxOpen ? (
+    <Suspense fallback={null}>
+      <TaskInboxPopover
+        returnFocusTo={mobile ? mobileMoreButtonRef : undefined}
+        onClose={closeTaskInbox}
+        onOpenTask={openInboxTask}
+      />
+    </Suspense>
+  ) : null;
   return (
     <div
       className={`app ${sidebarHidden && !mobile ? "sidebar-hidden" : ""} ${
@@ -4199,25 +4216,16 @@ export default function App() {
           <ConnectionSwitcher />
         </div>
         <div className="topbar-actions">
-          {mobile ? null : (
-            <div className="topbar-command-group">
-              <button
-                type="button"
-                className={`topbar-button icon-button ${shortcutCheatSheetOpen ? "is-active" : ""}`}
-                aria-label="Show shortcut cheat sheet"
-                title={shortcutTitle(
-                  "Show shortcut cheat sheet",
-                  "shortcuts.show",
-                )}
-                onClick={openShortcutCheatSheet}
-              >
-                <Command size={15} aria-hidden="true" />
-              </button>
+          {!mobile ? (
+            <div className="topbar-command-group topbar-activity">
+              {assistantEntry}
+              <Popover open={taskInboxOpen} onOpenChange={setTaskInboxOpen}>
+                <PopoverTrigger asChild>{taskInboxEntry}</PopoverTrigger>
+                {taskInboxPopover}
+              </Popover>
             </div>
-          )}
+          ) : null}
           <div className="topbar-command-group">
-            {!mobile ? assistantEntry : null}
-            {!mobile ? taskInboxEntry : null}
             <CommandCombobox
               key={`${resourceUiKey}:commands`}
               onCreateWorkspace={() =>
@@ -4231,6 +4239,21 @@ export default function App() {
               onOpenDiffViewer={openDiffViewer}
               onShowShortcuts={mobile ? undefined : openShortcutCheatSheet}
             />
+            {!mobile ? (
+              <button
+                type="button"
+                className={`topbar-button topbar-shortcuts ${shortcutCheatSheetOpen ? "is-active" : ""}`}
+                aria-label="Show shortcut cheat sheet"
+                title={shortcutTitle(
+                  "Show shortcut cheat sheet",
+                  "shortcuts.show",
+                )}
+                onClick={openShortcutCheatSheet}
+              >
+                <Command size={15} aria-hidden="true" />
+                <span>Shortcuts</span>
+              </button>
+            ) : null}
             <ConfigMenu
               key={`${resourceUiKey}:config`}
               theme={theme}
@@ -4318,6 +4341,73 @@ export default function App() {
             />
           </div>
         ) : null}
+        <nav
+          className="mobile-nav mobile-workspace-tools"
+          aria-label="Workspace tools"
+        >
+          <button
+            type="button"
+            className={mobileView === "workspaces" ? "active" : ""}
+            title={shortcutTitle("Workspaces", "workspaces.open")}
+            aria-label={
+              mobileView === "workspaces"
+                ? "Hide workspaces"
+                : "Show workspaces"
+            }
+            aria-pressed={mobileView === "workspaces"}
+            onPointerDown={blurActiveInput}
+            onClick={
+              mobileView === "workspaces"
+                ? activateTerminalSurface
+                : openWorkspaces
+            }
+          >
+            <PanelTop size={16} />
+            <span className="mobile-nav-label">Workspaces</span>
+          </button>
+          {mobile ? taskInboxEntry : null}
+          {mobile ? assistantEntry : null}
+        </nav>
+        <div className="mobile-terminal-controls">
+          <nav
+            className="mobile-nav mobile-terminal-tools"
+            aria-label="Chat, terminal, files, and changes"
+          >
+            {mobileChatButton}
+            <button
+              type="button"
+              className={
+                mobileView === "session" && !agentHistoryOpen ? "active" : ""
+              }
+              title="Terminal"
+              aria-label="Show terminal session"
+              onClick={selectTerminalSurface}
+            >
+              <SquareTerminal size={16} />
+              <span className="mobile-nav-label">Terminal</span>
+            </button>
+            <button
+              type="button"
+              className={mobileView === "files" ? "active" : ""}
+              title={shortcutTitle("Files", "files.toggle")}
+              aria-label="Show workspace files"
+              onClick={() => openFileExplorer()}
+            >
+              <FolderTree size={16} />
+              <span className="mobile-nav-label">Files</span>
+            </button>
+            <button
+              type="button"
+              className={mobileView === "changes" ? "active" : ""}
+              title={shortcutTitle("Changes", "diff.toggle")}
+              aria-label="Show workspace changes"
+              onClick={() => openDiffViewer()}
+            >
+              <FileDiff size={16} />
+              <span className="mobile-nav-label">Changes</span>
+            </button>
+          </nav>
+        </div>
         <nav className="mobile-nav" aria-label="Workspace view switcher">
           <button
             type="button"
@@ -4388,73 +4478,6 @@ export default function App() {
             </button>
           ) : null}
         </nav>
-        <nav
-          className="mobile-nav mobile-workspace-tools"
-          aria-label="Workspace tools"
-        >
-          {mobile ? assistantEntry : null}
-          {mobile ? taskInboxEntry : null}
-          <button
-            type="button"
-            className={mobileView === "workspaces" ? "active" : ""}
-            title={shortcutTitle("Workspaces", "workspaces.open")}
-            aria-label={
-              mobileView === "workspaces"
-                ? "Hide workspaces"
-                : "Show workspaces"
-            }
-            aria-pressed={mobileView === "workspaces"}
-            onPointerDown={blurActiveInput}
-            onClick={
-              mobileView === "workspaces"
-                ? activateTerminalSurface
-                : openWorkspaces
-            }
-          >
-            <PanelTop size={16} />
-            <span className="mobile-nav-label">Workspaces</span>
-          </button>
-        </nav>
-        <div className="mobile-terminal-controls">
-          <nav
-            className="mobile-nav mobile-terminal-tools"
-            aria-label="Chat, terminal, files, and changes"
-          >
-            {mobileChatButton}
-            <button
-              type="button"
-              className={
-                mobileView === "session" && !agentHistoryOpen ? "active" : ""
-              }
-              title="Terminal"
-              aria-label="Show terminal session"
-              onClick={selectTerminalSurface}
-            >
-              <SquareTerminal size={16} />
-              <span className="mobile-nav-label">Terminal</span>
-            </button>
-            <button
-              type="button"
-              className={mobileView === "files" ? "active" : ""}
-              title={shortcutTitle("Files", "files.toggle")}
-              aria-label="Show workspace files"
-              onClick={() => openFileExplorer()}
-            >
-              <FolderTree size={16} />
-              <span className="mobile-nav-label">Files</span>
-            </button>
-            <button
-              type="button"
-              className={mobileView === "changes" ? "active" : ""}
-              title={shortcutTitle("Changes", "diff.toggle")}
-              aria-label="Show workspace changes"
-              onClick={() => openDiffViewer()}
-            >
-              <FileDiff size={16} />
-              <span className="mobile-nav-label">Changes</span>
-            </button>
-          </nav>
-        </div>
       </div>
 
       {s.updateInfo?.update_available || s.notice || freshnessNotice
@@ -4857,6 +4880,7 @@ export default function App() {
           attention={focusedWorkspaceAttention}
           tabsOpen={mobileTabSheetOpen}
           moreOpen={mobileMoreOpen}
+          moreButtonRef={mobileMoreButtonRef}
           onTabsOpenChange={setMobileTabSheetOpen}
           onMoreOpenChange={setMobileMoreOpen}
         />
@@ -4870,14 +4894,11 @@ export default function App() {
           />
         </Suspense>
       ) : null}
-      {taskInboxOpener ? (
-        <Suspense fallback={null}>
-          <TaskInboxDialog
-            opener={taskInboxOpener}
-            onClose={closeTaskInbox}
-            onOpenTask={openInboxTask}
-          />
-        </Suspense>
+      {mobile ? (
+        <Popover open={taskInboxOpen} onOpenChange={setTaskInboxOpen}>
+          <PopoverAnchor virtualRef={mobileMoreButtonRef} />
+          {taskInboxPopover}
+        </Popover>
       ) : null}
       {/* Before the tooltip layer, which shares the modal z-index. */}
       {shortcutCheatSheetOpen && !mobile ? (

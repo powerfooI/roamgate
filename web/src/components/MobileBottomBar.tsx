@@ -12,6 +12,7 @@ export function MobileBottomBar({
   attention,
   tabsOpen,
   moreOpen,
+  moreButtonRef,
   onTabsOpenChange,
   onMoreOpenChange,
 }: {
@@ -21,6 +22,7 @@ export function MobileBottomBar({
   attention: boolean;
   tabsOpen: boolean;
   moreOpen: boolean;
+  moreButtonRef?: Ref<HTMLButtonElement>;
   onTabsOpenChange: (open: boolean) => void;
   onMoreOpenChange: (open: boolean) => void;
 }) {
@@ -74,6 +76,7 @@ export function MobileBottomBar({
           </span>
         </button>
         <button
+          ref={moreButtonRef}
           type="button"
           className="mobile-appbar-more"
           aria-label="More options"

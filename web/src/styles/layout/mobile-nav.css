@@ -654,8 +654,7 @@
     background: rgb(0 0 0 / 0.35);
   }
 
-  /* ⋮ menu opens upward above the unchanged 48px Message rail, not the
-     smaller navigation buttons, one labelled row per control.
+  /* ⋮ menu opens upward above the 48px Message rail.
      `body` outranks the floating, collapsed and compact rules it restyles. */
   body .app .mobile-tab-sheet,
   body .app[data-mobile-more] .mobile-controls-stack {
@@ -789,14 +788,8 @@
   }
 
   body .app[data-mobile-more] .mobile-controls-stack .mobile-terminal-controls {
-    order: -1;
     padding: 0;
-    border-bottom: 1px solid var(--border);
-    margin-bottom: 4px;
-  }
-
-  body .app[data-mobile-more] .mobile-controls-stack .mobile-more-head {
-    order: -2;
+    border-bottom: 1px solid var(--border-soft);
   }
 
   body .app[data-mobile-more] .mobile-controls-stack .mobile-nav button {
@@ -834,9 +827,43 @@
     white-space: nowrap;
   }
 
-  body .app[data-mobile-more] .mobile-controls-stack .assistant-entry-running {
-    position: static;
-    margin-left: auto;
+  body .app[data-mobile-more] .mobile-controls-stack .mobile-workspace-tools {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    padding: 8px;
+    border-bottom: 1px solid var(--border-soft);
+  }
+
+  body
+    .app[data-mobile-more]
+    .mobile-controls-stack
+    .mobile-workspace-tools
+    button {
+    flex-direction: column;
+    justify-content: center;
+    gap: 5px;
+    height: auto;
+    min-height: max(54px, calc(48px / var(--ui-scale, 1)));
+    padding: 6px 1px;
+    background: var(--panel-2);
+  }
+
+  body
+    .app[data-mobile-more]
+    .mobile-controls-stack
+    .mobile-workspace-tools
+    button.active {
+    background: var(--accent-soft);
+  }
+
+  body .app[data-mobile-more] .mobile-workspace-tools .mobile-nav-label {
+    max-width: 100%;
+    font-size: clamp(10px, calc(12px / var(--ui-scale, 1)), 11px);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+    text-align: center;
+    white-space: normal;
   }
 
   /* Tabs sits in the app bar; collapsing and dragging have no role here. */
