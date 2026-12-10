@@ -28,6 +28,10 @@ const PROMPT_MAX_CHARS: usize = 16_000;
 const RETRY_LIMIT: u32 = 10;
 const RETRY_MAX_MS: u64 = 10 * 60_000;
 
+/// Where comments go: the connection, the pane, and what the agent there
+/// is told first (a work item's note: whose it was, and why it came).
+type AgentRoute = (String, String, Option<String>);
+
 /// Why comments could not be delivered.
 #[derive(Debug, Clone)]
 pub(crate) enum DeliveryError {
@@ -121,12 +125,10 @@ impl ReviewService {
     }
 
     /// Where a work item's comments go now, on whichever connection its
-    /// owner or its project's coordinator runs: None when the host does not
+    /// owner or its project's coordinator runs, with what the agent there
+    /// is told first (the item is not its own): None when the host does not
     /// say (the review's own connection is asked then).
-    async fn work_pane(
-        &self,
-        target: &ReviewSession,
-    ) -> Option<Result<(String, String), DeliveryError>> {
+    async fn work_pane(&self, target: &ReviewSession) -> Option<Result<AgentRoute, DeliveryError>> {
         let ReviewTarget::Work { item } = &target.target else {
             return None;
         };
@@ -134,7 +136,7 @@ impl ReviewService {
         let route = route.unwrap_or_default();
         Some(match (route.connection_id, route.pane_id) {
             (Some(connection), Some(pane)) if !connection.is_empty() && !pane.is_empty() => {
-                Ok((connection, pane))
+                Ok((connection, pane, route.note.filter(|note| !note.is_empty())))
             }
             _ => Err(DeliveryError::NotRunning(match route.waiting {
                 Some(reason) => format!("{WORK_WAITING_PREFIX}{reason}"),
@@ -145,6 +147,14 @@ impl ReviewService {
 
     /// The connection and pane the comments go to (agentPane).
     async fn agent_pane(&self, id: &str) -> Result<(String, String), DeliveryError> {
+        self.agent_route(id)
+            .await
+            .map(|(connection, pane, _)| (connection, pane))
+    }
+
+    /// The connection and pane the comments go to, with a work item's
+    /// note for the agent there.
+    async fn agent_route(&self, id: &str) -> Result<AgentRoute, DeliveryError> {
         let inner = &self.0;
         let target = inner
             .lock()
@@ -170,7 +180,7 @@ impl ReviewService {
                         let live = live.clone();
                         inner.save_session(&live);
                     }
-                    return Ok((target.connection_id.clone(), found));
+                    return Ok((target.connection_id.clone(), found, None));
                 }
                 Ok(None) => {
                     if matches!(
@@ -192,7 +202,7 @@ impl ReviewService {
                 target.agent.name.as_deref().unwrap_or("the agent")
             ))
         })?;
-        Ok((target.connection_id, pane))
+        Ok((target.connection_id, pane, None))
     }
 
     fn pane_gone(target: &ReviewSession, pane: &str, message: String) -> DeliveryError {
@@ -316,7 +326,7 @@ impl ReviewService {
                 continue;
             }
             let found = match self.work_pane(&target).await {
-                Some(found) => found.ok().map(|(_, pane)| pane),
+                Some(found) => found.ok().map(|(_, pane, _)| pane),
                 None => {
                     let Some(ask) = inner.host.session_pane(&target.connection_id, &session) else {
                         continue;
@@ -531,7 +541,7 @@ impl ReviewService {
         if due.is_empty() && overall.is_none() {
             return Ok(0);
         }
-        let (connection_id, pane) = self.agent_pane(id).await?;
+        let (connection_id, pane, note) = self.agent_route(id).await?;
         // The agent's connection: a work item's owner may run on another
         // than its review's.
         let target = ReviewSession {
@@ -540,6 +550,10 @@ impl ReviewService {
         };
         let how = self.how_to(&target, &pane);
         let mut lines: Vec<String> = Vec::new();
+        if let Some(note) = &note {
+            lines.push(note.clone());
+            lines.push(String::new());
+        }
         if let Some(overall) = &overall {
             lines.push("My overall comment on the review:".into());
             lines.extend(overall.split('\n').map(|line| format!("  {line}")));

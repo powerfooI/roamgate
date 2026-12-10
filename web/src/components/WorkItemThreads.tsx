@@ -422,6 +422,8 @@ export function workThreadsScope(
           text: api.waiting.waitingFor
             ? `Waiting: ${api.waiting.waitingFor}`
             : `Not delivered: ${api.waiting.reason}`,
+          // Waiting comments go by themselves: no Retry.
+          retry: !api.waiting.waitingFor,
         }
       : null,
     write: api.write,

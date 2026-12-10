@@ -1,5 +1,6 @@
 import {
   commentEdited,
+  deliveryRetries,
   REVIEW_USER,
   type ReviewComment,
   type ReviewThread,
@@ -132,9 +133,15 @@ export function ReviewMessageBar({
           >
             not delivered: {delivery.undeliveredReason}
           </span>
-          <button type="button" className="btn ghost" onClick={delivery.retry}>
-            Retry
-          </button>
+          {deliveryRetries(delivery.undeliveredReason) ? (
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={delivery.retry}
+            >
+              Retry
+            </button>
+          ) : null}
         </>
       ) : delivery.talk ? (
         <span className="rc-kind">{`\u2192 ${agentName}...`}</span>

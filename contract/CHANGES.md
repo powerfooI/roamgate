@@ -6,6 +6,32 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.110
+
+inventory: 2ee601f0ccf5dad317af00259ffc5874e7413df6afd89d99ee20da977a33a87c
+
+A work item whose owner can no longer run goes to its project's
+coordinator.
+
+- An owner whose pane is gone, or whose folder was removed (Herdr reads
+  its pane's cwd as `<path> (deleted)`), no longer takes the item's
+  comments, and nothing is typed into its pane (where its agent would
+  fail to start); a coordinator that runs takes the comments and becomes
+  the item's owner, said in the item's history ("The coordinator took
+  ... from <owner>, whose folder was removed (<path>)"). Its prompts say
+  first whose item it was and why it came, for an hour. An owner whose
+  machine is offline keeps the item; the coordinator's prompt says so.
+  Family: work, review.
+- `internal.work.owner_route` answers `note` with the pane. Family: work.
+- With no coordinator that runs, the comments wait with `the comments
+  wait: the owner's session (<address>) cannot start: its session's
+  folder was removed (<path>) ...`; the item's view and the review offer
+  no Retry for comments that wait. Family: work, review.
+- The board's checks (at the start and every 10 minutes) move each live
+  item owned by a session whose folder was removed to its project's
+  coordinator when it runs, logging each move; done items are left.
+  Family: work.
+
 ## 1.109
 
 inventory: 2ee601f0ccf5dad317af00259ffc5874e7413df6afd89d99ee20da977a33a87c

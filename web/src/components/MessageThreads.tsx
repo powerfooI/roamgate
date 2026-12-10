@@ -337,8 +337,15 @@ export type MessageThreadsScope = {
   partAnchor: (part: ReviewMessagePart) => ReviewAnchor;
   partPlaceholder: string;
   pendingById: ReadonlyMap<string, PendingWrite>;
-  /** Your comments the agent did not get, and what is said beside them. */
-  undelivered?: { ids: ReadonlySet<string>; text: string } | null;
+  /**
+   * Your comments the agent did not get, and what is said beside them;
+   * `retry: false` offers no Retry (they wait for an agent that runs).
+   */
+  undelivered?: {
+    ids: ReadonlySet<string>;
+    text: string;
+    retry?: boolean;
+  } | null;
   write: (method: string, params: Record<string, unknown>) => Promise<boolean>;
   send: (write: Omit<PendingWrite, "sessionId" | "at">) => Promise<boolean>;
   /** A box's kept words, focus and image store. */
@@ -413,13 +420,15 @@ export function MessageThread({
             <span className="chat-thread-pending is-failed" role="status">
               {scope.undelivered.text}
             </span>
-            <button
-              type="button"
-              className="chat-thread-retry"
-              onClick={() => void scope.write("review.retry", {})}
-            >
-              Retry
-            </button>
+            {scope.undelivered.retry === false ? null : (
+              <button
+                type="button"
+                className="chat-thread-retry"
+                onClick={() => void scope.write("review.retry", {})}
+              >
+                Retry
+              </button>
+            )}
           </>
         ) : null;
       }}

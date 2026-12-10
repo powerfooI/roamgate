@@ -65,6 +65,9 @@ pub struct WorkRoute {
     pub connection_id: Option<String>,
     pub pane_id: Option<String>,
     pub waiting: Option<String>,
+    /// What the agent there is told first: the item is not its own (whose
+    /// it was, and why its comments came to it).
+    pub note: Option<String>,
 }
 
 ///

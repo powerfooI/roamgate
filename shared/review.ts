@@ -283,6 +283,16 @@ export function workWaiting(deliveryError: string | undefined): string | null {
   return null;
 }
 
+/**
+ * Whether a Retry can help comments that did not reach their agent: not
+ * while a work item's comments wait (for an owner or coordinator that runs,
+ * or whose machine is back: they go by themselves, or once the item has an
+ * owner that runs).
+ */
+export function deliveryRetries(deliveryError: string | undefined): boolean {
+  return workWaiting(deliveryError) === null;
+}
+
 /** A thread's place in an effort's view, in words. */
 export function describeEffortPart(part: ReviewEffortPart): string {
   const tab = {

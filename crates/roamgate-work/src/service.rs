@@ -306,10 +306,13 @@ pub trait WorkReviews: Send + Sync {
 /// Where an item's comments go (`internal.work.owner_route`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OwnerRoute {
-    /// The pane they are typed into, on its connection.
+    /// The pane they are typed into, on its connection; `note`: what the
+    /// agent there is told first, when the item is not its own (whose it
+    /// was, and why its comments came to it).
     Pane {
         connection_id: String,
         pane_id: String,
+        note: Option<String>,
     },
     /// Nobody takes them now: why, in words (None: nobody owns the item and
     /// its project has no coordinator).
@@ -322,8 +325,40 @@ enum Seen {
     Runs(String, String),
     /// Its connection answers, without that pane.
     Gone,
+    /// Its pane is there, but the folder it ran in was removed (Herdr says
+    /// its cwd is `... (deleted)`): the agent cannot start there again.
+    FolderGone(String),
     /// Its connection does not answer.
     Offline(String),
+}
+
+/// What the item's view says when an owner's folder was removed.
+pub const FOLDER_REMOVED: &str = "its session's folder was removed";
+
+/// Whether Herdr's cwd of a pane names a folder since removed (Linux reads
+/// `<path> (deleted)` for it): that path.
+fn removed_folder(pane: &Pane) -> Option<String> {
+    [pane.cwd.as_deref(), pane.foreground_cwd.as_deref()]
+        .into_iter()
+        .flatten()
+        .find_map(|cwd| cwd.strip_suffix(" (deleted)"))
+        .map(str::to_owned)
+}
+
+impl Seen {
+    /// Its owner can never take an item's comments again: its pane is
+    /// gone, or the folder it ran in.
+    fn lost(&self) -> bool {
+        matches!(self, Seen::Gone | Seen::FolderGone(_))
+    }
+
+    /// Why, in words, after "<address>'s ".
+    fn why_lost(&self) -> String {
+        match self {
+            Seen::FolderGone(folder) => format!("folder was removed ({folder})"),
+            _ => "session is gone".into(),
+        }
+    }
 }
 
 /// Why an item's comments wait, from what became of its owner and of its
@@ -342,6 +377,9 @@ fn waiting_reason(
             Some(format!("the {whose}'s machine ({connection}) is offline"))
         }
         Seen::Gone => Some(format!("the {whose}'s session ({address}) is gone")),
+        Seen::FolderGone(folder) => Some(format!(
+            "the {whose}'s session ({address}) cannot start: {FOLDER_REMOVED} ({folder})"
+        )),
         Seen::Runs(..) => None,
     };
     let mut parts: Vec<String> = Vec::new();
@@ -649,7 +687,14 @@ struct Inner {
     /// When each agent added its items in the last minute (monotonic
     /// milliseconds), by session address, else name.
     added: Mutex<HashMap<String, VecDeque<f64>>>,
+    /// Items a coordinator took from an owner that can no longer run: by
+    /// item, the coordinator, what its comments tell it first, and when
+    /// (monotonic milliseconds); said for an hour, while it owns the item.
+    handed: Mutex<HashMap<String, (String, String, f64)>>,
 }
+
+/// How long a coordinator that took an item is told so with its comments.
+const HANDED_NOTE_MS: f64 = 60.0 * 60_000.0;
 
 /// The board's service.
 #[derive(Clone)]
@@ -678,6 +723,7 @@ impl WorkService {
                 last_deployed: Mutex::default(),
                 repositories: Mutex::default(),
                 added: Mutex::default(),
+                handed: Mutex::default(),
             }),
         }
     }
@@ -2375,6 +2421,7 @@ impl WorkService {
             OwnerRoute::Pane {
                 connection_id: at,
                 pane_id,
+                ..
             } if at == connection_id => Some(pane_id),
             _ => None,
         }
@@ -2390,10 +2437,13 @@ impl WorkService {
             return Seen::Runs(at.connection_id, at.pane_id);
         }
         match self.deps().ready_panes(&at.connection_id).await {
-            Ok(Some(panes)) if panes.iter().any(|pane| pane.pane_id == at.pane_id) => {
-                Seen::Runs(at.connection_id, at.pane_id)
-            }
-            Ok(Some(_)) => Seen::Gone,
+            Ok(Some(panes)) => match panes.iter().find(|pane| pane.pane_id == at.pane_id) {
+                Some(pane) => match removed_folder(pane) {
+                    Some(folder) => Seen::FolderGone(folder),
+                    None => Seen::Runs(at.connection_id, at.pane_id),
+                },
+                None => Seen::Gone,
+            },
             Ok(None) | Err(_) => Seen::Offline(at.connection_id),
         }
     }
@@ -2401,6 +2451,9 @@ impl WorkService {
     /// Where an item's comments go: its owner's pane, on whichever
     /// connection it runs, else (an owner gone or away, or none) the
     /// project's coordinator's; else why they wait. None: no such item.
+    /// An owner that can never run again (its pane gone, or the folder it
+    /// ran in removed) hands the item to the coordinator its comments go
+    /// to, as nobody's item does.
     pub async fn owner_route(&self, item_id: &str) -> Option<OwnerRoute> {
         let item = self.read(|store| store.item(item_id).cloned())?;
         let owner = item.owner.as_ref().map(|owner| owner.session.clone());
@@ -2412,6 +2465,9 @@ impl WorkService {
             return Some(OwnerRoute::Pane {
                 connection_id,
                 pane_id,
+                note: owner
+                    .as_deref()
+                    .and_then(|owner| self.handed_note(&item.id, owner)),
             });
         }
         // Nobody's item, or one whose owner runs in no pane now: the
@@ -2431,16 +2487,27 @@ impl WorkService {
         if let (Some(coordinator), Some(Seen::Runs(connection_id, pane_id))) =
             (&coordinator, &coordinator_seen)
         {
-            // Nobody's item: the coordinator its comments go to takes it, so
-            // the next ones, and the board, name it. An owner whose pane is
-            // gone keeps the item: its comments go to the coordinator
-            // meanwhile.
-            if item.owner.is_none() {
-                self.coordinator_takes(&item.id, coordinator);
-            }
+            // Nobody's item, or one whose owner is gone for good: the
+            // coordinator its comments go to takes it, so the next ones,
+            // and the board, name it. An owner whose machine is offline
+            // keeps the item: its comments go to the coordinator meanwhile.
+            let note = match (&owner, &owner_seen) {
+                (None, _) => {
+                    self.coordinator_takes(&item.id, coordinator);
+                    None
+                }
+                (Some(owner), Some(seen)) if seen.lost() => {
+                    self.coordinator_inherits(&item.id, owner, coordinator, &seen.why_lost());
+                    self.handed_note(&item.id, coordinator)
+                }
+                (Some(owner), _) => Some(format!(
+                    "This item is {owner}'s, whose machine is offline: its comments come to you, the project's coordinator, meanwhile."
+                )),
+            };
             return Some(OwnerRoute::Pane {
                 connection_id: connection_id.clone(),
                 pane_id: pane_id.clone(),
+                note,
             });
         }
         Some(OwnerRoute::Waiting(waiting_reason(
@@ -2448,6 +2515,116 @@ impl WorkService {
             coordinator.as_deref().zip(coordinator_seen.as_ref()),
             owner.is_some() && coordinator.is_none() && self.has_coordinator(&item.project),
         )))
+    }
+
+    /// The project's coordinator becomes the owner of an item whose owner
+    /// can never run again (`why`: its pane gone, its folder removed),
+    /// said in the item's history; false when the item changed meanwhile
+    /// or the write failed.
+    fn coordinator_inherits(&self, item_id: &str, from: &str, session: &str, why: &str) -> bool {
+        let Some(current) = self.read(|store| store.item(item_id).cloned()) else {
+            return false;
+        };
+        if current.owner.as_ref().map(|owner| owner.session.as_str()) != Some(from) {
+            return false;
+        }
+        let owner = WorkOwner {
+            session: session.to_owned(),
+            task: None,
+        };
+        let meta = WorkMeta {
+            by: By::Agent,
+            caller: None,
+            subagent: None,
+            address: Some(session.to_owned()),
+            summary: Some(format!(
+                "The coordinator took \"{}\" from {from}, whose {why}",
+                one_line(&current.title, 60)
+            )),
+        };
+        let next = WorkItem {
+            owner: Some(owner.clone()),
+            updated_at: self.now(),
+            by: By::Agent,
+            ..current.clone()
+        };
+        let mut change = Map::new();
+        change.insert("owner".into(), json!(owner));
+        let moved = self
+            .commit(Some(&current), next, &meta, &change, "took")
+            .is_ok();
+        if moved {
+            let note = format!(
+                "This item was {from}'s, whose {why}: as the project's coordinator, it came to you with its comments and is yours now (keep it, or give it to a session that runs)."
+            );
+            self.inner.handed.lock().expect("the handed items").insert(
+                item_id.to_owned(),
+                (session.to_owned(), note, self.inner.clock.monotonic()),
+            );
+            self.deps().log(
+                "work: an item's owner can no longer run, its project's coordinator took it",
+                json!({"item": item_id, "project": current.project, "from": from, "to": session, "why": why}),
+            );
+        }
+        moved
+    }
+
+    /// What a coordinator that took an item is told with its comments, for
+    /// an hour while it owns it.
+    fn handed_note(&self, item_id: &str, owner: &str) -> Option<String> {
+        let mut handed = self.inner.handed.lock().expect("the handed items");
+        let now = self.inner.clock.monotonic();
+        handed.retain(|_, (_, _, at)| now - *at < HANDED_NOTE_MS);
+        match handed.get(item_id) {
+            Some((to, note, _)) if to == owner => Some(note.clone()),
+            _ => None,
+        }
+    }
+
+    /// Live items owned by sessions whose folder was removed go to their
+    /// project's coordinator, when it runs (at the start and with each
+    /// check): the ids moved, with whose they were and whose they are.
+    pub async fn sweep_removed_owners(&self) -> Vec<(String, String, String)> {
+        let mut moved = Vec::new();
+        if !self.deps().has_places() {
+            return moved;
+        }
+        let items: Vec<WorkItem> = self.read(|store| store.items().to_vec());
+        let mut seen: HashMap<String, Seen> = HashMap::new();
+        for item in items {
+            if !WORK_OPEN_STATES.contains(&item.state.as_str()) {
+                continue;
+            }
+            let Some(owner) = item.owner.as_ref().map(|owner| owner.session.clone()) else {
+                continue;
+            };
+            let Some(coordinator) = self
+                .read(|store| {
+                    store
+                        .project(&item.project)
+                        .and_then(|project| project.coordinator.clone())
+                })
+                .map(|coordinator| coordinator.session)
+                .filter(|coordinator| *coordinator != owner)
+            else {
+                continue;
+            };
+            for address in [&owner, &coordinator] {
+                if !seen.contains_key(address) {
+                    let found = self.seen(address).await;
+                    seen.insert(address.clone(), found);
+                }
+            }
+            let (Some(owner_seen @ Seen::FolderGone(_)), Some(Seen::Runs(..))) =
+                (seen.get(&owner), seen.get(&coordinator))
+            else {
+                continue;
+            };
+            if self.coordinator_inherits(&item.id, &owner, &coordinator, &owner_seen.why_lost()) {
+                moved.push((item.id.clone(), owner, coordinator));
+            }
+        }
+        moved
     }
 
     fn has_coordinator(&self, project: &str) -> bool {
@@ -3298,6 +3475,7 @@ impl WorkService {
             let _ = service.seed().await;
             service.backfill_link_roots().await;
             let _ = service.check().await;
+            service.sweep_removed_owners().await;
         }));
         let service = self.clone();
         let mut every = self
@@ -3308,6 +3486,7 @@ impl WorkService {
             loop {
                 every.tick().await;
                 let _ = service.check().await;
+                service.sweep_removed_owners().await;
             }
         }));
         let service = self.clone();

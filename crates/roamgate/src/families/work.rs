@@ -822,7 +822,14 @@ async fn internal(board: &Board, op: &str, params: &Value) -> Result<Value, RpcE
                 Some(OwnerRoute::Pane {
                     connection_id,
                     pane_id,
-                }) => json!({"connection_id": connection_id, "pane_id": pane_id}),
+                    note,
+                }) => {
+                    let mut route = json!({"connection_id": connection_id, "pane_id": pane_id});
+                    if let Some(note) = note {
+                        route["note"] = json!(note);
+                    }
+                    route
+                }
                 Some(OwnerRoute::Waiting(reason)) => json!({"waiting": reason}),
                 None => Value::Null,
             })

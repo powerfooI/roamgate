@@ -1064,4 +1064,57 @@ if (
       });
     }
   });
+
+  test("a comment that waits for an agent that runs says why, with no Retry; one not delivered offers Retry", async () => {
+    const waitingNote = () =>
+      bodyOf("c000000000000003")
+        ?.closest(".chat-thread")
+        ?.querySelector(".chat-thread-pending");
+    const retry = () => [
+      ...(card(nested.id)?.querySelectorAll<HTMLButtonElement>(
+        ".chat-thread-retry",
+      ) ?? []),
+    ];
+    const rest = { waiting: data.waiting, undelivered: data.undelivered };
+    try {
+      Object.assign(data, {
+        waiting: {
+          count: 1,
+          waitingFor:
+            "the owner's session (desktop/w17:pJ) cannot start: its session's folder was removed (/gst/control-task) and the project has no coordinator",
+          reason: "the comments wait: ...",
+        },
+        undelivered: new Set(["c000000000000003"]),
+      });
+      await act(async () => {
+        root.render(<Detail />);
+        await wait(20);
+      });
+      expect(waitingNote()?.textContent).toContain(
+        "Waiting: the owner's session (desktop/w17:pJ) cannot start: its session's folder was removed",
+      );
+      expect(retry()).toEqual([]);
+      Object.assign(data, {
+        waiting: {
+          count: 1,
+          waitingFor: null,
+          reason: "the pane is busy",
+        },
+      });
+      await act(async () => {
+        root.render(<Detail />);
+        await wait(20);
+      });
+      expect(waitingNote()?.textContent).toBe(
+        "Not delivered: the pane is busy",
+      );
+      expect(retry().map((button) => button.textContent)).toEqual(["Retry"]);
+    } finally {
+      Object.assign(data, rest);
+      await act(async () => {
+        root.render(<Detail />);
+        await wait(20);
+      });
+    }
+  });
 }

@@ -350,6 +350,8 @@ struct Fake {
     generation: Option<u64>,
     /// The connections whose machines are offline.
     offline: Mutex<Vec<String>>,
+    /// What the board logged.
+    logs: Mutex<Vec<(String, Value)>>,
 }
 
 impl WorkDeps for Fake {
@@ -450,6 +452,9 @@ impl WorkDeps for Fake {
     }
     fn generation<'a>(&'a self, _connection_id: &'a str) -> BoxFuture<'a, Option<u64>> {
         ready(self.generation)
+    }
+    fn log(&self, message: &str, fields: Value) {
+        self.logs.lock().unwrap().push((message.to_owned(), fields));
     }
 }
 
@@ -3527,8 +3532,13 @@ async fn an_item_id_written_in_a_text_is_located_by_its_whole_id_or_a_prefix_nam
 async fn an_item_s_comments_go_to_its_owner_or_coordinator_on_any_connection_and_say_why_they_wait()
 {
     // The Mac's `tasks` project: its coordinator on the Mac, the item's
-    // owner a desktop session since gone.
-    let kit = setup_with(|fake| fake.panes = Some(Mutex::new(vec![pane("wF:p5", None, None)])));
+    // owner a desktop session.
+    let kit = setup_with(|fake| {
+        fake.panes = Some(Mutex::new(vec![
+            pane("wF:p5", None, None),
+            pane("w4G:p1", None, None),
+        ]))
+    });
     let service = &kit.service;
     service
         .project_set(
@@ -3545,29 +3555,8 @@ async fn an_item_s_comments_go_to_its_owner_or_coordinator_on_any_connection_and
         .await
         .unwrap();
     assert_eq!(item.owner.as_ref().unwrap().session, "desktop/w4G:p1");
-    // The owner's pane is gone: the coordinator takes the comments, on its
-    // own connection, and the owner keeps the item.
-    assert_eq!(
-        service.owner_route(&item.id).await,
-        Some(OwnerRoute::Pane {
-            connection_id: "local".into(),
-            pane_id: "wF:p5".into()
-        })
-    );
-    assert_eq!(
-        service.owner_pane(&item.id, "local").await.as_deref(),
-        Some("wF:p5")
-    );
-    assert_eq!(service.owner_pane(&item.id, "desktop").await, None);
-    // The Mac goes offline: they wait, saying why and until when.
+    // Both machines offline: they wait, saying why and until when.
     kit.fake.offline.lock().unwrap().push("local".into());
-    assert_eq!(
-        service.owner_route(&item.id).await,
-        Some(OwnerRoute::Waiting(Some(
-            "the owner's session (desktop/w4G:p1) is gone and the coordinator's machine (local) is offline; they go when it is back, or give the item an owner that runs".into()
-        )))
-    );
-    // Both machines offline.
     kit.fake.offline.lock().unwrap().push("desktop".into());
     assert_eq!(
         service.owner_route(&item.id).await,
@@ -3575,20 +3564,83 @@ async fn an_item_s_comments_go_to_its_owner_or_coordinator_on_any_connection_and
             "the owner's machine (desktop) is offline and the coordinator's machine (local) is offline; they go when one is back, or give the item an owner that runs".into()
         )))
     );
+    // The owner's machine away: the coordinator takes its comments
+    // meanwhile, told whose item it is; the owner keeps it.
+    kit.fake.offline.lock().unwrap().retain(|id| id != "local");
+    assert_eq!(
+        service.owner_route(&item.id).await,
+        Some(OwnerRoute::Pane {
+            connection_id: "local".into(),
+            pane_id: "wF:p5".into(),
+            note: Some("This item is desktop/w4G:p1's, whose machine is offline: its comments come to you, the project's coordinator, meanwhile.".into()),
+        })
+    );
+    assert_eq!(
+        service.owner_pane(&item.id, "local").await.as_deref(),
+        Some("wF:p5")
+    );
+    let kept = service.read(|store| store.item(&item.id).cloned()).unwrap();
+    assert_eq!(kept.owner.unwrap().session, "desktop/w4G:p1");
     kit.fake.offline.lock().unwrap().clear();
     // An owner on the desktop that runs takes them there.
+    assert_eq!(
+        service.owner_route(&item.id).await,
+        Some(OwnerRoute::Pane {
+            connection_id: "desktop".into(),
+            pane_id: "w4G:p1".into(),
+            note: None,
+        })
+    );
+    assert_eq!(
+        service.owner_pane(&item.id, "desktop").await.as_deref(),
+        Some("w4G:p1")
+    );
+    // The coordinator's machine away and the owner's pane gone: they
+    // wait, saying why.
     kit.fake
         .panes
         .as_ref()
         .unwrap()
         .lock()
         .unwrap()
-        .push(pane("w4G:p1", None, None));
+        .retain(|pane| pane.pane_id != "w4G:p1");
+    kit.fake.offline.lock().unwrap().push("local".into());
+    assert_eq!(
+        service.owner_route(&item.id).await,
+        Some(OwnerRoute::Waiting(Some(
+            "the owner's session (desktop/w4G:p1) is gone and the coordinator's machine (local) is offline; they go when it is back, or give the item an owner that runs".into()
+        )))
+    );
+    // The Mac back: the coordinator takes the item of the gone owner, and
+    // is told so with its comments.
+    kit.fake.offline.lock().unwrap().clear();
+    let note = "This item was desktop/w4G:p1's, whose session is gone: as the project's coordinator, it came to you with its comments and is yours now (keep it, or give it to a session that runs).";
     assert_eq!(
         service.owner_route(&item.id).await,
         Some(OwnerRoute::Pane {
-            connection_id: "desktop".into(),
-            pane_id: "w4G:p1".into()
+            connection_id: "local".into(),
+            pane_id: "wF:p5".into(),
+            note: Some(note.into()),
+        })
+    );
+    let taken = service.read(|store| store.item(&item.id).cloned()).unwrap();
+    assert_eq!(taken.owner.unwrap().session, "local/wF:p5");
+    // Its own now: still told for a while, whichever call asks first.
+    assert_eq!(
+        service.owner_route(&item.id).await,
+        Some(OwnerRoute::Pane {
+            connection_id: "local".into(),
+            pane_id: "wF:p5".into(),
+            note: Some(note.into()),
+        })
+    );
+    tokio::time::advance(Duration::from_millis(61 * 60_000)).await;
+    assert_eq!(
+        service.owner_route(&item.id).await,
+        Some(OwnerRoute::Pane {
+            connection_id: "local".into(),
+            pane_id: "wF:p5".into(),
+            note: None,
         })
     );
     // Nobody's item in a project without a coordinator: None, as before.
@@ -3608,6 +3660,63 @@ async fn an_item_s_comments_go_to_its_owner_or_coordinator_on_any_connection_and
         Some(OwnerRoute::Waiting(None))
     );
     assert_eq!(service.owner_route("zzzzzzzz").await, None);
+}
+
+fn removed(id: &str, cwd: &str) -> Pane {
+    pane(id, None, Some(&format!("{cwd} (deleted)")))
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_owner_whose_folder_was_removed_hands_its_item_to_the_coordinator_with_its_comments() {
+    // gst2-control-task's worktree was removed; its pane stays in Herdr.
+    let kit = setup_with(|fake| {
+        fake.panes = Some(Mutex::new(vec![
+            removed("w17:pJ", "/gst/2.0/gst2-control-task"),
+            pane("w32:p1", None, Some("/gst/2.0")),
+        ]))
+    });
+    let service = &kit.service;
+    service
+        .project_set(&p(json!({"name": "gst2"})), &user())
+        .await
+        .unwrap();
+    let item = service
+        .add(
+            &p(json!({"project": "gst2", "title": "Control task", "state": "doing", "owner": "desktop/w17:pJ"})),
+            &user(),
+        )
+        .await
+        .unwrap();
+    // No coordinator: the comments wait, saying why, and the owner stays.
+    assert_eq!(
+        service.owner_route(&item.id).await,
+        Some(OwnerRoute::Waiting(Some(
+            "the owner's session (desktop/w17:pJ) cannot start: its session's folder was removed (/gst/2.0/gst2-control-task) and the project has no coordinator; give the item an owner that runs (or the project a coordinator)".into()
+        )))
+    );
+    // With a coordinator that runs: it takes the comments and the item.
+    service
+        .project_set(
+            &p(json!({"name": "gst2", "coordinator": "desktop/w32:p1"})),
+            &user(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        service.owner_route(&item.id).await,
+        Some(OwnerRoute::Pane {
+            connection_id: "desktop".into(),
+            pane_id: "w32:p1".into(),
+            note: Some("This item was desktop/w17:pJ's, whose folder was removed (/gst/2.0/gst2-control-task): as the project's coordinator, it came to you with its comments and is yours now (keep it, or give it to a session that runs).".into()),
+        })
+    );
+    let taken = service.read(|store| store.item(&item.id).cloned()).unwrap();
+    assert_eq!(taken.owner.unwrap().session, "desktop/w32:p1");
+    assert_eq!(taken.state, "doing");
+    let logs = kit.fake.logs.lock().unwrap().clone();
+    assert_eq!(logs.len(), 1);
+    assert_eq!(logs[0].1["from"], json!("desktop/w17:pJ"));
+    assert_eq!(logs[0].1["to"], json!("desktop/w32:p1"));
 }
 
 #[tokio::test(start_paused = true)]
@@ -4435,4 +4544,89 @@ async fn steps_are_part_of_their_feature_needs_are_shown_and_a_loop_through_eith
         listed["item"]["links"][0]["text"],
         format!("needs {}", &feature.id[..8])
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_sweep_gives_live_items_of_removed_folders_to_their_coordinator_and_logs_each() {
+    let kit = setup_with(|fake| {
+        fake.panes = Some(Mutex::new(vec![
+            removed("w17:pJ", "/gst/2.0/gst2-control-task"),
+            removed("w1F:p2", "/clients/iga-183"),
+            pane("w32:p1", None, Some("/gst/2.0")),
+            pane("w36:p1", None, Some("/gst/2.0/gst2-video")),
+        ]))
+    });
+    let service = &kit.service;
+    service
+        .project_set(
+            &p(json!({"name": "gst2", "coordinator": "desktop/w32:p1"})),
+            &user(),
+        )
+        .await
+        .unwrap();
+    service
+        .project_set(&p(json!({"name": "sequence"})), &user())
+        .await
+        .unwrap();
+    let add = |title: &str, project: &str, owner: &str| {
+        p(json!({"project": project, "title": title, "state": "open", "owner": owner}))
+    };
+    let live = service
+        .add(&add("Control task", "gst2", "desktop/w17:pJ"), &user())
+        .await
+        .unwrap();
+    let done = service
+        .add(&add("Old step", "gst2", "desktop/w17:pJ"), &user())
+        .await
+        .unwrap();
+    service
+        .update(&p(json!({"item": done.id, "state": "done"})), &user())
+        .await
+        .unwrap();
+    let running = service
+        .add(&add("Video", "gst2", "desktop/w36:p1"), &user())
+        .await
+        .unwrap();
+    // No coordinator to give it to: it stays.
+    let orphan = service
+        .add(&add("IGA-183", "sequence", "desktop/w1F:p2"), &user())
+        .await
+        .unwrap();
+    let moved = service.sweep_removed_owners().await;
+    assert_eq!(
+        moved,
+        vec![(
+            live.id.clone(),
+            "desktop/w17:pJ".to_owned(),
+            "desktop/w32:p1".to_owned()
+        )]
+    );
+    let owner = |id: &str| {
+        service
+            .read(|store| store.item(id).cloned())
+            .unwrap()
+            .owner
+            .unwrap()
+            .session
+    };
+    assert_eq!(owner(&live.id), "desktop/w32:p1");
+    assert_eq!(owner(&done.id), "desktop/w17:pJ");
+    assert_eq!(owner(&running.id), "desktop/w36:p1");
+    assert_eq!(owner(&orphan.id), "desktop/w1F:p2");
+    let logs = kit.fake.logs.lock().unwrap().clone();
+    assert_eq!(logs.len(), 1);
+    assert_eq!(logs[0].1["item"], json!(live.id));
+    assert_eq!(
+        logs[0].1["why"],
+        json!("folder was removed (/gst/2.0/gst2-control-task)")
+    );
+    // The item's history says who took it and why.
+    assert_eq!(
+        kit.pushes().last().unwrap().summary.as_deref(),
+        Some(
+            "The coordinator took \"Control task\" from desktop/w17:pJ, whose folder was removed (/gst/2.0/gst2-control-task)"
+        )
+    );
+    // A second sweep moves nothing.
+    assert!(service.sweep_removed_owners().await.is_empty());
 }

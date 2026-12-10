@@ -2679,7 +2679,11 @@ An item you add without an owner (any state but For you) goes to the
 project's **coordinator** session: it owns the item, and the item is
 told to it as your comments are (the title, the description, the images),
 so that it picks the work up; so is an item reopened with no owner, and a
-comment on an item whose owner session is gone. A For you item of yours
+comment on an item whose owner session is gone or cannot start again
+because its folder was removed: the coordinator then owns the item, told
+whose it was and why. Live items whose owner's folder was removed go to
+the coordinator by themselves too. With no coordinator that runs, the
+comments wait and the item says why, with no Retry. A For you item of yours
 with no owner is a note for you alone. An agent sets a project's
 coordinator with `work_project` (`coordinator: CONNECTION/PANE`), and its
 parent project (`parent`), when you ask.

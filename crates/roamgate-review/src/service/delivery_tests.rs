@@ -1245,12 +1245,15 @@ async fn a_work_items_comments_wait_saying_why_and_go_to_its_owner_on_another_co
         )
     );
     assert!(delivery.prompts().is_empty());
-    // A new owner runs on the desktop: the waiting comment goes there by
-    // itself, though the review's connection is still `local`.
+    // The coordinator runs on the desktop and took the item of the gone
+    // owner: the waiting comment goes there by itself, though the review's
+    // connection is still `local`, saying first whose item it was.
+    let note = "This item was desktop/w4G:p1's, whose session is gone: as the project's coordinator, it came to you with its comments and is yours now (keep it, or give it to a session that runs).";
     *routes.lock().unwrap() = Some(WorkRoute {
         connection_id: Some("desktop".into()),
         pane_id: Some("w9:p1".into()),
         waiting: None,
+        note: Some(note.into()),
     });
     until(|| !delivery.prompts().is_empty()).await;
     assert_eq!(delivery.panes(), vec!["w9:p1"]);
@@ -1259,6 +1262,12 @@ async fn a_work_items_comments_wait_saying_why_and_go_to_its_owner_on_another_co
         vec!["desktop"]
     );
     assert!(delivery.prompts()[0].contains("porque no funciona"));
+    let first = delivery.prompts()[0]
+        .lines()
+        .find(|line| line.contains("This item was"))
+        .map(str::to_owned);
+    assert_eq!(first.as_deref(), Some(note));
+    assert!(delivery.prompts()[0].find(note) < delivery.prompts()[0].find("porque no funciona"));
     until(|| delivery.session(&session.id).delivery_error.is_none()).await;
     assert_eq!(delivery.session(&session.id).connection_id, "local");
 }

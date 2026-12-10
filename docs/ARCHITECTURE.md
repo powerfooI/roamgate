@@ -2520,12 +2520,17 @@ description?}`). Its agent session is `work:<item id>`, resolved by
 `sessionPane` (`ownerPane`, async) to the owner's pane when the owner is
 on the review's connection and its pane is still listed, else to the
 project's coordinator's pane on that connection (an item nobody owns,
-For you ones too, and one whose owner's pane is gone; an item nobody owns
-becomes the coordinator's then, an owner whose pane is gone keeps its
-item), else the comments
-wait with `WORK_NO_OWNER`, which says to give the item an owner that runs,
-and go once an owner or the coordinator runs (the review service's search
-and its Retry). The delivered
+For you ones too, one whose owner's pane is gone or whose folder was
+removed, Herdr's cwd `<path> (deleted)`, and one whose owner's machine is
+offline; the coordinator becomes the owner of the first three, said in
+the item's history, and its prompts say first whose item it was and why
+it came, for an hour; an owner whose machine is offline keeps its item),
+else the comments wait with `WORK_NO_OWNER` or `WORK_WAITING_PREFIX` and
+why (no Retry is offered for them), and go once an owner or the
+coordinator runs (the review service's search). The board's checks, at
+the start and every 10 minutes, also give each live item owned by a
+session whose folder was removed to its project's coordinator when it
+runs, logging each move. The delivered
 prompt names the item and the `work_*` tools. A thread on a comment of
 another thread (an answer to that comment, or to words of it) adds
 `message: {thread, comment, quote?}` to the item's anchor (`quote` is
