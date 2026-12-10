@@ -441,6 +441,8 @@ shared/work.test.ts	a link's checkouts, in order: its own root (on the connectio
 shared/work.test.ts	done when: doing and open items go done when their commit lands; verify and for you only record it	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
 shared/work.test.ts	an item's open questions: the agent's unresolved threads on parts of its description	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
 shared/work.test.ts	a description with a heading reads as a document	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
+shared/work.test.ts	relations: a feature's steps and progress, what an item needs and what needs it; links to itself or off the board count for nothing	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
+shared/work.test.ts	part and needs links in words	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
 shared/workspaceTree.test.ts	moves a workspace into another, across connections	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
 shared/workspaceTree.test.ts	groups nest at any depth and order their children	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
 shared/workspaceTree.test.ts	moving out returns a workspace to its usual place	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate

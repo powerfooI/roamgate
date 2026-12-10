@@ -11,7 +11,8 @@ use roamgate_claude::{ToolCallError, table};
 use crate::model::{By, REVIEW_USER, ReviewThread, WorkDoneRule, WorkItem, WorkProject};
 use crate::service::{Boards, CallSubagent, WorkAdded, WorkMeta, WorkService};
 use crate::shared::{
-    describe_work_link, describe_work_owner, work_ask_of, work_description_thread, work_done_when,
+    WorkRelations, describe_work_link, describe_work_owner, work_ask_of, work_description_thread,
+    work_done_when, work_relations,
 };
 use crate::store::{Params, WorkError, WorkResult};
 use crate::text::slice_utf16;
@@ -334,8 +335,67 @@ async fn added_line(service: &WorkService, added: &WorkAdded) -> WorkResult<Valu
 }
 
 fn line_of(service: &WorkService, item: &WorkItem) -> Value {
-    let project = service.read(|store| store.project(&item.project).cloned());
-    item_line(item, project.as_ref())
+    lines_of(service, std::slice::from_ref(item))
+        .pop()
+        .unwrap_or(Value::Null)
+}
+
+/// Items as the tools list them, each with its relations to the others
+/// (`relations_line`).
+fn lines_of(service: &WorkService, items: &[WorkItem]) -> Vec<Value> {
+    service.read(|store| {
+        let relations = work_relations(store.items());
+        items
+            .iter()
+            .map(|item| {
+                let project = store.project(&item.project);
+                let mut line = item_line(item, project);
+                if let (Some(relations), Value::Object(out)) = (relations.get(&item.id), &mut line)
+                {
+                    relations_line(relations, store.items(), out);
+                }
+                line
+            })
+            .collect()
+    })
+}
+
+/// An item's relations as the tools list them: `part_of` (the items it
+/// is a step of), `steps` (its steps, with how many are done and wait on
+/// the user), `needs` (the items it needs, `blocked` while one is not
+/// done) and `needed_by`, each item by id, title and state.
+pub fn relations_line(relations: &WorkRelations, items: &[WorkItem], out: &mut Map<String, Value>) {
+    let named = |ids: &[String]| -> Value {
+        Value::Array(
+            ids.iter()
+                .filter_map(|id| items.iter().find(|item| &item.id == id))
+                .map(|item| json!({"id": item.id, "title": item.title, "state": item.state}))
+                .collect(),
+        )
+    };
+    if !relations.part_of.is_empty() {
+        out.insert("part_of".into(), named(&relations.part_of));
+    }
+    if !relations.steps.is_empty() {
+        out.insert(
+            "steps".into(),
+            json!({
+                "done": relations.steps_done,
+                "total": relations.steps.len(),
+                "for_you": relations.steps_for_you,
+                "items": named(&relations.steps),
+            }),
+        );
+    }
+    if !relations.needs.is_empty() {
+        out.insert("needs".into(), named(&relations.needs));
+        if relations.needs_open > 0 {
+            out.insert("blocked".into(), json!(true));
+        }
+    }
+    if !relations.needed_by.is_empty() {
+        out.insert("needed_by".into(), named(&relations.needed_by));
+    }
 }
 
 /// One of the board's tools for an agent session: `caller` names it in
@@ -416,13 +476,7 @@ pub async fn work_tool(
             out.insert("count".into(), json!(items.len()));
             out.insert(
                 "items".into(),
-                Value::Array(
-                    items
-                        .iter()
-                        .take(200)
-                        .map(|item| line_of(service, item))
-                        .collect(),
-                ),
+                Value::Array(lines_of(service, &items[..items.len().min(200)])),
             );
             if items.len() > 200 {
                 out.insert(

@@ -13,8 +13,9 @@ pub const WORK_ASK_STATES: [&str; 2] = ["you", "verify"];
 /// The states a landing makes done by itself.
 pub const WORK_LANDING_DONE_STATES: [&str; 2] = ["doing", "open"];
 
-pub const WORK_LINK_KINDS: [&str; 10] = [
-    "review", "effort", "pr", "commit", "branch", "decision", "file", "item", "deploy", "chat",
+pub const WORK_LINK_KINDS: [&str; 11] = [
+    "review", "effort", "pr", "commit", "branch", "decision", "file", "item", "part", "deploy",
+    "chat",
 ];
 
 /// WORK_LIMITS.
@@ -153,7 +154,13 @@ pub enum WorkLink {
         #[serde(skip_serializing_if = "Option::is_none")]
         label: Option<String>,
     },
+    /// Another item this one needs: it can't finish, or would redo work,
+    /// until that one lands.
     Item {
+        id: String,
+    },
+    /// The item this one is a step of (its feature); several are allowed.
+    Part {
         id: String,
     },
     Deploy {
@@ -181,6 +188,7 @@ impl WorkLink {
             Self::Decision { .. } => "decision",
             Self::File { .. } => "file",
             Self::Item { .. } => "item",
+            Self::Part { .. } => "part",
             Self::Deploy { .. } => "deploy",
             Self::Chat { .. } => "chat",
         }

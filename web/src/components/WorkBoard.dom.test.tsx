@@ -2624,10 +2624,13 @@ if (
       expect(button("Keys (?)")).toBeNull();
       expect(view.header.querySelector(".work-head-more")).toBeNull();
       const more = () => view.moreItems() ?? [];
-      // Share too: the row keeps Switch workspace.
+      // Share too: the row keeps Switch workspace; the By feature view and
+      // the Needs arrows are switched there.
       expect(more().map((item) => item.label)).toEqual([
         "Previous card",
         "Next card",
+        "By feature",
+        "Show links",
         "Share the board",
         "Read again",
         "Keys",
@@ -2988,6 +2991,202 @@ if (
       await view.unmount();
       delete (bridge as unknown as Record<string, unknown>).nodeOutbox;
       bridge.onNodeOutbox = onNodeOutbox;
+    }
+  });
+
+  test("steps nest in their feature's card (progress, for you, opened in place), dimmed elsewhere; needs show on cards, in the detail's sections, By feature and as arrows", async () => {
+    localStorage.clear();
+    sessionStorage.clear();
+    calls.length = 0;
+    const kept = board.items;
+    // "Demux" (doing) has three steps: one doing (folded in its card), one
+    // for you (full strength there) and one open (a dimmed copy); "Audio"
+    // needs Demux, "Docs" needed "Text" (done).
+    const F = "8100000000000000";
+    const part = (id: string) => ({ kind: "part", id });
+    const needs = (id: string) => ({ kind: "item", id });
+    board.items = [
+      item(F, "gst2", "doing", [], { title: "Demux" }),
+      item("8200000000000000", "gst2", "doing", [], {
+        title: "Rebase demux",
+        links: [part(F)],
+      }),
+      item("8300000000000000", "gst2", "you", [], {
+        title: "Choose the buffer model",
+        links: [part(F)],
+      }),
+      item("8400000000000000", "gst2", "open", [], {
+        title: "Land the trait",
+        links: [part(F)],
+      }),
+      item("8500000000000000", "gst2", "open", [], {
+        title: "Audio",
+        links: [needs(F)],
+      }),
+      item("8600000000000000", "gst2", "done", [], { title: "Text" }),
+      item("8700000000000000", "gst2", "open", [], {
+        title: "Docs",
+        links: [needs("8600000000000000")],
+      }),
+    ] as typeof board.items;
+    const view = await mount();
+    const at = (id: string) =>
+      view.panel.querySelector<HTMLElement>(`[data-work-item="${id}"]`);
+    try {
+      // The feature's card: its bar, 0/3 done, 1 for you, 1 needs this.
+      const feature = at(F)!;
+      expect(feature.querySelector(".work-progress-count")?.textContent).toBe(
+        "0/3 done",
+      );
+      expect(feature.querySelector(".work-steps-you")?.textContent).toBe(
+        "1 for you",
+      );
+      expect(feature.querySelector(".work-needed-by")?.textContent).toBe(
+        "\u2192 1 needs this",
+      );
+      // The step in its feature's column folds in its card; the one for
+      // you keeps full strength; the open one is a dimmed copy.
+      expect(at("8200000000000000")).toBeNull();
+      const copy = (id: string) =>
+        at(id)?.closest(".work-card")?.classList.contains("is-copy");
+      expect(copy("8300000000000000")).toBe(false);
+      expect(copy("8400000000000000")).toBe(true);
+      expect(
+        at("8400000000000000")?.querySelector(".work-part-of")?.textContent,
+      ).toContain("Demux");
+      // Opened in place: its steps, live first.
+      await view.click(feature.querySelector(".work-steps-toggle"));
+      expect(
+        [...at(F)!.querySelectorAll<HTMLElement>("[data-work-step]")].map(
+          (row) => row.querySelector(".work-step-title")?.textContent,
+        ),
+      ).toEqual(["Rebase demux", "Choose the buffer model", "Land the trait"]);
+      // A card that needs another: the line and the blocked mark; once
+      // what it needed is done, a quiet line and no mark. Its links are
+      // not chips.
+      const audio = at("8500000000000000")!;
+      expect(audio.querySelector(".work-needs")?.textContent).toBe(
+        "\u2190 needs Demux (doing)",
+      );
+      expect(audio.querySelector(".work-blocked")).not.toBeNull();
+      expect(audio.querySelector(".work-link-chips")).toBeNull();
+      const docs = at("8700000000000000")!;
+      expect(docs.querySelector(".work-needs.is-met")?.textContent).toBe(
+        "\u2713 needed Text (done)",
+      );
+      expect(docs.querySelector(".work-blocked")).toBeNull();
+      // A step's feature name opens the feature.
+      await view.click(
+        at("8400000000000000")!.querySelector(".work-relation-name"),
+      );
+      const detail = () =>
+        view.panel.querySelector<HTMLElement>("[data-work-detail]");
+      expect(detail()?.dataset.workDetail).toBe(F);
+      const section = (name: string) =>
+        view.panel.querySelector<HTMLElement>(`section[aria-label="${name}"]`);
+      const rows = (name: string) =>
+        [
+          ...(section(name)?.querySelectorAll<HTMLElement>(
+            "[data-work-item]",
+          ) ?? []),
+        ].map((row) => row.dataset.workItem);
+      expect(rows("Steps")).toEqual([
+        "8200000000000000",
+        "8300000000000000",
+        "8400000000000000",
+      ]);
+      expect(rows("Needed by")).toEqual(["8500000000000000"]);
+      expect(section("Needs")?.querySelector("[data-work-item]")).toBeNull();
+      // A row's state is on it; its Remove drops the step's part link.
+      expect(
+        section("Steps")
+          ?.querySelector(".assistant-task-state")
+          ?.textContent?.toLowerCase(),
+      ).toBe("doing");
+      await view.click(
+        [...section("Steps")!.querySelectorAll("button")].find(
+          (button) =>
+            button.getAttribute("aria-label") ===
+            '"Rebase demux" is no longer a step of this',
+        )!,
+      );
+      expect(calls[calls.length - 1]).toEqual([
+        "update",
+        {
+          item: "8200000000000000",
+          remove_links: [{ kind: "part", id: F }],
+        },
+      ]);
+      // Needs...: another item of the board, found by its words.
+      await view.click(
+        [...section("Needs")!.querySelectorAll("button")].find((button) =>
+          button.textContent?.includes("Needs"),
+        )!,
+      );
+      await view.type(
+        section("Needs")!.querySelector<HTMLInputElement>("input")!,
+        "text",
+      );
+      await view.click(
+        section("Needs")!.querySelector(".work-need-choices button"),
+      );
+      expect(calls[calls.length - 1]).toEqual([
+        "update",
+        { item: F, add_links: [{ kind: "item", id: "8600000000000000" }] },
+      ]);
+      // + Add a step: the add form, the item made part of this one.
+      await view.click(
+        [...section("Steps")!.querySelectorAll("button")].find((button) =>
+          button.textContent?.includes("Add a step"),
+        )!,
+      );
+      expect(view.text(".work-add h3")).toBe('New step of "Demux"');
+      const box = view.panel.querySelector<HTMLTextAreaElement>(
+        'textarea[aria-label="What needs doing"]',
+      )!;
+      await view.type(box, "Port the probe");
+      await view.click(
+        view.panel.querySelector('.work-add button[type="submit"]'),
+      );
+      const added = calls.find(([method]) => method === "add")!;
+      expect(added[1].project).toBe("gst2");
+      expect(added[1].links).toEqual([{ kind: "part", id: F }]);
+      // Back on the board: By feature, then Show links.
+      await view.key("Escape");
+      await view.key("Escape");
+      board.items = board.items.filter(
+        (each) => each.id !== "3300000000000000",
+      );
+      await view.click(
+        view.panel.querySelector('button[aria-label="By feature"]'),
+      );
+      const lanes = [
+        ...view.panel.querySelectorAll<HTMLElement>(".work-lane:not(.is-head)"),
+      ];
+      expect(
+        lanes.map(
+          (lane) =>
+            lane.querySelector(".work-lane-feature strong")?.textContent,
+        ),
+      ).toEqual(["Demux", "Other"]);
+      expect(
+        [...lanes[0]!.querySelectorAll<HTMLElement>("[data-work-item]")].map(
+          (card) => card.dataset.workItem,
+        ),
+      ).toEqual(["8300000000000000", "8200000000000000", "8400000000000000"]);
+      expect(localStorage.getItem("roamgate:workBoardLayout")).toBe("lanes");
+      expect(view.panel.querySelector(".work-need-arrows")).toBeNull();
+      await view.click(
+        view.panel.querySelector('button[aria-label="Show links"]'),
+      );
+      expect(
+        [
+          ...view.panel.querySelectorAll<SVGPathElement>("[data-work-arrow]"),
+        ].map((path) => path.dataset.workArrow),
+      ).toEqual([`${F}>8500000000000000`, "8600000000000000>8700000000000000"]);
+    } finally {
+      board.items = kept;
+      await view.unmount();
     }
   });
 }

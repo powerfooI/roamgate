@@ -651,7 +651,8 @@ pub fn describe_work_link(link: &WorkLink) -> String {
                 .map(|line| format!(":{line}"))
                 .unwrap_or_default()
         ),
-        WorkLink::Item { id } => format!("after {}", short(id, 8)),
+        WorkLink::Item { id } => format!("needs {}", short(id, 8)),
+        WorkLink::Part { id } => format!("part of {}", short(id, 8)),
         WorkLink::Deploy { sha, branch } => {
             let branch = branch.as_deref().filter(|branch| !branch.is_empty());
             if sha == "decision" {
@@ -910,6 +911,121 @@ pub fn work_file_link_name(path: &str, label: Option<&str>) -> String {
         .next()
         .unwrap_or(path)
         .to_owned()
+}
+
+/// `WorkRelations`: an item's relations to the other items of the board
+/// (the items it is part of and its steps, the items it needs and those
+/// that need it), ids in the board's order.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkRelations {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub part_of: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<String>,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub steps_done: u64,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub steps_for_you: u64,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub needs: Vec<String>,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub needs_open: u64,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub needed_by: Vec<String>,
+}
+
+fn is_zero(count: &u64) -> bool {
+    *count == 0
+}
+
+fn push_once(list: &mut Vec<String>, id: &str) -> bool {
+    if list.iter().any(|each| each == id) {
+        return false;
+    }
+    list.push(id.to_owned());
+    true
+}
+
+/// `workRelations`: every item's relations, by id; an item with none is
+/// left out, a link to an item not on the board counts for nothing.
+pub fn work_relations(items: &[WorkItem]) -> std::collections::BTreeMap<String, WorkRelations> {
+    let by_id: std::collections::HashMap<&str, &WorkItem> =
+        items.iter().map(|item| (item.id.as_str(), item)).collect();
+    let mut out: std::collections::BTreeMap<String, WorkRelations> = Default::default();
+    for item in items {
+        for link in &item.links {
+            let (id, part) = match link {
+                WorkLink::Part { id } => (id, true),
+                WorkLink::Item { id } => (id, false),
+                _ => continue,
+            };
+            let Some(other) = by_id.get(id.as_str()).filter(|other| other.id != item.id) else {
+                continue;
+            };
+            if part {
+                push_once(
+                    &mut out.entry(item.id.clone()).or_default().part_of,
+                    &other.id,
+                );
+                let theirs = out.entry(other.id.clone()).or_default();
+                if !push_once(&mut theirs.steps, &item.id) {
+                    continue;
+                }
+                if item.state == "done" {
+                    theirs.steps_done += 1;
+                }
+                if item.state == "you" {
+                    theirs.steps_for_you += 1;
+                }
+            } else {
+                let mine = out.entry(item.id.clone()).or_default();
+                if !push_once(&mut mine.needs, &other.id) {
+                    continue;
+                }
+                if other.state != "done" {
+                    mine.needs_open += 1;
+                }
+                push_once(
+                    &mut out.entry(other.id.clone()).or_default().needed_by,
+                    &item.id,
+                );
+            }
+        }
+    }
+    out
+}
+
+/// The items an item's links of a relation lead to, through the others,
+/// with `item`'s links taken as `links`: whether `item` is among them (a
+/// cycle). `part`: the part-of relation, else the needs one.
+pub fn work_relation_cycle(items: &[WorkItem], item: &str, links: &[WorkLink], part: bool) -> bool {
+    let targets = |links: &[WorkLink]| -> Vec<String> {
+        links
+            .iter()
+            .filter_map(|link| match link {
+                WorkLink::Part { id } if part => Some(id.clone()),
+                WorkLink::Item { id } if !part => Some(id.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    let by_id: std::collections::HashMap<&str, &WorkItem> =
+        items.iter().map(|each| (each.id.as_str(), each)).collect();
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut next = targets(links);
+    while let Some(id) = next.pop() {
+        if id == item {
+            return true;
+        }
+        if !seen.insert(id.clone()) {
+            continue;
+        }
+        if let Some(each) = by_id.get(id.as_str()) {
+            next.extend(targets(&each.links));
+        }
+    }
+    false
 }
 
 #[cfg(test)]
@@ -1195,6 +1311,10 @@ mod vector_tests {
                     it["path"].as_str().unwrap(),
                     it["label"].as_str()
                 ))
+            }
+            "work.workRelations" => {
+                let items: Vec<WorkItem> = arg(0).as_array().unwrap().iter().map(item).collect();
+                json!(work_relations(&items))
             }
             other => panic!("no Rust function for {other}"),
         }

@@ -222,12 +222,16 @@ pub fn parse_work_link(value: &Value) -> WorkResult<WorkLink> {
             id: text(get("id"), "link.id", 40)?,
         },
         "file" => parse_work_file_link(value)?,
-        "item" => {
-            let id = text(get("id"), "link.id", 64)?;
+        "item" | "part" => {
+            let id = text(get("id"), "link.id", 64)?.to_lowercase();
             if !is_work_id(&id) {
                 return Err(WorkError::invalid("link.id must be an item id"));
             }
-            WorkLink::Item { id }
+            if kind == "part" {
+                WorkLink::Part { id }
+            } else {
+                WorkLink::Item { id }
+            }
         }
         "deploy" => {
             let sha = text(get("sha"), "link.sha", 64)?.to_lowercase();
@@ -349,6 +353,7 @@ pub fn work_link_key(link: &WorkLink) -> String {
             line.map(|line| line.to_string()).unwrap_or_default()
         ),
         WorkLink::Item { id } => format!("item:{id}"),
+        WorkLink::Part { id } => format!("part:{id}"),
         WorkLink::Deploy { sha, .. } => format!("deploy:{sha}"),
         WorkLink::Chat {
             session,

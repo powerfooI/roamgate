@@ -306,7 +306,16 @@ commit, a decision of an RFC or plan, a file). Link the plan, doc or RFC
 you write for an item, or point the user to, as a `file` link (`{"kind":
 "file", "path": "plans/x.md", "root": "/abs/checkout", "line": 12}`; a
 relative path without root is looked for in the project's checkouts): its
-card shows the file and one tap opens it in Files, rendered:
+card shows the file and one tap opens it in Files, rendered. Two links
+relate items. A bounded step of a bigger item (a rebase, a fix, a landing
+of a feature) is `part` of it: `{"kind": "part", "id": "FEATURE"}` on the
+step; a step may be part of several items, and the feature's card counts
+its steps' progress. An item that can't finish, or would redo work, until
+another lands (it reuses that one's code) but is not a step of it
+`needs` it: `{"kind": "item", "id": "OTHER"}`. A link that would make an
+item part of itself, or need itself, through others is refused;
+`work_list` gives each item's `part_of`, `steps`, `needs` (`blocked`
+while one is not done) and `needed_by`:
 
     roamgate-review work work_list '{"open": true}'
     roamgate-review work work_add '{"title": "Fold a reviewed chunk again", "state": "doing", "tags": ["reviews"], "owner": {"session": "desktop/w35:p1"}, "links": [{"kind": "review", "id": "d22a2f86", "thread": "b057f8a2"}]}'

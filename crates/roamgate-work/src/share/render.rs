@@ -319,14 +319,21 @@ fn link_html(
         WorkLink::Pr { url } if url.starts_with("https://") => {
             format!("<a href=\"{0}\">{0}</a>", escape(url))
         }
-        WorkLink::Item { id } => match shared.get(id.as_str()) {
-            Some(item) => format!(
-                "after <a href=\"{}.html\">{}</a>",
-                escape(id),
-                escape(&cleaner.text(&item.title))
-            ),
-            None => "after an item not on this board".to_owned(),
-        },
+        WorkLink::Item { id } | WorkLink::Part { id } => {
+            let words = if matches!(link, WorkLink::Part { .. }) {
+                "Part of"
+            } else {
+                "Needs"
+            };
+            match shared.get(id.as_str()) {
+                Some(item) => format!(
+                    "{words} <a href=\"{}.html\">{}</a>",
+                    escape(id),
+                    escape(&cleaner.text(&item.title))
+                ),
+                None => format!("{words} an item not on this board"),
+            }
+        }
         other => escape(&describe_work_link(other)),
     }
 }
@@ -609,7 +616,7 @@ mod tests {
         assert!(page.contains("rfcs/x.md"));
         assert!(page.contains("{&quot;") || page.contains("{\"0054\":\"aaaa000000000001.html\"}"));
         assert!(
-            page.contains("after <a href=\"aaaa000000000002.html\">Core &lt;caps&gt; event</a>")
+            page.contains("Needs <a href=\"aaaa000000000002.html\">Core &lt;caps&gt; event</a>")
         );
         assert!(page.contains("file gst2-video.md"));
         assert!(page.contains("Waiting on the owner:</strong> Answer D1 on an agent session"));

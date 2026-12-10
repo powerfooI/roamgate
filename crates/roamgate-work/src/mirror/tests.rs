@@ -391,7 +391,7 @@ async fn items_become_issues_labelled_closed_when_done_and_written_again_when_ch
     assert!(body.contains("**Waiting on the owner:** Which codec first?"));
     assert!(body.contains("**Answers:** H.264 · AV1"));
     // The first item's issue was made before: it is named.
-    assert!(body.contains("- after #1"), "{body}");
+    assert!(body.contains("- Needs #1"), "{body}");
     assert!(body.contains("rfcs/0054.md"), "{body}");
     assert!(!body.contains("/var/home"), "{body}");
 
@@ -657,6 +657,7 @@ fn an_issue_leaves_out_what_only_means_something_in_roamgate() {
                 url: "https://gitlab.freedesktop.org/x/y/-/merge_requests/3".into(),
             },
             WorkLink::Item { id: "i9".into() },
+            WorkLink::Part { id: "i8".into() },
         ],
         created_at: "2026-12-10T10:00:00.000Z".into(),
         updated_at: "2026-12-10T10:00:00.000Z".into(),
@@ -685,5 +686,14 @@ fn an_issue_leaves_out_what_only_means_something_in_roamgate() {
         "{body}"
     );
     assert!(body.contains("- https://gitlab.freedesktop.org/x/y/-/merge_requests/3"));
-    assert!(body.contains("- after an item not mirrored"));
+    assert!(body.contains("- Needs an item not mirrored"));
+    assert!(body.contains("- Part of an item not mirrored"));
+    let numbered = issue_of(
+        &item,
+        None,
+        &HashMap::from([("i9".to_owned(), 4), ("i8".to_owned(), 2)]),
+        &cleaner(),
+    );
+    assert!(numbered.body.contains("- Needs #4"), "{}", numbered.body);
+    assert!(numbered.body.contains("- Part of #2"), "{}", numbered.body);
 }

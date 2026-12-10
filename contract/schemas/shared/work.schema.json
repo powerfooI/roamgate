@@ -20,6 +20,13 @@
           },
           "maxItems": 2000
         },
+        "relations": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/WorkRelations"
+          },
+          "description": "Each item's relations to the others (workRelations), by its id; an item with none is left out."
+        },
         "deployed": {
           "type": "string",
           "description": "The deployed build, when known (the Roamgate project's rule)."
@@ -309,6 +316,20 @@
           "properties": {
             "kind": {
               "type": "string",
+              "const": "part"
+            },
+            "id": {
+              "type": "string"
+            }
+          },
+          "required": ["kind", "id"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
               "const": "deploy"
             },
             "sha": {
@@ -375,6 +396,7 @@
         "commit",
         "file",
         "decision",
+        "part",
         "item",
         "deploy",
         "chat"
@@ -607,6 +629,53 @@
     "WorkPushKind": {
       "type": "string",
       "enum": ["items", "projects", "item"]
+    },
+    "WorkRelations": {
+      "type": "object",
+      "properties": {
+        "partOf": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The items it is a step of (its `part` links)."
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The items part of it: its steps."
+        },
+        "stepsDone": {
+          "type": "number",
+          "description": "How many of its steps are done."
+        },
+        "stepsForYou": {
+          "type": "number",
+          "description": "How many of its steps wait on the user (For you)."
+        },
+        "needs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The items it needs (its `item` links)."
+        },
+        "needsOpen": {
+          "type": "number",
+          "description": "How many of the items it needs are not done yet."
+        },
+        "neededBy": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The items that need it."
+        }
+      },
+      "additionalProperties": false,
+      "description": "An item's relations to the other items of the board: the items it is part of and those part of it (its steps, with how many are done and how many wait on the user), the items it needs (how many are not done yet: blocked while some are) and those that need it. Ids in the board's order; a link to an item not on the board counts for nothing."
     },
     "WorkRoot": {
       "type": "object",

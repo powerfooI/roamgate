@@ -26,7 +26,8 @@
 //! `${ADDRESS}`, `${FAKE_HTTP}`, `${REPO}`, `${SERVER_BIN}`, `${PASSWORD}` and
 //! every value a
 //! step saved (`save: {name: /json/pointer}`); a string that is only
-//! `${name}` becomes the saved value itself. Seeded files may name
+//! `${name}` becomes the saved value itself; a map's keys are replaced too
+//! (an item's id keying a map). Seeded files may name
 //! `${ROOT_PROJECT}` too: the folder Claude Code keeps `${ROOT}`'s sessions
 //! in under `.claude/projects`. See `matcher.rs` for what an
 //! expected value may say, and each step's function below for its keys.
@@ -516,7 +517,13 @@ impl Runner {
             ),
             Value::Object(map) => Value::Object(
                 map.iter()
-                    .map(|(key, item)| Ok((key.clone(), self.interpolate(item)?)))
+                    .map(|(key, item)| {
+                        let key = match self.interpolate(&Value::String(key.clone()))? {
+                            Value::String(key) => key,
+                            other => other.to_string(),
+                        };
+                        Ok((key, self.interpolate(item)?))
+                    })
                     .collect::<Result<_>>()?,
             ),
             other => other.clone(),

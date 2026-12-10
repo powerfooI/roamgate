@@ -104,8 +104,16 @@ export type WorkLink =
       line?: number;
       label?: string;
     }
-  /** Another item this one waits for. */
+  /**
+   * Another item this one needs: it can't finish, or would redo work,
+   * until that one lands. Neither is the other's parent.
+   */
   | { kind: "item"; id: string }
+  /**
+   * The item this one is a step of (its feature); an item can be part of
+   * several. The feature's progress counts its steps.
+   */
+  | { kind: "part"; id: string }
   /** Set when the done rule found the commit: where it landed. */
   | { kind: "deploy"; sha: string; branch?: string }
   /**
@@ -124,6 +132,7 @@ export const WORK_LINK_KINDS = [
   "decision",
   "file",
   "item",
+  "part",
   "deploy",
   "chat",
 ] as const;
@@ -188,6 +197,11 @@ export type WorkPush = {
 export type WorkBoard = {
   projects: WorkProject[];
   items: WorkItem[];
+  /**
+   * Each item's relations to the others (workRelations), by its id; an
+   * item with none is left out.
+   */
+  relations?: Record<string, WorkRelations>;
   /** The deployed build, when known (the Roamgate project's rule). */
   deployed?: string;
 };
@@ -763,7 +777,9 @@ export function describeWorkLink(link: WorkLink): string {
     case "file":
       return `file ${workFileLinkPath(link)}${link.line ? `:${link.line}` : ""}`;
     case "item":
-      return `after ${link.id.slice(0, 8)}`;
+      return `needs ${link.id.slice(0, 8)}`;
+    case "part":
+      return `part of ${link.id.slice(0, 8)}`;
     case "deploy":
       // The decisions' rule: no commit, the branch says how they were found.
       if (link.sha === "decision")
@@ -792,6 +808,7 @@ export const WORK_LINK_GROUPS = [
   "commit",
   "file",
   "decision",
+  "part",
   "item",
   "deploy",
   "chat",
@@ -817,7 +834,8 @@ const WORK_LINK_WORDS: Record<WorkLinkGroupKind, [string, string]> = {
   commit: ["commit", "commits"],
   decision: ["decision", "decisions"],
   file: ["file", "files"],
-  item: ["after an item", "items before"],
+  part: ["part of an item", "items it is part of"],
+  item: ["needs an item", "needed items"],
   deploy: ["landed", "landings"],
   chat: ["message", "messages"],
 };
@@ -846,7 +864,9 @@ function workLinkHint(link: WorkLink): string {
     case "file":
       return `${workFileLinkPath(link)}${link.line ? `:${link.line}` : ""}`;
     case "item":
-      return "another item";
+      return "an item it needs";
+    case "part":
+      return "the item it is part of";
     case "deploy":
       return link.sha === "decision"
         ? "its decisions ticked"
@@ -970,7 +990,12 @@ export function readableWorkLink(
     case "item":
       return {
         label: names.item?.(link.id) ?? "Another item",
-        detail: "This item comes after it",
+        detail: "This item needs it",
+      };
+    case "part":
+      return {
+        label: names.item?.(link.id) ?? "Another item",
+        detail: "This item is a step of it",
       };
     case "deploy":
       return link.sha === "decision"
@@ -1105,4 +1130,73 @@ export function workOpenQuestions<
  */
 export function workDescriptionIsDocument(text: string): boolean {
   return /^#{1,6}\s+\S/m.test(text);
+}
+
+/**
+ * An item's relations to the other items of the board: the items it is
+ * part of and those part of it (its steps, with how many are done and
+ * how many wait on the user), the items it needs (how many are not done
+ * yet: blocked while some are) and those that need it. Ids in the
+ * board's order; a link to an item not on the board counts for nothing.
+ */
+export type WorkRelations = {
+  /** The items it is a step of (its `part` links). */
+  partOf?: string[];
+  /** The items part of it: its steps. */
+  steps?: string[];
+  /** How many of its steps are done. */
+  stepsDone?: number;
+  /** How many of its steps wait on the user (For you). */
+  stepsForYou?: number;
+  /** The items it needs (its `item` links). */
+  needs?: string[];
+  /** How many of the items it needs are not done yet. */
+  needsOpen?: number;
+  /** The items that need it. */
+  neededBy?: string[];
+};
+
+/**
+ * Every item's relations (WorkRelations), by id; an item with none is
+ * left out. An item never relates to itself.
+ */
+export function workRelations(
+  items: readonly Pick<WorkItem, "id" | "state" | "links">[],
+): Record<string, WorkRelations> {
+  const byId = new Map(items.map((item) => [item.id, item]));
+  const out: Record<string, WorkRelations> = {};
+  const of = (id: string): WorkRelations => (out[id] ??= {});
+  const push = (list: string[] | undefined, id: string): string[] => {
+    const next = list ?? [];
+    if (!next.includes(id)) next.push(id);
+    return next;
+  };
+  for (const item of items) {
+    for (const link of item.links) {
+      if (link.kind !== "part" && link.kind !== "item") continue;
+      const other = byId.get(link.id);
+      if (!other || other.id === item.id) continue;
+      if (link.kind === "part") {
+        const mine = of(item.id);
+        mine.partOf = push(mine.partOf, other.id);
+        const theirs = of(other.id);
+        const before = theirs.steps?.length ?? 0;
+        theirs.steps = push(theirs.steps, item.id);
+        if (theirs.steps.length === before) continue;
+        if (item.state === "done")
+          theirs.stepsDone = (theirs.stepsDone ?? 0) + 1;
+        if (item.state === "you")
+          theirs.stepsForYou = (theirs.stepsForYou ?? 0) + 1;
+      } else {
+        const mine = of(item.id);
+        const before = mine.needs?.length ?? 0;
+        mine.needs = push(mine.needs, other.id);
+        if (mine.needs.length === before) continue;
+        if (other.state !== "done") mine.needsOpen = (mine.needsOpen ?? 0) + 1;
+        const theirs = of(other.id);
+        theirs.neededBy = push(theirs.neededBy, item.id);
+      }
+    }
+  }
+  return out;
 }

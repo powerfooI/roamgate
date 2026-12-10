@@ -2992,6 +2992,136 @@
           "result": false
         }
       ]
+    },
+    {
+      "name": "relations: a feature's steps and progress, what an item needs and what needs it; links to itself or off the board count for nothing",
+      "calls": [
+        {
+          "fn": "work.workRelations",
+          "args": [
+            [
+              {
+                "id": "f000000000000001",
+                "state": "doing",
+                "links": [{ "kind": "item", "id": "f000000000000002" }]
+              },
+              {
+                "id": "a000000000000001",
+                "state": "done",
+                "links": [{ "kind": "part", "id": "f000000000000001" }]
+              },
+              {
+                "id": "a000000000000002",
+                "state": "you",
+                "links": [
+                  { "kind": "part", "id": "f000000000000001" },
+                  { "kind": "part", "id": "f000000000000002" }
+                ]
+              },
+              {
+                "id": "a000000000000003",
+                "state": "open",
+                "links": [
+                  { "kind": "part", "id": "f000000000000001" },
+                  { "kind": "item", "id": "a000000000000001" },
+                  { "kind": "item", "id": "c000000000000009" }
+                ]
+              },
+              {
+                "id": "b000000000000001",
+                "state": "open",
+                "links": [
+                  { "kind": "item", "id": "f000000000000001" },
+                  { "kind": "part", "id": "b000000000000001" }
+                ]
+              },
+              { "id": "f000000000000002", "state": "done", "links": [] }
+            ]
+          ],
+          "result": {
+            "f000000000000001": {
+              "steps": [
+                "a000000000000001",
+                "a000000000000002",
+                "a000000000000003"
+              ],
+              "stepsDone": 1,
+              "stepsForYou": 1,
+              "needs": ["f000000000000002"],
+              "neededBy": ["b000000000000001"]
+            },
+            "a000000000000001": {
+              "partOf": ["f000000000000001"],
+              "neededBy": ["a000000000000003"]
+            },
+            "a000000000000002": {
+              "partOf": ["f000000000000001", "f000000000000002"]
+            },
+            "a000000000000003": {
+              "partOf": ["f000000000000001"],
+              "needs": ["a000000000000001"]
+            },
+            "b000000000000001": {
+              "needs": ["f000000000000001"],
+              "needsOpen": 1
+            },
+            "f000000000000002": {
+              "steps": ["a000000000000002"],
+              "stepsForYou": 1,
+              "neededBy": ["f000000000000001"]
+            }
+          }
+        },
+        {
+          "fn": "work.workRelations",
+          "args": [
+            [{ "id": "f000000000000001", "state": "open", "links": [] }]
+          ],
+          "result": {}
+        }
+      ]
+    },
+    {
+      "name": "part and needs links in words",
+      "calls": [
+        {
+          "fn": "work.readableWorkLink",
+          "args": [{ "kind": "part", "id": "f000000000000001" }, {}],
+          "result": {
+            "label": "Another item",
+            "detail": "This item is a step of it"
+          }
+        },
+        {
+          "fn": "work.readableWorkLink",
+          "args": [{ "kind": "item", "id": "f000000000000001" }, {}],
+          "result": { "label": "Another item", "detail": "This item needs it" }
+        },
+        {
+          "fn": "work.summarizeWorkLinks",
+          "args": [
+            [
+              { "kind": "part", "id": "f000000000000001" },
+              { "kind": "item", "id": "f000000000000002" },
+              { "kind": "item", "id": "a000000000000001" }
+            ]
+          ],
+          "result": [
+            {
+              "kind": "part",
+              "label": "part of an item",
+              "count": 1,
+              "title": "the item it is part of"
+            },
+            {
+              "kind": "item",
+              "label": "2 needed items",
+              "count": 2,
+              "title": "an item it needs\nan item it needs"
+            }
+          ]
+        }
+      ]
     }
   ]
 }

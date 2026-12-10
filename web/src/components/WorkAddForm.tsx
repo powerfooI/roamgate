@@ -119,9 +119,12 @@ export function WorkAddForm({
   onAdd,
   onCancel,
   draft,
+  heading,
 }: {
   project: string;
   projectName: string;
+  /** Its head, when not "New item" (a step: the item it is part of). */
+  heading?: string;
   /** The words it starts with (a chat's quote). */
   initialText?: string;
   /** The session it is added for, which owns and sorts it: its name. */
@@ -235,7 +238,7 @@ export function WorkAddForm({
         }}
       >
         <div className="assistant-task-heading">
-          <h3>{owner ? `New item for ${owner}` : "New item"}</h3>
+          <h3>{heading ?? (owner ? `New item for ${owner}` : "New item")}</h3>
           <span className="assistant-task-state">{projectName}</span>
         </div>
         <div className="chat-thread-editor work-add-text">

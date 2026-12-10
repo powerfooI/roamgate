@@ -6,6 +6,33 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.107
+
+inventory: ad92ada601b54756a3c7109f3eb6256d0200da7a3ab130ca6658e8bb711f9407
+
+Work items have steps: a step is part of its feature, and an item can
+need another without either being the other's parent.
+
+- Work links: a new kind, `part {id}`, set on a step and naming the item
+  it is part of (its feature); an item can be part of several. The `item
+  {id}` link keeps its stored form and now reads as "needs": the item
+  can't finish, or would redo work, until that one lands. Both take an
+  item's id or a prefix of 8 characters or more, stored as the whole id;
+  a `part` link to no item is refused, and a link that would make an item
+  part of itself, or need itself, through others is refused (the two
+  relations apart). Family: work.
+- rpc `bridge.work.board`: `relations` (`WorkRelations` by item id, items
+  with none left out): `partOf`, `steps` (with `stepsDone` and
+  `stepsForYou`), `needs` (with `needsOpen`, the ones not done) and
+  `neededBy`, in the board's order. Family: work.
+- tools `work_list`, `work_add`, `work_update` (agents', the mod's, the
+  voice companion's) and Ranger's `work_items` / `work_item`: links take
+  `part`; an item's line has `part_of`, `steps` (`done`, `total`,
+  `for_you`, `items`), `needs` (with `blocked: true` while one is not
+  done) and `needed_by`, each item by id, title and state. Family: work.
+- The GitHub mirror's issue body and the shared board's pages say "Part
+  of #N" / "Needs #N" (an item link said "after"). Family: work.
+
 ## 1.106
 
 inventory: ad92ada601b54756a3c7109f3eb6256d0200da7a3ab130ca6658e8bb711f9407
@@ -83,7 +110,6 @@ Launch profiles apart from accounts (family agent_profile, settings).
   profile; an older choice naming a launch profile as `profile` is read as
   that launch profile on no account.
 
-||||||| parent of f9eac8c8f8 (Mirror a project's Work board to issues of one private GitHub repository)
 ## 1.103
 
 inventory: bf091c88e70fda9e3e69346c786acb60561e8dd75a1e1b4ebf0ce7df7d03a2d7
@@ -1047,8 +1073,6 @@ switch to one it does not have is refused before the running agent stops.
   connection's `label`. Family: agent_chat.
 - holder: a start that fails names the program it ran ("agy did not
   start: ...") instead of always claude. Family: agent_chat.
-
-||||||| parent of d07b47b40f (accounts: log the contract changes as 1.59, and check that a ready account launches locally)
 
 ## 1.58
 

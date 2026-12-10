@@ -2560,8 +2560,22 @@ shows as one, with its name and status, a spinner and its time while it
 runs, a check once done, **!** when it failed, as its session reports it,
 and a click opens its chat in that session), its links
 (a review thread, an effort, a request, a commit, a branch, an RFC's
-decision, a file such as the plan or doc it follows, shown by its name,
-another item it waits for) and when it moved. A For you or
+decision, a file such as the plan or doc it follows, shown by its name)
+and when it moved. Items relate in two ways. A step (a rebase, a fix, a
+landing) is **part of** its feature, and can be part of several: the
+feature's card shows a progress bar ("2/5 done"), a **1 for you** chip when
+a step waits on you, and the step's card says **↳ feature**, a tap opening
+it. An item that **needs** another (it reuses its code, or can't land
+before it) says **← needs A (doing)** with a **blocked** mark while A is not
+done, a quiet ✓ once it is; the needed item's card says **→ 2 need this**.
+Steps fold inside their feature's card (open them in place); a step in
+another column than its feature shows there too, dimmed and naming its
+feature, but at full strength in For you. **By feature** (a head button,
+in More on a phone) switches to swimlanes: a row per feature with its
+steps across the state columns and a last **Other** row; on a phone one
+feature at a time, swiped sideways. **Show links** draws the needs as
+dashed arrows between cards; hovering a card brings out its own. Both
+choices are remembered. A For you or
 Verify card says what you have to do right under its title, as a
 highlighted line ("Choose: media to the car with the phone mic, or no
 music on car links", "Dictate once after 10 idle minutes; text should
@@ -2587,7 +2601,10 @@ lists drawn, at a larger size on a phone, and you comment on its parts
 right there, where the owner asks its open questions too), a state menu (`s`), tags (`t`), its owner with **Open the session** (`o`: the owner's pane) or, for a
 subagent, what it was started for and **Open the subagent's chat** (its
 chat in its session's pane, as the subagents' tree opens it; when the
-session no longer lists it, the board and the chat say so), its project, links (a commit, a branch or a landing opens its review in
+session no longer lists it, the board and the chat say so), its project, its **Steps** (with **+ Add a step**, a new item part of
+this one), **Needs** (**+ Needs…** picks another item) and **Needed by**,
+each row with its state, ask and owner, Done and a button removing the
+link, links (a commit, a branch or a landing opens its review in
 Changes, in whichever of the project's repositories holds it, or says it
 is in none of them; the copy button beside takes its sha or name; a
 file, listed with its path, opens in Files, rendered for Markdown, HTML,

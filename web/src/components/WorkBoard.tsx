@@ -3,6 +3,7 @@ import {
   Check,
   ChevronLeft,
   Copy,
+  CornerDownRight,
   FileDiff,
   FileText,
   GitBranch,
@@ -23,7 +24,9 @@ import {
   RefreshCw,
   Rocket,
   Route,
+  Rows3,
   Share2,
+  Waypoints,
   CloudUpload,
   X,
 } from "lucide-react";
@@ -167,6 +170,31 @@ import {
   WorkThreadsPanel,
   WorkThreadsStatus,
 } from "./WorkItemThreads";
+import {
+  type RemoveAction,
+  WorkCardRelations,
+  WorkLanes,
+  WorkNeedArrows,
+  WorkProgress,
+  WorkRelationSections,
+  WorkRelationsContext,
+  type WorkRelationsView,
+  workBlocked,
+  useWorkRelationsView,
+} from "./WorkRelations";
+import {
+  boardRelations,
+  keepShowLinks,
+  keepWorkLayout,
+  laneKeys,
+  needArrows,
+  nestedColumn,
+  storedShowLinks,
+  storedWorkLayout,
+  type WorkBoardLayout,
+  type WorkCardPlace,
+  workLanes,
+} from "../workRelations";
 import "./WorkBoard.css";
 
 /**
@@ -677,6 +705,7 @@ export function useWorkMode({
     if (!next) {
       setDraft(null);
       setAddText(null);
+      setStepOf(null);
     }
   };
   /**
@@ -784,6 +813,33 @@ export function useWorkMode({
   const [sharing, setSharing] = useState(false);
   /** The project's GitHub mirror settings, open. */
   const [mirroring, setMirroring] = useState(false);
+  /** Nested (steps in their feature's card) or By feature (swimlanes). */
+  const [layout, setLayoutState] = useState<WorkBoardLayout>(storedWorkLayout);
+  const setLayout = (next: WorkBoardLayout) => {
+    setLayoutState(next);
+    keepWorkLayout(next);
+  };
+  /** Show links: the Needs arrows drawn over the board. */
+  const [showLinks, setShowLinksState] = useState(storedShowLinks);
+  const setShowLinks = (next: boolean) => {
+    setShowLinksState(next);
+    keepShowLinks(next);
+  };
+  /** The card under the pointer: only its links stand out. */
+  const [hoveredCard, setHoveredCard] = useState<string | null>(null);
+  /** Where the arrows are drawn: the board's columns or lanes. */
+  const [linksArea, setLinksArea] = useState<HTMLDivElement | null>(null);
+  /** The features whose steps are unfolded in their card. */
+  const [stepsOpen, setStepsOpen] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  /**
+   * The list an item was opened from in another item's detail (its
+   * steps, what it needs): a phone's swipe goes along it.
+   */
+  const [walk, setWalk] = useState<readonly string[] | null>(null);
+  /** + Add a step: the add form makes an item part of this one. */
+  const [stepOf, setStepOf] = useState<WorkItem | null>(null);
   /** The scopes, in the picker's order. */
   const projectChoices = useMemo(
     () => workProjectChoices(projects, boardItems),
@@ -845,8 +901,35 @@ export function useWorkMode({
     [projectItems, query, workspaceTag],
   );
   const columns = useMemo(() => workColumns(items), [items]);
+  /** The relations between the board's items: steps, needs. */
+  const relations = useMemo(() => boardRelations(data), [data]);
+  const itemsById = useMemo(
+    () => new Map(boardItems.map((item) => [item.id, item])),
+    [boardItems],
+  );
+  const shownById = useMemo(
+    () => new Map(items.map((item) => [item.id, item])),
+    [items],
+  );
+  /**
+   * Nested: each column's cards, a step folded in its feature's card
+   * when that is in the same column, else a dimmed copy (For you: full).
+   */
+  const places = useMemo(() => {
+    const out = new Map<WorkState, WorkCardPlace[]>();
+    for (const column of columns)
+      out.set(
+        column.state,
+        nestedColumn(column.state, column.items, relations, shownById),
+      );
+    return out;
+  }, [columns, relations, shownById]);
+  const lanes = useMemo(
+    () => (layout === "lanes" ? workLanes(items, relations) : []),
+    [layout, items, relations],
+  );
   /** On a wide pane, a column focused: drawn alone, unfolded, full width. */
-  const focus = board ? focusedColumn : null;
+  const focus = board && layout === "nested" ? focusedColumn : null;
   const drawnColumns = useMemo(
     () =>
       focus ? columns.filter((column) => column.state === focus) : columns,
@@ -857,12 +940,14 @@ export function useWorkMode({
   /** The columns as drawn: folded ones hold nothing the keys walk. */
   const columnKeys = useMemo(
     () =>
-      drawnColumns.map((column) =>
-        folded.has(column.state) && column.state !== focus
-          ? []
-          : column.items.map((item) => item.id),
-      ),
-    [drawnColumns, folded, focus],
+      layout === "lanes"
+        ? laneKeys(lanes)
+        : drawnColumns.map((column) =>
+            folded.has(column.state) && column.state !== focus
+              ? []
+              : (places.get(column.state) ?? []).map(({ item }) => item.id),
+          ),
+    [layout, lanes, drawnColumns, folded, focus, places],
   );
   /** The scope's column widths: "*" when every project shows. */
   const widthsKey = scope ?? "*";
@@ -1158,6 +1243,7 @@ export function useWorkMode({
           window.open(link.url, "_blank", "noopener");
           return;
         case "item":
+        case "part":
           setDetail(link.id);
           setSelected(link.id);
           return;
@@ -1330,13 +1416,15 @@ export function useWorkMode({
       ...(item.answers?.length ? { answers: item.answers } : {}),
     });
   };
-  const openDetail = (item: WorkItem) => {
+  const openDetail = (item: WorkItem, along?: readonly string[]) => {
     setSelected(item.id);
     setDetail(item.id);
+    setWalk(along ?? null);
   };
   const closeDetail = () => {
     setDetail(null);
     setCompose(null);
+    setWalk(null);
     back();
   };
   const toggleFold = (state: WorkState) =>
@@ -1709,8 +1797,40 @@ export function useWorkMode({
           },
         ]
       : [];
-    return cards.length || share.length ? [...cards, ...share] : NO_MORE;
-  }, [listShown, cardAt, cardTotal, shareName]);
+    const views: ReviewMenuItem[] =
+      mobile && !inner
+        ? [
+            {
+              label:
+                layout === "lanes" ? "Steps in their feature" : "By feature",
+              title:
+                layout === "lanes"
+                  ? "The columns again, each step folded in its feature's card"
+                  : "One feature at a time, its steps by state",
+              onSelect: () =>
+                setLayout(layout === "lanes" ? "nested" : "lanes"),
+            },
+            {
+              label: showLinks ? "Hide links" : "Show links",
+              title: "Arrows from each item to the items that need it",
+              onSelect: () => setShowLinks(!showLinks),
+            },
+          ]
+        : [];
+    return cards.length || share.length || views.length
+      ? [...cards, ...views, ...share]
+      : NO_MORE;
+    // setLayout and setShowLinks keep what they set: only their values count.
+  }, [
+    listShown,
+    cardAt,
+    cardTotal,
+    shareName,
+    mobile,
+    inner,
+    layout,
+    showLinks,
+  ]);
   /** Switch workspace: the page's list (a phone's) or its sidebar. */
   const switchWorkspace = useCallback(() => {
     switchedAt.current = Date.now();
@@ -1721,12 +1841,14 @@ export function useWorkMode({
    * the list it was opened from (its filter, its folded columns), its
    * position shown a moment.
    */
-  const detailAt = detail ? orderedKeys.indexOf(detail) : -1;
+  const swipeKeys =
+    walk && detail && walk.includes(detail) ? walk : orderedKeys;
+  const detailAt = detail ? swipeKeys.indexOf(detail) : -1;
   const [swipedAt, flashSwipedAt] = useFlash(WORK_SWIPE_AT_MS);
   const swipeRef = useHorizontalSwipe({
     enabled: enabled && mobile && showsDetail && detailAt >= 0,
     onSwipe: (direction) => {
-      const next = orderedKeys[detailAt + direction];
+      const next = swipeKeys[detailAt + direction];
       flashSwipedAt();
       if (!next) return;
       // Its detail from its top.
@@ -1736,6 +1858,100 @@ export function useWorkMode({
       setCompose(null);
     },
   });
+  /** What the cards and the detail need to draw the items' relations. */
+  const relationsView = useMemo<WorkRelationsView>(
+    () => ({
+      relations,
+      byId: itemsById,
+      open: (id, along) => {
+        setSelected(id);
+        setDetail(id);
+        setWalk(along ?? null);
+        setCompose(null);
+      },
+      stepsOpen,
+      toggleSteps: (id) =>
+        setStepsOpen((current) => {
+          const next = new Set(current);
+          if (next.has(id)) next.delete(id);
+          else next.add(id);
+          return next;
+        }),
+    }),
+    [relations, itemsById, stepsOpen],
+  );
+  const arrows = useMemo(
+    () => (showLinks ? needArrows(items, relations) : []),
+    [showLinks, items, relations],
+  );
+  /** A card of the board, the lanes or a detail's section. */
+  const card = (
+    item: WorkItem,
+    options: {
+      dimmed?: boolean;
+      walk?: readonly string[];
+      remove?: RemoveAction;
+      showState?: boolean;
+      besides?: string;
+    } = {},
+  ) => (
+    <WorkCard
+      key={item.id}
+      item={item}
+      project={item.project === scope ? null : projectName(item.project)}
+      selected={item.id === selected}
+      drafted={draftItems.has(item.id)}
+      queued={queuedItems.get(item.id)}
+      dragging={drag?.item.id === item.id}
+      {...(options.remove ? {} : { onDragStart: dragStart(item) })}
+      onSelect={() => select(item.id)}
+      onOpen={() => openDetail(item, options.walk)}
+      onOpenOwner={() => void openOwner(item)}
+      ownerSubagent={ownerSubagents.get(item.id)}
+      onTag={searchTag}
+      onDone={() => markDone(item)}
+      mobile={mobile}
+      dimmed={!!options.dimmed}
+      showState={!!options.showState}
+      {...(options.remove ? { remove: options.remove } : {})}
+      {...(options.besides ? { besides: options.besides } : {})}
+    />
+  );
+  /** + Add a step of an item: the add form, the item it is part of named. */
+  const addStep = (feature: WorkItem) => {
+    setDraft(null);
+    setAddText(null);
+    setStepOf(feature);
+    setCompose(null);
+    setAddingState(true);
+  };
+  const relationSections = (item: WorkItem) => (
+    <WorkRelationSections
+      item={item}
+      items={boardItems}
+      row={(each, options) =>
+        card(each, {
+          walk: options.walk,
+          showState: true,
+          besides: item.id,
+          ...(options.remove ? { remove: options.remove } : {}),
+        })
+      }
+      onAddStep={() => addStep(item)}
+      onNeed={(needed) =>
+        void act("update", {
+          item: item.id,
+          add_links: [{ kind: "item", id: needed.id }],
+        })
+      }
+      onUnlink={(from, kind, to) =>
+        void act("update", {
+          item: from,
+          remove_links: [{ kind, id: to }],
+        })
+      }
+    />
+  );
   const actions = (
     <>
       {mobile && showsDetail ? (
@@ -1792,6 +2008,34 @@ export function useWorkMode({
           <span className="work-draft-dot" aria-hidden="true" />
         ) : null}
       </button>
+      {!inner && !mobile ? (
+        <>
+          <button
+            type="button"
+            className="assistant-icon-button"
+            aria-label="By feature"
+            title={
+              layout === "lanes"
+                ? "By feature: a row per feature, its steps across the states (click: steps nested in their feature's card)"
+                : "By feature: a row per feature, its steps across the states"
+            }
+            aria-pressed={layout === "lanes"}
+            onClick={() => setLayout(layout === "lanes" ? "nested" : "lanes")}
+          >
+            <Rows3 size={16} />
+          </button>
+          <button
+            type="button"
+            className="assistant-icon-button"
+            aria-label="Show links"
+            title="Show links: arrows from each item to the items that need it"
+            aria-pressed={showLinks}
+            onClick={() => setShowLinks(!showLinks)}
+          >
+            <Waypoints size={16} />
+          </button>
+        </>
+      ) : null}
       {scope && !mobile ? (
         <button
           type="button"
@@ -1842,8 +2086,43 @@ export function useWorkMode({
     </>
   );
 
+  /**
+   * Show links: the board in an area the arrows are drawn over; hovering
+   * a card makes only its own links stand out. Off: the board as it is.
+   */
+  const linksWrap = (view: ReactNode) =>
+    showLinks ? (
+      // biome-ignore lint/a11y/noStaticElementInteractions: hover only highlights the arrows
+      <div
+        className={`work-links-area${board ? " is-board" : ""}`}
+        ref={setLinksArea}
+        onPointerOver={(event) => {
+          const at = (event.target as HTMLElement).closest<HTMLElement>(
+            "[data-work-item], [data-work-step], [data-work-lane]",
+          );
+          setHoveredCard(
+            at
+              ? (at.dataset.workItem ??
+                  at.dataset.workStep ??
+                  at.dataset.workLane ??
+                  null)
+              : null,
+          );
+        }}
+        onPointerLeave={() => setHoveredCard(null)}
+      >
+        {view}
+        <WorkNeedArrows
+          container={linksArea}
+          arrows={arrows}
+          hovered={hoveredCard}
+        />
+      </div>
+    ) : (
+      view
+    );
   const body = !enabled ? null : (
-    <>
+    <WorkRelationsContext.Provider value={relationsView}>
       {notice ? (
         <div className="work-notice" role="status">
           <span>{notice}</span>
@@ -1868,12 +2147,13 @@ export function useWorkMode({
           </button>
         </div>
       ) : null}
-      {adding && addProject ? (
+      {adding && (stepOf?.project ?? addProject) ? (
         <WorkAddForm
-          key={addSeq}
-          project={addProject}
-          {...(addDraft ? { draft: addDraft } : {})}
-          projectName={projectName(addProject)}
+          key={stepOf ? `step:${stepOf.id}` : addSeq}
+          project={stepOf?.project ?? addProject!}
+          {...(addDraft && !stepOf ? { draft: addDraft } : {})}
+          {...(stepOf ? { heading: `New step of "${stepOf.title}"` } : {})}
+          projectName={projectName(stepOf?.project ?? addProject!)}
           {...(draft
             ? {
                 initialText: draft.text,
@@ -1894,11 +2174,20 @@ export function useWorkMode({
               "add",
               workAddParams({
                 ...params,
-                project: addProject,
+                project: stepOf?.project ?? addProject!,
                 ...(draft
                   ? {
                       owner: draft.owner,
                       ...(draft.links ? { links: draft.links } : {}),
+                    }
+                  : {}),
+                // A step: part of the item it was added from.
+                ...(stepOf
+                  ? {
+                      links: [
+                        ...(draft?.links ?? []),
+                        { kind: "part" as const, id: stepOf.id },
+                      ],
                     }
                   : {}),
                 // Where it was added: that workspace's tag, when it is
@@ -1931,7 +2220,7 @@ export function useWorkMode({
           {swipedAt && detailAt >= 0 ? (
             <div className="work-swipe-at" role="status">
               <span>
-                {detailAt + 1} / {orderedKeys.length}
+                {detailAt + 1} / {swipeKeys.length}
               </span>
             </div>
           ) : null}
@@ -1985,6 +2274,7 @@ export function useWorkMode({
                 : null
             }
             onAdd={() => openAdd()}
+            relations={relationSections(detailItem)}
             stateRef={stateRef}
             tagsRef={tagsRef}
             listRef={detailListRef}
@@ -2000,130 +2290,122 @@ export function useWorkMode({
                 : "No work item yet: a (or the + button) adds one; agents add theirs with work_add."}
             </p>
           ) : null}
-          <div
-            className={`${board ? "mr-reviews-board" : "mr-reviews-sections"}${drag ? " is-work-dragging" : ""}`}
-          >
-            {drawnColumns.map(({ state, items: inColumn }) => {
-              // A list on a narrow pane leaves empty states out, but a card
-              // being dragged can be dropped in any of them.
-              if (!inColumn.length && !board && !drag) return null;
-              const isFolded = isFoldedColumn(state);
-              const width =
-                board && !focus && !isFolded ? widths[state] : undefined;
-              return (
-                <FoldLane
-                  key={state}
-                  title={WORK_STATE_TITLE[state]}
-                  count={inColumn.length}
-                  folded={isFolded}
-                  onToggle={() => toggleFold(state)}
-                  className={` is-${state}${focus === state ? " is-focused-column" : ""}${width ? " has-width" : ""}${drag?.over === state ? " is-drop-target" : ""}${drag?.item.state === state ? " is-drop-source" : ""}`}
-                  data={{ "data-work-column": state }}
-                  {...(width
-                    ? {
-                        style: {
-                          "--work-column-width": `${width}px`,
-                        } as CSSProperties,
+          {linksWrap(
+            layout === "lanes" ? (
+              <WorkLanes
+                lanes={lanes}
+                paged={!board}
+                card={(item, options) => card(item, options)}
+              />
+            ) : (
+              <div
+                className={`${board ? "mr-reviews-board" : "mr-reviews-sections"}${drag ? " is-work-dragging" : ""}`}
+              >
+                {drawnColumns.map(({ state, items: inColumn }) => {
+                  // A list on a narrow pane leaves empty states out, but a card
+                  // being dragged can be dropped in any of them.
+                  if (!inColumn.length && !board && !drag) return null;
+                  const isFolded = isFoldedColumn(state);
+                  const width =
+                    board && !focus && !isFolded ? widths[state] : undefined;
+                  return (
+                    <FoldLane
+                      key={state}
+                      title={WORK_STATE_TITLE[state]}
+                      count={inColumn.length}
+                      folded={isFolded}
+                      onToggle={() => toggleFold(state)}
+                      className={` is-${state}${focus === state ? " is-focused-column" : ""}${width ? " has-width" : ""}${drag?.over === state ? " is-drop-target" : ""}${drag?.item.state === state ? " is-drop-source" : ""}`}
+                      data={{ "data-work-column": state }}
+                      {...(width
+                        ? {
+                            style: {
+                              "--work-column-width": `${width}px`,
+                            } as CSSProperties,
+                          }
+                        : {})}
+                      before={
+                        <>
+                          {board && !isFolded ? (
+                            <button
+                              type="button"
+                              className="assistant-icon-button work-column-focus"
+                              aria-pressed={focus === state}
+                              aria-label={
+                                focus === state
+                                  ? "Show every column"
+                                  : `Focus on ${WORK_STATE_TITLE[state]}`
+                              }
+                              title={
+                                focus === state
+                                  ? "Show every column (zf, Esc)"
+                                  : `${WORK_STATE_TITLE[state]} alone, full width (zf)`
+                              }
+                              onClick={() => {
+                                focusColumn(focus === state ? null : state);
+                                back();
+                              }}
+                            >
+                              {focus === state ? (
+                                <Minimize2 size={12} />
+                              ) : (
+                                <Maximize2 size={12} />
+                              )}
+                            </button>
+                          ) : null}
+                          {board && !focus && !isFolded ? (
+                            <ResizeSeparator
+                              className="work-column-resizer"
+                              label={`Resize ${WORK_STATE_TITLE[state]}`}
+                              title="Drag to resize; double-click to reset"
+                              value={width ?? 0}
+                              valueMin={WORK_COLUMN_MIN_WIDTH}
+                              valueMax={WORK_COLUMN_MAX_WIDTH}
+                              {...(width ? { valueNow: width } : {})}
+                              at={(clientX, separator) =>
+                                clampWorkColumnWidth(
+                                  clientX -
+                                    (separator.parentElement?.getBoundingClientRect()
+                                      .left ?? 0),
+                                )
+                              }
+                              step={(key, current, separator) => {
+                                const from =
+                                  current ||
+                                  separator.parentElement?.getBoundingClientRect()
+                                    .width ||
+                                  WORK_COLUMN_MIN_WIDTH;
+                                return clampWorkColumnWidth(
+                                  key === "Home"
+                                    ? WORK_COLUMN_MIN_WIDTH
+                                    : key === "End"
+                                      ? WORK_COLUMN_MAX_WIDTH
+                                      : from + (key === "ArrowLeft" ? -16 : 16),
+                                );
+                              }}
+                              onChange={(next) =>
+                                setColumnWidth(state, next, false)
+                              }
+                              onCommit={(next) =>
+                                setColumnWidth(state, next, true)
+                              }
+                              onReset={() => setColumnWidth(state, null, true)}
+                            />
+                          ) : null}
+                        </>
                       }
-                    : {})}
-                  before={
-                    <>
-                      {board && !isFolded ? (
-                        <button
-                          type="button"
-                          className="assistant-icon-button work-column-focus"
-                          aria-pressed={focus === state}
-                          aria-label={
-                            focus === state
-                              ? "Show every column"
-                              : `Focus on ${WORK_STATE_TITLE[state]}`
-                          }
-                          title={
-                            focus === state
-                              ? "Show every column (zf, Esc)"
-                              : `${WORK_STATE_TITLE[state]} alone, full width (zf)`
-                          }
-                          onClick={() => {
-                            focusColumn(focus === state ? null : state);
-                            back();
-                          }}
-                        >
-                          {focus === state ? (
-                            <Minimize2 size={12} />
-                          ) : (
-                            <Maximize2 size={12} />
-                          )}
-                        </button>
-                      ) : null}
-                      {board && !focus && !isFolded ? (
-                        <ResizeSeparator
-                          className="work-column-resizer"
-                          label={`Resize ${WORK_STATE_TITLE[state]}`}
-                          title="Drag to resize; double-click to reset"
-                          value={width ?? 0}
-                          valueMin={WORK_COLUMN_MIN_WIDTH}
-                          valueMax={WORK_COLUMN_MAX_WIDTH}
-                          {...(width ? { valueNow: width } : {})}
-                          at={(clientX, separator) =>
-                            clampWorkColumnWidth(
-                              clientX -
-                                (separator.parentElement?.getBoundingClientRect()
-                                  .left ?? 0),
-                            )
-                          }
-                          step={(key, current, separator) => {
-                            const from =
-                              current ||
-                              separator.parentElement?.getBoundingClientRect()
-                                .width ||
-                              WORK_COLUMN_MIN_WIDTH;
-                            return clampWorkColumnWidth(
-                              key === "Home"
-                                ? WORK_COLUMN_MIN_WIDTH
-                                : key === "End"
-                                  ? WORK_COLUMN_MAX_WIDTH
-                                  : from + (key === "ArrowLeft" ? -16 : 16),
-                            );
-                          }}
-                          onChange={(next) =>
-                            setColumnWidth(state, next, false)
-                          }
-                          onCommit={(next) => setColumnWidth(state, next, true)}
-                          onReset={() => setColumnWidth(state, null, true)}
-                        />
-                      ) : null}
-                    </>
-                  }
-                >
-                  <ul className="assistant-task-list">
-                    {inColumn.map((item) => (
-                      <WorkCard
-                        key={item.id}
-                        item={item}
-                        project={
-                          item.project === scope
-                            ? null
-                            : projectName(item.project)
-                        }
-                        selected={item.id === selected}
-                        drafted={draftItems.has(item.id)}
-                        queued={queuedItems.get(item.id)}
-                        dragging={drag?.item.id === item.id}
-                        onDragStart={dragStart(item)}
-                        onSelect={() => select(item.id)}
-                        onOpen={() => openDetail(item)}
-                        onOpenOwner={() => void openOwner(item)}
-                        ownerSubagent={ownerSubagents.get(item.id)}
-                        onTag={searchTag}
-                        onDone={() => markDone(item)}
-                        mobile={mobile}
-                      />
-                    ))}
-                  </ul>
-                </FoldLane>
-              );
-            })}
-          </div>
+                    >
+                      <ul className="assistant-task-list">
+                        {(places.get(state) ?? []).map(({ item, dimmed }) =>
+                          card(item, { dimmed }),
+                        )}
+                      </ul>
+                    </FoldLane>
+                  );
+                })}
+              </div>
+            ),
+          )}
           {drag ? (
             <div
               className="work-drag-ghost"
@@ -2156,7 +2438,7 @@ export function useWorkMode({
       {undo && !adding ? (
         <BoardUndoToast label={undo.label} onUndo={undoDone} />
       ) : null}
-    </>
+    </WorkRelationsContext.Provider>
   );
 
   return {
@@ -2430,6 +2712,10 @@ function WorkCard({
   onTag,
   onDone,
   mobile = false,
+  dimmed = false,
+  showState = false,
+  remove,
+  besides,
 }: {
   item: WorkItem;
   /** Its project's name, when the board shows every project. */
@@ -2459,12 +2745,26 @@ function WorkCard({
    * hover to show it); on a desktop, over its corner on hover too.
    */
   mobile?: boolean;
+  /** A step shown away from its feature's column: a dimmed copy. */
+  dimmed?: boolean;
+  /** Its state said on it (a row of a detail's section). */
+  showState?: boolean;
+  /** Its relation to the item shown removed (a detail's section). */
+  remove?: { label: string; run: () => void };
+  /** The item whose section shows it: that relation goes unsaid. */
+  besides?: string;
 }) {
   const live = item.state !== "done";
+  const relationsView = useWorkRelationsView();
+  const blocked = workBlocked(relationsView, item);
+  /** Its part and item links show as their own lines, not as chips. */
+  const chipLinks = item.links.filter(
+    (link) => link.kind !== "part" && link.kind !== "item",
+  );
   return (
     <BoardCard
       selected={selected}
-      className={`work-card is-${item.state}${dragging ? " is-dragging" : ""}`}
+      className={`work-card is-${item.state}${dragging ? " is-dragging" : ""}${dimmed ? " is-copy" : ""}${blocked ? " is-blocked" : ""}`}
       data={{ "data-work-item": item.id, "data-work-state": item.state }}
       item={onDragStart ? { onPointerDown: onDragStart } : undefined}
       onSelect={onSelect}
@@ -2498,7 +2798,28 @@ function WorkCard({
                 <Check size={14} />
               </button>
             ) : null}
+            {remove ? (
+              <button
+                type="button"
+                className="assistant-icon-button mr-reviews-action-more"
+                aria-label={remove.label}
+                title={remove.label}
+                onClick={remove.run}
+              >
+                <X size={14} />
+              </button>
+            ) : null}
           </>
+        ) : remove ? (
+          <button
+            type="button"
+            className="assistant-icon-button mr-reviews-action-more"
+            aria-label={remove.label}
+            title={remove.label}
+            onClick={remove.run}
+          >
+            <X size={14} />
+          </button>
         ) : null
       }
     >
@@ -2506,6 +2827,19 @@ function WorkCard({
         <strong>{item.title}</strong>
         <WorkAsk item={item} />
         <span className="mr-reviews-dense-chips" aria-label="Tags and owner">
+          {showState ? (
+            <span className={`assistant-task-state is-${item.state}`}>
+              {WORK_STATE_TITLE[item.state]}
+            </span>
+          ) : null}
+          {blocked ? (
+            <span
+              className="mr-reviews-chip is-wait work-blocked"
+              title="It needs an item not done yet"
+            >
+              blocked
+            </span>
+          ) : null}
           {queued ? (
             <span
               className={`mr-reviews-chip is-wait work-queued${queued.held ? " is-held" : ""}`}
@@ -2575,14 +2909,15 @@ function WorkCard({
             />
           ) : null}
         </span>
+        <WorkCardRelations item={item} {...(besides ? { besides } : {})} />
       </div>
       <span className="mr-reviews-next">
-        {item.links.length ? (
+        {chipLinks.length ? (
           <span
             className="mr-reviews-dense-chips work-link-chips"
             aria-label="Links"
           >
-            {summarizeWorkLinks(item.links).map((group) => {
+            {summarizeWorkLinks(chipLinks).map((group) => {
               const Icon = WORK_LINK_ICONS[group.kind];
               return (
                 <span
@@ -2639,6 +2974,7 @@ const WORK_LINK_ICONS: Record<WorkLinkGroupKind, LucideIcon> = {
   commit: GitCommitHorizontal,
   decision: ListChecks,
   file: FileText,
+  part: CornerDownRight,
   item: Link2,
   deploy: Rocket,
   chat: MessageSquareQuote,
@@ -2658,6 +2994,7 @@ function workLinkAction(link: WorkLink, canOpenEffort: boolean): string | null {
     case "branch":
       return "Review the branch in Changes";
     case "item":
+    case "part":
       return "Open that item";
     case "deploy":
       return link.sha === "decision"
@@ -2937,6 +3274,7 @@ function WorkDetail({
   onTags,
   onRemove,
   onAdd,
+  relations = null,
   back,
   sorting = null,
   stateRef,
@@ -2969,6 +3307,8 @@ function WorkDetail({
   onRemove: () => void;
   /** a: the add form, over the detail (shown again on Cancel). */
   onAdd: () => void;
+  /** Its steps, what it needs and what needs it. */
+  relations?: ReactNode;
   back: () => void;
   /**
    * The item was just added: who sorts it (its owner, else the project's
@@ -2989,6 +3329,7 @@ function WorkDetail({
   swipeRef?: (element: HTMLElement | null) => void;
 }) {
   const api = useWorkItemThreads(item.id);
+  const relationsView = useWorkRelationsView();
   /** Its issue, when its project is mirrored to GitHub. */
   const issue = useMirroredIssue(item.project, item.id);
   const description = useMemo(
@@ -2996,6 +3337,10 @@ function WorkDetail({
     [api.threads, item],
   );
   const owner = item.owner;
+  /** Its part and item links: in its relations' sections, not here. */
+  const links = item.links.filter(
+    (link) => link.kind !== "part" && link.kind !== "item",
+  );
   /** A box closed: the keys go back to the detail. */
   const leave = useCallback(
     () => listRef.current?.focus({ preventScroll: true }),
@@ -3066,6 +3411,9 @@ function WorkDetail({
             {WORK_STATE_TITLE[item.state]}
           </span>
         </div>
+        {relationsView ? (
+          <WorkProgress item={item} view={relationsView} />
+        ) : null}
         {sorting ? (
           <WorkSortStatus
             item={item}
@@ -3082,6 +3430,7 @@ function WorkDetail({
             onLeave={leave}
           />
         ) : null}
+        {relations}
         <dl className="assistant-task-metadata">
           <div>
             <dt>State</dt>
@@ -3183,12 +3532,12 @@ function WorkDetail({
               </dd>
             </div>
           ) : null}
-          {item.links.length ? (
+          {links.length ? (
             <div>
               <dt>Links</dt>
               <dd>
                 <ul className="work-link-list">
-                  {item.links.map((link) => (
+                  {links.map((link) => (
                     <WorkLinkRow
                       key={`${link.kind}:${describeWorkLink(link)}`}
                       link={link}

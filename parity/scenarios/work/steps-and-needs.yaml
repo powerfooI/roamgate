@@ -1,0 +1,93 @@
+name: a step is part of its feature and an item needs another, the board giving each item's relations and refusing a loop through either
+family: work
+steps:
+  - login: {}
+  - connect: {}
+  - call: bridge.work.add
+    params: { title: Demux and decode, state: doing }
+    save: { feature: /result/item/id }
+  - call: bridge.work.add
+    params: { title: Port the parser, state: done, links: [{ kind: part, id: "${feature}" }] }
+    reply: { item: { links: [{ kind: part, id: "${feature}" }] } }
+    save: { parser: /result/item/id }
+  - call: bridge.work.add
+    params:
+      {
+        title: Pick the codec,
+        state: you,
+        ask: Pick the first codec,
+        links: [{ kind: part, id: "${feature}" }],
+      }
+    save: { codec: /result/item/id }
+  - call: bridge.work.add
+    params: { title: Audio decoder port, links: [{ kind: item, id: "${feature}" }] }
+    save: { audio: /result/item/id }
+  - call: bridge.work.add
+    params: { title: Nowhere, links: [{ kind: part, id: 0123456789abcdef }] }
+    error: { message: "{{contains:no work item}}" }
+  - call: bridge.work.board
+    reply:
+      {
+        relations:
+          {
+            "${feature}":
+              {
+                steps: ["${parser}", "${codec}"],
+                stepsDone: 1,
+                stepsForYou: 1,
+                neededBy: ["${audio}"],
+              },
+            "${parser}": { partOf: ["${feature}"] },
+            "${codec}": { partOf: ["${feature}"] },
+            "${audio}": { needs: ["${feature}"], needsOpen: 1 },
+          },
+      }
+  - call: bridge.work.update
+    params: { item: "${feature}", add_links: [{ kind: part, id: "${parser}" }] }
+    error: { message: "{{contains:part of itself}}" }
+  - call: bridge.work.update
+    params: { item: "${feature}", add_links: [{ kind: item, id: "${audio}" }] }
+    error: { message: "{{contains:need itself}}" }
+  - agent: work
+    body: { tool: work_list, params: '{"item": "${audio}"}' }
+    expect:
+      status: 200
+      json:
+        result:
+          {
+            item:
+              {
+                needs: [{ id: "${feature}", title: Demux and decode, state: doing }],
+                blocked: true,
+              },
+          }
+  - agent: work
+    body:
+      {
+        tool: work_add,
+        agent: Claude,
+        params: '{"project": "roamgate", "title": "Land it", "links": [{"kind": "part", "id": "${feature}"}]}',
+      }
+    expect:
+      status: 200
+      json:
+        result:
+          {
+            item:
+              {
+                part_of: [{ id: "${feature}", title: Demux and decode, state: doing }],
+              },
+          }
+  - agent: work
+    body: { tool: work_list, params: '{"item": "${feature}"}' }
+    expect:
+      status: 200
+      json:
+        result:
+          {
+            item:
+              {
+                steps: { done: 1, total: 3, for_you: 1 },
+                needed_by: [{ id: "${audio}", title: Audio decoder port }],
+              },
+          }

@@ -134,6 +134,7 @@ impl Cleaner {
                 label: label.as_deref().map(|label| self.text(label)),
             },
             WorkLink::Item { id } => WorkLink::Item { id: id.clone() },
+            WorkLink::Part { id } => WorkLink::Part { id: id.clone() },
             WorkLink::Review { .. }
             | WorkLink::Effort { .. }
             | WorkLink::Chat { .. }

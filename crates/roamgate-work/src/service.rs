@@ -27,11 +27,12 @@ use crate::model::{
     WorkPush, WorkRoot, limits,
 };
 use crate::shared::{
-    WorkFilter, WorkLinkRoot, WorkPlace, describe_work_link, filter_work_items,
+    WorkFilter, WorkLinkRoot, WorkPlace, WorkRelations, describe_work_link, filter_work_items,
     is_absolute_work_path, is_work_workspace_tag, normalize_work_tag, parse_agent_address,
     parse_title_line, provisional_work_title, work_description_thread, work_landing_makes_done,
     work_link_roots, work_open_questions, work_place_scope, work_place_tag_for,
-    work_project_family, work_project_for_paths, work_state_asks, work_workspace_tag,
+    work_project_family, work_project_for_paths, work_relation_cycle, work_relations,
+    work_state_asks, work_workspace_tag,
 };
 use crate::store::{
     Params, WorkActor, WorkError, WorkResult, WorkStore, given, merge_work_links, new_work_id,
@@ -824,6 +825,74 @@ impl WorkService {
         )))
     }
 
+    /// An item's `part` and `item` links (the items it is part of, the
+    /// items it needs) checked against the board: each names an item by
+    /// its whole id (a prefix given is completed), a `part` one an item
+    /// that exists; none makes the item part of itself, or need itself,
+    /// through the others. `item`: the item's id (None for one being
+    /// added, which nothing links to yet).
+    fn settle_relations(
+        &self,
+        item: Option<&str>,
+        links: Vec<WorkLink>,
+    ) -> WorkResult<Vec<WorkLink>> {
+        if !links
+            .iter()
+            .any(|link| matches!(link, WorkLink::Part { .. } | WorkLink::Item { .. }))
+        {
+            return Ok(links);
+        }
+        self.read(|store| {
+            let mut settled = Vec::with_capacity(links.len());
+            for link in links {
+                let (id, part) = match &link {
+                    WorkLink::Part { id } => (id.clone(), true),
+                    WorkLink::Item { id } => (id.clone(), false),
+                    _ => {
+                        settled.push(link);
+                        continue;
+                    }
+                };
+                let found = store.find(&id).map(|found| found.id.clone());
+                let id = match found {
+                    Some(found) => found,
+                    None if part => {
+                        return Err(WorkError::not_found(format!(
+                            "no work item {} to be part of",
+                            slice_utf16(&id, 20)
+                        )));
+                    }
+                    None => id,
+                };
+                if Some(id.as_str()) == item {
+                    return Err(WorkError::invalid(if part {
+                        "an item can't be part of itself"
+                    } else {
+                        "an item can't need itself"
+                    }));
+                }
+                settled.push(if part {
+                    WorkLink::Part { id }
+                } else {
+                    WorkLink::Item { id }
+                });
+            }
+            let settled = merge_work_links(&[], &settled);
+            if let Some(item) = item {
+                for part in [true, false] {
+                    if work_relation_cycle(store.items(), item, &settled, part) {
+                        return Err(WorkError::invalid(if part {
+                            "this would make the item part of itself through the others: a step can't be part of its own steps"
+                        } else {
+                            "this would make the item need itself through the others: two items can't need each other"
+                        }));
+                    }
+                }
+            }
+            Ok(settled)
+        })
+    }
+
     /// Writes an item, says so, and keeps the For you notification right.
     fn commit(
         &self,
@@ -898,6 +967,10 @@ impl WorkService {
         let deployed = self.deps().deployed();
         Ok(self.read(|store| {
             let mut out = json!({"projects": store.projects(), "items": store.items()});
+            let relations = work_relations(store.items());
+            if !relations.is_empty() {
+                out["relations"] = json!(relations);
+            }
             if let Some(deployed) = deployed {
                 out["deployed"] = json!(deployed);
             }
@@ -912,6 +985,8 @@ impl WorkService {
         struct Board<'a> {
             projects: &'a [WorkProject],
             items: &'a [WorkItem],
+            #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+            relations: std::collections::BTreeMap<String, WorkRelations>,
             #[serde(skip_serializing_if = "Option::is_none")]
             deployed: Option<String>,
         }
@@ -921,6 +996,7 @@ impl WorkService {
             serde_json::value::to_raw_value(&Board {
                 projects: store.projects(),
                 items: store.items(),
+                relations: work_relations(store.items()),
                 deployed,
             })
         })
@@ -1467,7 +1543,10 @@ impl WorkService {
         } else {
             parse_work_title(params.get("title"))?
         };
-        let links = merge_work_links(&[], &parse_work_links(params.get("links"))?);
+        let links = self.settle_relations(
+            None,
+            merge_work_links(&[], &parse_work_links(params.get("links"))?),
+        )?;
         let updated_at = if given(params.get("updated_at")) {
             parse_work_time(params.get("updated_at"), "updated_at")?.unwrap_or_default()
         } else if created > at {
@@ -1685,6 +1764,9 @@ impl WorkService {
         {
             change.insert("description".into(), json!({"chars": utf16_len(&text)}));
             change.insert("previous_description".into(), json!(previous));
+        }
+        if next.links != before.links {
+            next.links = self.settle_relations(Some(&before.id), next.links)?;
         }
         if next.links != before.links {
             change.insert("links".into(), json!(next.links));

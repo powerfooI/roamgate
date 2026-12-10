@@ -2406,10 +2406,23 @@ subject?, root?}`, `branch {name, root?}`, `decision {path, id}` (an RFC
 or plan file and its `Dn`), `file {path, root?, line?, label?}` (a plan,
 doc or RFC to read: its path in `root`, an absolute path under the given
 root made relative to it, `..` refused, or an absolute path alone),
-`item {id}` (waits for it), `deploy {sha,
+`item {id}` (needs it: this item can't finish, or would redo work,
+until that one lands; neither is the other's parent), `part {id}` (a step
+of that item, its feature; an item can be part of several), `deploy {sha,
 branch?}` (set by the done rule), `chat {session, chat?, entry?}` (the
 message of an agent's chat it came from: the session's address, its
-session id and the message's entry id). `history.jsonl` appends one line per
+session id and the message's entry id). An `item` or `part` link takes an
+item's id or a prefix of 8 characters or more and stores the whole id; a
+`part` link to no item is refused, and so is a link that would make an
+item part of itself, or need itself, through others (each relation on its
+own: a feature may need one of its own steps). The board
+(`bridge.work.board`) carries `relations`, each item's (`workRelations`,
+shared/work.ts, held by contract/vectors/work.json): `partOf`, `steps`
+with `stepsDone` and `stepsForYou`, `needs` with `needsOpen` (those not
+done: the item is blocked) and `neededBy`, so the page draws progress and
+dependencies without reading anything else; the tools' item lines carry
+the same as `part_of`, `steps`, `needs` / `blocked` and `needed_by`.
+`history.jsonl` appends one line per
 change of an item (`{at, item, by, change}`), never capped. The
 `roamgate` project is seeded on the deployed rule with this checkout as
 its root. A `commit` or `branch` link without a `root` gets one from the
@@ -2829,8 +2842,8 @@ comments come back. It posts with the user's own `gh` account.
   done item never mirrored stays out; items the mirror raised itself stay
   out): its title; a body that starts "Mirrored from Roamgate: comment
   below, edits here are replaced.", then the ask and answers of a For you
-  or Verify item, the description, and the links (an item link names its
-  issue, `#N`). Labels: the state's (`for-you`, `doing`, `verify`, `open`;
+  or Verify item, the description, and the links (a `part` link reads
+  "Part of #N", an `item` link "Needs #N", naming the other item's issue). Labels: the state's (`for-you`, `doing`, `verify`, `open`;
   none when done) and the tags (workspace tags left out), made when
   missing. Done: closed; reopened: open. An item removed from the board:
   its issue closed as not planned. Written only when its digest changed.

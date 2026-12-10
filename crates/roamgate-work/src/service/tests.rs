@@ -4324,3 +4324,110 @@ async fn an_agent_whose_workspace_cannot_be_told_names_the_project_or_is_refused
         .unwrap();
     assert_eq!(users.project, "roamgate");
 }
+
+#[tokio::test]
+async fn steps_are_part_of_their_feature_needs_are_shown_and_a_loop_through_either_is_refused() {
+    let kit = setup();
+    let service = &kit.service;
+    let add = |title: &str, extra: Value| {
+        let mut params = json!({"project": "roamgate", "title": title});
+        for (key, value) in extra.as_object().unwrap() {
+            params[key] = value.clone();
+        }
+        let params = p(params);
+        async move { service.add(&params, &user()).await }
+    };
+    let feature = add("Demux and decode", json!({})).await.unwrap();
+    // A prefix names the feature; the link keeps its whole id.
+    let step = add(
+        "Port the parser",
+        json!({"state": "done", "links": [{"kind": "part", "id": &feature.id[..8]}]}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        links(&step),
+        json!([{"kind": "part", "id": feature.id.clone()}])
+    );
+    let asked = add(
+        "Pick the codec",
+        json!({"state": "you", "ask": "Pick one", "links": [{"kind": "part", "id": feature.id}]}),
+    )
+    .await
+    .unwrap();
+    let other = add(
+        "Audio decoder port",
+        json!({"links": [{"kind": "item", "id": feature.id}]}),
+    )
+    .await
+    .unwrap();
+    let error = add(
+        "Nowhere",
+        json!({"links": [{"kind": "part", "id": "0123456789abcdef"}]}),
+    )
+    .await
+    .unwrap_err();
+    assert!(error.to_string().contains("no work item"), "{error}");
+
+    let board = service.board().await.unwrap();
+    assert_eq!(
+        board["relations"][&feature.id],
+        json!({"steps": [step.id, asked.id], "stepsDone": 1, "stepsForYou": 1, "neededBy": [other.id]})
+    );
+    assert_eq!(
+        board["relations"][&other.id],
+        json!({"needs": [feature.id], "needsOpen": 1})
+    );
+    let text: Value = serde_json::from_str(service.board_text().await.unwrap().get()).unwrap();
+    assert_eq!(text, board);
+
+    // Itself, or itself through others: refused, for either relation.
+    let update = |item: &str, links: Value| {
+        let params = p(json!({"item": item, "add_links": links}));
+        async move { service.update(&params, &user()).await }
+    };
+    let error = update(&feature.id, json!([{"kind": "part", "id": feature.id}]))
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("part of itself"), "{error}");
+    let error = update(&feature.id, json!([{"kind": "part", "id": step.id}]))
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("part of itself"), "{error}");
+    let error = update(&feature.id, json!([{"kind": "item", "id": other.id}]))
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("need itself"), "{error}");
+    // Across the relations is no loop: the feature may need its own step.
+    let needs_step = update(&feature.id, json!([{"kind": "item", "id": step.id}]))
+        .await
+        .unwrap();
+    assert!(has_item_link(&needs_step, &step.id));
+
+    // The tools list them.
+    let listed = tool(
+        &kit,
+        "work_list",
+        json!({"item": feature.id}),
+        "Claude",
+        None,
+    )
+    .await
+    .unwrap();
+    let line = &listed["item"];
+    assert_eq!(line["steps"]["done"], 1);
+    assert_eq!(line["steps"]["total"], 2);
+    assert_eq!(line["steps"]["for_you"], 1);
+    assert_eq!(line["steps"]["items"][1]["title"], "Pick the codec");
+    assert_eq!(line["needed_by"][0]["id"], json!(other.id));
+    assert_eq!(line["needs"][0]["state"], "done");
+    assert!(line.get("blocked").is_none());
+    let listed = tool(&kit, "work_list", json!({"item": other.id}), "Claude", None)
+        .await
+        .unwrap();
+    assert_eq!(listed["item"]["blocked"], true);
+    assert_eq!(
+        listed["item"]["links"][0]["text"],
+        format!("needs {}", &feature.id[..8])
+    );
+}

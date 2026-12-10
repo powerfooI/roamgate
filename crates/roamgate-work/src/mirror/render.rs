@@ -210,8 +210,12 @@ pub fn issue_of(
         .filter_map(|link| cleaner.link(link))
         .map(|link| match &link {
             WorkLink::Item { id } => match numbers.get(id) {
-                Some(number) => format!("- after #{number}"),
-                None => "- after an item not mirrored".to_owned(),
+                Some(number) => format!("- Needs #{number}"),
+                None => "- Needs an item not mirrored".to_owned(),
+            },
+            WorkLink::Part { id } => match numbers.get(id) {
+                Some(number) => format!("- Part of #{number}"),
+                None => "- Part of an item not mirrored".to_owned(),
             },
             WorkLink::Pr { url } if url.starts_with("https://") => format!("- {url}"),
             other => format!("- {}", describe_work_link(other)),

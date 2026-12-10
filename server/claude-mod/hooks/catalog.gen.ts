@@ -437,7 +437,7 @@ export const MOD_TOOLS: readonly {
   {
     "name": "work_list",
     "command": "work",
-    "description": "The user's Work board: work items by project (roamgate by default) with id, title, state (you: waits on the user, doing, verify, open, done), tags, owner (a session address and its subagent task), links (review threads, efforts, requests, commits, branches, decisions, files, other items), done_when (how it becomes done by itself), ask and answers (what the user has to do on a you or verify item) and times. Filter by state, open (live items only), tags (all of them), owner, query words, workspace (the items added from a workspace, tagged ws:NAME: its name, its tag, or self for yours); a project lists its subprojects' items too. item: one item with its description (its design doc when it has one; versions: true adds its earlier versions) and comments. boards: true lists instead every live workspace (every connection) with its board: its project (new: made with its first item), open and For you counts, coordinator. Use it before changing the board, and to answer \"what is on the list\" or \"which workspace has which board\".",
+    "description": "The user's Work board: work items by project (roamgate by default) with id, title, state (you: waits on the user, doing, verify, open, done), tags, owner (a session address and its subagent task), links (review threads, efforts, requests, commits, branches, decisions, files, other items), relations (part_of: the items it is a step of; steps: its own, with done, total and for_you; needs: the items it needs, with blocked while one is not done; needed_by; each item by id, title and state), done_when (how it becomes done by itself), ask and answers (what the user has to do on a you or verify item) and times. Filter by state, open (live items only), tags (all of them), owner, query words, workspace (the items added from a workspace, tagged ws:NAME: its name, its tag, or self for yours); a project lists its subprojects' items too. item: one item with its description (its design doc when it has one; versions: true adds its earlier versions) and comments. boards: true lists instead every live workspace (every connection) with its board: its project (new: made with its first item), open and For you counts, coordinator. Use it before changing the board, and to answer \"what is on the list\" or \"which workspace has which board\".",
     "deferred": false,
     "inputSchema": {
       "type": "object",
@@ -495,7 +495,7 @@ export const MOD_TOOLS: readonly {
   {
     "name": "work_add",
     "command": "work",
-    "description": "Add a work item to the user's Work board: a title, its project (by default your workspace's, on whichever machine it runs: the one whose root holds your folder, the closest, else the one its repository or name belongs to, else a new one named after your workspace, made with this first item; refused when your workspace cannot be told, a call from no pane: name it then), a state (open by default; you when it waits on the user, doing when you take it), tags, an owner {session, task?} (session: yours from agent_sessions, refused when no connection knows it; task: the agent id of a subagent you spawned, taken as given), links (the review thread it came from, the commit its fix landed in, an RFC's decision: an item whose links are all decisions is done once every one is ticked; the plan, doc or RFC it follows, as a file link, so the user opens it in one tap), text: its description, a first comment. Importing existing work: source says where it came from (a review thread id, \"imported from STATUS.md line 12\"; the same source again changes that item instead of adding one: the answer says updated: true with what changed, the text is left aside, and a different title is refused unless replace: true), created_at and done_at keep its dates (ISO 8601), adopt_thread makes an existing review thread the item's own (comments and ids kept). It gets your workspace's tag (ws:NAME, the workspace's name) when your workspace belongs to the project's tree and is not its coordinator's, so the board opened there shows it; workspace: false leaves it out when the item is not about your workspace's work. Answers the item, its review, thread (its description's) and adopted_thread. The user sees it on the board; a For you item notifies them once. An item you put in you (For you) or verify must say what the user has to do: ask, one or two sentences (\"Choose: media to the car with the phone mic, or no music on car links\", \"Dictate once after 10 idle minutes; text should appear\"), and for a decision answers, a few short one-tap choices (each tap is the user's comment on the item, reaching its owner); without an ask the move is refused. Leaving those states clears them unless given.",
+    "description": "Add a work item to the user's Work board: a title, its project (by default your workspace's, on whichever machine it runs: the one whose root holds your folder, the closest, else the one its repository or name belongs to, else a new one named after your workspace, made with this first item; refused when your workspace cannot be told, a call from no pane: name it then), a state (open by default; you when it waits on the user, doing when you take it), tags, an owner {session, task?} (session: yours from agent_sessions, refused when no connection knows it; task: the agent id of a subagent you spawned, taken as given), links (the review thread it came from, the commit its fix landed in, an RFC's decision: an item whose links are all decisions is done once every one is ticked; the plan, doc or RFC it follows, as a file link, so the user opens it in one tap; part {id}: the feature it is a step of, a bounded piece of it (a rebase, a fix, a landing); item {id}: an item it needs, that it can't finish without or whose work it reuses, with no parent between them; an item can't be part of itself, or need itself, through others), text: its description, a first comment. Importing existing work: source says where it came from (a review thread id, \"imported from STATUS.md line 12\"; the same source again changes that item instead of adding one: the answer says updated: true with what changed, the text is left aside, and a different title is refused unless replace: true), created_at and done_at keep its dates (ISO 8601), adopt_thread makes an existing review thread the item's own (comments and ids kept). It gets your workspace's tag (ws:NAME, the workspace's name) when your workspace belongs to the project's tree and is not its coordinator's, so the board opened there shows it; workspace: false leaves it out when the item is not about your workspace's work. Answers the item, its review, thread (its description's) and adopted_thread. The user sees it on the board; a For you item notifies them once. An item you put in you (For you) or verify must say what the user has to do: ask, one or two sentences (\"Choose: media to the car with the phone mic, or no music on car links\", \"Dictate once after 10 idle minutes; text should appear\"), and for a decision answers, a few short one-tap choices (each tap is the user's comment on the item, reaching its owner); without an ask the move is refused. Leaving those states clears them unless given.",
     "deferred": true,
     "inputSchema": {
       "type": "object",
@@ -581,6 +581,7 @@ export const MOD_TOOLS: readonly {
                   "decision",
                   "file",
                   "item",
+                  "part",
                   "chat"
                 ]
               },
@@ -633,7 +634,7 @@ export const MOD_TOOLS: readonly {
             ],
             "additionalProperties": false
           },
-          "description": "review {id, thread?}, effort {id, part?}, pr {url}, commit {sha, subject?, root?} (the done rule watches it), branch {name, root?}, decision {path, id} (an RFC or plan's Dn), file {path, root?, line?, label?} (a plan, doc or RFC to read, opened rendered in Files: link the one you wrote or point the user to; a relative path is in root, else the project's checkout that has it), item {id} (waits for it), chat {session, chat?, entry?} (the message of an agent's chat it came from)."
+          "description": "review {id, thread?}, effort {id, part?}, pr {url}, commit {sha, subject?, root?} (the done rule watches it), branch {name, root?}, decision {path, id} (an RFC or plan's Dn), file {path, root?, line?, label?} (a plan, doc or RFC to read, opened rendered in Files: link the one you wrote or point the user to; a relative path is in root, else the project's checkout that has it), item {id} (needs it: this item can't finish, or would redo work, until that one lands; neither is the other's parent), part {id} (a step of that item, its feature, whose progress counts it; several allowed), chat {session, chat?, entry?} (the message of an agent's chat it came from)."
         },
         "text": {
           "type": "string"
@@ -773,6 +774,7 @@ export const MOD_TOOLS: readonly {
                   "decision",
                   "file",
                   "item",
+                  "part",
                   "chat"
                 ]
               },
@@ -825,7 +827,7 @@ export const MOD_TOOLS: readonly {
             ],
             "additionalProperties": false
           },
-          "description": "review {id, thread?}, effort {id, part?}, pr {url}, commit {sha, subject?, root?} (the done rule watches it), branch {name, root?}, decision {path, id} (an RFC or plan's Dn), file {path, root?, line?, label?} (a plan, doc or RFC to read, opened rendered in Files: link the one you wrote or point the user to; a relative path is in root, else the project's checkout that has it), item {id} (waits for it), chat {session, chat?, entry?} (the message of an agent's chat it came from)."
+          "description": "review {id, thread?}, effort {id, part?}, pr {url}, commit {sha, subject?, root?} (the done rule watches it), branch {name, root?}, decision {path, id} (an RFC or plan's Dn), file {path, root?, line?, label?} (a plan, doc or RFC to read, opened rendered in Files: link the one you wrote or point the user to; a relative path is in root, else the project's checkout that has it), item {id} (needs it: this item can't finish, or would redo work, until that one lands; neither is the other's parent), part {id} (a step of that item, its feature, whose progress counts it; several allowed), chat {session, chat?, entry?} (the message of an agent's chat it came from)."
         },
         "add_links": {
           "type": "array",
@@ -843,6 +845,7 @@ export const MOD_TOOLS: readonly {
                   "decision",
                   "file",
                   "item",
+                  "part",
                   "chat"
                 ]
               },
@@ -895,7 +898,7 @@ export const MOD_TOOLS: readonly {
             ],
             "additionalProperties": false
           },
-          "description": "review {id, thread?}, effort {id, part?}, pr {url}, commit {sha, subject?, root?} (the done rule watches it), branch {name, root?}, decision {path, id} (an RFC or plan's Dn), file {path, root?, line?, label?} (a plan, doc or RFC to read, opened rendered in Files: link the one you wrote or point the user to; a relative path is in root, else the project's checkout that has it), item {id} (waits for it), chat {session, chat?, entry?} (the message of an agent's chat it came from)."
+          "description": "review {id, thread?}, effort {id, part?}, pr {url}, commit {sha, subject?, root?} (the done rule watches it), branch {name, root?}, decision {path, id} (an RFC or plan's Dn), file {path, root?, line?, label?} (a plan, doc or RFC to read, opened rendered in Files: link the one you wrote or point the user to; a relative path is in root, else the project's checkout that has it), item {id} (needs it: this item can't finish, or would redo work, until that one lands; neither is the other's parent), part {id} (a step of that item, its feature, whose progress counts it; several allowed), chat {session, chat?, entry?} (the message of an agent's chat it came from)."
         },
         "remove_links": {
           "type": "array",
@@ -913,6 +916,7 @@ export const MOD_TOOLS: readonly {
                   "decision",
                   "file",
                   "item",
+                  "part",
                   "chat"
                 ]
               },
@@ -965,7 +969,7 @@ export const MOD_TOOLS: readonly {
             ],
             "additionalProperties": false
           },
-          "description": "review {id, thread?}, effort {id, part?}, pr {url}, commit {sha, subject?, root?} (the done rule watches it), branch {name, root?}, decision {path, id} (an RFC or plan's Dn), file {path, root?, line?, label?} (a plan, doc or RFC to read, opened rendered in Files: link the one you wrote or point the user to; a relative path is in root, else the project's checkout that has it), item {id} (waits for it), chat {session, chat?, entry?} (the message of an agent's chat it came from)."
+          "description": "review {id, thread?}, effort {id, part?}, pr {url}, commit {sha, subject?, root?} (the done rule watches it), branch {name, root?}, decision {path, id} (an RFC or plan's Dn), file {path, root?, line?, label?} (a plan, doc or RFC to read, opened rendered in Files: link the one you wrote or point the user to; a relative path is in root, else the project's checkout that has it), item {id} (needs it: this item can't finish, or would redo work, until that one lands; neither is the other's parent), part {id} (a step of that item, its feature, whose progress counts it; several allowed), chat {session, chat?, entry?} (the message of an agent's chat it came from)."
         },
         "source": {
           "type": "string",
