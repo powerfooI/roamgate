@@ -1421,6 +1421,71 @@ describe("workspace source navigation", () => {
     }
   });
 
+  test("a task inbox link resolves the mode of a first-visit server while its refresh is pending", async () => {
+    const f = sourceFixture("browser-local");
+    const gate = Promise.withResolvers<unknown>();
+    const originalTab = partitionState().tabs[0]!;
+    const targetTab = {
+      ...originalTab,
+      tab_id: "beta-tab",
+      workspace_id: f.workspace.workspace_id,
+    };
+    const targetPane = {
+      ...pane("beta", "idle"),
+      tab_id: targetTab.tab_id,
+      workspace_id: f.workspace.workspace_id,
+      terminal_id: "original",
+    };
+    const listResult = {
+      workspaces: [
+        partitionState().workspaces[0]!,
+        { ...f.workspace, focused: false, active_tab_id: targetTab.tab_id },
+      ],
+      navigation_mode: "browser-local",
+    };
+    f.setList(() => gate.promise);
+    const connection = bridge.connection;
+    bridge.connection = (...args) => {
+      const client = connection(...args);
+      return {
+        ...client,
+        call: async (method, params) => {
+          if (method === "pane.get") return { pane: targetPane };
+          if (method === "tab.list") return { tabs: [originalTab, targetTab] };
+          if (method === "pane.list") return { panes: [targetPane] };
+          return client.call(method, params);
+        },
+      };
+    };
+    store.selectConnection("beta");
+    const refresh = store.refresh();
+    try {
+      expect(store.get().navigationMode).toBe("shared");
+      const opening = store.focusWorkspaceSource(
+        { ...f.target, paneId: targetPane.pane_id },
+        { terminalId: "original" },
+      );
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      gate.resolve(listResult);
+      expect(await opening).toBe(true);
+      expect(store.get().browserNavigation.workspaceId).toBe(
+        f.target.workspaceId,
+      );
+      expect(store.get().navigationMode).toBe("browser-local");
+      expect(store.get().selectedPaneId).toBe(targetPane.pane_id);
+      expect(
+        f.calls.some(
+          ({ method }) =>
+            method === "workspace.focus" || method === "tab.focus",
+        ),
+      ).toBe(false);
+    } finally {
+      gate.resolve(listResult);
+      await refresh;
+      f.restore();
+    }
+  });
+
   test.each(["switch", "replacement"] as const)(
     "a concurrent %s cannot redirect source focus to another connection or generation",
     async (change) => {
@@ -1463,6 +1528,42 @@ describe("workspace source navigation", () => {
       expect(f.calls.some((call) => call.method === "workspace.focus")).toBe(
         false,
       );
+    } finally {
+      f.restore();
+    }
+  });
+
+  test("a task inbox entry cannot open a different terminal that reused the pane ID", async () => {
+    const f = sourceFixture();
+    const connection = bridge.connection;
+    bridge.connection = (...args) => {
+      const client = connection(...args);
+      return {
+        ...client,
+        call: async (method, params) => {
+          if (method === "pane.get") {
+            return {
+              pane: { ...pane("beta", "idle"), terminal_id: "replacement" },
+            };
+          }
+          return client.call(method, params);
+        },
+      };
+    };
+    try {
+      expect(
+        await store.focusWorkspaceSource(
+          { ...f.target, paneId: "same-pane" },
+          { terminalId: "original" },
+        ),
+      ).toBe(false);
+      expect(f.calls.some((call) => call.method === "pane.list")).toBe(true);
+      expect(
+        f.calls.some(
+          (call) =>
+            call.method === "workspace.focus" || call.method === "tab.focus",
+        ),
+      ).toBe(false);
     } finally {
       f.restore();
     }

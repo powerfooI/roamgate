@@ -5,6 +5,7 @@ const pane = {
   pane_id: "p1",
   workspace_id: "w1",
   tab_id: "t1",
+  terminal_id: "term-1",
   agent: "Example agent",
   agent_status: "working",
 };
@@ -47,7 +48,11 @@ test("partial status events retain the tab from the pane snapshot", () => {
     event: "pane.agent_status_changed",
     data: { pane_id: "p1", workspace_id: "w1", agent_status: "done" },
   });
-  expect(events[0]).toMatchObject({ tabId: "t1", agent: "Example agent" });
+  expect(events[0]).toMatchObject({
+    tabId: "t1",
+    terminalId: "term-1",
+    agent: "Example agent",
+  });
 });
 
 test("moves, closures, malformed lists and stopped runtimes do not fabricate tasks", () => {

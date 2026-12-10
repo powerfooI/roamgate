@@ -9,6 +9,7 @@ import {
   type NotificationTarget,
   type RangerTaskNotificationTarget,
 } from "./taskNotifications";
+import type { TaskInboxTarget } from "../../shared/taskInbox";
 import { useReviewAnnotationDraft } from "./useReviewAnnotationDraft";
 import {
   annotationDraftStorageKey,
@@ -55,6 +56,7 @@ import {
   FileDiff,
   FolderTree,
   GitGraph,
+  Inbox,
   Info,
   LoaderCircle,
   MessageSquareText,
@@ -250,6 +252,11 @@ const MobileTabSheet = lazyWithReload("mobile-tabs", () =>
 const AssistantPanel = lazyWithReload("assistant", () =>
   import("./components/AssistantPanel").then((module) => ({
     default: module.AssistantPanel,
+  })),
+);
+const TaskInboxDialog = lazyWithReload("task-inbox", () =>
+  import("./components/TaskInboxDialog").then((module) => ({
+    default: module.TaskInboxDialog,
   })),
 );
 
@@ -1368,6 +1375,10 @@ export default function App() {
   // Finished agents on screen are seen: no longer Done anywhere.
   useMarkAgentsSeen(!mobile || mobileView === "session", mobile);
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const [taskInboxOpener, setTaskInboxOpener] =
+    useState<HTMLButtonElement | null>(null);
+  const closeTaskInbox = () => setTaskInboxOpener(null);
+  useSystemBack(taskInboxOpener !== null, closeTaskInbox, "popup");
   const [assistantMounted, setAssistantMounted] = useState(false);
   const [assistantTaskTarget, setAssistantTaskTarget] =
     useState<RangerTaskNotificationTarget | null>(null);
@@ -2695,6 +2706,15 @@ export default function App() {
     },
     [activateTerminalSurface, mobile],
   );
+  const openInboxTask = async ({ terminalId, ...target }: TaskInboxTarget) => {
+    if (!(await store.focusWorkspaceSource(target, { terminalId })))
+      return false;
+    closeTaskInbox();
+    setAssistantOpen(false);
+    setSidebarHidden(false);
+    activateTerminalSurface();
+    return true;
+  };
   const handleNoticeAction = useCallback(
     (notice: Notice) => {
       if (notice.actionClipboardText !== undefined) {
@@ -4141,6 +4161,20 @@ export default function App() {
       ) : null}
     </button>
   );
+  const taskInboxEntry = (
+    <button
+      type="button"
+      className={mobile ? undefined : "topbar-button icon-button"}
+      title="Task inbox"
+      aria-label="Open task inbox"
+      aria-haspopup="dialog"
+      onPointerDown={mobile ? blurActiveInput : undefined}
+      onClick={(event) => setTaskInboxOpener(event.currentTarget)}
+    >
+      <Inbox size={16} aria-hidden="true" />
+      {mobile ? <span className="mobile-nav-label">Task inbox</span> : null}
+    </button>
+  );
   return (
     <div
       className={`app ${sidebarHidden && !mobile ? "sidebar-hidden" : ""} ${
@@ -4183,6 +4217,7 @@ export default function App() {
           )}
           <div className="topbar-command-group">
             {!mobile ? assistantEntry : null}
+            {!mobile ? taskInboxEntry : null}
             <CommandCombobox
               key={`${resourceUiKey}:commands`}
               onCreateWorkspace={() =>
@@ -4355,9 +4390,10 @@ export default function App() {
         </nav>
         <nav
           className="mobile-nav mobile-workspace-tools"
-          aria-label="Ranger and workspaces"
+          aria-label="Workspace tools"
         >
           {mobile ? assistantEntry : null}
+          {mobile ? taskInboxEntry : null}
           <button
             type="button"
             className={mobileView === "workspaces" ? "active" : ""}
@@ -4831,6 +4867,15 @@ export default function App() {
             open
             allServers={createWorkspaceScope === true}
             onClose={() => setCreateWorkspaceScope(null)}
+          />
+        </Suspense>
+      ) : null}
+      {taskInboxOpener ? (
+        <Suspense fallback={null}>
+          <TaskInboxDialog
+            opener={taskInboxOpener}
+            onClose={closeTaskInbox}
+            onOpenTask={openInboxTask}
           />
         </Suspense>
       ) : null}
