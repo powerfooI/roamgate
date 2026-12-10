@@ -275,7 +275,14 @@ pub(crate) async fn age_claude_trees(ms: f64) {
 /// on every agent list.
 pub const CLAUDE_WALK_MISS_MS: f64 = 60_000.0;
 
-async fn find_claude_session(id: &str, context: &ResolverContext) -> Option<String> {
+/// Where Claude Code keeps session `id`: straight under a project's
+/// folder of the roots, else anywhere in their trees. Within
+/// [`CLAUDE_WALK_MISS_MS`] of a search that found nothing, only the
+/// folder of `cwd`'s project is looked in again: the others are thousands
+/// on a busy machine, each stat'ed for each id of a chat with no
+/// transcript, on every agent list (2026-12-10: 4,120 folders, eight such
+/// ids, some 1,100 stats a second).
+async fn find_claude_session(id: &str, cwd: &str, context: &ResolverContext) -> Option<String> {
     let key = format!("claude:{id}");
     if let Some(cached) = context.path_cache.lock().unwrap().get(&key).cloned()
         && Path::new(&cached).exists()
@@ -301,7 +308,19 @@ async fn find_claude_session(id: &str, context: &ResolverContext) -> Option<Stri
     // Off the async workers: blocking work.
     let direct_roots = roots.clone();
     let direct_name = name.clone();
+    let project = (!cwd.is_empty()).then(|| crate::registry::claude_project_dir_name(cwd));
     let direct = tokio::task::spawn_blocking(move || {
+        let is_file = |p: &PathBuf| std::fs::metadata(p).is_ok_and(|m| m.is_file());
+        // A recent miss: its project's folder only.
+        if !walk {
+            let project = project?;
+            let direct: Vec<PathBuf> = direct_roots
+                .iter()
+                .map(|root| root.join(&project).join(&direct_name))
+                .filter(is_file)
+                .collect();
+            return newest_file(direct);
+        }
         // Where Claude Code keeps it: straight under its project's folder.
         // Only when it is not there is the whole tree looked in.
         let direct: Vec<PathBuf> = direct_roots
@@ -311,7 +330,7 @@ async fn find_claude_session(id: &str, context: &ResolverContext) -> Option<Stri
                 entries
                     .filter_map(Result::ok)
                     .map(|e| e.path().join(&direct_name))
-                    .filter(|p| std::fs::metadata(p).is_ok_and(|m| m.is_file()))
+                    .filter(is_file)
             })
             .collect();
         newest_file(direct)
@@ -342,6 +361,7 @@ async fn find_claude_session(id: &str, context: &ResolverContext) -> Option<Stri
 
 async fn find_claude_transcript(
     id: &str,
+    cwd: &str,
     files: &dyn SessionFiles,
     context: &ResolverContext,
 ) -> io::Result<Option<SessionFile>> {
@@ -366,7 +386,7 @@ async fn find_claude_transcript(
                     .insert(key.clone(), found.path.clone());
             }
         }
-    } else if let Some(path) = find_claude_session(id, context).await {
+    } else if let Some(path) = find_claude_session(id, cwd, context).await {
         file = files.stat_file(&path).await?;
     }
     let Some(file) = file else { return Ok(None) };
@@ -425,7 +445,7 @@ pub async fn claude_successor_id(
     if !UUID.is_match(id) {
         return Ok(None);
     }
-    let file = find_claude_transcript(id, files, context).await?;
+    let file = find_claude_transcript(id, "", files, context).await?;
     let next = file
         .map(|f| crate::files::session_name(&f.path))
         .unwrap_or_default();
@@ -794,7 +814,7 @@ async fn session_file_for(
         return find_codex_session(&session.value, files, context).await;
     }
     if agent == "claude" {
-        return find_claude_transcript(&session.value, files, context).await;
+        return find_claude_transcript(&session.value, cwd, files, context).await;
     }
     let path = match agent {
         "kimi" => find_kimi_session(&session.value, context),

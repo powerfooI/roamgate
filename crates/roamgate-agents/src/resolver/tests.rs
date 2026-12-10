@@ -176,16 +176,21 @@ async fn a_claude_id_the_tree_lacks_is_walked_for_again_only_after_a_minute() {
         env: agent_env.clone(),
     };
     let context = ResolverContext::new(agent_env);
-    let herdr = agent("claude", "id", id, None);
+    let herdr = agent("claude", "id", id, Some("/repo"));
     assert_eq!(resolve(&herdr, &files, &context).await["path"], json!(""));
-    // Nested where only a walk finds it: not searched for again yet.
+    // Nested where only a walk finds it, or in another project's folder:
+    // not searched for again yet.
     let nested = projects
         .join("-repo")
         .join("nested")
         .join(format!("{id}.jsonl"));
     write(&nested, "{}\n");
+    let elsewhere = projects.join("-elsewhere").join(format!("{id}.jsonl"));
+    write(&elsewhere, "{}\n");
+    age(&elsewhere, -60);
     assert_eq!(resolve(&herdr, &files, &context).await["path"], json!(""));
-    // A minute on, the tree is walked again.
+    // A minute on, every project's folder is looked in again, then the
+    // tree.
     let missed = context
         .claude_walk_misses
         .lock()
@@ -199,11 +204,16 @@ async fn a_claude_id_the_tree_lacks_is_walked_for_again_only_after_a_minute() {
     age_claude_trees(CLAUDE_WALK_MISS_MS).await;
     assert_eq!(
         resolve(&herdr, &files, &context).await["path"],
+        json!(text(&elsewhere))
+    );
+    std::fs::remove_file(&elsewhere).unwrap();
+    assert_eq!(
+        resolve(&herdr, &files, &context).await["path"],
         json!(text(&nested))
     );
     // Its project's folder is always looked in.
     let other = "4b9e7c1e-2f0a-4d43-9a57-0c1f00a1b004";
-    let herdr = agent("claude", "id", other, None);
+    let herdr = agent("claude", "id", other, Some("/repo"));
     assert_eq!(resolve(&herdr, &files, &context).await["path"], json!(""));
     let kept = projects.join("-repo").join(format!("{other}.jsonl"));
     write(&kept, "{}\n");
