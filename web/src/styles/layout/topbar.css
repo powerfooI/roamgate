@@ -95,7 +95,8 @@
 }
 
 .topbar-activity .topbar-button,
-.topbar-shortcuts {
+.topbar-shortcuts,
+.topbar-button.menu-button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
