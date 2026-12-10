@@ -12,6 +12,7 @@ import { reviewAsMarkdown } from "../reviewModel";
 import { mergeRequestNumber, reviewMrSwitch } from "../reviewMrSwitch";
 import { store } from "../store";
 import { plural } from "./MrThreadCard";
+import { useOverflowMenuGroup } from "./OverflowRow";
 import { ReviewMenu, type ReviewMenuItem } from "./ReviewMenu";
 import "./ChangesForge.css";
 
@@ -175,6 +176,35 @@ export function ChangesForgeHead({
   const mr = session?.gitlab ? snapshot?.mergeRequest : undefined;
   const drafts = snapshot && mr ? forgeDraftCount(snapshot.threads) : 0;
   const local = snapshot && session?.gitlab ? localDraftCount(snapshot) : 0;
+  const moreItems: (ReviewMenuItem | null | false)[] = [
+    ...viewItems,
+    mode.switchable && {
+      label: `${forge} mode`,
+      title: mode.gitlab
+        ? `Reviewing the merge request from ${forge}: your comments are draft notes; uncheck for the local review`
+        : `Review the branch's merge request from ${forge}: its diff, its discussions, and your review as draft notes`,
+      checked: mode.gitlab,
+      ...(mode.mrSwitch?.action === "gitlab" ? { hint: "gm" } : {}),
+      onSelect: () => mode.setGitlab(!mode.gitlab),
+    },
+    !!mr && {
+      label: `Open the merge request on ${forge}`,
+      hint: "O",
+      title: "Where you submit the review (:open)",
+      onSelect: () => openMergeRequest(snapshot),
+    },
+    {
+      label: "Copy the review as Markdown",
+      title: "The overall comment, then each comment under its line",
+      onSelect: () => {
+        const text = reviewAsMarkdown(session?.summary ?? "", [...threads]);
+        if (!text.trim()) say("Nothing to send yet: comment a line first.");
+        else void copyTextWithFeedback(text);
+      },
+    },
+  ];
+  // In the inspector's header the review's entries are its one menu's.
+  const inRowMenu = useOverflowMenuGroup(moreItems);
   return (
     <>
       {mode.switchable ? (
@@ -182,6 +212,7 @@ export function ChangesForgeHead({
           className="rv-mode-switch"
           role="group"
           aria-label="Review mode"
+          data-overflow-priority="2"
           title={mode.mrSwitch?.title}
         >
           {mode.label ? <span className="rv-mode-mr">{mode.label}</span> : null}
@@ -220,6 +251,7 @@ export function ChangesForgeHead({
       {mr && drafts > 0 ? (
         <a
           className="diff-forge-drafts"
+          data-overflow-priority="2"
           href={mr.url}
           target="_blank"
           rel="noreferrer"
@@ -232,6 +264,7 @@ export function ChangesForgeHead({
         <button
           type="button"
           className="diff-forge-push"
+          data-overflow-priority="2"
           title={`Put the review comments waiting here (the local review's and the agent's drafts) on ${forge} as draft notes, not published; you submit the review there`}
           onClick={() =>
             void reviewCall<ReviewSnapshot>(
@@ -250,41 +283,14 @@ export function ChangesForgeHead({
           {forge} draft ({local})
         </button>
       ) : null}
-      <ReviewMenu
-        className="rv-more diff-forge-more"
-        title={`More: the diff's context, resolved threads, ${forge}, copying the review`}
-        label={<MoreHorizontal size={14} />}
-        items={[
-          ...viewItems,
-          mode.switchable && {
-            label: `${forge} mode`,
-            title: mode.gitlab
-              ? `Reviewing the merge request from ${forge}: your comments are draft notes; uncheck for the local review`
-              : `Review the branch's merge request from ${forge}: its diff, its discussions, and your review as draft notes`,
-            checked: mode.gitlab,
-            ...(mode.mrSwitch?.action === "gitlab" ? { hint: "gm" } : {}),
-            onSelect: () => mode.setGitlab(!mode.gitlab),
-          },
-          !!mr && {
-            label: `Open the merge request on ${forge}`,
-            hint: "O",
-            title: "Where you submit the review (:open)",
-            onSelect: () => openMergeRequest(snapshot),
-          },
-          {
-            label: "Copy the review as Markdown",
-            title: "The overall comment, then each comment under its line",
-            onSelect: () => {
-              const text = reviewAsMarkdown(session?.summary ?? "", [
-                ...threads,
-              ]);
-              if (!text.trim())
-                say("Nothing to send yet: comment a line first.");
-              else void copyTextWithFeedback(text);
-            },
-          },
-        ]}
-      />
+      {inRowMenu ? null : (
+        <ReviewMenu
+          className="rv-more diff-forge-more"
+          title={`More: the diff's context, resolved threads, ${forge}, copying the review`}
+          label={<MoreHorizontal size={14} />}
+          items={moreItems}
+        />
+      )}
     </>
   );
 }

@@ -1553,10 +1553,112 @@ export function WorkspaceInspectorHost({
       }),
     [],
   );
-  const headerSlot = useMemo(
-    () => ({ target: headerSlotTarget, view: state.view, setMoreItems }),
-    [headerSlotTarget, state.view, setMoreItems],
+  /** The inspector's own More: the view's entries, docking, the prompt. */
+  const moreTitle = `More: dock, keys and commands (${
+    repoName !== checkout ? `${repoName} ` : ""
+  }${checkout})`;
+  const moreItems = [
+    ...(viewMoreItems[state.view] ?? []),
+    {
+      label: state.dock === "right" ? "Dock at bottom" : "Dock at right",
+      hint: ":dock",
+      onSelect: () => onDockChange(state.dock === "right" ? "bottom" : "right"),
+    },
+    !mobile && {
+      label: state.expanded ? "Restore Inspector dock" : "Expand Inspector",
+      hint: ":expand",
+      onSelect: () => onExpandedChange(!state.expanded),
+    },
+    {
+      label: "Commands",
+      hint: ":",
+      onSelect: () => commandFrame.registry.run("help"),
+    },
+  ].filter((item): item is ReviewMenuItem => !!item);
+  /*
+   * The same entries for a view's row that takes More in (its one menu):
+   * drawn anew only when they read otherwise, each running the latest.
+   */
+  const moreItemsRef = useRef(moreItems);
+  moreItemsRef.current = moreItems;
+  const moreKey = `${moreTitle}\n${moreItems
+    .map((item) => `${item.label}\u0001${item.hint ?? ""}`)
+    .join("\n")}`;
+  const slotMoreRef = useRef<{
+    key: string;
+    value: { title: string; items: readonly ReviewMenuItem[] };
+  } | null>(null);
+  if (slotMoreRef.current?.key !== moreKey)
+    slotMoreRef.current = {
+      key: moreKey,
+      value: {
+        title: moreTitle,
+        items: moreItems.map((item) => ({
+          ...item,
+          onSelect: () =>
+            moreItemsRef.current
+              .find((each) => each.label === item.label)
+              ?.onSelect(),
+        })),
+      },
+    };
+  const slotMore = slotMoreRef.current.value;
+  /** The views whose row took More in: the header draws none of its own. */
+  const [moreClaims, setMoreClaims] = useState<
+    Partial<Record<InspectorView, number>>
+  >({});
+  const claimMore = useCallback(
+    (view: InspectorView, claimed: boolean) =>
+      setMoreClaims((current) => ({
+        ...current,
+        [view]: Math.max(0, (current[view] ?? 0) + (claimed ? 1 : -1)),
+      })),
+    [],
   );
+  const headerSlot = useMemo(
+    () => ({
+      target: headerSlotTarget,
+      view: state.view,
+      setMoreItems,
+      more: slotMore,
+      claimMore,
+    }),
+    [headerSlotTarget, state.view, setMoreItems, slotMore, claimMore],
+  );
+  /*
+   * The view tabs behind one button (a phone's) while the view's row has no
+   * room even for the controls it keeps; the tabs again once it has room
+   * for them. Measured by the row (its data-overflow-slack), never by a
+   * width guessed in advance.
+   */
+  const tabsRef = useRef<HTMLDivElement | null>(null);
+  const tabsWidth = useRef(0);
+  const [tabsFolded, setTabsFolded] = useState(false);
+  useLayoutEffect(() => {
+    if (!tabsFolded && tabsRef.current)
+      tabsWidth.current = tabsRef.current.getBoundingClientRect().width;
+  });
+  useLayoutEffect(() => {
+    const slot = headerSlotTarget;
+    if (mobile || !slot) return;
+    const check = () => {
+      const said = slot.getAttribute("data-overflow-slack");
+      const slack = said === null ? Number.POSITIVE_INFINITY : Number(said);
+      setTabsFolded((folded) => {
+        if (!folded) return slack < 0;
+        const button =
+          viewSwitcherRef.current?.getBoundingClientRect().width ?? 0;
+        return slack < tabsWidth.current - button + 8;
+      });
+    };
+    check();
+    const watch = new MutationObserver(check);
+    watch.observe(slot, {
+      attributes: true,
+      attributeFilter: ["data-overflow-slack"],
+    });
+    return () => watch.disconnect();
+  }, [headerSlotTarget, mobile]);
 
   const body = (
     <aside
@@ -1592,9 +1694,10 @@ export function WorkspaceInspectorHost({
               </span>
             ) : null}
           </div>
-          {mobile ? (
-            // A phone: the views behind one button (the view shown, its
-            // icon and name), the row left to the view's own controls.
+          {mobile || tabsFolded ? (
+            // A phone (or a row with no room for its tabs): the views
+            // behind one button (the view shown, its icon and name), the
+            // row left to the view's own controls.
             <div className="workspace-inspector-views" ref={viewSwitcherRef}>
               <ReviewMenu
                 className="workspace-inspector-view-menu"
@@ -1649,6 +1752,7 @@ export function WorkspaceInspectorHost({
             </div>
           ) : (
             <div
+              ref={tabsRef}
               className="workspace-inspector-tabs"
               role="tablist"
               // A tab picked, or focused by a shortcut (gt, the inspector's
@@ -1742,35 +1846,14 @@ export function WorkspaceInspectorHost({
                 <Maximize2 size={15} />
               )}
             </button>
-            <ReviewMenu
-              className="workspace-inspector-more"
-              title={`More: dock, keys and commands (${
-                repoName !== checkout ? `${repoName} ` : ""
-              }${checkout})`}
-              label={<Ellipsis size={15} aria-label="More" />}
-              items={[
-                ...(viewMoreItems[state.view] ?? []),
-                {
-                  label:
-                    state.dock === "right" ? "Dock at bottom" : "Dock at right",
-                  hint: ":dock",
-                  onSelect: () =>
-                    onDockChange(state.dock === "right" ? "bottom" : "right"),
-                },
-                !mobile && {
-                  label: state.expanded
-                    ? "Restore Inspector dock"
-                    : "Expand Inspector",
-                  hint: ":expand",
-                  onSelect: () => onExpandedChange(!state.expanded),
-                },
-                {
-                  label: "Commands",
-                  hint: ":",
-                  onSelect: () => commandFrame.registry.run("help"),
-                },
-              ]}
-            />
+            {moreClaims[state.view] ? null : (
+              <ReviewMenu
+                className="workspace-inspector-more"
+                title={moreTitle}
+                label={<Ellipsis size={15} aria-label="More" />}
+                items={moreItems}
+              />
+            )}
             <button
               type="button"
               title="Close Inspector"

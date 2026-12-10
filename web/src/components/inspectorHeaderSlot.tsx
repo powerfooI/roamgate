@@ -1,13 +1,16 @@
 import {
+  type ComponentProps,
   createContext,
   type ReactNode,
   type RefObject,
   useContext,
   useEffect,
+  useLayoutEffect,
 } from "react";
 import { createPortal } from "react-dom";
 import { InspectorViewContext } from "../useInspectorCommands";
 import type { InspectorView } from "../workspaceResource";
+import { OverflowRow } from "./OverflowRow";
 import type { ReviewMenuItem } from "./ReviewMenu";
 
 /**
@@ -28,10 +31,21 @@ export type InspectorHeaderSlot = {
     view: InspectorView,
     items: readonly ReviewMenuItem[] | null,
   ) => void;
+  /**
+   * The inspector's More (its entries and name): a view's row of controls
+   * in the header that has a menu of its own takes them in
+   * (InspectorOverflowRow), so the row has one menu, not two side by side.
+   */
+  more?: { title: string; items: readonly ReviewMenuItem[] };
+  /** A view's row took the inspector's More in (true), or gave it back. */
+  claimMore?: (view: InspectorView, claimed: boolean) => void;
 };
 
 export const InspectorHeaderSlotContext =
   createContext<InspectorHeaderSlot | null>(null);
+
+/** True inside a view's controls drawn in the header (its portal). */
+const InHeaderSlotContext = createContext(false);
 
 /**
  * True when this part is in the inspector, whose header takes its
@@ -91,7 +105,9 @@ export function InspectorHeaderControls({
       data-view-head={view}
       {...data}
     >
-      {children}
+      <InHeaderSlotContext.Provider value={true}>
+        {children}
+      </InHeaderSlotContext.Provider>
     </div>,
     slot.target,
   );
@@ -114,4 +130,40 @@ export function useInspectorMoreItems(
     return () => set(view, null);
   }, [set, view, items]);
   return !!(set && view && items);
+}
+
+/**
+ * A view's row of controls (an OverflowRow): in the inspector's header, its
+ * menu is the inspector's More too, after the view's own entries, so the
+ * header has one menu at its end; elsewhere, the row's own ⋮.
+ */
+export function InspectorOverflowRow(
+  props: Omit<ComponentProps<typeof OverflowRow>, "menu">,
+) {
+  const slot = useContext(InspectorHeaderSlotContext);
+  const view = useContext(InspectorViewContext);
+  const inSlot = useContext(InHeaderSlotContext);
+  const more = inSlot && view && slot?.claimMore ? slot.more : undefined;
+  const claim = more ? slot?.claimMore : undefined;
+  // Before the header is painted: never both menus at once.
+  useLayoutEffect(() => {
+    if (!claim || !view) return;
+    claim(view, true);
+    return () => claim(view, false);
+  }, [claim, view]);
+  return (
+    <OverflowRow
+      {...props}
+      {...(more
+        ? {
+            menu: {
+              label: "More",
+              title: more.title,
+              className: "workspace-inspector-more",
+              groups: [more.items],
+            },
+          }
+        : {})}
+    />
+  );
 }

@@ -151,7 +151,12 @@ export function ChangesFrameButtons({
   toggleOnly: () => void;
 }) {
   return (
-    <div className="diff-frame-buttons" role="group" aria-label="Layout">
+    <div
+      className="diff-frame-buttons"
+      role="group"
+      aria-label="Layout"
+      data-overflow-priority="5"
+    >
       {toggleTree && !only ? (
         <FileTreeButton
           hidden={treeHidden}

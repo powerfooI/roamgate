@@ -21,7 +21,9 @@ if (
   await installChangesDom();
   const React = await import("react");
   const { act } = React;
-  const { InspectorHeaderControls } = await import("./inspectorHeaderSlot");
+  const { InspectorHeaderControls, InspectorOverflowRow } = await import(
+    "./inspectorHeaderSlot"
+  );
   type View = "files" | "changes" | "commits" | "history" | "work" | "reviews";
   const pressed: string[] = [];
   /** A view's stand-in: its controls through the slot, its content. */
@@ -36,10 +38,22 @@ if (
           </div>
         )}
       >
-        <span className="stand-in-status">{name} status</span>
-        <button type="button" onClick={() => pressed.push(name)}>
-          {`act ${name}`}
-        </button>
+        {name === "changes" ? (
+          // Changes' row is an OverflowRow, as the review's head is.
+          <InspectorOverflowRow className="diff-content-head">
+            <span className="stand-in-status">{name} status</span>
+            <button type="button" onClick={() => pressed.push(name)}>
+              {`act ${name}`}
+            </button>
+          </InspectorOverflowRow>
+        ) : (
+          <>
+            <span className="stand-in-status">{name} status</span>
+            <button type="button" onClick={() => pressed.push(name)}>
+              {`act ${name}`}
+            </button>
+          </>
+        )}
       </InspectorHeaderControls>
       <div className="stand-in-content" data-content={name} />
     </>
@@ -94,9 +108,12 @@ if (
     Object.defineProperty(HTMLElement.prototype, "clientWidth", {
       configurable: true,
       get() {
-        return (this as HTMLElement).classList?.contains("workspace-inspector")
+        const classes = (this as HTMLElement).classList;
+        return classes?.contains("workspace-inspector")
           ? width
-          : 0;
+          : classes?.contains("overflow-row")
+            ? 10_000
+            : 0;
       },
     });
     const root = createRoot(host);
@@ -222,6 +239,52 @@ if (
         await act(async () => button.click());
         expect(pressed).toEqual([expected]);
       }
+    } finally {
+      await inspector.unmount();
+    }
+  });
+
+  test("Changes' row takes the inspector's More in (one menu at its end); with no room even for its kept controls the tabs fold into the views' button, and come back with room", async () => {
+    const inspector = await mountInspector("changes");
+    try {
+      const head = inspector.head();
+      const menus = head.querySelectorAll<HTMLElement>(
+        ".workspace-inspector-more",
+      );
+      expect(menus).toHaveLength(1);
+      expect(inspector.slot().contains(menus[0]!)).toBe(true);
+      expect(menus[0]!.dataset.menuItems?.split("\n")).toEqual([
+        "Dock at bottom",
+        "Restore Inspector dock",
+        "Commands",
+      ]);
+      // Another view: the inspector's own More again.
+      await act(async () => inspector.tab("Work").click());
+      await inspector.settle();
+      expect(
+        head.querySelector(
+          ".workspace-inspector-actions .workspace-inspector-more",
+        ),
+      ).not.toBeNull();
+      await act(async () => inspector.tab("Changes").click());
+      await inspector.settle();
+
+      // The row says it has no room: the tabs fold, never a control
+      // squeezed; room enough again, they come back.
+      await act(async () =>
+        inspector.slot().setAttribute("data-overflow-slack", "-40"),
+      );
+      expect(head.querySelector(".workspace-inspector-tabs")).toBeNull();
+      expect(
+        head
+          .querySelector(".workspace-inspector-views button")
+          ?.getAttribute("aria-label"),
+      ).toBe("Views: Changes");
+      await act(async () =>
+        inspector.slot().setAttribute("data-overflow-slack", "400"),
+      );
+      expect(head.querySelector(".workspace-inspector-tabs")).not.toBeNull();
+      expect(head.querySelector(".workspace-inspector-views")).toBeNull();
     } finally {
       await inspector.unmount();
     }

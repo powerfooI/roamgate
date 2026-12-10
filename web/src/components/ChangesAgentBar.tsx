@@ -48,6 +48,7 @@ export function ChangesAgentBar({
         role="group"
         aria-label="Agent"
         data-mode={mode}
+        data-overflow-priority="3"
       >
         <ReviewMenu
           className="rv-agent diff-agent-name"

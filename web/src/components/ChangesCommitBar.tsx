@@ -98,7 +98,9 @@ export function ChangesCommitBar({
   }, [at]);
   if (!name && !views.changed && !views.status && !picker) return null;
   return (
-    <div className="diff-review-views">
+    // In a head's row: the commit picker is the last to give way but the
+    // scope's (OverflowRow).
+    <div className="diff-review-views" data-overflow-priority="8">
       {name ? (
         <div className="diff-commit-bar">
           <button

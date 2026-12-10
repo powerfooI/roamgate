@@ -17,8 +17,15 @@
   flex: 0 0 auto;
 }
 
-.overflow-row > [data-overflow-shrink] {
+.overflow-row > :is([data-overflow-shrink], [data-overflow-floor]) {
   flex: 0 1 auto;
+}
+
+/* Never narrower than readable: the row measures how much that is
+   (data-overflow-floor) and says it here. */
+.overflow-row > [data-overflow-floor] {
+  /* Over the control's own least widths: the row's measure is the one. */
+  min-width: var(--overflow-min, 0px) !important;
 }
 
 .overflow-row-more {
@@ -52,8 +59,9 @@
   z-index: 60;
   top: var(--overflow-top, 100%);
   right: var(--overflow-right, 0);
+  box-sizing: border-box;
   width: var(--overflow-width, 200px);
-  height: calc(var(--overflow-count, 0) * var(--overflow-pitch, 32px) + 8px);
+  padding: 4px;
   border: 1px solid var(--viewer-border, var(--border));
   border-radius: 8px;
   background: var(--viewer-panel-bg, var(--panel));
@@ -100,4 +108,37 @@
   margin-left: 6px;
   font-weight: 600;
   white-space: nowrap;
+}
+
+/* The room the controls with no room in the row are drawn over. */
+.overflow-row-panel-controls {
+  height: calc(var(--overflow-listed, 0) * var(--overflow-pitch, 32px));
+}
+
+/* The row's menu (OverflowRow's menu): its entries as a review menu's
+   rows, in the list under the controls, each group under a line. */
+.overflow-row-menu.rv-menu {
+  position: static;
+  z-index: auto;
+  min-width: 0;
+  max-width: none;
+  max-height: none;
+  overflow: visible;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.overflow-row-menu-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.overflow-row-menu-separator {
+  height: 0;
+  margin: 4px 2px;
+  border: 0;
+  border-top: 1px solid var(--viewer-border, var(--border));
 }

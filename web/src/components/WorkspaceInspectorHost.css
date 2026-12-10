@@ -139,8 +139,11 @@
   scrollbar-width: none;
 }
 
+/* The panel's own buttons, apart from the view's controls. */
 .workspace-inspector-actions {
   flex: none;
+  padding-left: 6px;
+  border-left: 1px solid var(--viewer-border);
 }
 
 /*
@@ -226,22 +229,37 @@
   display: none;
 }
 
-/* Its row fits itself to the slot (an OverflowRow): no scrolling, the
-   scope's name gives way to its least width first. */
+/* Its row fits itself to the slot (an OverflowRow): no scrolling; the
+   scope stays readable (its floor), the other controls go behind the
+   row's menu by priority. The review's context first (the scope, the
+   commit picker), then its state and actions at the row's end. */
 .inspector-view-head.diff-head-slot > .diff-content-head.overflow-row {
   overflow: visible;
 }
 
 .inspector-view-head.diff-head-slot
   > .diff-content-head.overflow-row
-  > .diff-content-title {
-  min-width: 7em;
+  > .diff-content-title:has(~ .diff-review-views) {
+  margin-right: 0;
+}
+
+.inspector-view-head.diff-head-slot
+  > .diff-content-head.overflow-row
+  > .diff-review-views {
+  margin-right: auto;
 }
 
 .inspector-view-head.diff-head-slot
   > .diff-content-head.overflow-row
   > .changes-review-status {
   min-width: 0;
+}
+
+/* The row's menu, the inspector's More: as the header's buttons. */
+.inspector-view-head .overflow-row-more.workspace-inspector-more {
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
 }
 
 .diff-head-more {

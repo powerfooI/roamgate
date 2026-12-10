@@ -11,7 +11,7 @@
 
 .changes-scope-bar .themed-select-trigger {
   flex: 0 1 auto;
-  min-width: 3em;
+  min-width: 6em;
   height: 22px;
   padding: 0 5px;
   border-color: transparent;
@@ -36,9 +36,12 @@
   font-weight: 600;
 }
 
+/* The repository's name stays whole up to a point: the scope's picker and
+   its facts give way first, never the name squeezed to a letter. */
 .changes-scope-name {
-  flex: 0 1 auto;
+  flex: 0 0 auto;
   min-width: 0;
+  max-width: 10em;
   overflow: hidden;
   text-overflow: ellipsis;
   padding-inline: 5px;

@@ -130,39 +130,53 @@ export function ReviewMenu({
           {sheet ? (
             <MobileSheetHandle label={`Close ${title}`} onClose={close} />
           ) : null}
-          {shown.map((item) => (
-            <button
-              key={item.label}
-              type="button"
-              role={
-                item.checked === undefined ? "menuitem" : "menuitemcheckbox"
-              }
-              aria-checked={item.checked}
-              title={item.title}
-              disabled={item.disabled}
-              onClick={() => {
-                picked.current = true;
-                setOpen(false);
-                item.onSelect();
-              }}
-            >
-              <span className="rv-menu-check" aria-hidden="true">
-                {item.checked ? "✓" : ""}
-              </span>
-              {item.icon ? (
-                <span className="rv-menu-icon" aria-hidden="true">
-                  {item.icon}
-                </span>
-              ) : null}
-              <span className="rv-menu-label">{item.label}</span>
-              {item.count ? (
-                <span className="rv-menu-count">{item.count}</span>
-              ) : null}
-              {item.hint ? <kbd>{item.hint}</kbd> : null}
-            </button>
-          ))}
+          <ReviewMenuEntries
+            items={shown}
+            onPick={(item) => {
+              picked.current = true;
+              setOpen(false);
+              item.onSelect();
+            }}
+          />
         </PopoverContent>
       </Popover>
     </span>
   );
+}
+
+/**
+ * A menu's entries, as its rows: ReviewMenu's list, and the rows an
+ * OverflowRow's menu holds under the controls it has no room for.
+ */
+export function ReviewMenuEntries({
+  items,
+  onPick,
+}: {
+  items: readonly ReviewMenuItem[];
+  /** An entry picked: the menu closes, then runs it. */
+  onPick: (item: ReviewMenuItem) => void;
+}) {
+  return items.map((item) => (
+    <button
+      key={item.label}
+      type="button"
+      role={item.checked === undefined ? "menuitem" : "menuitemcheckbox"}
+      aria-checked={item.checked}
+      title={item.title}
+      disabled={item.disabled}
+      onClick={() => onPick(item)}
+    >
+      <span className="rv-menu-check" aria-hidden="true">
+        {item.checked ? "\u2713" : ""}
+      </span>
+      {item.icon ? (
+        <span className="rv-menu-icon" aria-hidden="true">
+          {item.icon}
+        </span>
+      ) : null}
+      <span className="rv-menu-label">{item.label}</span>
+      {item.count ? <span className="rv-menu-count">{item.count}</span> : null}
+      {item.hint ? <kbd>{item.hint}</kbd> : null}
+    </button>
+  ));
 }

@@ -182,9 +182,14 @@ Open **Files**, **Changes**, **Commits**, **Agent History**, **Work** or
     Review only buttons, the scope or review picker and the commit bar to
     the agent's chip, **Overall comment**, the reviewed count, the
     comments and unresolved chips and the side by side / unified / wrap
-    menu; narrow, it drops its words and the agent's last line (shown
-    again while the agent works), and scrolls sideways when still too
-    wide;
+    menu. The review's context (scope, commit) follows the tabs, its state
+    and actions are at the row's end. The scope never gets narrower than
+    readable: the other controls go first, by priority (the commit picker
+    and the threads chip last), measured as the row is drawn, into the
+    row's one menu, which is the inspector's **More**: the controls with
+    no room, then the review's entries (context, resolved threads, GitLab,
+    copy), then docking and Commands. When even the scope has no room, the
+    view tabs fold into one button, as on a phone;
   - **Files**: the file shown, its Back and Forward, name (its path in the
     tooltip) and actions, as icons with tooltips (URL a globe, Point a
     crosshair, Scripts a code mark lit while they run); its comments are one

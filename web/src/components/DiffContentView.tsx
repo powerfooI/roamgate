@@ -220,8 +220,10 @@ import { useInspectorCommands } from "../useInspectorCommands";
 import { oneCommitTitle } from "../changesViews";
 import { useChangesViews, type ViewsSource } from "../useChangesViews";
 import { ChangesCommitBar } from "./ChangesCommitBar";
-import { InspectorHeaderControls } from "./inspectorHeaderSlot";
-import { OverflowRow } from "./OverflowRow";
+import {
+  InspectorHeaderControls,
+  InspectorOverflowRow,
+} from "./inspectorHeaderSlot";
 import type { InspectorCommand } from "../inspectorCommands";
 import { CommandLine } from "./CommandLine";
 import {
@@ -6246,7 +6248,8 @@ function DiffContentViewInner({
     <div
       className="diff-content-title"
       data-overflow-keep=""
-      data-overflow-shrink=""
+      // Readable, never squeezed to a letter: the other controls go first.
+      data-overflow-floor={scopeControls ? "16" : "8"}
     >
       {scopeControls ? (
         scopeControls
@@ -6349,6 +6352,7 @@ function DiffContentViewInner({
         <button
           type="button"
           className="diff-overall-toggle"
+          data-overflow-priority="1"
           title="An overall comment on the review (:overall)"
           {...(mobile ? { "aria-label": "Overall comment" } : {})}
           onClick={() => setOverallOpen(true)}
@@ -6521,6 +6525,7 @@ function DiffContentViewInner({
         <button
           type="button"
           className="diff-reviewed-count"
+          data-overflow-priority="4"
           aria-label={`${reviewedFileCount} of ${reviewLayout.files.length} files reviewed: go to the next chunk not reviewed`}
           title="Files reviewed (r a chunk, v a file): go to the next chunk not reviewed (gu)"
           onClick={() => {
@@ -6536,6 +6541,7 @@ function DiffContentViewInner({
         <button
           type="button"
           className={`diff-comments-toggle${hideComments ? "" : " is-active"}`}
+          data-overflow-priority="3"
           aria-pressed={!hideComments}
           aria-label="Comments"
           title={
@@ -6721,8 +6727,9 @@ function DiffContentViewInner({
           </div>
         )}
       >
-        {/* Never wider than the slot: what has no room goes behind ⋮. */}
-        <OverflowRow
+        {/* Never wider than the slot: what has no room goes behind the
+            row's one menu, the inspector's More. */}
+        <InspectorOverflowRow
           className={`diff-content-head${reviewEditor ? " is-review" : ""}`}
           moreLabel="More review controls"
           moreClassName="diff-head-more"
@@ -6731,7 +6738,7 @@ function DiffContentViewInner({
           {headStart}
           {headTitle}
           {headControls}
-        </OverflowRow>
+        </InspectorOverflowRow>
       </InspectorHeaderControls>
       {reviewEditor && !mobile ? null : viewBar}
 
