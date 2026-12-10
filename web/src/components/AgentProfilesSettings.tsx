@@ -542,8 +542,9 @@ export function AgentProfilesSettings() {
             void save({ ...state, return_after_reset: event.target.checked })
           }
         />
-        After a usage limit sent a session to another profile, go back to the
-        default once the limit resets
+        Go back once a limit resets: a session a usage limit sent to another
+        profile returns to the default, and what the account chain moved returns
+        to an earlier account of the chain as soon as its 5-hour window resets
       </label>
       {editing ? (
         <ProfileEditor
@@ -824,6 +825,11 @@ function ChainEditor({
         line, with the sessions on it; a session stopped by a usage limit goes
         on with the next account
       </label>
+      <p className="agent-profiles-hint">
+        Tried in this order, first to last: put the account to keep for last at
+        the bottom. With "Go back once a limit resets" on, the chain returns to
+        an earlier account as soon as its 5-hour window resets.
+      </p>
       {chain.accounts.length ? (
         <div className="agent-profiles-chain-head" aria-hidden="true">
           <span />

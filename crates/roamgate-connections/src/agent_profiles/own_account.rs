@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use roamgate_accounts::AccountAgent;
-use roamgate_accounts::chain::{Move, default_move, limit_move};
+use roamgate_accounts::chain::{Move, Return, default_move, limit_move, return_move};
 use roamgate_accounts::own::own_account;
 use serde_json::{Value, json};
 
@@ -99,6 +99,27 @@ pub fn own_move(
     default_move(&settings.chain, &mine, current, now_ms, today)
 }
 
+/// Where an agent's own account returns after a reset (the
+/// `return_after_reset` setting), when the chain moved it onto `current`
+/// at `since`: the earliest of that agent's accounts before it that is
+/// ready again (roamgate_accounts::chain::return_move).
+pub fn own_return(
+    settings: &ChainSettings,
+    members: &[roamgate_accounts::chain::Member],
+    agent: AccountAgent,
+    current: &str,
+    since: i64,
+    now_ms: i64,
+    today: u8,
+) -> Option<Return> {
+    let mine: Vec<_> = members
+        .iter()
+        .filter(|member| member.agent == agent.id())
+        .cloned()
+        .collect();
+    return_move(&settings.chain, &mine, current, Some(since), now_ms, today)
+}
+
 /// Where a usage limit on an agent's own account moves it: the first of
 /// that agent's walk, the limited account left out.
 pub fn own_limit_move(
@@ -181,5 +202,15 @@ mod tests {
         out[2].signed_in = false;
         let moved = own_move(&settings, &out, AccountAgent::Claude, "spa", 0, 1).unwrap();
         assert_eq!(moved.to, "work");
+        // Back on work once its reading says it is ready again; never on
+        // another agent's account.
+        let mut read = fresh.clone();
+        for member in &mut read {
+            member.read_at = Some(0);
+        }
+        let back = own_return(&settings, &read, AccountAgent::Claude, "spa", 0, 0, 1).unwrap();
+        assert_eq!((back.from.as_str(), back.to.as_str()), ("spa", "work"));
+        assert!(own_return(&settings, &read, AccountAgent::Claude, "work", 0, 0, 1).is_none());
+        assert!(own_return(&settings, &fresh, AccountAgent::Claude, "spa", 0, 0, 1).is_none());
     }
 }

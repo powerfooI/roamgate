@@ -76,6 +76,8 @@ pub struct Member {
     pub history: Vec<UsageSample>,
     /// Its own lines, when it overrides the chain's.
     pub lines: Option<Lines>,
+    /// When its last good reading was taken (epoch ms; None: never).
+    pub read_at: Option<i64>,
 }
 
 /// The chain's settings.
@@ -332,6 +334,118 @@ pub fn limit_move<'m>(
         .next()
 }
 
+/// How far under its line a window must be for the chain to return to its
+/// account when that window has not reset since the move (percent points).
+pub const RETURN_MARGIN: f64 = 5.0;
+/// A reading older than this (ms) never makes the chain return: it waits
+/// for a newer one (a rate-limited poll keeps the last one, as cached).
+pub const RETURN_FRESH_MS: i64 = 15 * 60_000;
+
+/// How long a window lasts (ms), from its label: `5h...` or `7d...`.
+fn period_ms(window: &UsageWindow) -> Option<i64> {
+    if is_five_hour(window) {
+        Some(5 * 3_600_000)
+    } else if window.label == "7d" || window.label.starts_with("7d ") {
+        Some(7 * 86_400_000)
+    } else {
+        None
+    }
+}
+
+/// Whether a window started again after `since`: it reset since then.
+fn reset_since(window: &UsageWindow, since: i64) -> bool {
+    match (reset_ms(window), period_ms(window)) {
+        (Some(reset), Some(period)) => reset - period > since,
+        _ => false,
+    }
+}
+
+/// Why the chain may return to a member the chain moved away from at
+/// `since` (None: unknown): signed in, a fresh reading, no line crossed
+/// (nor projected), and each window it uses either reset since the move
+/// or under its line by [`RETURN_MARGIN`]. Some: the reading that says
+/// so (`5h reset, 7d at 53.0%`); None: not yet.
+pub fn ready_to_return(
+    member: &Member,
+    chain: &Chain,
+    now_ms: i64,
+    since: Option<i64>,
+) -> Option<String> {
+    if !member.signed_in
+        || member
+            .read_at
+            .is_none_or(|read_at| now_ms - read_at > RETURN_FRESH_MS)
+        || crossing(member, chain, now_ms, false).is_some()
+    {
+        return None;
+    }
+    let lines = member.lines.unwrap_or(chain.lines);
+    let mut words = Vec::new();
+    for window in &member.windows {
+        if !window_live(window, now_ms) {
+            words.push(format!("{} reset", window.label));
+            continue;
+        }
+        let reset = since.is_some_and(|since| reset_since(window, since));
+        if !reset && window.utilization > line_for(window, lines) - RETURN_MARGIN {
+            return None;
+        }
+        words.push(if reset {
+            format!("{} reset, at {:.1}%", window.label, window.utilization)
+        } else {
+            format!("{} at {:.1}%", window.label, window.utilization)
+        });
+    }
+    Some(if words.is_empty() {
+        "no reading past its lines".to_owned()
+    } else {
+        words.join(", ")
+    })
+}
+
+/// A return of the chain: back to an earlier account once it is ready.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Return {
+    pub from: String,
+    pub to: String,
+    /// The reading of the account it returns to ([`ready_to_return`]).
+    pub reading: String,
+}
+
+/// Where something the chain moved to `current` (at `since`) returns: the
+/// earliest member of the chain before it that is ready again
+/// ([`ready_to_return`]; the last resort never). None: it stays, also on
+/// the preferred account on its day.
+pub fn return_move(
+    chain: &Chain,
+    members: &[Member],
+    current: &str,
+    since: Option<i64>,
+    now_ms: i64,
+    today: u8,
+) -> Option<Return> {
+    let at = members.iter().position(|member| member.name == current)?;
+    if chain.preferred.as_deref() == Some(current) && preferred_today(chain, today) {
+        return None;
+    }
+    members[..at]
+        .iter()
+        .filter(|member| Some(&member.name) != chain.last_resort.as_ref())
+        .find_map(|member| {
+            let reading = ready_to_return(member, chain, now_ms, since)?;
+            Some(Return {
+                from: current.to_owned(),
+                to: member.name.clone(),
+                reading,
+            })
+        })
+}
+
+/// The log line of a return.
+pub fn return_log(back: &Return, why: &str) -> String {
+    format!("{why}: {} -> {} ({})", back.from, back.to, back.reading)
+}
+
 /// The log line of a move: from, to, and the reading that caused it.
 pub fn move_log(movement: &Move, why: &str) -> String {
     match &movement.crossing {
@@ -536,6 +650,90 @@ mod tests {
             "perso"
         );
         assert!(limit_move(&chain, &members[..1], "work", NOW, 0).is_none());
+    }
+
+    /// `contract/vectors/account-chain.json`: the return after a reset.
+    #[test]
+    fn the_return_vectors() {
+        use serde_json::Value;
+        const MINUTE: i64 = 60_000;
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../contract/vectors/account-chain.json"
+        );
+        let doc: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let number = |value: &Value, key: &str| value.get(key).and_then(Value::as_f64);
+        let text =
+            |value: &Value, key: &str| value.get(key).and_then(Value::as_str).map(str::to_owned);
+        for case in doc["cases"].as_array().unwrap() {
+            let name = case["name"].as_str().unwrap();
+            let raw = &case["chain"];
+            let lines = Lines {
+                five_hour: number(raw, "five_hour_line").unwrap(),
+                weekly: number(raw, "weekly_line").unwrap(),
+            };
+            let chain = Chain {
+                lines,
+                preferred: text(raw, "preferred"),
+                preferred_days: raw
+                    .get("preferred_days")
+                    .and_then(Value::as_array)
+                    .map(|days| days.iter().map(|day| day.as_u64().unwrap() as u8).collect())
+                    .unwrap_or_default(),
+                last_resort: text(raw, "last_resort"),
+                ..Chain::default()
+            };
+            let members: Vec<Member> = case["members"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|raw| Member {
+                    name: text(raw, "name").unwrap(),
+                    agent: text(raw, "agent").unwrap_or_else(|| "claude".into()),
+                    signed_in: raw.get("signed_in") != Some(&Value::Bool(false)),
+                    read_at: number(raw, "read_ago").map(|ago| NOW - ago as i64 * MINUTE),
+                    lines: raw.get("lines").map(|own| Lines {
+                        five_hour: number(own, "five_hour").unwrap_or(lines.five_hour),
+                        weekly: number(own, "weekly").unwrap_or(lines.weekly),
+                    }),
+                    windows: raw["windows"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|window| UsageWindow {
+                            label: text(window, "label").unwrap(),
+                            utilization: number(window, "utilization").unwrap(),
+                            resets_at: number(window, "resets_in").map(|minutes| {
+                                roamgate_base::log::iso_millis(NOW + minutes as i64 * MINUTE)
+                            }),
+                        })
+                        .collect(),
+                    ..Member::default()
+                })
+                .collect();
+            let since = number(case, "since_ago").map(|ago| NOW - ago as i64 * MINUTE);
+            let got = return_move(
+                &chain,
+                &members,
+                case["current"].as_str().unwrap(),
+                since,
+                NOW,
+                case["today"].as_u64().unwrap() as u8,
+            );
+            let want = &case["result"];
+            match got {
+                Some(back) => {
+                    assert_eq!(Some(back.to.as_str()), want["to"].as_str(), "{name}");
+                    assert_eq!(
+                        Some(back.reading.as_str()),
+                        want["reading"].as_str(),
+                        "{name}"
+                    );
+                    assert_eq!(back.from, case["current"].as_str().unwrap(), "{name}");
+                }
+                None => assert!(want.is_null(), "{name}: stayed"),
+            }
+        }
     }
 
     #[test]

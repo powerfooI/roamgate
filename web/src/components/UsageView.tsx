@@ -20,6 +20,7 @@ import {
   type NamedSession,
   nameSession,
   nextInChain,
+  ownReturn,
   periodStart,
   readingWords,
   type SessionRun,
@@ -74,7 +75,12 @@ const WHY_WORDS: Record<string, string> = {
   preferred_day: "preferred day",
   user: "by you",
   signed_out: "needs a new sign-in",
+  reset: "back after a reset",
 };
+
+/** Switches the view shows (more are read, to find the own sign-in's
+ * last move). */
+const SWITCHES_SHOWN = 10;
 
 const SWITCH_KIND_WORDS: Record<SwitchEntry["kind"], string> = {
   default: "Default",
@@ -102,6 +108,8 @@ export type UsageViewData = {
   now?: number;
   /** The account each agent's own sign-in follows. */
   own?: OwnAccounts;
+  /** What the chain moved goes back once an earlier account reset. */
+  returnAfterReset?: boolean;
 };
 
 export type UsageViewActions = {
@@ -422,7 +430,7 @@ export function UsageViewBody({
                   className={name === data.defaultName ? "is-default" : ""}
                 >
                   {index ? " → " : ""}
-                  {name}
+                  {index + 1}. {name}
                 </span>
               ))}
             </p>
@@ -431,6 +439,13 @@ export function UsageViewBody({
               {chain.five_hour_line}%, week {chain.weekly_line}%
               {next ? ` · next: ${next}` : " · no account has headroom"}
             </p>
+            {chain.auto_switch && data.returnAfterReset ? (
+              <p className="usage-note">
+                In this order: past a line or a usage limit the chain moves on,
+                and it comes back to an earlier account as soon as its 5-hour
+                window resets.
+              </p>
+            ) : null}
           </>
         ) : (
           <p>No account chain: sessions stay on the account they start on.</p>
@@ -450,6 +465,18 @@ export function UsageViewBody({
           );
           const current = data.own?.[agent] ?? null;
           if (!choices.length && !current) return null;
+          const back =
+            chain?.auto_switch && data.returnAfterReset
+              ? ownReturn(
+                  chain,
+                  data.profiles,
+                  agent,
+                  current,
+                  data.switches,
+                  data.board,
+                  data.now,
+                )
+              : null;
           return (
             <p key={agent} className="usage-own">
               <label>
@@ -470,6 +497,20 @@ export function UsageViewBody({
                   ))}
                 </select>
               </label>
+              {back ? (
+                <span className="usage-own-return">
+                  {" "}
+                  · moved here by the chain; back on {back.to}{" "}
+                  {back.at
+                    ? `when its 5-hour window resets (${new Date(
+                        back.at,
+                      ).toLocaleTimeString(undefined, {
+                        hour: "numeric",
+                        minute: "2-digit",
+                      })})`
+                    : "at the next check"}
+                </span>
+              ) : null}
             </p>
           );
         })}
@@ -523,7 +564,7 @@ export function UsageViewBody({
         <h3>Recent switches</h3>
         {data.switches.length ? (
           <ul>
-            {data.switches.map((entry) => (
+            {data.switches.slice(0, SWITCHES_SHOWN).map((entry) => (
               <li key={`${entry.at}-${entry.from}-${entry.to}`}>
                 <span className="usage-switch-when">
                   {new Date(entry.at).toLocaleString(undefined, {
@@ -583,6 +624,7 @@ type ProfilesReply = {
   default: string;
   chain?: AccountChain;
   own?: OwnAccounts;
+  return_after_reset?: boolean;
 };
 
 /** The Usage view: shows accounts, usage meters, and the chain immediately
@@ -633,6 +675,7 @@ export function UsageView({ onClose }: { onClose: () => void }) {
           defaultName: settings.default,
           chain: settings.chain,
           own: settings.own,
+          returnAfterReset: settings.return_after_reset === true,
         };
         setCachedProfiles(next);
         if (!mountedRef.current) return;
@@ -644,7 +687,7 @@ export function UsageView({ onClose }: { onClose: () => void }) {
         setError(e.message);
       });
     const switchesCall = bridge
-      .call("agent_profile.account.switches", { limit: 10 })
+      .call("agent_profile.account.switches", { limit: 100 })
       .then((reply) => {
         const entries = (reply as { switches: SwitchEntry[] }).switches ?? [];
         cachedSwitches = entries;
@@ -855,6 +898,7 @@ export function UsageView({ onClose }: { onClose: () => void }) {
               defaultName: reply.default ?? name,
               chain: reply.chain,
               own: reply.own,
+              returnAfterReset: reply.return_after_reset === true,
             };
             setCachedProfiles(next);
             if (mountedRef.current) {
@@ -931,6 +975,7 @@ export function UsageView({ onClose }: { onClose: () => void }) {
               defaultName: snapshot.defaultName,
               chain: snapshot.chain,
               own: snapshot.own,
+              returnAfterReset: snapshot.returnAfterReset,
               board,
               sessions: {},
               sessionStates,

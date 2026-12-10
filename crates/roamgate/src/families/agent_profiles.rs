@@ -344,19 +344,10 @@ async fn move_session(
     } else {
         Err("a terminal session cannot change agent; move it by hand".into())
     };
-    let crossing = movement.crossing.as_ref().map(|crossing| {
-        format!(
-            "{} at {:.1}% (line {:.0}%{})",
-            crossing.label,
-            crossing.utilization,
-            crossing.line,
-            if crossing.projected {
-                ", projected"
-            } else {
-                ""
-            }
-        )
-    });
+    let crossing = movement
+        .returning
+        .clone()
+        .or_else(|| movement.crossing.as_ref().map(reading_of));
     let mut fields = LogFields::new();
     fields.insert("pane".into(), json!(session.pane_id));
     fields.insert("session".into(), json!(session.session_id));
@@ -364,20 +355,32 @@ async fn move_session(
     fields.insert("to".into(), json!(movement.to));
     fields.insert("why".into(), json!(why));
     fields.insert("reading".into(), json!(crossing));
-    let _ = switch_log().append(&roamgate_accounts::sessions::SwitchEntry {
-        at: cx.clock.now(),
-        kind: "session".into(),
-        from: session.profile.clone(),
-        to: movement.to.clone(),
-        why: why.into(),
-        reading: crossing.clone(),
-        session_id: Some(session.session_id.clone()),
-        ok: done.is_ok(),
-        error: done.as_ref().err().cloned(),
+    // A return the session refuses (it works now) is tried again at each
+    // tick: only the one that happens is the log's.
+    let logged = done.is_ok() || movement.returning.is_none();
+    let _ = logged.then(|| {
+        switch_log().append(&roamgate_accounts::sessions::SwitchEntry {
+            at: cx.clock.now(),
+            kind: "session".into(),
+            from: session.profile.clone(),
+            to: movement.to.clone(),
+            why: why.into(),
+            reading: crossing.clone(),
+            session_id: Some(session.session_id.clone()),
+            ok: done.is_ok(),
+            error: done.as_ref().err().cloned(),
+        })
     });
     match &done {
         Ok(()) => {
-            logger.info("accounts: session moved to another account", Some(&fields));
+            logger.info(
+                if movement.returning.is_some() {
+                    "accounts: session back on an earlier account after its reset"
+                } else {
+                    "accounts: session moved to another account"
+                },
+                Some(&fields),
+            );
             if session.conversation {
                 super::standalone::tell(
                     cx,
@@ -390,6 +393,13 @@ async fn move_session(
                     }),
                 );
             }
+        }
+        Err(error) if movement.returning.is_some() => {
+            fields.insert("error".into(), json!(error));
+            logger.debug(
+                "accounts: session not back yet (tried again next tick)",
+                Some(&fields),
+            );
         }
         Err(error) => {
             fields.insert("error".into(), json!(error));
@@ -472,7 +482,97 @@ async fn chain_tick(cx: &FamilyContext, store: &Arc<SessionProfiles>, logger: &L
     for movement in &moves {
         let _ = move_session(cx, store, logger, movement, "account_line").await;
     }
-    own_tick(cx, &chain, &members, &settings, &home, logger).await;
+    let returning = profiles.get("return_after_reset") == Some(&Value::Bool(true));
+    if returning && moved.is_none() {
+        return_tick(
+            cx, store, logger, &chain, &members, &default, &sessions, &moves,
+        )
+        .await;
+    }
+    own_tick(cx, &chain, &members, &settings, &home, returning, logger).await;
+}
+
+/// With `return_after_reset` on: what the chain moved off an account (the
+/// global default, unpinned sessions) goes back to the earliest account of
+/// the chain before its own once that one is ready again (its window
+/// reset): a session when idle, as any move.
+#[allow(clippy::too_many_arguments)]
+async fn return_tick(
+    cx: &FamilyContext,
+    store: &Arc<SessionProfiles>,
+    logger: &Logger,
+    chain: &roamgate_connections::agent_profiles::chain::ChainSettings,
+    members: &[roamgate_accounts::chain::Member],
+    default: &str,
+    sessions: &[roamgate_connections::agent_profiles::chain::LiveSession],
+    moving: &[roamgate_connections::agent_profiles::chain::SessionMove],
+) {
+    use roamgate_accounts::sessions::moved_by_chain;
+    use roamgate_connections::agent_profiles::chain::{returns, today};
+    let now = cx.clock.now();
+    let log = switch_log().recent(usize::MAX);
+    let default_since = moved_by_chain(&log, |entry| entry.kind == "default", default);
+    let moved: Vec<_> = sessions
+        .iter()
+        .filter(|session| {
+            !moving
+                .iter()
+                .any(|each| each.session.session_id == session.session_id)
+        })
+        .map(|session| {
+            let since = moved_by_chain(
+                &log,
+                |entry| {
+                    entry.kind == "session"
+                        && entry.session_id.as_deref() == Some(session.session_id.as_str())
+                },
+                &session.profile,
+            );
+            (session.clone(), since)
+        })
+        .collect();
+    let (default_back, moves) = returns(
+        chain,
+        members,
+        default,
+        default_since,
+        &moved,
+        now,
+        today(now),
+    );
+    if let Some(back) = &default_back {
+        let to = back.to.clone();
+        let written =
+            super::settings::update_shared(cx, json!({"method": "accounts.chain"}), |current| {
+                let mut profiles = current
+                    .as_map()
+                    .get("profiles")
+                    .cloned()
+                    .unwrap_or_else(|| json!({}));
+                profiles["default"] = json!(to);
+                Some(current.with("profiles", Some(profiles)))
+            })
+            .await;
+        let _ = switch_log().append(&roamgate_accounts::sessions::SwitchEntry {
+            at: now,
+            kind: "default".into(),
+            from: back.from.clone(),
+            to: back.to.clone(),
+            why: "reset".into(),
+            reading: Some(back.reading.clone()),
+            session_id: None,
+            ok: written.is_ok(),
+            error: written.as_ref().err().map(|error| error.message.clone()),
+        });
+        let line = roamgate_accounts::chain::return_log(back, "accounts: default account back");
+        match written {
+            Ok(_) => logger.info(&line, None),
+            Err(error) => logger.warn(&format!("{line}: not written: {}", error.message), None),
+        }
+    }
+    for movement in &moves {
+        let _ = move_session(cx, store, logger, movement, "reset").await;
+    }
 }
 
 /// The reading of a crossing, as the switch log says it.
@@ -499,10 +599,13 @@ async fn own_tick(
     members: &[roamgate_accounts::chain::Member],
     settings: &Value,
     home: &std::path::Path,
+    returning: bool,
     logger: &Logger,
 ) {
     use roamgate_connections::agent_profiles::chain::today;
-    use roamgate_connections::agent_profiles::own_account::{OWN_AGENTS, own_move, own_profile};
+    use roamgate_connections::agent_profiles::own_account::{
+        OWN_AGENTS, own_move, own_profile, own_return,
+    };
     use roamgate_connections::agent_profiles::shared::profile_name;
     let now = cx.clock.now();
     let data_root = roamgate_connections::agent_profiles::store::data_root_for(home);
@@ -513,6 +616,38 @@ async fn own_tick(
         };
         let current = profile_name(&current).to_owned();
         let Some(moved) = own_move(chain, members, agent, &current, now, today(now)) else {
+            // Moved here by the chain: back on an earlier account once it
+            // reset.
+            if returning
+                && let Some(since) = own_moved_at(members, agent, &current)
+                && let Some(back) =
+                    own_return(chain, members, agent, &current, since, now, today(now))
+            {
+                let written =
+                    roamgate_accounts::own::set_own_account(&data_root, agent, Some(&back.to), now);
+                let _ = switch_log().append(&roamgate_accounts::sessions::SwitchEntry {
+                    at: now,
+                    kind: "own".into(),
+                    from: back.from.clone(),
+                    to: back.to.clone(),
+                    why: "reset".into(),
+                    reading: Some(back.reading.clone()),
+                    session_id: None,
+                    ok: written.is_ok(),
+                    error: written.as_ref().err().map(ToString::to_string),
+                });
+                let line = roamgate_accounts::chain::return_log(
+                    &back,
+                    &format!("accounts: your own {} account back", agent.id()),
+                );
+                match written {
+                    Ok(()) => {
+                        logger.info(&line, None);
+                        moved_any = true;
+                    }
+                    Err(error) => logger.warn(&format!("{line}: not written: {error}"), None),
+                }
+            }
             continue;
         };
         let signed_out = members
@@ -561,6 +696,26 @@ async fn own_tick(
     if moved_any {
         keep_own_linked(cx, settings, home).await;
     }
+}
+
+/// When the chain moved an agent's own sign-in onto `current` (its own
+/// move in the switch log, `kind: own` between that agent's accounts);
+/// None: the user chose it.
+fn own_moved_at(
+    members: &[roamgate_accounts::chain::Member],
+    agent: roamgate_accounts::AccountAgent,
+    current: &str,
+) -> Option<i64> {
+    let mine = |name: &str| {
+        members
+            .iter()
+            .any(|member| member.name == name && member.agent == agent.id())
+    };
+    roamgate_accounts::sessions::moved_by_chain(
+        &switch_log().recent(usize::MAX),
+        |entry| entry.kind == "own" && mine(&entry.to),
+        current,
+    )
 }
 
 /// A usage limit stopped a session on the user's own configuration: the

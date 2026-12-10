@@ -1009,7 +1009,8 @@ or under `profiles` in `settings.json`:
 - `return_after_reset`: after a usage limit sent a session to another
   profile (**Continue with**), it goes back to the default once the reset
   time the limit message gave has passed, checked each minute (when idle;
-  else at the next check).
+  else at the next check). With an account chain, it also takes back
+  what the chain moved (see [the account chain](#the-account-chain)).
 
 Each session can run with another profile (**Run with**): Roamgate
 remembers that choice by session id (`session-profiles.json` in its data
@@ -1282,6 +1283,20 @@ did not choose it.
   cannot change agent and is left as it is. A conversation's chat says
   "Continued on <account>", and every move is logged with the reading
   that caused it.
+- With `return_after_reset`, what the chain moved off an account (past a
+  line, a usage limit, a sign-out) goes back: each minute, the global
+  default, each unpinned session and the account your own sign-in follows
+  return to the earliest account of `accounts` before their own that is
+  ready again, so the later accounts (a personal one last) serve only
+  while the earlier ones are spent. Ready: signed in, a reading at most 15
+  minutes old (a rate-limited poll keeps showing the last one, as
+  cached), no line crossed or projected, and each window it uses either
+  reset since the move or 5 points under its line. A session returns
+  when idle (tried again each minute, as any move), within its agent
+  unless conversation mode runs it; a move you made (**Move to**, the
+  Usage view's own sign-in choice) and the preferred account on its day
+  stay. Each return is logged in `accounts/switches.jsonl` with `why:
+  "reset"` and the reading of the account it returns to.
 - The account your own sign-in follows moves with the chain too (see
   below).
 

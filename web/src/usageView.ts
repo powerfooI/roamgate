@@ -134,6 +134,55 @@ export function nextInChain(
     : null;
 }
 
+/** The reasons of the moves the chain made on its own: what it takes
+ * back after a reset (roamgate_accounts::sessions::CHAIN_WHYS). */
+const CHAIN_WHYS = ["account_line", "usage_limit", "signed_out", "reset"];
+
+/** Where the chain takes an agent's own sign-in back (with
+ * return_after_reset), when the chain itself moved it onto `current`
+ * (its newest own move in `switches`, newest first): the first earlier
+ * account of that agent in the chain, and when its 5-hour window resets
+ * (null: no reset ahead, back at the next check). Null: it stays. */
+export function ownReturn(
+  chain: AccountChain | undefined,
+  profiles: readonly UsageProfile[],
+  agent: string,
+  current: string | null,
+  switches: readonly { kind: string; to: string; why: string; ok: boolean }[],
+  board: AccountUsageBoard,
+  now = Date.now(),
+): { to: string; at: number | null } | null {
+  if (!chain || !current) return null;
+  const position = chain.accounts.indexOf(current);
+  if (position <= 0) return null;
+  const mine = (name: string) =>
+    profiles.find(
+      (profile) =>
+        profile.name === name && profile.agent === agent && profile.account,
+    );
+  const last = switches.find(
+    (entry) => entry.kind === "own" && entry.ok && mine(entry.to),
+  );
+  if (!last || last.to !== current || !CHAIN_WHYS.includes(last.why))
+    return null;
+  const to = chain.accounts.slice(0, position).find((name) => {
+    const auth = mine(name)?.account?.auth;
+    return (
+      !!mine(name) &&
+      name !== chain.last_resort &&
+      auth !== "signed_out" &&
+      auth !== "needs_relogin"
+    );
+  });
+  const profile = to ? mine(to) : undefined;
+  if (!to || !profile) return null;
+  const five = usageOf(board, profile)?.usage?.windows.find(
+    (window) => window.label === "5h" || window.label.startsWith("5h "),
+  );
+  const reset = five?.resets_at ? Date.parse(five.resets_at) : Number.NaN;
+  return { to, at: reset > now ? reset : null };
+}
+
 const STATUS_WORDS: Record<AccountUsage["status"], string> = {
   fresh: "Fresh",
   cached: "Last reading",

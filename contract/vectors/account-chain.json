@@ -1,0 +1,180 @@
+{
+  "description": "The account chain's return after a reset (roamgate_accounts::chain::return_move): where something the chain moved to `current` goes back to. Its own format, replayed by the tests of crates/roamgate-accounts/src/chain.rs. Each case: the chain's lines and choices, its members in chain order (times in minutes from now: `read_ago`, a window's `resets_in`, absent when it has no reset), the account it is on, `since_ago` (minutes since the chain moved it there, null: unknown), `today` (0 Sunday), and the `result`: `{to, reading}`, or null when it stays.",
+  "cases": [
+    {
+      "name": "back on the first account once its 5-hour window has reset",
+      "chain": { "five_hour_line": 95, "weekly_line": 98 },
+      "members": [
+        {
+          "name": "work",
+          "lines": { "five_hour": 90 },
+          "read_ago": 3,
+          "windows": [
+            { "label": "5h", "utilization": 0 },
+            { "label": "7d", "utilization": 53, "resets_in": 4320 },
+            { "label": "7d fable", "utilization": 0, "resets_in": 4320 }
+          ]
+        },
+        {
+          "name": "SaunierSPA",
+          "read_ago": 1,
+          "windows": [
+            { "label": "5h", "utilization": 0 },
+            { "label": "7d", "utilization": 0, "resets_in": 9000 }
+          ]
+        },
+        {
+          "name": "perso",
+          "read_ago": 1,
+          "windows": [{ "label": "7d", "utilization": 54, "resets_in": 5700 }]
+        }
+      ],
+      "current": "perso",
+      "since_ago": 1200,
+      "today": 4,
+      "result": {
+        "to": "work",
+        "reading": "5h reset, 7d at 53.0%, 7d fable at 0.0%"
+      }
+    },
+    {
+      "name": "an earlier account still past its line is passed over for the next one ready",
+      "chain": { "five_hour_line": 95, "weekly_line": 98 },
+      "members": [
+        {
+          "name": "work",
+          "lines": { "five_hour": 90 },
+          "read_ago": 1,
+          "windows": [{ "label": "5h", "utilization": 92, "resets_in": 60 }]
+        },
+        {
+          "name": "SaunierSPA",
+          "read_ago": 1,
+          "windows": [{ "label": "5h", "utilization": 20, "resets_in": 180 }]
+        },
+        { "name": "perso", "read_ago": 1, "windows": [] }
+      ],
+      "current": "perso",
+      "since_ago": 30,
+      "today": 4,
+      "result": { "to": "SaunierSPA", "reading": "5h at 20.0%" }
+    },
+    {
+      "name": "just under its line without a reset is not enough: no flapping",
+      "chain": { "five_hour_line": 95, "weekly_line": 98 },
+      "members": [
+        {
+          "name": "work",
+          "lines": { "five_hour": 90 },
+          "read_ago": 1,
+          "windows": [{ "label": "5h", "utilization": 87, "resets_in": 120 }]
+        },
+        { "name": "perso", "read_ago": 1, "windows": [] }
+      ],
+      "current": "perso",
+      "since_ago": 60,
+      "today": 4,
+      "result": null
+    },
+    {
+      "name": "a window that reset since the move counts even when used again",
+      "chain": { "five_hour_line": 95, "weekly_line": 98 },
+      "members": [
+        {
+          "name": "work",
+          "lines": { "five_hour": 90 },
+          "read_ago": 1,
+          "windows": [{ "label": "5h", "utilization": 88, "resets_in": 60 }]
+        },
+        { "name": "perso", "read_ago": 1, "windows": [] }
+      ],
+      "current": "perso",
+      "since_ago": 360,
+      "today": 4,
+      "result": { "to": "work", "reading": "5h reset, at 88.0%" }
+    },
+    {
+      "name": "a move of unknown time returns only under the line by the margin",
+      "chain": { "five_hour_line": 95, "weekly_line": 98 },
+      "members": [
+        {
+          "name": "work",
+          "read_ago": 1,
+          "windows": [{ "label": "5h", "utilization": 89, "resets_in": 60 }]
+        },
+        { "name": "perso", "read_ago": 1, "windows": [] }
+      ],
+      "current": "perso",
+      "since_ago": null,
+      "today": 4,
+      "result": { "to": "work", "reading": "5h at 89.0%" }
+    },
+    {
+      "name": "a stale reading neither returns nor blocks the next account",
+      "chain": { "five_hour_line": 95, "weekly_line": 98 },
+      "members": [
+        {
+          "name": "work",
+          "read_ago": 20,
+          "windows": [{ "label": "5h", "utilization": 0 }]
+        },
+        {
+          "name": "SaunierSPA",
+          "read_ago": 2,
+          "windows": [{ "label": "5h", "utilization": 10, "resets_in": 200 }]
+        },
+        { "name": "perso", "read_ago": 1, "windows": [] }
+      ],
+      "current": "perso",
+      "since_ago": 600,
+      "today": 4,
+      "result": { "to": "SaunierSPA", "reading": "5h reset, at 10.0%" }
+    },
+    {
+      "name": "a signed-out account and the last resort are never returned to",
+      "chain": {
+        "five_hour_line": 95,
+        "weekly_line": 98,
+        "last_resort": "spare"
+      },
+      "members": [
+        { "name": "spare", "read_ago": 1, "windows": [] },
+        { "name": "work", "signed_in": false, "read_ago": 1, "windows": [] },
+        { "name": "perso", "read_ago": 1, "windows": [] }
+      ],
+      "current": "perso",
+      "since_ago": 600,
+      "today": 4,
+      "result": null
+    },
+    {
+      "name": "the preferred account on its day stays",
+      "chain": {
+        "five_hour_line": 95,
+        "weekly_line": 98,
+        "preferred": "perso",
+        "preferred_days": [4]
+      },
+      "members": [
+        { "name": "work", "read_ago": 1, "windows": [] },
+        { "name": "perso", "read_ago": 1, "windows": [] }
+      ],
+      "current": "perso",
+      "since_ago": 600,
+      "today": 4,
+      "result": null
+    },
+    {
+      "name": "the first account of the chain has nowhere earlier to return to",
+      "chain": { "five_hour_line": 95, "weekly_line": 98 },
+      "members": [
+        { "name": "work", "read_ago": 1, "windows": [] },
+        { "name": "perso", "read_ago": 1, "windows": [] }
+      ],
+      "current": "work",
+      "since_ago": 600,
+      "today": 4,
+      "result": null
+    }
+  ]
+}

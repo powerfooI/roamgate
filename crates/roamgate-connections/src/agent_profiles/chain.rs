@@ -6,8 +6,8 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use roamgate_accounts::chain::{
-    Chain, Crossing, Lines, Member, Move, WalkOrder, crossing, default_move, limit_move, walk,
-    weekday,
+    Chain, Crossing, Lines, Member, Move, Return, WalkOrder, crossing, default_move, limit_move,
+    return_move, walk, weekday,
 };
 use roamgate_accounts::{AuthState, UsagePoller};
 use serde_json::Value;
@@ -113,12 +113,12 @@ pub fn members(settings: &ChainSettings, home: &Path, usage: &UsagePoller) -> Ve
         .iter()
         .filter_map(|profile| {
             let key = usage_key(profile)?;
-            let windows = board
-                .iter()
-                .find(|reading| reading.key() == key)
+            let reading = board.iter().find(|reading| reading.key() == key);
+            let windows = reading
                 .and_then(|reading| reading.usage.as_ref())
                 .map(|usage| usage.windows.clone())
                 .unwrap_or_default();
+            let read_at = reading.and_then(|reading| reading.read_at);
             // A profile without an account (the user's own agy) runs on
             // the user's own sign-in: taken as signed in.
             let signed_in = match account_dir_of(profile, home) {
@@ -136,6 +136,7 @@ pub fn members(settings: &ChainSettings, home: &Path, usage: &UsagePoller) -> Ve
                 signed_in,
                 windows,
                 history: usage.history(&key),
+                read_at,
             })
         })
         .collect()
@@ -217,6 +218,8 @@ pub struct SessionMove {
     /// The account it leaves is another agent's.
     pub cross_agent: bool,
     pub crossing: Option<Crossing>,
+    /// A return after a reset: the reading of the account it goes back to.
+    pub returning: Option<String>,
 }
 
 fn agent_of<'m>(members: &'m [Member], name: &str) -> Option<&'m str> {
@@ -273,6 +276,7 @@ pub fn proactive(
                     .as_ref()
                     .and_then(|moved| moved.crossing.clone())
             }),
+            returning: None,
             session: session.clone(),
         });
     }
@@ -298,7 +302,67 @@ pub fn reactive(
         to_agent: next.agent.clone(),
         cross_agent: next.agent != member.agent,
         crossing: None,
+        returning: None,
     })
+}
+
+/// A live session, and when the chain moved it onto its account (None:
+/// the user put it there, or nothing says: never taken back).
+pub type MovedSession = (LiveSession, Option<i64>);
+
+/// What the chain takes back now that earlier accounts reset (the
+/// `return_after_reset` setting): the global default, when the chain moved
+/// it (`default_since`), and the unpinned sessions it moved, each back to
+/// the earliest account of the chain before its own that is ready again
+/// (roamgate_accounts::chain::return_move). A session stays with its agent
+/// unless conversation mode runs it (a terminal cannot change agent).
+pub fn returns(
+    settings: &ChainSettings,
+    members: &[Member],
+    default: &str,
+    default_since: Option<i64>,
+    sessions: &[MovedSession],
+    now_ms: i64,
+    today: u8,
+) -> (Option<Return>, Vec<SessionMove>) {
+    let chain = &settings.chain;
+    let default_back = default_since
+        .and_then(|since| return_move(chain, members, default, Some(since), now_ms, today));
+    let mut moves = Vec::new();
+    for (session, since) in sessions {
+        let Some(since) = since else { continue };
+        if session.pinned {
+            continue;
+        }
+        let Some(member) = members.iter().find(|member| member.name == session.profile) else {
+            continue;
+        };
+        let reachable: Vec<Member> = members
+            .iter()
+            .filter(|each| session.conversation || each.agent == member.agent)
+            .cloned()
+            .collect();
+        let Some(back) = return_move(
+            chain,
+            &reachable,
+            &session.profile,
+            Some(*since),
+            now_ms,
+            today,
+        ) else {
+            continue;
+        };
+        let to_agent = agent_of(members, &back.to).unwrap_or("claude").to_owned();
+        moves.push(SessionMove {
+            cross_agent: to_agent != member.agent,
+            to_agent,
+            to: back.to,
+            crossing: None,
+            returning: Some(back.reading),
+            session: session.clone(),
+        });
+    }
+    (default_back, moves)
 }
 
 #[cfg(test)]
@@ -439,6 +503,47 @@ mod tests {
         let calm = vec![member("Work", "claude", 10.0), member("Agy 2", "agy", 10.0)];
         let (moved, moves) = proactive(&chain, &calm, "Work", &sessions, 0, 0);
         assert!(moved.is_none() && moves.is_empty());
+    }
+
+    #[test]
+    fn what_the_chain_moved_goes_back_once_an_earlier_account_reset() {
+        let chain = chain_settings(Some(&settings())).unwrap();
+        let ready = |name: &str, agent: &str| Member {
+            read_at: Some(0),
+            ..member(name, agent, 10.0)
+        };
+        let members = vec![
+            ready("Work", "claude"),
+            ready("Agy 2", "agy"),
+            ready("Agy", "agy"),
+        ];
+        let sessions = vec![
+            // The chain moved them (at 0, before Work's window began).
+            (session("p1", "Agy", false), Some(0)),
+            (session("p2", "Agy", true), Some(0)),
+            // The user chose it: stays.
+            (session("p3", "Agy", false), None),
+            (
+                LiveSession {
+                    conversation: false,
+                    ..session("p4", "Agy", false)
+                },
+                Some(0),
+            ),
+        ];
+        let (default, moves) = returns(&chain, &members, "Agy", Some(0), &sessions, 0, 0);
+        assert_eq!(default.unwrap().to, "Work");
+        let panes: Vec<_> = moves.iter().map(|m| m.session.pane_id.as_str()).collect();
+        // Pinned stays; a terminal goes back within its agent only.
+        assert_eq!(panes, ["p1", "p4"]);
+        assert_eq!(moves[0].to, "Work");
+        assert!(moves[0].cross_agent);
+        assert_eq!(moves[0].returning.as_deref(), Some("5h at 10.0%"));
+        assert_eq!(moves[1].to, "Agy 2");
+        assert!(!moves[1].cross_agent);
+        // The default the user chose stays.
+        let (default, _) = returns(&chain, &members, "Agy", None, &[], 0, 0);
+        assert!(default.is_none());
     }
 
     #[test]

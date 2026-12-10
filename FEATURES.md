@@ -1210,7 +1210,10 @@ mode](docs/DEPLOYMENT.md#starting-claude-in-conversation-mode).
   the default account moves to the next one with the sessions on it, a
   session a usage limit stops goes on with the next account (another
   agent's through the conversation handoff, "Continued on <account>" in
-  its chat), and a session pinned to its account stays there until 100 %;
+  its chat), and with **Go back once a limit resets** what it moved
+  returns to an earlier account as soon as its 5-hour window resets
+  (the Usage view numbers the order and says when your own sign-in goes
+  back); a session pinned to its account stays there until 100 %;
   each session's profile menu offers **Pin to**, **Unpin** and **Move
   to** an account. That menu also shows each account's 5-hour and weekly
   use as the Usage view's bars, with its next reset, beside **Move to**

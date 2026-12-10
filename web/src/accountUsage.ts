@@ -132,6 +132,8 @@ export type CachedProfilesSnapshot = {
   defaultName: string;
   chain?: AccountChain;
   own?: OwnAccounts;
+  /** profiles.return_after_reset. */
+  returnAfterReset?: boolean;
 };
 
 let cachedProfiles: CachedProfilesSnapshot | null = null;

@@ -6,6 +6,7 @@ import {
   menuMeter,
   nameSession,
   nextInChain,
+  ownReturn,
   periodStart,
   readingWords,
   shortCount,
@@ -259,5 +260,59 @@ describe("menuMeter", () => {
     expect(authWords("signed_in")).toBe("signed in");
     expect(authWords("needs_relogin")).toBe("sign in again");
     expect(authWords("unknown")).toBe("");
+  });
+});
+
+describe("ownReturn", () => {
+  const profiles = [
+    { name: "work", agent: "claude", account: { id: "work" } },
+    { name: "spa", agent: "claude", account: { id: "spa" } },
+    { name: "codex", agent: "codex", account: { id: "codex" } },
+    { name: "perso", agent: "claude", account: { id: "perso" } },
+  ];
+  const chain = {
+    accounts: ["work", "spa", "codex", "perso"],
+    auto_switch: true,
+    five_hour_line: 95,
+    weekly_line: 98,
+    walk: "chain" as const,
+  };
+  const moved = [
+    { kind: "session", to: "codex", why: "account_line", ok: true },
+    { kind: "own", to: "perso", why: "account_line", ok: true },
+  ];
+
+  test("the chain's own move goes back to the first earlier account, at its 5-hour reset", () => {
+    const board = new Map([
+      ["claude/work", reading("claude", "work", [["5h", 97]])],
+    ]);
+    expect(
+      ownReturn(chain, profiles, "claude", "perso", moved, board, NOW),
+    ).toEqual({ to: "work", at: Date.parse(later) });
+    // Its window already reset: back at the next check.
+    const reset = new Map([
+      ["claude/work", reading("claude", "work", [["5h", 97, past]])],
+    ]);
+    expect(
+      ownReturn(chain, profiles, "claude", "perso", moved, reset, NOW),
+    ).toEqual({ to: "work", at: null });
+  });
+
+  test("the user's choice, the first account and no chain stay", () => {
+    const board = new Map();
+    const chosen = [{ kind: "own", to: "perso", why: "user", ok: true }];
+    expect(
+      ownReturn(chain, profiles, "claude", "perso", chosen, board, NOW),
+    ).toBeNull();
+    expect(
+      ownReturn(chain, profiles, "claude", "work", moved, board, NOW),
+    ).toBeNull();
+    expect(
+      ownReturn(undefined, profiles, "claude", "perso", moved, board, NOW),
+    ).toBeNull();
+    // Another agent's accounts are never its own sign-in's.
+    expect(
+      ownReturn(chain, profiles, "codex", "codex", moved, board, NOW),
+    ).toBeNull();
   });
 });

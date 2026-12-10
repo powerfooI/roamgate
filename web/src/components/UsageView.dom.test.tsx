@@ -242,7 +242,7 @@ if (
         expect(second.container.querySelectorAll(".usage-card").length).toBe(4);
         expect(
           second.container.querySelector(".usage-summary")?.textContent,
-        ).toContain("work → perso → codex → Agy 2");
+        ).toContain("1. work → 2. perso → 3. codex → 4. Agy 2");
         expect(
           second.container.querySelector(".usage-switches")?.textContent,
         ).toContain("perso → work");

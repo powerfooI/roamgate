@@ -205,6 +205,23 @@ pub struct SwitchEntry {
     pub error: Option<String>,
 }
 
+/// The reasons of the moves the chain made on its own (not the user's
+/// choice, nor the preferred account's day): what it may take back.
+pub const CHAIN_WHYS: [&str; 4] = ["account_line", "usage_limit", "signed_out", "reset"];
+
+/// When the chain itself moved something onto `current`: the newest
+/// entry `of` matches (newest first, as [`SwitchLog::recent`] gives
+/// them) that moved it, when that one went to `current` for one of
+/// [`CHAIN_WHYS`]. None: the user (or nothing known) put it there.
+pub fn moved_by_chain(
+    entries: &[SwitchEntry],
+    of: impl Fn(&SwitchEntry) -> bool,
+    current: &str,
+) -> Option<i64> {
+    let last = entries.iter().find(|entry| entry.ok && of(entry))?;
+    (last.to == current && CHAIN_WHYS.contains(&last.why.as_str())).then_some(last.at)
+}
+
 /// Entries kept, the oldest dropped first.
 const MAX_SWITCHES: usize = 500;
 
@@ -284,5 +301,38 @@ mod switch_tests {
         let recent = log.recent(2);
         assert_eq!(recent.iter().map(|e| e.at).collect::<Vec<_>>(), [2, 1]);
         assert_eq!(recent[1].error.as_deref(), Some("busy"));
+    }
+
+    fn entry(at: i64, kind: &str, to: &str, why: &str, ok: bool) -> SwitchEntry {
+        SwitchEntry {
+            at,
+            kind: kind.into(),
+            from: "x".into(),
+            to: to.into(),
+            why: why.into(),
+            reading: None,
+            session_id: None,
+            ok,
+            error: None,
+        }
+    }
+
+    #[test]
+    fn only_what_the_chain_moved_is_the_chain_s_to_take_back() {
+        let own = |entry: &SwitchEntry| entry.kind == "own";
+        // Newest first.
+        let entries = [
+            entry(3, "session", "perso", "account_line", true),
+            entry(2, "own", "spa", "account_line", false),
+            entry(1, "own", "perso", "account_line", true),
+        ];
+        assert_eq!(moved_by_chain(&entries, own, "perso"), Some(1));
+        // Somewhere else since: not this move.
+        assert_eq!(moved_by_chain(&entries, own, "spa"), None);
+        let chosen = [entry(4, "own", "perso", "user", true)];
+        assert_eq!(moved_by_chain(&chosen, own, "perso"), None);
+        let day = [entry(4, "own", "perso", "preferred_day", true)];
+        assert_eq!(moved_by_chain(&day, own, "perso"), None);
+        assert_eq!(moved_by_chain(&[], own, "perso"), None);
     }
 }
