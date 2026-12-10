@@ -291,10 +291,17 @@ export function WorkRelationSections({
   item: WorkItem;
   /** The board's items: what "Needs..." offers. */
   items: readonly WorkItem[];
-  /** A row: the list's card, with Remove when `remove` is given. */
+  /**
+   * A row: the list's card, with Remove when `remove` is given; `feature`:
+   * a step, ordered among that feature's steps.
+   */
   row: (
     each: WorkItem,
-    options: { walk: readonly string[]; remove?: RemoveAction },
+    options: {
+      walk: readonly string[];
+      remove?: RemoveAction;
+      feature?: string;
+    },
   ) => ReactNode;
   onAddStep: () => void;
   onNeed: (needed: WorkItem) => void;
@@ -305,6 +312,7 @@ export function WorkRelationSections({
   const [picking, setPicking] = useState(false);
   if (!view) return null;
   const rel = relationsOf(view.relations, item.id);
+  // The steps in the user's order, the done ones last.
   const steps = itemsOf(view, rel.steps);
   const ordered = [
     ...steps.filter((step) => step.state !== "done"),
@@ -313,11 +321,25 @@ export function WorkRelationSections({
   const needs = itemsOf(view, rel.needs);
   const neededBy = itemsOf(view, rel.neededBy);
   const partOf = itemsOf(view, rel.partOf);
-  const list = (rows: WorkItem[], remove: (each: WorkItem) => RemoveAction) => {
+  const list = (
+    rows: WorkItem[],
+    remove: (each: WorkItem) => RemoveAction,
+    feature?: string,
+  ) => {
     const walk = rows.map((each) => each.id);
     return (
-      <ul className="assistant-task-list work-relation-list">
-        {rows.map((each) => row(each, { walk, remove: remove(each) }))}
+      <ul
+        className="assistant-task-list work-relation-list"
+        // A feature's steps: dragged up and down, the user's order.
+        {...(feature ? { "data-work-order": feature } : {})}
+      >
+        {rows.map((each) =>
+          row(each, {
+            walk,
+            remove: remove(each),
+            ...(feature ? { feature } : {}),
+          }),
+        )}
       </ul>
     );
   };
@@ -342,10 +364,14 @@ export function WorkRelationSections({
           ) : null}
         </h4>
         {ordered.length
-          ? list(ordered, (step) => ({
-              label: `"${step.title}" is no longer a step of this`,
-              run: () => onUnlink(step.id, "part", item.id),
-            }))
+          ? list(
+              ordered,
+              (step) => ({
+                label: `"${step.title}" is no longer a step of this`,
+                run: () => onUnlink(step.id, "part", item.id),
+              }),
+              item.id,
+            )
           : null}
         <button
           type="button"
@@ -481,7 +507,12 @@ export function WorkLanes({
   paged: boolean;
   card: (
     item: WorkItem,
-    options: { dimmed: boolean; walk: readonly string[]; besides?: string },
+    options: {
+      dimmed: boolean;
+      walk: readonly string[];
+      besides?: string;
+      feature?: string;
+    },
   ) => ReactNode;
 }) {
   const view = useWorkRelationsView();
@@ -573,12 +604,22 @@ export function WorkLanes({
                       <h4 className="work-relation-heading">
                         {WORK_STATE_TITLE[state]}
                       </h4>
-                      <ul className="assistant-task-list">
+                      <ul
+                        className="assistant-task-list"
+                        {...(lane.feature
+                          ? { "data-work-order": lane.feature.id }
+                          : state === "done"
+                            ? {}
+                            : { "data-work-order": "" })}
+                      >
                         {lane.byState[state].map((each) =>
                           card(each, {
                             dimmed: !!lane.feature && state === "done",
                             ...(lane.feature
-                              ? { besides: lane.feature.id }
+                              ? {
+                                  besides: lane.feature.id,
+                                  feature: lane.feature.id,
+                                }
                               : {}),
                             walk,
                           }),
@@ -624,11 +665,22 @@ export function WorkLanes({
                 data-work-column={state}
                 className={`work-lane-cell is-${state}`}
               >
-                <ul className="assistant-task-list">
+                <ul
+                  className="assistant-task-list"
+                  // The user's order: a feature's steps among themselves,
+                  // Other's as the columns' (Done keeps its own).
+                  {...(lane.feature
+                    ? { "data-work-order": lane.feature.id }
+                    : state === "done"
+                      ? {}
+                      : { "data-work-order": "" })}
+                >
                   {lane.byState[state].map((each) =>
                     card(each, {
                       dimmed: !!lane.feature && state === "done",
-                      ...(lane.feature ? { besides: lane.feature.id } : {}),
+                      ...(lane.feature
+                        ? { besides: lane.feature.id, feature: lane.feature.id }
+                        : {}),
                       walk,
                     }),
                   )}

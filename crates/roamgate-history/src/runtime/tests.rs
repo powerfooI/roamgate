@@ -367,6 +367,7 @@ async fn each_work_change_is_its_own_commit_by_who_made_it_when() {
         ask: None,
         answers: None,
         questions: None,
+        rank: None,
     };
     let state = |value: &str| json!({"state": value}).as_object().unwrap().clone();
     store

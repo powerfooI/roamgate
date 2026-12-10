@@ -27,6 +27,7 @@ import {
   Rows3,
   Waypoints,
   CloudUpload,
+  ArrowUpToLine,
   X,
 } from "lucide-react";
 import {
@@ -49,6 +50,7 @@ import { useMirroredIssue } from "../workMirror";
 import { parseAgentAddress } from "../../../shared/agentMessage";
 import type { ReviewThread } from "../../../shared/review";
 import {
+  compareWorkOrder,
   describeWorkLink,
   filterWorkItems,
   isWorkWorkspaceTag,
@@ -182,6 +184,7 @@ import {
 } from "./WorkRelations";
 import {
   boardRelations,
+  relationsOf,
   keepShowLinks,
   keepWorkLayout,
   laneKeys,
@@ -286,7 +289,10 @@ export function ago(iso: string, now = Date.now()): string {
 
 type Column = { state: WorkState; items: WorkItem[] };
 
-/** The columns, by state, the live ones newest first, Done by when. */
+/**
+ * The columns, by state: the live ones in the user's order (the items
+ * moved, then the others, the last changed first), Done by when.
+ */
 export function workColumns(items: readonly WorkItem[]): Column[] {
   return WORK_STATES.map((state) => ({
     state,
@@ -295,7 +301,7 @@ export function workColumns(items: readonly WorkItem[]): Column[] {
       .sort((a, b) =>
         state === "done"
           ? (b.doneAt ?? b.updatedAt).localeCompare(a.doneAt ?? a.updatedAt)
-          : b.updatedAt.localeCompare(a.updatedAt),
+          : compareWorkOrder(a, b),
       ),
   }));
 }
@@ -386,7 +392,59 @@ export type WorkDrag = {
   y: number;
   /** The state column the pointer is over, when one. */
   over: WorkState | null;
+  /** Where in its list it would go, when it would move there. */
+  slot: WorkSlot | null;
 };
+
+/**
+ * A place in an ordered list (`data-work-order`: a live column, empty, or
+ * a feature's steps, its id): before or after one of its cards. As
+ * `bridge.work.update`'s position.
+ */
+export type WorkSlot =
+  | { before: string; feature?: string }
+  | { after: string; feature?: string };
+
+/** A drop where the card already is: nothing to move. */
+const SAME_SLOT = "same";
+
+/**
+ * The place under a point of the page for the card `moving`: before the
+ * first card of the list there whose middle is below the point, else after
+ * its last; SAME_SLOT where it already is, null outside a list (or in an
+ * empty one).
+ */
+export function workSlotAt(
+  x: number,
+  y: number,
+  moving: string,
+): WorkSlot | typeof SAME_SLOT | null {
+  const list = document
+    .elementFromPoint(x, y)
+    ?.closest<HTMLElement>("[data-work-order]");
+  if (!list) return null;
+  const rows = [
+    ...list.querySelectorAll<HTMLElement>("[data-work-item]"),
+  ].filter((row) => row.closest("[data-work-order]") === list);
+  const from = rows.findIndex((row) => row.dataset.workItem === moving);
+  const others = rows.filter((row) => row.dataset.workItem !== moving);
+  if (!others.length) return null;
+  let at = others.findIndex((row) => {
+    const box = row.getBoundingClientRect();
+    return y < box.top + box.height / 2;
+  });
+  if (at < 0) at = others.length;
+  if (from >= 0 && at === from) return SAME_SLOT;
+  const feature = list.dataset.workOrder || undefined;
+  const slot: WorkSlot =
+    at < others.length
+      ? { before: others[at]!.dataset.workItem! }
+      : { after: others[others.length - 1]!.dataset.workItem! };
+  return feature ? { ...slot, feature } : slot;
+}
+
+/** Where a dragged card is dropped: another column, a place, or both. */
+export type WorkDrop = { state: WorkState | null; slot: WorkSlot | null };
 
 /** A mouse drags after this far; a finger after holding this long. */
 export const WORK_DRAG_MOVE_PX = 6;
@@ -405,15 +463,17 @@ export function workColumnAt(x: number, y: number): WorkState | null {
 }
 
 /**
- * Dragging a card to another column, by pointer (a mouse moves it at once;
- * a finger or pen holds it first, so that the columns still scroll by
- * touch), changing the item's state on the drop as the detail's state menu
- * does. The keys are untouched; Esc lets go. Returns the drag in progress,
- * the handler for a card's pointer down, and the cancel.
+ * Dragging a card, by pointer (a mouse moves it at once; a finger or pen
+ * holds it first, so that the columns still scroll by touch): to another
+ * column, changing the item's state on the drop as the detail's state menu
+ * does, and up or down its list (`data-work-order`), the user's order,
+ * where the line between two cards shows. The keys are untouched; Esc
+ * lets go. Returns the drag in progress, the handler for a card's pointer
+ * down, and the cancel.
  */
 export function useWorkDrag(
   enabled: boolean,
-  onDrop: (item: WorkItem, state: WorkState) => void,
+  onDrop: (item: WorkItem, drop: WorkDrop) => void,
 ): {
   drag: WorkDrag | null;
   start: (item: WorkItem) => (event: ReactPointerEvent<HTMLElement>) => void;
@@ -487,6 +547,7 @@ export function useWorkDrag(
           x: open.x,
           y: open.y,
           over: workColumnAt(open.x, open.y),
+          slot: null,
         });
       };
       const noScroll = (touch: TouchEvent) => {
@@ -509,11 +570,13 @@ export function useWorkDrag(
           } else return;
         }
         if (!live.current) return;
+        const slot = workSlotAt(moved.clientX, moved.clientY, open.item.id);
         show({
           ...live.current,
           x: moved.clientX,
           y: moved.clientY,
           over: workColumnAt(moved.clientX, moved.clientY),
+          slot: slot === SAME_SLOT ? null : slot,
         });
       };
       const swallowClick = () => {
@@ -532,9 +595,16 @@ export function useWorkDrag(
         const current = live.current;
         if (current) {
           const over = workColumnAt(upped.clientX, upped.clientY);
+          const slot = workSlotAt(
+            upped.clientX,
+            upped.clientY,
+            current.item.id,
+          );
           // The drop is no click on the card: it stays where it is.
           swallowClick();
-          if (over && over !== current.item.state) onDrop(current.item, over);
+          const state = over && over !== current.item.state ? over : null;
+          const place = slot === SAME_SLOT ? null : slot;
+          if (state || place) onDrop(current.item, { state, slot: place });
         }
         end();
       };
@@ -1163,17 +1233,35 @@ export function useWorkMode({
     },
     [],
   );
-  // A card dragged to another column: its state, as the detail's menu sets it.
+  /**
+   * A card dragged to another column: its state, as the detail's menu sets
+   * it; to a place in its list (or the other column's): there in the
+   * user's order. Done keeps the order its items were done in.
+   */
   const onDrop = useCallback(
-    (item: WorkItem, state: WorkState) =>
-      void act("update", { item: item.id, state }),
+    (item: WorkItem, { state, slot }: WorkDrop) => {
+      const into = state ?? item.state;
+      const position = slot && (into !== "done" || slot.feature) ? slot : null;
+      if (!state && !position) return;
+      void act("update", {
+        item: item.id,
+        ...(state ? { state } : {}),
+        ...(position ? { position } : {}),
+      });
+    },
     [act],
   );
   const {
     drag,
     start: dragStart,
     cancel: dragCancel,
-  } = useWorkDrag(enabled && !detail && !adding, onDrop);
+  } = useWorkDrag(enabled && !adding, onDrop);
+  /** Moves an item in the user's order (`bridge.work.update` position). */
+  const moveTo = useCallback(
+    (item: WorkItem, position: "top" | "bottom" | WorkSlot) =>
+      void act("update", { item: item.id, position }),
+    [act],
+  );
 
   /**
    * A pane, a chat or a review was shown: on a phone, or filling the
@@ -1462,6 +1550,56 @@ export function useWorkMode({
   };
 
   /** One key in the panel; true when the mode took it. */
+  /**
+   * The list a card is moved in by the keys: its feature's steps in that
+   * feature's lane (By feature), else its column as drawn.
+   */
+  const orderOf = (item: WorkItem): { ids: string[]; feature?: string } => {
+    if (layout === "lanes") {
+      const lane = lanes.find((each) =>
+        each.byState[item.state].some((step) => step.id === item.id),
+      );
+      if (lane)
+        return {
+          ids: lane.byState[item.state].map((each) => each.id),
+          ...(lane.feature ? { feature: lane.feature.id } : {}),
+        };
+    }
+    return {
+      ids: (places.get(item.state) ?? []).map((place) => place.item.id),
+    };
+  };
+  /**
+   * K and J: the card up or down its list (a count moves it as many
+   * places), T and G: to its top or bottom. Done keeps its own order.
+   */
+  const moveByKey = (item: WorkItem, key: "K" | "J" | "T" | "G", count = 1) => {
+    const { ids, feature } = orderOf(item);
+    if (item.state === "done" && !feature) {
+      setNotice("Done keeps the order its items were done in");
+      return;
+    }
+    const at = ids.indexOf(item.id);
+    if (at < 0) return;
+    const last = ids.length - 1;
+    const of = (slot: WorkSlot): WorkSlot =>
+      feature ? { ...slot, feature } : slot;
+    if ((key === "K" || key === "T") && at === 0) return;
+    if ((key === "J" || key === "G") && at === last) return;
+    if (key === "K")
+      moveTo(item, of({ before: ids[Math.max(0, at - count)]! }));
+    else if (key === "J")
+      moveTo(item, of({ after: ids[Math.min(last, at + count)]! }));
+    else if (key === "T")
+      moveTo(item, feature ? of({ before: ids[0]! }) : "top");
+    else moveTo(item, feature ? of({ after: ids[last]! }) : "bottom");
+  };
+  /** Move to top: the card's button and the phone's More. */
+  const moveToTop = (item: WorkItem, feature?: string) => {
+    if (!feature) return moveByKey(item, "T");
+    const first = relationsOf(relations, feature).steps?.[0];
+    if (first && first !== item.id) moveTo(item, { before: first, feature });
+  };
   const onKey = (event: KeyboardEvent): boolean => {
     if (!enabled) return false;
     const target = event.target instanceof HTMLElement ? event.target : null;
@@ -1646,7 +1784,12 @@ export function useWorkMode({
     else if (key === "gg" || key === "Home") {
       const at = Math.min(orderedKeys.length, count) - 1;
       if (at >= 0) select(orderedKeys[at]!);
-    } else if (key === "G" || key === "End") {
+    } else if (
+      (key === "K" || key === "J" || key === "T" || key === "G") &&
+      current
+    )
+      moveByKey(current, key, count);
+    else if (key === "G" || key === "End") {
       const at =
         Math.min(orderedKeys.length, fed.count ?? orderedKeys.length) - 1;
       if (at >= 0) select(orderedKeys[at]!);
@@ -1795,6 +1938,22 @@ export function useWorkMode({
     );
   const cardTotal = orderedKeys.length;
   const listShown = mobile && !inner && cardTotal > 0;
+  /**
+   * A phone's Move to top (its More): the item open, else the card
+   * selected, first of its column; Done keeps its own order.
+   */
+  const topTarget = mobile
+    ? showsDetail
+      ? detailItem
+      : !inner
+        ? selectedItem
+        : null
+    : null;
+  const canTop = !!topTarget && topTarget.state !== "done";
+  const moveTop = useRef<() => void>(() => {});
+  moveTop.current = () => {
+    if (topTarget) moveToTop(topTarget);
+  };
   const more = useMemo<readonly ReviewMenuItem[]>(() => {
     const where = `${cardAt ? `${cardAt} of ` : ""}${cardTotal} cards`;
     const cards: ReviewMenuItem[] = listShown
@@ -1810,6 +1969,17 @@ export function useWorkMode({
             hint: "j",
             title: where,
             onSelect: () => stepCard.current(1),
+          },
+        ]
+      : [];
+    const order: ReviewMenuItem[] = canTop
+      ? [
+          {
+            label: "Move to top",
+            // T in an item's detail is its comments' list.
+            ...(showsDetail ? {} : { hint: "T" }),
+            title: "First of its column, in your order",
+            onSelect: () => moveTop.current(),
           },
         ]
       : [];
@@ -1849,10 +2019,12 @@ export function useWorkMode({
             },
           ]
         : [];
-    const all = [...cards, ...views, ...done];
+    const all = [...cards, ...order, ...views, ...done];
     return all.length ? all : NO_MORE;
     // setLayout and setShowLinks keep what they set: only their values count.
   }, [
+    canTop,
+    showsDetail,
     listShown,
     cardAt,
     cardTotal,
@@ -1915,7 +2087,10 @@ export function useWorkMode({
     () => (showLinks ? needArrows(items, relations) : []),
     [showLinks, items, relations],
   );
-  /** A card of the board, the lanes or a detail's section. */
+  /**
+   * A card of the board, the lanes or a detail's section; `feature`: it is
+   * ordered among that feature's steps (a lane, the detail's Steps).
+   */
   const card = (
     item: WorkItem,
     options: {
@@ -1924,6 +2099,7 @@ export function useWorkMode({
       remove?: RemoveAction;
       showState?: boolean;
       besides?: string;
+      feature?: string;
     } = {},
   ) => (
     <WorkCard
@@ -1934,7 +2110,24 @@ export function useWorkMode({
       drafted={draftItems.has(item.id)}
       queued={queuedItems.get(item.id)}
       dragging={drag?.item.id === item.id}
-      {...(options.remove ? {} : { onDragStart: dragStart(item) })}
+      dropAt={
+        !drag?.slot || drag.slot.feature !== options.feature
+          ? null
+          : "before" in drag.slot
+            ? drag.slot.before === item.id
+              ? "before"
+              : null
+            : drag.slot.after === item.id
+              ? "after"
+              : null
+      }
+      {...(options.remove && !options.feature
+        ? {}
+        : { onDragStart: dragStart(item) })}
+      {...((item.state !== "done" || options.feature) &&
+      (!options.remove || options.feature)
+        ? { onTop: () => moveToTop(item, options.feature) }
+        : {})}
       onSelect={() => select(item.id)}
       onOpen={() => openDetail(item, options.walk)}
       onOpenOwner={() => void openOwner(item)}
@@ -1966,6 +2159,7 @@ export function useWorkMode({
           showState: true,
           besides: item.id,
           ...(options.remove ? { remove: options.remove } : {}),
+          ...(options.feature ? { feature: options.feature } : {}),
         })
       }
       onAddStep={() => addStep(item)}
@@ -2411,7 +2605,11 @@ export function useWorkMode({
                         </>
                       }
                     >
-                      <ul className="assistant-task-list">
+                      <ul
+                        className="assistant-task-list"
+                        // The user's order: its cards dragged up and down.
+                        {...(state === "done" ? {} : { "data-work-order": "" })}
+                      >
                         {(places.get(state) ?? []).map(({ item, dimmed }) =>
                           card(item, { dimmed }),
                         )}
@@ -2705,7 +2903,9 @@ function WorkCard({
   drafted = false,
   queued,
   dragging,
+  dropAt = null,
   onDragStart,
+  onTop,
   onSelect,
   onOpen,
   onOpenOwner,
@@ -2730,9 +2930,13 @@ function WorkCard({
    * waits for the user.
    */
   queued?: { count: number; held: boolean };
-  /** Being dragged to another column. */
+  /** Being dragged to another column, or up or down its list. */
   dragging?: boolean;
+  /** A card dragged would go right before or after it: the line shows. */
+  dropAt?: "before" | "after" | null;
   onDragStart?: (event: ReactPointerEvent<HTMLElement>) => void;
+  /** Move to top: first of its column (or of its feature's steps). */
+  onTop?: () => void;
   onSelect: () => void;
   onOpen: () => void;
   onOpenOwner: () => void;
@@ -2765,7 +2969,7 @@ function WorkCard({
   return (
     <BoardCard
       selected={selected}
-      className={`work-card is-${item.state}${dragging ? " is-dragging" : ""}${dimmed ? " is-copy" : ""}${blocked ? " is-blocked" : ""}`}
+      className={`work-card is-${item.state}${dragging ? " is-dragging" : ""}${dimmed ? " is-copy" : ""}${blocked ? " is-blocked" : ""}${dropAt ? ` is-drop-${dropAt}` : ""}`}
       data={{ "data-work-item": item.id, "data-work-state": item.state }}
       item={onDragStart ? { onPointerDown: onDragStart } : undefined}
       onSelect={onSelect}
@@ -2786,6 +2990,20 @@ function WorkCard({
                 onClick={onOpenOwner}
               >
                 <Bot size={14} />
+              </button>
+            ) : null}
+            {onTop && !mobile ? (
+              <button
+                type="button"
+                className="assistant-icon-button mr-reviews-action-more work-card-top"
+                aria-label="Move to top (T)"
+                title="Move to top (T); drag it, or K and J, for another place"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onTop();
+                }}
+              >
+                <ArrowUpToLine size={14} />
               </button>
             ) : null}
             {live && !mobile ? (

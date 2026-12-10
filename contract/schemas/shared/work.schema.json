@@ -155,6 +155,10 @@
         "questions": {
           "type": "number",
           "description": "The questions its owner asks on parts of its description, still open (workOpenQuestions); none when it has none."
+        },
+        "rank": {
+          "type": "string",
+          "description": "Its place in the user's order (workRankBetween): its column sorts the ranked items by it, before the others; a feature's steps too. None until it is moved."
         }
       },
       "required": [
@@ -675,7 +679,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "An item's relations to the other items of the board: the items it is part of and those part of it (its steps, with how many are done and how many wait on the user), the items it needs (how many are not done yet: blocked while some are) and those that need it. Ids in the board's order; a link to an item not on the board counts for nothing."
+      "description": "An item's relations to the other items of the board: the items it is part of and those part of it (its steps, with how many are done and how many wait on the user), the items it needs (how many are not done yet: blocked while some are) and those that need it. Ids in the board's order, the steps in the user's (compareWorkRank); a link to an item not on the board counts for nothing."
     },
     "WorkRoot": {
       "type": "object",

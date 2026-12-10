@@ -1,0 +1,55 @@
+name: the board keeps the user's order, an item moved to the top, the bottom, before or after another, Done keeping its own
+family: work
+steps:
+  - login: {}
+  - connect: {}
+  - call: bridge.work.add
+    params: { title: Alpha }
+    reply: { item: { rank: "{{absent}}" } }
+    save: { a: /result/item/id }
+  - call: bridge.work.add
+    params: { title: Bravo }
+    save: { b: /result/item/id }
+  - call: bridge.work.add
+    params: { title: Charlie }
+    save: { c: /result/item/id }
+  # A move gives the item a rank and nothing else: its time stays.
+  - call: bridge.work.update
+    params: { item: "${c}", position: top }
+    reply: { item: { id: "${c}", rank: V, by: user } }
+  - call: bridge.work.list
+    params: { state: open }
+    reply:
+      { items: { $contains: [{ id: "${c}", rank: V }, { id: "${a}", rank: "{{absent}}" }, { id: "${b}" }] } }
+  - call: bridge.work.update
+    params: { item: "${a}", position: { before: "${c}" } }
+    reply: { item: { id: "${a}", rank: F } }
+  - call: bridge.work.update
+    params: { item: "${b}", position: { after: "${a}" } }
+    reply: { item: { id: "${b}", rank: "{{string}}" } }
+  - call: bridge.work.list
+    params: { state: open }
+    reply: { items: { $contains: [{ id: "${a}" }, { id: "${b}" }, { id: "${c}" }] } }
+  - call: bridge.work.board
+    reply: { items: { $contains: [{ id: "${a}", rank: F }] } }
+  - call: bridge.work.update
+    params: { item: "${b}", position: sideways }
+    error: { message: "{{contains:position must be top, bottom}}" }
+  # Done keeps the order its items were done in.
+  - call: bridge.work.done
+    params: { item: "${a}" }
+  - call: bridge.work.update
+    params: { item: "${a}", position: top }
+    error: { message: "{{contains:Done keeps}}" }
+  # An item of another column: the state goes with it.
+  - call: bridge.work.update
+    params: { item: "${b}", position: { before: "${a}" } }
+    error: { message: "{{contains:Done keeps}}" }
+  - agent: work
+    body: { tool: work_update, agent: Claude, params: '{"item": "${b}", "position": "bottom"}' }
+    expect:
+      status: 200
+      json: { result: { item: { id: "${b}" } } }
+  - call: bridge.work.list
+    params: { state: open }
+    reply: { items: { $contains: [{ id: "${c}" }, { id: "${b}" }] } }

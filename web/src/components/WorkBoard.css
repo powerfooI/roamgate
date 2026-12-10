@@ -651,7 +651,9 @@ button.work-link-open:focus-visible {
 }
 
 /* A card dragged to another column: the card fades where it was, the
-   column under the pointer lights up, the title follows the pointer. */
+   column under the pointer lights up, the title follows the pointer; the
+   place it would take in its list is the requests' drop line
+   (.mr-reviews-item.is-drop-before / is-drop-after). */
 .is-work-dragging,
 .is-work-dragging * {
   cursor: grabbing;
@@ -661,6 +663,20 @@ button.work-link-open:focus-visible {
 
 .work-card.is-dragging > .mr-reviews-row {
   opacity: 0.4;
+}
+
+/* The first and last card's line stays inside the scrolling column. */
+.work-card.is-drop-before::before,
+.work-card.is-drop-after::after {
+  z-index: 1;
+}
+
+.work-card.is-drop-before:first-child::before {
+  top: 0;
+}
+
+.work-card.is-drop-after:last-child::after {
+  bottom: 0;
 }
 
 .mr-reviews-lane.is-drop-target {

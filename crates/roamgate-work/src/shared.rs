@@ -993,7 +993,100 @@ pub fn work_relations(items: &[WorkItem]) -> std::collections::BTreeMap<String, 
             }
         }
     }
+    // A feature's steps in the user's order, the others as the board has them.
+    for relations in out.values_mut() {
+        relations.steps.sort_by(|a, b| {
+            let rank = |id: &String| by_id.get(id.as_str()).and_then(|item| item.rank.as_deref());
+            compare_work_rank(rank(a), rank(b))
+        });
+    }
     out
+}
+
+/// A rank's digits, in their order as bytes: a rank is compared as a
+/// plain string, never by locale.
+const WORK_RANK_DIGITS: &[u8; 62] =
+    b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+/// The longest rank: a list whose next one would be longer is ranked anew.
+pub const WORK_RANK_MAX_CHARS: usize = 64;
+
+/// `isWorkRank`: those digits, 64 at most, never ending in 0.
+pub fn is_work_rank(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= WORK_RANK_MAX_CHARS
+        && value.bytes().all(|b| b.is_ascii_alphanumeric())
+        && !value.ends_with('0')
+}
+
+fn rank_digit(byte: u8) -> usize {
+    WORK_RANK_DIGITS
+        .iter()
+        .position(|each| *each == byte)
+        .unwrap_or(0)
+}
+
+fn rank_midpoint(a: &[u8], b: Option<&[u8]>) -> Vec<u8> {
+    if let Some(b) = b {
+        let mut n = 0;
+        while n < b.len() && a.get(n).copied().unwrap_or(b'0') == b[n] {
+            n += 1;
+        }
+        if n > 0 {
+            let mut out = b[..n].to_vec();
+            out.extend(rank_midpoint(a.get(n..).unwrap_or(&[]), Some(&b[n..])));
+            return out;
+        }
+    }
+    let low = a.first().map_or(0, |byte| rank_digit(*byte));
+    let high = b.map_or(WORK_RANK_DIGITS.len(), |b| rank_digit(b[0]));
+    if high - low > 1 {
+        return vec![WORK_RANK_DIGITS[(low + high) / 2]];
+    }
+    if let Some(b) = b.filter(|b| b.len() > 1) {
+        return vec![b[0]];
+    }
+    let mut out = vec![WORK_RANK_DIGITS[low]];
+    out.extend(rank_midpoint(a.get(1..).unwrap_or(&[]), None));
+    out
+}
+
+/// `workRankBetween`: a rank between two (None: before the first, after
+/// the last), `before` lower than `after`.
+pub fn work_rank_between(before: Option<&str>, after: Option<&str>) -> String {
+    let out = rank_midpoint(before.unwrap_or("").as_bytes(), after.map(str::as_bytes));
+    String::from_utf8(out).expect("rank digits are ASCII")
+}
+
+/// `workRanksBetween`: `count` ranks between two, in order, spread evenly.
+pub fn work_ranks_between(before: Option<&str>, after: Option<&str>, count: usize) -> Vec<String> {
+    if count == 0 {
+        return Vec::new();
+    }
+    let middle = work_rank_between(before, after);
+    let left = count / 2;
+    let mut out = work_ranks_between(before, Some(&middle), left);
+    let right = work_ranks_between(Some(&middle), after, count - left - 1);
+    out.push(middle);
+    out.extend(right);
+    out
+}
+
+/// `compareWorkRank`: ranked items first, by rank; the others equal.
+pub fn compare_work_rank(a: Option<&str>, b: Option<&str>) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    match (a, b) {
+        (Some(a), Some(b)) => a.cmp(b),
+        (Some(_), None) => Ordering::Less,
+        (None, Some(_)) => Ordering::Greater,
+        (None, None) => Ordering::Equal,
+    }
+}
+
+/// `compareWorkOrder`: a live column's order, the user's, then the items
+/// never moved, the last changed first.
+pub fn compare_work_order(a: &WorkItem, b: &WorkItem) -> std::cmp::Ordering {
+    compare_work_rank(a.rank.as_deref(), b.rank.as_deref())
+        .then_with(|| b.updated_at.cmp(&a.updated_at))
 }
 
 /// The items an item's links of a relation lead to, through the others,
@@ -1089,6 +1182,7 @@ mod vector_tests {
             ask: opt_str(value, "ask"),
             answers: value.get("answers").map(strings),
             questions: None,
+            rank: opt_str(value, "rank"),
         }
     }
 
@@ -1311,6 +1405,19 @@ mod vector_tests {
                     it["path"].as_str().unwrap(),
                     it["label"].as_str()
                 ))
+            }
+            "work.isWorkRank" => json!(is_work_rank(arg(0).as_str().unwrap_or("\u{0}"))),
+            "work.workRankBetween" => json!(work_rank_between(arg(0).as_str(), arg(1).as_str())),
+            "work.workRanksBetween" => json!(work_ranks_between(
+                arg(0).as_str(),
+                arg(1).as_str(),
+                arg(2).as_u64().unwrap() as usize
+            )),
+            "work.compareWorkRank" => {
+                json!(compare_work_rank(arg(0)["rank"].as_str(), arg(1)["rank"].as_str()) as i8)
+            }
+            "work.compareWorkOrder" => {
+                json!(compare_work_order(&item(&arg(0)), &item(&arg(1))) as i8)
             }
             "work.workRelations" => {
                 let items: Vec<WorkItem> = arg(0).as_array().unwrap().iter().map(item).collect();

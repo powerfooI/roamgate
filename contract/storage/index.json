@@ -739,7 +739,7 @@
       "kind": "sqlite",
       "used_in": ["crates/roamgate-work/src/db.rs"],
       "sql": "sqlite/work.sql",
-      "description": "the Work board's items, one row each (the item as JSON), in the board's order (seq)",
+      "description": "the Work board's items, one row each (the item as JSON, without its rank), in the board's order (seq); rank: its place in the user's order (added in place, user_version kept at 1)",
       "status": "inventoried"
     },
     "sqlite:work/db.rs:meta": {

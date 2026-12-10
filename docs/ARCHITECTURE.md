@@ -2358,7 +2358,11 @@ Store: `<data>/work/work.sqlite` (`ROAMGATE_WORK_DIR`; `crates/roamgate-work`'s
 `db.rs`, opened as the server's other databases are: WAL, `synchronous =
 FULL`, user_version 1), each project and item a row with its record as
 JSON, written as it changes; an item keeps its place in the board's order
-when it changes, a new one goes last. The board is kept in memory and read
+when it changes, a new one goes last. An item's `rank` (its place in the
+user's order) is a column of its own, outside the record, added in place
+after version 1 so the version stays and an older Roamgate still opens
+the board after a rollback, its writes leaving the ranks as they are; the
+other readers (the local history among them) do not read it. The board is kept in memory and read
 once on start; the readers that do not own it (a shadow read, the voice
 companion's state line, the local history) open the file read-only. On
 start the family's owner moves a `work.json` (the store before it, written
@@ -2381,7 +2385,7 @@ connectionId?}`, a commit reachable from that branch in that checkout;
 project it is part of, so its board shows inside its parent's) and `items`
 (`{id` (8 to 16 hex characters), `project, title, state,
 tags[], owner?: {session, task?}, source?, links[], createdAt, updatedAt,
-doneAt?, by, review?, needsTriage?, ask?, answers?}`). States are
+doneAt?, by, review?, needsTriage?, ask?, answers?, rank?}`). States are
 `you` (For you: waits on the user), `doing`, `verify` (built, to be
 confirmed in real use), `open` (nobody on it) and `done`. `ask` says
 what the user has to do on a `you` or `verify` item (one line, 400
@@ -2426,6 +2430,24 @@ with `stepsDone` and `stepsForYou`, `needs` with `needsOpen` (those not
 done: the item is blocked) and `neededBy`, so the page draws progress and
 dependencies without reading anything else; the tools' item lines carry
 the same as `part_of`, `steps`, `needs` / `blocked` and `needed_by`.
+The user's order (`crates/roamgate-work/src/order.rs`): `update`'s
+`position` (`top`, `bottom`, `{before: ID}` or `{after: ID}`, with
+`feature: ID` among that feature's steps) gives the item a rank
+(`workRankBetween`, shared/work.ts: strings of `0-9A-Za-z`, compared as
+plain strings, 64 characters at most) between its new neighbours. Its
+list is a column, the items of its state in its project's family
+(`workProjectFamily` of `workTopProject`), sorted by `compareWorkOrder`:
+the ranked items by rank, then the others, the last changed first; or a
+feature's steps, by rank then the board's order (`workRelations` gives
+`steps` so, and `list` the items). A move writes the moved item's rank
+alone, without touching its record (`updatedAt` kept, no history line,
+an `items` push), except the first time it goes below items never moved:
+those above its place are ranked then, in the order they show; two equal
+neighbours, or a rank grown past 64 characters, rank the list's ranked
+items anew. Done keeps the order its items were done in (a position there
+is refused), and a position next to an item of another column without
+the state that puts it there too. New items are unranked: they show
+after the ranked ones of their column.
 `history.jsonl` appends one line per
 change of an item (`{at, item, by, change}`), never capped. The
 `roamgate` project is seeded on the deployed rule with this checkout as

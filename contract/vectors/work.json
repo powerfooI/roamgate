@@ -3122,6 +3122,288 @@
           ]
         }
       ]
+    },
+    {
+      "name": "a rank: digits and letters, 64 at most, never ending in 0",
+      "calls": [
+        { "fn": "work.isWorkRank", "args": ["V"], "result": true },
+        { "fn": "work.isWorkRank", "args": ["a0"], "result": false },
+        { "fn": "work.isWorkRank", "args": [""], "result": false },
+        { "fn": "work.isWorkRank", "args": ["a-b"], "result": false },
+        {
+          "fn": "work.isWorkRank",
+          "args": [
+            "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"
+          ],
+          "result": true
+        },
+        {
+          "fn": "work.isWorkRank",
+          "args": [
+            "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"
+          ],
+          "result": false
+        },
+        { "fn": "work.isWorkRank", "args": [5], "result": false }
+      ]
+    },
+    {
+      "name": "a rank between two: before the first, after the last, between neighbours, a digit deeper when they touch",
+      "calls": [
+        { "fn": "work.workRankBetween", "args": [null, null], "result": "V" },
+        { "fn": "work.workRankBetween", "args": ["V", null], "result": "k" },
+        { "fn": "work.workRankBetween", "args": [null, "V"], "result": "F" },
+        { "fn": "work.workRankBetween", "args": [null, "1"], "result": "0V" },
+        { "fn": "work.workRankBetween", "args": [null, "01"], "result": "00V" },
+        { "fn": "work.workRankBetween", "args": ["z", null], "result": "zV" },
+        { "fn": "work.workRankBetween", "args": ["a", "b"], "result": "aV" },
+        { "fn": "work.workRankBetween", "args": ["a", "a1"], "result": "a0V" },
+        { "fn": "work.workRankBetween", "args": ["aV", "b"], "result": "ak" },
+        { "fn": "work.workRankBetween", "args": ["0V", "1"], "result": "0k" },
+        {
+          "fn": "work.workRankBetween",
+          "args": ["zzzV", null],
+          "result": "zzzk"
+        }
+      ]
+    },
+    {
+      "name": "ranks between two, spread evenly and in order",
+      "calls": [
+        {
+          "fn": "work.workRanksBetween",
+          "args": [null, null, 3],
+          "result": ["F", "V", "k"]
+        },
+        {
+          "fn": "work.workRanksBetween",
+          "args": ["V", "k", 4],
+          "result": ["W", "Y", "c", "g"]
+        },
+        {
+          "fn": "work.workRanksBetween",
+          "args": ["z", null, 2],
+          "result": ["zF", "zV"]
+        },
+        { "fn": "work.workRanksBetween", "args": [null, "V", 0], "result": [] }
+      ]
+    },
+    {
+      "name": "the user's order: ranked items first by rank, never-moved ones after, the last changed first",
+      "calls": [
+        {
+          "fn": "work.compareWorkRank",
+          "args": [{ "rank": "V" }, { "rank": "k" }],
+          "result": -1
+        },
+        {
+          "fn": "work.compareWorkRank",
+          "args": [{ "rank": "k" }, { "rank": "V" }],
+          "result": 1
+        },
+        {
+          "fn": "work.compareWorkRank",
+          "args": [{ "rank": "z" }, {}],
+          "result": -1
+        },
+        {
+          "fn": "work.compareWorkRank",
+          "args": [{}, { "rank": "0V" }],
+          "result": 1
+        },
+        { "fn": "work.compareWorkRank", "args": [{}, {}], "result": 0 },
+        {
+          "fn": "work.compareWorkOrder",
+          "args": [
+            {
+              "id": "a",
+              "project": "p",
+              "title": "a",
+              "state": "open",
+              "tags": [],
+              "links": [],
+              "createdAt": "2026-12-01T00:00:00.000Z",
+              "updatedAt": "2026-12-02T00:00:00.000Z",
+              "by": "user"
+            },
+            {
+              "id": "b",
+              "project": "p",
+              "title": "b",
+              "state": "open",
+              "tags": [],
+              "links": [],
+              "createdAt": "2026-12-01T00:00:00.000Z",
+              "updatedAt": "2026-12-01T00:00:00.000Z",
+              "by": "user"
+            }
+          ],
+          "result": -1
+        },
+        {
+          "fn": "work.compareWorkOrder",
+          "args": [
+            {
+              "id": "a",
+              "project": "p",
+              "title": "a",
+              "state": "open",
+              "tags": [],
+              "links": [],
+              "createdAt": "2026-12-01T00:00:00.000Z",
+              "updatedAt": "2026-12-01T00:00:00.000Z",
+              "by": "user"
+            },
+            {
+              "id": "b",
+              "project": "p",
+              "title": "b",
+              "state": "open",
+              "tags": [],
+              "links": [],
+              "createdAt": "2026-12-01T00:00:00.000Z",
+              "updatedAt": "2026-12-02T00:00:00.000Z",
+              "by": "user"
+            }
+          ],
+          "result": 1
+        },
+        {
+          "fn": "work.compareWorkOrder",
+          "args": [
+            {
+              "id": "a",
+              "project": "p",
+              "title": "a",
+              "state": "open",
+              "tags": [],
+              "links": [],
+              "createdAt": "2026-12-01T00:00:00.000Z",
+              "updatedAt": "2026-12-01T00:00:00.000Z",
+              "by": "user",
+              "rank": "k"
+            },
+            {
+              "id": "b",
+              "project": "p",
+              "title": "b",
+              "state": "open",
+              "tags": [],
+              "links": [],
+              "createdAt": "2026-12-01T00:00:00.000Z",
+              "updatedAt": "2026-12-09T00:00:00.000Z",
+              "by": "user"
+            }
+          ],
+          "result": -1
+        },
+        {
+          "fn": "work.compareWorkOrder",
+          "args": [
+            {
+              "id": "a",
+              "project": "p",
+              "title": "a",
+              "state": "open",
+              "tags": [],
+              "links": [],
+              "createdAt": "2026-12-01T00:00:00.000Z",
+              "updatedAt": "2026-12-01T00:00:00.000Z",
+              "by": "user"
+            },
+            {
+              "id": "b",
+              "project": "p",
+              "title": "b",
+              "state": "open",
+              "tags": [],
+              "links": [],
+              "createdAt": "2026-12-01T00:00:00.000Z",
+              "updatedAt": "2026-12-01T00:00:00.000Z",
+              "by": "user"
+            }
+          ],
+          "result": 0
+        }
+      ]
+    },
+    {
+      "name": "a feature's steps in the user's order, the never-moved ones after in the board's order",
+      "calls": [
+        {
+          "fn": "work.workRelations",
+          "args": [
+            [
+              {
+                "id": "f0000001",
+                "project": "p",
+                "title": "f0000001",
+                "state": "open",
+                "tags": [],
+                "links": [],
+                "createdAt": "2026-12-01T00:00:00.000Z",
+                "updatedAt": "2026-12-01T00:00:00.000Z",
+                "by": "user"
+              },
+              {
+                "id": "s0000001",
+                "project": "p",
+                "title": "s0000001",
+                "state": "open",
+                "tags": [],
+                "links": [{ "kind": "part", "id": "f0000001" }],
+                "createdAt": "2026-12-01T00:00:00.000Z",
+                "updatedAt": "2026-12-01T00:00:00.000Z",
+                "by": "user"
+              },
+              {
+                "id": "s0000002",
+                "project": "p",
+                "title": "s0000002",
+                "state": "open",
+                "tags": [],
+                "links": [{ "kind": "part", "id": "f0000001" }],
+                "createdAt": "2026-12-01T00:00:00.000Z",
+                "updatedAt": "2026-12-01T00:00:00.000Z",
+                "by": "user",
+                "rank": "k"
+              },
+              {
+                "id": "s0000003",
+                "project": "p",
+                "title": "s0000003",
+                "state": "open",
+                "tags": [],
+                "links": [{ "kind": "part", "id": "f0000001" }],
+                "createdAt": "2026-12-01T00:00:00.000Z",
+                "updatedAt": "2026-12-01T00:00:00.000Z",
+                "by": "user"
+              },
+              {
+                "id": "s0000004",
+                "project": "p",
+                "title": "s0000004",
+                "state": "open",
+                "tags": [],
+                "links": [{ "kind": "part", "id": "f0000001" }],
+                "createdAt": "2026-12-01T00:00:00.000Z",
+                "updatedAt": "2026-12-01T00:00:00.000Z",
+                "by": "user",
+                "rank": "V"
+              }
+            ]
+          ],
+          "result": {
+            "s0000001": { "partOf": ["f0000001"] },
+            "f0000001": {
+              "steps": ["s0000004", "s0000002", "s0000001", "s0000003"]
+            },
+            "s0000002": { "partOf": ["f0000001"] },
+            "s0000003": { "partOf": ["f0000001"] },
+            "s0000004": { "partOf": ["f0000001"] }
+          }
+        }
+      ]
     }
   ]
 }

@@ -24,7 +24,7 @@ use crate::model::{
     WorkRoot, is_work_state, limits,
 };
 use crate::shared::{
-    is_absolute_work_path, is_work_id, normalize_work_answers, normalize_work_tags,
+    is_absolute_work_path, is_work_id, is_work_rank, normalize_work_answers, normalize_work_tags,
     parse_agent_address,
 };
 use crate::text::{
@@ -548,6 +548,11 @@ pub fn normal_item(raw: &Value) -> Option<WorkItem> {
         ask,
         answers: (!answers.is_empty()).then_some(answers),
         questions,
+        rank: raw
+            .get("rank")
+            .and_then(Value::as_str)
+            .filter(|rank| is_work_rank(rank))
+            .map(str::to_owned),
     })
 }
 
@@ -1025,6 +1030,22 @@ impl WorkStore {
         Ok(())
     }
 
+    /// Sets items' places in the user's order, in one write, their records
+    /// (and when they changed) untouched: the order is not a change of
+    /// the items, and the history does not record it.
+    pub fn set_ranks(&mut self, ranks: &[(String, String)]) -> WorkResult<()> {
+        if ranks.is_empty() {
+            return Ok(());
+        }
+        self.write_row(|db| db.set_ranks(ranks))?;
+        for (id, rank) in ranks {
+            if let Some(item) = self.items.iter_mut().find(|item| &item.id == id) {
+                item.rank = Some(rank.clone());
+            }
+        }
+        Ok(())
+    }
+
     /// The history's lines of an item, oldest first (the file read whole).
     pub fn history_of(&self, id: &str) -> Vec<WorkHistoryLine> {
         let Ok(text) = std::fs::read_to_string(&self.history_path) else {
@@ -1163,6 +1184,7 @@ mod tests {
             ask: None,
             answers: None,
             questions: None,
+            rank: None,
         }
     }
 

@@ -6,6 +6,27 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.112
+
+inventory: 2ee601f0ccf5dad317af00259ffc5874e7413df6afd89d99ee20da977a33a87c
+
+The Work board keeps the user's order.
+
+- rpc `bridge.work.update` and tools `work_update` (work, voice-work,
+  claude-mod): `position`, `top`, `bottom`, `{before: ID}` or `{after:
+  ID}` (with `feature: ID` among that feature's steps), puts the item
+  there in its column (its state's items in its project's family) by
+  giving it a rank; Done refuses it, and so does an item of another
+  column without the state. A move alone writes no history line and
+  keeps `updatedAt`. Family: work.
+- schemas `WorkItem.rank` (shared/work.ts): its place in the user's
+  order; a live column sorts the ranked items by it before the others
+  (the last changed first), a feature's `steps` and `list`'s items too.
+  Family: work.
+- storage `sqlite:work/db.rs:items`: a `rank` column, added in place on
+  open (user_version stays 1, so an older Roamgate still opens the board
+  after a rollback); the record in `data` holds no rank. Family: work.
+
 ## 1.111
 
 inventory: 2ee601f0ccf5dad317af00259ffc5874e7413df6afd89d99ee20da977a33a87c

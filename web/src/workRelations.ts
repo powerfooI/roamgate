@@ -1,4 +1,5 @@
 import {
+  compareWorkOrder,
   WORK_STATES,
   workRelations,
   type WorkBoard,
@@ -70,8 +71,9 @@ function emptyStates(): Record<WorkState, WorkItem[]> {
 /**
  * The By feature view: a row per feature shown (an item with steps among
  * those shown), live features first, each with its steps across the
- * states; then "Other", the items shown that are neither a feature nor a
- * step of one. A step of two features is in both rows.
+ * states in the feature's order; then "Other", the items shown that are
+ * neither a feature nor a step of one, in the columns' order. A step of
+ * two features is in both rows.
  */
 export function workLanes(
   items: readonly WorkItem[],
@@ -105,6 +107,9 @@ export function workLanes(
     other[item.state].push(item);
     count++;
   }
+  // Other's live states in the user's order, as the columns.
+  for (const state of WORK_STATES)
+    if (state !== "done") other[state].sort(compareWorkOrder);
   if (count) lanes.push({ feature: null, byState: other, count });
   return lanes;
 }

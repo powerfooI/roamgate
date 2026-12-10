@@ -333,7 +333,11 @@ client above the same way (`roamgate-review work TOOL 'JSON'`). An item
 the user added as free text comes to its owner marked `needs_triage`:
 give it a short title (your first new title clears the mark;
 `needs_triage: false` when the title stays), its tags and its state, and
-split extra tasks into new items linked to it. Importing existing work: `work_add` with
+split extra tasks into new items linked to it. The board keeps the user's
+order: `work_update` `position` (`"top"`, `"bottom"`, `{"before": ID}` or
+`{"after": ID}`, with `"feature": ID` to order a feature's steps) puts an
+item there in its column; set it only when the user asks for an order,
+never on your own. Importing existing work: `work_add` with
 `source` (one item per source: the same source again changes the item
 and says `updated: true` with what changed; a different title is refused
 unless `replace: true`), `created_at` / `done_at`, and `adopt_thread`

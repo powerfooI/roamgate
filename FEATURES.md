@@ -2595,7 +2595,19 @@ which puts it back in the state it left, its ask and answers kept. Drag a card
 to another column to change its state (a mouse moves it at once; a finger
 holds it a moment first, a swipe still scrolls the columns; the column
 under the pointer lights up, the title follows it, Esc lets go); the keys
-do the same (`s`). A card
+do the same (`s`). The live columns are in your order: drag a card up or
+down its column (a line shows where it goes; dropped in another column,
+it goes there at that place), or select it and press `K` / `J` to move it
+up or down (`3K`: three places), `T` / `G` to send it to the top or the
+bottom; **Move to top** is over a card's corner on hover, and in a
+phone's More for the card selected or the item open. The order is kept
+for everyone and every device, and agents set it only when you ask
+(`work_update` `position`). Items never moved stay in their usual order
+(the last changed first) after the ones you placed, and a new item comes
+after them; Done keeps the order its items were done in. A feature's
+steps have their own order, set the same way: dragged in its **Steps**
+or in its row of the By feature view, where `K`, `J`, `T` and `G` move a
+step among its feature's steps. A card
 never grows in its column: opening it (`Enter`, `i`, a tap or a click)
 shows the item's detail in the view, as a request's detail is shown, with
 **Back** to return to the view it came from (Esc too): its title and state, its

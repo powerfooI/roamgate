@@ -674,7 +674,7 @@ export const MOD_TOOLS: readonly {
   {
     "name": "work_update",
     "command": "work",
-    "description": "Change a work item: title, state, project, tags (tags replaces; add_tags and remove_tags edit), owner (yours, a subagent's, or null to clear; a session no connection knows is refused), links (links replaces; add_links and remove_links edit), source, created_at and done_at (an imported item's dates), adopt_thread (an existing review thread becomes the item's own), needs_triage (false once an item the user added as free text is sorted), text (its description, whole: an item's design doc is its description, not a separate file or plan review: write it there (Markdown, headings, tables) and revise it there, with no list of decisions in it; ask each open question as a thread on the part of the description it is about (review_add with on_comment, the description_comment work_list {item} gives, and quote, that part's words as they read): short, the question, the options in a line, your recommendation; once the user answers, revise the text where it applies to state what was decided (the day and their words) and resolve the thread; the user comments on its parts in the item too, comments that reach you as the item's threads; a plans/ file may mirror it, linked as a file link, but the item is the source). Move it to doing when you start, verify when it is built and waits to be confirmed in real use, you when it needs the user. An item you put in you (For you) or verify must say what the user has to do: ask, one or two sentences (\"Choose: media to the car with the phone mic, or no music on car links\", \"Dictate once after 10 idle minutes; text should appear\"), and for a decision answers, a few short one-tap choices (each tap is the user's comment on the item, reaching its owner; the user can also reply in their own words, so no \"Something else\" answer); without an ask the move is refused. Leaving those states clears them unless given. Comments on the item reach its owner; answer them with review_reply.",
+    "description": "Change a work item: title, state, project, tags (tags replaces; add_tags and remove_tags edit), owner (yours, a subagent's, or null to clear; a session no connection knows is refused), links (links replaces; add_links and remove_links edit), source, created_at and done_at (an imported item's dates), adopt_thread (an existing review thread becomes the item's own), needs_triage (false once an item the user added as free text is sorted), text (its description, whole: an item's design doc is its description, not a separate file or plan review: write it there (Markdown, headings, tables) and revise it there, with no list of decisions in it; ask each open question as a thread on the part of the description it is about (review_add with on_comment, the description_comment work_list {item} gives, and quote, that part's words as they read): short, the question, the options in a line, your recommendation; once the user answers, revise the text where it applies to state what was decided (the day and their words) and resolve the thread; the user comments on its parts in the item too, comments that reach you as the item's threads; a plans/ file may mirror it, linked as a file link, but the item is the source). Set position (where it shows in its column: top, bottom, before or after an item) only when the user asks for an order, never on your own. Move it to doing when you start, verify when it is built and waits to be confirmed in real use, you when it needs the user. An item you put in you (For you) or verify must say what the user has to do: ask, one or two sentences (\"Choose: media to the car with the phone mic, or no music on car links\", \"Dictate once after 10 idle minutes; text should appear\"), and for a decision answers, a few short one-tap choices (each tap is the user's comment on the item, reaching its owner; the user can also reply in their own words, so no \"Something else\" answer); without an ask the move is refused. Leaving those states clears them unless given. Comments on the item reach its owner; answer them with review_reply.",
     "deferred": false,
     "inputSchema": {
       "type": "object",
@@ -988,6 +988,33 @@ export const MOD_TOOLS: readonly {
         "needs_triage": {
           "type": "boolean",
           "description": "false once an item the user added as free text is sorted: a clear title, tags, a state, split into items when it held several tasks."
+        },
+        "position": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "top",
+                "bottom"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "before": {
+                  "type": "string"
+                },
+                "after": {
+                  "type": "string"
+                },
+                "feature": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            }
+          ],
+          "description": "Where it shows in its column, for the user's order: top, bottom, {before: <item>} or {after: <item>} (that item's column; give state too to move it there), with feature: <item> to order a feature's steps among themselves. Set it only when the user asks for an order. Done keeps the order its items were done in."
         },
         "text": {
           "type": "string",

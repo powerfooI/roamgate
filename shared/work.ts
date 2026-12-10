@@ -180,6 +180,12 @@ export type WorkItem = {
    * (workOpenQuestions); none when it has none.
    */
   questions?: number;
+  /**
+   * Its place in the user's order (workRankBetween): its column sorts the
+   * ranked items by it, before the others; a feature's steps too. None
+   * until it is moved.
+   */
+  rank?: string;
 };
 
 export type WorkPushKind = "items" | "projects" | "item";
@@ -217,6 +223,88 @@ export const WORK_LIMITS = {
   answers: 6,
   answerChars: 80,
 } as const;
+
+/**
+ * A rank's digits, in their order as characters: a rank is compared as a
+ * plain string, never by locale.
+ */
+const WORK_RANK_DIGITS =
+  "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+/** The longest rank: a list whose next one would be longer is ranked anew. */
+export const WORK_RANK_MAX_CHARS = 64;
+
+/** A rank as stored: those digits, 64 at most, never ending in 0. */
+export function isWorkRank(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    /^[0-9A-Za-z]{1,64}$/.test(value) &&
+    !value.endsWith("0")
+  );
+}
+
+function rankMidpoint(a: string, b: string | null): string {
+  if (b !== null) {
+    let n = 0;
+    while (n < b.length && (a[n] ?? "0") === b[n]) n++;
+    if (n > 0) return b.slice(0, n) + rankMidpoint(a.slice(n), b.slice(n));
+  }
+  const low = a ? WORK_RANK_DIGITS.indexOf(a[0]!) : 0;
+  const high =
+    b !== null ? WORK_RANK_DIGITS.indexOf(b[0]!) : WORK_RANK_DIGITS.length;
+  if (high - low > 1) return WORK_RANK_DIGITS[Math.floor((low + high) / 2)]!;
+  if (b !== null && b.length > 1) return b.slice(0, 1);
+  return WORK_RANK_DIGITS[low]! + rankMidpoint(a.slice(1), null);
+}
+
+/**
+ * A rank between two (null: before the first, after the last), `before`
+ * lower than `after`: moving an item writes its own rank alone.
+ */
+export function workRankBetween(
+  before: string | null,
+  after: string | null,
+): string {
+  return rankMidpoint(before ?? "", after);
+}
+
+/** `count` ranks between two, in order, spread evenly. */
+export function workRanksBetween(
+  before: string | null,
+  after: string | null,
+  count: number,
+): string[] {
+  if (count <= 0) return [];
+  const middle = workRankBetween(before, after);
+  const left = Math.floor(count / 2);
+  return [
+    ...workRanksBetween(before, middle, left),
+    middle,
+    ...workRanksBetween(middle, after, count - left - 1),
+  ];
+}
+
+/** The user's order: ranked items first, by rank; the others equal. */
+export function compareWorkRank(
+  a: Pick<WorkItem, "rank">,
+  b: Pick<WorkItem, "rank">,
+): number {
+  if (a.rank && b.rank) return a.rank < b.rank ? -1 : a.rank > b.rank ? 1 : 0;
+  return a.rank ? -1 : b.rank ? 1 : 0;
+}
+
+/**
+ * A live column's order: the user's, then the items never moved, the
+ * last changed first.
+ */
+export function compareWorkOrder(
+  a: Pick<WorkItem, "rank" | "updatedAt">,
+  b: Pick<WorkItem, "rank" | "updatedAt">,
+): number {
+  return (
+    compareWorkRank(a, b) ||
+    (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0)
+  );
+}
 
 /** The states whose items say what the user has to do (`ask`). */
 export const WORK_ASK_STATES: readonly WorkState[] = ["you", "verify"];
@@ -1137,7 +1225,7 @@ export function workDescriptionIsDocument(text: string): boolean {
  * part of and those part of it (its steps, with how many are done and
  * how many wait on the user), the items it needs (how many are not done
  * yet: blocked while some are) and those that need it. Ids in the
- * board's order; a link to an item not on the board counts for nothing.
+ * board's order, the steps in the user's (compareWorkRank); a link to an item not on the board counts for nothing.
  */
 export type WorkRelations = {
   /** The items it is a step of (its `part` links). */
@@ -1161,7 +1249,7 @@ export type WorkRelations = {
  * left out. An item never relates to itself.
  */
 export function workRelations(
-  items: readonly Pick<WorkItem, "id" | "state" | "links">[],
+  items: readonly Pick<WorkItem, "id" | "state" | "links" | "rank">[],
 ): Record<string, WorkRelations> {
   const byId = new Map(items.map((item) => [item.id, item]));
   const out: Record<string, WorkRelations> = {};
@@ -1198,5 +1286,10 @@ export function workRelations(
       }
     }
   }
+  // A feature's steps in the user's order, the others as the board has them.
+  for (const relations of Object.values(out))
+    relations.steps?.sort((a, b) =>
+      compareWorkRank(byId.get(a)!, byId.get(b)!),
+    );
   return out;
 }

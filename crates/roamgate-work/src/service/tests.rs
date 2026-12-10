@@ -3463,6 +3463,7 @@ fn a_board_counts_its_subprojects_live_items() {
         ask: None,
         answers: None,
         questions: None,
+        rank: None,
     };
     let items = [
         item("a", "doing"),
@@ -4629,4 +4630,239 @@ async fn the_sweep_gives_live_items_of_removed_folders_to_their_coordinator_and_
     );
     // A second sweep moves nothing.
     assert!(service.sweep_removed_owners().await.is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_user_s_order_a_move_writes_one_rank_never_moved_items_follow_steps_have_their_own() {
+    let kit = setup();
+    let service = &kit.service;
+    let mut ids = Vec::new();
+    for title in ["First", "Second", "Third", "Fourth"] {
+        tokio::time::advance(Duration::from_secs(60)).await;
+        let item = service
+            .add(&p(json!({"project": "roamgate", "title": title})), &user())
+            .await
+            .unwrap();
+        ids.push(item.id);
+    }
+    let column = |kit: &Kit| -> Vec<String> {
+        kit.service.read(|store| {
+            let mut items: Vec<WorkItem> = store
+                .items()
+                .iter()
+                .filter(|item| item.state == "open")
+                .cloned()
+                .collect();
+            items.sort_by(crate::shared::compare_work_order);
+            items.into_iter().map(|item| item.title).collect()
+        })
+    };
+    // Never moved: the last changed first, as before.
+    assert_eq!(column(&kit), ["Fourth", "Third", "Second", "First"]);
+    let pushed = kit.pushes().len();
+    let first = kit.item(&ids[0]);
+    let moved = service
+        .update(&p(json!({"item": &ids[0], "position": "top"})), &user())
+        .await
+        .unwrap();
+    assert_eq!(moved.rank.as_deref(), Some("V"));
+    // A move is no change of the item: its time and author stay.
+    assert_eq!(moved.updated_at, first.updated_at);
+    assert_eq!(column(&kit), ["First", "Fourth", "Third", "Second"]);
+    assert_eq!(kit.pushes()[pushed].changed, ["items"]);
+    // Below a never-moved one: those above its place are ranked on the way.
+    service
+        .update(
+            &p(json!({"item": &ids[1], "position": {"after": &ids[2]}})),
+            &user(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(column(&kit), ["First", "Fourth", "Third", "Second"]);
+    assert!(kit.item(&ids[3]).rank.is_some());
+    assert!(kit.item(&ids[2]).rank.is_some());
+    service
+        .update(
+            &p(json!({"item": &ids[1], "position": {"before": &ids[3][..8]}})),
+            &user(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(column(&kit), ["First", "Second", "Fourth", "Third"]);
+    service
+        .update(&p(json!({"item": &ids[0], "position": "bottom"})), &user())
+        .await
+        .unwrap();
+    assert_eq!(column(&kit), ["Second", "Fourth", "Third", "First"]);
+    // The order survives a restart; the record holds no rank.
+    let reopened = store_at(kit.dir.path());
+    let ranks: Vec<Option<String>> = ids
+        .iter()
+        .map(|id| reopened.item(id).unwrap().rank.clone())
+        .collect();
+    assert!(ranks.iter().all(Option::is_some), "{ranks:?}");
+    let conn = rusqlite::Connection::open(kit.dir.path().join("work.sqlite")).unwrap();
+    let data: String = conn
+        .query_row("SELECT data FROM items WHERE id = ?", [&ids[0]], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert!(!data.contains("rank"), "{data}");
+    // Done keeps its order; another column's item needs the state too.
+    service
+        .update(&p(json!({"item": &ids[2], "state": "doing"})), &user())
+        .await
+        .unwrap();
+    let error = service
+        .update(
+            &p(json!({"item": &ids[0], "position": {"before": &ids[2]}})),
+            &user(),
+        )
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("give the state too"), "{error}");
+    let moved = service
+        .update(
+            &p(json!({"item": &ids[0], "state": "doing", "position": {"before": &ids[2]}})),
+            &user(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(moved.state, "doing");
+    let doing = service.read(|store| {
+        let mut items: Vec<WorkItem> = store
+            .items()
+            .iter()
+            .filter(|item| item.state == "doing")
+            .cloned()
+            .collect();
+        items.sort_by(crate::shared::compare_work_order);
+        items.into_iter().map(|item| item.id).collect::<Vec<_>>()
+    });
+    assert_eq!(doing, [ids[0].clone(), ids[2].clone()]);
+    service.done(&p(json!({"item": &ids[3]})), &user()).unwrap();
+    for (item, position) in [
+        (&ids[3], json!("top")),
+        (&ids[1], json!({"after": &ids[3]})),
+    ] {
+        let error = service
+            .update(&p(json!({"item": item, "position": position})), &user())
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("Done keeps"), "{error}");
+    }
+    for bad in [json!("middle"), json!({"before": "0123456789abcdef"})] {
+        assert!(
+            service
+                .update(&p(json!({"item": &ids[1], "position": bad})), &user())
+                .await
+                .is_err()
+        );
+    }
+
+    // A feature's steps, in their own order.
+    let feature = service
+        .add(
+            &p(json!({"project": "roamgate", "title": "Feature"})),
+            &user(),
+        )
+        .await
+        .unwrap();
+    let mut steps = Vec::new();
+    for title in ["Step A", "Step B", "Step C"] {
+        let step = service
+            .add(
+                &p(json!({"project": "roamgate", "title": title, "links": [{"kind": "part", "id": &feature.id}]})),
+                &user(),
+            )
+            .await
+            .unwrap();
+        steps.push(step.id);
+    }
+    let steps_of = |board: Value| board["relations"][&feature.id]["steps"].clone();
+    assert_eq!(steps_of(service.board().await.unwrap()), json!(steps));
+    service
+        .update(
+            &p(json!({"item": &steps[2], "position": {"before": &steps[0], "feature": &feature.id}})),
+            &user(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        steps_of(service.board().await.unwrap()),
+        json!([&steps[2], &steps[0], &steps[1]])
+    );
+    let error = service
+        .update(
+            &p(json!({"item": &ids[1], "position": {"before": &steps[0], "feature": &feature.id}})),
+            &user(),
+        )
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("steps of"), "{error}");
+    // The tools list the items in the user's order.
+    let listed = tool(&kit, "work_list", json!({"state": "open"}), "Claude", None)
+        .await
+        .unwrap();
+    assert_eq!(listed["items"][0]["id"], json!(steps[2]));
+    // An agent moves an item through the tool.
+    let moved = tool(
+        &kit,
+        "work_update",
+        json!({"item": &steps[1], "position": "top"}),
+        "Claude",
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(moved["item"]["id"], json!(steps[1]));
+}
+
+#[test]
+fn an_older_board_gets_its_rank_column_in_place_and_an_older_write_keeps_the_ranks() {
+    let dir = tempfile::tempdir().unwrap();
+    // A version 1 board as an older Roamgate made it: no rank column.
+    {
+        let conn = rusqlite::Connection::open(dir.path().join("work.sqlite")).unwrap();
+        conn.execute_batch(
+            "PRAGMA journal_mode = WAL;
+             CREATE TABLE projects (id TEXT PRIMARY KEY, seq INTEGER NOT NULL, data TEXT NOT NULL) STRICT;
+             CREATE TABLE items (id TEXT PRIMARY KEY, seq INTEGER NOT NULL, project TEXT NOT NULL, data TEXT NOT NULL) STRICT;
+             CREATE INDEX items_seq ON items(seq);
+             CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
+             PRAGMA user_version = 1;",
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO items (id, seq, project, data) VALUES ('0123456789abcdef', 1, 'roamgate', ?)",
+            [json!({"id": "0123456789abcdef", "project": "roamgate", "title": "Old", "state": "open", "tags": [], "links": [], "createdAt": "2026-11-20T10:00:00.000Z", "updatedAt": "2026-11-20T10:00:00.000Z", "by": "user"}).to_string()],
+        )
+        .unwrap();
+    }
+    let mut store = store_at(dir.path());
+    assert_eq!(store.item("0123456789abcdef").unwrap().rank, None);
+    store
+        .set_ranks(&[("0123456789abcdef".into(), "V".into())])
+        .unwrap();
+    drop(store);
+    let conn = rusqlite::Connection::open(dir.path().join("work.sqlite")).unwrap();
+    let version: i64 = conn
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, 1);
+    // An older Roamgate rewrites the item, naming its own columns.
+    conn.execute(
+        "INSERT INTO items (id, seq, project, data) VALUES ('0123456789abcdef', 1, 'roamgate', ?)
+         ON CONFLICT(id) DO UPDATE SET project = excluded.project, data = excluded.data",
+        [json!({"id": "0123456789abcdef", "project": "roamgate", "title": "Renamed", "state": "open", "tags": [], "links": [], "createdAt": "2026-11-20T10:00:00.000Z", "updatedAt": "2026-11-20T11:00:00.000Z", "by": "user"}).to_string()],
+    )
+    .unwrap();
+    drop(conn);
+    let store = store_at(dir.path());
+    let item = store.item("0123456789abcdef").unwrap();
+    assert_eq!(item.title, "Renamed");
+    assert_eq!(item.rank.as_deref(), Some("V"));
+    // The readers that do not own the board read no rank.
+    let (_, items) = crate::db::read_rows(dir.path()).unwrap().unwrap();
+    assert!(items[0].get("rank").is_none());
 }

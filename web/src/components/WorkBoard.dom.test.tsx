@@ -1155,6 +1155,186 @@ if (
     }
   });
 
+  test("the live columns keep your order: ranked cards first; dragged up or down, K J T G and Move to top move one; Done keeps its own", async () => {
+    localStorage.clear();
+    sessionStorage.clear();
+    calls.length = 0;
+    const saved = board.items;
+    // 14 was put first; the others never moved: the last changed first.
+    board.items = saved.map((each) =>
+      each.id === "1400000000000000" ? { ...each, rank: "V" } : each,
+    );
+    const { WORK_DRAG_MOVE_PX } = await import("./WorkBoard");
+    const view = await mount();
+    try {
+      const open = () =>
+        [
+          ...view.panel.querySelectorAll<HTMLElement>(
+            '[data-work-column="open"] [data-work-item]',
+          ),
+        ].map((each) => each.dataset.workItem);
+      expect(open()).toEqual([
+        "1400000000000000",
+        "1600000000000000",
+        "1500000000000000",
+        "1300000000000000",
+      ]);
+      const card = (id: string) =>
+        view.panel
+          .querySelector<HTMLElement>(`[data-work-item="${id}"]`)!
+          .closest<HTMLElement>("li")!;
+      const lastUpdate = () =>
+        calls.filter(([method]) => method === "update").pop()?.[1];
+      const pick = async (id: string) => {
+        await view.click(view.panel.querySelector(`[data-work-item="${id}"]`));
+        await view.key("Escape");
+      };
+      // Selected: K up, J down, T top, G bottom (2J: two places).
+      await pick("1500000000000000");
+      await view.key("K");
+      expect(lastUpdate()).toEqual({
+        item: "1500000000000000",
+        position: { before: "1600000000000000" },
+      });
+      await view.key("J");
+      expect(lastUpdate()).toEqual({
+        item: "1500000000000000",
+        position: { after: "1300000000000000" },
+      });
+      await view.key("T");
+      expect(lastUpdate()).toEqual({
+        item: "1500000000000000",
+        position: "top",
+      });
+      await view.key("G");
+      expect(lastUpdate()).toEqual({
+        item: "1500000000000000",
+        position: "bottom",
+      });
+      await view.key("2");
+      await view.key("K");
+      expect(lastUpdate()).toEqual({
+        item: "1500000000000000",
+        position: { before: "1400000000000000" },
+      });
+      // The first card goes no higher.
+      calls.length = 0;
+      await pick("1400000000000000");
+      await view.key("K");
+      await view.key("T");
+      expect(calls.filter(([method]) => method === "update")).toEqual([]);
+      // Move to top, over a card's corner.
+      await view.click(
+        card("1300000000000000").querySelector<HTMLElement>(
+          '[aria-label="Move to top (T)"]',
+        ),
+      );
+      expect(lastUpdate()).toEqual({
+        item: "1300000000000000",
+        position: "top",
+      });
+      // Done keeps the order its items were done in.
+      calls.length = 0;
+      await view.click(
+        view.panel.querySelector('[data-work-column="done"] button'),
+      );
+      await pick("1700000000000000");
+      await view.key("T");
+      expect(calls.filter(([method]) => method === "update")).toEqual([]);
+      expect(view.text(".work-notice")).toContain("Done keeps the order");
+
+      // Dragged up its column: before the card whose middle is below.
+      const tops: Record<string, number> = {
+        "1400000000000000": 0,
+        "1600000000000000": 40,
+        "1500000000000000": 80,
+        "1300000000000000": 120,
+      };
+      const row = (id: string) =>
+        view.panel.querySelector<HTMLElement>(`[data-work-item="${id}"]`)!;
+      for (const [id, top] of Object.entries(tops))
+        row(id).getBoundingClientRect = () =>
+          ({
+            top,
+            height: 40,
+            bottom: top + 40,
+            left: 0,
+            right: 200,
+            width: 200,
+            x: 0,
+            y: top,
+          }) as DOMRect;
+      let under: Element | null = null;
+      (document as any).elementFromPoint = () => under;
+      const pointer = async (
+        type: string,
+        init: Record<string, unknown>,
+        target: EventTarget = window,
+      ) => {
+        await act(async () => {
+          target.dispatchEvent(
+            new PointerEvent(type, {
+              bubbles: true,
+              cancelable: true,
+              pointerId: 1,
+              isPrimary: true,
+              button: 0,
+              pointerType: "mouse",
+              clientX: 10,
+              clientY: 130,
+              ...init,
+            }),
+          );
+        });
+      };
+      calls.length = 0;
+      under = card("1600000000000000");
+      await pointer("pointerdown", {}, card("1300000000000000"));
+      await pointer("pointermove", { clientY: 130 - WORK_DRAG_MOVE_PX - 30 });
+      await pointer("pointermove", { clientY: 50 });
+      // The line shows where it goes.
+      expect(
+        card("1600000000000000").classList.contains("is-drop-before"),
+      ).toBe(true);
+      await pointer("pointerup", { clientY: 50 });
+      expect(lastUpdate()).toEqual({
+        item: "1300000000000000",
+        position: { before: "1600000000000000" },
+      });
+      // Let go where it is: nothing.
+      calls.length = 0;
+      under = card("1300000000000000");
+      await pointer("pointerdown", {}, card("1300000000000000"));
+      await pointer("pointermove", { clientY: 150 });
+      await pointer("pointerup", { clientY: 150 });
+      expect(calls).toEqual([]);
+      // Dropped on a card of another column: that state, at that place.
+      under = card("1200000000000000");
+      row("1200000000000000").getBoundingClientRect = () =>
+        ({
+          top: 0,
+          height: 40,
+          bottom: 40,
+          left: 0,
+          right: 200,
+          width: 200,
+          x: 0,
+          y: 0,
+        }) as DOMRect;
+      await pointer("pointerdown", {}, card("1300000000000000"));
+      await pointer("pointermove", { clientY: 10 });
+      await pointer("pointerup", { clientY: 10 });
+      expect(lastUpdate()).toEqual({
+        item: "1300000000000000",
+        state: "doing",
+        position: { before: "1200000000000000" },
+      });
+    } finally {
+      board.items = saved;
+      await view.unmount();
+    }
+  });
+
   test("the scope and the search: the workspace's project, #tag from a card's chip or completed as typed; a choice is remembered; an item opens its project and its detail", async () => {
     localStorage.clear();
     sessionStorage.clear();
@@ -2702,13 +2882,17 @@ if (
       expect(listed).toBe(1);
       // An item: Back and its comments' control in the head (as a chat's:
       // the count, the list, unresolved only), no Back row in the detail;
-      // no card steps in More.
+      // no card steps in More, but Move to top.
       await view.key("Enter");
       expect(view.panel.querySelector(".work-detail")).not.toBeNull();
       expect(button("Back to the list")).not.toBeNull();
       // Switch workspace stays, from an item too.
       expect(button("Switch workspace")).not.toBeNull();
-      expect(more().map((item) => item.label)).toEqual(["Read again", "Keys"]);
+      expect(more().map((item) => item.label)).toEqual([
+        "Move to top",
+        "Read again",
+        "Keys",
+      ]);
       expect(
         view.header.querySelector(".work-threads-status .threads-chip"),
       ).not.toBeNull();

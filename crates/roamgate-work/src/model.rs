@@ -266,6 +266,11 @@ pub struct WorkItem {
     pub answers: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub questions: Option<u64>,
+    /// Its place in the user's order (`work_rank_between`), none until it
+    /// is moved: kept in its own column of work.sqlite, not in the row's
+    /// record.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rank: Option<String>,
 }
 
 impl WorkItem {

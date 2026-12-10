@@ -10,6 +10,7 @@ pub mod deployed;
 pub mod import;
 pub mod mirror;
 pub mod model;
+pub mod order;
 pub mod redact;
 pub mod rpc;
 pub mod service;

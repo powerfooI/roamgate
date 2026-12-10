@@ -1111,10 +1111,15 @@ impl WorkService {
                 query: str_param(params, "query").map(str::to_owned),
                 ..WorkFilter::default()
             };
-            filter_work_items(store.items(), &filter)
+            // The user's order first, the others as the board has them.
+            let mut items: Vec<WorkItem> = filter_work_items(store.items(), &filter)
                 .into_iter()
                 .cloned()
-                .collect()
+                .collect();
+            items.sort_by(|a, b| {
+                crate::shared::compare_work_rank(a.rank.as_deref(), b.rank.as_deref())
+            });
+            items
         }))
     }
 
@@ -1622,6 +1627,7 @@ impl WorkService {
             ask: None,
             answers: None,
             questions: None,
+            rank: None,
         };
         item.tags = parse_work_tags(params.get("tags"))?;
         if item.tags.is_empty() && !params.contains_key("tags") {
@@ -1696,6 +1702,10 @@ impl WorkService {
             by: meta.by,
             updated_at: self.now(),
             ..before.clone()
+        };
+        let position = match params.get("position") {
+            Some(value) if given(Some(value)) => Some(crate::order::parse_work_position(value)?),
+            _ => None,
         };
         if params.contains_key("title") {
             next.title = parse_work_title(params.get("title"))?;
@@ -1818,6 +1828,32 @@ impl WorkService {
             change.insert("links".into(), json!(next.links));
         }
         let mut written = before.clone();
+        if let Some(position) = &position {
+            // Its place in the user's order: the other items ranked on the
+            // way are written now, its own rank with it (alone when nothing
+            // else changed: a move is no change of the item).
+            let moved = self.write(|store| -> WorkResult<String> {
+                let mut ranks = crate::order::work_place(store, &next, position)?;
+                let (_, rank) = ranks.pop().expect("the moved item's rank");
+                if change.is_empty() {
+                    ranks.push((before.id.clone(), rank.clone()));
+                }
+                store.set_ranks(&ranks)?;
+                Ok(rank)
+            })?;
+            next.rank = Some(moved.clone());
+            if change.is_empty() {
+                written.rank = Some(moved);
+                self.push(WorkPush {
+                    changed: vec!["items"],
+                    item: Some(before.id.clone()),
+                    by: meta.by,
+                    summary: meta.is_agent().then(|| {
+                        summary_of(meta, &format!("moved \"{}\"", one_line(&before.title, 60)))
+                    }),
+                });
+            }
+        }
         if !change.is_empty() {
             let what = match change.get("state") {
                 Some(state) => format!(

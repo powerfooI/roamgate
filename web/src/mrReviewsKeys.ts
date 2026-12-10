@@ -92,7 +92,17 @@ export const WORK_KEYS: readonly ShortcutRow[] = [
   ],
   ["k ↑", "previous item; in an item's detail, the previous part", "k"],
   ["gg Home", "first", "gg"],
-  ["G End", "last", "G"],
+  ["G End", "last (with a card selected, G moves it to the bottom)", "End"],
+  [
+    "K J",
+    "move the selected card up / down its column, your order (3K: three places; By feature: among its feature's steps; or drag it)",
+    "K",
+  ],
+  [
+    "T G",
+    "move the selected card to the top / bottom of its column (Done keeps the order its items were done in)",
+    "T",
+  ],
   ["zz", "show the selected item (in a detail, the part) in the middle"],
   ["zt", "show the selected item (in a detail, the part) at the top"],
   ["zb", "show the selected item (in a detail, the part) at the bottom"],

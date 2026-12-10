@@ -668,6 +668,7 @@ fn an_issue_leaves_out_what_only_means_something_in_roamgate() {
         ask: Some("Try it with token ghp_abcdefghijklmnopqrstuvwxyz0123456789".into()),
         answers: None,
         questions: None,
+        rank: None,
     };
     let draft = issue_of(
         &item,
