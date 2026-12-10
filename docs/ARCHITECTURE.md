@@ -2880,7 +2880,7 @@ comments come back. It posts with the user's own `gh` account.
 ### Importing a design repository
 
 `bridge.work.import_docs {dir, project, rfcs?, tracking?, prefix?,
-dry_run?, states?, wait_on_rfc?, rfc_items?, features?}`
+dry_run?, states?, wait_on_rfc?, rfc_items?, features?, step_texts?}`
 (`crates/roamgate-work/src/import.rs`) moves a design repository's
 documents onto a project's board once, through the board's own service, as
 the project's coordinator when it has one (the items are its, and nothing
@@ -2913,12 +2913,24 @@ is told to it):
   it, else the only item of its worktree (`<dir>/<stem>`: a branch, commit
   or file link there, its `ws:<stem>` tag, or the file as its source). With
   none or several, a new item is the feature (titled by the file's
-  heading), and it gets an item link to each of the others, its steps
-  (not to one that already waits for it: never both ways). A
+  heading), and each of the others, its steps, gets a `part` link to it
+  (not one the feature needs: never a loop). A
   feature item's description before the move follows the file's text.
   `features` (`{file: item}`) names the feature item where the board's
   links do not; it then gets a file link to the file, so a second run finds
   it by itself.
+- each existing step of an imported feature or RFC (an item `part` of the
+  feature, one its tracking file names by id, one an RFC's item needs)
+  gets the parts of those design files about it after its own text, each
+  under `## From <file> § <heading>`, below a marker comment a second run
+  replaces rather than stacks: the decisions its decision links name, the
+  decision or section its review threads (on a review of a design file)
+  are on, the sections its file links' labels name, and for the code words
+  of its title (a word the file writes as code, `h264parse`) the headings
+  naming one, the decisions and the table rows mentioning one. The reply's
+  `steps` lists what each got and from where (`none`: nothing found), and
+  the lines of those parts saying not now or superseded.
+  `step_texts: false` leaves the steps alone.
 - `states` (`{file: open | done}`, by the RFC's path or the tracking
   file's name) sets the state of an item the import makes, on a second run
   too; items that were there before keep theirs. An item added done keeps

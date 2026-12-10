@@ -22,8 +22,7 @@
 //!   file, else the only item of its worktree (a branch or file link in
 //!   `<dir>/<stem>`, its workspace's tag, or the file as its source); with
 //!   none or several, a new item is the feature, and the others are its
-//!   steps: the feature gets an item link to each (what it waits for, its
-//!   subtasks). An item's description before the move stays after the
+//!   steps: each gets a `part` link to the feature. An item's description before the move stays after the
 //!   file's text.
 //! - `features` (`{file: item}`) names a tracking file's feature item where
 //!   the board's links do not.
@@ -49,6 +48,9 @@ use crate::service::{WorkMeta, WorkService};
 use crate::shared::work_project_family;
 use crate::store::{Params, WorkError, WorkResult};
 use crate::text::{read_words, slice_utf16};
+
+mod steps;
+pub use steps::StepText;
 
 macro_rules! re {
     ($name:ident, $pattern:expr) => {
@@ -102,6 +104,17 @@ pub struct RfcDoc {
     pub decisions: Vec<Decision>,
     /// In `rfcs/closed/`: withdrawn, superseded or rejected.
     pub closed: bool,
+}
+
+/// The decision a line starts (a box, a section, a stated one), if any.
+fn decision_start(line: &str) -> Option<String> {
+    if let Some(found) = CHECKED.captures(line) {
+        return Some(found[3].to_owned());
+    }
+    if let Some(found) = HEADING.captures(line) {
+        return Some(found[2].to_owned());
+    }
+    STATED.captures(line).map(|found| found[3].to_owned())
 }
 
 fn clean_line(text: &str) -> String {
@@ -391,8 +404,9 @@ pub struct Planned {
     pub open: Vec<String>,
     /// The decisions answered in the text.
     pub decided: Vec<String>,
-    /// The items it got an item link to: those that pointed to the file,
-    /// or a feature's steps.
+    /// An RFC's: the items that point to its file, which it got an item
+    /// link to (it needs them). A feature's: its steps, each given a
+    /// `part` link to it.
     pub linked: Vec<String>,
     /// Threads made on its parts (after a run): open ones, for its open
     /// decisions.
@@ -411,6 +425,8 @@ pub struct Imported {
     pub dry_run: bool,
     pub rfcs: Vec<Planned>,
     pub tracking: Vec<Planned>,
+    /// The steps' descriptions, the design files' parts about each added.
+    pub steps: Vec<StepText>,
     pub problems: Vec<String>,
 }
 
@@ -468,6 +484,12 @@ fn of_worktree(item: &WorkItem, worktree: &str, stem: &str, dir: &str) -> bool {
         })
 }
 
+fn has_part_link(item: &WorkItem, id: &str) -> bool {
+    item.links
+        .iter()
+        .any(|link| matches!(link, WorkLink::Part { id: each } if each == id))
+}
+
 fn has_item_link(item: &WorkItem, id: &str) -> bool {
     item.links
         .iter()
@@ -523,6 +545,8 @@ pub struct DocImport<'a> {
     /// A tracking file's feature item, by the file's name, where the
     /// board's links do not say it.
     pub features: HashMap<String, String>,
+    /// Whether the steps get the design files' parts about them.
+    pub step_texts: bool,
 }
 
 impl DocImport<'_> {
@@ -718,33 +742,61 @@ impl DocImport<'_> {
 
     /// Gives `item` an item link to each of `to` (what it waits for: its
     /// steps, the items that point to it), within the links an item holds.
-    async fn link_from(&self, item: &str, to: &[String]) -> WorkResult<Option<String>> {
-        if to.is_empty() {
-            return Ok(None);
-        }
-        let held = self
-            .service
-            .read(|store| store.item(item).map(|item| item.links.len()))
-            .unwrap_or(0);
-        let room = limits::LINKS_PER_ITEM.saturating_sub(held);
-        let taken: Vec<Value> = to
-            .iter()
-            .take(room)
-            .map(|id| json!({"kind": "item", "id": id}))
-            .collect();
-        if !taken.is_empty() {
+    async fn link_from(&self, item: &str, to: &[String]) -> (Vec<String>, Option<String>) {
+        let mut added = Vec::new();
+        let mut left = Vec::new();
+        for id in to {
+            let held = self
+                .service
+                .read(|store| store.item(item).map(|item| item.links.len()))
+                .unwrap_or(0);
+            if held >= limits::LINKS_PER_ITEM {
+                left.push(format!(
+                    "{id}: an item holds {} links",
+                    limits::LINKS_PER_ITEM
+                ));
+                continue;
+            }
             let mut params = Params::new();
             Self::set_param(&mut params, "item", json!(item));
-            Self::set_param(&mut params, "add_links", Value::Array(taken));
-            self.service.update(&params, &self.meta()).await?;
+            Self::set_param(
+                &mut params,
+                "add_links",
+                json!([{"kind": "item", "id": id}]),
+            );
+            match self.service.update(&params, &self.meta()).await {
+                Ok(_) => added.push(id.clone()),
+                Err(error) => left.push(format!("{id}: {}", error.message)),
+            }
         }
-        Ok((to.len() > room).then(|| {
-            format!(
-                "{} of its links left out: an item holds {} links",
-                to.len() - room,
-                limits::LINKS_PER_ITEM
-            )
-        }))
+        let note = (!left.is_empty()).then(|| format!("not linked: {}", left.join("; ")));
+        (added, note)
+    }
+
+    /// Makes each of `steps` part of the feature `feature` (a `part` link
+    /// on the step); what could not be, said.
+    async fn part_of(&self, steps: &[String], feature: &str) -> Option<String> {
+        let mut refused = Vec::new();
+        for step in steps {
+            let mut params = Params::new();
+            Self::set_param(&mut params, "item", json!(step));
+            Self::set_param(
+                &mut params,
+                "add_links",
+                json!([{"kind": "part", "id": feature}]),
+            );
+            let full = self
+                .service
+                .read(|store| store.item(step).map(|item| item.links.len()))
+                .unwrap_or(0)
+                >= limits::LINKS_PER_ITEM;
+            if full {
+                refused.push(format!("{step}: its links are full"));
+            } else if let Err(error) = self.service.update(&params, &self.meta()).await {
+                refused.push(format!("{step}: {}", error.message));
+            }
+        }
+        (!refused.is_empty()).then(|| format!("not made steps: {}", refused.join("; ")))
     }
 
     async fn rfc(&self, rfc: &RfcDoc, items: &[WorkItem]) -> WorkResult<Planned> {
@@ -825,6 +877,8 @@ impl DocImport<'_> {
                 .filter(|item| Some(&item.id) != existing.as_ref().map(|each| &each.id))
                 .filter(|item| points_to(item, &file, &self.dir.to_string_lossy()))
                 .filter(|item| !handed.contains(item.id.as_str()))
+                // One needing an item that will need the RFC: a loop.
+                .filter(|item| !waits.iter().any(|waiting| has_item_link(item, waiting)))
                 // One waiting for the RFC already: never both ways.
                 .filter(|item| {
                     existing
@@ -896,10 +950,13 @@ impl DocImport<'_> {
         };
         planned.item = Some(id.clone());
         (planned.threads, planned.resolved) = self.threads(&id, &rfc.decisions).await?;
-        planned.note = self.link_from(&id, &planned.linked).await?;
+        // The items handed over first: a link that would loop with them
+        // is left out, and said.
         for waiting in &planned.waits {
             self.wait_on(waiting, &id).await?;
         }
+        let wanted = std::mem::take(&mut planned.linked);
+        (planned.linked, planned.note) = self.link_from(&id, &wanted).await;
         Ok(planned)
     }
 
@@ -949,16 +1006,11 @@ impl DocImport<'_> {
         let steps: Vec<String> = candidates
             .iter()
             .filter(|item| Some(&item.id) != feature.as_ref().map(|feature| &feature.id))
-            // One waiting for the feature already: never both ways.
+            // A step already, or one the feature needs: never a loop.
             .filter(|item| {
-                feature
-                    .as_ref()
-                    .is_none_or(|feature| !has_item_link(item, &feature.id))
-            })
-            .filter(|item| {
-                feature
-                    .as_ref()
-                    .is_none_or(|feature| !has_item_link(feature, &item.id))
+                feature.as_ref().is_none_or(|feature| {
+                    !has_part_link(item, &feature.id) && !has_item_link(feature, &item.id)
+                })
             })
             .map(|item| item.id.clone())
             .collect();
@@ -1080,7 +1132,7 @@ impl DocImport<'_> {
         planned.item = Some(id.clone());
         claimed.insert(id.clone());
         (planned.threads, planned.resolved) = self.threads(&id, &decisions).await?;
-        if let Some(note) = self.link_from(&id, &planned.linked).await? {
+        if let Some(note) = self.part_of(&planned.linked, &id).await {
             planned.note = Some(match planned.note.take() {
                 Some(before) => format!("{before}; {note}"),
                 None => note,
@@ -1143,12 +1195,122 @@ impl DocImport<'_> {
                 Err(error) => out.problems.push(format!("{name}: {}", error.message)),
             }
         }
+        if self.step_texts {
+            let steps = self.steps_of(&out, &tracking);
+            match self.step_texts(&steps).await {
+                Ok(steps) => out.steps = steps,
+                Err(error) => out.problems.push(format!("step texts: {}", error.message)),
+            }
+        }
         Ok(out)
+    }
+
+    /// The existing items that are steps of what was imported, each with
+    /// the design files to look in: a feature's steps (its `part` links,
+    /// the ids its tracking file names) in the file and the files the
+    /// feature links; the items an RFC's item needs, in the RFC.
+    fn steps_of(
+        &self,
+        out: &Imported,
+        tracking: &[(String, String)],
+    ) -> Vec<(String, Vec<String>)> {
+        let items = self.items();
+        let imported: HashSet<&str> = out
+            .rfcs
+            .iter()
+            .chain(&out.tracking)
+            .filter_map(|planned| planned.item.as_deref())
+            .collect();
+        let made = |item: &WorkItem| {
+            item.source.as_deref().is_some_and(|source| {
+                out.rfcs
+                    .iter()
+                    .chain(&out.tracking)
+                    .any(|planned| planned.file == source)
+            })
+        };
+        let mut steps: Vec<(String, Vec<String>)> = Vec::new();
+        let mut add = |id: &str, files: &[String]| {
+            if imported.contains(id) {
+                return;
+            }
+            match steps.iter_mut().find(|(each, _)| each == id) {
+                Some((_, known)) => {
+                    for file in files {
+                        if !known.contains(file) {
+                            known.push(file.clone());
+                        }
+                    }
+                }
+                None => steps.push((id.to_owned(), files.to_vec())),
+            }
+        };
+        for planned in &out.tracking {
+            let mut files = vec![planned.file.clone()];
+            let feature = planned
+                .item
+                .as_deref()
+                .and_then(|id| items.iter().find(|item| item.id == id));
+            if let Some(feature) = feature {
+                for link in &feature.links {
+                    let path = match link {
+                        WorkLink::Decision { path, .. } => self.design_path(path, None),
+                        WorkLink::File { path, root, .. } => {
+                            self.design_path(path, root.as_deref())
+                        }
+                        _ => None,
+                    };
+                    if let Some(path) = path.filter(|path| !files.contains(path)) {
+                        files.push(path);
+                    }
+                }
+            }
+            let mut ids: Vec<String> = planned.linked.clone();
+            if let Some(feature) = feature {
+                ids.extend(
+                    items
+                        .iter()
+                        .filter(|item| has_part_link(item, &feature.id))
+                        .map(|item| item.id.clone()),
+                );
+            }
+            if let Some((_, text)) = tracking.iter().find(|(name, _)| *name == planned.file) {
+                for named in steps::ids_named(text) {
+                    if let Some(item) = items.iter().find(|item| item.id.starts_with(&named)) {
+                        ids.push(item.id.clone());
+                    }
+                }
+            }
+            for id in ids {
+                if items.iter().any(|item| item.id == id && !made(item)) {
+                    add(&id, &files);
+                }
+            }
+        }
+        for planned in &out.rfcs {
+            let rfc = planned
+                .item
+                .as_deref()
+                .and_then(|id| items.iter().find(|item| item.id == id));
+            let mut ids: Vec<String> = planned.linked.clone();
+            if let Some(rfc) = rfc {
+                ids.extend(rfc.links.iter().filter_map(|link| match link {
+                    WorkLink::Item { id } => Some(id.clone()),
+                    _ => None,
+                }));
+            }
+            for id in ids {
+                if items.iter().any(|item| item.id == id && !made(item)) {
+                    add(&id, std::slice::from_ref(&planned.file));
+                }
+            }
+        }
+        steps
     }
 }
 
 /// `bridge.work.import_docs {dir, project, rfcs?, tracking?, prefix?,
-/// dry_run?, states?, wait_on_rfc?, rfc_items?, features?}`.
+/// dry_run?, states?, wait_on_rfc?, rfc_items?, features?, step_texts?}`.
 pub async fn import_docs(service: &WorkService, params: &Params) -> WorkResult<Imported> {
     let dir = params
         .get("dir")
@@ -1259,6 +1421,7 @@ pub async fn import_docs(service: &WorkService, params: &Params) -> WorkResult<I
         states,
         wait_on_rfc,
         rfc_items,
+        step_texts: flag("step_texts", true),
     }
     .run()
     .await

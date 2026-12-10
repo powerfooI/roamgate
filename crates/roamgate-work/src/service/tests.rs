@@ -3856,9 +3856,10 @@ async fn a_design_repository_s_rfcs_and_tracking_files_become_items_once() {
     let feature = kit.item(control.item.as_ref().unwrap());
     assert_eq!(feature.title, "gst2-control: the control task");
     assert_eq!(feature.state, "done");
-    // The feature waits for its steps: its subtasks.
+    // Each step is part of the feature; the feature needs none of them.
     for step in &steps {
-        assert!(has_item_link(&feature, step));
+        assert!(has_part_link(&kit.item(step), &feature.id));
+        assert!(!has_item_link(&feature, step));
     }
 
     // Again: nothing new.
@@ -3888,6 +3889,12 @@ async fn a_design_repository_s_rfcs_and_tracking_files_become_items_once() {
             .len(),
         count
     );
+}
+
+fn has_part_link(item: &WorkItem, id: &str) -> bool {
+    item.links
+        .iter()
+        .any(|link| matches!(link, WorkLink::Part { id: each } if each == id))
 }
 
 fn has_item_link(item: &WorkItem, id: &str) -> bool {
@@ -3957,6 +3964,15 @@ async fn an_import_sets_the_states_asked_and_hands_an_item_s_ask_to_its_rfc() {
         )
         .await
         .unwrap();
+    // A step pointing to the RFC that needs the asking item: the RFC
+    // needing it would loop once the asking item needs the RFC.
+    let after = service
+        .add(
+            &p(json!({"project": "gst2", "title": "Demux: a step", "links": [{"kind": "item", "id": asking.id}, {"kind": "decision", "path": "rfcs/0054-demux.md", "id": "D1"}]})),
+            &user(),
+        )
+        .await
+        .unwrap();
     assert!(
         crate::import::import_docs(
             service,
@@ -4005,6 +4021,9 @@ async fn an_import_sets_the_states_asked_and_hands_an_item_s_ask_to_its_rfc() {
     assert!(has_item_link(&old, &rfc));
     let rfc_item = kit.item(&rfc);
     assert!(!has_item_link(&rfc_item, &asking.id));
+    assert!(!has_item_link(&rfc_item, &after.id));
+    assert!(done.rfcs[0].linked.is_empty());
+
     assert_eq!(rfc_item.state, "you");
     // The named feature took its file, and stays done.
     let pads = &done.tracking[1];
@@ -4013,8 +4032,9 @@ async fn an_import_sets_the_states_asked_and_hands_an_item_s_ask_to_its_rfc() {
         ("update", Some(landed.id.as_str()))
     );
     assert_eq!(kit.item(&landed.id).state, "done");
-    // Its step waits for it: no link back.
-    assert!(pads.linked.is_empty());
+    // A step that needs it already is made part of it too, once.
+    assert_eq!(pads.linked, std::slice::from_ref(&waiting_step.id));
+    assert!(has_part_link(&kit.item(&waiting_step.id), &landed.id));
     assert!(!has_item_link(&kit.item(&landed.id), &waiting_step.id));
     assert!(
         kit.item(&landed.id).links.iter().any(
@@ -4054,6 +4074,113 @@ async fn an_import_sets_the_states_asked_and_hands_an_item_s_ask_to_its_rfc() {
     .await
     .unwrap();
     assert!(unknown.problems[0].contains("not an RFC here"));
+}
+
+#[tokio::test]
+async fn an_import_brings_the_design_files_parts_into_each_step_once() {
+    let kit = setup();
+    let service = &kit.service;
+    let repo = tempfile::tempdir().unwrap();
+    let root = repo.path();
+    std::fs::create_dir_all(root.join("rfcs")).unwrap();
+    std::fs::write(
+        root.join("rfcs/0054-demux.md"),
+        "# RFC-0054: Demux\n\n- **Status:** draft\n\n## 3. The pieces\n\n### `filesrc`\n\nServes pulls from a file.\n\n## 4. Decisions\n\n- [ ] **D1. Codec.** H.264 behind an `h264parse`.\n- [x] **D9. Parser first.** `h264parse` is built first.\n\n## 7. Prior art\n\n| What | Call |\n|---|---|\n| `filesrc` | adopt |\n| `h264parse` | **not now** (D9) |\n",
+    )
+    .unwrap();
+    gst2_project(service, root).await;
+    let dir = root.to_string_lossy().into_owned();
+    let feature = service
+        .add(
+            &p(json!({"project": "gst2", "title": "Demux and decode", "text": "The feature.", "links": [{"kind": "file", "path": "rfcs/0054-demux.md", "root": dir}]})),
+            &user(),
+        )
+        .await
+        .unwrap();
+    let step = |title: &str, links: Value| {
+        let params =
+            p(json!({"project": "gst2", "title": title, "text": "Two lines.", "links": links}));
+        async move { service.add(&params, &user()).await.unwrap() }
+    };
+    let parse = step(
+        "h264parse: the parser before the decoder",
+        json!([{"kind": "item", "id": feature.id}]),
+    )
+    .await;
+    let filesrc = step(
+        "filesrc: serve pulls",
+        json!([{"kind": "item", "id": feature.id}]),
+    )
+    .await;
+    let lonely = step(
+        "Something else entirely",
+        json!([{"kind": "item", "id": feature.id}]),
+    )
+    .await;
+    std::fs::write(
+        root.join("gst2-demux.md"),
+        format!(
+            "# gst2-demux\n\nSteps: `{}` parser, `{}` filesrc, `{}` other.\n",
+            &parse.id[..8],
+            &filesrc.id[..8],
+            &lonely.id[..8]
+        ),
+    )
+    .unwrap();
+    let params =
+        p(json!({"dir": dir, "project": "gst2", "features": {"gst2-demux.md": feature.id}}));
+    let done = crate::import::import_docs(service, &params).await.unwrap();
+    assert!(done.problems.is_empty(), "{:?}", done.problems);
+    let of = |id: &str| {
+        done.steps
+            .iter()
+            .find(|step| step.item == id)
+            .unwrap()
+            .clone()
+    };
+    let parsed = of(&parse.id);
+    assert_eq!(parsed.action, "append");
+    assert_eq!(
+        parsed.sources,
+        [
+            "rfcs/0054-demux.md § D1. Codec.",
+            "rfcs/0054-demux.md § D9. Parser first.",
+            "rfcs/0054-demux.md § 7. Prior art (table: h264parse)",
+        ]
+    );
+    assert!(parsed.flags[0].contains("not now"), "{:?}", parsed.flags);
+    assert_eq!(of(&filesrc.id).sources[0], "rfcs/0054-demux.md § filesrc");
+    assert_eq!(of(&lonely.id).action, "none");
+    let kit = &kit;
+    let text = |id: &str| {
+        let id = id.to_owned();
+        async move {
+            let snapshot = kit.service.threads(&id, false).await.unwrap().unwrap();
+            let item = kit.item(&id);
+            crate::shared::work_description_thread(&snapshot.threads, &item.created_at)
+                .unwrap()
+                .comments[0]
+                .body
+                .clone()
+        }
+    };
+    let first = text(&parse.id).await;
+    assert!(
+        first.starts_with("Two lines.\n\n<!-- roamgate-import"),
+        "{first}"
+    );
+    assert!(
+        first.contains("## From rfcs/0054-demux.md § D9. Parser first.\n\n**D9. Parser first.**")
+    );
+    // Again: the same text, not stacked.
+    let again = crate::import::import_docs(service, &params).await.unwrap();
+    assert!(
+        again
+            .steps
+            .iter()
+            .all(|step| step.action == "unchanged" || step.action == "none")
+    );
+    assert_eq!(text(&parse.id).await, first);
 }
 
 #[tokio::test(start_paused = true)]

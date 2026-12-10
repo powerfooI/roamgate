@@ -57,6 +57,9 @@
         "additionalProperties": {
           "type": "string"
         }
+      },
+      "step_texts": {
+        "type": "boolean"
       }
     },
     "required": ["dir", "project"],
@@ -224,6 +227,37 @@
           "additionalProperties": false
         }
       },
+      "steps": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "item": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "action": {
+              "enum": ["append", "replace", "unchanged", "none"]
+            },
+            "sources": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "flags": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": ["item", "title", "action", "sources", "flags"],
+          "additionalProperties": false
+        }
+      },
       "problems": {
         "type": "array",
         "items": {
@@ -231,7 +265,7 @@
         }
       }
     },
-    "required": ["dry_run", "rfcs", "tracking", "problems"],
+    "required": ["dry_run", "rfcs", "tracking", "steps", "problems"],
     "additionalProperties": false
   },
   "status": "typed"

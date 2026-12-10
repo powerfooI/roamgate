@@ -6,6 +6,24 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.108
+
+inventory: ad92ada601b54756a3c7109f3eb6256d0200da7a3ab130ca6658e8bb711f9407
+
+- rpc `bridge.work.import_docs`: a tracking file's feature takes its steps
+  as `part` links on each step (a feature's `linked`), no longer as `item`
+  links from the feature; `item` links stay for what an item needs (an
+  RFC's work pointing to it, `wait_on_rfc`). A step the feature needs is
+  left out: never a loop. Each existing step of an imported feature or
+  RFC (its `part` links, the ids a tracking file names, the items an RFC
+  needs) gets the design files' parts about it after its own text (its
+  decision links' decisions, the parts its review threads are on, headings
+  its file links' labels or its title's code words name, decisions and
+  table rows mentioning those words), under a marker a rerun replaces; the
+  reply's `steps` says what each got, from where, and the lines that say
+  it is not now or superseded. `step_texts: false` leaves the
+  steps alone. Family: work.
+
 ## 1.107
 
 inventory: ad92ada601b54756a3c7109f3eb6256d0200da7a3ab130ca6658e8bb711f9407
