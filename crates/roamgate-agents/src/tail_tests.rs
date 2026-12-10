@@ -11,7 +11,7 @@ use crate::files::{BoxFut, SessionFiles};
 use crate::handlers::AgentSessionHandlers;
 use crate::index_store::SessionIndexStore;
 use crate::js;
-use crate::projection::read_session_projection;
+use crate::projection::{HISTORY_IDLE, read_session_projection};
 use crate::resolver::{HerdrCall, ResolverContext};
 use crate::session::SessionFile;
 use crate::tail::{LARGE_SESSION_BYTES, find_line_from_end, read_tail_records};
@@ -313,6 +313,45 @@ async fn a_history_load_reads_the_end_of_the_file_not_all_of_it() {
         })
         .collect();
     assert_eq!(shape(result["entries"].as_array().unwrap()), expected);
+}
+
+/// A large session's history is let go once not asked for during
+/// [`HISTORY_IDLE`], or when more than the cache keeps are shown: its
+/// projection with its tail. Shown again, it is read again.
+#[tokio::test(start_paused = true)]
+async fn a_large_history_not_shown_for_a_while_is_let_go() {
+    let session = fixture(lines(&transcript(1000, 50, 0)), None);
+    let cache = session.handlers.cache.clone();
+    let resolved = |id: &str| {
+        crate::projection::Resolved::from_value(
+            json!({ "agent": "claude", "session": { "kind": "id", "value": id },
+                "file": session.files.file().to_value() })
+            .as_object()
+            .cloned()
+            .unwrap(),
+        )
+    };
+    cache.history(&resolved("a"), None).await.unwrap();
+    tokio::time::advance(HISTORY_IDLE / 2).await;
+    cache.history(&resolved("b"), None).await.unwrap();
+    assert_eq!(cache.held_histories().await, 2);
+    tokio::time::advance(HISTORY_IDLE / 2 + std::time::Duration::from_secs(1)).await;
+    // Shown again: "a" idle for longer than HISTORY_IDLE goes, "b" stays.
+    session.files.take_range_bytes();
+    cache.history(&resolved("b"), None).await.unwrap();
+    assert_eq!(session.files.take_range_bytes(), 0);
+    assert_eq!(cache.held_histories().await, 1);
+    cache.history(&resolved("a"), None).await.unwrap();
+    assert!(session.files.take_range_bytes() > 0);
+    assert_eq!(cache.held_histories().await, 2);
+    // Past the cache's limit, the oldest goes with its projection.
+    for id in ["c", "d", "e", "f", "g", "h", "i"] {
+        cache.history(&resolved(id), None).await.unwrap();
+    }
+    assert_eq!(cache.held_histories().await, 8);
+    session.files.take_range_bytes();
+    cache.history(&resolved("b"), None).await.unwrap();
+    assert!(session.files.take_range_bytes() > 0);
 }
 
 #[tokio::test]

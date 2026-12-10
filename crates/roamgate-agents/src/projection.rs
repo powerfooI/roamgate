@@ -688,8 +688,17 @@ struct Inner {
     /// tasks, artifacts, commands): their index and aggregates, with no
     /// history read, and the signature of the file at their end.
     indexed: Vec<(String, String, Arc<Large>)>,
+    /// When each large session's history was last asked for.
+    used: HashMap<String, tokio::time::Instant>,
     retained: usize,
 }
+
+/// How long a large session's history (its tail's records, its projection
+/// and the revisions kept for the browser's cursors, some 60 MB parsed for
+/// a 13 MB tail) is kept once no longer asked for: read again from the
+/// file's end when next shown. Those of up to sixteen sessions were held
+/// for good, whether shown or not.
+pub const HISTORY_IDLE: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 
 /// How many large sessions a cache keeps the aggregates' state of without
 /// their history (a few hundred bytes each; their indexes are held within
@@ -768,6 +777,7 @@ impl ProjectionCache {
                 cache: Vec::new(),
                 larges: Vec::new(),
                 indexed: Vec::new(),
+                used: HashMap::new(),
                 retained: 0,
             }),
             known: std::sync::Mutex::new(Vec::new()),
@@ -792,11 +802,25 @@ impl ProjectionCache {
     /// How many large sessions' histories this cache holds.
     #[cfg(test)]
     pub(crate) async fn held_histories(&self) -> usize {
-        self.inner.lock().await.larges.len()
+        let inner = self.inner.lock().await;
+        let projections = inner
+            .cache
+            .iter()
+            .filter(|(_, c)| c.large.is_some())
+            .count();
+        assert_eq!(projections, inner.larges.len());
+        inner.larges.len()
     }
 
     pub fn files(&self) -> &Arc<dyn SessionFiles> {
         &self.files
+    }
+
+    /// Lets go of a large session's history: its tail and its projection.
+    fn let_go_history(inner: &mut Inner, key: &str) {
+        inner.larges.retain(|(k, _)| k != key);
+        inner.used.remove(key);
+        Self::remove(inner, key);
     }
 
     fn remove(inner: &mut Inner, key: &str) {
@@ -817,6 +841,7 @@ impl ProjectionCache {
             .collect();
         for key in larges {
             inner.larges.retain(|(k, _)| *k != key);
+            inner.used.remove(&key);
             let path = key[prefix.len()..].to_owned();
             self.known.lock().unwrap().retain(|(k, _)| *k != path);
         }
@@ -839,6 +864,23 @@ impl ProjectionCache {
         agent: &str,
         current: &SessionFile,
     ) -> io::Result<Arc<Cached>> {
+        let now = tokio::time::Instant::now();
+        inner.used.insert(key.to_owned(), now);
+        let idle: Vec<String> = inner
+            .larges
+            .iter()
+            .map(|(k, _)| k.clone())
+            .filter(|k| {
+                k != key
+                    && inner
+                        .used
+                        .get(k)
+                        .is_none_or(|at| now.duration_since(*at) >= HISTORY_IDLE)
+            })
+            .collect();
+        for idle in idle {
+            Self::let_go_history(inner, &idle);
+        }
         let size = current.size.unwrap_or(0.0) as u64;
         let mut large = inner
             .larges
@@ -962,8 +1004,10 @@ impl ProjectionCache {
         inner.cache.push((key.to_owned(), value.clone()));
         inner.larges.retain(|(k, _)| k != key);
         inner.larges.push((key.to_owned(), large));
+        // Its projection goes with it: it holds the tail too.
         while inner.larges.len() > self.large_limit {
-            inner.larges.remove(0);
+            let oldest = inner.larges[0].0.clone();
+            Self::let_go_history(inner, &oldest);
         }
         Ok(value)
     }
@@ -989,6 +1033,7 @@ impl ProjectionCache {
                 .await;
         }
         inner.larges.retain(|(k, _)| *k != key);
+        inner.used.remove(&key);
         let old = inner
             .cache
             .iter()
