@@ -684,8 +684,17 @@ type Known = Vec<(String, (Option<String>, u64, Aggregates))>;
 struct Inner {
     cache: Vec<(String, Arc<Cached>)>,
     larges: Vec<(String, Arc<Large>)>,
+    /// The large sessions whose aggregates alone were asked for (their
+    /// tasks, artifacts, commands): their index and aggregates, with no
+    /// history read, and the signature of the file at their end.
+    indexed: Vec<(String, String, Arc<Large>)>,
     retained: usize,
 }
+
+/// How many large sessions a cache keeps the aggregates' state of without
+/// their history (a few hundred bytes each; their indexes are held within
+/// [`RESIDENT_INDEX_BYTES`]).
+const INDEXED_LIMIT: usize = 64;
 
 /// One per connection.
 pub struct ProjectionCache {
@@ -758,6 +767,7 @@ impl ProjectionCache {
             inner: Mutex::new(Inner {
                 cache: Vec::new(),
                 larges: Vec::new(),
+                indexed: Vec::new(),
                 retained: 0,
             }),
             known: std::sync::Mutex::new(Vec::new()),
@@ -777,6 +787,12 @@ impl ProjectionCache {
             file.path,
             file.identity
         ])))
+    }
+
+    /// How many large sessions' histories this cache holds.
+    #[cfg(test)]
+    pub(crate) async fn held_histories(&self) -> usize {
+        self.inner.lock().await.larges.len()
     }
 
     pub fn files(&self) -> &Arc<dyn SessionFiles> {
@@ -804,6 +820,7 @@ impl ProjectionCache {
             let path = key[prefix.len()..].to_owned();
             self.known.lock().unwrap().retain(|(k, _)| *k != path);
         }
+        inner.indexed.retain(|(k, _, _)| !k.starts_with(&prefix));
         let keys: Vec<String> = inner
             .cache
             .iter()
@@ -1234,10 +1251,74 @@ impl ProjectionCache {
                     );
                     return Ok((current, value, false));
                 }
+                let (value, partial) = self.indexed_aggregates_of(resolved, &current).await?;
+                return Ok((current, value, partial));
             }
         }
         let projection = self.get(resolved, false).await?;
         Ok((projection.file, projection.aggregates, projection.partial))
+    }
+
+    /// A large session's aggregates from its index alone: its history's
+    /// tail is not read for them. The Work board asks for the tasks of
+    /// every owner's session every few seconds: each large one read and
+    /// kept its tail and history (some 100 MB parsed for a 20 MB tail) in
+    /// every cache that asked, 600 MB of a 1.1 GB core on a replay of
+    /// 2026-12-10's requests while the agents wrote.
+    async fn indexed_aggregates_of(
+        self: &Arc<Self>,
+        resolved: &Resolved,
+        current: &SessionFile,
+    ) -> io::Result<(Aggregates, bool)> {
+        let file = resolved
+            .file
+            .as_ref()
+            .ok_or_else(|| io::Error::other("Session file unavailable"))?;
+        let key = format!("{}:{}", resolved.key(), file.path);
+        let size = current.size.unwrap_or(0.0) as u64;
+        let signature = signature(current);
+        let large = {
+            let mut inner = self.inner.lock().await;
+            let mut found = None;
+            if let Some(at) = inner.indexed.iter().position(|(k, _, _)| *k == key) {
+                let (_, seen, large) = inner.indexed.remove(at);
+                let mut s = large.state.lock().await;
+                let same = s.identity == current.identity;
+                let cut = same && (size < s.end || (size == s.end && seen != signature));
+                if same && !cut {
+                    s.start = size;
+                    s.end = size;
+                    drop(s);
+                    found = Some(large);
+                } else if cut && let Ok(mut index) = large.index.try_lock() {
+                    // Its shared index is of the file before the cut.
+                    *index = None;
+                }
+            }
+            let large = found.unwrap_or_else(|| {
+                Arc::new(Large {
+                    state: Mutex::new(LargeState {
+                        identity: current.identity.clone(),
+                        records: Vec::new(),
+                        start: size,
+                        end: size,
+                        first_span: 1,
+                        aggregates: None,
+                        computed: None,
+                        saved: None,
+                        warming: false,
+                        persisted: None,
+                    }),
+                    index: self.index_slot(current),
+                })
+            });
+            inner.indexed.push((key, signature, large.clone()));
+            while inner.indexed.len() > INDEXED_LIMIT {
+                inner.indexed.remove(0);
+            }
+            large
+        };
+        self.large_aggregates(large, &current.path, false).await
     }
 
     /// The index brought up to the session's end and its aggregates (the

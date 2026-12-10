@@ -372,7 +372,59 @@ async fn the_summary_comes_from_an_index_streamed_in_chunks() {
         next["stats"]["turns"].as_f64(),
         Some(full.aggregates.stats["turns"].as_f64().unwrap() + 1.0)
     );
-    assert_eq!(session.files.take_range_bytes(), 2 * more.len() as u64);
+    // Read once, for the index: no history's tail is read for a summary.
+    assert_eq!(session.files.take_range_bytes(), more.len() as u64);
+    assert_eq!(session.handlers.cache.held_histories().await, 0);
+}
+
+/// The tasks of a large session come from its index: no history's tail is
+/// read and kept for them, then or as the agent writes on (2026-12-10: the
+/// Work board's asks kept every owner session's, 600 MB of a 1.1 GB core).
+/// A subagent started, as an assistant's `Agent` tool call.
+fn subagent(id: &str) -> Value {
+    json!({ "type": "assistant", "uuid": format!("a-{id}"), "timestamp": "2026-12-10T00:00:00.000Z",
+        "message": { "id": format!("msg_{id}"), "role": "assistant",
+        "content": [{ "type": "tool_use", "id": id, "name": "Agent",
+            "input": { "description": format!("Subagent {id}"), "prompt": "go" } }] } })
+}
+
+#[tokio::test]
+async fn a_large_session_s_tasks_come_from_its_index_alone() {
+    let mut records = transcript(1000, 50, 0);
+    records.insert(3, subagent("toolu_first"));
+    let session = fixture(lines(&records), None);
+    assert!(session.files.bytes.lock().unwrap().len() as u64 > LARGE_SESSION_BYTES);
+    let tasks = || async {
+        session
+            .handlers
+            .read_tasks(&json!({ "pane_id": "p" }))
+            .await
+            .map_err(|e| e.message)
+            .unwrap()
+    };
+    let mut read = tasks().await;
+    for _ in 0..400 {
+        if read.get("partial").is_none() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        read = tasks().await;
+    }
+    assert!(read.get("partial").is_none(), "{read}");
+    let expected = session.full().await.aggregates.tasks;
+    assert!(!expected.is_empty());
+    assert_eq!(read["tasks"].as_array().unwrap().len(), expected.len());
+    assert_eq!(session.handlers.cache.held_histories().await, 0);
+    session.files.take_range_bytes();
+    let more = lines(&[subagent("toolu_next")]);
+    session.files.append(&more);
+    let next = tasks().await;
+    assert_eq!(next["tasks"].as_array().unwrap().len(), expected.len() + 1);
+    assert_eq!(session.files.take_range_bytes(), more.len() as u64);
+    assert_eq!(session.handlers.cache.held_histories().await, 0);
+    // The history, once shown, is read and kept as before.
+    session.history(Value::Null).await;
+    assert_eq!(session.handlers.cache.held_histories().await, 1);
 }
 
 #[tokio::test]
