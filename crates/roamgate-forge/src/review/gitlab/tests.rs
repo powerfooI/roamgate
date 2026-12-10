@@ -213,47 +213,43 @@ async fn a_draft_on_an_unchanged_line_carries_both_line_numbers() {
     );
 }
 
-#[tokio::test]
-async fn a_drafts_pasted_images_are_uploaded_to_the_project_and_linked() {
+/// A draft with a pasted image made through a checkout on `host` (none:
+/// this machine): the upload's argv and the bodies each call got on its
+/// stdin, in order.
+async fn pasted_image_draft(host: Option<&str>) -> (Vec<String>, Vec<Vec<u8>>) {
     let folder = tempfile::tempdir().unwrap();
     let image = folder.path().join("shot one.png");
     std::fs::write(&image, [0x89, 0x50, 0x4e, 0x47, 1, 2]).unwrap();
-    let body: Arc<Mutex<String>> = Arc::default();
     let calls: Calls = Arc::default();
-    let note_body: Arc<Mutex<Value>> = Arc::default();
-    let (seen, kept, sent) = (calls.clone(), body.clone(), note_body.clone());
+    let bodies: Arc<Mutex<Vec<Vec<u8>>>> = Arc::default();
+    let (seen, sent) = (calls.clone(), bodies.clone());
     let fake = Fake::sync(move |process| {
         if let Some(probe) = host_probe(process, &[]) {
             return probe;
         }
-        if let ForgeProcess::Cli {
-            stdin: Some(stdin), ..
-        } = process
-        {
-            *sent.lock().unwrap() = serde_json::from_slice(stdin).unwrap();
+        let stdin = match process {
+            ForgeProcess::Cli { stdin, .. } | ForgeProcess::Ssh { stdin, .. } => stdin.clone(),
+            ForgeProcess::Script { .. } => None,
+        };
+        if let Some(stdin) = stdin {
+            sent.lock().unwrap().push(stdin);
         }
-        let argv = words(process);
-        if let Some(at) = argv.iter().position(|a| a == "--input")
-            && argv[at + 1] != "-"
-        {
-            *kept.lock().unwrap() =
-                String::from_utf8_lossy(&std::fs::read(&argv[at + 1]).unwrap()).into_owned();
-        }
-        seen.lock().unwrap().push(argv.clone());
-        let path = argv
+        // An SSH command line is one word: its words, unquoted enough.
+        let argv: Vec<String> = words(process)
             .iter()
-            .find(|a| a.starts_with("projects/"))
-            .cloned()
-            .unwrap_or_default();
-        if path.contains("merge_requests/42/draft_notes") {
+            .flat_map(|word| word.split(' ').map(|w| w.trim_matches('\'').to_owned()))
+            .collect();
+        seen.lock().unwrap().push(argv.clone());
+        let line = argv.join(" ");
+        if line.contains("merge_requests/42/draft_notes") {
             answer_json(&json!({"id": 9, "note": "n", "position": null}))
-        } else if path.contains("uploads") {
+        } else if line.contains("/uploads") {
             answer_json(&json!({"url": "/uploads/0123/image-1.png"}))
         } else {
             answer_json(&mr_json())
         }
     });
-    let context = context(fake);
+    let context = tools(fake).context("/repo", host.map(str::to_owned));
     let mr = read_merge_request(&context, URL).await.unwrap();
     let note = format!(
         "See ![screenshot](<{}>) and ![web](https://x.example/a.png)",
@@ -266,17 +262,47 @@ async fn a_drafts_pasted_images_are_uploaded_to_the_project_and_linked() {
     let upload = calls
         .iter()
         .find(|argv| argv.iter().any(|a| a == "projects/gst%2Fgstreamer/uploads"))
-        .unwrap();
-    assert!(upload.iter().any(|a| a == "--input"));
+        .unwrap()
+        .clone();
+    let bodies = bodies.lock().unwrap().clone();
+    (upload, bodies)
+}
+
+fn check_pasted_image_upload(upload: &[String], bodies: &[Vec<u8>]) {
+    // The image's body goes on stdin, never as a file of this machine.
+    let input = upload.iter().position(|a| a == "--input").unwrap();
+    assert_eq!(upload[input + 1], "-");
     let header = upload.iter().position(|a| a == "--header").unwrap();
-    assert!(upload[header + 1].starts_with("Content-Type: multipart/form-data; boundary="));
-    let body = body.lock().unwrap();
-    assert!(body.contains(r#"name="file"; filename="image-1.png""#));
-    assert!(body.contains("Content-Type: image/png"));
+    assert!(
+        upload[header + 1..]
+            .join(" ")
+            .starts_with("Content-Type: multipart/form-data; boundary=")
+    );
+    assert_eq!(bodies.len(), 2, "the image, then the note");
+    let image = String::from_utf8_lossy(&bodies[0]);
+    assert!(image.contains(r#"name="file"; filename="image-1.png""#));
+    assert!(image.contains("Content-Type: image/png"));
+    assert!(
+        bodies[0]
+            .windows(6)
+            .any(|w| w == [0x89, 0x50, 0x4e, 0x47, 1, 2])
+    );
     assert_eq!(
-        *note_body.lock().unwrap(),
+        serde_json::from_slice::<Value>(&bodies[1]).unwrap(),
         json!({"note": "See ![screenshot](/uploads/0123/image-1.png) and ![web](https://x.example/a.png)"})
     );
+}
+
+#[tokio::test]
+async fn a_drafts_pasted_images_are_uploaded_to_the_project_and_linked() {
+    let (upload, bodies) = pasted_image_draft(None).await;
+    check_pasted_image_upload(&upload, &bodies);
+}
+
+#[tokio::test]
+async fn a_checkout_over_ssh_uploads_pasted_images_on_glabs_stdin() {
+    let (upload, bodies) = pasted_image_draft(Some("builder")).await;
+    check_pasted_image_upload(&upload, &bodies);
 }
 
 fn github_mr() -> MergeRequestInfo {

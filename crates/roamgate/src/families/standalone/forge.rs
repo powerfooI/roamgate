@@ -216,7 +216,6 @@ impl InboxFetchers for LocalFetchers {
                     kind: Some(word(&call.kind)),
                     reuse_ms: call.reuse_ms.map(|ms| ms as i64),
                     input: None,
-                    json: None,
                 },
             )
             .await

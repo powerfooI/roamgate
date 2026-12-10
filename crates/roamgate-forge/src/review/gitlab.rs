@@ -246,12 +246,21 @@ pub struct GlabCall {
     pub kind: Option<&'static str>,
     /// Share an identical read's answer this long.
     pub reuse_ms: Option<i64>,
-    /// A body sent from a file of this host, of this type (an upload).
-    pub input: Option<(String, String)>,
-    /// A JSON body, sent on glab's stdin (`--input -`) in place of
-    /// fields: glab 1.127 and later refuse bracketed field names
-    /// (`position[new_line]`) and nested objects need one.
-    pub json: Option<Value>,
+    /// A body of this content type, sent on glab's stdin (`--input -`) so
+    /// a glab over SSH gets it too: an image upload, or a JSON document in
+    /// place of fields (glab 1.127 and later refuse bracketed field names
+    /// such as `position[new_line]`; nested objects need one).
+    pub input: Option<(Vec<u8>, String)>,
+}
+
+impl GlabCall {
+    /// A call sending `body` as its JSON request body.
+    pub fn json(body: &Value) -> Self {
+        Self {
+            input: Some((body.to_string().into_bytes(), "application/json".to_owned())),
+            ..Self::default()
+        }
+    }
 }
 
 /// The host a call goes to; `own_login` none: [`glab_host_access`] tells,
@@ -296,20 +305,15 @@ pub async fn glab(
     if paginate {
         argv.push("--paginate".into());
     }
-    if let Some((file, kind)) = &call.input {
+    let stdin = call.input.map(|(body, kind)| {
         argv.extend([
             "--header".to_owned(),
             format!("Content-Type: {kind}"),
             "--input".to_owned(),
-            file.clone(),
+            "-".to_owned(),
         ]);
-    }
-    let stdin = call.json.as_ref().map(|body| body.to_string().into_bytes());
-    if stdin.is_some() {
-        argv.extend(
-            ["--header", "Content-Type: application/json", "--input", "-"].map(str::to_owned),
-        );
-    }
+        Arc::new(body)
+    });
     argv.push(path.to_owned());
     argv.extend(field_args(fields));
     let kind = call.kind.map(str::to_owned).unwrap_or_else(|| {
@@ -350,7 +354,7 @@ pub async fn glab(
                     tag: "review.gitlab",
                     unset: if own_login { &TOKEN_VARIABLES } else { &[] },
                     guard: "",
-                    stdin: stdin.as_deref(),
+                    stdin: stdin.as_deref().map(Vec::as_slice),
                 },
             )
             .await
@@ -1065,13 +1069,8 @@ pub async fn forge_note(
     if mr.is_github() {
         return Err("GitHub takes no images from Roamgate: remove them from the comment, or add them on GitHub".into());
     }
-    if context.host.is_some() {
-        return Err("images go to GitLab only from a checkout on this machine: remove them from the comment, or add them on GitLab".into());
-    }
-    let folder = tempfile::Builder::new()
-        .prefix("roamgate-forge-image-")
-        .tempdir()
-        .map_err(|error| error.to_string())?;
+    // The images are files of this machine; their bodies go on glab's
+    // stdin, so a checkout over SSH uploads them too.
     let mut urls: HashMap<String, String> = HashMap::new();
     for (index, path) in images.iter().enumerate() {
         let extension = local_image(path).unwrap_or_else(|| "png".into());
@@ -1090,8 +1089,6 @@ pub async fn forge_note(
         .into_bytes();
         body.extend_from_slice(&data);
         body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
-        let file = folder.path().join(format!("{index}.body"));
-        write_private(&file, &body).map_err(|error| error.to_string())?;
         let uploaded = glab(
             context,
             &host_of(mr),
@@ -1101,10 +1098,7 @@ pub async fn forge_note(
             Some(false),
             GlabCall {
                 kind: Some("post"),
-                input: Some((
-                    file.to_string_lossy().into_owned(),
-                    format!("multipart/form-data; boundary={boundary}"),
-                )),
+                input: Some((body, format!("multipart/form-data; boundary={boundary}"))),
                 ..GlabCall::default()
             },
         )
@@ -1114,7 +1108,6 @@ pub async fn forge_note(
         };
         urls.insert(path.clone(), url.to_owned());
     }
-    drop(folder);
     Ok(MARKDOWN_IMAGE
         .replace_all(note, |found: &regex::Captures| {
             let source = found
@@ -1127,18 +1120,6 @@ pub async fn forge_note(
             }
         })
         .into_owned())
-}
-
-fn write_private(path: &std::path::Path, body: &[u8]) -> std::io::Result<()> {
-    use std::io::Write;
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    options.open(path)?.write_all(body)
 }
 
 /// A draft note on the merge request (a pending comment of the user's
@@ -1164,10 +1145,7 @@ pub async fn create_draft_note(
         &format!("{}/draft_notes", mr_path(&mr.project, mr.iid)),
         &[],
         None,
-        GlabCall {
-            json: Some(draft_note_body(mr, anchor, diff, &note)),
-            ..GlabCall::default()
-        },
+        GlabCall::json(&draft_note_body(mr, anchor, diff, &note)),
     )
     .await?;
     Ok(GitLabDraft::from_value(&answer))
@@ -1717,7 +1695,6 @@ pub async fn find_branch_merge_request(
                     kind: Some("project"),
                     reuse_ms: Some(30 * 60_000),
                     input: None,
-                    json: None,
                 },
             )
             .await?;
