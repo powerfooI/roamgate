@@ -1170,12 +1170,17 @@ mode](docs/DEPLOYMENT.md#starting-claude-in-conversation-mode).
   <profile>** in a Claude pane's profile menu (the gauge in its toolbar) or
   the command menu moves that session to another profile, keeping its
   history: the terminal's Claude exits and resumes the same session, a
-  conversation restarts its process. A chat's header always shows the
-  model its agent runs ("Opus 5.5", "Sonnet 5.5", "GLM 5p3"; a Pi or Codex
-  session's too) beside its status, its title the whole model id and the
-  profile, and follows `/model`, a profile switch or a fallback; a
-  terminal's profile chip says the model too, while over a chat only a
-  session not on the default shows its model there. On a phone a chat's
+  conversation restarts its process. A Claude chat's header has one
+  chip beside its status for all of it: the model and the account
+  ("Fable 5 · work"; the agent named only when it is not Claude, "Codex ·
+  codex-work"), and a small ⇄ when the launch profile is not Claude as
+  installed (Proxy). Its title has the agent, the whole model id, the
+  account and how it was launched; its menu, Running now, usage and every
+  switch. It follows `/model`, a profile switch or a fallback, and gives
+  way first: on a narrow header its words go, the account before the
+  model, down to its icon, before the session's name or its subagents'
+  tabs are cut. A Pi or Codex chat shows its model there ("GLM 5p3"); a
+  terminal's toolbar has the same chip. On a phone a chat's
   header row keeps the session's name, its state (a dot, or the count of
   its background work), its subagents and its account's gauge with the
   5-hour use ("34%", coloured as in the menu, the account named in the

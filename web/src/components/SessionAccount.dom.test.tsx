@@ -82,8 +82,8 @@ if (
 
   test("the chip, the menu header and the agent list say the account the session runs on", async () => {
     await React.act(async () => setSessionAccountsForTest(accounts));
-    // The chip: "Claude · work" (who chose it is in its title and the
-    // menu), the agent part dropped on a phone.
+    // The chip: "work", Claude left out (the agent and who chose the
+    // account are in its title and the menu).
     const chip = await render(
       <ProfileChip client={client} paneId="p1" enabled agentStatus="idle" />,
     );
@@ -93,11 +93,10 @@ if (
       });
       const button = chip.container.querySelector(".profile-chip")!;
       expect(button.querySelector(".profile-chip-account")!.textContent).toBe(
-        "Claude · work",
+        "work",
       );
-      expect(button.querySelector(".profile-chip-agent")!.textContent).toBe(
-        "Claude · ",
-      );
+      expect(button.querySelector(".profile-chip-agent")).toBeNull();
+      expect(button.getAttribute("title")).toContain("Agent: Claude");
       expect(button.getAttribute("title")).toContain(
         "Runs on your normal configuration, which clauth runs on work now",
       );
@@ -239,7 +238,7 @@ if (
       { agent: "claude", account: "work" },
       { ...data, profile: "work" },
     );
-    expect(work.chip).toBe("Claude · work");
+    expect(work.chip).toBe("work");
     expect(work.header.subtitle).toBe("Claude on work");
     expect(work.header.extra).toBeTruthy();
 

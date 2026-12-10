@@ -3203,8 +3203,9 @@ mod reported (its status line's), a choice not answered with
 yet, the transcript's last answer, the profile's `ANTHROPIC_MODEL`. For a
 pane of another agent it is the model its transcript last names
 (`latestTranscriptModel`: a Pi `model_change` or answer, a Codex
-`turn_context`). The chat header's model chip and the terminal's profile
-chip show it short (`shortModelName`: "Opus 5.5"), their titles the mod's
+`turn_context`). The profile chip (a Claude chat's header, a terminal's
+toolbar) and another agent's model chip show it short (`shortModelName`:
+"Opus 5.5"), their titles the mod's
 context and plan usage too, refreshed with the profile chip and at once on
 a `model_notice`.
 

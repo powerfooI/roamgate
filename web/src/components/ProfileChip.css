@@ -185,18 +185,101 @@
   padding-bottom: 2px;
 }
 
-/* The account a session runs on: "Claude · work"; on a phone the account
- * alone. */
+/* The chip's words: "Fable 5 · work", "Codex · codex-work" (the agent
+ * named when it is not Claude; on a phone the account alone). The
+ * provider, the agent, then the account give way before the model. */
 .profile-chip-account {
+  display: inline-flex;
+  align-items: baseline;
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-:where(html[data-layout="mobile"]) .profile-chip-agent,
-:where(html[data-layout="mobile"]) .profile-chip-launch {
+.profile-chip-account > * {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
+/* Shrink factors far apart, so that one part is gone before the next is
+ * cut at all (a near one would take a fraction of a pixel, and an
+ * ellipsis, from the model). */
+.profile-chip-agent {
+  flex: 0 10000000 auto;
+}
+
+.profile-chip-who {
+  flex: 0 100000 auto;
+}
+
+.profile-chip-model {
+  flex: 0 1 auto;
+}
+
+.profile-chip-sep {
+  flex: none;
+}
+
+:where(html[data-layout="mobile"]) .profile-chip-agent {
   display: none;
+}
+
+/* Launched another way than as installed (Proxy): a small mark. */
+.terminal-pane-action.profile-chip > .profile-chip-launch {
+  display: inline-flex;
+  flex: none;
+  max-width: none;
+  opacity: 0.85;
+}
+
+/*
+ * A chat's header row: one pill, like its status, after the session's
+ * name. It gives way first: its words shrink and go before the name (or
+ * the subagents' tabs, which count it at its min-width) is cut, down to
+ * its icon (and launch mark).
+ */
+.agent-history-drawer-head > .terminal-pane-action.profile-chip {
+  flex: 0 1000 auto;
+  gap: 4px;
+  width: auto;
+  min-width: 28px;
+  height: 22px;
+  padding: 0 7px;
+  overflow: hidden;
+  border: 1px solid var(--border-soft);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 11px;
+  justify-content: flex-start;
+}
+
+.agent-history-drawer-head
+  > .terminal-pane-action.profile-chip:has(> .profile-chip-launch) {
+  min-width: 43px;
+}
+
+.agent-history-drawer-head > .terminal-pane-action.profile-chip > svg {
+  width: 12px;
+  height: 12px;
+}
+
+.agent-history-drawer-head > .terminal-pane-action.profile-chip.is-other {
+  color: var(--warning-text);
+}
+
+.agent-history-drawer-head > .terminal-pane-action.profile-chip:hover {
+  border-color: var(--border);
+  color: var(--text-strong);
+}
+
+.agent-history-drawer-head > .terminal-pane-action.profile-limit,
+.agent-history-drawer-head > .terminal-pane-action.profile-next {
+  width: auto;
+  height: 22px;
+  padding: 0 6px;
+  font-size: 11px;
 }
 
 .terminal-pane-action.profile-chip > span.profile-chip-account {
@@ -238,4 +321,24 @@
 
 .profile-menu-sign-in:hover {
   background: var(--accent-hover);
+}
+
+/* A phone's chat header: beside its icons, no pill; it too gives way to
+ * the name, its 5h % going first. */
+.agent-history-drawer-head > .terminal-pane-action.profile-chip.is-compact {
+  flex: 0 1000 auto;
+  min-width: 24px;
+  margin-left: auto;
+  border: none;
+}
+
+.agent-history-drawer-head
+  > .terminal-pane-action.profile-chip.is-compact
+  + .agent-history-actions {
+  margin-left: 0;
+}
+
+/* No room for the launch mark there: the menu says it. */
+.terminal-pane-action.profile-chip.is-compact > .profile-chip-launch {
+  display: none;
 }

@@ -137,7 +137,7 @@ export function modelRefusalText(requested: string, reason: string): string {
 }
 
 /** Claude's model families, as their ids and aliases name them. */
-const CLAUDE_FAMILIES = new Set(["opus", "sonnet", "haiku"]);
+const CLAUDE_FAMILIES = new Set(["opus", "sonnet", "haiku", "fable"]);
 
 function capitalized(word: string): string {
   return word.charAt(0).toUpperCase() + word.slice(1);

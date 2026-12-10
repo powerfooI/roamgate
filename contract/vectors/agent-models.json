@@ -496,6 +496,16 @@
           "fn": "agentModels.shortModelName",
           "args": ["claude-opus-4-1@20250805"],
           "result": "Opus 4.1"
+        },
+        {
+          "fn": "agentModels.shortModelName",
+          "args": ["claude-fable-5"],
+          "result": "Fable 5"
+        },
+        {
+          "fn": "agentModels.shortModelName",
+          "args": ["claude-fable-5-1"],
+          "result": "Fable 5.1"
         }
       ]
     },

@@ -181,7 +181,7 @@ pub fn model_refusal_text(requested: &str, reason: &str) -> String {
 }
 
 /// Claude's model families, as their ids and aliases name them.
-const CLAUDE_FAMILIES: &[&str] = &["opus", "sonnet", "haiku"];
+const CLAUDE_FAMILIES: &[&str] = &["opus", "sonnet", "haiku", "fable"];
 
 fn capitalized(word: &str) -> String {
     let mut chars = word.chars();

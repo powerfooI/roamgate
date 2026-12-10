@@ -381,7 +381,9 @@ function widthOf(element: Element | null | undefined): number {
 /**
  * How many subagents fit inline in what the header leaves free: the parent's
  * tab, the branch, the shown segments and "+N" when some are left out (and
- * the split toggle in a subagent). 0: fewer than SUBAGENT_INLINE_MIN fit.
+ * the split toggle in a subagent). The header's items that give way
+ * (`data-gives-way`) count at their narrowest. 0: fewer than
+ * SUBAGENT_INLINE_MIN fit.
  */
 function measureInlineFit(
   root: HTMLElement,
@@ -400,7 +402,16 @@ function measureInlineFit(
   for (const child of header.children) {
     if (child === root || !(child instanceof HTMLElement)) continue;
     const width = widthOf(child);
-    if (width > 0) free -= width + gap;
+    // What gives way to the session's name and its tabs (the model and
+    // account chip) counts at its narrowest, its icon.
+    const narrowest =
+      width > 0 && child.dataset.givesWay !== undefined
+        ? Number.parseFloat(
+            header.ownerDocument.defaultView?.getComputedStyle(child)
+              .minWidth ?? "",
+          ) || width
+        : width;
+    if (width > 0) free -= Math.min(width, narrowest) + gap;
   }
   const part = (name: string) =>
     widthOf(probe.querySelector(`[data-probe="${name}"]`));

@@ -870,7 +870,7 @@ if (process.env.ROAMGATE_PANE_CHAT_DOM_TEST !== "1") {
       });
     const chip = () =>
       container.querySelector<HTMLElement>(
-        ".agent-history-drawer-head .agent-chat-model",
+        ".agent-history-drawer-head .profile-chip",
       );
     try {
       profileModel = null;

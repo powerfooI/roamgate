@@ -4637,17 +4637,16 @@ export function TerminalView({
               }
             />
           ) : null}
-          {/* The session's agent profile: its model when not the
-              default, Run with: another, Continue with after a limit. */}
+          {/* The session's model, account and launch profile, Run with:
+              another, Continue with after a limit. Over a chat, its
+              header has the chip. */}
           <ProfileChip
             client={connectionClient}
             paneId={pane.pane_id}
-            enabled={claudePane}
+            enabled={claudePane && !chatShown}
             agentStatus={pane.agent_status}
-            // Every profile's model in the terminal; over a chat, its
-            // header says it.
-            showModel={!chatShown}
-            chatMode={chatShown}
+            showModel
+            chatMode={false}
             onError={(message) =>
               store.notify({
                 kind: "error",

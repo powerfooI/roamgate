@@ -307,9 +307,17 @@ if (
     const { head, done } = await render(false, true);
     try {
       expect(head.querySelector(".agent-chat-more")).toBeNull();
-      expect(head.querySelector(".agent-chat-model")!.textContent).toBe(
-        "Opus 5.5",
+      // One chip: the model and the account (Claude left out); the agent,
+      // the whole model and who chose the account in its title and menu.
+      expect(head.querySelector(".agent-chat-model")).toBeNull();
+      const chip = head.querySelector<HTMLButtonElement>(".profile-chip")!;
+      expect(chip.querySelector(".profile-chip-account")!.textContent).toBe(
+        "Opus 5.5 · work",
       );
+      expect(chip.querySelector(".profile-chip-agent")).toBeNull();
+      expect(chip.title).toContain("Model: claude-opus-5-5");
+      expect(chip.title).toContain("Agent: Claude");
+      expect(chip.hasAttribute("data-gives-way")).toBe(true);
       expect(head.querySelector(".agent-chat-work-count")!.textContent).toBe(
         "11 items",
       );

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Cpu, Gauge, Pin, TriangleAlert } from "lucide-react";
+import { ArrowLeftRight, Cpu, Gauge, Pin, TriangleAlert } from "lucide-react";
 import { shortModelName } from "../../../shared/agentModels";
 import { ModelLabel } from "./ModelChip";
 import type { ConnectionClient } from "../api";
@@ -54,16 +54,21 @@ import {
 import "./ProfileChip.css";
 
 /**
- * The pane session's agent profile, compact enough for a chat's header
- * row: a chip with its model when it is not the default (so the user sees
- * what they spend on), or with `showModel` the model it runs whatever the
- * profile (a terminal's, whose chat header does not say it; a lone
- * profile's chip then only says it), an account/profile menu, and,
- * when the session stopped on a usage limit, "Limit · 5:20 PM" (the whole
- * message in its title; its menu offers Retry and switching accounts)
- * and a short "Use <profile>" for the likeliest one. `compact` (a phone's
- * chat header): the gauge and the running account's 5h %, coloured as in
- * the menu, whose "Running now" header names the account.
+ * The pane session's agent, model, account and launch profile in one
+ * compact chip, for a chat's header row or a terminal's toolbar: its
+ * model and account ("Fable 5 · work"), the agent's name only when it is
+ * not Claude, and a small mark when the launch profile is not "as
+ * installed" (Proxy). With `showModel` it says the model (over a chat,
+ * the header's chip is the only one saying it); a lone profile's chip
+ * then only says it. Everything else (the whole model, who chose the
+ * account, usage, switching, Running now) is in its title and its menu.
+ * When the session stopped on a usage limit, "Limit · 5:20 PM" (the whole
+ * message in its title; its menu offers Retry and switching accounts) and
+ * a short "Use <profile>" for the likeliest one. `compact` (a phone's chat
+ * header): the gauge and the running account's 5h %, coloured as in the
+ * menu, whose "Running now" header names the account. In a chat's header
+ * its words give way first (ProfileChip.css): the session's name keeps
+ * its room, and the chip shrinks to its icon before the name is cut.
  */
 export function ProfileChip({
   client,
@@ -102,9 +107,9 @@ export function ProfileChip({
   const chipRef = useRef<HTMLButtonElement | null>(null);
   const room = usePaneRoom(chipRef);
   const data = profile.data;
-  if (!enabled || !data?.session_id) return null;
+  if (!enabled || !data) return null;
   const model = showModel && data.model ? shortModelName(data.model) : null;
-  if (data.profiles.length < 2)
+  if (!data.session_id || data.profiles.length < 2)
     return model ? (
       <span
         className="terminal-pane-action profile-chip is-labelled is-model"
@@ -157,29 +162,36 @@ export function ProfileChip({
   const limitTitle = limit
     ? `${limit.message}${resets ? `\nResets ${resets} here.` : ""}`
     : "";
-  // Said when it names an account, or an agent the profile does not (agy).
-  const saysRunning =
-    !!account?.account || account?.agent === "agy" || !!launchTag;
+  // The account it runs on ("work"), and the agent's name when it is
+  // not Claude ("Codex · codex-work", the user's own agy: "Agy").
+  const running = runningWords(account);
+  const agentWord = running && account?.agent !== "claude" ? running.agent : "";
+  // A Claude session's account: the server's word for the pane, else its
+  // profile's.
+  const who =
+    running && (running.account || account?.agent !== "claude")
+      ? running.account
+      : split
+        ? (data.account ?? "")
+        : notDefault
+          ? (data.label ?? current)
+          : "";
   const shown = profileParts(
     compact ? 0 : room,
     !!limit && !paused,
     !!next,
-    notDefault || !!profile.switching || !!model || saysRunning,
+    !!profile.switching || !!model || !!agentWord || !!who,
   );
-  const label = !shown.chipLabel
-    ? null
-    : profile.switching
-      ? `${profile.switching}...`
-      : (model ??
-        (notDefault ? (data.label ?? current) : null) ??
-        (launchTag || null));
-  // The account it runs on: "Claude · work" (just the account at phone
-  // width), when no switch or model says something else.
-  const running = runningWords(account);
-  const accountShown =
-    shown.chipLabel && !profile.switching && !model && running && saysRunning
-      ? running.agent
-      : "";
+  // Its words: a switch under way, else agent, model and account.
+  const words =
+    compact || !shown.chipLabel
+      ? null
+      : profile.switching
+        ? { switching: `${profile.switching}...` }
+        : { agent: agentWord, model, who };
+  const launchTitle = launchTag
+    ? `Launched with the ${launchTag} launch profile`
+    : "";
   const fiveHour = compact
     ? fiveHourPercent(data, current, account, board)
     : null;
@@ -244,46 +256,68 @@ export function ProfileChip({
       <button
         ref={chipRef}
         type="button"
-        className={`terminal-pane-action profile-chip${label || accountShown || fiveHour !== null ? " is-labelled" : ""}${label && notDefault ? " is-other" : ""}${compact ? " is-compact" : ""}`}
+        data-gives-way=""
+        className={`terminal-pane-action profile-chip${words || fiveHour !== null ? " is-labelled" : ""}${notDefault && !split ? " is-other" : ""}${compact ? " is-compact" : ""}`}
         title={`${data.model ? `Model: ${data.model}\n` : ""}${
+          account ? `Agent: ${agentName(account.agent)}\n` : ""
+        }${
           split
             ? `Runs on ${data.account ?? "your own sign-in"}, launched with ${data.launch === BUILTIN_LAUNCH ? "Claude, as installed" : `the ${data.launch} launch profile`}${data.returns_at ? `. Back to ${data.returns_to} at ${new Date(data.returns_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}`
             : notDefault
               ? `Runs with the ${current} profile (${data.label ?? current}); default: ${data.default}${data.returns_at ? `. Back to ${data.returns_to} at ${new Date(data.returns_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}`
               : `Runs with the ${current} profile`
-        }${account?.account ? `\n${accountTitle(account)}` : ""}${usage ? `\n${usage}` : ""}`}
+        }${
+          // Who chose the account, when the line above does not say it all.
+          account?.account && (account.via || !split)
+            ? `\n${accountTitle(account)}`
+            : ""
+        }${usage ? `\n${usage}` : ""}`}
         aria-label={`${
           notDefault ? `Profile: ${current}` : "Run with another profile"
-        }${fiveHour !== null ? ` (5h usage ${fiveHour}%)` : ""}`}
+        }${launchTitle ? ` (${launchTitle})` : ""}${fiveHour !== null ? ` (5h usage ${fiveHour}%)` : ""}`}
         aria-haspopup="menu"
         onClick={open}
       >
         <Gauge size={14} aria-hidden="true" />
-        {accountShown && running ? (
-          running.account ? (
-            <span className="profile-chip-account">
-              <span className="profile-chip-agent">{running.agent} · </span>
-              {running.account}
-              {launchTag ? (
-                <span className="profile-chip-launch"> · {launchTag}</span>
-              ) : null}
-            </span>
-          ) : (
-            <span className="profile-chip-account">
-              {running.agent}
-              {launchTag ? (
-                <span className="profile-chip-launch"> · {launchTag}</span>
-              ) : null}
-            </span>
-          )
-        ) : label ? (
-          <ModelLabel label={label} />
-        ) : fiveHour !== null ? (
+        {fiveHour !== null ? (
           <span
             className="profile-chip-usage profile-menu-usage-pct"
             data-level={warnLevel(fiveHour)}
           >
             {fiveHour}%
+          </span>
+        ) : null}
+        {words ? (
+          <span className="profile-chip-account">
+            {"switching" in words ? (
+              words.switching
+            ) : (
+              <>
+                {words.agent ? (
+                  <span className="profile-chip-agent">
+                    {words.agent}
+                    {words.model || words.who ? " · " : ""}
+                  </span>
+                ) : null}
+                {words.model ? (
+                  <ModelLabel
+                    className="profile-chip-model"
+                    label={words.model}
+                  />
+                ) : null}
+                {words.model && words.who ? (
+                  <span className="profile-chip-sep"> · </span>
+                ) : null}
+                {words.who ? (
+                  <span className="profile-chip-who">{words.who}</span>
+                ) : null}
+              </>
+            )}
+          </span>
+        ) : null}
+        {launchTag ? (
+          <span className="profile-chip-launch" title={launchTitle}>
+            <ArrowLeftRight size={11} aria-hidden="true" />
           </span>
         ) : null}
       </button>

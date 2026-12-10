@@ -430,23 +430,6 @@ export function AgentHistoryDrawer({
       )?.label,
   );
   const connectionClient = useLiveConnectionClient();
-  const mobileProfileChip = mobile ? (
-    <ProfileChip
-      client={connectionClient}
-      paneId={pane.pane_id}
-      enabled={isConversationAgent(pane.agent)}
-      agentStatus={pane.agent_status}
-      compact={!!paneChat}
-      chatMode={!!paneChat}
-      onError={(message) =>
-        store.notify({
-          kind: "error",
-          message: "Profile switch refused",
-          detail: message,
-        })
-      }
-    />
-  ) : null;
   // Paused by a usage limit: said at the chat's end, with its buttons.
   const hasPaneChat = !!paneChat;
   const limitNotice = useMemo(
@@ -3074,6 +3057,28 @@ export function AgentHistoryDrawer({
   const chatAgentStatus = inConversation
     ? conversationAgentStatus(conversationState!.status)
     : pane.agent_status;
+  // The session's agent, model, account and launch profile in one chip:
+  // in a chat's header (the pane's toolbar has it over a terminal), and in
+  // a phone's inspector head.
+  const profileChip = (inChat: boolean) => (
+    <ProfileChip
+      client={connectionClient}
+      paneId={pane.pane_id}
+      enabled={isConversationAgent(pane.agent)}
+      agentStatus={inChat ? chatAgentStatus : pane.agent_status}
+      // A phone's chat says the model in its More menu.
+      showModel={inChat && !mobile}
+      compact={inChat && mobile}
+      chatMode={inChat}
+      onError={(message) =>
+        store.notify({
+          kind: "error",
+          message: "Profile switch refused",
+          detail: message,
+        })
+      }
+    />
+  );
   const chatWorking = chatAgentStatus.toLowerCase() === "working";
   // The foreground commands the turn waits on: in conversation mode those
   // its stream says run, else while the agent works.
@@ -4039,7 +4044,7 @@ export function AgentHistoryDrawer({
                 {pane.agent_status}
               </span>
               <CopyAge methods={CHAT_COPY_METHODS} />
-              {mobileProfileChip}
+              {mobile ? profileChip(false) : null}
               {chatViewToggle}
               <button
                 ref={searchToggleRef}
@@ -4251,8 +4256,12 @@ export function AgentHistoryDrawer({
               tasks={tasks}
               onOpenTasks={() => openTask(null)}
             />
-            {/* A phone's chat says it in its More menu. */}
-            {phoneChat ? null : (
+            {/* A Claude chat's one chip: model and account (its menu has
+                the rest), giving way to the name first. Another agent's:
+                the model it names; a phone's chat says it in More. */}
+            {paneChat && isConversationAgent(pane.agent) ? (
+              profileChip(true)
+            ) : phoneChat ? null : (
               <ModelChip
                 client={connectionClient}
                 paneId={pane.pane_id}
@@ -4262,7 +4271,6 @@ export function AgentHistoryDrawer({
             )}
             <div className="agent-history-actions">
               {phoneChat ? null : <ChatWorkHeader work={chatWork} />}
-              {paneChat ? mobileProfileChip : null}
               {paneChat ? (
                 <>
                   <AgentArtifactsMenu artifacts={artifacts} />
