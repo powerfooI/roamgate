@@ -931,7 +931,7 @@ async fn a_ranger_chats_threads_go_to_ranger_answered_with_its_own_tool() {
     assert!(
         prompted[0]
             .text
-            .ends_with("Answer in each thread, not in the chat: your `chat_thread_reply` tool.")
+            .ends_with("Answer in each thread: your `chat_thread_reply` tool. Then write nothing in the chat: it shows each call as its own row.")
     );
     assert!(!prompted[0].text.contains("roamgate-review"));
     let answered = service

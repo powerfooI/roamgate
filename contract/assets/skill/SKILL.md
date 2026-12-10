@@ -137,17 +137,15 @@ ID`, which finds its review.
    without `--comment` for work not tied to one thread.
 3. Answer every returned thread once:
    `roamgate-review --agent Claude reply --comment ID -- "Fixed in abc123: ..."`.
-   Say what you did. A reply to a thread whose last comment is yours is
-   refused: edit that comment instead (below).
+   Say what you did, then write nothing in the chat: it shows the reply
+   (and each Work change) as its own row. A reply to a thread whose last
+   comment is yours is refused: edit that comment instead (below).
 4. `roamgate-review --agent Claude update --message "Pushed the fixes"` when
    code changed, or `working --done` when it did not.
 
-Your chat with the user shows each answer you give in a thread (`reply`,
-`add`, `edit`) and each change to a Work item as a row of its own,
-linking to it: after one, write nothing about it in the chat, not even
-"I answered in the thread", "I filed an item" or "see the thread"; say
-there only what is in no thread or item, and nothing when that is all. Give each such call a
-description, a few plain words saying what it does, as for Bash:
+Give each call that answers a thread (`reply`, `add`, `edit`) or changes
+a Work item a description, a few plain words saying what it does, as for
+Bash (the chat's row shows it):
 `reply --comment ID --description "Answer the header bar question" -- TEXT`
 (`description` in the tools, and in a `work` call's JSON).
 

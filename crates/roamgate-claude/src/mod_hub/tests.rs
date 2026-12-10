@@ -232,6 +232,55 @@ async fn what_the_mod_says_of_its_session() {
 }
 
 #[tokio::test]
+async fn a_turn_that_repeats_its_thread_answer_in_the_chat_is_counted_and_logged() {
+    let logged: Arc<Mutex<Vec<(String, Value)>>> = Arc::default();
+    let sink = logged.clone();
+    let hub = ClaudeModHub::new(ClaudeModOptions {
+        now: Arc::new(|| 1_000_000),
+        sweep_ms: 3_600_000,
+        log: Some(Arc::new(move |message, fields| {
+            sink.lock().unwrap().push((message.to_owned(), fields))
+        })),
+        ..ClaudeModOptions::default()
+    });
+    hub.poll(poll_input()).await.unwrap();
+    let repeats = || {
+        logged
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(message, _)| message == "claude mod repeat after reply")
+            .map(|(_, fields)| fields.clone())
+            .collect::<Vec<_>>()
+    };
+    let complete = |extra: Value| {
+        let mut each = json!({"type": "turn_complete", "reason": "answer"});
+        each.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        hub.event(event(each, "c1")).unwrap();
+    };
+    // Nothing after the reply, or no number: not one.
+    complete(json!({}));
+    complete(json!({"repeat_after_reply": 0}));
+    complete(json!({"repeat_after_reply": "lots"}));
+    assert!(repeats().is_empty());
+    complete(json!({"repeat_after_reply": 420}));
+    complete(json!({"repeat_after_reply": 12}));
+    let seen = repeats();
+    assert_eq!(seen.len(), 2);
+    assert_eq!(
+        seen[0],
+        json!({"connection": "local", "pane": "w1-2", "session": "11111111-2222", "chars": 420, "count": 1})
+    );
+    assert_eq!(seen[1]["count"], 2);
+    assert_eq!(seen[1]["chars"], 12);
+    // Measured only: the pane goes idle as for any turn.
+    assert_eq!(hub.pane("local", "w1-2").unwrap()["status"], "idle");
+    hub.dispose();
+}
+
+#[tokio::test]
 async fn a_stop_holds_a_message_until_a_turn_starts() {
     let made = hub();
     let h = &made.hub;

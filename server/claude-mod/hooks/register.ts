@@ -15,6 +15,7 @@ import {
   type RoamgateTool,
   RULES_MARKER,
   RULES_SECTION_ID,
+  repeatAfterReply,
   reviewTarget,
   rulesSection,
   sameSubject,
@@ -103,6 +104,8 @@ let reminded = false;
  * session went idle) is that turn's to make, at its own end.
  */
 let turnsStarted = 0;
+/** The main loop's turn answered a thread (`review_reply`) without an error. */
+let repliedInTurn = false;
 /** Says the hello again at once (the rules are in now). */
 let helloNow: (() => Promise<void>) | null = null;
 /**
@@ -479,6 +482,8 @@ async function callTool(
       const item = untaskedItem(answer);
       if (item) untasked.set(item.id, now);
     }
+    if (tool.name === "review_reply" && agentId === undefined)
+      repliedInTurn = true;
     return { result: toolResultText(answer) };
   } catch (error) {
     if (error instanceof NotRunning) return { deny: error.message };
@@ -759,6 +764,19 @@ function checkAfterTurn($: EngineInterface, reason: string): void {
 }
 
 /**
+ * The chat text the turn wrote after answering a delivered comment in its
+ * thread (repeatAfterReply), for Roamgate to count; 0 when unreadable.
+ */
+async function repeatedChars($: EngineInterface): Promise<number> {
+  try {
+    return repeatAfterReply(await $.session.messages({ as: "api" }), toolName);
+  } catch (error) {
+    debug($, `turn not read for repeats: ${messageOf(error)}`);
+    return 0;
+  }
+}
+
+/**
  * The end-of-turn check: what Roamgate delivered to this session that it
  * left (unanswered threads, items still to triage), as the reason to go
  * on; null when nothing waits or Roamgate cannot tell. `endedMsAgo`: when
@@ -866,7 +884,10 @@ export const register: Register = (on) => {
   );
 
   on("turn.start", async ($, e, next) => {
-    if (e.agentId === undefined) turnsStarted++;
+    if (e.agentId === undefined) {
+      turnsStarted++;
+      repliedInTurn = false;
+    }
     if (e.agentId === undefined && client) {
       client.setSession(await $.session.id());
       client.report({ type: "turn_start" });
@@ -890,11 +911,14 @@ export const register: Register = (on) => {
       settleBlocked($);
       // With the usage after it, so Roamgate learns both at once.
       const usage = await usageOf($);
+      const repeated = repliedInTurn ? await repeatedChars($) : 0;
+      repliedInTurn = false;
       client?.report({
         type: "turn_complete",
         reason: e.reason,
         aborted: e.isAborted,
         ...usage,
+        ...(repeated ? { repeat_after_reply: repeated } : {}),
       });
       // Not awaited: a held message's submit waits for the next turn.
       client?.turnComplete();

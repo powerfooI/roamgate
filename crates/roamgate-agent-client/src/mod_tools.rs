@@ -593,7 +593,7 @@ pub fn rules_section(name: &dyn Fn(&str) -> String) -> String {
         ),
         String::new(),
         format!(
-            "- Review and chat comments: answer every thread once, in its thread, with {} (comment_id: the bracketed id; on a message of a thread, that message's id), saying what you did or changed. For a comment on your chat, the answer goes in the thread, not in the chat (one word there at most). Before long work on a thread, say so with {}.",
+            "- Review and chat comments: answer every thread once, in its thread, with {} (comment_id: the bracketed id; on a message of a thread, that message's id), saying what you did or changed. Then write nothing in the chat: it shows each reply, and each Work change, as its own row. Before long work on a thread, say so with {}.",
             name("review_reply"),
             name("review_working")
         ),
@@ -608,7 +608,7 @@ pub fn rules_section(name: &dyn Fn(&str) -> String) -> String {
             deferred.join(",")
         ),
         format!(
-            "- Your chat with the user shows each answer you give in a thread and each change to a Work item as a row of its own, with a link to it: after one, write nothing about it in the chat, not even \"I answered in the thread\", \"I filed an item\" or \"see the thread\"; say there only what is in no thread or item, and nothing when that is all. Give each such call ({}...) a description: a few plain words saying what it does (\"Answer the header bar question\", \"Move the Kokoro item to Verify\"), as for Bash.",
+            "- Give each call that answers a thread or changes a Work item ({}...) a description: a few plain words saying what it does (\"Answer the header bar question\", \"Move the Kokoro item to Verify\"), as for Bash.",
             described.join(", ")
         ),
         format!(

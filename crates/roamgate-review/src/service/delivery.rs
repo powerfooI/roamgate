@@ -4,6 +4,7 @@
 
 use std::time::Duration;
 
+use roamgate_agents::shared::agent_message::QUIET_AFTER;
 use serde_json::{Value, json};
 
 use super::{ReviewService, State, field, sends_by_itself};
@@ -775,7 +776,7 @@ impl ReviewService {
         } else if !due.is_empty() && effort {
             lines.push(String::new());
             lines.push(format!(
-                "These are threads on the effort's view (its ledger, plans and progress), not on code: read it with your effort_get tool when you need more. Answer each in its thread with {}, and say there what you did or changed.",
+                "These are threads on the effort's view (its ledger, plans and progress), not on code: read it with your effort_get tool when you need more. Answer each in its thread with {}, and say there what you did or changed. {QUIET_AFTER}",
                 how.reply
             ));
         } else if !due.is_empty() && work {
@@ -786,24 +787,24 @@ impl ReviewService {
             lines.push(String::new());
             lines.push(if triage {
                 format!(
-                    "The item is yours to sort: I added it as free text, and its title is only my text's first line. Triage it with {}: give it a clear short title, set its tags (it was given some from its words: add the missing ones, remove the wrong ones) and the state it is in (open, doing when you take it, you when it waits on me); the first new title you give it clears its needs_triage mark (needs_triage: false clears it when the title stays). When my text holds several tasks, keep one on this item and add each other one with {}, a title, tags and its part of my text each, linking them to this one with an `item` link (links: [{{\"kind\": \"item\", \"id\": \"{item}\"}}]). Take it or give it to another session as any item of yours. These are threads on a work item of the Work board, not on code: read the item with {} when you need more, and move it with {} as the work goes. Answer each in its thread with {}, and say there how you sorted it.",
+                    "The item is yours to sort: I added it as free text, and its title is only my text's first line. Triage it with {}: give it a clear short title, set its tags (it was given some from its words: add the missing ones, remove the wrong ones) and the state it is in (open, doing when you take it, you when it waits on me); the first new title you give it clears its needs_triage mark (needs_triage: false clears it when the title stays). When my text holds several tasks, keep one on this item and add each other one with {}, a title, tags and its part of my text each, linking them to this one with an `item` link (links: [{{\"kind\": \"item\", \"id\": \"{item}\"}}]). Take it or give it to another session as any item of yours. These are threads on a work item of the Work board, not on code: read the item with {} when you need more, and move it with {} as the work goes. Answer each in its thread with {}, and say there how you sorted it. {QUIET_AFTER}",
                     how.work_update, how.work_add, how.work_list, how.work_move, how.reply
                 )
             } else if todo {
                 format!(
-                    "The item is yours to do (it was added or reopened with you as its owner): take it with {} (state: doing, owner: your session, or the subagent you give it to), or give it to another session. These are threads on a work item of the Work board, not on code: read the item with {} when you need more, and move it with {} as the work goes. Answer each in its thread with {}, and say there what you did or changed.",
+                    "The item is yours to do (it was added or reopened with you as its owner): take it with {} (state: doing, owner: your session, or the subagent you give it to), or give it to another session. These are threads on a work item of the Work board, not on code: read the item with {} when you need more, and move it with {} as the work goes. Answer each in its thread with {}, and say there what you did or changed. {QUIET_AFTER}",
                     how.work_update, how.work_list, how.work_move, how.reply
                 )
             } else {
                 format!(
-                    "These are threads on a work item of the Work board, not on code: read the item with {} when you need more, and move it with {} as the work goes. Answer each in its thread with {}, and say there what you did or changed.",
+                    "These are threads on a work item of the Work board, not on code: read the item with {} when you need more, and move it with {} as the work goes. Answer each in its thread with {}, and say there what you did or changed. {QUIET_AFTER}",
                     how.work_list, how.work_move, how.reply
                 )
             });
         } else if !due.is_empty() && chat {
             lines.push(String::new());
             lines.push(format!(
-                "{} Answer each in its thread with {}, and say there what you did or changed. The thread is where the answer goes: do not repeat it in the chat, and write nothing there about it: no \"answered in the thread\"; say in the chat only what is in no thread, and nothing when that is all.",
+                "{} Answer each in its thread with {}, and say there what you did or changed. {QUIET_AFTER}",
                 if on_files {
                     "These are threads on our conversation; those on a file you changed are about its lines, as review comments on code are: make in the file the change they ask for."
                 } else {
@@ -814,7 +815,7 @@ impl ReviewService {
         } else if !due.is_empty() {
             lines.push(String::new());
             lines.push(format!(
-                "Before working on one, say so with {}; answer each with {}. My next comments come here the same way.",
+                "Before working on one, say so with {}; answer each with {}. {QUIET_AFTER} My next comments come here the same way.",
                 how.working, how.reply_changed
             ));
         }
@@ -1174,7 +1175,7 @@ impl ReviewService {
             "chat" => {
                 let ranger = host.chat_reply_how(target);
                 format!(
-                    "{}Answer in each thread, not in the chat: {}.",
+                    "{}Answer in each thread: {}. {QUIET_AFTER}",
                     if on_files {
                         "Those on a file you changed ask for a change in it. "
                     } else {
@@ -1184,10 +1185,10 @@ impl ReviewService {
                 )
             }
             "effort" => format!(
-                "Answer each, saying what you changed: {reply} ({working} first for long work). Read the view: your effort_get tool."
+                "Answer each, saying what you changed: {reply} ({working} first for long work). Read the view: your effort_get tool. {QUIET_AFTER}"
             ),
             "triage" => format!(
-                "Triage: {}; extra tasks: {}. Then {reply}.",
+                "Triage: {}; extra tasks: {}. Then {reply}. {QUIET_AFTER}",
                 work(
                     "work_update",
                     &if work_tools {
@@ -1210,7 +1211,7 @@ impl ReviewService {
                 )
             ),
             "todo" => format!(
-                "Take it: {}; or give it to another session. Answer: {reply}.",
+                "Take it: {}; or give it to another session. Answer: {reply}. {QUIET_AFTER}",
                 work(
                     "work_update",
                     &if work_tools {
@@ -1223,7 +1224,7 @@ impl ReviewService {
                 )
             ),
             "work" => format!(
-                "Answer: {reply}. Move the item: {} (or work_done, work_reopen).",
+                "Answer: {reply}. Move the item: {} (or work_done, work_reopen). {QUIET_AFTER}",
                 work(
                     "work_update",
                     &if work_tools {
@@ -1234,7 +1235,7 @@ impl ReviewService {
                 )
             ),
             _ => format!(
-                "Answer each, saying what you changed: {reply} ({working} first for long work)."
+                "Answer each, saying what you changed: {reply} ({working} first for long work). {QUIET_AFTER}"
             ),
         }
     }

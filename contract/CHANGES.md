@@ -6,6 +6,26 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.111
+
+inventory: 2ee601f0ccf5dad317af00259ffc5874e7413df6afd89d99ee20da977a33a87c
+
+Agents stop repeating a thread answer in the chat.
+
+- The closing line of each delivered prompt (review, chat, effort and
+  Work item comments, triage, an item to take, and another agent
+  session's message) ends with "Then write nothing in the chat: it shows
+  each call as its own row." (`QUIET_AFTER`); the chat's longer "do not
+  repeat it" sentence is that line now. Families: review, agents.
+- The Claude mod's rules state it once, next to `review_reply`; the
+  separate "Your chat with the user shows..." paragraph is cut to the
+  description rule. Family: claude.
+- agent socket `mod_event` `turn_complete` takes `repeat_after_reply`
+  (characters of chat text the turn wrote after a successful
+  `review_reply`, when a delivered comment started it): the server counts
+  it per session and logs `claude mod repeat after reply` (connection,
+  pane, session, chars, count). Measured only. Family: claude.
+
 ## 1.110
 
 inventory: 2ee601f0ccf5dad317af00259ffc5874e7413df6afd89d99ee20da977a33a87c

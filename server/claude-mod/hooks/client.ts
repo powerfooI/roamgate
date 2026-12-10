@@ -72,7 +72,13 @@ export type ModUsage = {
 
 export type ModEvent =
   | { type: "turn_start" }
-  | ({ type: "turn_complete"; reason: string; aborted: boolean } & ModUsage)
+  | ({
+      type: "turn_complete";
+      reason: string;
+      aborted: boolean;
+      /** Chat text written after answering a delivered comment's thread. */
+      repeat_after_reply?: number;
+    } & ModUsage)
   | { type: "blocked" }
   | { type: "unblocked" }
   | ({ type: "usage" } & ModUsage)

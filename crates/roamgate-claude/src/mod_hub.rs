@@ -239,6 +239,9 @@ struct State {
     /// The mod version each pane's session said it loaded (not kept in the
     /// file: a headless session says it again within minutes).
     modules: HashMap<String, String>,
+    /// Turns each session ended with chat text after answering a
+    /// delivered comment in its thread (`repeat_after_reply`): measured only.
+    repeats: HashMap<String, u64>,
     disposed: bool,
     save_pending: bool,
 }
@@ -1092,10 +1095,14 @@ impl ClaudeModHub {
         let mut change: Option<ClaudeModChange> = None;
         let mut wake = false;
         let mut bye_log: Option<Value> = None;
+        let mut repeat_log: Option<Value> = None;
         {
             let waiting = Self::pane_count(&state, &at).0;
             let State {
-                attachments, items, ..
+                attachments,
+                items,
+                repeats,
+                ..
             } = &mut *state;
             let attachment = attachments.get_mut(&at).expect("attached");
             attachment.last_seen = attachment.last_seen.max(now);
@@ -1119,6 +1126,27 @@ impl ClaudeModHub {
                         attachment.usage = Some(parse_mod_usage(&input.event, &iso(now)));
                     }
                     change = Some(ClaudeModChange::TurnComplete);
+                    let chars = input
+                        .event
+                        .get("repeat_after_reply")
+                        .and_then(Value::as_f64)
+                        .filter(|chars| chars.is_finite() && *chars >= 1.0);
+                    if let Some(chars) = chars {
+                        let session = if input.session_id.is_empty() {
+                            at.clone()
+                        } else {
+                            input.session_id.clone()
+                        };
+                        let count = repeats.entry(session.clone()).or_default();
+                        *count += 1;
+                        repeat_log = Some(json!({
+                            "connection": input.connection_id,
+                            "pane": input.pane_id,
+                            "session": session,
+                            "chars": chars.min(1e9) as u64,
+                            "count": *count,
+                        }));
+                    }
                 }
                 "blocked" => {
                     attachment.status = ClaudeModStatus::Blocked;
@@ -1199,6 +1227,9 @@ impl ClaudeModHub {
         }
         if let Some(fields) = bye_log {
             self.log("claude mod left", fields);
+        }
+        if let Some(fields) = repeat_log {
+            self.log("claude mod repeat after reply", fields);
         }
         if let Some(change) = change {
             self.changed(&input.connection_id, &input.pane_id, change);

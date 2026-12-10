@@ -204,6 +204,105 @@ test("turns and usage reach Roamgate", async ($, on) => {
   });
 });
 
+test("a turn that answers a delivered comment, then says it again in the chat, is reported", async ($, on) => {
+  const clock = mock.clock(on);
+  session(on);
+  registry(on);
+  const sent = roamgate(on, []);
+  on("turn.start", (_, e) => ({ turnId: e.turnId }));
+  on("turn.complete", (_, e) => ({ text: e.answer }));
+  const reply = (id: string) => ({
+    role: "assistant",
+    content: [
+      {
+        type: "tool_use",
+        id,
+        name: "mcp__roamgate__review_reply",
+        input: { comment_id: "1a2b3c4d", text: "Fixed" },
+      },
+    ],
+  });
+  const result = (id: string, is_error = false) => ({
+    role: "user",
+    content: [
+      { type: "tool_result", tool_use_id: id, content: "ok", is_error },
+      { type: "text", text: "<system-reminder>x</system-reminder>" },
+    ],
+  });
+  const said = (text: string) => ({
+    role: "assistant",
+    content: [{ type: "text", text }],
+  });
+  let messages: unknown[] = [];
+  on("session.messages", () => ({ value: messages }));
+  const turn = async (conversation: unknown[], id: string) => {
+    messages = conversation;
+    await $.turn.start({ text: "x", turnId: id });
+    await $.tool.call({
+      tool: "mcp__roamgate__review_reply",
+      comment_id: "1a2b3c4d",
+      text: "Fixed",
+    });
+    await $.turn.complete({
+      answer: "",
+      durationMs: 1,
+      isAborted: false,
+      turnId: id,
+      reason: "answer",
+    });
+    await clock.settle();
+  };
+  const delivered = {
+    role: "user",
+    content: [
+      {
+        type: "text",
+        text: "[Roamgate chat comment]\n- [1a2b3c4d] on your message:\n  Why?",
+      },
+    ],
+  };
+
+  await $.session.start(START);
+  // The answer repeated after the reply: its length.
+  await turn(
+    [
+      delivered,
+      reply("u1"),
+      result("u1"),
+      said("I answered: it was the cache."),
+    ],
+    "t1",
+  );
+  // Nothing after the reply; the reply failed; the user's own prompt.
+  await turn([delivered, said("Looking."), reply("u2"), result("u2")], "t2");
+  await turn(
+    [delivered, reply("u3"), result("u3", true), said("It failed.")],
+    "t3",
+  );
+  await turn(
+    [
+      { role: "user", content: "Answer it" },
+      reply("u4"),
+      result("u4"),
+      said("Done."),
+    ],
+    "t4",
+  );
+
+  const completed = sent
+    .filter((each) => each.command === "mod_event")
+    .map(
+      (each) => JSON.parse(String(each.body.event)) as Record<string, unknown>,
+    )
+    .filter((each) => each.type === "turn_complete");
+  expect(completed.map((each) => each.repeat_after_reply)).toEqual([
+    "I answered: it was the cache.".length,
+    undefined,
+    undefined,
+    undefined,
+  ]);
+});
+
 test("a claude -p run in the pane stays out of it", async ($, on) => {
   const clock = mock.clock(on);
   session(on, []);

@@ -1158,7 +1158,11 @@ and cwd as the client does, so the connection is resolved the same way
   (`held`) until the main loop's next `turn.complete`; another refusal is
   `failed` (dropped, logged).
 - `mod_event` reports `turn_start`, `turn_complete` (its reason, with the
-  model, context and plan windows of `$.session.usage()`), `blocked` (an
+  model, context and plan windows of `$.session.usage()`, and
+  `repeat_after_reply`: the characters of chat text written after a
+  successful `review_reply` in a turn a delivered comment started, which
+  the server counts per session and logs as `claude mod repeat after
+  reply`, measured only), `blocked` (an
   AskUserQuestion running, or a permission ask put to the person, Claude
   Code's `PermissionRequest`, unanswered for 2 s, until a hook answers it or
   the call ends; an ask auto mode's classifier settles asks nobody),

@@ -1019,7 +1019,7 @@ async fn a_session_with_the_rules_in_its_system_prompt_gets_the_short_line_alone
             "  Why `x`?".to_owned(),
             String::new(),
             format!(
-                "Answer each, saying what you changed: mcp__roamgate__review_reply comment_id={id} (mcp__roamgate__review_working comment_id={id} first for long work)."
+                "Answer each, saying what you changed: mcp__roamgate__review_reply comment_id={id} (mcp__roamgate__review_working comment_id={id} first for long work). Then write nothing in the chat: it shows each call as its own row."
             ),
         ]
         .join("\n")]
@@ -1049,7 +1049,7 @@ async fn an_agent_without_the_rules_gets_each_kind_in_full_once_the_short_line_a
     let prompts = d.prompts();
     assert!(!prompts[1].contains("A comment from me"));
     assert!(prompts[1].ends_with(&format!(
-        "Answer each, saying what you changed: ~/.cache/roamgate/bin/roamgate-review --session {review} --agent 'Claude' reply --comment {id} -- TEXT (~/.cache/roamgate/bin/roamgate-review --session {review} --agent 'Claude' working --comment {id} --message TEXT first for long work)."
+        "Answer each, saying what you changed: ~/.cache/roamgate/bin/roamgate-review --session {review} --agent 'Claude' reply --comment {id} -- TEXT (~/.cache/roamgate/bin/roamgate-review --session {review} --agent 'Claude' working --comment {id} --message TEXT first for long work). Then write nothing in the chat: it shows each call as its own row."
     )));
     // Shorter by most of the paragraph.
     assert!(prompts[1].len() < prompts[0].len());
@@ -1098,7 +1098,7 @@ async fn a_chats_short_line_says_the_thread_is_where_the_answer_goes() {
     let prompt = d.prompts()[0].clone();
     assert!(prompt.starts_with("[Roamgate chat comment]\n"));
     let ending = regex::Regex::new(
-        r"Answer in each thread, not in the chat: mcp__roamgate__review_reply comment_id=[0-9a-f]{8}\.$",
+        r"Answer in each thread: mcp__roamgate__review_reply comment_id=[0-9a-f]{8}\. Then write nothing in the chat: it shows each call as its own row\.$",
     )
     .unwrap();
     assert!(ending.is_match(&prompt), "{prompt}");

@@ -108,6 +108,26 @@ steps:
               ],
           },
       }
+  # Its closing line: the chat shows the reply, so nothing repeats it there.
+  - herdr_calls:
+      {
+        method: agent.prompt,
+        min: 1,
+        within_ms: 5000,
+        calls:
+          {
+            $contains:
+              [
+                {
+                  params:
+                    {
+                      target: "w1:p1",
+                      text: "{{contains:Then write nothing in the chat: it shows each call as its own row.}}",
+                    },
+                },
+              ],
+          },
+      }
   - agent: working
     body:
       {

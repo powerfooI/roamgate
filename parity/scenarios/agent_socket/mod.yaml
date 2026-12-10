@@ -54,6 +54,17 @@ steps:
       }
     expect: { status: 200 }
     golden: event-start
+  # A turn that said its thread answer again in the chat: logged, measured
+  # only; the event reads as any turn's end.
+  - agent: mod_event
+    body:
+      {
+        pane: "w1:p1",
+        session: 11111111-2222-4333-8444-555555555555,
+        client: c1,
+        event: '{"type": "turn_complete", "reason": "answer", "repeat_after_reply": 420}',
+      }
+    expect: { status: 200, json: { ok: true, known: true } }
   - agent: mod_poll
     no_wait: poll
     body:
