@@ -805,7 +805,8 @@ export function ConfigurationDialog({
                   <span className="config-item-copy">
                     <strong>Android app settings</strong>
                     <span>
-                      Server, password, language, the dictation bubble, notifications and letting agents test apps
+                      Server, password, language, the dictation bubble,
+                      notifications and letting agents test apps
                     </span>
                   </span>
                   <ChevronRight size={15} />

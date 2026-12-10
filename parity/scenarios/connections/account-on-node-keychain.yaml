@@ -120,7 +120,11 @@ steps:
   - expect_log: { contains: ["node link up"] }
   - advance: 60000
   - expect_log:
-      contains: ["mac: claude/work: its sign-in given there", "Claude Code-credentials now holds work's sign-in"]
+      contains:
+        [
+          "mac: claude/work: its sign-in given there",
+          "Claude Code-credentials now holds work's sign-in",
+        ]
       within_ms: 20000
   # No ssh command of its own: the node ran it.
   - fake_calls: { program: ssh, argv_match: "node accounts", count: 0 }
@@ -143,7 +147,8 @@ steps:
   - advance: 60000
   - advance: 60000
   - expect_log:
-      contains: ["mac: claude/work: the newer sign-in an agent made there taken here"]
+      contains:
+        ["mac: claude/work: the newer sign-in an agent made there taken here"]
       within_ms: 20000
   - assert_file:
       path: .config/roamgate/accounts/claude/work/.credentials.json

@@ -29,8 +29,7 @@ steps:
     headers: { sec-fetch-site: cross-site, sec-fetch-dest: empty }
     expect: { status: 401 }
   - http: GET /api/file/download?workspace_id=w1&scope=filesystem&path=/etc/hostname
-    headers:
-      { sec-fetch-site: cross-site, origin: "https://attacker.example" }
+    headers: { sec-fetch-site: cross-site, origin: "https://attacker.example" }
     expect: { status: 401 }
   - http: GET /
     headers: { accept: text/html, sec-fetch-site: none }

@@ -1,5 +1,5 @@
 {
-  "description": "The account chain's return after a reset (roamgate_accounts::chain::return_move): where something the chain moved to `current` goes back to. Its own format, replayed by the tests of crates/roamgate-accounts/src/chain.rs. Each case: the chain's lines and choices, its members in chain order (times in minutes from now: `read_ago`, a window's `resets_in`, absent when it has no reset), the account it is on, `since_ago` (minutes since the chain moved it there, null: unknown), `today` (0 Sunday), and the `result`: `{to, reading}`, or null when it stays.",
+  "description": "Not in the call format: the account chain's return after a reset (roamgate_accounts::chain::return_move): where something the chain moved to `current` goes back to. Replayed by the tests of crates/roamgate-accounts/src/chain.rs. Each case: the chain's lines and choices, its members in chain order (times in minutes from now: `read_ago`, a window's `resets_in`, absent when it has no reset), the account it is on, `since_ago` (minutes since the chain moved it there, null: unknown), `today` (0 Sunday), and the `result`: `{to, reading}`, or null when it stays.",
   "cases": [
     {
       "name": "back on the first account once its 5-hour window has reset",

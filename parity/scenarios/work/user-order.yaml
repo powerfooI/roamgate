@@ -20,7 +20,17 @@ steps:
   - call: bridge.work.list
     params: { state: open }
     reply:
-      { items: { $contains: [{ id: "${c}", rank: V }, { id: "${a}", rank: "{{absent}}" }, { id: "${b}" }] } }
+      {
+        items:
+          {
+            $contains:
+              [
+                { id: "${c}", rank: V },
+                { id: "${a}", rank: "{{absent}}" },
+                { id: "${b}" },
+              ],
+          },
+      }
   - call: bridge.work.update
     params: { item: "${a}", position: { before: "${c}" } }
     reply: { item: { id: "${a}", rank: F } }
@@ -29,7 +39,8 @@ steps:
     reply: { item: { id: "${b}", rank: "{{string}}" } }
   - call: bridge.work.list
     params: { state: open }
-    reply: { items: { $contains: [{ id: "${a}" }, { id: "${b}" }, { id: "${c}" }] } }
+    reply:
+      { items: { $contains: [{ id: "${a}" }, { id: "${b}" }, { id: "${c}" }] } }
   - call: bridge.work.board
     reply: { items: { $contains: [{ id: "${a}", rank: F }] } }
   - call: bridge.work.update
@@ -46,7 +57,12 @@ steps:
     params: { item: "${b}", position: { before: "${a}" } }
     error: { message: "{{contains:Done keeps}}" }
   - agent: work
-    body: { tool: work_update, agent: Claude, params: '{"item": "${b}", "position": "bottom"}' }
+    body:
+      {
+        tool: work_update,
+        agent: Claude,
+        params: '{"item": "${b}", "position": "bottom"}',
+      }
     expect:
       status: 200
       json: { result: { item: { id: "${b}" } } }

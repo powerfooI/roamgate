@@ -193,7 +193,9 @@ The request:
       "id": "work",
       "fingerprint": "0123456789abcdef",
       "freshness": 1767229200000,
-      "login": { "claudeAiOauth": { "refreshToken": "...", "expiresAt": 1767229200000 } },
+      "login": {
+        "claudeAiOauth": { "refreshToken": "...", "expiresAt": 1767229200000 }
+      },
       "identity": { "accountUuid": "..." }
     }
   ],

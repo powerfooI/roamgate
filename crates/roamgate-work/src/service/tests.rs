@@ -2090,7 +2090,8 @@ async fn an_item_nobody_owns_is_the_project_s_coordinator_s_told_of_it_as_a_revi
         service.owner_pane(&orphan.id, "desktop").await.as_deref(),
         Some("w35:p1")
     );
-    // An owner whose pane is gone keeps the item.
+    // An owner whose pane is gone can never run again: the coordinator its
+    // comments go to takes the item.
     assert_eq!(
         service
             .read(|store| store.item(&orphan.id).cloned())
@@ -2098,7 +2099,7 @@ async fn an_item_nobody_owns_is_the_project_s_coordinator_s_told_of_it_as_a_revi
             .owner
             .unwrap()
             .session,
-        "desktop/w9:p1"
+        "desktop/w35:p1"
     );
     kit.fake.panes.as_ref().unwrap().lock().unwrap().clear();
     assert_eq!(service.owner_pane(&orphan.id, "desktop").await, None);

@@ -7,7 +7,12 @@ steps:
     params: { title: Demux and decode, state: doing }
     save: { feature: /result/item/id }
   - call: bridge.work.add
-    params: { title: Port the parser, state: done, links: [{ kind: part, id: "${feature}" }] }
+    params:
+      {
+        title: Port the parser,
+        state: done,
+        links: [{ kind: part, id: "${feature}" }],
+      }
     reply: { item: { links: [{ kind: part, id: "${feature}" }] } }
     save: { parser: /result/item/id }
   - call: bridge.work.add
@@ -20,7 +25,8 @@ steps:
       }
     save: { codec: /result/item/id }
   - call: bridge.work.add
-    params: { title: Audio decoder port, links: [{ kind: item, id: "${feature}" }] }
+    params:
+      { title: Audio decoder port, links: [{ kind: item, id: "${feature}" }] }
     save: { audio: /result/item/id }
   - call: bridge.work.add
     params: { title: Nowhere, links: [{ kind: part, id: 0123456789abcdef }] }
@@ -57,7 +63,8 @@ steps:
           {
             item:
               {
-                needs: [{ id: "${feature}", title: Demux and decode, state: doing }],
+                needs:
+                  [{ id: "${feature}", title: Demux and decode, state: doing }],
                 blocked: true,
               },
           }
@@ -75,7 +82,8 @@ steps:
           {
             item:
               {
-                part_of: [{ id: "${feature}", title: Demux and decode, state: doing }],
+                part_of:
+                  [{ id: "${feature}", title: Demux and decode, state: doing }],
               },
           }
   - agent: work

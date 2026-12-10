@@ -73,7 +73,10 @@ steps:
   - call: agent_profile.launch
     connection_id: remote
     params: { pane_id: p1, profile: Work }
-    error: { message: "{{contains:Roamgate's node is not installed on remote-host}}" }
+    error:
+      {
+        message: "{{contains:Roamgate's node is not installed on remote-host}}",
+      }
   - assert_absent: "${ROOT}/remote-home/.config/roamgate/accounts"
   # The node the deploy installs: this build, under the host's HOME.
   - sh: mkdir -p "$D" && ln -s "$B" "$D/roamgate"
