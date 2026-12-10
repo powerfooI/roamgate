@@ -97,12 +97,15 @@
   /* The diff's code font (Pierre draws with it) and its reading column:
      each side of a split diff, or a unified one, is that many columns of
      code wide at most, plus its gutter (line numbers, markers), centred in
-     the view. Measured in the code font's ch, so it follows its size. */
+     the view. Measured in the code font's ch, so it follows its size.
+     A split diff's two sides are 100 columns each (rustfmt's width): at
+     120 the pair was 258ch, about 2010px, and on a 2560px screen at 125%
+     (2048px) it filled the view edge to edge, not centred at all. */
   --diff-code-font:
     "SF Mono", Monaco, Consolas, "Ubuntu Mono", "Liberation Mono",
     "Courier New", monospace;
   --diff-code-font-size: 13px;
-  --diff-split-columns: 120;
+  --diff-split-columns: 100;
   --diff-unified-columns: 140;
   --diff-gutter-columns: 9;
 }
