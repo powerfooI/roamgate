@@ -102,7 +102,6 @@ import {
   TASK_NOTIFICATION_ACTIVATE_EVENT,
   useStoreSelector,
 } from "../store";
-import { shortcutLabel } from "../shortcutPreferences";
 import { useSystemBack } from "../systemBack";
 import { useInspectorCommands } from "../useInspectorCommands";
 import { formatUiDateTime } from "../uiLocale";
@@ -153,6 +152,7 @@ import { peekReviewDraft } from "../reviewDrafts";
 import { queuedByItem } from "../nodeOffline";
 import { useNodeOutbox } from "../useNodeOutbox";
 import { CopyAge } from "./NodeHomeStatus";
+import { copyTextWithFeedback } from "../copyText";
 import {
   useWorkDraftItems,
   workAddDraft,
@@ -211,6 +211,28 @@ import "./WorkBoard.css";
 const NO_ITEMS: WorkItem[] = [];
 const NO_PROJECTS: WorkProject[] = [];
 const NO_MORE: readonly ReviewMenuItem[] = [];
+
+/**
+ * How the board's items become done by themselves, for the Done column's
+ * note and the More menu: a commit reaching the project's branch, or the
+ * deployed build holding it (every project's board shows the build's).
+ */
+export function workDoneRule(
+  project: Pick<WorkProject, "done"> | undefined,
+  deployed: string | null | undefined,
+): { label: string; note: string; sha?: string } | null {
+  if (project?.done.kind === "branch")
+    return {
+      label: `Done: a commit on ${project.done.branch}`,
+      note: `Items whose commit reaches ${project.done.branch} in ${project.done.root} are done.`,
+    };
+  if (!deployed) return null;
+  return {
+    label: `Deployed build ${deployed.slice(0, 10)}`,
+    note: `Deployed build ${deployed.slice(0, 10)}: items whose commit it holds are done.`,
+    sha: deployed,
+  };
+}
 /** How long Undo stays after an item is marked done from the board. */
 export const WORK_UNDO_MS = 10_000;
 /** How long an item's position shows after a swipe to another one. */
@@ -1677,6 +1699,15 @@ export function useWorkMode({
   );
 
   const deployed = data?.deployed;
+  const doneRule = useMemo(
+    () =>
+      workDoneRule(
+        projects.find((each) => each.id === scope),
+        deployed,
+      ),
+    [projects, scope, deployed],
+  );
+  const doneNote = doneRule?.note;
   const inner = adding || !!detailItem;
   const scopeTitle = scope
     ? `${projectName(scope)}${workspace && ownProject?.id === scope ? `: the project of ${workspace.label}` : ""}`
@@ -1802,9 +1833,35 @@ export function useWorkMode({
             },
           ]
         : [];
-    return cards.length || views.length ? [...cards, ...views] : NO_MORE;
+    const sha = doneRule?.sha;
+    const done: ReviewMenuItem[] =
+      doneRule && !inner
+        ? [
+            {
+              label: doneRule.label,
+              title: sha
+                ? `${doneRule.note} Click to copy its commit.`
+                : doneRule.note,
+              disabled: !sha,
+              onSelect: () => {
+                if (sha) void copyTextWithFeedback(sha);
+              },
+            },
+          ]
+        : [];
+    const all = [...cards, ...views, ...done];
+    return all.length ? all : NO_MORE;
     // setLayout and setShowLinks keep what they set: only their values count.
-  }, [listShown, cardAt, cardTotal, mobile, inner, layout, showLinks]);
+  }, [
+    listShown,
+    cardAt,
+    cardTotal,
+    mobile,
+    inner,
+    layout,
+    showLinks,
+    doneRule,
+  ]);
   /** Switch workspace: the page's list (a phone's) or its sidebar. */
   const switchWorkspace = useCallback(() => {
     switchedAt.current = Date.now();
@@ -2270,6 +2327,9 @@ export function useWorkMode({
                       title={WORK_STATE_TITLE[state]}
                       count={inColumn.length}
                       folded={isFolded}
+                      {...(state === "done" && doneNote
+                        ? { note: doneNote }
+                        : {})}
                       onToggle={() => toggleFold(state)}
                       className={` is-${state}${focus === state ? " is-focused-column" : ""}${width ? " has-width" : ""}${drag?.over === state ? " is-drop-target" : ""}${drag?.item.state === state ? " is-drop-source" : ""}`}
                       data={{ "data-work-column": state }}
@@ -2373,21 +2433,6 @@ export function useWorkMode({
                 <small>{WORK_STATE_TITLE[drag.over]}</small>
               ) : null}
             </div>
-          ) : null}
-          {deployed ? (
-            <p className="assistant-hint work-deployed">
-              Deployed build {deployed.slice(0, 10)}: items whose commit it
-              holds are done.
-            </p>
-          ) : null}
-          {!mobile ? (
-            <p className="assistant-hint mr-reviews-keys">
-              j/k move · h/l columns · Enter open · c comment · s state (or drag
-              a card to a column) · t tags · o the agent's work · dd done · a
-              add · za fold · zf focus a column ·{" "}
-              {shortcutLabel("panes.search")} another workspace's board · /
-              search (#tag) · [ ] Reviews · ? all keys
-            </p>
           ) : null}
         </>
       )}

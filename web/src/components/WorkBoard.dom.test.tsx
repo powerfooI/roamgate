@@ -885,6 +885,52 @@ if (
     }
   });
 
+  test("no footer under the columns: how items get done is the Done column's note and a More entry (the deployed build's, copied from there); the keys are in ? alone", async () => {
+    localStorage.clear();
+    sessionStorage.clear();
+    const view = await mount({ inHeader: true });
+    try {
+      expect(view.panel.querySelector(".work-deployed")).toBeNull();
+      expect(view.panel.textContent).not.toContain("j/k move");
+      // gst2's items are done on its branch.
+      const note =
+        "Items whose commit reaches main in /home/me/gstreamer/2.0 are done.";
+      const done = view.panel.querySelector<HTMLElement>(
+        '[data-work-column="done"] > .mr-reviews-lane-title',
+      )!;
+      expect(done.getAttribute("aria-description")).toBe(note);
+      expect(done.title).toContain(note);
+      expect(done.querySelector(".mr-reviews-lane-note")).not.toBeNull();
+      const open = view.panel.querySelector(
+        '[data-work-column="open"] > .mr-reviews-lane-title',
+      )!;
+      expect(open.hasAttribute("aria-description")).toBe(false);
+      expect(open.querySelector(".mr-reviews-lane-note")).toBeNull();
+      expect(view.moreItems()?.map((each) => each.label)).toEqual([
+        "Done: a commit on main",
+      ]);
+      // The wide pane keeps its Keys button beside More.
+      expect(
+        view.header.querySelector('button[aria-label="Keys (?)"]'),
+      ).not.toBeNull();
+    } finally {
+      await view.unmount();
+    }
+    const { workDoneRule } = await import("./WorkBoard");
+    expect(
+      workDoneRule({ done: { kind: "deployed" } }, "d598b23db5e0c13536"),
+    ).toEqual({
+      label: "Deployed build d598b23db5",
+      note: "Deployed build d598b23db5: items whose commit it holds are done.",
+      sha: "d598b23db5e0c13536",
+    });
+    // Every project's board: the deployed build's rule.
+    expect(workDoneRule(undefined, "d598b23db5e0c13536")?.sha).toBe(
+      "d598b23db5e0c13536",
+    );
+    expect(workDoneRule({ done: { kind: "deployed" } }, undefined)).toBeNull();
+  });
+
   test("? shows the Work keys in the shortcut help: searched by keys and words, Enter or a click runs one on the board, Esc closes only the help", async () => {
     localStorage.clear();
     calls.length = 0;
@@ -2631,6 +2677,7 @@ if (
         "Next card",
         "By feature",
         "Show links",
+        "Done: a commit on main",
         "Read again",
         "Keys",
       ]);

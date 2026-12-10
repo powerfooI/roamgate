@@ -2105,22 +2105,26 @@ export function MrReviewsPanel({
   const workCards = work.more;
   const workMore = useMemo(
     () =>
-      mobile && mode === "work"
-        ? [
-            ...workCards,
-            {
-              label: "Read again",
-              hint: "r",
-              onSelect: () => reloadWork.current(),
-            },
-            {
-              label: "Keys",
-              hint: "?",
-              checked: helpOpen,
-              onSelect: () => setHelpOpen((open) => !open),
-            },
-          ]
-        : null,
+      mode !== "work"
+        ? null
+        : mobile
+          ? [
+              ...workCards,
+              {
+                label: "Read again",
+                hint: "r",
+                onSelect: () => reloadWork.current(),
+              },
+              {
+                label: "Keys",
+                hint: "?",
+                checked: helpOpen,
+                onSelect: () => setHelpOpen((open) => !open),
+              },
+            ]
+          : workCards.length
+            ? workCards
+            : null,
     [mobile, mode, helpOpen, workCards],
   );
   const moreInInspector = useInspectorMoreItems(workMore);
@@ -3856,18 +3860,18 @@ export function MrReviewsPanel({
             </button>
           </>
         )}
-        {workMore ? (
+        {workMore && !moreInInspector ? (
           // A phone's head keeps its room for add and previous/next: the
-          // rest is behind one button, the inspector's More when in it.
-          moreInInspector ? null : (
-            <ReviewMenu
-              className="work-head-more"
-              title="More: read again, keys"
-              label={<EllipsisVertical size={16} aria-label="More" />}
-              items={workMore}
-            />
-          )
-        ) : (
+          // rest is behind one button, the inspector's More when in it
+          // (on a wide pane, the deployed build).
+          <ReviewMenu
+            className="work-head-more"
+            title={mobile ? "More: read again, keys" : "More"}
+            label={<EllipsisVertical size={16} aria-label="More" />}
+            items={workMore}
+          />
+        ) : null}
+        {mobile && mode === "work" ? null : (
           <button
             type="button"
             className="assistant-icon-button"

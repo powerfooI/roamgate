@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight, Info } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
 
 /**
@@ -17,6 +17,7 @@ export function FoldLane({
   data,
   style,
   before,
+  note,
   children,
 }: {
   title: string;
@@ -30,6 +31,8 @@ export function FoldLane({
   style?: CSSProperties;
   /** Drawn before the title (a column's own buttons). */
   before?: ReactNode;
+  /** About the lane (how the Work board's items get done): a small info icon, the tooltip. */
+  note?: string;
   children?: ReactNode;
 }) {
   return (
@@ -45,12 +48,16 @@ export function FoldLane({
         type="button"
         className="mr-reviews-lane-title"
         aria-expanded={!folded}
-        title={`${folded ? "Expand" : "Fold"} ${title} (za)`}
+        title={`${folded ? "Expand" : "Fold"} ${title} (za)${note ? `\n${note}` : ""}`}
+        aria-description={note}
         onClick={onToggle}
       >
         {folded ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
         {title}
         <span>{count}</span>
+        {note ? (
+          <Info size={11} className="mr-reviews-lane-note" aria-hidden="true" />
+        ) : null}
       </button>
       {folded ? null : children}
     </div>
