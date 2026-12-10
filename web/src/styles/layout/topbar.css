@@ -25,6 +25,7 @@
 
 .topbar-actions {
   justify-self: end;
+  gap: 8px;
 }
 
 .topbar-command-group {
@@ -93,6 +94,19 @@
   flex: 0 0 auto;
 }
 
+.topbar-activity .topbar-button,
+.topbar-shortcuts {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.topbar-activity .topbar-button > svg {
+  width: 15px;
+  height: 15px;
+}
+
 .assistant-entry {
   display: inline-flex;
   align-items: center;
@@ -121,9 +135,27 @@
   border-color: transparent;
 }
 
-.topbar-command-group .topbar-button.is-active {
+.topbar-command-group .topbar-button:is(.is-active, [aria-expanded="true"]) {
   border-color: var(--topbar-control-active-border);
   background: var(--topbar-control-active-bg);
+}
+
+@media (max-width: 680px) {
+  .topbar-activity .topbar-button {
+    justify-content: center;
+    width: 30px;
+    padding: 0;
+  }
+
+  .topbar-action-label {
+    display: none;
+  }
+
+  .topbar-activity .assistant-entry-running {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+  }
 }
 
 .view-switcher {
