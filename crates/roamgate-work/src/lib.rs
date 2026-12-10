@@ -8,6 +8,7 @@
 pub mod db;
 pub mod deployed;
 pub mod import;
+pub mod mirror;
 pub mod model;
 pub mod rpc;
 pub mod service;

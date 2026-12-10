@@ -32,7 +32,7 @@ impl ReviewService {
 
     /// As assertAgentAllowed, asking GitLab first when it has not answered.
     pub(crate) async fn allow_agent(&self, id: &str, writer: &str) -> ReviewResult<()> {
-        if writer == REVIEW_USER {
+        if crate::model::is_person(writer) {
             return Ok(());
         }
         let needs = {

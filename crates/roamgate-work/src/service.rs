@@ -272,6 +272,17 @@ pub trait WorkReviews: Send + Sync {
         author: &str,
         text: &str,
     ) -> BoxFuture<'_, WorkResult<ReviewThread>>;
+    /// An answer in a thread (its id or one of its comments'), by an
+    /// author (an agent's name, the user, or a mirrored collaborator).
+    fn reply(
+        &self,
+        _session_id: &str,
+        _comment_id: &str,
+        _author: &str,
+        _text: &str,
+    ) -> BoxFuture<'_, WorkResult<ReviewThread>> {
+        Box::pin(async { Err(WorkError::other("replies are not served here")) })
+    }
     /// Deletes a comment (its thread, when the first): the id deleted and
     /// the thread left, if any.
     fn delete_comment(
@@ -739,7 +750,7 @@ impl WorkService {
         self.deps().publish(push);
     }
 
-    fn reviews(&self) -> WorkResult<&dyn WorkReviews> {
+    pub(crate) fn reviews(&self) -> WorkResult<&dyn WorkReviews> {
         self.deps()
             .reviews()
             .ok_or_else(|| WorkError::with("reviews are unavailable", "unavailable"))

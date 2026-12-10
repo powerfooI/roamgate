@@ -17,6 +17,10 @@
 //!   `work.panes`, `work.workspaces`, `agents.addresses`,
 //!   `connections.list`, `history.changed`, `history.work_changed`.
 //! - Pushes: `{work: push}` to every page.
+//! - `bridge.work.mirror.*`: the board mirrored to GitHub issues
+//!   (roamgate_work::mirror), only where the board runs; each change of an
+//!   item mirrors its project again a minute later, and the mirrored
+//!   projects' new GitHub comments are read every few minutes.
 //! - `bridge.work.share.*`: the board shared on the share site
 //!   (roamgate_work::share), only where the board runs; each change of an
 //!   item (a push, `questions_seen`) may publish its project's board again.
@@ -33,6 +37,8 @@ use roamgate_base::paths::DataContext;
 use roamgate_channel::family::{CoreFamily, FamilyContext, Reply};
 use roamgate_channel::peer::{BoxFuture as PeerFuture, IncomingCall};
 use roamgate_channel::protocol::{Push, RpcError};
+use roamgate_work::mirror::gh::ProcessGh;
+use roamgate_work::mirror::{GitHubMirror, MIRROR_POLL};
 use roamgate_work::service::{
     BoxFuture, GitRead, OwnerRoute, Pane, WorkDeps, WorkReviews, WorkService, Workspace,
 };
@@ -65,6 +71,8 @@ struct Board {
     deps: Arc<ReverseDeps>,
     /// Its sharing on the share site (roamgate_work::share).
     share: WorkShare,
+    /// Its mirror to GitHub issues (roamgate_work::mirror).
+    mirror: GitHubMirror,
 }
 
 fn logger(cx: &FamilyContext) -> Logger {
@@ -97,6 +105,8 @@ struct ReverseDeps {
     logger: Logger,
     /// The board's sharing, told each change of an item.
     share: OnceLock<WorkShare>,
+    /// The board's GitHub mirror, told each change of an item.
+    mirror: OnceLock<GitHubMirror>,
 }
 
 impl ReverseDeps {
@@ -254,6 +264,17 @@ impl WorkReviews for ReverseDeps {
         Box::pin(async move { thread_of(self.review("edit_comment", args).await?) })
     }
 
+    fn reply(
+        &self,
+        session_id: &str,
+        comment_id: &str,
+        author: &str,
+        text: &str,
+    ) -> BoxFuture<'_, WorkResult<ReviewThread>> {
+        let args = json!({"session_id": session_id, "comment_id": comment_id, "author": author, "text": text});
+        Box::pin(async move { thread_of(self.review("reply", args).await?) })
+    }
+
     fn delete_comment(
         &self,
         session_id: &str,
@@ -280,6 +301,9 @@ impl WorkDeps for ReverseDeps {
         }
         if let Some(share) = self.share.get() {
             share.changed(push.item.as_deref());
+        }
+        if let Some(mirror) = self.mirror.get() {
+            mirror.changed(push.item.as_deref());
         }
         self.cx.push(Push {
             message: json!({ "work": push }),
@@ -492,6 +516,7 @@ fn board(cx: &FamilyContext, owned: bool) -> Result<Board, WorkError> {
         checkout: OnceLock::new(),
         logger: logger(cx),
         share: OnceLock::new(),
+        mirror: OnceLock::new(),
     });
     let context = DataContext::from_env(&ProcessEnv);
     let directory = work_directory(&ProcessEnv, &context.data_root());
@@ -531,17 +556,25 @@ fn board(cx: &FamilyContext, owned: bool) -> Result<Board, WorkError> {
     let service = WorkService::new(store, deps.clone(), cx.clock.clone());
     let share = WorkShare::new(
         service.clone(),
-        directory,
+        directory.clone(),
         DataContext::from_env(&ProcessEnv),
         Arc::new(ProcessShare::from_env(&ProcessEnv)),
     );
+    let mirror = GitHubMirror::new(
+        service.clone(),
+        directory,
+        DataContext::from_env(&ProcessEnv),
+        Arc::new(ProcessGh::default()),
+    );
     if owned {
         let _ = deps.share.set(share.clone());
+        let _ = deps.mirror.set(mirror.clone());
     }
     Ok(Board {
         service,
         deps,
         share,
+        mirror,
     })
 }
 
@@ -597,6 +630,7 @@ impl CoreFamily for WorkFamily {
                 };
                 board.deps.ensure_checkout().await;
                 board.service.start();
+                board.mirror.start_polling(MIRROR_POLL);
                 return internal(&board, op, params).await;
             }
             // A page's call on an item's review: the review family's, on
@@ -616,6 +650,19 @@ impl CoreFamily for WorkFamily {
                         Default::default(),
                     )
                     .await;
+            }
+            // The board's GitHub mirror writes its settings and runs `gh`:
+            // only where the board runs.
+            if method.starts_with("bridge.work.mirror.") {
+                let Some(board) = running else {
+                    return Err(RpcError::new("the work family is not served here"));
+                };
+                board.mirror.start_polling(MIRROR_POLL);
+                return board
+                    .mirror
+                    .rpc(method, &params_of(params))
+                    .await
+                    .map_err(|error| RpcError::new(error.message));
             }
             // The board's sharing writes its settings and runs `share`:
             // only where the board runs.
@@ -669,6 +716,7 @@ impl CoreFamily for WorkFamily {
         let mut running = self.running.lock().unwrap();
         if let Some(previous) = running.take() {
             previous.service.stop();
+            previous.mirror.stop();
         }
         let mut failed = self.failed.lock().unwrap();
         *failed = None;
@@ -787,6 +835,7 @@ async fn internal(board: &Board, op: &str, params: &Value) -> Result<Value, RpcE
             service.questions_seen(item, &threads).map_err(tool_error)?;
             // A comment, an answer: the shared board shows the threads.
             board.share.changed(Some(item));
+            board.mirror.changed(Some(item));
             Ok(json!({"ok": true}))
         }
         "owner_route" => {

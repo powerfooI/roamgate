@@ -17,6 +17,16 @@ use serde_json::{Map, Value};
 /// The user is `you`; an agent signs with its own name.
 pub const REVIEW_USER: &str = "you";
 
+/// A collaborator's comment brought in by the Work board's GitHub mirror
+/// is signed `github:<login>`.
+pub use roamgate_work::model::{MIRROR_AUTHOR_PREFIX, is_mirrored_person};
+
+/// A person's comment, the user's or a mirrored collaborator's: it reaches
+/// the agent as the user's do, and the agent answers it.
+pub fn is_person(author: &str) -> bool {
+    author == REVIEW_USER || is_mirrored_person(author)
+}
+
 /// Whether two authors are the same writer. Agent names are matched without
 /// regard to case (a session registered as "claude" answers as "Claude");
 /// no agent may be named `you` in any case, so the user never matches one.
@@ -673,7 +683,7 @@ pub fn review_counts(threads: &[ReviewThread]) -> ReviewCounts {
         if thread.kind == "discussion"
             && !thread.resolved
             && let Some(last) = thread.comments.last()
-            && last.author != REVIEW_USER
+            && !is_person(&last.author)
         {
             counts.waiting += 1;
         }
@@ -773,10 +783,10 @@ pub fn unheard_comments<'a>(thread: &'a ReviewThread, since: &str) -> Vec<&'a Re
         .iter()
         .enumerate()
         .filter(|(index, comment)| {
-            comment.author == REVIEW_USER
+            is_person(&comment.author)
                 && comment.updated_at.as_str() > heard
                 && !comments[index + 1..].iter().any(|answer| {
-                    answer.author != REVIEW_USER
+                    !is_person(&answer.author)
                         && answer.gitlab_draft_id.is_none()
                         && answer.updated_at >= comment.updated_at
                 })
@@ -915,6 +925,22 @@ mod tests {
         assert!(thread_needs_answer(&open, "claude", false));
         assert!(same_author("Claude", "claude"));
         assert!(!same_author("Claude", REVIEW_USER));
+    }
+
+    #[test]
+    fn a_mirrored_collaborator_s_comment_is_a_person_s_and_waits_on_the_agent() {
+        assert!(is_person(REVIEW_USER));
+        assert!(is_person("github:octo-cat"));
+        assert!(!is_person("github:"));
+        assert!(!is_person("github:-x"));
+        assert!(!is_person("github:a/b"));
+        assert!(!is_person("Claude"));
+        let mut talk = thread("discussion", vec![comment("a", "github:octo", "1")]);
+        assert!(thread_needs_answer(&talk, "claude", false));
+        assert_eq!(unheard_comments(&talk, "").len(), 1);
+        talk.comments.push(comment("b", "claude", "2"));
+        assert!(unheard_comments(&talk, "").is_empty());
+        assert!(!thread_needs_answer(&talk, "claude", false));
     }
 
     #[test]

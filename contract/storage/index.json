@@ -278,7 +278,7 @@
         "crates/roamgate-work/src/store.rs"
       ],
       "format": "dir",
-      "description": "the Work board: work.sqlite (its projects and items, a row each written per change), history.jsonl, and work.json.migrated-<date>, the work.json of before kept as a backup once moved in; share.json and share/ for the boards shared on the share site (ROAMGATE_WORK_DIR)",
+      "description": "the Work board: work.sqlite (its projects and items, a row each written per change), history.jsonl, and work.json.migrated-<date>, the work.json of before kept as a backup once moved in; share.json and share/ for the boards shared on the share site; mirror.json for the boards mirrored to GitHub issues (ROAMGATE_WORK_DIR)",
       "status": "inventoried"
     },
     "data:work-share": {
@@ -444,6 +444,12 @@
       "kind": "file",
       "used_in": ["server/src/archive/text-search.ts"],
       "description": "the archive text repository's manifest",
+      "status": "inventoried"
+    },
+    "file:mirror.json": {
+      "kind": "file",
+      "used_in": ["crates/roamgate-work/src/mirror.rs"],
+      "description": "<work>/mirror.json: each project's GitHub mirror ({version: 1, projects: {<id>: {enabled, repo? (owner/name, set only from the user's page), lastSyncAt?, error?, stoppedAt?, retryAfter?, since?, issues: {<item>: {number, url, hash, closed?}}, threads: {<thread>: {item, comment?, hash?, from?, synced: [<comment id>]}}, posted: [<GitHub comment id>], incoming: {<GitHub comment id>: {item, thread, comment, author, hash}}, labels: [<name>]}}})",
       "status": "inventoried"
     },
     "file:models.json": {

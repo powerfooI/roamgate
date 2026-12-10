@@ -1,0 +1,130 @@
+name: the GitHub mirror writes only to the private repository the user set, and stops when it is not private or cannot be checked
+family: work
+description: >
+  A repository that is not owner/name is refused when set; one that is
+  not the user's setting (a mirror.json naming a path off it) is refused
+  before gh runs; a repository GitHub says is public, or one whose check
+  fails, stops the mirror: it is turned off, nothing is written, and a For
+  you item asks the user.
+covers:
+  - rpc:bridge.work.mirror.get
+  - rpc:bridge.work.mirror.set
+  - rpc:bridge.work.mirror.sync
+server:
+  fakes:
+    gh:
+      rules:
+        # GitHub says the repository is public now.
+        - args_match: "^api --hostname github.com --method GET repos/thiblahute/gstreamer2$"
+          stdout_json: { full_name: thiblahute/gstreamer2, private: false }
+        - args_match: "^api --hostname github.com --method GET repos/thiblahute/down$"
+          stderr: "error connecting to api.github.com\n"
+          exit: 1
+      default: { stdout_json: { number: 1, id: 1 } }
+steps:
+  - login: {}
+  - connect: {}
+  - call: bridge.work.project.set
+    params: { name: gst2 }
+    reply: { project: { id: gst2 } }
+  - call: bridge.work.add
+    params: { project: gst2, title: Video elements, state: doing }
+
+  # Not a repository: refused.
+  - call: bridge.work.mirror.set
+    params: { project: gst2, repo: "thiblahute/gstreamer2/../other" }
+    error: { message: "{{contains:not a GitHub repository}}" }
+  - call: bridge.work.mirror.set
+    params: { project: gst2, repo: "https://github.com/someone/public" }
+    error: { message: "{{contains:not a GitHub repository}}" }
+
+  # A repository set by hand in the file, off the owner/name form: the run
+  # refuses it before gh runs, and stops.
+  - write:
+      path: "${DATA}/work/mirror.json"
+      json:
+        {
+          version: 1,
+          projects:
+            {
+              gst2: { enabled: true, repo: "thiblahute/gstreamer2/../../user" },
+            },
+        }
+  - call: bridge.work.mirror.sync
+    params: { project: gst2 }
+    error: { message: "{{contains:wrote nothing}}" }
+  - fake_calls: { program: gh, count: 0 }
+  - call: bridge.work.mirror.get
+    params: { project: gst2 }
+    reply: { mirror: { enabled: false, stoppedAt: "{{any}}" } }
+
+  # Public: stopped, nothing written, the user asked.
+  - call: bridge.work.mirror.set
+    params: { project: gst2, repo: thiblahute/gstreamer2, enabled: true }
+    reply: { mirror: { enabled: true, error: null, stoppedAt: null } }
+  - call: bridge.work.mirror.sync
+    params: { project: gst2 }
+    error:
+      { message: "{{contains:thiblahute/gstreamer2 is not private any more}}" }
+  - fake_calls:
+      program: gh
+      calls:
+        [
+          {
+            argv:
+              [
+                api,
+                --hostname,
+                github.com,
+                --method,
+                GET,
+                repos/thiblahute/gstreamer2,
+              ],
+          },
+        ]
+  - call: bridge.work.mirror.get
+    params: { project: gst2 }
+    reply:
+      mirror:
+        enabled: false
+        error: "{{contains:the GitHub mirror stopped and wrote nothing}}"
+        stoppedAt: "{{any}}"
+        issues: {}
+  - call: bridge.work.list
+    params: { project: roamgate, state: you }
+    reply:
+      items:
+        {
+          $contains:
+            [
+              {
+                title: GitHub mirror of gst2 stopped,
+                source: "github-mirror:gst2",
+                ask: "{{contains:not private any more}}",
+              },
+            ],
+        }
+  # Off: a run refuses before gh.
+  - call: bridge.work.mirror.sync
+    params: { project: gst2 }
+    error: { message: "{{contains:off for gst2}}" }
+  - fake_calls: { program: gh, count: 1 }
+
+  # A check that fails stops it too; the same For you item asks again.
+  - call: bridge.work.mirror.set
+    params: { project: gst2, repo: thiblahute/down, enabled: true }
+  - call: bridge.work.mirror.sync
+    params: { project: gst2 }
+    error:
+      {
+        message: "{{contains:could not check that thiblahute/down is private}}",
+      }
+  - fake_calls:
+      program: gh
+      argv_match: "--method (POST|PATCH|PUT|DELETE)"
+      count: 0
+  - call: bridge.work.list
+    params: { project: roamgate, query: GitHub mirror }
+    reply:
+      items:
+        [{ source: "github-mirror:gst2", ask: "{{contains:could not check}}" }]

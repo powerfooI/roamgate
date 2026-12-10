@@ -732,7 +732,13 @@ impl ReviewService {
                 fresh
             };
             for comment in comments {
-                if comment.created_at.as_str() <= since.as_str() {
+                if crate::model::is_mirrored_person(&comment.author) {
+                    // A collaborator's, from the item's GitHub issue.
+                    lines.push(format!(
+                        "  ({}, a collaborator, wrote this on the item's GitHub issue: your answer in this thread goes back there as a comment)",
+                        comment.author
+                    ));
+                } else if comment.created_at.as_str() <= since.as_str() {
                     lines.push(format!(
                         "  (I edited my comment {}; it now reads:)",
                         crate::js::head16(&comment.id, 8)

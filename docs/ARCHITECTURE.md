@@ -2791,6 +2791,79 @@ the board head's Share button on a project).
   `internal.work.questions_seen`) publishes it again a minute later, one
   publish for the changes of that minute.
 
+### Mirroring a board to GitHub issues
+
+A project's board can be mirrored to the issues of one private GitHub
+repository, so a few collaborators can read its items and comment on them
+with standard tools (`crates/roamgate-work/src/mirror.rs`, its `gh.rs` and
+`render.rs`, `web/src/components/WorkMirrorDialog.tsx`, the board head's
+mirror button on a project). The board stays the source: an issue's title,
+body and labels are rewritten from the item at the next run, and only
+comments come back. It posts with the user's own `gh` account.
+
+- **Settings.** Per project, in `<work>/mirror.json` (version 1):
+  `enabled` (off by default) and `repo` (`owner/name`), then what the runs
+  did: `lastSyncAt`, `error`, `stoppedAt`, `retryAfter`, the comments'
+  `since`, the item-to-issue map (`issues`: number, URL, a digest of what
+  was last written), the threads on GitHub, the GitHub comments it posted
+  (`posted`) and those it brought in (`incoming`), and the labels known.
+  `bridge.work.mirror.get`, `.set` and `.sync` read and change them, only
+  where the board runs. `.set` is the user's page alone: a call with `by:
+  agent` is refused, and no agent tool names the mirror. Another repository
+  drops the old one's map.
+- **Only that repository.** Every `gh` call is `gh api --hostname
+  github.com --method M <path>` with a body on stdin; the path is checked
+  to be `repos/<repo>` or under it (no `..`, no `//`, no slash in the
+  query) before `gh` runs, and anything else is refused. The repository
+  comes from the settings alone, whatever an item or project says; one
+  that is not `owner/name` is refused when set and stops a run.
+- **Private, checked.** Before every run and before every write, `gh api
+  repos/<repo>` must answer the same `full_name` with `private: true`.
+  When it does not, or the check fails (GitHub's rate limit aside), the
+  mirror stops: it is turned off (`stoppedAt`, `error`), nothing more is
+  written, and a For you item (source `github-mirror:<project>`, on the
+  Roamgate project's board, never on the mirrored one) asks the user to
+  check the repository and turn the mirror back on. The user's turning it
+  off during a run stops the run's writes too.
+- **Issues.** One per live item of the project and its subprojects (a
+  done item never mirrored stays out; items the mirror raised itself stay
+  out): its title; a body that starts "Mirrored from Roamgate: comment
+  below, edits here are replaced.", then the ask and answers of a For you
+  or Verify item, the description, and the links (an item link names its
+  issue, `#N`). Labels: the state's (`for-you`, `doing`, `verify`, `open`;
+  none when done) and the tags (workspace tags left out), made when
+  missing. Done: closed; reopened: open. An item removed from the board:
+  its issue closed as not planned. Written only when its digest changed.
+- **Threads out.** A thread on a part of the description (a question)
+  becomes one issue comment: `**Question** \`thread-<8>\``, the part
+  quoted, the question, its ask and options; once resolved, it is
+  rewritten with the answer (the user's last word, else the last
+  comment). A question already resolved when first mirrored is posted once
+  with its answer. Each later comment of a mirrored thread (a question's,
+  or one a collaborator began) goes as a comment of its own, `_Re
+  \`thread-<8>\`[, to <login>]:_`; the user's words as written, an agent's
+  starting "(agent)".
+- **Comments in.** Each run reads `repos/<repo>/issues/comments` since the
+  newest one read. A comment the mirror posted, or on an issue it does not
+  map, is skipped. A collaborator's comment on an item's issue that names
+  or quotes a mirrored thread's tag becomes an answer in that thread;
+  otherwise a new thread on the item. Either is signed `github:<login>`
+  (with a link to it on GitHub), which the review service counts as a
+  person's, as the user's (`roamgate_review::model::is_person`): it
+  reaches the item's owner (or the project's coordinator) as the user's
+  comments do, and the owner's answer goes back at the next run. A comment
+  edited on GitHub is edited on the item.
+- **What stays out.** Every posted text goes through `share::clean`, as
+  the shared pages' (see [Sharing a board](#sharing-a-board)): secrets,
+  session addresses, agent, task and session ids, local paths, pasted
+  screenshots, and the links that only mean something in Roamgate.
+- **Runs.** By hand (Sync now), when the mirror is turned on, a minute
+  after a change of one of the project's items or threads (one run for the
+  changes of that minute), and every three minutes for new comments, one
+  run at a time. Writes after the first 20 of a run are a second apart;
+  GitHub's rate limit pauses the runs for ten minutes (`retryAfter`)
+  without stopping the mirror.
+
 ### Importing a design repository
 
 `bridge.work.import_docs {dir, project, rfcs?, tracking?, prefix?,

@@ -2524,6 +2524,25 @@ column's top right corner, or `zf`, shows that column alone at the
 board's width: `h`/`l` move to the next column, the button again, `zf` or
 Esc show every column.
 
+**Mirror to GitHub issues**, the cloud button in a project's board head,
+mirrors its items to issues of one private GitHub repository you set
+there (`owner/name`), so a few collaborators can read and comment with
+their GitHub accounts; it posts with your own `gh` account. It is off
+until you turn it on, and only you change it there: agents cannot. Each
+item is an issue (its title, description, ask and links, labels for its
+state and tags, closed when done), each question on a part of its
+description a comment, marked resolved with its answer. A collaborator's
+comment comes back as a thread on the item signed `github:<login>` (or an
+answer in the thread it quotes), which reaches the item's owner as yours
+do, and the owner's answer goes back, an agent's starting "(agent)".
+Session addresses, local paths and screenshots stay out, and edits made on
+GitHub are replaced: the board stays the source. Before every run and
+every write the repository is checked to be private: when it is not, or
+the check fails, the mirror stops, writes nothing, and a For you item asks
+you. It runs a minute after the items change and every few minutes for
+new comments; **Sync now** runs it at once, and the dialog shows the last
+run and its error. A mirrored item's detail links its issue.
+
 Hidden (the inspector closed, another tab, Esc, Alt+W, or stepping aside
 for a session it opened while the inspector filled the window or the
 phone's screen; docked beside the page, it stays) and shown again, the board is where it

@@ -7,7 +7,7 @@ use super::{ReviewService, State, field, locate_in};
 use crate::error::{ReviewError, ReviewResult};
 use crate::model::{
     REVIEW_USER, ReviewAnchor, ReviewComment, ReviewMessagePart, ReviewSession, ReviewSnapshot,
-    ReviewThread, ReviewWorkPart, limits,
+    ReviewThread, ReviewWorkPart, is_person, limits,
 };
 use crate::parse::{
     self, author, body, body_limit, client_id, held_place, is_gitlab_target, iso_time,
@@ -142,7 +142,7 @@ impl ReviewService {
         if kind == "draft" {
             self.note_pending_for(&target.id, &thread.id);
         }
-        if for_agent && writer == REVIEW_USER {
+        if for_agent && is_person(&writer) {
             self.schedule_delivery(&target.id);
         }
         Ok(thread)
@@ -195,7 +195,7 @@ impl ReviewService {
             return Err(ReviewError::new("this thread is too long"));
         }
         let writer = author(field(params, "author"))?;
-        if writer != REVIEW_USER
+        if !is_person(&writer)
             && let Some(last) = thread.comments.last()
             && crate::model::same_author(&last.author, &writer)
         {
@@ -220,10 +220,10 @@ impl ReviewService {
                 &at,
             )
         });
-        if writer == REVIEW_USER {
+        if is_person(&writer) {
             thread.resolved = false;
         }
-        if writer != REVIEW_USER
+        if !is_person(&writer)
             && let Some(session) = state.sessions.get_mut(&target.id)
             && session
                 .agent
@@ -237,7 +237,7 @@ impl ReviewService {
         let thread = inner.save_thread_in(&mut state, &target.id, thread)?;
         let session = state.sessions.get(&target.id).cloned();
         drop(state);
-        if writer == REVIEW_USER && session.is_some_and(|s| Self::for_agent(&thread, &s)) {
+        if is_person(&writer) && session.is_some_and(|s| Self::for_agent(&thread, &s)) {
             self.schedule_delivery(&target.id);
         }
         Ok(thread)
@@ -291,7 +291,7 @@ impl ReviewService {
         let thread = inner.save_thread_in(&mut state, &target.id, thread)?;
         let session = state.sessions.get(&target.id).cloned();
         drop(state);
-        if writer == REVIEW_USER && session.is_some_and(|s| Self::for_agent(&thread, &s)) {
+        if is_person(&writer) && session.is_some_and(|s| Self::for_agent(&thread, &s)) {
             self.schedule_delivery(&target.id);
         }
         Ok(thread)

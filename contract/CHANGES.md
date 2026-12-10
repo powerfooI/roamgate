@@ -6,6 +6,32 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.105
+
+inventory: ad92ada601b54756a3c7109f3eb6256d0200da7a3ab130ca6658e8bb711f9407
+
+A project's board can be mirrored to GitHub issues in one private
+repository.
+
+- rpc `bridge.work.mirror.get`, `bridge.work.mirror.set`,
+  `bridge.work.mirror.sync` (new): a project's mirror (off by default; its
+  repository `owner/name`, set only from the user's page: a call with `by:
+  agent` is refused), and a run by hand, which answers what it did
+  (`report`: created, updated, comments, incoming, labels). A run, and each
+  write of it, first checks with `gh api repos/<repo>` that the repository
+  exists, is the one set and is private; otherwise the mirror is turned off
+  (`stoppedAt`, `error`), nothing is written, and a For you item (source
+  `github-mirror:<project>`, on the Roamgate project's board) asks the
+  user. Every `gh api` path is checked to be under that repository before
+  `gh` runs. Runs also come a minute after one of the project's items or
+  threads changes, and every few minutes for new comments. Family: work.
+- storage `file:mirror.json` (new): each project's mirror, its issues,
+  mirrored threads, the comments it posted and those it brought in.
+- exec `program gh`: the mirror's `gh api` calls.
+- review comments: an author `github:<login>` (a collaborator's comment the
+  mirror brings in) counts as a person's, as the user's (`you`) do: it
+  reaches the item's owner and waits for its answer. Family: review.
+
 ## 1.104
 
 inventory: bf091c88e70fda9e3e69346c786acb60561e8dd75a1e1b4ebf0ce7df7d03a2d7
@@ -33,6 +59,7 @@ Launch profiles apart from accounts (family agent_profile, settings).
   profile; an older choice naming a launch profile as `profile` is read as
   that launch profile on no account.
 
+||||||| parent of f9eac8c8f8 (Mirror a project's Work board to issues of one private GitHub repository)
 ## 1.103
 
 inventory: bf091c88e70fda9e3e69346c786acb60561e8dd75a1e1b4ebf0ce7df7d03a2d7

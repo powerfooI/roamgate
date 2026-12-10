@@ -2045,9 +2045,12 @@ if (
       await act(async () => {
         await new Promise((resolve) => setTimeout(resolve, 10));
       });
-      expect(calls.filter(([method]) => method !== "owner_target")).toEqual([
-        ["session_target", { session: "desktop/w36:p2" }],
-      ]);
+      // The detail's GitHub issue, read beside: not the add form's.
+      expect(
+        calls.filter(
+          ([method]) => method !== "owner_target" && method !== "mirror.get",
+        ),
+      ).toEqual([["session_target", { session: "desktop/w36:p2" }]]);
       expect(items.panel.textContent).toContain(
         "desktop/w36:p2 is not running in any pane right now",
       );

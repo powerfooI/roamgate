@@ -33,6 +33,26 @@ pub mod limits {
 
 /// REVIEW_USER: the user's name as a review comment's author.
 pub const REVIEW_USER: &str = "you";
+
+/// How a collaborator's comment brought in from the board's GitHub mirror
+/// is signed: `github:<login>` (docs/ARCHITECTURE.md, "Mirroring a board to
+/// GitHub issues").
+pub const MIRROR_AUTHOR_PREFIX: &str = "github:";
+
+/// A collaborator's name as the mirror signs it: `github:` and a GitHub
+/// login (letters, digits and `-`, 39 at most).
+pub fn is_mirrored_person(author: &str) -> bool {
+    author
+        .strip_prefix(MIRROR_AUTHOR_PREFIX)
+        .is_some_and(|login| {
+            !login.is_empty()
+                && login.len() <= 39
+                && !login.starts_with('-')
+                && login
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
+}
 /// A work item's review session ids start with this.
 pub const WORK_SESSION_PREFIX: &str = "work:";
 /// REVIEW_LIMITS.descriptionChars: the longest description.
@@ -290,6 +310,10 @@ pub struct ReviewComment {
     pub author: String,
     pub body: String,
     pub created_at: String,
+    pub updated_at: String,
+    /// An agent's question card: its question, and the answers to tap.
+    pub ask: Option<String>,
+    pub answers: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, serde::Deserialize)]

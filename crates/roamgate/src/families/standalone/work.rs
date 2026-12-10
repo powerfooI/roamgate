@@ -440,6 +440,15 @@ async fn work_review(cx: &FamilyContext, args: &Value) -> Result<Value, RpcError
             });
             reviews(cx, "edit", params).await
         }
+        "reply" => {
+            let params = json!({
+                "sessionId": needs("session_id")?,
+                "commentId": needs("comment_id")?,
+                "author": needs("author")?,
+                "text": needs("text")?,
+            });
+            reviews(cx, "reply", params).await
+        }
         "delete_comment" => {
             let params = json!({
                 "sessionId": needs("session_id")?,

@@ -24,6 +24,7 @@ import {
   Rocket,
   Route,
   Share2,
+  CloudUpload,
   X,
 } from "lucide-react";
 import {
@@ -42,6 +43,8 @@ import {
 import { createPortal } from "react-dom";
 import { AskCard } from "./AskCard";
 import { WorkShareDialog } from "./WorkShareDialog";
+import { WorkMirrorDialog } from "./WorkMirrorDialog";
+import { useMirroredIssue } from "../workMirror";
 import { parseAgentAddress } from "../../../shared/agentMessage";
 import type { ReviewThread } from "../../../shared/review";
 import {
@@ -779,6 +782,8 @@ export function useWorkMode({
   const [picking, setPicking] = useState(false);
   /** The project's sharing settings, open. */
   const [sharing, setSharing] = useState(false);
+  /** The project's GitHub mirror settings, open. */
+  const [mirroring, setMirroring] = useState(false);
   /** The scopes, in the picker's order. */
   const projectChoices = useMemo(
     () => workProjectChoices(projects, boardItems),
@@ -1804,6 +1809,24 @@ export function useWorkMode({
         project={scope}
         projectName={scope ? projectName(scope) : ""}
         onClose={() => setSharing(false)}
+      />
+      {scope ? (
+        <button
+          type="button"
+          className="assistant-icon-button"
+          aria-label={`Mirror ${projectName(scope)} to GitHub issues`}
+          title={`Mirror ${projectName(scope)}'s items to issues of a private GitHub repository`}
+          aria-pressed={mirroring}
+          onClick={() => setMirroring(true)}
+        >
+          <CloudUpload size={16} />
+        </button>
+      ) : null}
+      <WorkMirrorDialog
+        open={mirroring}
+        project={scope}
+        projectName={scope ? projectName(scope) : ""}
+        onClose={() => setMirroring(false)}
       />
       {mobile ? null : (
         <button
@@ -2966,6 +2989,8 @@ function WorkDetail({
   swipeRef?: (element: HTMLElement | null) => void;
 }) {
   const api = useWorkItemThreads(item.id);
+  /** Its issue, when its project is mirrored to GitHub. */
+  const issue = useMirroredIssue(item.project, item.id);
   const description = useMemo(
     () => workDescriptionOf(api.threads, item),
     [api.threads, item],
@@ -3146,6 +3171,16 @@ function WorkDetail({
             <div>
               <dt>Project</dt>
               <dd>{project}</dd>
+            </div>
+          ) : null}
+          {issue ? (
+            <div>
+              <dt>GitHub</dt>
+              <dd>
+                <a href={issue.url} target="_blank" rel="noreferrer noopener">
+                  Issue #{issue.number}
+                </a>
+              </dd>
             </div>
           ) : null}
           {item.links.length ? (

@@ -752,6 +752,8 @@ impl ReviewFamily {
             "moveThread" => value(service.move_thread(&asked)?),
             "setThreadAnchor" => value(service.set_thread_anchor(&asked)?),
             "edit" => value(service.edit(&asked).await?),
+            // A mirrored collaborator's answer in a work item's thread.
+            "reply" => value(service.reply(&asked).await?),
             "deleteComment" => service.delete_comment(&asked).await,
             // A headless claude's permission or question: answered by a
             // browser, or null. The prompt goes when the front stops asking.

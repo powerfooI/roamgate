@@ -274,8 +274,11 @@ pub fn parse_agent_name(value: Option<&Value>) -> Result<Option<String>, ReviewE
 
 /// Who writes: the user unless an agent's name is given.
 pub fn author(value: Option<&Value>) -> Result<String, ReviewError> {
-    if value.and_then(Value::as_str) == Some(REVIEW_USER) {
-        return Ok(REVIEW_USER.into());
+    match value.and_then(Value::as_str) {
+        Some(REVIEW_USER) => return Ok(REVIEW_USER.into()),
+        // A collaborator's comment the Work board's GitHub mirror brings in.
+        Some(name) if crate::model::is_mirrored_person(name) => return Ok(name.to_owned()),
+        _ => {}
     }
     Ok(parse_agent_name(value)?.unwrap_or_else(|| REVIEW_USER.into()))
 }
