@@ -806,8 +806,14 @@ written, in particular never `auth-token`, `session-secret*`, `secrets/`,
 | companion                                 | `companion-memory.json`, `companion-memories/*.md`, `taste.json` (`avoid`, `picks`) | `companion/memory.json`, `companion/memories/*.md`, `companion/taste.json`                                                                         |
 | voice                                     | `voice.json`, `voice-profiles/*.json`, the voice data dir's `low-gpu.json`          | `voice/voice.json`, `voice/profiles/*.json`, `voice/low-gpu.json`                                                                                  |
 
-Plus `FORMAT` (the layout's version, `1`; a newer one is refused) and a
-`README.md`, both written once.
+Plus `FORMAT` (the layout's version, `2`; a newer one is refused) and a
+`README.md`, both written once. A `FORMAT` 1 repository (prose headers as
+one-line JSON in HTML comments) is moved to 2 at the start of its next
+pass, under the pass lock: every Work item and thread file rewritten with
+front matter, each checked to read back the same fields and text (one
+that would not stays as it was until the area writes it again), `FORMAT`
+and `README.md` with them, in one commit `history: YAML front matter`
+before the pass's own commits.
 
 ### Formats
 
@@ -815,16 +821,20 @@ Plus `FORMAT` (the layout's version, `1`; a newer one is refused) and a
   newline, no export timestamps (`stableJson`); every JSON value through
   `withoutSecrets` (secret-looking keys dropped, secret-looking values
   replaced by `[removed]`).
-- Prose (Work items, review threads): Markdown. Each part starts with a
-  header line `<!-- roamgate:<tag> <one-line JSON> -->` holding everything
-  but the text, then the text; parts are separated by a blank line
-  (`renderDoc`, `parseDoc`, which reads every file it wrote back to the same
-  parts). A text holding a line that reads as a header is kept in its
-  header's `body` instead; `-->` inside a header is escaped. An item is one
-  `item` part (the item, then its description); a thread is a `thread` part
-  (the thread without comments, then `# <review title>`, not read back)
-  followed by one `comment` part per comment. A review session's agent
-  `working` note is left out.
+- Prose (Work items, review threads): Markdown after YAML front matter
+  (between `---` lines) holding everything but the text (`renderDoc`,
+  `parseDoc`, which reads every file it wrote back to the same fields and
+  texts). Keys come in a reading order at every depth (`id`, `kind`,
+  `project`, `title`, `state`, `resolved`, `author`, `tags`, `owner`,
+  `ask`, `answers`, `questions`, `links`, `review`, `source`, `sessionId`,
+  `anchor`, then the others sorted, then `by`, the dates and `body`);
+  multi-line texts are block scalars, links a list of maps. An item is its
+  fields, then its description. A thread is its fields with its
+  comments' under `comments:`, then `# <review title>` (not read back),
+  then each comment's text after a `<!-- comment <id> -->` line, blank-line
+  separated. A text holding a line that reads as such a line is kept in its
+  own `body` key instead. A review session's agent `working` note is left
+  out.
 - Logs: JSONL, one value per line.
 - Screenshots referenced by a comment (`images/<review>/<name>`) are stored
   once by their sha256; `review.json`'s `images` maps each reference to its

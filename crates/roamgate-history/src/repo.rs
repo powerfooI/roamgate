@@ -25,9 +25,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::area::HistoryArea;
+use crate::format::legacy;
 use crate::git::{GitRun, GitRunner, git_any, git_ok, git_runner};
 
-pub const HISTORY_FORMAT: i64 = 1;
+/// The layout's version: 2, prose files with YAML front matter (1: one-line
+/// JSON headers in HTML comments, migrated on the first pass, [`MIGRATION`]).
+pub const HISTORY_FORMAT: i64 = 2;
+/// The subject of the one commit that moves a FORMAT 1 repo to 2.
+pub const MIGRATION: &str = "history: YAML front matter";
 /// A lock older than this was left by a process that died.
 const STALE_LOCK_MS: i64 = 10 * 60_000;
 const STATUS_FILE: &str = "roamgate-status.json";
@@ -49,9 +54,11 @@ edit it by hand, your changes would be overwritten by the next pass.
 - `mr-reviews/`, `companion/`, `voice/` and the top-level JSON files:
   the other areas.
 
-Prose files carry what is not text in one-line JSON headers inside HTML
-comments (`<!-- roamgate:... {...} -->`), invisible when rendered.
-`FORMAT` is the layout's version. See Roamgate's docs/ARCHITECTURE.md,
+Prose files start with YAML front matter (between `---` lines) holding
+what is not text: a Work item's fields, then its description; a review
+thread's fields and its comments' (`comments:`), then a title line and
+each comment's text after a `<!-- comment <id> -->` line. `FORMAT` is the
+layout's version (2). See Roamgate's docs/ARCHITECTURE.md,
 \"History\".
 ";
 
@@ -295,18 +302,7 @@ impl HistoryRepo {
         if !self.exists() {
             git_ok(&self.git, &["init", "-q"], &GitRun::default())?;
         }
-        // Number.parseInt: the leading digits.
-        let format = std::fs::read_to_string(self.dir.join("FORMAT"))
-            .ok()
-            .map(|text| {
-                let trimmed = js::trim_start(&text);
-                let (sign, digits) = match trimmed.strip_prefix('-') {
-                    Some(rest) => (-1, rest),
-                    None => (1, trimmed.strip_prefix('+').unwrap_or(trimmed)),
-                };
-                let digits: String = digits.chars().take_while(char::is_ascii_digit).collect();
-                digits.parse::<i64>().ok().map(|n| sign * n)
-            });
+        let format = self.format();
         if let Some(Some(format)) = format
             && format > HISTORY_FORMAT
         {
@@ -335,6 +331,75 @@ impl HistoryRepo {
             }
         }
         Ok(())
+    }
+
+    /// FORMAT's number (Number.parseInt: the leading digits); None without
+    /// the file, Some(None) when it holds no number.
+    fn format(&self) -> Option<Option<i64>> {
+        std::fs::read_to_string(self.dir.join("FORMAT"))
+            .ok()
+            .map(|text| {
+                let trimmed = js::trim_start(&text);
+                let (sign, digits) = match trimmed.strip_prefix('-') {
+                    Some(rest) => (-1, rest),
+                    None => (1, trimmed.strip_prefix('+').unwrap_or(trimmed)),
+                };
+                let digits: String = digits.chars().take_while(char::is_ascii_digit).collect();
+                digits.parse::<i64>().ok().map(|n| sign * n)
+            })
+    }
+
+    /// A FORMAT 1 repo moved to the current layout: each Work item and
+    /// thread file rewritten with YAML front matter (checked to read back
+    /// the same; a file that would not stays as it is, the next full pass
+    /// writes it), FORMAT and README.md, in one commit ([`MIGRATION`]).
+    /// True when it committed.
+    pub fn migrate(&self) -> Result<bool, String> {
+        if !matches!(self.format(), Some(Some(format)) if format < 2) {
+            return Ok(false);
+        }
+        let mut files = Vec::new();
+        self.walk(&self.dir, &mut files);
+        files.sort();
+        let mut paths = Vec::new();
+        for path in files.into_iter().filter(|path| prose_file(path)) {
+            let Ok(text) = std::fs::read_to_string(self.full_path(&path)?) else {
+                continue;
+            };
+            match legacy::migrate_doc(&text) {
+                None => {}
+                Some(Ok(migrated)) => {
+                    self.write(&path, migrated.as_bytes())?;
+                    paths.push(path);
+                }
+                Some(Err(error)) => {
+                    tracing::warn!(path, error, "history: a file kept in FORMAT 1");
+                }
+            }
+        }
+        self.write("FORMAT", format!("{HISTORY_FORMAT}\n").as_bytes())?;
+        self.write("README.md", README.as_bytes())?;
+        paths.push("FORMAT".into());
+        paths.push("README.md".into());
+        let mut list = paths.join("\0");
+        list.push('\0');
+        git_ok(
+            &self.git,
+            &["add", "--pathspec-from-file=-", "--pathspec-file-nul"],
+            &GitRun {
+                env: Vec::new(),
+                input: Some(list),
+            },
+        )?;
+        if self.staged(&[])?.is_empty() {
+            return Ok(false);
+        }
+        self.block_secrets()?;
+        if self.staged(&[])?.is_empty() {
+            return Ok(false);
+        }
+        self.commit(MIGRATION, self.roamgate_env())?;
+        Ok(true)
     }
 
     fn full_path(&self, path: &str) -> Result<PathBuf, String> {
@@ -573,6 +638,9 @@ impl HistoryRepo {
         let mut blocked: Vec<HistoryBlocked> = Vec::new();
         let mut commits = 0u64;
         let outcome = (|| -> Result<(), String> {
+            if self.migrate()? {
+                commits += 1;
+            }
             for change in &input.work {
                 let done = (|| -> Result<bool, String> {
                     match &change.content {
@@ -819,6 +887,17 @@ fn message(paths: &[String], owners: &[(String, Arc<dyn HistoryArea>)]) -> Strin
 }
 
 /// Whether a path is under an owned path (`*`: any one directory).
+/// A Work item's or a review thread's file: `work/items/<id>.md`,
+/// `reviews/<yyyy>/<review>/<thread>.md`.
+fn prose_file(path: &str) -> bool {
+    let parts: Vec<&str> = path.split('/').collect();
+    match parts.as_slice() {
+        ["work", "items", name] => name.ends_with(".md"),
+        ["reviews", year, _, name] => *year != "images" && name.ends_with(".md"),
+        _ => false,
+    }
+}
+
 pub fn owned_by(owned: &str, path: &str) -> bool {
     let body = owned
         .split('*')

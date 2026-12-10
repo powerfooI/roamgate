@@ -1,5 +1,5 @@
 //! The Work board in the history (history/work.ts): `work/items/<id>.md`
-//! (the item as a one-line JSON header, then its description, from the
+//! (the item as YAML front matter, then its description, from the
 //! item's review), `work/projects/<id>.json`, and the store's
 //! `work/history.jsonl` (kept until restoring from git is proven). Each
 //! change of an item is its own commit ([`work_commit`]), authored by
@@ -32,17 +32,13 @@ pub fn render_work_item(item: &Value, description: Option<&str>) -> String {
         Value::Object(meta) => meta,
         _ => Map::new(),
     };
-    render_doc(&[DocBlock::new("item", meta, description.unwrap_or(""))])
-        .expect("item is a valid tag")
+    render_doc(&DocBlock::new(meta, description.unwrap_or("")), None)
+        .expect("an item renders as YAML")
 }
 
 /// An item's file read back: the item and its description.
 pub fn parse_work_item(text: &str) -> Result<(Value, String), String> {
-    let mut blocks = parse_doc(text)?;
-    if blocks.first().is_none_or(|block| block.tag != "item") {
-        return Err("not a Work item file".into());
-    }
-    let block = blocks.swap_remove(0);
+    let (block, _) = parse_doc(text, None)?;
     Ok((Value::Object(block.meta), block.body))
 }
 
@@ -390,12 +386,8 @@ mod tests {
     fn an_item_s_file_is_its_header_then_its_description_and_reads_back() {
         let item = item();
         let text = render_work_item(&item, Some(DESCRIPTION));
-        assert!(
-            text.split('\n')
-                .next()
-                .unwrap()
-                .starts_with("<!-- roamgate:item {\"by\":\"agent\"")
-        );
+        assert!(text.starts_with("---\nid: 8a057f17bc9203bc\n"), "{text}");
+        assert!(text.contains("\n---\n"), "{text}");
         assert!(text.ends_with(&format!("{DESCRIPTION}\n")));
         assert_eq!(
             parse_work_item(&text).unwrap(),

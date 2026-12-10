@@ -3,7 +3,7 @@
 //! `<data>/history` unless Settings moves it, the same repository Bun
 //! writes, file for file and commit for commit.
 //!
-//! - [`format`]: key-sorted JSON, prose with one-line JSON headers, JSONL,
+//! - [`format`]: key-sorted JSON, prose with YAML front matter, JSONL,
 //!   ids as file names;
 //! - [`area`], [`files`], [`work`], [`reviews`], [`mr_reviews`]: what each
 //!   store renders into the repo (an allowlist);

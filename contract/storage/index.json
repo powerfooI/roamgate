@@ -61,6 +61,16 @@
       "description": "conversation mode's work sessions, kept across agent switches: <id>.json (the session, its agents' native sessions and the switch in progress, version 1) and <id>.events.jsonl (its numbered events, appended); a work session no lease names is deleted at start",
       "status": "inventoried"
     },
+    "data:history": {
+      "kind": "data",
+      "used_in": [
+        "crates/roamgate-history/src/repo.rs",
+        "crates/roamgate-history/src/format.rs"
+      ],
+      "format": "dir",
+      "description": "the local history, a git repository (ROAMGATE_HISTORY_DIR, settings.json history.location): FORMAT (the layout's version, 2; a newer one is refused), README.md, JSON files key-sorted, and Markdown prose: a Work item's work/items/<id>.md and a review thread's reviews/<yyyy>/<review>/<thread>.md start with YAML front matter (--- lines) holding every field but the text, readable keys first (id, kind, project, title, state, ...; by and the dates last), multi-line texts as block scalars; then the item's description, or the thread's title line and each comment's text after a <!-- comment <id> --> line, the comments' fields listed under comments: in the front matter. A text holding such a line is kept in its own body key. A FORMAT 1 repo (one-line JSON headers, <!-- roamgate:<tag> {json} -->) is rewritten once, on the first pass, in one commit, history: YAML front matter",
+      "status": "inventoried"
+    },
     "data:home-copy": {
       "kind": "data",
       "used_in": ["crates/roamgate/src/node/offline.rs"],

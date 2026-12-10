@@ -1,7 +1,8 @@
 //! Reviews in the history (history/reviews.ts):
 //! `reviews/<yyyy>/<review>/review.json` (the session, and the images its
 //! comments show), one Markdown file per thread, `<thread>.md` (the
-//! thread's header, a title line, then each comment's header and text),
+//! thread and its comments' fields as YAML front matter, a title line,
+//! then each comment's text),
 //! and the screenshots, content-addressed, in
 //! `reviews/images/<sha256>.<ext>` (one stored once however often used;
 //! one over 5 MB stays out and review.json says so). A review is placed by
@@ -78,8 +79,7 @@ pub fn render_thread(thread: &Value, title: &str) -> Result<String, String> {
     let mut rest = thread.as_object().cloned().unwrap_or_default();
     let comments = rest.shift_remove("comments");
     let heading = one_line(title);
-    let mut blocks = vec![DocBlock::new(
-        "thread",
+    let head = DocBlock::new(
         object(without_secrets(&Value::Object(rest))),
         format!(
             "# {}",
@@ -89,7 +89,8 @@ pub fn render_thread(thread: &Value, title: &str) -> Result<String, String> {
                 &heading
             }
         ),
-    )];
+    );
+    let mut blocks = Vec::new();
     for comment in comments
         .as_ref()
         .and_then(Value::as_array)
@@ -102,26 +103,18 @@ pub fn render_thread(thread: &Value, title: &str) -> Result<String, String> {
             _ => return Err("a comment without a text".into()),
         };
         blocks.push(DocBlock::new(
-            "comment",
             object(without_secrets(&Value::Object(meta))),
             body,
         ));
     }
-    render_doc(&blocks)
+    render_doc(&head, Some(("comment", &blocks)))
 }
 
 /// A thread's file read back (its title line is not part of the thread).
 pub fn parse_thread(text: &str) -> Result<Value, String> {
-    let mut blocks = parse_doc(text)?.into_iter();
-    let head = blocks
-        .next()
-        .filter(|head| head.tag == "thread")
-        .ok_or("not a thread file")?;
+    let (head, blocks) = parse_doc(text, Some("comment"))?;
     let mut comments = Vec::new();
     for block in blocks {
-        if block.tag != "comment" {
-            return Err("a thread file holds comments only".into());
-        }
         let mut comment = block.meta;
         comment.insert("body".into(), Value::String(block.body));
         comments.push(Value::Object(comment));
@@ -497,11 +490,16 @@ mod tests {
             ],
         );
         let text = render_thread(&t, "Work 8a057f17: History\nand backup").unwrap();
-        let lines: Vec<&str> = text.split('\n').collect();
-        assert!(lines[0].starts_with("<!-- roamgate:thread {\"anchor\""));
-        assert_eq!(lines[1], "# Work 8a057f17: History and backup");
-        assert!(lines[3].starts_with("<!-- roamgate:comment {\"author\":\"you\""));
-        assert_eq!(lines[4], "We should keep history.");
+        let (front, after) = text
+            .strip_prefix("---\n")
+            .and_then(|rest| rest.split_once("\n---\n"))
+            .unwrap();
+        assert!(front.starts_with("id: 67dba4b0cdce0f05\n"), "{front}");
+        assert!(front.contains("\ncomments:\n- id: "), "{front}");
+        let lines: Vec<&str> = after.split('\n').collect();
+        assert_eq!(lines[0], "# Work 8a057f17: History and backup");
+        assert!(lines[2].starts_with("<!-- comment "), "{after}");
+        assert_eq!(lines[3], "We should keep history.");
         let back = parse_thread(&text).unwrap();
         assert_eq!(
             roamgate_mr_reviews::history::sorted_keys(&back),

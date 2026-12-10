@@ -4,7 +4,9 @@ description: >
   The history family's surface: a Work change is its own
   commit, the areas go in one Roamgate commit with the host's trailer, the
   status says so on the route and in `roamgate history`, a pass with nothing
-  new commits nothing, Settings turn it off and move it.
+  new commits nothing, Settings turn it off and move it. An item's file is
+  YAML front matter then its description (FORMAT 2); a FORMAT 1 repo found
+  at the new place is moved to it in one commit before the pass.
 server:
   env:
     ROAMGATE_HISTORY: ""
@@ -46,7 +48,11 @@ steps:
         deferred: null
   - assert_file:
       path: "${DATA}/history/work/items/${item}.md"
-      text_contains: '"title":"Keep history"'
+      text_contains: "\ntitle: Keep history\nstate: open\ntags:\n- history\n"
+  - sh: head -1 "${DATA}/history/work/items/${item}.md"; cat "${DATA}/history/FORMAT"
+    expect:
+      exit: 0
+      stdout: "---\n2\n"
   - sh: git -C "${DATA}/history" log --format='%an <%ae>|%s%n%b' --reverse
     expect:
       exit: 0
@@ -82,19 +88,68 @@ steps:
   - assert_file:
       path: "${DATA}/settings.json"
       json: { history: { enabled: false } }
+  # A FORMAT 1 repo (one-line JSON headers) where the history moves to.
+  - sh: |
+      set -e
+      dir="${ROOT}/elsewhere"
+      mkdir -p "$dir/work/items" "$dir/reviews/2026/r1"
+      printf '1\n' > "$dir/FORMAT"
+      printf '# Roamgate history\n' > "$dir/README.md"
+      printf '<!-- roamgate:item {"ask":"Two\\nlines","id":"0000000000000009","tags":[],"title":"Old \\"one\\""} -->\nIts description\n' > "$dir/work/items/0000000000000009.md"
+      printf '<!-- roamgate:thread {"id":"t1","resolved":false} -->\n# Review\n\n<!-- roamgate:comment {"author":"you","id":"c1"} -->\nHello\n' > "$dir/reviews/2026/r1/t1.md"
+      git -C "$dir" init -q
+      git -C "$dir" add -A
+      git -C "$dir" -c user.name=old -c user.email=old@host commit -q -m "First layout"
   - http: PUT /api/history
     headers: { x-roamgate-settings: "1" }
     body: { enabled: true, location: "${ROOT}/elsewhere" }
     expect:
       status: 200
-      json: { enabled: true, location: "${ROOT}/elsewhere", exists: false }
+      json: { enabled: true, location: "${ROOT}/elsewhere", exists: true }
   - http: POST /api/history/commit
     headers: { x-roamgate-settings: "1" }
     body: {}
     expect:
       status: 200
       json:
-        { location: "${ROOT}/elsewhere", exists: true, commits: 2, errors: [] }
+        { location: "${ROOT}/elsewhere", exists: true, commits: 3, errors: [] }
   - assert_file:
       path: "${ROOT}/elsewhere/work/items/${item}.md"
       text_contains: "Keep history"
+  - sh: |
+      dir="${ROOT}/elsewhere"
+      git -C "$dir" log --format=%s --reverse | head -2
+      git -C "$dir" show --name-only --format= HEAD~1
+      git -C "$dir" show HEAD~1:work/items/0000000000000009.md
+      git -C "$dir" show HEAD~1:reviews/2026/r1/t1.md
+      cat "$dir/FORMAT"
+    expect:
+      exit: 0
+      stdout: |
+        First layout
+        history: YAML front matter
+        FORMAT
+        README.md
+        reviews/2026/r1/t1.md
+        work/items/0000000000000009.md
+        ---
+        id: '0000000000000009'
+        title: Old "one"
+        tags: []
+        ask: |-
+          Two
+          lines
+        ---
+        Its description
+        ---
+        id: t1
+        resolved: false
+        comments:
+        - id: c1
+          author: you
+        ---
+        # Review
+
+        <!-- comment c1 -->
+        Hello
+        2

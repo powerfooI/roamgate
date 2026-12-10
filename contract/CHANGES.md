@@ -6,6 +6,25 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.103
+
+inventory: bf091c88e70fda9e3e69346c786acb60561e8dd75a1e1b4ebf0ce7df7d03a2d7
+
+The history's prose files carry YAML front matter.
+
+- storage `data:history` (new entry, the history repository): FORMAT 2. A
+  Work item's file and a review thread's file start with YAML front matter
+  (`---` lines) holding every field but the text, in a reading order (id,
+  kind, project, title, state, tags, owner, ask, answers, links, ...; who
+  and the dates last), multi-line texts as block scalars, links as a list
+  of maps; then the item's description, or the thread's title line and
+  each comment's text after a `<!-- comment <id> -->` line, the comments'
+  fields listed under `comments:`. FORMAT 1's one-line JSON headers in
+  HTML comments are gone: a FORMAT 1 repository is rewritten once, on the
+  first pass, in one commit (`history: YAML front matter`) before the
+  pass's own commits, each file checked to read back the same. Family:
+  history.
+
 ## 1.102
 
 inventory: 02ddb31452af2a5e26b6ed567cf3d22c4acbad9fd52d5a0e69f0da11ef4b34fe

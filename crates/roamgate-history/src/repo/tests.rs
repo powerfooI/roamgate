@@ -1,6 +1,8 @@
 use std::sync::Mutex;
 
 use super::*;
+use serde_json::json;
+
 use crate::area::AreaRender;
 
 /// An area whose render is whatever the test sets.
@@ -71,7 +73,7 @@ fn a_new_repo_has_format_and_readme_md_committed_by_roamgate() {
     history.ensure().unwrap();
     assert_eq!(
         std::fs::read_to_string(history.dir.join("FORMAT")).unwrap(),
-        "1\n"
+        "2\n"
     );
     assert!(history.dir.join("README.md").exists());
     assert_eq!(
@@ -87,9 +89,159 @@ fn a_new_repo_has_format_and_readme_md_committed_by_roamgate() {
 fn a_newer_layout_is_refused() {
     let (_temp, history) = repo();
     history.ensure().unwrap();
-    std::fs::write(history.dir.join("FORMAT"), "2\n").unwrap();
+    std::fs::write(history.dir.join("FORMAT"), "3\n").unwrap();
     let error = history.ensure().unwrap_err();
-    assert!(error.contains("format 2"), "{error}");
+    assert!(error.contains("format 3"), "{error}");
+}
+
+const ITEM_V1: &str = "<!-- roamgate:item {\"ask\":\"Pick one\\nor the other\",\"by\":\"agent\",\"id\":\"a96ac00655c1f4a9\",\"links\":[{\"kind\":\"commit\",\"sha\":\"6e9e22fd84\"}],\"tags\":[\"work-board\"],\"title\":\"Caf\u{e9} \\\"quoted\\\"\"} -->\nUser, 2026-12-08: \"basically\"\n\n- one\n";
+const THREAD_V1: &str = "<!-- roamgate:thread {\"anchor\":{\"line\":3},\"id\":\"526072f78de041c0\",\"resolved\":true} -->\n# Chat with claude\n\n<!-- roamgate:comment {\"author\":\"you\",\"id\":\"6171763497da0fac\"} -->\nThat sounds weird no?\n";
+
+/// A FORMAT 1 repo: its first commit, an item and a thread in the old
+/// layout, and a file that is not a history document.
+fn repo_v1() -> (tempfile::TempDir, HistoryRepo) {
+    let (temp, history) = repo();
+    std::fs::create_dir_all(&history.dir).unwrap();
+    std::fs::write(history.dir.join("FORMAT"), "1\n").unwrap();
+    history.ensure().unwrap();
+    for (path, text) in [
+        ("work/items/a96ac00655c1f4a9.md", ITEM_V1),
+        (
+            "reviews/2026/00087e46c486e70c/526072f78de041c0.md",
+            THREAD_V1,
+        ),
+        ("reviews/2026/00087e46c486e70c/review.json", "{}\n"),
+        ("work/items/odd.md", "not a history file\n"),
+        ("README.md", "# Roamgate history\n\nThe first layout.\n"),
+    ] {
+        history.write(path, text.as_bytes()).unwrap();
+    }
+    git(&history, &["add", "-A"]);
+    history
+        .commit("Old layout", history.roamgate_env())
+        .unwrap();
+    (temp, history)
+}
+
+#[test]
+fn a_format_1_repo_moves_to_front_matter_in_one_commit_before_the_work_changes() {
+    let (_temp, history) = repo_v1();
+    let item = "work/items/a96ac00655c1f4a9.md";
+    let result = history
+        .pass(&PassInput {
+            work: vec![WorkCommit {
+                path: "work/items/0000000000000001.md".into(),
+                content: Some("---\nid: '0000000000000001'\n---\n\n".into()),
+                author: GitAuthor {
+                    name: "you".into(),
+                    email: "you@desk".into(),
+                },
+                date: "2026-12-10T10:00:00Z".into(),
+                subject: "New item".into(),
+                body: None,
+            }],
+            ..PassInput::default()
+        })
+        .unwrap();
+    assert_eq!(result.commits, 2, "{:?}", result.errors);
+    assert_eq!(
+        git(&history, &["log", "--format=%s", "-2"]),
+        format!("New item\n{MIGRATION}")
+    );
+    assert_eq!(
+        git(&history, &["show", "--name-only", "--format=", "HEAD~1"]),
+        "FORMAT\nREADME.md\nreviews/2026/00087e46c486e70c/526072f78de041c0.md\nwork/items/a96ac00655c1f4a9.md"
+    );
+    let text = std::fs::read_to_string(history.dir.join(item)).unwrap();
+    assert_eq!(
+        text,
+        "---\nid: a96ac00655c1f4a9\ntitle: Caf\u{e9} \"quoted\"\ntags:\n- work-board\nask: |-\n  Pick one\n  or the other\nlinks:\n- kind: commit\n  sha: 6e9e22fd84\nby: agent\n---\nUser, 2026-12-08: \"basically\"\n\n- one\n"
+    );
+    let (meta, body) = crate::work::parse_work_item(&text).unwrap();
+    let old = legacy::parse_doc_v1(ITEM_V1).unwrap();
+    assert_eq!(meta, Value::Object(old[0].meta.clone()));
+    assert_eq!(body, old[0].body);
+    let thread = crate::reviews::parse_thread(
+        &std::fs::read_to_string(
+            history
+                .dir
+                .join("reviews/2026/00087e46c486e70c/526072f78de041c0.md"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(thread["comments"][0]["body"], "That sounds weird no?");
+    assert_eq!(thread["anchor"], json!({"line": 3}));
+    assert_eq!(
+        std::fs::read_to_string(history.dir.join("work/items/odd.md")).unwrap(),
+        "not a history file\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(history.dir.join("FORMAT")).unwrap(),
+        "2\n"
+    );
+    assert!(
+        std::fs::read_to_string(history.dir.join("README.md"))
+            .unwrap()
+            .contains("YAML front matter")
+    );
+    // Done once.
+    assert!(!history.migrate().unwrap());
+    assert_eq!(history.pass(&PassInput::default()).unwrap().commits, 0);
+}
+
+/// The migration run on a copy of a real history repo
+/// (`ROAMGATE_HISTORY_MIGRATE_COPY`, a `cp -a` of it): one commit, and every
+/// Work item and thread file reads back to the fields and texts of its
+/// FORMAT 1 version.
+#[test]
+#[ignore = "needs ROAMGATE_HISTORY_MIGRATE_COPY"]
+fn a_copy_of_a_real_repo_migrates_without_losing_a_field() {
+    let dir = PathBuf::from(std::env::var("ROAMGATE_HISTORY_MIGRATE_COPY").unwrap());
+    let history = HistoryRepo::new(&dir, "desk", false, None);
+    let before = git(&history, &["rev-parse", "HEAD"]);
+    assert!(history.migrate().unwrap());
+    assert_eq!(git(&history, &["rev-parse", "HEAD~1"]), before);
+    assert_eq!(git(&history, &["log", "-1", "--format=%s"]), MIGRATION);
+    let changed = git(&history, &["show", "--name-only", "--format=", "HEAD"]);
+    let (mut items, mut threads) = (0, 0);
+    for path in changed.lines().filter(|path| prose_file(path)) {
+        let old = history.run(&["show", &format!("{before}:{path}")]).stdout;
+        let old = legacy::parse_doc_v1(&old).unwrap();
+        let text = std::fs::read_to_string(dir.join(path)).unwrap();
+        assert!(text.starts_with("---\n"), "{path}");
+        if path.starts_with("work/") {
+            let (meta, body) = crate::work::parse_work_item(&text).unwrap();
+            assert_eq!(meta, Value::Object(old[0].meta.clone()), "{path}");
+            assert_eq!(body, old[0].body, "{path}");
+            items += 1;
+        } else {
+            let thread = crate::reviews::parse_thread(&text).unwrap();
+            let mut fields = thread.as_object().unwrap().clone();
+            let comments = fields.shift_remove("comments").unwrap();
+            assert_eq!(fields, old[0].meta, "{path}");
+            let comments = comments.as_array().unwrap();
+            assert_eq!(comments.len(), old.len() - 1, "{path}");
+            for (comment, block) in comments.iter().zip(&old[1..]) {
+                let mut fields = comment.as_object().unwrap().clone();
+                let body = fields.shift_remove("body").unwrap();
+                assert_eq!(fields, block.meta, "{path}");
+                assert_eq!(body, block.body, "{path}");
+            }
+            threads += 1;
+        }
+    }
+    let left: Vec<String> = git(&history, &["ls-files"])
+        .lines()
+        .filter(|path| prose_file(path))
+        .filter(|path| {
+            std::fs::read_to_string(dir.join(path))
+                .is_ok_and(|text| text.starts_with("<!-- roamgate:"))
+        })
+        .map(str::to_owned)
+        .collect();
+    eprintln!("migrated {items} items and {threads} threads; left in FORMAT 1: {left:?}");
+    assert!(left.is_empty(), "{left:?}");
 }
 
 #[test]
