@@ -2500,10 +2500,13 @@ detail, then the view.
 
 A phone's head keeps to one row: the views, the project, the counts alone
 (For you, then open; the words in their tooltip), **Switch workspace**,
-**+**, More and Close. **Switch workspace** opens the phone's list of
-workspaces over the board: one picked shows its own board, the one shown
-(or Back) returns to the board. The list's previous and next card are in
-More, with Read again and Keys. In an item's detail, a swipe left or right
+**+**, More and Close, an item's detail adding Back and its comments.
+**Switch workspace**, on the board and in an item's detail, on a phone and
+a desktop, opens the page's workspaces (a phone's list over the board, a
+desktop's sidebar): the workspace picked shows its board, not an item it
+was left on; on a phone the one shown (or Back) returns to the board. The
+list's previous and next card are in a phone's More, with Share the
+board, Read again and Keys. In an item's detail, a swipe left or right
 shows the next or previous item of the list it was opened from (its
 search, its folded columns left out), its position ("4 / 70") shown a
 moment; a swipe started in a box or in something that scrolls sideways is

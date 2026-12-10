@@ -6,6 +6,22 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.101
+
+inventory: 02ddb31452af2a5e26b6ed567cf3d22c4acbad9fd52d5a0e69f0da11ef4b34fe
+
+A session on an older Claude mod takes the new one.
+
+- agent socket `mod_tools`: gains `mod`, the version of the mod the
+  session loaded (the checksum Roamgate's marketplace held then). A
+  conversation mode session whose last hello named another version than the
+  server's mod is stopped once idle for 2 minutes (when idle stop is on), so
+  its next message starts it on the new mod. Family: conversation.
+- agent socket `work` (the Claude mod): `spawned` also comes with a
+  work_add the main loop makes right after spawning a subagent whose prompt
+  could not name the item; Roamgate gives that subagent the owner's task
+  as for a work_update. Family: work.
+
 ## 1.100
 
 inventory: 02ddb31452af2a5e26b6ed567cf3d22c4acbad9fd52d5a0e69f0da11ef4b34fe

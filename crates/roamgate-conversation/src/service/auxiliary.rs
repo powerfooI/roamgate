@@ -742,8 +742,17 @@ impl Inner {
                     None => None,
                 };
                 let live = session.state();
+                let mut limit_ms = (minutes * 60_000.0) as i64;
+                let stale = self
+                    .options
+                    .stale_mod
+                    .as_ref()
+                    .is_some_and(|stale| stale(&pane));
+                if stale {
+                    limit_ms = limit_ms.min(crate::service::STALE_MOD_IDLE_MS);
+                }
                 let refusal = idle_stop_refusal(&IdleStopFacts {
-                    limit_ms: (minutes * 60_000.0) as i64,
+                    limit_ms,
                     now: self.now(),
                     idle_since: session.idle_since(),
                     last_peer_at: self.aux.last_peer.lock().unwrap().get(&pane).copied(),
@@ -769,6 +778,7 @@ impl Inner {
                     json!({
                         "pane": pane,
                         "idle_minutes": ((self.now() - session.idle_since()) as f64 / 60_000.0).round(),
+                        "stale_mod": stale,
                     }),
                 );
                 tokio::spawn(async move {

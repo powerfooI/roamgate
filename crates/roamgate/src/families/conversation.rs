@@ -1071,6 +1071,13 @@ async fn build_connection(
         }));
     }
     {
+        // A process on an older Claude mod: stopped sooner while idle.
+        let id = id.clone();
+        options.stale_mod = Some(Arc::new(move |pane: &str| {
+            super::claude_mod::current().is_some_and(|hub| hub.stale_module(&id, pane))
+        }));
+    }
+    {
         let cx = cx.clone();
         let id = id.clone();
         options.keep_awake = Some(Arc::new(move |pane: String| {

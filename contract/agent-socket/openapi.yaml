@@ -1984,6 +1984,11 @@ paths:
                     - string
                     - number
                     - boolean
+                mod:
+                  type:
+                    - string
+                    - number
+                    - boolean
               additionalProperties: false
       responses:
         "200":

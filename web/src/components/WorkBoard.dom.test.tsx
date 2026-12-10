@@ -115,6 +115,8 @@ if (
     // The gst2 coordinator's workspace: its board is the whole project.
     panes: [{ pane_id: "w32:p1" }],
   };
+  /** The workspace the board is shown from unless a test says otherwise. */
+  const gst2Workspace = workspace;
   const calls: [string, Record<string, unknown>][] = [];
   /** What the server says of the workspace's board (`place`). */
   let placeAnswer: Record<string, unknown> = {};
@@ -2586,6 +2588,11 @@ if (
   test("on a phone the head fits: the counts alone, the workspaces and add, Back and an item's comments control; previous / next card, Read again and Keys go to the inspector's More", async () => {
     const { updateLayoutPreferences } = await import("../layoutPreferences");
     await act(async () => updateLayoutPreferences({ mode: "mobile" }));
+    // The workspace's own project: its board can be shared.
+    localStorage.clear();
+    sessionStorage.clear();
+    const before = workspace;
+    workspace = gst2Workspace;
     const { WORKSPACES_OPEN_EVENT } = await import("../workOpen");
     let listed = 0;
     const onList = () => listed++;
@@ -2614,12 +2621,17 @@ if (
       expect(button("Keys (?)")).toBeNull();
       expect(view.header.querySelector(".work-head-more")).toBeNull();
       const more = () => view.moreItems() ?? [];
+      // Share too: the row keeps Switch workspace.
       expect(more().map((item) => item.label)).toEqual([
         "Previous card",
         "Next card",
+        "Share the board",
         "Read again",
         "Keys",
       ]);
+      expect(view.header.querySelector('button[aria-label^="Share "]')).toBe(
+        null,
+      );
       const step = async (label: string) =>
         act(async () =>
           more()
@@ -2645,8 +2657,13 @@ if (
       await view.key("Enter");
       expect(view.panel.querySelector(".work-detail")).not.toBeNull();
       expect(button("Back to the list")).not.toBeNull();
-      expect(button("Switch workspace")).toBeNull();
-      expect(more().map((item) => item.label)).toEqual(["Read again", "Keys"]);
+      // Switch workspace stays, from an item too.
+      expect(button("Switch workspace")).not.toBeNull();
+      expect(more().map((item) => item.label)).toEqual([
+        "Share the board",
+        "Read again",
+        "Keys",
+      ]);
       expect(
         view.header.querySelector(".work-threads-status .threads-chip"),
       ).not.toBeNull();
@@ -2659,10 +2676,78 @@ if (
       expect(view.panel.querySelector(".work-detail")).toBeNull();
       expect(button("Switch workspace")).not.toBeNull();
     } finally {
+      workspace = before;
       window.removeEventListener(WORKSPACES_OPEN_EVENT, onList);
       await view.unmount();
       await act(async () => updateLayoutPreferences({ mode: "auto" }));
     }
+  });
+
+  test("Switch workspace is one tap from an item, on a phone and a desktop; the workspace picked shows its board, not the item", async () => {
+    const { updateLayoutPreferences } = await import("../layoutPreferences");
+    const { WORKSPACES_OPEN_EVENT } = await import("../workOpen");
+    let listed = 0;
+    const onList = () => listed++;
+    window.addEventListener(WORKSPACES_OPEN_EVENT, onList);
+    const before = workspace;
+    const saved = gst2Workspace;
+    const elsewhere = {
+      connectionId: "desktop",
+      workspaceId: "w2",
+      label: "elsewhere",
+      checkoutPath: "/home/me/elsewhere",
+      repoRoot: null,
+    };
+    for (const layout of ["mobile", "desktop"] as const) {
+      localStorage.clear();
+      sessionStorage.clear();
+      listed = 0;
+      workspace = saved;
+      await act(async () => updateLayoutPreferences({ mode: layout }));
+      const view = await mount({ inHeader: true });
+      try {
+        const button = (label: string) =>
+          view.header.querySelector<HTMLButtonElement>(
+            `button[aria-label="${label}"]`,
+          );
+        const detail = () =>
+          view.panel.querySelector<HTMLElement>(
+            ".work-detail[data-work-detail]",
+          )?.dataset.workDetail ?? null;
+        await act(async () => view.panel.focus());
+        await view.key("j");
+        const opened = view.selected();
+        await view.key("Enter");
+        expect(detail()).toBe(opened);
+        // From the item: the page's list (or sidebar), asked for.
+        await view.click(button("Switch workspace"));
+        expect(listed).toBe(1);
+        // Another workspace picked: its board.
+        workspace = elsewhere;
+        await view.pushBoard();
+        expect(detail()).toBeNull();
+        expect(button("Switch workspace")).not.toBeNull();
+        // Back to the first through the switch: its board too, not the
+        // item it was left on.
+        await view.click(button("Switch workspace"));
+        expect(listed).toBe(2);
+        workspace = saved;
+        await view.pushBoard();
+        expect(detail()).toBeNull();
+        expect(view.cards().length).toBeGreaterThan(0);
+        // The new item form has no switch.
+        await act(async () => view.panel.focus());
+        await view.key("a");
+        expect(view.panel.querySelector(".work-add")).not.toBeNull();
+        expect(button("Switch workspace")).toBeNull();
+      } finally {
+        await view.unmount();
+      }
+    }
+    window.removeEventListener(WORKSPACES_OPEN_EVENT, onList);
+    workspace = before;
+    sessionStorage.clear();
+    await act(async () => updateLayoutPreferences({ mode: "auto" }));
   });
 
   test("on a phone every live card has Done, Verify's too; Undo reopens it as it was, its ask kept", async () => {

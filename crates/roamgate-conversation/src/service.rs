@@ -170,6 +170,10 @@ pub struct ServiceOptions {
     pub permission_timeout_seconds: Option<Arc<dyn Fn() -> BoxFuture<'static, u64> + Send + Sync>>,
     pub idle_check_ms: u64,
     pub peer_quiet_ms: Option<i64>,
+    /// Whether a pane's process runs a Claude mod older than the one
+    /// Roamgate wrote: stopped after [`STALE_MOD_IDLE_MS`] idle instead,
+    /// so its next message starts it on the new mod.
+    pub stale_mod: Option<Arc<dyn Fn(&str) -> bool + Send + Sync>>,
     /// Why a pane's process must stay up now (a voice call); None: none.
     pub keep_awake: Option<Arc<dyn Fn(String) -> BoxFuture<'static, Option<String>> + Send + Sync>>,
     /// Reads a file under the home of the pane's host ([`ReadHomeFile`]);
@@ -286,6 +290,7 @@ impl ServiceOptions {
             permission_timeout_seconds: None,
             idle_check_ms: 60_000,
             peer_quiet_ms: None,
+            stale_mod: None,
             keep_awake: None,
             read_home_file: None,
             write_home_file: None,
@@ -343,6 +348,10 @@ pub struct ConversationService {
 }
 
 const HANDED_BACK_MS: i64 = 60_000;
+
+/// How long a process running an older Claude mod than Roamgate's stays
+/// up idle (when idle stop is on): its next message starts the new mod.
+pub const STALE_MOD_IDLE_MS: i64 = 2 * 60_000;
 
 pub(crate) fn sv(value: Option<&Value>) -> &str {
     value.and_then(Value::as_str).unwrap_or("")

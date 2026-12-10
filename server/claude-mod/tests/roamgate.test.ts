@@ -1156,3 +1156,239 @@ test("a spawn whose prompt quotes an item's title, as an answer gave it, is that
     sent.filter((each) => each.command === "work").at(-1)?.body.spawned,
   ).toBe("a0fe32709116aa469");
 });
+
+/** A main loop whose Agent spawns answer the given agent ids in turn. */
+function spawner(on: On, ids: string[]) {
+  let at = 0;
+  on("tool.call", { tool: "Agent" }, () => ({
+    result: {
+      status: "async_launched",
+      agentId: ids[at++] ?? "zzzzzzzz",
+      description: "",
+      prompt: "",
+      outputFile: "/tmp/out",
+    },
+  }));
+}
+
+/** The `spawned` of the main loop's last Work call. */
+function lastSpawned(sent: Sent[]): unknown {
+  return sent.filter((each) => each.command === "work").at(-1)?.body.spawned;
+}
+
+test("an item the main loop adds right after a spawn whose prompt could not name it is that subagent's", async ($, on) => {
+  const clock = mock.clock(on);
+  session(on, []);
+  registry(on);
+  let added = 0;
+  const sent = workBoard(on, () => ({
+    id: `f58ecb52${String(added++).padStart(8, "0")}`,
+    state: "doing",
+    owner_session: "desktop/w4E:p1",
+  }));
+  spawner(on, ["ada24b9f38e430582", "b1b1b1b1b1b1b1b1"]);
+
+  await $.session.start({ cwd: "/work", surface: null, isInteractive: false });
+  await clock.settle();
+  // The gym session: spawned, then the item added six seconds later.
+  await $.tool.call({
+    tool: "Agent",
+    description: "Animated salute and reactions",
+    prompt: "After the landing is judged, blend the gymnast into a pose.",
+  });
+  await clock.advance(6_000);
+  await $.tool.call({
+    tool: "mcp__roamgate__work_add",
+    title: "After the landing: animated salute and a reaction to the score",
+    state: "doing",
+    owner: { session: "desktop/w4E:p1" },
+  });
+  expect(lastSpawned(sent)).toBe("ada24b9f38e430582");
+  // That subagent works it: another item taken without a word is not its.
+  await $.tool.call({
+    tool: "mcp__roamgate__work_add",
+    title: "Crowd noise on a fall",
+    state: "doing",
+  });
+  expect(lastSpawned(sent)).toBe(undefined);
+
+  // Nothing in common, but the one spawn of the last minute: its.
+  await $.tool.call({
+    tool: "Agent",
+    description: "Investigate the replay crash",
+    prompt: "Find why the replay crashes.",
+  });
+  await clock.advance(20_000);
+  await $.tool.call({
+    tool: "mcp__roamgate__work_add",
+    title: "Wobbly legs on the beam",
+    state: "doing",
+  });
+  expect(lastSpawned(sent)).toBe("b1b1b1b1b1b1b1b1");
+});
+
+test("an item taken without a word of a spawn is nobody's when the spawn is old, or several fit", async ($, on) => {
+  const clock = mock.clock(on);
+  session(on, []);
+  registry(on);
+  const sent = workBoard(on, () => ({
+    id: "0a0a0a0a0a0a0a0a",
+    state: "doing",
+    owner_session: "desktop/w4E:p1",
+  }));
+  spawner(on, ["c1c1c1c1", "c2c2c2c2", "c3c3c3c3", "c4c4c4c4"]);
+
+  await $.session.start({ cwd: "/work", surface: null, isInteractive: false });
+  await clock.settle();
+  await $.tool.call({
+    tool: "Agent",
+    description: "Investigate the replay crash",
+    prompt: "",
+  });
+  // Past the minute, and nothing in common: nobody's.
+  await clock.advance(61_000);
+  await $.tool.call({
+    tool: "mcp__roamgate__work_add",
+    title: "Wobbly legs on the beam",
+    state: "doing",
+  });
+  expect(lastSpawned(sent)).toBe(undefined);
+  // An add that takes nothing (open, no owner), or an item done: nobody's.
+  await $.tool.call({
+    tool: "Agent",
+    description: "Tune the beam",
+    prompt: "",
+  });
+  await $.tool.call({
+    tool: "mcp__roamgate__work_add",
+    title: "Beam tuning, later",
+  });
+  expect(lastSpawned(sent)).toBe(undefined);
+  await $.tool.call({
+    tool: "mcp__roamgate__work_update",
+    item: "0a0a0a0a",
+    state: "done",
+  });
+  expect(lastSpawned(sent)).toBe(undefined);
+  // Two spawns of the last minute, the item naming neither: nobody's.
+  await $.tool.call({
+    tool: "Agent",
+    description: "Polish the vault run-up",
+    prompt: "",
+  });
+  await $.tool.call({
+    tool: "mcp__roamgate__work_add",
+    title: "Something else entirely",
+    state: "doing",
+  });
+  expect(lastSpawned(sent)).toBe(undefined);
+  // Two whose descriptions both say what the title does: nobody's.
+  await $.tool.call({
+    tool: "Agent",
+    description: "Vault run-up polish",
+    prompt: "",
+  });
+  await $.tool.call({
+    tool: "mcp__roamgate__work_add",
+    title: "Polish the vault run-up speed",
+    state: "doing",
+  });
+  expect(lastSpawned(sent)).toBe(undefined);
+});
+
+test("the spawn whose description says what the title does is the item's, among several", async ($, on) => {
+  const clock = mock.clock(on);
+  session(on, []);
+  registry(on);
+  const sent = workBoard(on, () => ({
+    id: "0b0b0b0b0b0b0b0b",
+    state: "doing",
+    owner_session: "desktop/w4E:p1",
+  }));
+  spawner(on, ["d1d1d1d1", "d2d2d2d2"]);
+
+  await $.session.start({ cwd: "/work", surface: null, isInteractive: false });
+  await clock.settle();
+  await $.tool.call({
+    tool: "Agent",
+    description: "Animated salute and reactions",
+    prompt: "",
+  });
+  await $.tool.call({
+    tool: "Agent",
+    description: "Investigate the replay crash",
+    prompt: "",
+  });
+  await clock.advance(90_000);
+  await $.tool.call({
+    tool: "mcp__roamgate__work_add",
+    title: "Reactions to the score and the salute",
+    state: "doing",
+  });
+  expect(lastSpawned(sent)).toBe("d1d1d1d1");
+  // One word in common is not enough.
+  await $.tool.call({
+    tool: "mcp__roamgate__work_add",
+    title: "Replay camera angles",
+    state: "doing",
+  });
+  expect(lastSpawned(sent)).toBe(undefined);
+});
+
+test("a terminal session reloads its plugins once Roamgate wrote a newer mod", async ($, on) => {
+  const clock = mock.clock(on);
+  session(on);
+  registry(on);
+  roamgate(on, [], clock);
+  let version = "1111111111111111";
+  const read: string[] = [];
+  on("fs.read", (_, e) => {
+    read.push(String(e.path));
+    return { value: `${version}\n` };
+  });
+  const reloads: string[] = [];
+  on("command.run", { command: "reload-plugins" }, (_, e) => {
+    reloads.push(e.command);
+    return { text: "Reloaded: 1 plugin" };
+  });
+  on("turn.complete", (_, e) => ({ text: e.answer }));
+
+  await $.session.start(START);
+  await clock.settle();
+  expect(read[0]).toMatch(/\/\.roamgate-checksum$/);
+  await $.turn.complete(ENDED);
+  await clock.advance(5_000);
+  expect(reloads).toHaveLength(0);
+  // Roamgate wrote another: reloaded once the turn is over, once.
+  version = "2222222222222222";
+  await $.turn.complete(ENDED);
+  await clock.advance(5_000);
+  expect(reloads).toEqual(["reload-plugins"]);
+  await $.turn.complete(ENDED);
+  await clock.advance(5 * 60_000);
+  expect(reloads).toHaveLength(1);
+});
+
+test("a session waiting between turns finds a newer mod too", async ($, on) => {
+  const clock = mock.clock(on);
+  session(on);
+  registry(on);
+  const sent = roamgate(on, [], clock);
+  let version = "1111111111111111";
+  on("fs.read", () => ({ value: version }));
+  const reloads: string[] = [];
+  on("command.run", { command: "reload-plugins" }, (_, e) => {
+    reloads.push(e.command);
+    return { text: "Reloaded" };
+  });
+
+  await $.session.start(START);
+  await clock.settle();
+  // Its tools hello says the version it loaded.
+  expect(sent.find((each) => each.command === "mod_tools")?.body.mod).toBe(
+    "1111111111111111",
+  );
+  version = "2222222222222222";
+  await clock.advance(4 * 60_000);
+  expect(reloads).toEqual(["reload-plugins"]);
+});

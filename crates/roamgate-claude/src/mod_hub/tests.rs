@@ -453,7 +453,41 @@ fn tools() -> ToolsInput {
         gone: false,
         work: false,
         rules: false,
+        module: String::new(),
     }
+}
+
+#[tokio::test]
+async fn a_session_on_an_older_mod_is_stale_until_it_says_this_one() {
+    let made = hub();
+    let h = &made.hub;
+    // A mod that says no version is never stale.
+    h.tools(tools()).unwrap();
+    assert!(!h.stale_module("local", "w1-2"));
+    h.tools(ToolsInput {
+        module: "0123456789abcdef".into(),
+        ..tools()
+    })
+    .unwrap();
+    assert!(h.stale_module("local", "w1-2"));
+    assert!(!h.stale_module("local", "w1-3"));
+    h.tools(ToolsInput {
+        module: crate::plugin::CLAUDE_MOD_CHECKSUM.clone(),
+        ..tools()
+    })
+    .unwrap();
+    assert!(!h.stale_module("local", "w1-2"));
+    h.tools(ToolsInput {
+        module: "0123456789abcdef".into(),
+        ..tools()
+    })
+    .unwrap();
+    h.tools(ToolsInput {
+        gone: true,
+        ..tools()
+    })
+    .unwrap();
+    assert!(!h.stale_module("local", "w1-2"));
 }
 
 #[tokio::test]

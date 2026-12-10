@@ -1112,7 +1112,14 @@ and in conversation mode. The bridge embeds its files at build time
 `~/.cache/roamgate/claude-plugins` on this machine and on each SSH host: a
 directory marketplace `roamgate` listing the plugin `roamgate` by relative
 path, so Claude Code reads it in place and an update needs no reinstall
-(running sessions take it at `/reload-plugins`). It is installed only by the
+(running sessions take it at `/reload-plugins`). The mod keeps the
+marketplace's `.roamgate-checksum` it was loaded at and looks again at each
+main turn's end and every 4 minutes: on a newer one, a terminal session runs
+`/reload-plugins` itself (once per version, queued until idle); a headless
+one, where that command is not available, says its version in `mod_tools`
+and conversation mode stops it after 2 idle minutes instead of the idle
+stop's limit (when idle stop is on), so its next message starts it on the
+new mod. It is installed only by the
 user's action, `claude_mod.install`, which runs Claude Code's own `claude
 plugin install roamgate --marketplace <that folder> --scope user` on the
 connection's host (`claude_mod.status` and `claude_mod.uninstall` likewise);
@@ -1147,7 +1154,8 @@ and cwd as the client does, so the connection is resolved the same way
   the call ends; an ask auto mode's classifier settles asks nobody),
   `unblocked`, `usage` and `bye` (`session.end`, except `/clear` and
   `/resume`, which keep the process).
-- `mod_tools` (`session`, `client`, `headless`, `gone`, `work`, `rules`)
+- `mod_tools` (`session`, `client`, `headless`, `gone`, `work`, `rules`,
+  `mod`: the mod version it loaded)
   says the session has the mod's tools (below), and with `rules: 1` that
   its system prompt holds Roamgate's rules.
 - `stop_check` (the end-of-turn check, below) answers `{threads: [{id,

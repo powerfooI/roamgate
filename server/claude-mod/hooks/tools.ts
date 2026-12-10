@@ -440,6 +440,61 @@ export function namesItem(text: string, ref: string, title?: string): boolean {
   return false;
 }
 
+/** Words too common to tie a title to a subagent's description. */
+const COMMON_WORDS = new Set(
+  (
+    "about above after again against also among before being below between " +
+    "both does doing done during each either every from have having here " +
+    "into its itself just more most much must need only other over same " +
+    "should some such than that their them then there these they this " +
+    "those through under until upon very want what when where which while " +
+    "will with within without would your item items work task tasks agent " +
+    "subagent check make makes making take takes using used"
+  ).split(" "),
+);
+
+/**
+ * The words of a text that can tie it to another: lower case, four letters
+ * or more, common ones left out, a plural's or a verb's ending cut.
+ */
+export function meaningfulWords(text: string): Set<string> {
+  const words = new Set<string>();
+  for (const word of text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []) {
+    if (word.length < 4 || COMMON_WORDS.has(word)) continue;
+    words.add(word.replace(/(?:ing|ed|es|s|e)$/, "") || word);
+  }
+  return words;
+}
+
+/**
+ * Whether a subagent's description and an item's title are about the same
+ * thing: two words or more in common, and at least half of the
+ * description's words.
+ */
+export function sameSubject(description: string, title: string): boolean {
+  const said = meaningfulWords(description);
+  const named = meaningfulWords(title);
+  let shared = 0;
+  for (const word of said) if (named.has(word)) shared++;
+  return shared >= 2 && shared * 2 >= said.size;
+}
+
+/**
+ * The item a Work tool's answer gives: its id and its owner's task, if
+ * any.
+ */
+export function answeredItem(
+  answer: unknown,
+): { id: string; task?: string } | undefined {
+  if (!isRecord(answer)) return undefined;
+  const result = isRecord(answer.result) ? answer.result : answer;
+  const item = isRecord(result.item) ? result.item : undefined;
+  if (!item || typeof item.id !== "string") return undefined;
+  return typeof item.owner_task === "string" && item.owner_task
+    ? { id: item.id, task: item.owner_task }
+    : { id: item.id };
+}
+
 /** The items a Work tool's answer gives (one, or a list): id and title. */
 export function itemTitles(answer: unknown): [string, string][] {
   if (!isRecord(answer)) return [];

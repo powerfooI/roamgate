@@ -6,7 +6,8 @@ description: >
   (spawned). An item the subagent adds or moves to doing is owned by the
   pane's session with that subagent as its task; an owner given as the
   session's own gets the task; an item the session owns gets the task the
-  main loop's spawned names; another session's item is left alone.
+  main loop's spawned names, as does one it adds doing; another session's
+  item is left alone.
 platforms: [linux, macos]
 server:
   herdr:
@@ -129,6 +130,36 @@ steps:
         status: 200,
         json: { result: { item: { owner_task: d4e5f60718293041 } } },
       }
+  # The main loop adds an item, doing, its own session the owner, right
+  # after spawning a subagent its mod ties it to: the item is that
+  # subagent's from the start.
+  - agent: work
+    body:
+      {
+        tool: work_add,
+        pane: p1,
+        spawned: ada24b9f38e43058,
+        params: '{"title": "Animated salute", "state": "doing", "owner": {"session": "${me}"}}',
+      }
+    expect:
+      status: 200
+      json:
+        result:
+          item: { owner_session: "${me}", owner_task: ada24b9f38e43058 }
+  # The same with no owner given: the adder owns it, the subagent its task.
+  - agent: work
+    body:
+      {
+        tool: work_add,
+        pane: p1,
+        spawned: f0e1d2c3b4a59687,
+        params: '{"title": "Score reactions", "state": "doing"}',
+      }
+    expect:
+      status: 200
+      json:
+        result:
+          item: { owner_session: "${me}", owner_task: f0e1d2c3b4a59687 }
   # Another session's item: a subagent of p1 moving it to doing takes nothing.
   - agent: work
     body:

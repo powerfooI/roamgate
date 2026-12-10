@@ -1744,6 +1744,7 @@ async fn hub_request(
                 gone: form.get("gone") == Some("1"),
                 work: form.get("work") == Some("1"),
                 rules: form.get("rules") == Some("1"),
+                module: crate::js::head16(form.get("mod").unwrap_or(""), 64),
             })
             .map_err(mod_error),
         "mod_poll" => hub

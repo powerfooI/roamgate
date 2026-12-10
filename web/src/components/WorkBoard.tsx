@@ -186,6 +186,11 @@ const NO_MORE: readonly ReviewMenuItem[] = [];
 export const WORK_UNDO_MS = 10_000;
 /** How long an item's position shows after a swipe to another one. */
 export const WORK_SWIPE_AT_MS = 1200;
+/**
+ * How long after Switch workspace was pressed the workspace picked opens on
+ * its board (the list may be left without picking one).
+ */
+const WORK_SWITCH_BOARD_MS = 5 * 60_000;
 const FOLDED_KEY = "mrReviewsWorkFolded";
 const COLUMN_WIDTHS_KEY = "mrReviewsWorkColumnWidths";
 /** A column dragged narrower or wider stays in these bounds. */
@@ -935,14 +940,21 @@ export function useWorkMode({
   const placeRef = useRef(place);
   placeRef.current = place;
   const placeKey = useRef(workspaceKey);
+  /**
+   * When the head's Switch workspace was pressed: the workspace picked
+   * then shows its board, not an item or the form it was left on.
+   */
+  const switchedAt = useRef(0);
   // Another workspace shown under the view: its own place.
   if (placeKey.current !== workspaceKey) {
     placeKey.current = workspaceKey;
     const other = readWorkViewPlace(workspaceKey);
+    const toBoard = Date.now() - switchedAt.current < WORK_SWITCH_BOARD_MS;
+    switchedAt.current = 0;
     setQueryState(other?.query ?? "");
-    setSelected(other?.selected ?? null);
-    setDetail(other?.detail ?? null);
-    setAddingState(other?.adding ?? false);
+    setSelected(other?.selected ?? (toBoard ? (other?.detail ?? null) : null));
+    setDetail(toBoard ? null : (other?.detail ?? null));
+    setAddingState(toBoard ? false : (other?.adding ?? false));
     setDraft(other?.draft ?? null);
     setWatching(other?.watching ?? null);
     setFocusedColumn(other?.focusedColumn ?? null);
@@ -1663,24 +1675,42 @@ export function useWorkMode({
     );
   const cardTotal = orderedKeys.length;
   const listShown = mobile && !inner && cardTotal > 0;
+  /** A phone's Share, in its More: the head keeps Switch workspace. */
+  const shareName = mobile && scope ? projectName(scope) : "";
   const more = useMemo<readonly ReviewMenuItem[]>(() => {
-    if (!listShown) return NO_MORE;
     const where = `${cardAt ? `${cardAt} of ` : ""}${cardTotal} cards`;
-    return [
-      {
-        label: "Previous card",
-        hint: "k",
-        title: where,
-        onSelect: () => stepCard.current(-1),
-      },
-      {
-        label: "Next card",
-        hint: "j",
-        title: where,
-        onSelect: () => stepCard.current(1),
-      },
-    ];
-  }, [listShown, cardAt, cardTotal]);
+    const cards: ReviewMenuItem[] = listShown
+      ? [
+          {
+            label: "Previous card",
+            hint: "k",
+            title: where,
+            onSelect: () => stepCard.current(-1),
+          },
+          {
+            label: "Next card",
+            hint: "j",
+            title: where,
+            onSelect: () => stepCard.current(1),
+          },
+        ]
+      : [];
+    const share: ReviewMenuItem[] = shareName
+      ? [
+          {
+            label: "Share the board",
+            title: `Share ${shareName}'s board read-only on the share site`,
+            onSelect: () => setSharing(true),
+          },
+        ]
+      : [];
+    return cards.length || share.length ? [...cards, ...share] : NO_MORE;
+  }, [listShown, cardAt, cardTotal, shareName]);
+  /** Switch workspace: the page's list (a phone's) or its sidebar. */
+  const switchWorkspace = useCallback(() => {
+    switchedAt.current = Date.now();
+    openWorkspaceList();
+  }, []);
   /**
    * A phone's item: swiped left or right, the next or previous card of
    * the list it was opened from (its filter, its folded columns), its
@@ -1718,18 +1748,19 @@ export function useWorkMode({
         // The item's threads: its detail draws their control here.
         <span className="work-nav-slot" ref={setNavSlot} />
       ) : null}
-      {mobile && !inner ? (
-        // The page's workspaces, over the board: one picked shows its own.
+      {adding ? null : (
+        // The page's workspaces (a phone's list over the board, else the
+        // sidebar's): one picked shows its own board, from an item too.
         <button
           type="button"
           className="assistant-icon-button work-head-workspaces"
           aria-label="Switch workspace"
           title="Switch workspace: its board"
-          onClick={openWorkspaceList}
+          onClick={switchWorkspace}
         >
           <PanelTop size={16} />
         </button>
-      ) : null}
+      )}
       <CopyAge
         methods={
           showsDetail
@@ -1756,7 +1787,7 @@ export function useWorkMode({
           <span className="work-draft-dot" aria-hidden="true" />
         ) : null}
       </button>
-      {scope ? (
+      {scope && !mobile ? (
         <button
           type="button"
           className="assistant-icon-button"

@@ -236,6 +236,9 @@ struct State {
     tools: indexmap_lite::OrderedMap<ToolsSession>,
     /// Panes whose orphaned messages are being typed now.
     typing: HashSet<String>,
+    /// The mod version each pane's session said it loaded (not kept in the
+    /// file: a headless session says it again within minutes).
+    modules: HashMap<String, String>,
     disposed: bool,
     save_pending: bool,
 }
@@ -394,6 +397,9 @@ pub struct ToolsInput {
     pub gone: bool,
     pub work: bool,
     pub rules: bool,
+    /// The version of the mod the session loaded (`mod`, the marketplace's
+    /// checksum then); empty when it did not say.
+    pub module: String,
 }
 
 struct Inner {
@@ -727,6 +733,7 @@ impl ClaudeModHub {
             // Only the session that said it: a newer one in the pane stays.
             if known.is_some_and(|known| known.client == input.client) {
                 state.tools.remove(&at);
+                state.modules.remove(&at);
                 self.save(&mut state);
             }
             return Ok(json!({"ok": true}));
@@ -738,6 +745,11 @@ impl ClaudeModHub {
                 || known.work != input.work
                 || known.rules != input.rules
         });
+        if input.module.is_empty() {
+            state.modules.remove(&at);
+        } else {
+            state.modules.insert(at.clone(), input.module.clone());
+        }
         state.tools.set(
             &at,
             ToolsSession {
@@ -1371,6 +1383,16 @@ impl ClaudeModHub {
             }
             self.lock().typing.remove(&at);
         }
+    }
+
+    /// Whether the pane's Claude runs an older mod than the one this
+    /// Roamgate writes (its last hello said another version).
+    pub fn stale_module(&self, connection_id: &str, pane_id: &str) -> bool {
+        let state = self.lock();
+        state
+            .modules
+            .get(&key(connection_id, pane_id))
+            .is_some_and(|module| module != crate::plugin::CLAUDE_MOD_CHECKSUM.as_str())
     }
 
     /// Whether the pane's Claude has the mod's Work board tools (`work_*`).
