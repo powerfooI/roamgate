@@ -34,6 +34,8 @@ pub enum ForgeProcess {
         cwd: String,
         env: Vec<(String, String)>,
         unset: Vec<String>,
+        /// Written to its stdin, which is then closed (a request's body).
+        stdin: Option<Vec<u8>>,
     },
     /// A read-only shell script on this machine (git's shell), in `cwd`
     /// when given.
@@ -46,6 +48,8 @@ pub enum ForgeProcess {
         command: String,
         read: bool,
         tag: String,
+        /// Written to the remote command's stdin.
+        stdin: Option<Vec<u8>>,
     },
 }
 
@@ -98,8 +102,12 @@ impl ForgeRunner for LocalForgeRunner {
                 cwd,
                 env,
                 unset,
+                stdin,
             } => {
                 let mut command = Command::new(argv).cwd(cwd);
+                if let Some(stdin) = stdin {
+                    command = command.stdin(stdin);
+                }
                 for name in unset {
                     command = command.env_remove(name);
                 }
@@ -240,6 +248,8 @@ pub struct CliOptions<'a> {
     /// Over SSH, a shell guard run before the command (the remote
     /// environment's own `unset`s; see [`crate::github_auth`]).
     pub guard: &'a str,
+    /// Written to the CLI's stdin (`--input -`'s body).
+    pub stdin: Option<&'a [u8]>,
 }
 
 /// A forge CLI on the checkout's host, with `env` set and `unset` removed;
@@ -295,6 +305,7 @@ pub async fn run_forge_cli(
                     command,
                     read: options.retry_safe,
                     tag: options.tag.to_owned(),
+                    stdin: options.stdin.map(<[u8]>::to_vec),
                 },
                 TIMEOUT_MS,
             )
@@ -317,6 +328,7 @@ pub async fn run_forge_cli(
                     .iter()
                     .map(|name| (*name).to_owned())
                     .collect(),
+                stdin: options.stdin.map(<[u8]>::to_vec),
             },
             TIMEOUT_MS,
         )
@@ -350,6 +362,7 @@ pub async fn spawn_gh(
             tag: "forge.github",
             unset: &[],
             guard: "",
+            stdin: None,
         },
     )
     .await
@@ -384,6 +397,7 @@ pub async fn spawn_gh_for(
             tag: "forge.github",
             unset: &unset,
             guard: &guard,
+            stdin: None,
         },
     )
     .await
@@ -403,6 +417,7 @@ pub async fn run_forge_script(
             command: script,
             read: true,
             tag: tag.to_owned(),
+            stdin: None,
         },
         None => ForgeProcess::Script {
             script,

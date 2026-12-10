@@ -55,6 +55,38 @@ struct Glab {
     next: Mutex<i64>,
 }
 
+/// A JSON body's values as GitLab reads them, `key[inner]=value` (a
+/// string unquoted), so the fake's writes read as one list.
+fn flatten(prefix: &str, value: &Value, into: &mut Vec<String>) {
+    match value {
+        Value::Object(map) => {
+            for (key, inner) in map {
+                let key = if prefix.is_empty() {
+                    key.clone()
+                } else {
+                    format!("{prefix}[{key}]")
+                };
+                flatten(&key, inner, into);
+            }
+        }
+        Value::String(text) => into.push(format!("{prefix}={text}")),
+        other => into.push(format!("{prefix}={other}")),
+    }
+}
+
+/// glab 1.127's refusal of a bracketed field name (its request body is
+/// JSON): `-f position[new_line]=3`.
+fn bracketed_field(argv: &[String]) -> Option<&String> {
+    argv.windows(2).find_map(|pair| {
+        (matches!(pair[0].as_str(), "-f" | "-F" | "--raw-field" | "--field")
+            && pair[1]
+                .split('=')
+                .next()
+                .is_some_and(|key| key.contains('[')))
+        .then_some(&pair[1])
+    })
+}
+
 fn field(argv: &[String], name: &str) -> Option<String> {
     argv.iter()
         .find_map(|arg| arg.strip_prefix(&format!("{name}=")).map(str::to_owned))
@@ -83,6 +115,16 @@ impl Runner {
             .cloned()
             .unwrap_or_default();
         if method != "GET" {
+            if let Some(bad) = bracketed_field(argv) {
+                let name = bad.split('=').next().unwrap_or_default();
+                return out(
+                    1,
+                    "",
+                    &format!(
+                        "field name \"{name}\": a field name containing a bracket is not supported in a JSON request body"
+                    ),
+                );
+            }
             if self
                 .options
                 .refuse
@@ -175,7 +217,7 @@ impl ForgeRunner for Runner {
             ),
             ForgeProcess::Script { .. } => out(1, "", "no checkout here"),
             ForgeProcess::Ssh { .. } => panic!("no SSH here"),
-            ForgeProcess::Cli { argv, .. } => {
+            ForgeProcess::Cli { argv, stdin, .. } => {
                 if self
                     .options
                     .fail
@@ -184,7 +226,15 @@ impl ForgeRunner for Runner {
                 {
                     out(1, "", "connection timed out")
                 } else {
-                    let argv = without_gate_flags(argv);
+                    let mut argv = without_gate_flags(argv);
+                    // A body on stdin (`--input -`) is read as GitLab
+                    // reads it, after the command line.
+                    if argv.windows(2).any(|pair| pair == ["--input", "-"]) {
+                        let body: Value =
+                            serde_json::from_slice(stdin.as_deref().unwrap_or_default())
+                                .expect("a JSON body on stdin");
+                        flatten("", &body, &mut argv);
+                    }
                     let method =
                         argv[argv.iter().position(|a| a == "--method").unwrap() + 1].clone();
                     if method != "GET" {

@@ -29,19 +29,36 @@ fn mr_json() -> Value {
 }
 
 type Calls = Arc<Mutex<Vec<Vec<String>>>>;
+/// The JSON bodies glab was given on its stdin, in order.
+type Bodies = Arc<Mutex<Vec<Value>>>;
 
 /// glab answering each `projects/` path with the first response whose key
 /// it contains (a string is answered as it is); the host probe answers as
 /// glab on gitlab.example.
 fn fake_glab(responses: Vec<(&'static str, Value)>) -> (ForgeContext, Calls) {
+    let (context, calls, _) = fake_glab_bodies(responses);
+    (context, calls)
+}
+
+/// [`fake_glab`], keeping the JSON bodies sent with `--input -`.
+fn fake_glab_bodies(responses: Vec<(&'static str, Value)>) -> (ForgeContext, Calls, Bodies) {
     let calls: Calls = Arc::default();
-    let seen = calls.clone();
+    let bodies: Bodies = Arc::default();
+    let (seen, read) = (calls.clone(), bodies.clone());
     let fake = Fake::sync(move |process| {
         if let Some(probe) = host_probe(process, &[]) {
             return probe;
         }
         let argv = words(process);
         seen.lock().unwrap().push(argv.clone());
+        if let ForgeProcess::Cli {
+            stdin: Some(stdin), ..
+        } = process
+        {
+            read.lock()
+                .unwrap()
+                .push(serde_json::from_slice(stdin).expect("a JSON body"));
+        }
         let path = argv
             .iter()
             .find(|arg| arg.starts_with("projects/"))
@@ -53,7 +70,7 @@ fn fake_glab(responses: Vec<(&'static str, Value)>) -> (ForgeContext, Calls) {
             None => fail(1, format!("404 {path}")),
         }
     });
-    (context(fake), calls)
+    (context(fake), calls, bodies)
 }
 
 #[test]
@@ -141,7 +158,7 @@ async fn threads_discussions_without_system_notes_and_every_draft_note() {
 
 #[tokio::test]
 async fn a_draft_on_an_unchanged_line_carries_both_line_numbers() {
-    let (context, calls) = fake_glab(vec![
+    let (context, calls, bodies) = fake_glab_bodies(vec![
         (
             "merge_requests/42/draft_notes",
             json!({"id": 9, "note": "n", "position": null}),
@@ -159,9 +176,11 @@ async fn a_draft_on_an_unchanged_line_carries_both_line_numbers() {
     create_draft_note(&context, &mr, &anchor, "Context comment", None)
         .await
         .unwrap();
+    // One JSON document on stdin, no field: glab 1.127 refuses
+    // `position[...]` fields.
     let argv = calls.lock().unwrap().last().unwrap().clone();
     assert_eq!(
-        argv[..7],
+        argv,
         [
             "glab",
             "api",
@@ -169,18 +188,29 @@ async fn a_draft_on_an_unchanged_line_carries_both_line_numbers() {
             "gitlab.example",
             "--method",
             "POST",
+            "--header",
+            "Content-Type: application/json",
+            "--input",
+            "-",
             "projects/gst%2Fgstreamer/merge_requests/42/draft_notes"
         ]
     );
-    let fields: Vec<&String> = argv[7..].iter().skip(1).step_by(2).collect();
-    for want in [
-        "note=Context comment".to_owned(),
-        "position[new_line]=10".to_owned(),
-        "position[old_line]=8".to_owned(),
-        format!("position[head_sha]={}", "h".repeat(40)),
-    ] {
-        assert!(fields.contains(&&want), "{want} in {fields:?}");
-    }
+    assert_eq!(
+        bodies.lock().unwrap().last().unwrap(),
+        &json!({
+            "note": "Context comment",
+            "position": {
+                "position_type": "text",
+                "base_sha": "b".repeat(40),
+                "start_sha": "s".repeat(40),
+                "head_sha": "h".repeat(40),
+                "old_path": "a.c",
+                "new_path": "a.c",
+                "new_line": 10,
+                "old_line": 8,
+            },
+        })
+    );
 }
 
 #[tokio::test]
@@ -190,13 +220,22 @@ async fn a_drafts_pasted_images_are_uploaded_to_the_project_and_linked() {
     std::fs::write(&image, [0x89, 0x50, 0x4e, 0x47, 1, 2]).unwrap();
     let body: Arc<Mutex<String>> = Arc::default();
     let calls: Calls = Arc::default();
-    let (seen, kept) = (calls.clone(), body.clone());
+    let note_body: Arc<Mutex<Value>> = Arc::default();
+    let (seen, kept, sent) = (calls.clone(), body.clone(), note_body.clone());
     let fake = Fake::sync(move |process| {
         if let Some(probe) = host_probe(process, &[]) {
             return probe;
         }
+        if let ForgeProcess::Cli {
+            stdin: Some(stdin), ..
+        } = process
+        {
+            *sent.lock().unwrap() = serde_json::from_slice(stdin).unwrap();
+        }
         let argv = words(process);
-        if let Some(at) = argv.iter().position(|a| a == "--input") {
+        if let Some(at) = argv.iter().position(|a| a == "--input")
+            && argv[at + 1] != "-"
+        {
             *kept.lock().unwrap() =
                 String::from_utf8_lossy(&std::fs::read(&argv[at + 1]).unwrap()).into_owned();
         }
@@ -234,10 +273,10 @@ async fn a_drafts_pasted_images_are_uploaded_to_the_project_and_linked() {
     let body = body.lock().unwrap();
     assert!(body.contains(r#"name="file"; filename="image-1.png""#));
     assert!(body.contains("Content-Type: image/png"));
-    assert!(calls.last().unwrap().contains(
-        &"note=See ![screenshot](/uploads/0123/image-1.png) and ![web](https://x.example/a.png)"
-            .to_owned()
-    ));
+    assert_eq!(
+        *note_body.lock().unwrap(),
+        json!({"note": "See ![screenshot](/uploads/0123/image-1.png) and ![web](https://x.example/a.png)"})
+    );
 }
 
 fn github_mr() -> MergeRequestInfo {
@@ -1076,8 +1115,9 @@ fn position_diff() -> Vec<ReviewDiffFile> {
     )
 }
 
-async fn position_of(anchor: ReviewAnchor, with_diff: bool) -> HashMap<String, String> {
-    let (context, calls) = fake_glab(vec![
+/// The JSON body a draft at `anchor` is sent with.
+async fn body_of(anchor: ReviewAnchor, with_diff: bool) -> Value {
+    let (context, _, bodies) = fake_glab_bodies(vec![
         (
             "merge_requests/42/draft_notes",
             json!({"id": 9, "note": "n", "position": null}),
@@ -1095,17 +1135,17 @@ async fn position_of(anchor: ReviewAnchor, with_diff: bool) -> HashMap<String, S
     )
     .await
     .unwrap();
-    let argv = calls.lock().unwrap().last().unwrap().clone();
-    argv[7..]
-        .iter()
-        .skip(1)
-        .step_by(2)
-        .filter(|field| field.starts_with("position["))
-        .map(|field| {
-            let (key, value) = field.split_once('=').unwrap();
-            (key.to_owned(), value.to_owned())
-        })
-        .collect()
+    bodies.lock().unwrap().last().unwrap().clone()
+}
+
+/// The body of a note `n` at `position`, the merge request's shas added.
+fn body_at(position: Value) -> Value {
+    let mut position = position;
+    for (key, sha) in [("base_sha", "b"), ("start_sha", "s"), ("head_sha", "h")] {
+        position[key] = sha.repeat(40).into();
+    }
+    position["position_type"] = "text".into();
+    json!({"note": "n", "position": position})
 }
 
 fn anchor(path: &str, line: i64, end: Option<i64>, side: &str) -> ReviewAnchor {
@@ -1121,52 +1161,80 @@ fn anchor(path: &str, line: i64, end: Option<i64>, side: &str) -> ReviewAnchor {
 #[tokio::test]
 async fn ranges_and_old_side_lines_are_placed_as_gitlab_numbers_them() {
     let code = hex(&sha1::Sha1::digest(b"a.c"));
-    let get = |map: &HashMap<String, String>, key: &str| map.get(key).cloned();
+    // One added line, new side: its new number only, no range.
+    assert_eq!(
+        body_of(anchor("a.c", 11, None, "new"), true).await,
+        body_at(json!({"old_path": "old.c", "new_path": "a.c", "new_line": 11}))
+    );
+    // An unchanged line asked on the old side: both numbers.
+    assert_eq!(
+        body_of(anchor("old.c", 9, None, "old"), true).await,
+        body_at(json!({
+            "old_path": "old.c", "new_path": "a.c", "old_line": 9, "new_line": 9,
+        }))
+    );
+    // A removed line of a renamed file: its old number, both paths.
+    assert_eq!(
+        body_of(anchor("old.c", 11, None, "old"), true).await,
+        body_at(json!({"old_path": "old.c", "new_path": "a.c", "old_line": 11}))
+    );
     // From an unchanged line to an added one: a line range, the note on
     // the added line with its new number only.
     let mut ranged = anchor("a.c", 10, Some(12), "new");
     ranged.context_old = Some(10);
     ranged.old_path = Some("old.c".into());
-    let range = position_of(ranged, true).await;
-    assert_eq!(get(&range, "position[new_line]").as_deref(), Some("12"));
-    assert_eq!(get(&range, "position[old_line]"), None);
-    assert_eq!(get(&range, "position[old_path]").as_deref(), Some("old.c"));
     assert_eq!(
-        get(&range, "position[line_range][start][line_code]"),
-        Some(format!("{code}_10_10"))
+        body_of(ranged, true).await,
+        body_at(json!({
+            "old_path": "old.c",
+            "new_path": "a.c",
+            "new_line": 12,
+            "line_range": {
+                "start": {
+                    "line_code": format!("{code}_10_10"),
+                    "type": "old",
+                    "old_line": 10,
+                    "new_line": 10,
+                },
+                "end": {
+                    "line_code": format!("{code}_12_12"),
+                    "type": "new",
+                    "new_line": 12,
+                },
+            },
+        }))
     );
-    for (key, want) in [
-        ("position[line_range][start][type]", "old"),
-        ("position[line_range][start][old_line]", "10"),
-        ("position[line_range][start][new_line]", "10"),
-        ("position[line_range][end][type]", "new"),
-        ("position[line_range][end][new_line]", "12"),
-    ] {
-        assert_eq!(get(&range, key).as_deref(), Some(want), "{key}");
-    }
+    // From an unchanged line to a removed one, old side: the note on the
+    // removed line with its old number only.
     assert_eq!(
-        get(&range, "position[line_range][end][line_code]"),
-        Some(format!("{code}_12_12"))
+        body_of(anchor("old.c", 10, Some(11), "old"), true).await,
+        body_at(json!({
+            "old_path": "old.c",
+            "new_path": "a.c",
+            "old_line": 11,
+            "line_range": {
+                "start": {
+                    "line_code": format!("{code}_10_10"),
+                    "type": "old",
+                    "old_line": 10,
+                    "new_line": 10,
+                },
+                "end": {
+                    "line_code": format!("{code}_11_11"),
+                    "type": "old",
+                    "old_line": 11,
+                },
+            },
+        }))
     );
-    assert_eq!(get(&range, "position[line_range][end][old_line]"), None);
-    // An unchanged line asked on the old side: both numbers.
-    let unchanged = position_of(anchor("old.c", 9, None, "old"), true).await;
-    assert_eq!(get(&unchanged, "position[old_line]").as_deref(), Some("9"));
-    assert_eq!(get(&unchanged, "position[new_line]").as_deref(), Some("9"));
-    // A removed line of a renamed file: its old number, both paths.
-    let removed = position_of(anchor("old.c", 11, None, "old"), true).await;
-    assert_eq!(get(&removed, "position[old_line]").as_deref(), Some("11"));
-    assert_eq!(get(&removed, "position[new_line]"), None);
-    assert_eq!(
-        get(&removed, "position[old_path]").as_deref(),
-        Some("old.c")
-    );
-    assert_eq!(get(&removed, "position[new_path]").as_deref(), Some("a.c"));
-    assert_eq!(get(&removed, "position[line_range][start][type]"), None);
     // Without the diff, a range never claims an old number for its end.
-    let mut blind_anchor = anchor("a.c", 10, Some(12), "new");
-    blind_anchor.context_old = Some(10);
-    let blind = position_of(blind_anchor, false).await;
-    assert_eq!(get(&blind, "position[new_line]").as_deref(), Some("12"));
-    assert_eq!(get(&blind, "position[old_line]"), None);
+    let mut blind = anchor("a.c", 10, Some(12), "new");
+    blind.context_old = Some(10);
+    assert_eq!(
+        body_of(blind, false).await,
+        body_at(json!({"old_path": "a.c", "new_path": "a.c", "new_line": 12}))
+    );
+    // A comment on no line has no position.
+    let general = ReviewAnchor::default();
+    assert_eq!(body_of(general, true).await, json!({"note": "n"}));
 }

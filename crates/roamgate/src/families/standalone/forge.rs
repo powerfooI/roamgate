@@ -55,6 +55,7 @@ impl ForgeRunner for LayerRunner {
                 command,
                 read,
                 tag,
+                stdin,
             } => {
                 let layer = self.layer.clone();
                 Box::pin(async move {
@@ -66,7 +67,7 @@ impl ForgeRunner for LayerRunner {
                             read,
                             tag: &tag,
                             connection: None,
-                            stdin: None,
+                            stdin,
                             timeout_ms,
                             lane: roamgate_exec::lanes::current_lane(),
                         },
@@ -215,6 +216,7 @@ impl InboxFetchers for LocalFetchers {
                     kind: Some(word(&call.kind)),
                     reuse_ms: call.reuse_ms.map(|ms| ms as i64),
                     input: None,
+                    json: None,
                 },
             )
             .await
@@ -272,6 +274,7 @@ impl InboxFetchers for LocalFetchers {
                                 .map(|(key, value)| (key.to_owned(), value.to_owned()))
                                 .to_vec(),
                                 unset: Vec::new(),
+                                stdin: None,
                             },
                             TIMEOUT_MS,
                         )

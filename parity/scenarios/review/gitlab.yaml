@@ -81,7 +81,13 @@ server:
         - args_match: "--method GET .*merge_requests\\?scope="
           http_headers: { content-type: application/json }
           body: [*mr]
-        - args_match: "--method POST .*merge_requests/1/draft_notes"
+        # glab 1.127 sends its fields as JSON and refuses a bracketed
+        # name: a draft's position goes as one JSON body on stdin.
+        - args_match: "(-f|-F|--field|--raw-field) [a-z_]+\\["
+          exit: 1
+          stderr: "field name \"position[position_type]\": a field name containing a bracket is not supported in a JSON request body; pass the value as JSON, for example -F 'position={\"position_type\":\"...\"}', or use --input.\n"
+        - args_match: "--method POST --header Content-Type: application/json --input - projects/g%2Fp/merge_requests/1/draft_notes$"
+          stdin_match: '"position":\{"position_type":"text","base_sha":"cdbd5c26981692fde22fa6fa222c926daa22c573","start_sha":"cdbd5c26981692fde22fa6fa222c926daa22c573","head_sha":"d200e92de7043a0c719298ef08282897dbb5d8e9","old_path":"f.txt","new_path":"f.txt","new_line":2\}'
           http_headers: { content-type: application/json }
           body: { id: 501, note: My words, author_id: 1 }
 steps:
@@ -136,7 +142,13 @@ steps:
         program: glab,
         argv_match: "--method (POST|PUT|PATCH|DELETE)",
         count: 1,
-        calls: [{ argv: { $contains: ["{{contains:draft_notes}}"] } }],
+        calls:
+          [
+            {
+              argv: { $contains: ["--input", "-", "{{contains:draft_notes}}"] },
+              stdin: '{"note":"My words","position":{"position_type":"text","base_sha":"cdbd5c26981692fde22fa6fa222c926daa22c573","start_sha":"cdbd5c26981692fde22fa6fa222c926daa22c573","head_sha":"d200e92de7043a0c719298ef08282897dbb5d8e9","old_path":"f.txt","new_path":"f.txt","new_line":2}}',
+            },
+          ],
       }
   - call: review.agent.review
     params:
@@ -185,7 +197,13 @@ steps:
     golden: adopt
     normalize: [hex-id, run-paths]
   - fake_calls:
-      { program: glab, argv_match: "--method POST .*draft_notes", count: 2 }
+      {
+        program: glab,
+        argv_match: "--method POST .*draft_notes",
+        count: 2,
+        calls:
+          [{}, { stdin: '{{contains:"position_type":"text","base_sha"}}' }],
+      }
   - call: review.adopt
     params: { session_id: "${local}", thread_id: nope }
     error: { message: this is not a merge request's review }

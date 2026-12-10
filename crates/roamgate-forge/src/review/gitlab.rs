@@ -103,10 +103,6 @@ fn raw(key: &str, value: impl Into<String>) -> Field {
     (key.to_owned(), value.into(), FieldKind::Raw)
 }
 
-fn typed(key: &str, value: impl ToString) -> Field {
-    (key.to_owned(), value.to_string(), FieldKind::Typed)
-}
-
 /// The fields as `glab api` and `gh api` take them.
 pub fn field_args(fields: &[Field]) -> Vec<String> {
     fields
@@ -252,6 +248,10 @@ pub struct GlabCall {
     pub reuse_ms: Option<i64>,
     /// A body sent from a file of this host, of this type (an upload).
     pub input: Option<(String, String)>,
+    /// A JSON body, sent on glab's stdin (`--input -`) in place of
+    /// fields: glab 1.127 and later refuse bracketed field names
+    /// (`position[new_line]`) and nested objects need one.
+    pub json: Option<Value>,
 }
 
 /// The host a call goes to; `own_login` none: [`glab_host_access`] tells,
@@ -304,6 +304,12 @@ pub async fn glab(
             file.clone(),
         ]);
     }
+    let stdin = call.json.as_ref().map(|body| body.to_string().into_bytes());
+    if stdin.is_some() {
+        argv.extend(
+            ["--header", "Content-Type: application/json", "--input", "-"].map(str::to_owned),
+        );
+    }
     argv.push(path.to_owned());
     argv.extend(field_args(fields));
     let kind = call.kind.map(str::to_owned).unwrap_or_else(|| {
@@ -329,6 +335,7 @@ pub async fn glab(
     let retry_safe = method == "GET";
     let spawn: Spawn = Arc::new(move |full: Vec<String>| {
         let context = spawn_context.clone();
+        let stdin = stdin.clone();
         Box::pin(async move {
             run_forge_cli(
                 &context,
@@ -343,6 +350,7 @@ pub async fn glab(
                     tag: "review.gitlab",
                     unset: if own_login { &TOKEN_VARIABLES } else { &[] },
                     guard: "",
+                    stdin: stdin.as_deref(),
                 },
             )
             .await
@@ -865,27 +873,29 @@ pub fn diff_position(files: &[ReviewDiffFile], anchor: &ReviewAnchor) -> Option<
     })
 }
 
-fn line_fields(prefix: &str, line: &PositionLine) -> Vec<Field> {
-    let mut fields = Vec::new();
+/// A line's numbers: an unchanged one has both, an added one only the
+/// new, a removed one only the old.
+fn line_numbers(into: &mut Map<String, Value>, line: &PositionLine) {
     if let Some(old) = line.old_line {
-        fields.push(typed(&format!("{prefix}[old_line]"), old));
+        into.insert("old_line".into(), old.into());
     }
     if let Some(new) = line.new_line {
-        fields.push(typed(&format!("{prefix}[new_line]"), new));
+        into.insert("new_line".into(), new.into());
     }
-    fields
 }
 
-fn position_fields(
+/// A draft note's `position` (GitLab's text position, line_range for a
+/// range), none for a comment on no line.
+fn position_json(
     mr: &MergeRequestInfo,
     anchor: &ReviewAnchor,
     diff: Option<&[ReviewDiffFile]>,
-) -> Vec<Field> {
+) -> Option<Value> {
     let (Some(path), Some(line)) = (
         anchor.path.as_deref().filter(|path| !path.is_empty()),
         nonzero(anchor.line),
     ) else {
-        return Vec::new();
+        return None;
     };
     // On one commit's view the position is that commit against its parent,
     // as maildesk posts it; otherwise the MR's whole diff.
@@ -897,69 +907,93 @@ fn position_fields(
         _ => None,
     };
     let placed = diff.and_then(|files| diff_position(files, anchor));
-    let mut fields = vec![
-        raw("position[position_type]", "text"),
-        raw(
-            "position[base_sha]",
-            on_commit.map_or(mr.base_sha.as_str(), |(_, parent)| parent),
-        ),
-        raw(
-            "position[start_sha]",
-            on_commit.map_or(mr.start_sha.as_str(), |(_, parent)| parent),
-        ),
-        raw(
-            "position[head_sha]",
-            on_commit.map_or(mr.head_sha.as_str(), |(commit, _)| commit),
-        ),
-        raw(
-            "position[old_path]",
-            placed
-                .as_ref()
-                .map(|placed| placed.old_path.clone())
-                .or_else(|| anchor.old_path.clone())
-                .unwrap_or_else(|| path.to_owned()),
-        ),
-        raw(
-            "position[new_path]",
-            placed
-                .as_ref()
-                .map_or(path.to_owned(), |placed| placed.new_path.clone()),
-        ),
-    ];
+    let mut position = Map::new();
+    position.insert("position_type".into(), "text".into());
+    position.insert(
+        "base_sha".into(),
+        on_commit
+            .map_or(mr.base_sha.as_str(), |(_, parent)| parent)
+            .into(),
+    );
+    position.insert(
+        "start_sha".into(),
+        on_commit
+            .map_or(mr.start_sha.as_str(), |(_, parent)| parent)
+            .into(),
+    );
+    position.insert(
+        "head_sha".into(),
+        on_commit
+            .map_or(mr.head_sha.as_str(), |(commit, _)| commit)
+            .into(),
+    );
+    position.insert(
+        "old_path".into(),
+        placed
+            .as_ref()
+            .map(|placed| placed.old_path.clone())
+            .or_else(|| anchor.old_path.clone())
+            .unwrap_or_else(|| path.to_owned())
+            .into(),
+    );
+    position.insert(
+        "new_path".into(),
+        placed
+            .as_ref()
+            .map_or(path.to_owned(), |placed| placed.new_path.clone())
+            .into(),
+    );
     if let Some(placed) = placed {
-        // The note sits on the last line: an unchanged one needs both
-        // numbers, an added one only the new, a removed one only the old.
-        fields.extend(line_fields("position", &placed.end));
+        // The note sits on the last line.
+        line_numbers(&mut position, &placed.end);
         if placed.range {
             let code = hex(&sha1::Sha1::digest(placed.new_path.as_bytes()));
+            let mut range = Map::new();
             for (name, line) in [("start", &placed.start), ("end", &placed.end)] {
-                let prefix = format!("position[line_range][{name}]");
-                fields.push(raw(
-                    &format!("{prefix}[line_code]"),
-                    format!("{code}_{}_{}", line.old_pos, line.new_pos),
-                ));
-                fields.push(raw(
-                    &format!("{prefix}[type]"),
-                    if line.kind == "+" { "new" } else { "old" },
-                ));
-                fields.extend(line_fields(&prefix, line));
+                let mut end = Map::new();
+                end.insert(
+                    "line_code".into(),
+                    format!("{code}_{}_{}", line.old_pos, line.new_pos).into(),
+                );
+                end.insert(
+                    "type".into(),
+                    if line.kind == "+" { "new" } else { "old" }.into(),
+                );
+                line_numbers(&mut end, line);
+                range.insert(name.into(), Value::Object(end));
             }
+            position.insert("line_range".into(), Value::Object(range));
         }
-        return fields;
+        return Some(Value::Object(position));
     }
     // Not in the diff at hand: the anchor's own numbers, on its last line.
     let last = anchor.end_line.unwrap_or(line);
     if anchor.side.as_deref() == Some("old") {
-        fields.push(typed("position[old_line]", last));
+        position.insert("old_line".into(), last.into());
     } else {
-        fields.push(typed("position[new_line]", last));
+        position.insert("new_line".into(), last.into());
         // Unchanged lines need both numbers, or GitLab refuses the
         // position; only the first line's old number is known.
         if let (Some(old), None) = (anchor.context_old, anchor.end_line) {
-            fields.push(typed("position[old_line]", old));
+            position.insert("old_line".into(), old.into());
         }
     }
-    fields
+    Some(Value::Object(position))
+}
+
+/// A draft note's body: its text, and its position when on a line.
+pub(crate) fn draft_note_body(
+    mr: &MergeRequestInfo,
+    anchor: &ReviewAnchor,
+    diff: Option<&[ReviewDiffFile]>,
+    note: &str,
+) -> Value {
+    let mut body = Map::new();
+    body.insert("note".into(), note.into());
+    if let Some(position) = position_json(mr, anchor, diff) {
+        body.insert("position".into(), position);
+    }
+    Value::Object(body)
 }
 
 pub(crate) fn hex(bytes: &[u8]) -> String {
@@ -1121,16 +1155,19 @@ pub async fn create_draft_note(
     if mr.is_github() {
         return github::create_pull_draft(context, mr, anchor, &note).await;
     }
-    let mut fields = vec![raw("note", note)];
-    fields.extend(position_fields(mr, anchor, diff));
+    // One JSON document: the position is a nested object (glab 1.127
+    // refuses `position[...]` fields).
     let answer = glab(
         context,
         &host_of(mr),
         "POST",
         &format!("{}/draft_notes", mr_path(&mr.project, mr.iid)),
-        &fields,
+        &[],
         None,
-        GlabCall::default(),
+        GlabCall {
+            json: Some(draft_note_body(mr, anchor, diff, &note)),
+            ..GlabCall::default()
+        },
     )
     .await?;
     Ok(GitLabDraft::from_value(&answer))
@@ -1680,6 +1717,7 @@ pub async fn find_branch_merge_request(
                     kind: Some("project"),
                     reuse_ms: Some(30 * 60_000),
                     input: None,
+                    json: None,
                 },
             )
             .await?;

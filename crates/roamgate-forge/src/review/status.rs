@@ -1670,6 +1670,7 @@ pub async fn read_default_project(context: &ForgeContext) -> Value {
                 kind: Some("project"),
                 reuse_ms: Some(30 * 60_000),
                 input: None,
+                json: None,
             },
         )
         .await;
