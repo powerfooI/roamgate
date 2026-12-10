@@ -20,6 +20,7 @@ use roamgate_conversation::lease::{
 };
 use roamgate_conversation::rpc::handle_agent_chat_rpc;
 use roamgate_conversation::service::HolderSideInput;
+use roamgate_conversation::service::NEVER_STARTED_KEEP_MS;
 use roamgate_conversation::service::{ConversationService, ServiceOptions};
 use roamgate_conversation::shared::{Lease, Obj};
 use roamgate_conversation::testing::{
@@ -289,6 +290,81 @@ async fn a_conversation_whose_holder_a_host_restart_ended_stays_stopped() {
     settle().await;
     assert_eq!(second.store.get(PANE), Some(lease));
     assert!(typed(&second.fake).is_empty());
+}
+
+/// After a host restart, on a host whose transcripts `found` says are
+/// there or not.
+async fn after_a_host_restart_with_transcripts(found: Option<bool>) -> (Setup, Setup) {
+    let first = setup();
+    assert_eq!(to_conversation(&first).await["ok"], json!(true));
+    first.service.dispose();
+    let second = setup_with(Some(first.store.clone()), None, |options| {
+        options.carried_queue_delay_ms = 60_000;
+        options.transcript_found = Some(Arc::new(move |_, _, _| Box::pin(async move { found })));
+    });
+    bare_shell(&second.fake);
+    (first, second)
+}
+
+async fn a_day_on(setup: &Setup) {
+    tokio::time::sleep(std::time::Duration::from_millis(
+        NEVER_STARTED_KEEP_MS as u64 + 1_000,
+    ))
+    .await;
+    setup.service.sweep().await;
+    settle().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_conversation_that_never_started_is_given_up_a_day_after_it_stopped() {
+    let (_first, second) = after_a_host_restart_with_transcripts(Some(false)).await;
+    second.service.sweep().await;
+    settle().await;
+    // Kept, stopped, for a day.
+    assert!(
+        second
+            .store
+            .get(PANE)
+            .unwrap()
+            .contains_key("holder_gone_at")
+    );
+    assert!(second.fake.calls_of(&["releaseAgent"]).is_empty());
+    a_day_on(&second).await;
+    assert!(second.store.get(PANE).is_none());
+    assert_eq!(second.service.state(PANE)["owner"], json!("terminal"));
+    assert_eq!(
+        second.fake.calls_of(&["releaseAgent"]),
+        vec![vec!["releaseAgent".to_owned(), PANE.to_owned()]]
+    );
+    assert!(typed(&second.fake).is_empty());
+    assert!(second.spawner.spawned.lock().unwrap().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_stopped_conversation_with_a_transcript_or_unknown_is_kept() {
+    for found in [Some(true), None] {
+        let (_first, second) = after_a_host_restart_with_transcripts(found).await;
+        second.service.sweep().await;
+        settle().await;
+        let lease = second.store.get(PANE).unwrap();
+        a_day_on(&second).await;
+        assert_eq!(second.store.get(PANE), Some(lease), "{found:?}");
+        assert_eq!(second.service.state(PANE)["status"], json!("stopped"));
+        assert!(second.fake.calls_of(&["releaseAgent"]).is_empty());
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_never_started_conversation_with_a_message_queued_is_kept() {
+    let (_first, second) = after_a_host_restart_with_transcripts(Some(false)).await;
+    second.service.sweep().await;
+    settle().await;
+    let mut lease = second.store.get(PANE).unwrap();
+    lease.insert("queue".into(), json!([{"id": "m1", "text": "hi"}]));
+    second.store.set(lease.clone());
+    a_day_on(&second).await;
+    assert_eq!(phase(&second.store, PANE).as_deref(), Some("conversation"));
+    assert!(second.fake.calls_of(&["releaseAgent"]).is_empty());
 }
 
 #[tokio::test(start_paused = true)]

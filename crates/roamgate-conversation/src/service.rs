@@ -13,6 +13,7 @@ mod auxiliary;
 mod continuity;
 mod holders;
 mod recover;
+pub use recover::NEVER_STARTED_KEEP_MS;
 mod resume;
 
 use std::collections::{HashMap, HashSet};
@@ -78,6 +79,10 @@ pub type ListSessions =
     Arc<dyn Fn(String, String) -> BoxFuture<'static, Result<Vec<Value>, String>> + Send + Sync>;
 /// When a pane session's transcript last changed (epoch ms); None: unknown.
 pub type TranscriptStat = Arc<dyn Fn(String) -> BoxFuture<'static, Option<f64>> + Send + Sync>;
+/// Whether any of the sessions (`agent`, its folder, their ids) has a
+/// transcript on the pane's host; None: the host could not say.
+pub type TranscriptFound =
+    Arc<dyn Fn(String, String, Vec<String>) -> BoxFuture<'static, Option<bool>> + Send + Sync>;
 /// The command a session's agent starts with; Err: the profile cannot be
 /// used (a secret file gone).
 pub type CommandFor = Arc<dyn Fn(&str) -> Result<AgentCommand, String> + Send + Sync>;
@@ -163,6 +168,9 @@ pub struct ServiceOptions {
     pub stuck_check_ms: u64,
     pub stop_answer_ms: i64,
     pub transcript_stat: Option<TranscriptStat>,
+    /// Lets a conversation that never started be given up (see
+    /// [`NEVER_STARTED_KEEP_MS`]); None: never.
+    pub transcript_found: Option<TranscriptFound>,
     pub idle_stop_minutes: Option<Arc<dyn Fn() -> BoxFuture<'static, f64> + Send + Sync>>,
     /// How long a permission request waits for an answer before it is
     /// denied, in seconds (0: never), read as each one comes; None: the
@@ -286,6 +294,7 @@ impl ServiceOptions {
             stuck_check_ms: 60_000,
             stop_answer_ms: 10_000,
             transcript_stat: None,
+            transcript_found: None,
             idle_stop_minutes: None,
             permission_timeout_seconds: None,
             idle_check_ms: 60_000,
@@ -2973,6 +2982,7 @@ impl ConversationService {
                 && !inner.holders.connected(&pane, None, None)
             {
                 inner.recover_later(&pane).await;
+                inner.let_go_never_started(&pane).await;
             }
         }
     }

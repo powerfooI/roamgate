@@ -3085,7 +3085,10 @@ dropped), with its session, agent and folder, and what was queued stays on
 the lease. The next start the user asks for (a message, from the chat or
 another agent, Recover, or `/resume` of the session) types the holder into
 that shell again and goes on; showing the terminal resumes the agent at the
-shell instead. A conversation the restart cut mid-turn is sent the usage
+shell instead. A conversation that never started (none of its sessions has
+a transcript on the pane's host), stopped at its shell for a day with
+nothing queued, is given up: its lease is dropped and Herdr's agent report
+on the pane released, so the pane is its shell's again. A conversation the restart cut mid-turn is sent the usage
 limit resume's message by itself, which starts it the same way (see
 [Usage limit resume](#usage-limit-resume), After a restart). A runtime reading its sessions again leaves such a lease
 alone. All this is checked when a runtime reads its sessions again, when a

@@ -21,7 +21,10 @@ use crate::images::session_image;
 use crate::index_store::SessionIndexStore;
 use crate::js::{self, Obj, sv};
 use crate::projection::{ProjectionCache, Resolved, reads_by_tail};
-use crate::resolver::{HerdrCall, ResolverContext, claude_successor_id, resolve_agent_session};
+use crate::resolver::{
+    HerdrCall, ResolverContext, claude_successor_id, resolve_agent_session,
+    resolve_agent_session_info,
+};
 use crate::session::SessionFile;
 use crate::tail::find_line_from_end;
 use crate::tasks::{
@@ -447,6 +450,24 @@ impl AgentSessionHandlers {
             &move || now(),
         )
         .await)
+    }
+
+    /// Whether session `id` of `agent`, run in `cwd`, has a transcript
+    /// here.
+    pub async fn session_has_transcript(&self, agent: &str, id: &str, cwd: &str) -> Result<bool> {
+        let info = serde_json::json!({
+            "agent": agent,
+            "cwd": cwd,
+            "agent_session": {"agent": agent, "kind": "id", "value": id},
+        });
+        let resolved = resolve_agent_session_info(
+            &serde_json::json!({"pane_id": "-"}),
+            info.as_object(),
+            self.files.as_ref(),
+            &self.resolver,
+        )
+        .await?;
+        Ok(resolved.file.is_some())
     }
 
     /// The pane's session file now, for the history watcher.

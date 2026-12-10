@@ -949,6 +949,26 @@ async fn build_connection(
     }
     {
         let readers = readers.clone();
+        options.transcript_found = Some(Arc::new(
+            move |agent: String, cwd: String, ids: Vec<String>| {
+                let readers = readers.clone();
+                Box::pin(async move {
+                    for id in ids.iter().filter(|id| !id.is_empty()) {
+                        if readers
+                            .session_has_transcript(&agent, id, &cwd)
+                            .await
+                            .ok()?
+                        {
+                            return Some(true);
+                        }
+                    }
+                    Some(false)
+                })
+            },
+        ));
+    }
+    {
+        let readers = readers.clone();
         options.terminal_tasks = Some(Arc::new(move |pane: String, agent: String| {
             let readers = readers.clone();
             Box::pin(async move {

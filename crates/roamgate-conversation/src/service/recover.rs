@@ -27,6 +27,13 @@ type Recovering = Shared<BoxFuture<'static, bool>>;
 /// the holder is then typed into that shell and the session goes on.
 pub(crate) const HOLDER_GONE_AT: &str = "holder_gone_at";
 
+/// How long a conversation stopped at its pane's shell, whose session
+/// never got a transcript, is kept: past it, it is given up. Chats opened
+/// in conversation mode and never written to kept their panes' shells
+/// shown as stopped chats for good, their sessions looked for on every
+/// agent list (2026-12-10: eight, asleep for eight days).
+pub const NEVER_STARTED_KEEP_MS: i64 = 24 * 60 * 60 * 1000;
+
 /// Whether the lease's holder went away and left its pane at the shell.
 pub(crate) fn holder_gone_lease(lease: &Obj) -> bool {
     lease.contains_key(HOLDER_GONE_AT)
@@ -706,10 +713,77 @@ impl Inner {
         });
     }
 
+    /// Gives up a conversation stopped at its pane's shell for
+    /// [`NEVER_STARTED_KEEP_MS`] whose sessions have no transcript: there
+    /// is nothing to go on with. The pane is its shell's again, and Herdr
+    /// no longer says an agent runs there. Whether it was given up.
+    pub(crate) async fn let_go_never_started(&self, pane_id: &str) -> bool {
+        let Some(found) = self.options.transcript_found.clone() else {
+            return false;
+        };
+        let Some(lease) = self.lease(pane_id) else {
+            return false;
+        };
+        let asleep = lease_str(&lease, "asleep_at").map(js::date_parse);
+        if self.closed()
+            || lease_str(&lease, "phase") != Some("conversation")
+            || !holder_gone_lease(&lease)
+            || !queue_of(&lease).is_empty()
+            || !asleep.is_some_and(|at| self.now() as f64 - at >= NEVER_STARTED_KEEP_MS as f64)
+            || self.handover.running(pane_id)
+            || self.holders.connected(pane_id, None, None)
+            || self.session(pane_id).is_some()
+            || self.recovery.parked.lock().unwrap().contains_key(pane_id)
+        {
+            return false;
+        }
+        let agent = self.driver_of(pane_id).terminal.herdr_agent().to_owned();
+        let cwd = lease_str(&lease, "cwd").unwrap_or("").to_owned();
+        if found(agent.clone(), cwd, ids_of(&lease)).await != Some(false)
+            || !self.at_bare_shell(pane_id, &lease).await
+        {
+            return false;
+        }
+        {
+            let _guard = self.lease_lock.lock().unwrap();
+            if self.closed()
+                || self.lease(pane_id).as_ref() != Some(&lease)
+                || self.handover.running(pane_id)
+                || self.holders.connected(pane_id, None, None)
+            {
+                return false;
+            }
+            self.delete_lease(pane_id);
+        }
+        self.drop_channel(pane_id);
+        self.clear_stuck(pane_id);
+        self.clear_lost(pane_id);
+        self.recovery.unread.lock().unwrap().shift_remove(pane_id);
+        let _ = self
+            .options
+            .herdr
+            .release_agent(pane_id, Some(&agent))
+            .await;
+        self.log(
+            "a conversation that never started is given up; the pane is its shell's",
+            json!({"pane": pane_id, "session": lease_str(&lease, "session_id")}),
+        );
+        self.emit_lease(pane_id);
+        true
+    }
+
     /// Owned panes whose holder stopped polling (`holderWatch`).
     pub(crate) async fn watch_holders(&self) {
         for lease in self.options.leases.all() {
             let pane = lease_str(&lease, "pane_id").unwrap_or("").to_owned();
+            if self.options.transcript_found.is_some()
+                && lease_str(&lease, "phase") == Some("conversation")
+                && holder_gone_lease(&lease)
+            {
+                let me = self.me();
+                let gone = pane.clone();
+                tokio::spawn(async move { me.let_go_never_started(&gone).await });
+            }
             if lease_str(&lease, "phase") == Some("conversation")
                 && !self.handover.running(&pane)
                 && !self.holders.connected(
