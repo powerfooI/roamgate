@@ -2755,55 +2755,6 @@ any other (`howTo`, `agentWorkTools`). The client's `list --all` lists
 every review of the connection, not only the checkout's, and `summary`
 without text reads the overall comment.
 
-### Sharing a board
-
-A project's board can be shared read-only on the user's share site
-(`share`, the static page service on share.thibaultsaunier.com), for a few
-collaborators behind a passphrase or a named shared password
-(`crates/roamgate-work/src/share.rs`, `web/src/components/WorkShareDialog.tsx`,
-the board head's Share button on a project).
-
-- **Settings.** Per project, in `<work>/share.json` (version 1): `enabled`
-  (off by default), `name` (the page's name and link, `<project>-board` by
-  default), `access` (`passphrase`: the page's own, made by its first
-  publish; `password`: a named password, `share password new NAME`),
-  `expires` (`30d`, a date or `never`, 90 days by default), then what the
-  last publish did (`url`, `publishedAt`, `error`, and `applied`, the
-  access and expiry `share` was last given). `bridge.work.share.get`,
-  `.set`, `.render` and `.publish` read and change them, only where the
-  board runs.
-- **Pages.** `render` writes the board (the project and its subprojects)
-  to `<work>/share/<project>/`, whole (a new folder swapped in): an
-  `index.html` by state, by tag and the RFCs (items tagged `rfc`, with
-  their open decisions), one `items/<id>.html` per item (state, tags,
-  dates, the ask, its links, its description, its decisions and threads),
-  and `assets/` (a stylesheet and `share-board.js`). Descriptions and
-  comments are written as Markdown text and drawn in the reader's browser
-  by `share-board.js`, the web app's own renderer and sanitizer
-  (`web/src/markdownRender.ts`, built from `web/src/shareBoard.ts` into
-  `contract/assets/js/share-board.js`); a link to another RFC's file goes
-  to its item's page. No form, no comment box. Threads are nested as
-  `work_list` gives them: an RFC reads as its text, then its decisions,
-  each with its answers.
-- **What stays out.** Every text goes through `share::clean`: secrets
-  (roamgate-base's patterns), session addresses and pane ids (`an agent
-  session`), agent, task and session ids, local paths (relative to one of
-  the project's roots, else the file's name), pasted screenshots (a
-  placeholder; an `https` image stays), owners, workspace tags, and the
-  links that only mean something in Roamgate (reviews, efforts, chats,
-  deploys). The user signs as `owner`, every agent as `agent`.
-- **Publishing.** `publish` renders, then runs `share publish <folder>
-  --name <name> --no-comments` (`ROAMGATE_SHARE_COMMAND` names another
-  program; `share` is looked for on PATH, then in `~/.local/bin` and
-  `~/.cargo/bin`), with `--password-new` or `--password NAME` and
-  `--expires` the first time and then only when they changed (a new
-  `--password-new` would make a new passphrase). The link `share` prints is
-  kept; a passphrase it prints is answered to that call once and kept
-  nowhere. The first publish is the user's: once a project's board was
-  published, a change of one of its items (a push, a review's change through
-  `internal.work.questions_seen`) publishes it again a minute later, one
-  publish for the changes of that minute.
-
 ### Mirroring a board to GitHub issues
 
 A project's board can be mirrored to the issues of one private GitHub
@@ -2866,10 +2817,13 @@ comments come back. It posts with the user's own `gh` account.
   reaches the item's owner (or the project's coordinator) as the user's
   comments do, and the owner's answer goes back at the next run. A comment
   edited on GitHub is edited on the item.
-- **What stays out.** Every posted text goes through `share::clean`, as
-  the shared pages' (see [Sharing a board](#sharing-a-board)): secrets,
-  session addresses, agent, task and session ids, local paths, pasted
-  screenshots, and the links that only mean something in Roamgate.
+- **What stays out.** Every posted text goes through the board's
+  redaction (`crates/roamgate-work/src/redact.rs`): secrets (roamgate-base's
+  patterns), session addresses and pane ids (`an agent session`), agent,
+  task and session ids, local paths (relative to one of the project's
+  roots, else the file's name), pasted screenshots (a placeholder; an
+  `https` image stays), and the links that only mean something in Roamgate
+  (reviews, efforts, chats, deploys).
 - **Runs.** By hand (Sync now), when the mirror is turned on, a minute
   after a change of one of the project's items or threads (one run for the
   changes of that minute), and every three minutes for new comments, one

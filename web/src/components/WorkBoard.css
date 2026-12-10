@@ -862,27 +862,24 @@ button.work-link-open:focus-visible {
   width: 100%;
 }
 
-/* A project's sharing settings (WorkShareDialog). */
-.work-share-dialog .work-share-note {
+/* A project's GitHub mirror settings (WorkMirrorDialog). */
+.work-mirror-dialog .work-mirror-note {
   margin: 0 0 0.6rem;
   color: var(--muted);
   font-size: 0.85rem;
 }
-.work-share-dialog .work-share-toggle {
+.work-mirror-dialog .work-mirror-toggle {
   flex-direction: row;
   align-items: center;
   gap: 0.5rem;
 }
-.work-share-dialog .work-share-status {
+.work-mirror-dialog .work-mirror-status {
   font-size: 0.85rem;
   overflow-wrap: anywhere;
 }
-.work-share-dialog .work-share-status p {
+.work-mirror-dialog .work-mirror-status p {
   margin: 0.3rem 0;
 }
-.work-share-dialog .work-share-error {
+.work-mirror-dialog .work-mirror-error {
   color: var(--danger);
-}
-.work-share-dialog .work-share-passphrase code {
-  user-select: all;
 }

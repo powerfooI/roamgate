@@ -20,7 +20,3 @@ declare module "*/rendered-helper.js" {
   const text: string;
   export default text;
 }
-declare module "*/share-board.js" {
-  const text: string;
-  export default text;
-}

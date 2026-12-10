@@ -2591,7 +2591,7 @@ if (
   test("on a phone the head fits: the counts alone, the workspaces and add, Back and an item's comments control; previous / next card, Read again and Keys go to the inspector's More", async () => {
     const { updateLayoutPreferences } = await import("../layoutPreferences");
     await act(async () => updateLayoutPreferences({ mode: "mobile" }));
-    // The workspace's own project: its board can be shared.
+    // The workspace's own project.
     localStorage.clear();
     sessionStorage.clear();
     const before = workspace;
@@ -2624,20 +2624,16 @@ if (
       expect(button("Keys (?)")).toBeNull();
       expect(view.header.querySelector(".work-head-more")).toBeNull();
       const more = () => view.moreItems() ?? [];
-      // Share too: the row keeps Switch workspace; the By feature view and
-      // the Needs arrows are switched there.
+      // The row keeps Switch workspace; the By feature view and the Needs
+      // arrows are switched there.
       expect(more().map((item) => item.label)).toEqual([
         "Previous card",
         "Next card",
         "By feature",
         "Show links",
-        "Share the board",
         "Read again",
         "Keys",
       ]);
-      expect(view.header.querySelector('button[aria-label^="Share "]')).toBe(
-        null,
-      );
       const step = async (label: string) =>
         act(async () =>
           more()
@@ -2665,11 +2661,7 @@ if (
       expect(button("Back to the list")).not.toBeNull();
       // Switch workspace stays, from an item too.
       expect(button("Switch workspace")).not.toBeNull();
-      expect(more().map((item) => item.label)).toEqual([
-        "Share the board",
-        "Read again",
-        "Keys",
-      ]);
+      expect(more().map((item) => item.label)).toEqual(["Read again", "Keys"]);
       expect(
         view.header.querySelector(".work-threads-status .threads-chip"),
       ).not.toBeNull();

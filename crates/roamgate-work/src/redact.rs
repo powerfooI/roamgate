@@ -1,8 +1,9 @@
-//! What stays out of a shared board (docs/ARCHITECTURE.md, "Sharing a
-//! board"): secrets, agent session addresses, agent and task ids, local
-//! paths (a path under one of the project's roots becomes relative to it,
-//! any other its file name), and pasted screenshots (a placeholder says
-//! one was there). Applied to every text a page shows.
+//! What stays out of a board's text published outside Roamgate (the
+//! GitHub mirror, crate::mirror; docs/ARCHITECTURE.md): secrets, agent
+//! session addresses, agent and task ids, local paths (a path under one of
+//! the project's roots becomes relative to it, any other its file name),
+//! and pasted screenshots (a placeholder says one was there). Applied to
+//! every text that is posted.
 
 use std::sync::LazyLock;
 
@@ -62,7 +63,7 @@ impl Cleaner {
         Self { roots }
     }
 
-    /// A local path as it is shared: relative to its root, else its name.
+    /// A local path as it is published: relative to its root, else its name.
     pub fn path(&self, path: &str) -> String {
         let trimmed = path.trim_end_matches('/');
         for root in &self.roots {
@@ -81,7 +82,7 @@ impl Cleaner {
         trimmed.rsplit('/').next().unwrap_or("").to_owned()
     }
 
-    /// A text as it is shared.
+    /// A text as it is published.
     pub fn text(&self, text: &str) -> String {
         let text = redact_secrets(text).text;
         let text = IMAGE.replace_all(&text, |found: &Captures<'_>| {
@@ -105,7 +106,7 @@ impl Cleaner {
         AGENT_ID.replace_all(&text, ID_PLACEHOLDER).into_owned()
     }
 
-    /// A link as it is shared, or None for one that only means something
+    /// A link as it is published, or None for one that only means something
     /// in Roamgate (a review, an effort, a chat, a deploy).
     pub fn link(&self, link: &WorkLink) -> Option<WorkLink> {
         Some(match link {
@@ -140,16 +141,6 @@ impl Cleaner {
             | WorkLink::Chat { .. }
             | WorkLink::Deploy { .. } => return None,
         })
-    }
-}
-
-/// A comment's author as shared: the user is the board's owner, every
-/// agent is "agent".
-pub fn author(name: &str) -> &'static str {
-    if name == crate::model::REVIEW_USER {
-        "owner"
-    } else {
-        "agent"
     }
 }
 
@@ -236,7 +227,5 @@ mod tests {
                 label: None,
             })
         );
-        assert_eq!(author("you"), "owner");
-        assert_eq!(author("Claude"), "agent");
     }
 }

@@ -1,34 +1,15 @@
-name: a project's board is shared read-only on the share site, and a design repository's RFCs and tracking files become its items
+name: a design repository's RFCs and tracking files become a project's items
 family: work
 description: >
-  Sharing is per project: its settings (off by default, the page named
-  after the project, a passphrase, 90 days), its pages written to
-  <work>/share/<project>/ with nothing private in them, and `share publish`
-  run by hand, its passphrase answered once and never kept. The import
-  makes each RFC an item (its open decisions threads on their parts, its
-  answered ones resolved threads) and moves each tracking file into its
-  feature's item, once: a second run adds nothing. A state asked for a file
-  is set on the item the import made, on a rerun too, and an item named to
-  wait on an RFC links it instead, its ask dropped; an item that already
-  is an RFC becomes its item.
+  The import makes each RFC an item (its open decisions threads on their
+  parts, its answered ones resolved threads) and moves each tracking file
+  into its feature's item, once: a second run adds nothing. A state asked
+  for a file is set on the item the import made, on a rerun too, and an
+  item named to wait on an RFC links it instead, its ask dropped; an item
+  that already is an RFC becomes its item.
 covers:
-  - rpc:bridge.work.share.get
-  - rpc:bridge.work.share.set
-  - rpc:bridge.work.share.render
-  - rpc:bridge.work.share.publish
   - rpc:bridge.work.import_docs
-  - env:ROAMGATE_SHARE_COMMAND
-  - env:HERDR_GUI_SHARE_COMMAND
 server:
-  # The share program: ROAMGATE_SHARE_COMMAND wins over its legacy name.
-  env:
-    ROAMGATE_SHARE_COMMAND: share
-    HERDR_GUI_SHARE_COMMAND: "${ROOT}/no-such-share"
-  fakes:
-    share:
-      rules:
-        - args_match: "^publish "
-          stdout: "Published https://share.example/gst2-board/\n  name: gst2-board  access: password (page:gst2-board)  expires: 2027-01-07  comments: off  state: live\n\n  passphrase (page:gst2-board): one two three four\n  Shown once: keep it in Bitwarden.\n"
   files:
     "${ROOT}/design/rfcs/0000-template.md": { text: "# RFC-0000: Template\n" }
     "${ROOT}/design/rfcs/0054-demux.md":
@@ -72,63 +53,6 @@ steps:
       title: "RFC: buffers in flight"
       text: A summary.
     save: { drafted: /result/item/id }
-
-  # Off until turned on; the page is named after the project.
-  - call: bridge.work.share.get
-    params: { project: gst2 }
-    reply:
-      share:
-        {
-          project: gst2,
-          enabled: false,
-          name: gst2-board,
-          access: passphrase,
-          expires: 90d,
-          url: "{{absent}}",
-        }
-      available: true
-  - call: bridge.work.share.publish
-    params: { project: gst2 }
-    error: { message: "{{contains:sharing is off for gst2}}" }
-  - call: bridge.work.share.set
-    params: { project: gst2, access: password }
-    error: { message: "{{contains:password's name}}" }
-  - call: bridge.work.share.set
-    params: { project: gst2, enabled: true, expires: 30d }
-    reply: { share: { enabled: true, expires: 30d } }
-
-  # The pages, nothing private in them.
-  - call: bridge.work.share.render
-    params: { project: gst2 }
-    reply: { items: 3 }
-    save: { folder: /result/folder }
-  - assert_file:
-      path: "${folder}/index.html"
-      text_contains: ["By state", "By tag"]
-  - assert_file:
-      path: "${folder}/items/${video}.html"
-      text_contains: ["asked by an agent session", "The plan: gst2-video.md"]
-  - assert_file: { path: "${folder}/assets/share-board.js" }
-
-  # Published by hand: the passphrase answered once, never kept.
-  - call: bridge.work.share.publish
-    params: { project: gst2 }
-    reply:
-      share:
-        {
-          url: "https://share.example/gst2-board/",
-          applied: { access: passphrase, expires: 30d },
-          error: "{{absent}}",
-        }
-      passphrase: one two three four
-  - fake_calls:
-      program: share
-      argv_match: "^publish .*/share/gst2 --name gst2-board --no-comments --password-new --expires 30d$"
-      count: 1
-  - assert_file:
-      path: "${DATA}/work/share.json"
-      text_contains: ["https://share.example/gst2-board/"]
-  - sh: "! grep -q 'one two three four' '${DATA}/work/share.json'"
 
   # The import: planned, then done, then done again with nothing new.
   - call: bridge.work.import_docs

@@ -32,7 +32,6 @@ for byte.
 ## Changing an asset
 
 Edit the file, then run `bun run build:assets`: it rebuilds
-`js/rendered-helper.js` from `web/src/renderedHelper.ts` and
-`js/share-board.js` from `web/src/shareBoard.ts` with the web
-toolchain (`web/vite.helper.config.ts`, `web/vite.share.config.ts`), regenerates the tool catalog and
+`js/rendered-helper.js` from `web/src/renderedHelper.ts` with the web
+toolchain (`web/vite.helper.config.ts`), regenerates the tool catalog and
 rewrites `index.json`. Biome and Oxlint leave this directory alone.

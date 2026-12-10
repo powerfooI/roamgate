@@ -20,7 +20,6 @@
     "src",
     "vite.config.ts",
     "vite.helper.config.ts",
-    "vite.share.config.ts",
     "../server/src/assets/contract-assets.d.ts"
   ]
 }

@@ -13,7 +13,7 @@
 //! - before every run and before every write, `gh api repos/<repo>` must
 //!   say it exists and is private; otherwise the mirror stops (turned off,
 //!   nothing written) and a For you item asks the user;
-//! - what is posted goes through the share renderer's cleaning: no session
+//! - what is posted goes through the board's redaction (crate::redact): no session
 //!   addresses, agent or task ids, local paths, screenshots or secrets.
 //!
 //! Runs: by hand (`bridge.work.mirror.sync`), a minute after one of the
@@ -37,8 +37,8 @@ use roamgate_base::json_store::{AtomicJsonStore, JsonFormat, Versioned};
 use roamgate_base::paths::DataContext;
 
 use crate::model::{ReviewThread, WorkItem, WorkProject, is_mirrored_person};
+use crate::redact::Cleaner;
 use crate::service::{WorkMeta, WorkService};
-use crate::share::clean::Cleaner;
 use crate::shared::{work_description_thread, work_project_family};
 use crate::store::{Params, WorkError, WorkResult};
 

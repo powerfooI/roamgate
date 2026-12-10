@@ -1,8 +1,7 @@
 /**
  * Markdown drawn as sanitized HTML, without React: what a chat message, a
  * comment, a description and a project's markdown file draw
- * (components/markdown.tsx's MarkdownPreview), and what a Work board
- * shared on a share page draws (shareBoard.ts). Needs a DOM (DOMParser).
+ * (components/markdown.tsx's MarkdownPreview). Needs a DOM (DOMParser).
  */
 import { Lexer, Marked, type Tokens } from "marked";
 import { resolveWorkspaceMarkdownLink } from "./markdownPaths";

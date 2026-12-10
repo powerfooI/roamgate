@@ -21,9 +21,6 @@
 //!   (roamgate_work::mirror), only where the board runs; each change of an
 //!   item mirrors its project again a minute later, and the mirrored
 //!   projects' new GitHub comments are read every few minutes.
-//! - `bridge.work.share.*`: the board shared on the share site
-//!   (roamgate_work::share), only where the board runs; each change of an
-//!   item (a push, `questions_seen`) may publish its project's board again.
 //!
 //! The board runs (its checks, its writes of `<data>/work`) only while the
 //! core owns the family; a shadow read while it does not is answered from
@@ -42,7 +39,6 @@ use roamgate_work::mirror::{GitHubMirror, MIRROR_POLL};
 use roamgate_work::service::{
     BoxFuture, GitRead, OwnerRoute, Pane, WorkDeps, WorkReviews, WorkService, Workspace,
 };
-use roamgate_work::share::{ProcessShare, WorkShare};
 use roamgate_work::store::{
     HistorySink, Params, StoreWrites, WorkActor, WorkError, WorkResult, WorkStore, work_directory,
 };
@@ -69,8 +65,6 @@ struct WorkFamily {
 struct Board {
     service: WorkService,
     deps: Arc<ReverseDeps>,
-    /// Its sharing on the share site (roamgate_work::share).
-    share: WorkShare,
     /// Its mirror to GitHub issues (roamgate_work::mirror).
     mirror: GitHubMirror,
 }
@@ -103,8 +97,6 @@ struct ReverseDeps {
     /// This Roamgate's own checkout, asked once.
     checkout: OnceLock<Option<String>>,
     logger: Logger,
-    /// The board's sharing, told each change of an item.
-    share: OnceLock<WorkShare>,
     /// The board's GitHub mirror, told each change of an item.
     mirror: OnceLock<GitHubMirror>,
 }
@@ -309,9 +301,6 @@ impl WorkDeps for ReverseDeps {
     fn publish(&self, push: WorkPush) {
         if !self.owned {
             return;
-        }
-        if let Some(share) = self.share.get() {
-            share.changed(push.item.as_deref());
         }
         if let Some(mirror) = self.mirror.get() {
             mirror.changed(push.item.as_deref());
@@ -526,7 +515,6 @@ fn board(cx: &FamilyContext, owned: bool) -> Result<Board, WorkError> {
         owned,
         checkout: OnceLock::new(),
         logger: logger(cx),
-        share: OnceLock::new(),
         mirror: OnceLock::new(),
     });
     let context = DataContext::from_env(&ProcessEnv);
@@ -565,12 +553,6 @@ fn board(cx: &FamilyContext, owned: bool) -> Result<Board, WorkError> {
         }
     }
     let service = WorkService::new(store, deps.clone(), cx.clock.clone());
-    let share = WorkShare::new(
-        service.clone(),
-        directory.clone(),
-        DataContext::from_env(&ProcessEnv),
-        Arc::new(ProcessShare::from_env(&ProcessEnv)),
-    );
     let mirror = GitHubMirror::new(
         service.clone(),
         directory,
@@ -578,13 +560,11 @@ fn board(cx: &FamilyContext, owned: bool) -> Result<Board, WorkError> {
         Arc::new(ProcessGh::default()),
     );
     if owned {
-        let _ = deps.share.set(share.clone());
         let _ = deps.mirror.set(mirror.clone());
     }
     Ok(Board {
         service,
         deps,
-        share,
         mirror,
     })
 }
@@ -671,18 +651,6 @@ impl CoreFamily for WorkFamily {
                 board.mirror.start_polling(MIRROR_POLL);
                 return board
                     .mirror
-                    .rpc(method, &params_of(params))
-                    .await
-                    .map_err(|error| RpcError::new(error.message));
-            }
-            // The board's sharing writes its settings and runs `share`:
-            // only where the board runs.
-            if method.starts_with("bridge.work.share.") {
-                let Some(board) = running else {
-                    return Err(RpcError::new("the work family is not served here"));
-                };
-                return board
-                    .share
                     .rpc(method, &params_of(params))
                     .await
                     .map_err(|error| RpcError::new(error.message));
@@ -844,8 +812,7 @@ async fn internal(board: &Board, op: &str, params: &Value) -> Result<Value, RpcE
                 .filter_map(|thread| ReviewThread::from_value(thread.clone()))
                 .collect();
             service.questions_seen(item, &threads).map_err(tool_error)?;
-            // A comment, an answer: the shared board shows the threads.
-            board.share.changed(Some(item));
+            // A comment, an answer: the mirror shows the threads.
             board.mirror.changed(Some(item));
             Ok(json!({"ok": true}))
         }

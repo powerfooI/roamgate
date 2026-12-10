@@ -4,7 +4,7 @@
 //! and tags), a question thread on a part of its description as one issue
 //! comment (the part quoted, the question and its options, and once
 //! resolved, the answer), and each later answer in a thread as a comment
-//! of its own. Every text goes through the share renderer's [`Cleaner`];
+//! of its own. Every text goes through the board's redaction, [`Cleaner`];
 //! an agent's words start with "(agent)".
 
 use std::collections::HashMap;
@@ -15,7 +15,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::model::{REVIEW_USER, ReviewComment, ReviewThread, WorkItem, WorkLink};
-use crate::share::clean::Cleaner;
+use crate::redact::Cleaner;
 use crate::shared::{describe_work_link, is_work_workspace_tag};
 
 /// The body's first line.

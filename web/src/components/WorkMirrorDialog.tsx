@@ -139,7 +139,7 @@ export function WorkMirrorDialog({
   return (
     <div className="modal-backdrop" onMouseDown={onClose}>
       <form
-        className="modal compact-modal work-share-dialog"
+        className="modal compact-modal work-mirror-dialog"
         role="dialog"
         aria-modal="true"
         aria-label={`Mirror ${projectName} to GitHub issues`}
@@ -155,10 +155,10 @@ export function WorkMirrorDialog({
           <CloseButton onClick={onClose} />
         </div>
         {!draft ? (
-          <p className="work-share-note">{failure ?? "Reading…"}</p>
+          <p className="work-mirror-note">{failure ?? "Reading…"}</p>
         ) : (
           <>
-            <p className="work-share-note">
+            <p className="work-mirror-note">
               Each item becomes an issue of one private repository, posted with
               your own gh account; its question threads become comments.
               Collaborators&apos; comments come back as threads on the item, and
@@ -185,7 +185,7 @@ export function WorkMirrorDialog({
                 placeholder="thiblahute/gstreamer2"
               />
             </label>
-            <label className="form-field work-share-toggle">
+            <label className="form-field work-mirror-toggle">
               <input
                 type="checkbox"
                 checked={draft.enabled}
@@ -199,7 +199,7 @@ export function WorkMirrorDialog({
               />
               <span>Mirror this board</span>
             </label>
-            <div className="work-share-status" role="status">
+            <div className="work-mirror-status" role="status">
               {mirror?.lastSyncAt ? (
                 <p>
                   {issues} issues, last run{" "}
@@ -211,16 +211,16 @@ export function WorkMirrorDialog({
                 <p>Not run yet.</p>
               )}
               {mirror?.stoppedAt ? (
-                <p className="work-share-error">
+                <p className="work-mirror-error">
                   Stopped {new Date(mirror.stoppedAt).toLocaleString()}: turn it
                   back on once the repository is private again.
                 </p>
               ) : null}
               {mirror?.error ? (
-                <p className="work-share-error">Last run: {mirror.error}</p>
+                <p className="work-mirror-error">Last run: {mirror.error}</p>
               ) : null}
               {done ? <p>{done}</p> : null}
-              {failure ? <p className="work-share-error">{failure}</p> : null}
+              {failure ? <p className="work-mirror-error">{failure}</p> : null}
             </div>
             <div className="modal-actions">
               <button type="button" className="ghost" onClick={onClose}>

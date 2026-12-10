@@ -3670,31 +3670,6 @@ async fn an_agent_adds_at_most_60_items_a_minute_the_user_and_updates_never_limi
     assert_eq!(service.read(|store| store.items().len()), 63);
 }
 
-/// `share`, as a fake: what it was asked, and what it answers.
-#[derive(Default)]
-struct FakeShare {
-    runs: Mutex<Vec<Vec<String>>>,
-}
-
-impl crate::share::ShareRunner for FakeShare {
-    fn run(&self, args: Vec<String>) -> BoxFuture<'_, (Option<i32>, String)> {
-        let first = self.runs.lock().unwrap().is_empty();
-        self.runs.lock().unwrap().push(args);
-        ready((
-            Some(0),
-            if first {
-                "Published https://share.example/gst2-board/\n\n  passphrase (page:gst2-board): one two three four\n".into()
-            } else {
-                "Updated https://share.example/gst2-board/\n".into()
-            },
-        ))
-    }
-
-    fn available(&self) -> bool {
-        true
-    }
-}
-
 async fn gst2_project(service: &WorkService, root: &std::path::Path) {
     service
         .project_set(
@@ -4181,103 +4156,6 @@ async fn an_import_brings_the_design_files_parts_into_each_step_once() {
             .all(|step| step.action == "unchanged" || step.action == "none")
     );
     assert_eq!(text(&parse.id).await, first);
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_shared_board_is_rendered_published_by_hand_then_again_after_changes() {
-    let kit = setup();
-    let service = &kit.service;
-    let repo = tempfile::tempdir().unwrap();
-    gst2_project(service, repo.path()).await;
-    let item = service
-        .add(
-            &p(json!({"project": "gst2", "title": "Ask desktop/w32:p1", "text": "See /tmp/x/plan.md"})),
-            &user(),
-        )
-        .await
-        .unwrap();
-    let runner = Arc::new(FakeShare::default());
-    let share = crate::share::WorkShare::with_delay(
-        service.clone(),
-        kit.dir.path().to_path_buf(),
-        DataContext::new(kit.dir.path(), Platform::current(), None),
-        runner.clone(),
-        std::time::Duration::from_secs(60),
-    );
-    let get = share
-        .rpc("bridge.work.share.get", &p(json!({"project": "gst2"})))
-        .await
-        .unwrap();
-    assert_eq!(get["share"]["enabled"], false);
-    assert_eq!(get["share"]["name"], "gst2-board");
-    assert!(
-        share
-            .rpc("bridge.work.share.publish", &p(json!({"project": "gst2"})))
-            .await
-            .unwrap_err()
-            .message
-            .contains("sharing is off")
-    );
-    assert!(
-        share
-            .rpc(
-                "bridge.work.share.set",
-                &p(json!({"project": "gst2", "access": "password"}))
-            )
-            .await
-            .unwrap_err()
-            .message
-            .contains("password's name")
-    );
-    share
-        .rpc(
-            "bridge.work.share.set",
-            &p(json!({"project": "gst2", "enabled": true, "expires": "7d"})),
-        )
-        .await
-        .unwrap();
-    // Not published yet: a change publishes nothing.
-    share.changed(Some(&item.id));
-    tokio::time::sleep(std::time::Duration::from_secs(120)).await;
-    assert!(runner.runs.lock().unwrap().is_empty());
-
-    let published = share
-        .rpc("bridge.work.share.publish", &p(json!({"project": "gst2"})))
-        .await
-        .unwrap();
-    assert_eq!(published["passphrase"], "one two three four");
-    assert!(!published["output"].as_str().unwrap().contains("one two"));
-    assert_eq!(
-        published["share"]["url"],
-        "https://share.example/gst2-board/"
-    );
-    let folder = share.folder("gst2");
-    let page = std::fs::read_to_string(folder.join(format!("items/{}.html", item.id))).unwrap();
-    assert!(page.contains("Ask an agent session"));
-    assert!(page.contains("See plan.md"));
-    assert!(folder.join("assets/share-board.js").is_file());
-    assert_eq!(
-        runner.runs.lock().unwrap()[0][2..],
-        [
-            "--name",
-            "gst2-board",
-            "--no-comments",
-            "--password-new",
-            "--expires",
-            "7d"
-        ]
-    );
-
-    // Changes after the first publish: one republish, a minute later.
-    share.changed(Some(&item.id));
-    share.changed(Some(&item.id));
-    tokio::time::sleep(std::time::Duration::from_secs(30)).await;
-    assert_eq!(runner.runs.lock().unwrap().len(), 1);
-    tokio::time::sleep(std::time::Duration::from_secs(40)).await;
-    tokio::task::yield_now().await;
-    let runs = runner.runs.lock().unwrap().clone();
-    assert_eq!(runs.len(), 2);
-    assert_eq!(runs[1][2..], ["--name", "gst2-board", "--no-comments"]);
 }
 
 #[tokio::test(start_paused = true)]

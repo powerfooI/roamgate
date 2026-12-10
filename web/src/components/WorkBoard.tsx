@@ -25,7 +25,6 @@ import {
   Rocket,
   Route,
   Rows3,
-  Share2,
   Waypoints,
   CloudUpload,
   X,
@@ -45,7 +44,6 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { AskCard } from "./AskCard";
-import { WorkShareDialog } from "./WorkShareDialog";
 import { WorkMirrorDialog } from "./WorkMirrorDialog";
 import { useMirroredIssue } from "../workMirror";
 import { parseAgentAddress } from "../../../shared/agentMessage";
@@ -809,8 +807,6 @@ export function useWorkMode({
   };
   /** The head's project picker shows (its button). */
   const [picking, setPicking] = useState(false);
-  /** The project's sharing settings, open. */
-  const [sharing, setSharing] = useState(false);
   /** The project's GitHub mirror settings, open. */
   const [mirroring, setMirroring] = useState(false);
   /** Nested (steps in their feature's card) or By feature (swimlanes). */
@@ -1768,8 +1764,6 @@ export function useWorkMode({
     );
   const cardTotal = orderedKeys.length;
   const listShown = mobile && !inner && cardTotal > 0;
-  /** A phone's Share, in its More: the head keeps Switch workspace. */
-  const shareName = mobile && scope ? projectName(scope) : "";
   const more = useMemo<readonly ReviewMenuItem[]>(() => {
     const where = `${cardAt ? `${cardAt} of ` : ""}${cardTotal} cards`;
     const cards: ReviewMenuItem[] = listShown
@@ -1785,15 +1779,6 @@ export function useWorkMode({
             hint: "j",
             title: where,
             onSelect: () => stepCard.current(1),
-          },
-        ]
-      : [];
-    const share: ReviewMenuItem[] = shareName
-      ? [
-          {
-            label: "Share the board",
-            title: `Share ${shareName}'s board read-only on the share site`,
-            onSelect: () => setSharing(true),
           },
         ]
       : [];
@@ -1817,20 +1802,9 @@ export function useWorkMode({
             },
           ]
         : [];
-    return cards.length || share.length || views.length
-      ? [...cards, ...views, ...share]
-      : NO_MORE;
+    return cards.length || views.length ? [...cards, ...views] : NO_MORE;
     // setLayout and setShowLinks keep what they set: only their values count.
-  }, [
-    listShown,
-    cardAt,
-    cardTotal,
-    shareName,
-    mobile,
-    inner,
-    layout,
-    showLinks,
-  ]);
+  }, [listShown, cardAt, cardTotal, mobile, inner, layout, showLinks]);
   /** Switch workspace: the page's list (a phone's) or its sidebar. */
   const switchWorkspace = useCallback(() => {
     switchedAt.current = Date.now();
@@ -2036,24 +2010,6 @@ export function useWorkMode({
           </button>
         </>
       ) : null}
-      {scope && !mobile ? (
-        <button
-          type="button"
-          className="assistant-icon-button"
-          aria-label={`Share ${projectName(scope)}'s board`}
-          title={`Share ${projectName(scope)}'s board read-only on the share site`}
-          aria-pressed={sharing}
-          onClick={() => setSharing(true)}
-        >
-          <Share2 size={16} />
-        </button>
-      ) : null}
-      <WorkShareDialog
-        open={sharing}
-        project={scope}
-        projectName={scope ? projectName(scope) : ""}
-        onClose={() => setSharing(false)}
-      />
       {scope ? (
         <button
           type="button"

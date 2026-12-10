@@ -6,6 +6,25 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.109
+
+inventory: 2ee601f0ccf5dad317af00259ffc5874e7413df6afd89d99ee20da977a33a87c
+
+A project's board is no longer shared on the share site; the GitHub
+mirror stays.
+
+- rpc `bridge.work.share.get`, `bridge.work.share.set`,
+  `bridge.work.share.render` and `bridge.work.share.publish` removed, with
+  the board's republish a minute after an item's change. Family: work.
+- env `ROAMGATE_SHARE_COMMAND` (legacy `HERDR_GUI_SHARE_COMMAND`) and exec
+  `program share` removed. Family: work.
+- storage `file:share.json` and `data:work-share` removed: a
+  `<work>/share.json` and `<work>/share/` left on disk are not read.
+  Family: work.
+- assets `js/share-board.js` removed. Family: work.
+- The text cleaning the GitHub mirror posts through is unchanged (now
+  `roamgate_work::redact`). Family: work.
+
 ## 1.108
 
 inventory: ad92ada601b54756a3c7109f3eb6256d0200da7a3ab130ca6658e8bb711f9407

@@ -22,7 +22,6 @@ import {
   CLAUDE_START_HOOK_INSTALL_PY,
   RENDERED_HELPER_JS,
   ROAMGATE_HOLD_PY,
-  SHARE_BOARD_JS,
   ROAMGATE_REVIEW_PY,
   VOICE_MODELS,
 } from ".";
@@ -156,35 +155,6 @@ describe("contract/assets", () => {
       expect(build.exitCode).toBe(0);
       expect(readFileSync(join(out, "rendered-helper.js"), "utf8")).toBe(
         RENDERED_HELPER_JS,
-      );
-    } finally {
-      rmSync(out, { recursive: true, force: true });
-    }
-  }, 60_000);
-
-  test("the share board script is web/src/shareBoard.ts as the web toolchain builds it", () => {
-    const out = mkdtempSync(join(tmpdir(), "roamgate-share-"));
-    try {
-      const build = Bun.spawnSync(
-        [
-          process.execPath,
-          "x",
-          "vite",
-          "build",
-          "--config",
-          "vite.share.config.ts",
-        ],
-        {
-          cwd: join(ROOT, "web"),
-          env: { ...process.env, ROAMGATE_HELPER_OUT_DIR: out },
-          stdout: "pipe",
-          stderr: "pipe",
-        },
-      );
-      expect(build.stderr.toString()).toBe("");
-      expect(build.exitCode).toBe(0);
-      expect(readFileSync(join(out, "share-board.js"), "utf8")).toBe(
-        SHARE_BOARD_JS,
       );
     } finally {
       rmSync(out, { recursive: true, force: true });

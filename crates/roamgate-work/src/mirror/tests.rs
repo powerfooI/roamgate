@@ -15,8 +15,8 @@ use super::render::{
 };
 use super::*;
 use crate::model::{ReviewComment, ReviewThread, WorkItem, WorkLink};
+use crate::redact::{Cleaner, SCREENSHOT_PLACEHOLDER, SESSION_PLACEHOLDER};
 use crate::service::{BoxFuture, WorkDeps, WorkMeta, WorkService};
-use crate::share::clean::{Cleaner, SCREENSHOT_PLACEHOLDER, SESSION_PLACEHOLDER};
 use crate::store::{NoHistory, StoreWrites, WorkStore};
 use roamgate_base::clock::TokioClock;
 use roamgate_base::paths::{DataContext, Platform};
