@@ -399,9 +399,12 @@ push providers with a 10-second deadline, 4 concurrent requests, and a
 The task inbox stores the newest 500 received task events from the last 24
 hours in a private SQLite file next to the bridge's GUI settings file. The
 authenticated inbox endpoint shares the same history across clients, regardless
-of Web Push enrollment. The history contains event labels and routing metadata.
-Opening an entry checks the original connection destination and terminal ID
-before navigating with the current runtime generation.
+of Web Push enrollment. The history contains event labels, routing metadata,
+and instance-wide read state. The browser refreshes the unread count while
+visible and loads full entries while the inbox is open. Opening an entry checks
+the original connection destination and terminal ID before navigating with the
+current runtime generation. A successful open marks the entry read. Manual
+marking also works for entries whose original session is unavailable.
 
 ## SSH transport
 
