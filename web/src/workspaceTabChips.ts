@@ -5,6 +5,7 @@ import {
   paneHasAgentHistory,
 } from "./components/agentSession";
 import type { Pane, Tab } from "./types";
+import { tabDisplayNumber } from "./workspaceTabRows";
 
 /** Tabs shown as numbered chips in a workspace row. */
 export const MAX_WORKSPACE_TAB_CHIPS = 6;
@@ -30,16 +31,16 @@ export function workspaceTabChips(
   const chips = new Map<string, WorkspaceTabChip[]>();
   const chipsByTab = new Map<string, WorkspaceTabChip>();
   for (const tab of tabs) {
+    const group = chips.get(tab.workspace_id);
     const chip: WorkspaceTabChip = {
       tabId: tab.tab_id,
-      number: tab.number,
+      number: tabDisplayNumber(tab.label, (group?.length ?? 0) + 1),
       label: tab.label,
       focused: tab.focused,
       status: "unknown",
       paneId: undefined,
     };
     chipsByTab.set(tab.tab_id, chip);
-    const group = chips.get(tab.workspace_id);
     if (group) group.push(chip);
     else chips.set(tab.workspace_id, [chip]);
   }
