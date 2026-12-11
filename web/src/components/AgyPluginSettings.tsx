@@ -1,11 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Info, Puzzle } from "lucide-react";
-import {
-  useConnectionClient,
-  useConnectionReady,
-} from "../useConnectionClient";
-import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
-import "./ClaudeModSettings.css";
+import { HostIntegrationRow } from "./HostIntegrationRow";
 
 const DESCRIPTION =
   "Roamgate's AGY plugin gives Antigravity CLI sessions on this host what " +
@@ -55,117 +48,15 @@ export function describeAgyPlugin(state: AgyPluginState): string {
 
 /** Configuration > Integrations: Roamgate's AGY plugin on this host. */
 export function AgyPluginSettings() {
-  const client = useConnectionClient();
-  const ready = useConnectionReady(client);
-  const [state, setState] = useState<AgyPluginState | null>(null);
-  const [busy, setBusy] = useState<"install" | "uninstall" | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const sequence = useRef(0);
-  const mounted = useRef(false);
-
-  const call = useCallback(
-    async (method: string) => {
-      const request = ++sequence.current;
-      const current = () =>
-        mounted.current && client.isCurrent() && request === sequence.current;
-      try {
-        const result = parseAgyPluginState(await client.call(method));
-        if (!current()) return;
-        setState(result);
-        setError(
-          method === "agy_plugin.status" ? null : (result.reason ?? null),
-        );
-      } catch (e) {
-        if (!current()) return;
-        setError((e as Error).message);
-      }
-    },
-    [client],
-  );
-
-  useEffect(() => {
-    mounted.current = true;
-    setState(null);
-    setError(null);
-    setBusy(null);
-    if (ready) void call("agy_plugin.status");
-    return () => {
-      mounted.current = false;
-      sequence.current += 1;
-    };
-  }, [call, ready]);
-
-  const act = async (action: "install" | "uninstall") => {
-    if (busy || !client.isCurrent()) return;
-    setBusy(action);
-    try {
-      await call(`agy_plugin.${action}`);
-    } finally {
-      if (mounted.current) setBusy(null);
-    }
-  };
-
-  const upToDate = !!state?.installed && state.current && state.permission;
-  const label = !state?.installed ? "Install" : upToDate ? "Remove" : "Update";
   return (
-    <>
-      <div className="config-preference-row">
-        <span className="config-item-icon">
-          <Puzzle size={15} />
-        </span>
-        <div className="config-item-copy">
-          <div className="configuration-setting-label">
-            <strong id="agy-plugin-label">AGY plugin</strong>
-            <Popover>
-              <PopoverTrigger asChild>
-                <button
-                  type="button"
-                  className="configuration-help"
-                  aria-label="About Roamgate's AGY plugin"
-                  title={DESCRIPTION}
-                >
-                  <Info size={14} aria-hidden="true" />
-                </button>
-              </PopoverTrigger>
-              <PopoverContent
-                className="configuration-help-content"
-                aria-label="About Roamgate's AGY plugin"
-                collisionPadding={12}
-              >
-                {DESCRIPTION}
-              </PopoverContent>
-            </Popover>
-          </div>
-          <span role="status">
-            {busy === "install"
-              ? "Installing..."
-              : busy === "uninstall"
-                ? "Removing..."
-                : state
-                  ? describeAgyPlugin(state)
-                  : error
-                    ? "Unavailable"
-                    : "Loading..."}
-          </span>
-        </div>
-        {state && (state.available || state.installed) ? (
-          <button
-            type="button"
-            className="claude-mod-action"
-            aria-labelledby="agy-plugin-label agy-plugin-action"
-            id="agy-plugin-action"
-            disabled={!!busy || !client.isCurrent()}
-            onClick={() => void act(upToDate ? "uninstall" : "install")}
-          >
-            {label}
-          </button>
-        ) : null}
-      </div>
-      {error ? (
-        <div className="configuration-error" role="alert">
-          <span>{error}</span>
-        </div>
-      ) : null}
-    </>
+    <HostIntegrationRow
+      id="agy-plugin"
+      title="AGY plugin"
+      about="About Roamgate's AGY plugin"
+      description={DESCRIPTION}
+      prefix="agy_plugin"
+      parse={parseAgyPluginState}
+      describe={describeAgyPlugin}
+    />
   );
 }

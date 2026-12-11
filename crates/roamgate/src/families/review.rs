@@ -926,6 +926,19 @@ impl CoreFamily for ReviewFamily {
                     )
                     .await
                 }
+                // Configuration > Integrations: Roamgate's maki integration.
+                "maki_integration.status"
+                | "maki_integration.install"
+                | "maki_integration.uninstall" => {
+                    let connection = this.connection(&cx, &call).await?;
+                    roamgate_channel::core::note_served(&ProcessEnv, FAMILY, &method);
+                    super::review_socket::maki_integration_call(
+                        &cx,
+                        &connection.id,
+                        &method["maki_integration.".len()..],
+                    )
+                    .await
+                }
                 method if is_review_method(method) => {
                     let service = this.service(&cx).await?;
                     roamgate_channel::core::note_served(&ProcessEnv, FAMILY, method);

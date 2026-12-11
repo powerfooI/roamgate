@@ -98,30 +98,50 @@ fn data() -> DataContext {
     DataContext::from_env(&ProcessEnv)
 }
 
-/// ACP's `mcpServers` for a new AGY process in `pane` (see
-/// `ServiceOptions::mcp_servers`): Roamgate's tools, unless the AGY plugin
-/// is installed in the home AGY runs with (`env`'s `HOME`, an account's).
-fn agy_mcp_servers(agent: &str, pane: &str, session: &str, env: &[(String, String)]) -> Vec<Value> {
-    if agent != "agy" {
+/// ACP's `mcpServers` for a new process of an MCP client agent (AGY,
+/// maki) in `pane` (see `ServiceOptions::mcp_servers`): Roamgate's tools,
+/// unless the home the agent runs with (`env`'s `HOME`, an account's)
+/// already gives them (AGY's plugin, the maki integration).
+fn acp_mcp_servers(agent: &str, pane: &str, session: &str, env: &[(String, String)]) -> Vec<Value> {
+    let Some(client) = roamgate_base::assets::mcp_client(agent) else {
+        return Vec::new();
+    };
+    let var = |name: &str| {
+        env.iter()
+            .find(|(key, value)| key == name && !value.is_empty())
+            .map(|(_, value)| value.clone())
+    };
+    let agent_home = var("HOME").map(PathBuf::from).unwrap_or_else(home);
+    let installed = match agent {
+        "agy" => roamgate_agy::plugin::installed(&agent_home),
+        _ => {
+            use roamgate_agent_client::maki_integration as maki;
+            let xdg = var("XDG_CONFIG_HOME").or_else(|| std::env::var("XDG_CONFIG_HOME").ok());
+            maki::has_server(
+                std::fs::read_to_string(
+                    maki::config_dir(&agent_home, xdg.as_deref()).join(maki::MCP_FILE),
+                )
+                .ok()
+                .as_deref(),
+            )
+        }
+    };
+    if installed {
         return Vec::new();
     }
-    let agy_home = env
-        .iter()
-        .find(|(key, value)| key == "HOME" && !value.is_empty())
-        .map(|(_, value)| PathBuf::from(value))
-        .unwrap_or_else(home);
-    if roamgate_agy::plugin::installed(&agy_home) {
-        return Vec::new();
-    }
-    let client = home().join(roamgate_agy::plugin::REVIEW_CLIENT);
+    let program = home().join(roamgate_agy::plugin::REVIEW_CLIENT);
     let mut vars = vec![json!({"name": "HERDR_PANE_ID", "value": pane})];
     if !session.is_empty() {
         vars.push(json!({"name": roamgate_agent_client::mcp::SESSION_ENV, "value": session}));
     }
+    let mut args = vec![json!("mcp")];
+    if client.agent != roamgate_base::assets::MCP_CLIENTS[0].agent {
+        args.extend([json!("--agent"), json!(client.agent)]);
+    }
     vec![json!({
         "name": roamgate_agent_client::mcp::SERVER_NAME,
-        "command": client.to_string_lossy(),
-        "args": ["mcp"],
+        "command": program.to_string_lossy(),
+        "args": args,
         "env": vars,
     })]
 }
@@ -1241,7 +1261,7 @@ async fn build_connection(
     if ssh_argv.is_none() {
         options.mcp_servers = Some(Arc::new(
             |agent: String, pane: String, session: String, env: Vec<(String, String)>| {
-                Box::pin(async move { agy_mcp_servers(&agent, &pane, &session, &env) })
+                Box::pin(async move { acp_mcp_servers(&agent, &pane, &session, &env) })
             },
         ));
     }

@@ -1,0 +1,76 @@
+name: Configuration > Integrations installs and removes Roamgate's maki integration in maki's own configuration
+family: settings
+description: >
+  maki_integration.status finds maki and reports the integration missing;
+  install adds the roamgate MCP server to mcp.toml, lets its tools run in
+  permissions.toml, writes the review skill and Roamgate's rules as a
+  marked block of AGENTS.md, every other entry kept; uninstall takes out
+  only those again.
+# The integration's MCP server is this binary's Unix client.
+platforms: [linux, macos]
+server:
+  files:
+    "${HOME}/.config/maki/mcp.toml": |
+      [mcp.github]
+      command = ["gh", "mcp-server"]
+    "${HOME}/.config/maki/permissions.toml": |
+      [bash]
+      allow = ["cargo *"]
+    "${HOME}/.config/maki/AGENTS.md": |
+      # My rules
+  fakes:
+    maki:
+      rules:
+        - { args: [--version], stdout: "maki 0.4.5\n" }
+steps:
+  - login: {}
+  - connect: {}
+  - call: maki_integration.status
+    reply:
+      {
+        available: true,
+        maki_version: 0.4.5,
+        installed: false,
+        current: false,
+        permission: false,
+        $exact: true,
+      }
+  - call: maki_integration.install
+    reply:
+      {
+        available: true,
+        maki_version: 0.4.5,
+        installed: true,
+        current: true,
+        permission: true,
+        $exact: true,
+      }
+  - assert_file:
+      path: .config/maki/mcp.toml
+      text_contains: "[mcp.github]\ncommand = [\"gh\", \"mcp-server\"]\n\n[mcp.roamgate]\ncommand = ["
+  - assert_file:
+      path: .config/maki/mcp.toml
+      text_contains: "/.cache/roamgate/bin/roamgate-review\", \"mcp\", \"--agent\", \"maki\"]\nenvironment = { ROAMGATE_MCP_RULES = \"1\" }\nalways_load = true\n"
+  - assert_file:
+      path: .config/maki/permissions.toml
+      text: "[bash]\nallow = [\"cargo *\"]\n\n[mcp.roamgate]\ndefault = \"allow\"\n"
+  - assert_file:
+      path: .config/maki/skills/roamgate-review/SKILL.md
+      text_contains: "name: roamgate-review"
+  - assert_file:
+      path: .config/maki/AGENTS.md
+      text_contains: "# My rules\n\n<!-- roamgate: begin"
+  - call: maki_integration.uninstall
+    reply: { available: true, installed: false, permission: false }
+  - assert_file:
+      path: .config/maki/mcp.toml
+      text: "[mcp.github]\ncommand = [\"gh\", \"mcp-server\"]\n"
+  - assert_file:
+      path: .config/maki/permissions.toml
+      text: "[bash]\nallow = [\"cargo *\"]\n"
+  - assert_file:
+      path: .config/maki/AGENTS.md
+      text: "# My rules\n"
+  - assert_file:
+      path: .config/maki/skills/roamgate-review/SKILL.md
+      exists: false

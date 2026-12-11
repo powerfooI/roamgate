@@ -20,6 +20,7 @@ import {
 } from "../useConnectionClient";
 import { appSettingsOpener } from "../androidAppSettings";
 import { AgyPluginSettings } from "./AgyPluginSettings";
+import { MakiIntegrationSettings } from "./MakiIntegrationSettings";
 import { ClaudeModSettings } from "./ClaudeModSettings";
 import { ClaudeStartSettings } from "./ClaudeStartSettings";
 import { ConversationIdleSettings } from "./ConversationIdleSettings";
@@ -276,6 +277,7 @@ export function ConfigurationPage({
         return (
           <div key={scope}>
             <AgyPluginSettings />
+            <MakiIntegrationSettings />
             <ClaudeModSettings />
             <AgentIntegrationsSettings
               connectionLabel={connectionLabel}

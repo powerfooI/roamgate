@@ -81,7 +81,7 @@ const sections = [
     name: "Integrations",
     icon: Plug,
     group: "Agents",
-    terms: "plugins hooks agy claude code mod codex install submit keys",
+    terms: "plugins hooks agy maki claude code mod codex install submit keys",
   },
   {
     name: "Keyboard shortcuts",

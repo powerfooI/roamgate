@@ -13,6 +13,7 @@ pub mod argparse;
 pub mod hold;
 pub mod hook_install;
 pub mod http;
+pub mod maki_integration;
 pub mod mcp;
 pub mod mod_tools;
 pub mod phone;

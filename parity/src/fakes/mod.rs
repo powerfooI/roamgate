@@ -30,6 +30,7 @@ pub const COMMAND_FAKES: &[(&str, &[&str])] = &[
     ("fake-gh", &["gh"]),
     ("fake-claude", &["claude"]),
     ("fake-agy", &["agy"]),
+    ("fake-maki", &["maki"]),
     ("fake-voice-helper", &["roamgate-voice"]),
     ("fake-provider", &["time-report-provider"]),
     (

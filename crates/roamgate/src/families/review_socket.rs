@@ -322,6 +322,46 @@ impl Sockets {
 
 pub type SharedSockets = Arc<Mutex<Sockets>>;
 
+/// The ready connection `connection_id` (`connections.ready`'s entry).
+async fn ready_connection(cx: &FamilyContext, connection_id: &str) -> Result<Value, RpcError> {
+    let ready = cx.reverse("connections.ready", json!({})).await?;
+    ready
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|each| each.get("id").and_then(Value::as_str) == Some(connection_id))
+        .cloned()
+        .ok_or_else(|| RpcError::new("this connection is not ready"))
+}
+
+/// Runs a POSIX shell script on the connection's host: its stdout and
+/// stderr, or why it did not run (as a ROAMGATE_SCRIPT_FAILED line).
+async fn host_sh(cx: &FamilyContext, connection_id: &str, script: String) -> String {
+    match cx
+        .reverse(
+            "host.run",
+            json!({
+                "connection_id": connection_id,
+                "argv": ["/bin/sh", "-lc", script],
+                "timeout_ms": 120_000,
+            }),
+        )
+        .await
+    {
+        Ok(result) => {
+            let text = |key: &str| {
+                result
+                    .get(key)
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned()
+            };
+            format!("{}\n{}", text("stdout"), text("stderr"))
+        }
+        Err(error) => format!("\nROAMGATE_SCRIPT_FAILED {}", error.message),
+    }
+}
+
 /// `claude_mod.status|install|uninstall` on a connection's host.
 pub async fn claude_mod_call(
     cx: &FamilyContext,
@@ -330,14 +370,7 @@ pub async fn claude_mod_call(
 ) -> Result<Value, RpcError> {
     let action = ClaudeModAction::parse(action)
         .ok_or_else(|| RpcError::with_code("unknown action", "unknown_method"))?;
-    let ready = cx.reverse("connections.ready", json!({})).await?;
-    let connection = ready
-        .as_array()
-        .into_iter()
-        .flatten()
-        .find(|each| each.get("id").and_then(Value::as_str) == Some(connection_id))
-        .cloned()
-        .ok_or_else(|| RpcError::new("this connection is not ready"))?;
+    let connection = ready_connection(cx, connection_id).await?;
     let sessions = match super::claude_mod::current() {
         Some(hub) => hub.panes(connection_id).len() as i64,
         None => cx
@@ -402,14 +435,7 @@ pub async fn agy_plugin_call(
     use roamgate_agy::plugin::{self, AgyPluginAction};
     let action = AgyPluginAction::parse(action)
         .ok_or_else(|| RpcError::with_code("unknown action", "unknown_method"))?;
-    let ready = cx.reverse("connections.ready", json!({})).await?;
-    let connection = ready
-        .as_array()
-        .into_iter()
-        .flatten()
-        .find(|each| each.get("id").and_then(Value::as_str) == Some(connection_id))
-        .cloned()
-        .ok_or_else(|| RpcError::new("this connection is not ready"))?;
+    let connection = ready_connection(cx, connection_id).await?;
     if connection
         .get("remote_platform")
         .is_some_and(|p| !p.is_null())
@@ -425,36 +451,8 @@ pub async fn agy_plugin_call(
     }
     let home = roamgate_base::paths::DataContext::from_env(&ProcessEnv).home;
     let settings = home.join(roamgate_trust::AGY_SETTINGS);
-    let run = |which: AgyPluginAction| {
-        let cx = cx.clone();
-        let connection_id = connection_id.to_owned();
-        async move {
-            let script = plugin::agy_plugin_host_script(which);
-            match cx
-                .reverse(
-                    "host.run",
-                    json!({
-                        "connection_id": connection_id,
-                        "argv": ["/bin/sh", "-lc", script],
-                        "timeout_ms": 120_000,
-                    }),
-                )
-                .await
-            {
-                Ok(result) => {
-                    let text = |key: &str| {
-                        result
-                            .get(key)
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_owned()
-                    };
-                    format!("{}\n{}", text("stdout"), text("stderr"))
-                }
-                Err(error) => format!("\nROAMGATE_SCRIPT_FAILED {}", error.message),
-            }
-        }
-    };
+    let run =
+        |which: AgyPluginAction| host_sh(cx, connection_id, plugin::agy_plugin_host_script(which));
     let read_settings = || std::fs::read_to_string(&settings).ok();
     // The rule in AGY's settings, written only if the file is still what
     // was read (the trust feature's write), every other key kept.
@@ -513,6 +511,83 @@ pub async fn agy_plugin_call(
     }
     tracing::info!(action = action.as_str(), failed = ?reason, "agy plugin {}", action.as_str());
     Ok(state(&output, reason))
+}
+
+/// `maki_integration.status|install|uninstall` on a connection's host:
+/// Roamgate's maki integration
+/// (crates/roamgate-agent-client/src/maki_integration.rs). This machine
+/// only: its MCP server is this binary's client.
+pub async fn maki_integration_call(
+    cx: &FamilyContext,
+    connection_id: &str,
+    action: &str,
+) -> Result<Value, RpcError> {
+    use roamgate_agent_client::maki_integration as maki;
+    if !matches!(action, "status" | "install" | "uninstall") {
+        return Err(RpcError::with_code("unknown action", "unknown_method"));
+    }
+    let connection = ready_connection(cx, connection_id).await?;
+    if connection
+        .get("remote_platform")
+        .is_some_and(|p| !p.is_null())
+    {
+        return Ok(maki::unavailable(
+            "The maki integration runs Roamgate's own client: install it on the machine Roamgate runs on",
+        ));
+    }
+    if cfg!(windows) {
+        return Ok(maki::unavailable("The maki integration needs a Unix host"));
+    }
+    let home = roamgate_base::paths::DataContext::from_env(&ProcessEnv).home;
+    let dir = maki::config_dir(&home, std::env::var("XDG_CONFIG_HOME").ok().as_deref());
+    let version = maki::parse_host_output(&host_sh(cx, connection_id, maki::host_script()).await);
+    let files = maki::Files::read(&dir);
+    if action == "status" || version.is_none() {
+        return Ok(maki::state(version.as_deref(), &files, &home, None));
+    }
+    let changes = if action == "install" {
+        maki::install_changes(&files, &home)
+    } else {
+        Ok(maki::uninstall_changes(&files))
+    };
+    let reason = match changes {
+        Err(error) => Some(format!("maki's configuration was not changed: {error}")),
+        Ok(changes) => changes.iter().find_map(|change| {
+            let path = dir.join(change.file);
+            let written = match &change.new {
+                Some(new) => roamgate_trust::local::write_unchanged(&roamgate_trust::Write {
+                    path: path.to_string_lossy().into_owned(),
+                    old: change.old.clone(),
+                    new: new.clone(),
+                }),
+                None => match std::fs::read_to_string(&path).ok() == change.old {
+                    true => std::fs::remove_file(&path).map(|()| {
+                        // The skill's folder, once empty.
+                        if let Some(parent) = path.parent() {
+                            let _ = std::fs::remove_dir(parent);
+                        }
+                        true
+                    }),
+                    false => Ok(false),
+                },
+            };
+            match written {
+                Ok(true) => None,
+                Ok(false) => Some(format!(
+                    "maki's {} changed meanwhile; try again",
+                    change.file
+                )),
+                Err(error) => Some(format!("maki's {} was not written: {error}", change.file)),
+            }
+        }),
+    };
+    tracing::info!(action, failed = ?reason, "maki integration {action}");
+    Ok(maki::state(
+        version.as_deref(),
+        &maki::Files::read(&dir),
+        &home,
+        reason,
+    ))
 }
 
 #[cfg(test)]

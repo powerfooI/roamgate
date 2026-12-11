@@ -545,18 +545,18 @@ impl AgentSocket {
         Ok(Some((root, target.to_value())))
     }
 
-    /// Who writes. The client always says; the mod's tools and AGY's MCP
+    /// Who writes. The client always says; the mod's tools and the MCP
     /// server leave it out: the review's own agent when it runs in the
-    /// asking pane, else Claude (AGY for AGY's).
+    /// asking pane, else Claude (the MCP client agent's name for its
+    /// server's: AGY, Maki).
     fn agent_name(form: &Form, session: Option<&ReviewSession>) -> ReviewResult<String> {
         let mut name = roamgate_agents::js::trim(form.get("agent").unwrap_or("")).to_owned();
         let via = form.get("via");
         let fallback = if via == Some(roamgate_base::assets::mod_via()) {
             Some("Claude")
-        } else if via == Some(roamgate_base::assets::AGY_MCP_VIA) {
-            Some("AGY")
         } else {
-            None
+            via.and_then(roamgate_base::assets::mcp_client_by_via)
+                .map(|client| client.name)
         };
         if name.is_empty()
             && let Some(fallback) = fallback

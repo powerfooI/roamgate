@@ -220,6 +220,50 @@ pub fn mod_via() -> &'static str {
 /// The name of the requests of the MCP server AGY runs (`roamgate-review
 /// mcp`): the agent socket names their agent like the mod's.
 pub const AGY_MCP_VIA: &str = "agy-mcp";
+/// The name of the requests of the MCP server maki runs (`roamgate-review
+/// mcp --agent maki`).
+pub const MAKI_MCP_VIA: &str = "maki-mcp";
+
+/// An agent that takes Roamgate's tools as the MCP server `roamgate-review
+/// mcp` rather than a mod.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct McpClient {
+    /// Roamgate's name of the agent (`--agent`).
+    pub agent: &'static str,
+    /// What its requests say they come through (`via`).
+    pub via: &'static str,
+    /// Who writes, when the request names nobody.
+    pub name: &'static str,
+    /// How the agent names the `roamgate` server's tools: this, then the
+    /// tool's own name.
+    pub tool_prefix: &'static str,
+}
+
+/// Every MCP client agent; the first is the default.
+pub const MCP_CLIENTS: &[McpClient] = &[
+    McpClient {
+        agent: "agy",
+        via: AGY_MCP_VIA,
+        name: "AGY",
+        tool_prefix: "mcp__roamgate__",
+    },
+    McpClient {
+        agent: "maki",
+        via: MAKI_MCP_VIA,
+        name: "Maki",
+        tool_prefix: "roamgate__",
+    },
+];
+
+/// The MCP client agent named `agent`.
+pub fn mcp_client(agent: &str) -> Option<&'static McpClient> {
+    MCP_CLIENTS.iter().find(|client| client.agent == agent)
+}
+
+/// The MCP client agent whose requests say `via`.
+pub fn mcp_client_by_via(via: &str) -> Option<&'static McpClient> {
+    MCP_CLIENTS.iter().find(|client| client.via == via)
+}
 
 /// A template's value: text or a number written as given, or a section's
 /// flag.

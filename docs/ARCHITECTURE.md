@@ -1313,6 +1313,34 @@ two things AGY takes: MCP servers and plugins.
   `settings.json` with the trusted folders' compare-and-swap write.
   `agy_plugin.uninstall` undoes both. This machine only.
 
+## maki integration
+
+maki takes MCP servers too, from its own configuration, and no plugin
+folder, so the same server reaches it through four entries Roamgate writes
+in maki's configuration directory (`$XDG_CONFIG_HOME/maki`, else
+`~/.config/maki`; `roamgate-agent-client`'s `maki_integration` module).
+
+- `roamgate-review mcp --agent maki` is the server above for maki: its
+  requests carry `via: maki-mcp` (the agent socket names them `Maki`), and
+  its instructions map the delivered names `mcp__roamgate__<name>` to
+  maki's own `roamgate__<name>`. The MCP client agents, their `via`, name
+  and tool prefix are one table (`roamgate_base::assets::MCP_CLIENTS`).
+  The session it runs for is `ROAMGATE_AGENT_SESSION` (else AGY's older
+  `ROAMGATE_AGY_SESSION`).
+- `maki_integration.install` adds `[mcp.roamgate]` to `mcp.toml` (that
+  command, `ROAMGATE_MCP_RULES=1`, `always_load = true` so the tools are
+  loaded without maki's tool search), `default = "allow"` under
+  `[mcp.roamgate]` in `permissions.toml`, the review skill as
+  `skills/roamgate-review/SKILL.md`, and the mod's rules as a block of
+  `AGENTS.md` between `<!-- roamgate: begin ... -->` and `<!-- roamgate:
+  end -->` (maki 0.4 reads no MCP server's instructions). Each file is
+  edited in place with `toml_edit` or as text, every other entry kept,
+  and written with the trusted folders' compare-and-swap.
+  `maki_integration.uninstall` takes out only those. This machine only.
+- Conversation mode passes the server in ACP's `session/new` for maki
+  too, unless `mcp.toml` already has it.
+- maki has no hook that keeps a turn going, so it gets no Stop reminder.
+
 ## Ranger
 
 The bridge runs one Ranger service, independent of the selected
