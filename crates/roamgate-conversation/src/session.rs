@@ -1277,16 +1277,17 @@ impl ConversationSession {
         };
         let started = self.o().clock.now();
         let (fast_ms, careful_ms) = self.o().review_timeouts_ms;
-        // One stage: its text; Err: no verdict (said why); Ok(None): off.
+        // One stage: its text; Err: no verdict (said why, and whether it
+        // was for lack of an answer in time); Ok(None): off.
         let run = |stage: Stage, timeout_ms: u64| {
             let review = review.clone();
             let prompt = crate::reviewer::prompt(&request, stage);
             let clock = self.o().clock.clone();
             async move {
                 tokio::select! {
-                    answer = review(stage, prompt) => answer.map_err(|error| format!("it failed: {error}")),
+                    answer = review(stage, prompt) => answer.map_err(|error| (format!("it failed: {error}"), false)),
                     () = crate::time::sleep_ms(&*clock, timeout_ms) => {
-                        Err(format!("it did not answer within {} s", timeout_ms.div_ceil(1000)))
+                        Err((format!("it did not answer within {} s", timeout_ms.div_ceil(1000)), true))
                     }
                 }
             }
@@ -1297,13 +1298,19 @@ impl ConversationSession {
             verdict = async {
                 match run(Stage::Fast, fast_ms).await {
                     Ok(None) => None,
-                    Err(why) => Some(Verdict::Undecided(why)),
                     Ok(Some(text)) if crate::reviewer::stage1_allows(&text) => Some(Verdict::Allow(None)),
-                    Ok(Some(_)) => {
+                    // A block, an answer that does not read, or a failure
+                    // of the fast stage (an error, an answer past its
+                    // cap): the careful stage decides; only its failure
+                    // asks the user. A fast stage that did not answer in
+                    // time asks the user rather than wait the careful
+                    // stage's time on top of it.
+                    Err((why, true)) => Some(Verdict::Undecided(why)),
+                    Ok(Some(_)) | Err((_, false)) => {
                         stages = 2;
                         Some(match run(Stage::Careful, careful_ms).await {
                             Ok(None) => return None,
-                            Err(why) => Verdict::Undecided(why),
+                            Err((why, _)) => Verdict::Undecided(why),
                             Ok(Some(text)) => crate::reviewer::parse_stage2(&text),
                         })
                     }

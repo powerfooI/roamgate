@@ -3568,12 +3568,14 @@ blocks only) and the output `<block>yes|no</block><category>...</category>
 Its prompt is the stripped transcript: the user's messages and the agent's
 tool calls (one `{"<tool>": <input>}` JSON line each, the last 40), never the
 agent's words nor tool output, then the action. Stage 1 runs without thinking
-(`MAX_THINKING_TOKENS=0`, 64 output tokens) and errs toward blocking: only a
-plain `<block>no</block>` lets the action run. Otherwise stage 2 (the same
-prompt with another final instruction, with thinking) decides: no runs it
-(with its reason), yes blocks it. It fails closed: an error, an answer that
-does not read, or no answer in 60 s (stage 1) or 120 s (stage 2) asks the
-user. An approval is reused for the same tool and input within the session.
+(`MAX_THINKING_TOKENS=0`, 512 output tokens: its answer's first `<block>`
+tag is read, a blocking answer often adds the output format's category and
+reason) and errs toward blocking: only a plain `<block>no</block>` lets the
+action run. Otherwise (a block, an answer that does not read, or an error,
+such as Claude Code's answer-past-the-cap error) stage 2 (the same prompt
+with another final instruction, with thinking) decides: no runs it (with its
+reason), yes blocks it. It fails closed: no answer from stage 1 in 60 s, or
+stage 2's error, unreadable answer or no answer in 120 s, asks the user. An approval is reused for the same tool and input within the session.
 Each decision is an `agent_chat.notice` of kind `reviewer` (the chat's live
 line "Auto-approved by reviewer[: reason]", "Reviewer blocked it (category),
 so you are asked: reason" or "Reviewer could not decide (why), so you are

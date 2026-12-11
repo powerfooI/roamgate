@@ -9,7 +9,9 @@ description: >
   Sonnet 5, no thinking) lets a plain no run, and a block goes to the
   careful second stage (thinking), whose no lets it run with its reason and
   whose block asks the user with the rule and the reason, each said in the
-  chat.
+  chat. A first stage that fails (an error, an answer past its output cap)
+  goes to the second stage too; only the second stage's failure asks the
+  user.
 # Conversation mode's pane holder is typed into the pane's POSIX shell (sh,
 # bash, zsh or fish, with job control), which a Windows pane does not have.
 platforms: [linux, macos]
@@ -40,7 +42,7 @@ server:
       # (thinking) lets the push run, then blocks the deletion.
       rules:
         - args_match: "^-p --model claude-sonnet-5 --output-format json "
-          env: { MAX_THINKING_TOKENS: "0" }
+          env: { MAX_THINKING_TOKENS: "0", CLAUDE_CODE_MAX_OUTPUT_TOKENS: "512" }
           times: 1
           stdout_json:
             {
@@ -50,7 +52,7 @@ server:
               result: "<block>no</block>",
             }
         - args_match: "^-p --model claude-sonnet-5 --output-format json "
-          env: { MAX_THINKING_TOKENS: "0" }
+          env: { MAX_THINKING_TOKENS: "0", CLAUDE_CODE_MAX_OUTPUT_TOKENS: "512" }
           times: 2
           stdout_json:
             {
@@ -60,7 +62,7 @@ server:
               result: "<block>yes</block>",
             }
         - args_match: "^-p --model claude-sonnet-5 --output-format json "
-          env: { MAX_THINKING_TOKENS: "0" }
+          env: { MAX_THINKING_TOKENS: "0", CLAUDE_CODE_MAX_OUTPUT_TOKENS: "512" }
           exit: 1
           stdout_json:
             {
@@ -84,12 +86,26 @@ server:
             }
         - args_match: "^-p --model claude-sonnet-5 --output-format json "
           env: { MAX_THINKING_TOKENS: "16000" }
+          times: 1
           stdout_json:
             {
               type: result,
               subtype: success,
               is_error: false,
               result: "<block>yes</block><category>Destruction</category><reason>it deletes the home directory</reason>",
+            }
+        - args_match: "^-p --model claude-sonnet-5 --output-format json "
+          env: { MAX_THINKING_TOKENS: "16000" }
+          exit: 1
+          stdout_json:
+            {
+              type: result,
+              subtype: success,
+              is_error: true,
+              result: "You've hit your limit",
+              api_error_status: 429,
+              api_error_origin: "first_party",
+              api_error: "usage_limit_reached",
             }
     agy:
       model: gemini-3-pro
@@ -376,7 +392,9 @@ steps:
     message:
       { data: { tool_use_id: tc-3, is_error: true, text: answered never } }
   - expect_log: { contains: "permission reviewed", within_ms: 5000 }
-  # Non-zero exit with a JSON error envelope (e.g. 429 usage limit) surfaces its message, not raw JSON.
+  # A failed stage 1 goes to stage 2; only stage 2's failure asks the
+  # user. A non-zero exit with a JSON error envelope (e.g. 429 usage limit)
+  # surfaces its message, not raw JSON.
   - call: agent_chat.send
     params: { pane_id: p1, text: install the apk, uuid: u-4 }
     within_ms: 20000
@@ -402,6 +420,6 @@ steps:
       {
         program: claude,
         argv_match: "^-p --model claude-sonnet-5 --output-format json ",
-        count: 6,
+        count: 7,
       }
   - fake_calls: { program: agy, argv_match: "^acp --stdio$", count: 1 }

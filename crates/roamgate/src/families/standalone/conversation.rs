@@ -393,12 +393,20 @@ const REVIEWER_MODEL: &str = "claude-sonnet-5";
 /// it ([`roamgate_conversation::reviewer`]: 60 s, then 120 s).
 const STAGE1_PROCESS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(70);
 const STAGE2_PROCESS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(130);
+/// Stage 1's output cap. It is asked for a bare `<block>yes|no</block>`,
+/// but the system prompt's output format (shared with stage 2, so its
+/// prefix is cached) has it add a category and a one-sentence reason when
+/// it blocks: 40 to 70 tokens, past the 64 it once had, which Claude Code
+/// turns into an error rather than a cut answer. Only its first `<block>`
+/// tag is read; the cap only bounds a runaway answer.
+const STAGE1_MAX_OUTPUT_TOKENS: &str = "512";
 
 /// `conversation.host {op: review_permission, stage, prompt}`: the
 /// permission reviewer model's answer for that stage, `{text}`, under the
 /// system prompt with the user's rules (`conversation.reviewer_rules`);
 /// null when the `conversation.permission_reviewer` setting is off. Stage
-/// 1 runs without thinking and a short answer, stage 2 with thinking.
+/// 1 runs without thinking and a short answer ([`STAGE1_MAX_OUTPUT_TOKENS`]),
+/// stage 2 with thinking.
 async fn review_permission(cx: &FamilyContext, args: &Value) -> Result<Value, RpcError> {
     let settings = super::super::settings::read_shared(cx).await;
     if !settings.conversation_permission_reviewer() {
@@ -423,7 +431,7 @@ async fn review_permission(cx: &FamilyContext, args: &Value) -> Result<Value, Rp
         (
             &[
                 ("MAX_THINKING_TOKENS", "0"),
-                ("CLAUDE_CODE_MAX_OUTPUT_TOKENS", "64"),
+                ("CLAUDE_CODE_MAX_OUTPUT_TOKENS", STAGE1_MAX_OUTPUT_TOKENS),
             ],
             STAGE1_PROCESS_TIMEOUT,
         )

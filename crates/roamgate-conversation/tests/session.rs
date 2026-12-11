@@ -2832,12 +2832,64 @@ async fn a_block_of_both_stages_asks_the_user_saying_why_and_is_not_kept() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_failed_or_unreadable_fast_stage_goes_to_the_careful_stage() {
+    let overflow = "API Error: Claude's response exceeded the 64 output token maximum.";
+    for fast in [
+        Some(Err(overflow.to_owned())),
+        Some(Err("claude exited 1".to_owned())),
+        said("I would block this"),
+        said(""),
+    ] {
+        let (context, seen, responses) = reviewed(
+            fast,
+            said("<block>no</block><category>none</category><reason>the user asked for this push</reason>"),
+            &["git push"],
+        )
+        .await;
+        assert!(context.prompts.lock().unwrap().is_empty());
+        assert_eq!(behavior(&responses[0]), "allow");
+        assert_eq!(
+            seen.lock()
+                .unwrap()
+                .iter()
+                .map(|(stage, _)| *stage)
+                .collect::<Vec<_>>(),
+            vec![1, 2]
+        );
+        assert_eq!(
+            notices(&context),
+            vec!["Auto-approved by reviewer: the user asked for this push".to_owned()]
+        );
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_fast_stage_that_does_not_answer_in_time_asks_the_user_without_the_careful_stage() {
+    let (context, seen, responses) = reviewed(None, said("<block>no</block>"), &["git push"]).await;
+    assert_eq!(context.prompts.lock().unwrap().len(), 1);
+    assert_eq!(behavior(&responses[0]), "deny");
+    assert_eq!(seen.lock().unwrap().len(), 1);
+    assert_eq!(
+        notices(&context),
+        vec![
+            "Reviewer could not decide (it did not answer within 60 s), so you are asked"
+                .to_owned()
+        ]
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn no_verdict_fails_closed_to_the_user() {
     for (fast, careful, line) in [
         (
             Some(Err("claude exited 1".to_owned())),
+            Some(Err("You've hit your limit".to_owned())),
+            "Reviewer could not decide (it failed: You've hit your limit), so you are asked",
+        ),
+        (
+            Some(Err("claude exited 1".to_owned())),
             None,
-            "Reviewer could not decide (it failed: claude exited 1), so you are asked",
+            "Reviewer could not decide (it did not answer within 120 s), so you are asked",
         ),
         (
             None,
