@@ -402,16 +402,17 @@ function measureInlineFit(
   for (const child of header.children) {
     if (child === root || !(child instanceof HTMLElement)) continue;
     const width = widthOf(child);
-    // What gives way to the session's name and its tabs (the model and
-    // account chip) counts at its narrowest, its icon.
-    const narrowest =
-      width > 0 && child.dataset.givesWay !== undefined
+    if (width === 0) continue;
+    // A chip's rendered width depends on how many tabs we just showed.
+    // Budget only its icon width, not that feedback-dependent width.
+    const reserved =
+      child.dataset.givesWay !== undefined
         ? Number.parseFloat(
             header.ownerDocument.defaultView?.getComputedStyle(child)
               .minWidth ?? "",
           ) || width
         : width;
-    if (width > 0) free -= Math.min(width, narrowest) + gap;
+    free -= reserved + gap;
   }
   const part = (name: string) =>
     widthOf(probe.querySelector(`[data-probe="${name}"]`));
@@ -575,7 +576,13 @@ export function SubagentHeaderBar({
       sizes.disconnect();
       sizes.observe(header);
       for (const child of header.children)
-        if (child !== rootRef.current) sizes.observe(child);
+        if (
+          child !== rootRef.current &&
+          !(
+            child instanceof HTMLElement && child.dataset.givesWay !== undefined
+          )
+        )
+          sizes.observe(child);
     };
     observeAll();
     const children =

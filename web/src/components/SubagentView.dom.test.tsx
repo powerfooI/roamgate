@@ -40,6 +40,7 @@ if (process.env.ROAMGATE_SUBAGENT_VIEW_DOM_TEST !== "1") {
       DOMParser: browser.DOMParser,
       NodeFilter: browser.NodeFilter,
       ResizeObserver: browser.ResizeObserver,
+      MutationObserver: browser.MutationObserver,
       localStorage: browser.localStorage,
       sessionStorage: browser.sessionStorage,
       requestAnimationFrame: (callback: () => void) => setTimeout(callback, 0),
@@ -277,6 +278,15 @@ if (process.env.ROAMGATE_SUBAGENT_VIEW_DOM_TEST !== "1") {
                 onToggleSplit={() => splits.push(splits.length)}
               />
             )}
+            {!mobile ? (
+              <span
+                className="test-gives-way"
+                data-gives-way=""
+                style={{ minWidth: 43 }}
+              >
+                model
+              </span>
+            ) : null}
             <span className="test-actions">actions</span>
             {anchor && mobile ? (
               <SubagentSheet
@@ -327,6 +337,11 @@ if (process.env.ROAMGATE_SUBAGENT_VIEW_DOM_TEST !== "1") {
         if (this.dataset.probeSegment) return 150;
         if (this.dataset.probe) return probeWidths[this.dataset.probe] ?? 0;
         if (this.classList.contains("test-actions")) return 100;
+        // A pressure-sensitive model chip: the apparent width depends on
+        // whether tabs were drawn. Its fixed minimum, not this width, must
+        // determine whether the tabs fit.
+        if (this.classList.contains("test-gives-way"))
+          return container.querySelector(".subagent-tabs-list") ? 90 : 25;
         return 0;
       },
     });
@@ -504,6 +519,24 @@ if (process.env.ROAMGATE_SUBAGENT_VIEW_DOM_TEST !== "1") {
     });
     expect(selections[selections.length - 1]).toBe(null);
     expect(countButton()).not.toBeNull();
+
+    // At the boundary, the model's measured width jumps when tabs appear.
+    // Repeated resize and observer passes must not alternate layouts.
+    let headerRelayouts = 0;
+    const headerObserver = new MutationObserver(() => {
+      headerRelayouts++;
+    });
+    headerObserver.observe(container.querySelector(".test-header")!, {
+      childList: true,
+      subtree: true,
+    });
+    await resizeTo(565);
+    for (let pass = 0; pass < 5; pass++) {
+      await resizeTo(565);
+      expect(container.querySelector(".subagent-tabs-list")).toBeNull();
+    }
+    headerObserver.disconnect();
+    expect(headerRelayouts).toBeLessThanOrEqual(1);
 
     // With room for two: the parent and two tabs inline, the rest behind +2.
     const tabs = () =>
