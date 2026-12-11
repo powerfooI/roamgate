@@ -12,6 +12,7 @@ import { AgentStatusIcon } from "./AgentStatusIcon";
 import { hasAgentIcon } from "./AgentIcon";
 import { observeClampedContextMenu } from "./contextMenuPosition";
 import { TREE_DEPTH_INDENT } from "./treeIndent";
+import { agentLocationName, meaningfulTabLabel } from "../workspaceTabRows";
 import {
   isServerSourceAvailable,
   type ServerSessionSource,
@@ -40,16 +41,6 @@ type AgentContextMenuGroup = {
   items: AgentContextMenuItem[];
   danger?: boolean;
 };
-
-function agentLocationName(pane: Pane): string {
-  const location = pane.foreground_cwd ?? pane.cwd;
-  return location ? basename(location.replace(/\\/g, "/")) : "";
-}
-
-function meaningfulTabLabel(label: string): string {
-  const trimmed = label.trim();
-  return /^(?:Tab )?\d+$/.test(trimmed) ? "" : trimmed;
-}
 
 function nestedAgentTitle(pane: Pane, tabLabel: string): string[] {
   const location = agentLocationName(pane);

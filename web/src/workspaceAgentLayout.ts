@@ -8,3 +8,9 @@ export function parseWorkspaceAgentLayout(
 ): WorkspaceAgentLayout {
   return value === "separate" || value === "compact" ? value : "nested";
 }
+
+export const SHOW_ALL_TABS_STORAGE_KEY = "workspaceShowAllTabs";
+
+export function parseShowAllTabs(value: string | null | undefined): boolean {
+  return value === "true";
+}
