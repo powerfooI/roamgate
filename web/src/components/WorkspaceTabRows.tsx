@@ -1,6 +1,10 @@
 import { SquareTerminal } from "lucide-react";
 import type { WorkspaceTabRow } from "../workspaceTabRows";
-import { focusTreeItem, treeKeyboardAction } from "./treeKeyboard";
+import {
+  focusTreeItem,
+  leafTreeItemNavigation,
+  treeKeyboardAction,
+} from "./treeKeyboard";
 import { TREE_DEPTH_INDENT } from "./treeIndent";
 import "./WorkspaceTabRows.css";
 
@@ -33,24 +37,14 @@ export function TabRow({
         if (event.target !== event.currentTarget) return;
         const action = treeKeyboardAction(event.key, event.shiftKey);
         if (!action) return;
-        if (action === "activate") {
+        const move = leafTreeItemNavigation(action);
+        if (move) {
+          event.preventDefault();
+          focusTreeItem(event.currentTarget, move);
+        } else if (action === "activate") {
           event.preventDefault();
           event.stopPropagation();
           onActivate();
-        } else if (
-          action === "next" ||
-          action === "previous" ||
-          action === "first" ||
-          action === "last"
-        ) {
-          event.preventDefault();
-          focusTreeItem(event.currentTarget, action);
-        } else if (action === "expand" || action === "collapse") {
-          event.preventDefault();
-          focusTreeItem(
-            event.currentTarget,
-            action === "expand" ? "next" : "previous",
-          );
         }
       }}
     >

@@ -361,6 +361,8 @@ export function WorkspaceTree({
   const [showAllTabs, setShowAllTabs] = useState(() =>
     parseShowAllTabs(roamgateLocalStorage.getItem(SHOW_ALL_TABS_STORAGE_KEY)),
   );
+  // Compact lists nothing under a workspace, so it keeps the choice but shows no rows.
+  const showTabRows = showAllTabs && agentLayout !== "compact";
   // Shared with the pane switchers and the store, which reads every other
   // connection's topology while this scope is on.
   const allServers = useShowAllConnections();
@@ -404,8 +406,11 @@ export function WorkspaceTree({
     [s.tabs, s.panes],
   );
   const tabRowsByWorkspace = useMemo(
-    () => workspaceTabRows(s.tabs, s.panes),
-    [s.tabs, s.panes],
+    () =>
+      showTabRows
+        ? workspaceTabRows(s.tabs, s.panes)
+        : EMPTY_TAB_ROWS_BY_WORKSPACE,
+    [showTabRows, s.tabs, s.panes],
   );
   const defaultAgentPanes = useMemo(() => {
     const workspaceNumbers = new Map(
@@ -790,7 +795,7 @@ export function WorkspaceTree({
                   connection={connection}
                   snapshot={snapshot}
                   layout={agentLayout}
-                  showAllTabs={showAllTabs}
+                  showTabRows={showTabRows}
                   activePaneId={activePaneId}
                   reviews={current ? reviews : {}}
                   pinnedKeys={current ? pinnedWorkspaceSet : undefined}
@@ -829,11 +834,7 @@ export function WorkspaceTree({
                   : EMPTY_AGENT_PANES_BY_WORKSPACE
               }
               tabChipsByWorkspace={tabChipsByWorkspace}
-              tabRowsByWorkspace={
-                showAllTabs && agentLayout !== "compact"
-                  ? tabRowsByWorkspace
-                  : EMPTY_TAB_ROWS_BY_WORKSPACE
-              }
+              tabRowsByWorkspace={tabRowsByWorkspace}
               alwaysShowTabCount={agentLayout === "compact"}
               activePaneId={activePaneId}
               pinnedWorkspaceKeys={pinnedWorkspaceSet}
@@ -1134,7 +1135,7 @@ function ServerWorkspaceRows({
   connection,
   snapshot,
   layout,
-  showAllTabs,
+  showTabRows,
   activePaneId,
   reviews,
   pinnedKeys,
@@ -1148,7 +1149,7 @@ function ServerWorkspaceRows({
   connection: ConnectionSummary;
   snapshot?: ConnectionAgentSessions;
   layout: WorkspaceAgentLayout;
-  showAllTabs: boolean;
+  showTabRows: boolean;
   activePaneId: string | null;
   reviews: Record<string, PullRequestSummary>;
   pinnedKeys?: ReadonlySet<string>;
@@ -1202,10 +1203,13 @@ function ServerWorkspaceRows({
       ? groupAgentPanesByWorkspace(snapshot?.panes ?? [])
       : EMPTY_AGENT_PANES_BY_WORKSPACE;
   const tabChips = workspaceTabChips(source.tabs, snapshot?.panes ?? []);
-  const tabRows =
-    showAllTabs && layout !== "compact"
-      ? workspaceTabRows(source.tabs, snapshot?.panes ?? [])
-      : EMPTY_TAB_ROWS_BY_WORKSPACE;
+  const tabRows = useMemo(
+    () =>
+      showTabRows
+        ? workspaceTabRows(snapshot?.tabs ?? [], snapshot?.panes ?? [])
+        : EMPTY_TAB_ROWS_BY_WORKSPACE,
+    [showTabRows, snapshot?.tabs, snapshot?.panes],
+  );
   const updateCollapsed = (workspace: Workspace, collapsed: boolean) => {
     if (onCollapsedChange) onCollapsedChange(workspace, collapsed);
     else {
@@ -1489,6 +1493,14 @@ function WorkspaceRow({
     }
   };
 
+  const openTab = (tabId: string, paneId?: string) => {
+    if (current) {
+      void store.focusTab(tabId).then(() => onSelect?.(w));
+    } else if (source) {
+      void openServerSession(source, w.workspace_id, paneId);
+    }
+  };
+
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerType === "mouse") return;
     longPressTriggered.current = false;
@@ -1672,15 +1684,7 @@ function WorkspaceRow({
           <WorkspaceTabChips
             chips={tabChips}
             workspaceFocused={workspaceFocused}
-            onOpen={(chip) => {
-              if (current) {
-                void store.focusTab(chip.tabId).then(() => onSelect?.(w));
-                return;
-              }
-              if (source) {
-                void openServerSession(source, w.workspace_id, chip.paneId);
-              }
-            }}
+            onOpen={(chip) => openTab(chip.tabId, chip.paneId)}
           />
         ) : null}
         {source ? (
@@ -1763,13 +1767,7 @@ function WorkspaceRow({
                   ? row.paneIds.includes(activePaneId)
                   : w.focused && row.focused)
               }
-              onActivate={() => {
-                if (current) {
-                  void store.focusTab(row.tabId).then(() => onSelect?.(w));
-                } else if (source) {
-                  void openServerSession(source, w.workspace_id, row.paneId);
-                }
-              }}
+              onActivate={() => openTab(row.tabId, row.paneId)}
             />
           ))}
           {children.map((child) => (

@@ -4,7 +4,6 @@ import { basename } from "./utils";
 
 export type WorkspaceTabRow = {
   tabId: string;
-  workspaceId: string;
   number: number;
   /** Display title: meaningful label or `Tab N`, plus ` · folder` when known. */
   title: string;
@@ -19,7 +18,7 @@ type TabRowPane = Pick<
   "pane_id" | "tab_id" | "focused" | "agent" | "cwd" | "foreground_cwd"
 >;
 
-export function agentLocationName(
+export function paneFolderName(
   pane: Pick<Pane, "cwd" | "foreground_cwd">,
 ): string {
   const location = pane.foreground_cwd ?? pane.cwd;
@@ -48,10 +47,9 @@ export function workspaceTabRows(
     if (tabPanes.some((pane) => paneHasAgentHistory(pane))) continue;
     const primary = tabPanes.find((pane) => pane.focused) ?? tabPanes[0];
     const label = meaningfulTabLabel(tab.label) || `Tab ${tab.number}`;
-    const folder = primary ? agentLocationName(primary) : "";
+    const folder = primary ? paneFolderName(primary) : "";
     const row: WorkspaceTabRow = {
       tabId: tab.tab_id,
-      workspaceId: tab.workspace_id,
       number: tab.number,
       title: folder && folder !== label ? `${label} · ${folder}` : label,
       focused: tab.focused,
