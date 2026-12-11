@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use roamgate_base::paths::DataContext;
 use serde_json::{Map, Value};
@@ -135,6 +136,29 @@ pub struct AgentSeenStore {
     save_delay_ms: f64,
     /// When the pending write is due; None: nothing pending.
     due: Option<f64>,
+    /// Held by each write: a write handed out of the store's lock and one
+    /// made here go one after the other, in the order they were made.
+    writing: Arc<Mutex<()>>,
+}
+
+/// The pending marks, taken out of the store to be written without its
+/// lock: on a busy disk the write (and its sync) can take seconds.
+pub struct SeenWrite {
+    path: PathBuf,
+    data: DataContext,
+    text: String,
+    writing: Arc<Mutex<()>>,
+}
+
+impl SeenWrite {
+    /// Writes the marks; kept in memory on failure, lost only with a
+    /// restart.
+    pub fn write(self) {
+        let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = self
+            .data
+            .replace_data_file(&self.path, self.text.as_bytes(), 0o600);
+    }
 }
 
 impl AgentSeenStore {
@@ -156,6 +180,7 @@ impl AgentSeenStore {
             now,
             save_delay_ms,
             due: None,
+            writing: Arc::default(),
         }
     }
 
@@ -197,21 +222,36 @@ impl AgentSeenStore {
 
     /// Writes the pending marks if their time has come.
     pub fn poll(&mut self, now: f64) {
-        if self.due.is_some_and(|due| now >= due) {
-            self.flush();
+        if let Some(write) = self.take_due(now) {
+            write.write();
         }
+    }
+
+    /// The pending marks if their time has come, to write outside the
+    /// lock the store is shared under.
+    pub fn take_due(&mut self, now: f64) -> Option<SeenWrite> {
+        if self.due.is_some_and(|due| now >= due) {
+            self.take_pending()
+        } else {
+            None
+        }
+    }
+
+    fn take_pending(&mut self) -> Option<SeenWrite> {
+        self.due.take()?;
+        Some(SeenWrite {
+            path: self.path.clone(),
+            data: self.data.clone(),
+            text: format!("{}\n", js::stringify(&Value::Object(self.saved.clone()))),
+            writing: self.writing.clone(),
+        })
     }
 
     /// Writes pending marks now.
     pub fn flush(&mut self) {
-        if self.due.take().is_none() {
-            return;
+        if let Some(write) = self.take_pending() {
+            write.write();
         }
-        let text = format!("{}\n", js::stringify(&Value::Object(self.saved.clone())));
-        // Kept in memory on failure: lost only with a restart.
-        let _ = self
-            .data
-            .replace_data_file(&self.path, text.as_bytes(), 0o600);
     }
 
     /// The state an agent was last seen finished in (-1: only working).
@@ -795,6 +835,25 @@ mod tests {
         store.flush();
         store.poll(10_000.0);
         assert!(!f.path.exists());
+    }
+
+    #[test]
+    fn a_due_write_is_taken_out_and_marks_go_on_while_it_is_written() {
+        let f = fixture();
+        let (at, now) = clock();
+        let mut store = AgentSeenStore::open(f.path.clone(), f.data.clone(), now);
+        store.mark("local", "w1:p1", "t1", Some(1.0), None);
+        assert!(store.take_due(1999.0).is_none());
+        let write = store.take_due(2000.0).expect("due");
+        assert!(store.due().is_none());
+        // Made while the taken marks wait for the disk.
+        at.store(2500, Ordering::SeqCst);
+        store.mark("local", "w1:p2", "t2", Some(2.0), None);
+        write.write();
+        assert_eq!(open(&f).seen("local", "w1:p1", "t1"), Some(1.0));
+        assert_eq!(open(&f).seen("local", "w1:p2", "t2"), None);
+        store.poll(10_000.0);
+        assert_eq!(open(&f).seen("local", "w1:p2", "t2"), Some(2.0));
     }
 
     #[test]

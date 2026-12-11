@@ -561,8 +561,16 @@ impl CoreFamily for AgentSessionsFamily {
             *shared.seen_poll.lock().unwrap() = Some(tokio::spawn(async move {
                 loop {
                     tokio::time::sleep(SEEN_POLL).await;
-                    if let Some(store) = seen.lock().unwrap().as_mut() {
-                        store.poll(clock.now() as f64);
+                    // Written off the lock and off the runtime's workers:
+                    // on a busy disk the sync takes seconds, and every
+                    // mark and agent list waits on this lock.
+                    let write = seen
+                        .lock()
+                        .unwrap()
+                        .as_mut()
+                        .and_then(|store| store.take_due(clock.now() as f64));
+                    if let Some(write) = write {
+                        let _ = tokio::task::spawn_blocking(move || write.write()).await;
                     }
                 }
             }));
