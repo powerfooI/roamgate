@@ -1451,6 +1451,12 @@ function WorkspaceRow({
       (pane) =>
         pane.pane_id === activePaneId || (!activePaneId && pane.focused),
     );
+  const tabRowSelected = (row: WorkspaceTabRow) =>
+    current &&
+    (activePaneId
+      ? row.paneIds.includes(activePaneId)
+      : w.focused && row.focused);
+  const directChildActive = hasActiveAgent || tabRows.some(tabRowSelected);
   const hiddenDescendantActive =
     current &&
     children.some((child) =>
@@ -1532,7 +1538,7 @@ function WorkspaceRow({
     <>
       <div
         className={`tree-row clickable-row ${workspaceFocused ? "is-focused" : ""} ${
-          hasActiveAgent ? "has-active-agent" : ""
+          directChildActive ? "has-active-agent" : ""
         } ${isChild ? "is-child" : ""} ${pinned ? "is-pinned" : ""} ${
           isPendingFocus ? "is-loading" : ""
         } ${tabCountVisible ? "has-tab-count" : ""} ${
@@ -1555,7 +1561,7 @@ function WorkspaceRow({
         tabIndex={
           workspaceTreeItemIsTabStop({
             workspaceFocused,
-            directAgentActive: hasActiveAgent,
+            directAgentActive: directChildActive,
             collapsed,
             hiddenDescendantActive,
           })
@@ -1761,12 +1767,7 @@ function WorkspaceRow({
               key={row.tabId}
               row={row}
               depth={depth + 1}
-              selected={
-                current &&
-                (activePaneId
-                  ? row.paneIds.includes(activePaneId)
-                  : w.focused && row.focused)
-              }
+              selected={tabRowSelected(row)}
               onActivate={() => openTab(row.tabId, row.paneId)}
             />
           ))}

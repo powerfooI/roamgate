@@ -6,6 +6,7 @@ import {
   treeKeyboardAction,
 } from "./treeKeyboard";
 import { TREE_DEPTH_INDENT } from "./treeIndent";
+import "./WorkspaceAgentRows.css";
 import "./WorkspaceTabRows.css";
 
 /** A tab that holds no agent, listed under its workspace like a nested agent. */
@@ -20,6 +21,8 @@ export function TabRow({
   selected: boolean;
   onActivate: () => void;
 }) {
+  const prefix = `Tab ${row.number}`;
+  const named = row.title.startsWith(prefix);
   return (
     <div
       className={`agent-row is-nested workspace-tab-row ${
@@ -30,8 +33,8 @@ export function TabRow({
       tabIndex={selected ? 0 : -1}
       aria-level={depth + 1}
       aria-selected={selected}
-      title={`Tab ${row.number}: ${row.title}`}
-      aria-label={`Tab ${row.number}, ${row.title}`}
+      title={named ? row.title : `${prefix}: ${row.title}`}
+      aria-label={named ? row.title : `${prefix}, ${row.title}`}
       onClick={onActivate}
       onKeyDown={(event) => {
         if (event.target !== event.currentTarget) return;

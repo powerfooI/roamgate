@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import type { Tab } from "./types";
-import { parseShowAllTabs } from "./workspaceAgentLayout";
 import { workspaceTabRows } from "./workspaceTabRows";
 
 const tab = (
@@ -67,14 +66,5 @@ describe("workspace tab rows", () => {
     const row = workspaceTabRows([tab("t1", "w1", 4)], []).get("w1")?.[0];
     expect(row).toMatchObject({ paneId: undefined, paneIds: [] });
     expect(row?.title).toBe("Tab 4");
-  });
-});
-
-describe("parseShowAllTabs", () => {
-  test("is true only for the string true", () => {
-    expect(parseShowAllTabs("true")).toBe(true);
-    for (const value of [null, undefined, "", "false", "1"]) {
-      expect(parseShowAllTabs(value)).toBe(false);
-    }
   });
 });

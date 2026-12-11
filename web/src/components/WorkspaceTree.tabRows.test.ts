@@ -142,6 +142,30 @@ if (process.env.ROAMGATE_WORKSPACE_TAB_ROWS_DOM_TEST !== "1") {
       await write("workspaceAgentLayout", "nested");
       expect(checkbox().disabled).toBe(false);
       expect(rowTexts()).toEqual(["Tab 2 · app", "logs"]);
+      expect(rows()[0]?.getAttribute("aria-label")).toBe("Tab 2 · app");
+      expect(rows()[1]?.getAttribute("aria-label")).toBe("Tab 3, logs");
+
+      const loaded = store.get();
+      __storeTesting.replaceState({
+        ...loaded,
+        tabs: loaded.tabs.map((t) => ({ ...t, focused: t.tab_id === "t2" })),
+        panes: loaded.panes.map((p) => ({ ...p, focused: p.tab_id === "t2" })),
+        layout: {
+          panes: [{ pane_id: "w1:p2" }],
+          focused_pane_id: "w1:p2",
+        },
+        selectedPaneId: "w1:p2",
+      } as never);
+      await act(async () =>
+        root.render(
+          createElement(WorkspaceTree, { onCreateWorkspace: () => {} }),
+        ),
+      );
+      const stops = [
+        ...container.querySelectorAll('[role="treeitem"][tabindex="0"]'),
+      ];
+      expect(stops).toHaveLength(1);
+      expect(stops[0]).toBe(rows()[0]!);
 
       await write("workspaceAgentLayout", "separate");
       expect(rowTexts()).toEqual(["Tab 2 · app", "logs"]);
