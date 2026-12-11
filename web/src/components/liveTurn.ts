@@ -596,6 +596,11 @@ export function reconcileLiveTurn(
  */
 export function liveTurnEntries(turn: LiveTurn): HistoryEntry[] {
   const entries: HistoryEntry[] = [];
+  // A result names its call's tool: a notice between them (the reviewer's)
+  // puts it in a group of its own, which otherwise reads "tool".
+  const toolNames = new Map<string, string>();
+  for (const item of turn.items)
+    if (item.kind === "tool_call") toolNames.set(item.tool_use_id, item.name);
   for (const item of turn.items) {
     const sent_at = new Date(item.at).toISOString();
     switch (item.kind) {
@@ -656,6 +661,9 @@ export function liveTurnEntries(turn: LiveTurn): HistoryEntry[] {
           text: item.text,
           sent_at,
           source_call_id: item.tool_use_id,
+          ...(toolNames.has(item.tool_use_id)
+            ? { tool_name: toolNames.get(item.tool_use_id) }
+            : {}),
           ...(item.is_error ? { is_error: true } : {}),
         });
         break;

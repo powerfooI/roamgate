@@ -20,7 +20,7 @@
     "file": {
       "path": "$ROOT/state/maki/sessions/ChvSubagent0000000001.jsonl",
       "mtimeMs": "{{file-stat}}",
-      "size": 2042,
+      "size": 2538,
       "identity": "{{file-stat}}",
       "changeToken": "{{file-stat}}",
       "sessionId": "ChvSubagent0000000001",
@@ -29,7 +29,7 @@
     },
     "stats": {
       "turns": 2,
-      "records": 12,
+      "records": 14,
       "token_usage": {
         "input_tokens": 10,
         "output_tokens": 1

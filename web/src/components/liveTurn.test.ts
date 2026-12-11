@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentChatEvent } from "../../../shared/agentChat";
 import type { HistoryEntry } from "./agentHistory";
-import { groupHistoryChatItems } from "./agentHistoryView";
+import { groupHistoryChatItems, pairToolSteps } from "./agentHistoryView";
 import {
   applyLiveEvent,
   EMPTY_LIVE_TURN,
@@ -119,6 +119,32 @@ describe("the live turn", () => {
         text: "ok",
       }),
     ]);
+  });
+
+  test("a result after the reviewer's notice still names its call's tool", () => {
+    const turn = play([
+      {
+        type: "tool_use",
+        tool_use_id: "c1",
+        name: "bash",
+        input: { command: "ssh mac true" },
+        message_id: "maki-msg-1",
+        index: 0,
+      },
+      { type: "notice", kind: "reviewer", text: "Auto-approved by reviewer" },
+      { type: "tool_result", tool_use_id: "c1", is_error: false, text: "ok" },
+    ]);
+    const entries = liveTurnEntries(turn);
+    const result = entries[entries.length - 1]!;
+    expect(result).toEqual(
+      expect.objectContaining({
+        kind: "tool_result",
+        tool_name: "bash",
+        source_call_id: "c1",
+      }),
+    );
+    // Grouped apart from its call, the result alone reads as bash.
+    expect(pairToolSteps([result]).map((step) => step.name)).toEqual(["bash"]);
   });
 
   test("the replayed user message shows, once", () => {

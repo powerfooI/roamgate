@@ -27,7 +27,7 @@
         "tool_name": "todo_write",
         "source_call_id": "sub_tool_1",
         "text": "{\n  \"todos\": [\n    {\n      \"content\": \"List README\",\n      \"status\": \"in_progress\"\n    }\n  ]\n}",
-        "summary": "{\"todos\":[{\"content\":\"List README\",\"status\":\"in_progress\"}]}",
+        "summary": "List README",
         "sent_at": "2026-12-11T21:11:43.000Z",
         "id": "5573aba5c3157a03dca39548:0"
       },
@@ -40,6 +40,26 @@
         "is_error": false,
         "sent_at": "2026-12-11T21:11:43.200Z",
         "id": "82ad74d6e4ed9ac4100a2c90:0"
+      },
+      {
+        "kind": "tool_call",
+        "role": "tool",
+        "tool_name": "batch",
+        "source_call_id": "sub_batch_1",
+        "text": "{\n  \"tool_calls\": [\n    {\n      \"tool\": \"list\",\n      \"parameters\": {\n        \"path\": \"/sub-work\"\n      }\n    },\n    {\n      \"parameters\": {\n        \"command\": \"ssh -o BatchMode=yes mac true\",\n        \"description\": \"Check the Mac\"\n      },\n      \"tool\": \"bash\"\n    }\n  ]\n}",
+        "summary": "2 tools: list /sub-work; Check the Mac",
+        "sent_at": "2026-12-11T21:11:43.300Z",
+        "id": "f4dc09f6e43dc66e7a14a085:0"
+      },
+      {
+        "kind": "tool_result",
+        "role": "tool",
+        "tool_name": "batch",
+        "source_call_id": "sub_batch_1",
+        "text": "## list\nREADME",
+        "is_error": false,
+        "sent_at": "2026-12-11T21:11:43.400Z",
+        "id": "1e1bd681d6921c039807525c:0"
       },
       {
         "kind": "message",
