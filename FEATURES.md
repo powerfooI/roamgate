@@ -153,6 +153,9 @@ Inspector state is scoped to each checkout; see
   urgent agent state (working, blocked, done). Click a chip to open that tab,
   on any server. As the row narrows, extra tabs fold into a +N marker, down
   to one chip.
+- **Show all tabs** under the Agents switch lists tabs without an agent under
+  their workspace in Nested and Separate (disabled in Compact); click one to
+  open it, on any server. Each browser keeps its own choice.
 - Switch **Current / All servers** in the **Workspaces** heading in any agent
   layout. **All servers** labels each workspace with its server, preserving
   the existing worktree nesting and indentation. **Nested** also shows agents
