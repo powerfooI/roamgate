@@ -104,6 +104,7 @@ import {
 import { createAuthHandlers, unauthenticatedLoginRedirect } from "./http/auth";
 import { serveStatic } from "./http/static-files";
 import { handleInstanceSettings } from "./http/instance-settings";
+import { readJsonBody } from "./http/json-body";
 import {
   guiSettingsPath,
   readGuiSettings,
@@ -1919,13 +1920,51 @@ function main() {
           }
           if (url.pathname === "/api/notifications/inbox") {
             const headers = { "Cache-Control": "no-store" };
-            if (req.method !== "GET") {
+            if (req.method !== "GET" && req.method !== "POST") {
               return new Response(null, {
                 status: 405,
-                headers: { ...headers, Allow: "GET" },
+                headers: { ...headers, Allow: "GET, POST" },
               });
             }
             try {
+              if (req.method === "POST") {
+                if (
+                  req.headers.get("x-roamgate-inbox") !== "1" ||
+                  req.headers.get("sec-fetch-site") === "cross-site" ||
+                  req.headers
+                    .get("content-type")
+                    ?.split(";")[0]
+                    .trim()
+                    .toLowerCase() !== "application/json"
+                ) {
+                  return Response.json(
+                    { error: "Forbidden" },
+                    { status: 403, headers },
+                  );
+                }
+                const input = (await readJsonBody(req, 128).catch(
+                  () => null,
+                )) as { id?: unknown } | null;
+                const id = input?.id;
+                if (
+                  typeof id !== "number" ||
+                  !Number.isSafeInteger(id) ||
+                  id <= 0
+                ) {
+                  return Response.json(
+                    { error: "Invalid task event ID" },
+                    { status: 400, headers },
+                  );
+                }
+                taskInbox.markRead(id);
+                taskInboxRecovery.recovered();
+                return new Response(null, { status: 204, headers });
+              }
+              if (url.searchParams.get("summary") === "1") {
+                const unreadCount = taskInbox.unreadCount();
+                taskInboxRecovery.recovered();
+                return Response.json({ unreadCount }, { headers });
+              }
               const profiles = new Map(
                 connectionProfiles
                   .list()
@@ -1944,7 +1983,8 @@ function main() {
                   return profile.generation;
               });
               taskInboxRecovery.recovered();
-              return Response.json({ entries }, { headers });
+              const unreadCount = entries.filter((entry) => !entry.read).length;
+              return Response.json({ entries, unreadCount }, { headers });
             } catch (error) {
               taskInboxRecovery.failure(sanitizeConnectionError(error));
               return Response.json(
