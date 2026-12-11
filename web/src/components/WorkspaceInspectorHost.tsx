@@ -609,6 +609,15 @@ export function WorkspaceInspectorHost({
       focusChangesDiff(180);
     rememberChangesRepo(resourceKey, other);
     setChangesRepo({ key: resourceKey, root: other });
+    // A review of another repository is not shown under this one's name:
+    // the picked repository's own scope is (a go-to to a review of it sets
+    // that review once the repository is shown).
+    setShownReview((shown) => {
+      const review = shown ? reviewSessionsRef.current.get(shown) : undefined;
+      return review && !sameRoot(review.session.root, other ?? ownRoot ?? "")
+        ? null
+        : shown;
+    });
   };
   const pickChangesRepoRef = useRef(pickChangesRepo);
   pickChangesRepoRef.current = pickChangesRepo;
@@ -654,9 +663,23 @@ export function WorkspaceInspectorHost({
   /** A repository the workspace does not hold, shown from elsewhere. */
   const [elsewhereRoot, setElsewhereRoot] = useState<string | null>(null);
   const { summaries: reviewSessions } = useReviewState();
+  const reviewSessionsRef = useRef(reviewSessions);
+  reviewSessionsRef.current = reviewSessions;
   const shownReviewSnapshot = shownReview
     ? reviewSessions.get(shownReview)
     : undefined;
+  /*
+   * The review shown and the repository named are one: a review of another
+   * of the workspace's repositories (picked in the scope picker, the one
+   * shown back after a reload) shows that repository, never under another's
+   * name with the other's tree, commits and threads.
+   */
+  const shownReviewRoot = shownReviewSnapshot?.session.root;
+  useEffect(() => {
+    if (!shownReviewRoot || !shownRoot || sameRoot(shownReviewRoot, shownRoot))
+      return;
+    pickChangesRepoRef.current(rootArg(shownReviewRoot, ownRoot));
+  }, [shownReviewRoot, shownRoot, ownRoot]);
   /*
    * A changed file opens in Files from its own repository: the shown
    * review's, or the one picked in the scope line, which need not be the
@@ -1019,14 +1042,15 @@ export function WorkspaceInspectorHost({
   const reviewCommitApart = useCallback(
     (sha: string) => {
       void import("../reviewOpen").then(async ({ openCommitReview }) => {
+        // Of the repository shown, whose commits the bar steps through.
         const sessionId = await openCommitReview(sha, {
           workspaceId: workspace?.workspace_id,
-          ...(ownRoot ? { path: ownRoot } : {}),
+          ...(shownRoot ? { path: shownRoot } : {}),
         });
         if (sessionId) setPendingGoTo({ review: sessionId, at: Date.now() });
       });
     },
-    [workspace?.workspace_id, ownRoot],
+    [workspace?.workspace_id, shownRoot],
   );
   /**
    * The review shown cannot be read, its code gone from the checkout: no

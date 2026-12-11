@@ -500,6 +500,86 @@ if (process.env.ROAMGATE_INSPECTOR_FRAME_DOM_TEST !== "1") {
       }
     });
 
+    test("a review shown and the repository named are one: a review of another repository shows that one; another repository picked leaves the review", async () => {
+      const { PREFS_KEY } = await import("../reviewPrefs");
+      const { rememberReviewSnapshot } = await import("../review");
+      localStorage.removeItem("roamgate:reviewChangesRecent");
+      localStorage.setItem(PREFS_KEY, "{}");
+      localStorage.setItem("vimKeys", "true");
+      // The workspace's checkout and a second one, nested, with a branch
+      // review of that second one (bug b22d7d3d: picking the nested one
+      // kept the other's review, files and commits under its name).
+      for (const [id, root] of [
+        ["rown", "/repo"],
+        ["rnested", "/repo/gstreamer"],
+      ] as const)
+        rememberReviewSnapshot({
+          session: {
+            id,
+            connectionId: "local",
+            workspaceId: "w1",
+            root,
+            title: "origin/main..topic",
+            target: { kind: "range", base: "origin/main", head: "topic" },
+            gitlab: false,
+            summary: "",
+            agent: {},
+            createdAt: "2026-11-10T10:00:00Z",
+            updatedAt: "2026-11-10T10:00:00Z",
+          },
+          threads: [],
+        } as unknown as import("../../../shared/review").ReviewSnapshot);
+      // The workspace's own review asked for (the scope picker's, a
+      // reload's): shown on its repository.
+      const inspector = await mountInspector({
+        root: "/repo",
+        reviewGoTo: { review: "rown", at: Date.now() },
+      });
+      try {
+        await act(async () => {});
+        expect(diffSeen.reviewScope).toEqual({
+          kind: "review",
+          sessionId: "rown",
+        });
+        expect(diffSeen.repo).toEqual({ root: "/repo", own: true });
+        // The nested repository picked: its own scope, not the review of
+        // the checkout under its name.
+        await act(async () => diffSeen.run?.("nextrepo"));
+        await act(async () => {});
+        expect(diffSeen.repo).toEqual({ root: "/repo/gstreamer", own: false });
+        expect(diffSeen.reviewScope).not.toMatchObject({ kind: "review" });
+        const bar = inspector.host.querySelector<HTMLElement>(
+          "[data-stub=scope] .changes-scope-bar",
+        );
+        expect(bar?.getAttribute("aria-label")).not.toContain(
+          "branch topic vs",
+        );
+        // Back on the checkout, the nested one's review asked for without
+        // its repository: the repository shown is the review's.
+        await act(async () => diffSeen.run?.("prevrepo"));
+        await act(async () => {});
+        expect(diffSeen.repo).toEqual({ root: "/repo", own: true });
+        await inspector.set({
+          reviewGoTo: { review: "rnested", at: Date.now() },
+        });
+        await act(async () => {});
+        expect(diffSeen.reviewScope).toEqual({
+          kind: "review",
+          sessionId: "rnested",
+        });
+        expect(diffSeen.repo).toEqual({ root: "/repo/gstreamer", own: false });
+        // The checkout picked again: its own scope, the nested review left.
+        await act(async () => diffSeen.run?.("prevrepo"));
+        await act(async () => {});
+        expect(diffSeen.repo).toEqual({ root: "/repo", own: true });
+        expect(diffSeen.reviewScope).not.toMatchObject({ kind: "review" });
+      } finally {
+        await inspector.unmount();
+        localStorage.removeItem(PREFS_KEY);
+        localStorage.removeItem("roamgate:reviewChangesRecent");
+      }
+    });
+
     test("a comment in Changes goes to the review of the repository shown, the workspace's own too, not to the workspace's directory", async () => {
       // A workspace whose directory holds checkouts without being one
       // (~/devel), showing the repository it found in it.
