@@ -27,8 +27,12 @@ use crate::usage_limit::usage_limit_stop_of;
 use roamgate_base::settings::js_trim;
 
 /// The program of each agent driver (`PROGRAM_BY_AGENT`).
-const PROGRAM_BY_AGENT: &[(&str, &str)] =
-    &[("claude", "claude"), ("codex", "codex"), ("agy", "agy")];
+const PROGRAM_BY_AGENT: &[(&str, &str)] = &[
+    ("claude", "claude"),
+    ("codex", "codex"),
+    ("agy", "agy"),
+    ("maki", "maki"),
+];
 
 /// The driver's own program of an agent.
 pub fn program_by_agent(agent: &str) -> &'static str {
@@ -165,6 +169,14 @@ pub fn profile_named(list: &[Value], name: Option<&str>) -> Option<Value> {
         .find(|each| profile_name(each).to_lowercase() == wanted)
 }
 
+/// A maki profile's model (`provider/model`, its `--model`).
+pub fn profile_model(profile: &Value) -> Option<&str> {
+    profile
+        .get("model")
+        .and_then(Value::as_str)
+        .filter(|model| !model.is_empty())
+}
+
 /// The program a profile runs.
 pub fn profile_program(profile: &Value) -> String {
     match profile.get("command").and_then(Value::as_str) {
@@ -265,6 +277,9 @@ pub fn profile_view(profile: &Value, builtin: bool) -> Value {
     );
     if let Some(id) = profile_account_id(profile) {
         view.insert("account".into(), json!({"id": id}));
+    }
+    if let Some(model) = profile_model(profile) {
+        view.insert("model".into(), json!(model));
     }
     Value::Object(view)
 }

@@ -795,6 +795,13 @@ pub fn profile_from_view(raw: &Value) -> Value {
     {
         profile.insert("command".into(), json!(command));
     }
+    if let Some(model) = view.get("model").filter(|model| {
+        !model
+            .as_str()
+            .is_some_and(|model| js_trim(model).is_empty())
+    }) {
+        profile.insert("model".into(), model.clone());
+    }
     if let Some(unset) = view
         .get("unset")
         .filter(|unset| unset.as_array().is_some_and(|unset| !unset.is_empty()))

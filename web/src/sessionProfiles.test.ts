@@ -113,6 +113,34 @@ describe("session profiles", () => {
     ]);
   });
 
+  test("settings send back a maki profile's model", () => {
+    expect(
+      profilesUpdate({
+        profiles: [
+          {
+            name: "Kimi",
+            agent: "maki",
+            builtin: false,
+            env: [],
+            unset: [],
+            model: "igalia/kimi-k3",
+          },
+        ],
+        default: "Claude",
+        launch: "Kimi",
+        return_after_reset: false,
+      }).list,
+    ).toEqual([
+      {
+        name: "Kimi",
+        agent: "maki",
+        model: "igalia/kimi-k3",
+        env: [],
+        unset: [],
+      },
+    ]);
+  });
+
   test("settings send back the user's profiles only, secrets as paths", () => {
     expect(
       profilesUpdate({

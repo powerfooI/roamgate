@@ -307,7 +307,7 @@ fn command_with(
         env,
         unset,
         plain: false,
-        model: None,
+        model: super::shared::profile_model(profile).map(str::to_owned),
     })
 }
 

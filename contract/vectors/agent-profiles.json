@@ -119,7 +119,7 @@
         {
           "fn": "agentProfiles.profileError",
           "args": [{ "name": "X", "agent": "gpt" }],
-          "result": "X: the agent must be one of claude, codex, agy"
+          "result": "X: the agent must be one of claude, codex, agy, maki"
         },
         {
           "fn": "agentProfiles.profileError",
@@ -920,7 +920,7 @@
         {
           "fn": "agentProfiles.profileError",
           "args": [{ "name": "Gemini", "agent": "gemini" }],
-          "result": "Gemini: the agent must be one of claude, codex, agy"
+          "result": "Gemini: the agent must be one of claude, codex, agy, maki"
         },
         {
           "fn": "agentProfiles.isPlainProfile",
@@ -1628,6 +1628,113 @@
             }
           ],
           "result": null
+        }
+      ]
+    },
+    {
+      "name": "a maki profile starts maki on its provider/model, with no account",
+      "group": ["profiles"],
+      "calls": [
+        {
+          "fn": "agentProfiles.profileError",
+          "args": [
+            {
+              "name": "Kimi",
+              "agent": "maki",
+              "model": "igalia/kimi-k3"
+            }
+          ],
+          "result": null
+        },
+        {
+          "fn": "agentProfiles.profileError",
+          "args": [
+            {
+              "name": "Kimi",
+              "agent": "maki",
+              "model": "igalia/kimi k3"
+            }
+          ],
+          "result": "Kimi: the model is one word, provider/model"
+        },
+        {
+          "fn": "agentProfiles.profileError",
+          "args": [
+            {
+              "name": "GLM",
+              "agent": "claude",
+              "model": "glm-5p3"
+            }
+          ],
+          "result": "GLM: only a maki profile names its model (Claude's go in its model slots)"
+        },
+        {
+          "fn": "agentProfiles.profileError",
+          "args": [
+            {
+              "name": "Kimi",
+              "agent": "maki",
+              "account": {
+                "id": "work"
+              }
+            }
+          ],
+          "result": "Kimi: maki has no accounts (it runs on its providers' keys)"
+        },
+        {
+          "fn": "agentProfiles.normalizeProfilesSettings",
+          "args": [
+            {
+              "list": [
+                {
+                  "name": " Kimi ",
+                  "agent": "maki",
+                  "model": " igalia/kimi-k3 "
+                }
+              ],
+              "default": "Claude"
+            }
+          ],
+          "result": {
+            "list": [
+              {
+                "name": "Kimi",
+                "agent": "maki",
+                "model": "igalia/kimi-k3"
+              }
+            ],
+            "default": "Claude",
+            "return_after_reset": false
+          }
+        },
+        {
+          "fn": "agentProfiles.isPlainProfile",
+          "args": [
+            {
+              "name": "Kimi",
+              "agent": "maki",
+              "model": "igalia/kimi-k3"
+            }
+          ],
+          "result": false
+        },
+        {
+          "fn": "agentProfiles.profileView",
+          "args": [
+            {
+              "name": "Kimi",
+              "agent": "maki",
+              "model": "igalia/kimi-k3"
+            }
+          ],
+          "result": {
+            "name": "Kimi",
+            "agent": "maki",
+            "builtin": false,
+            "env": [],
+            "unset": [],
+            "model": "igalia/kimi-k3"
+          }
         }
       ]
     }

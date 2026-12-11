@@ -18,7 +18,7 @@
 import { usageLimitStopOf } from "./limitResume";
 import { sameModel, shortModelName } from "./agentModels";
 
-export const PROFILE_AGENTS = ["claude", "codex", "agy"] as const;
+export const PROFILE_AGENTS = ["claude", "codex", "agy", "maki"] as const;
 export type ProfileAgent = (typeof PROFILE_AGENTS)[number];
 
 export const BUILTIN_PROFILE_NAME = "Claude";
@@ -40,6 +40,11 @@ export type AgentProfile = {
   unset?: string[];
   /** Set: an account profile, its own sign-in of the agent. */
   account?: ProfileAccount;
+  /**
+   * maki's model, `provider/model` (its `--model`): maki runs on its
+   * providers' keys, so a maki launch profile is the model it starts on.
+   */
+  model?: string;
 };
 
 export type ProfilesSettings = {
@@ -107,6 +112,7 @@ export const PROGRAM_BY_AGENT: Record<ProfileAgent, string> = {
   claude: "claude",
   codex: "codex",
   agy: "agy",
+  maki: "maki",
 };
 
 export function builtinProfile(): AgentProfile {
@@ -173,6 +179,19 @@ export function profileError(raw: unknown): string | null {
     )
       return `${name}: unset must be a list of variable names`;
   }
+  if (raw.model !== undefined) {
+    if (
+      typeof raw.model !== "string" ||
+      !raw.model.trim() ||
+      raw.model.length > 200 ||
+      /[\x00-\x1f\x7f\s]/.test(raw.model.trim())
+    )
+      return `${name}: the model is one word, provider/model`;
+    if (raw.agent !== "maki")
+      return `${name}: only a maki profile names its model (Claude's go in its model slots)`;
+  }
+  if (raw.account !== undefined && raw.agent === "maki")
+    return `${name}: maki has no accounts (it runs on its providers' keys)`;
   if (raw.account !== undefined) {
     if (
       !isRecord(raw.account) ||
@@ -213,6 +232,7 @@ export function normalizeProfile(raw: unknown): AgentProfile | null {
     ...(isRecord(value.account)
       ? { account: { id: value.account.id as string } }
       : {}),
+    ...(typeof value.model === "string" ? { model: value.model.trim() } : {}),
   };
 }
 
@@ -568,6 +588,8 @@ export type ProfileView = {
   unset: string[];
   /** An account profile's id; the server adds its `dir` and `auth`. */
   account?: ProfileAccountView;
+  /** maki's `provider/model`. */
+  model?: string;
 };
 
 /** Whether an account's sign-in is there, as far as the server can tell. */
@@ -601,6 +623,7 @@ export function profileView(
     ),
     unset: profile.unset ?? [],
     ...(profile.account ? { account: { id: profile.account.id } } : {}),
+    ...(profile.model ? { model: profile.model } : {}),
   };
 }
 

@@ -741,3 +741,25 @@ async fn account_profiles_keep_their_account_and_show_its_directory_and_sign_in(
         .is_err()
     );
 }
+
+#[test]
+fn a_maki_profile_keeps_its_model() {
+    let profiles = profiles_update(&json!({
+        "list": [{"name": "Kimi", "agent": "maki", "env": [], "unset": [],
+                  "model": "igalia/kimi-k3"}],
+        "default": "Claude",
+        "launch": "Kimi",
+    }))
+    .unwrap();
+    assert_eq!(
+        profiles["list"][0],
+        json!({"name": "Kimi", "agent": "maki", "model": "igalia/kimi-k3"})
+    );
+    assert!(
+        profiles_update(
+            &json!({"list": [{"name": "GLM", "agent": "claude", "env": [],
+                                           "model": "glm"}]})
+        )
+        .is_err()
+    );
+}

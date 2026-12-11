@@ -420,7 +420,15 @@ pub async fn handle_profile_rpc(
             .typed_launch(
                 &pane_id,
                 LaunchSpec {
-                    argv: vec![command.program.clone()],
+                    // maki's model is a flag of its command line.
+                    argv: std::iter::once(command.program.clone())
+                        .chain(
+                            command
+                                .model
+                                .iter()
+                                .flat_map(|model| ["--model".to_owned(), model.clone()]),
+                        )
+                        .collect(),
                     env: command.env.clone(),
                     unset: command.unset.clone(),
                     agent: command.agent.clone(),

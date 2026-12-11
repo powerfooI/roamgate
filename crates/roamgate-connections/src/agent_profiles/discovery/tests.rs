@@ -18,6 +18,7 @@ fn answering(status: u16, body: Value, seen: Seen) -> ModelFetch {
 fn discovery(fetch: ModelFetch, now: Option<NowMs>) -> ModelDiscovery {
     ModelDiscovery::new(ModelDiscoveryOptions {
         fetch: Some(fetch),
+        run: None,
         now,
         timeout: None,
         home: PathBuf::from("/nonexistent-home"),
@@ -95,4 +96,48 @@ async fn a_failed_list_keeps_the_token_out_of_its_message() {
     let result = discover.models(&profile, false).await;
     assert!(result["error"].as_str().unwrap().contains("401"));
     assert!(!result.to_string().contains("s3cret"));
+}
+
+#[tokio::test]
+async fn a_maki_profile_s_models_are_what_its_program_lists() {
+    type Ran = Arc<Mutex<Vec<(String, Vec<String>, Vec<(String, String)>)>>>;
+    let seen: Ran = Arc::default();
+    let record = seen.clone();
+    let run: ModelRun = Arc::new(move |program, args, env, _unset, _| {
+        record.lock().unwrap().push((program, args, env));
+        Box::pin(async {
+            Ok("igalia/kimi-k3\nigalia/glm-5p3\nigalia/qwen3-embedding-8b\n\u{1b}[31mnoise\nigalia/kimi-k3\n".to_owned())
+        })
+    });
+    let discover = ModelDiscovery::new(ModelDiscoveryOptions {
+        fetch: Some(answering(500, json!({}), Arc::default())),
+        run: Some(run),
+        now: Some(Arc::new(|| 7)),
+        timeout: None,
+        home: PathBuf::from("/nonexistent-home"),
+    });
+    let profile = json!({"name": "Kimi", "agent": "maki", "command": "/opt/maki",
+                         "env": {"MAKI_X": "1"}, "model": "igalia/old"});
+    assert_eq!(
+        discover.models(&profile, false).await,
+        json!({"models": ["igalia/kimi-k3", "igalia/glm-5p3"], "source": "maki",
+               "fetched_at": 7, "missing": [{"slot": "model", "model": "igalia/old"}]})
+    );
+    let ran = seen.lock().unwrap().clone();
+    assert_eq!(ran[0].0, "/opt/maki");
+    assert_eq!(ran[0].1, ["--no-plugins", "models"]);
+    assert_eq!(ran[0].2, [("MAKI_X".to_owned(), "1".to_owned())]);
+    let failing: ModelRun =
+        Arc::new(|_, _, _, _, _| Box::pin(async { Err("maki failed: no providers".into()) }));
+    let broken = ModelDiscovery::new(ModelDiscoveryOptions {
+        fetch: None,
+        run: Some(failing),
+        now: Some(Arc::new(|| 9)),
+        timeout: None,
+        home: PathBuf::from("/nonexistent-home"),
+    });
+    assert_eq!(
+        broken.models(&profile, true).await["error"],
+        "Could not list the models: maki failed: no providers"
+    );
 }

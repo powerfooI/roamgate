@@ -87,6 +87,7 @@ pub(super) fn discovery(cx: &FamilyContext) -> &'static ModelDiscovery {
         let clock = cx.clock.clone();
         ModelDiscovery::new(ModelDiscoveryOptions {
             fetch: None,
+            run: None,
             now: Some(Arc::new(move || clock.now())),
             timeout: None,
             home: home(),

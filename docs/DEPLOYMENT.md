@@ -998,9 +998,14 @@ or under `profiles` in `settings.json`:
 }
 ```
 
-- `agent` is the agent (`claude`, `codex` or `agy`); `command` names
-  another program (default: the agent's own, `claude`, `codex` or `agy`);
-  `unset` lists variables to remove.
+- `agent` is the agent (`claude`, `codex`, `agy` or `maki`); `command`
+  names another program (default: the agent's own, `claude`, `codex`,
+  `agy` or `maki`); `unset` lists variables to remove.
+- A `maki` profile names its `model`, `provider/model` as maki's
+  `--model` takes it (`"model": "igalia/kimi-k3"`): maki runs on its
+  providers' keys (`providers.toml`, `maki auth`), so its profile is the
+  model it starts on, and it has no accounts. The settings list what
+  `maki --no-plugins models` lists as its choices.
   A profile that sets `ANTHROPIC_AUTH_TOKEN` or `ANTHROPIC_API_KEY` also
   removes the other one, `CLAUDE_CODE_OAUTH_TOKEN` and the Bedrock/Vertex
   switches, so the pane's own key never goes with it; one that sets
