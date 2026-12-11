@@ -1,0 +1,21 @@
+{
+  "connection_id": "legacy-default",
+  "connection_generation": 1,
+  "result": {
+    "tasks": [
+      {
+        "id": "call_1",
+        "kind": "agent",
+        "title": "List files",
+        "detail": "research",
+        "agentId": "call_1",
+        "status": "completed",
+        "startedAt": "2026-12-11T21:11:42.000Z",
+        "endedAt": "2026-12-11T21:11:44.000Z",
+        "summary": "found README"
+      }
+    ],
+    "running_now": [],
+    "session": "ChvSubagent0000000001"
+  }
+}

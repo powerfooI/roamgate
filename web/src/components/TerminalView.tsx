@@ -1396,7 +1396,9 @@ export function TerminalView({
   const [tasksOpen, setTasksOpen] = useState(false);
   const [tasksTaskId, setTasksTaskId] = useState<string | null>(null);
   const tasksPaneId =
-    pane?.agent === "claude" || pane?.agent === "agy" ? pane.pane_id : null;
+    pane?.agent === "claude" || pane?.agent === "agy" || pane?.agent === "maki"
+      ? pane.pane_id
+      : null;
   useEffect(() => {
     if (!tasksPaneId || chatShown) {
       setTasksOpen(false);

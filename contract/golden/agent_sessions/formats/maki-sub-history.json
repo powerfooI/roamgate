@@ -1,0 +1,45 @@
+{
+  "connection_id": "legacy-default",
+  "connection_generation": 1,
+  "result": {
+    "version": 1,
+    "agent": "maki",
+    "pane_id": "maki-sub",
+    "workspace_id": "w1",
+    "tab_id": "w1:t1",
+    "status": "ok",
+    "detail": "",
+    "updated_at": "{{file-stat}}",
+    "path": "$ROOT/state/maki/sessions/ChvSubagent0000000001.jsonl",
+    "session": {
+      "source": "maki",
+      "agent": "maki",
+      "kind": "id",
+      "value": "ChvSubagent0000000001"
+    },
+    "file": {
+      "path": "$ROOT/state/maki/sessions/ChvSubagent0000000001.jsonl",
+      "mtimeMs": "{{file-stat}}",
+      "size": 2042,
+      "identity": "{{file-stat}}",
+      "changeToken": "{{file-stat}}",
+      "sessionId": "ChvSubagent0000000001",
+      "createdAtMs": 1797023500000,
+      "modelName": "p/m"
+    },
+    "messages": [
+      {
+        "id": "ChvSubagent0000000001.jsonl:1",
+        "role": "user",
+        "text": "Run a subagent",
+        "sent_at": "2026-12-11T21:11:41.823Z"
+      },
+      {
+        "id": "ChvSubagent0000000001.jsonl:5",
+        "role": "user",
+        "text": "Now what?",
+        "sent_at": "2026-12-11T21:11:46.000Z"
+      }
+    ]
+  }
+}

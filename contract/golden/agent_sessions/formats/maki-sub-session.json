@@ -1,0 +1,43 @@
+{
+  "connection_id": "legacy-default",
+  "connection_generation": 1,
+  "result": {
+    "version": 1,
+    "agent": "maki",
+    "pane_id": "maki-sub",
+    "workspace_id": "w1",
+    "tab_id": "w1:t1",
+    "status": "ok",
+    "detail": "",
+    "updated_at": "{{file-stat}}",
+    "path": "$ROOT/state/maki/sessions/ChvSubagent0000000001.jsonl",
+    "session": {
+      "source": "maki",
+      "agent": "maki",
+      "kind": "id",
+      "value": "ChvSubagent0000000001"
+    },
+    "file": {
+      "path": "$ROOT/state/maki/sessions/ChvSubagent0000000001.jsonl",
+      "mtimeMs": "{{file-stat}}",
+      "size": 2042,
+      "identity": "{{file-stat}}",
+      "changeToken": "{{file-stat}}",
+      "sessionId": "ChvSubagent0000000001",
+      "createdAtMs": 1797023500000,
+      "modelName": "p/m"
+    },
+    "stats": {
+      "turns": 2,
+      "records": 12,
+      "token_usage": {
+        "input_tokens": 10,
+        "output_tokens": 1
+      }
+    },
+    "title": "Run a subagent",
+    "text": null,
+    "truncated": false,
+    "trajectory": null
+  }
+}

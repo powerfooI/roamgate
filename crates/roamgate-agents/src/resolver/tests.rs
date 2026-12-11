@@ -889,4 +889,17 @@ async fn a_maki_pane_reads_the_session_its_process_holds_else_its_directory_s_ne
     let resolved = resolve(&herdr, &files, &context).await;
     assert_eq!(resolved["session"]["value"], json!("ChvHeld"));
     assert_eq!(resolved["session"]["source"], json!("maki-local"));
+    // A lock maki 0.7 holds for a session with no log yet: the newest.
+    drop(_held);
+    let locks = sessions.join("locks");
+    std::fs::create_dir_all(&locks).unwrap();
+    let _lock = std::fs::File::create(locks.join("ChvNoLogYet")).unwrap();
+    let herdr = MakiHerdr {
+        agent: json!({ "agent": "maki", "workspace_id": "w1", "tab_id": "t1", "cwd": "/work" }),
+        process_info: json!({ "foreground_processes": [{ "pid": std::process::id() }] }),
+    };
+    assert_eq!(
+        resolve(&herdr, &files, &context).await["session"]["value"],
+        json!("ChvNewest")
+    );
 }

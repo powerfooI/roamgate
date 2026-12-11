@@ -11,6 +11,7 @@
 //! Herdr reports a maki pane's agent and state from its screen, with no
 //! session id, so a pane's session is its directory's newest one.
 
+use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -208,6 +209,367 @@ pub fn live_maki_session(pids: &[u32]) -> Option<String> {
     })
 }
 
+/// The transcript path of a maki subagent: its session's file with the
+/// subagent's id after `#` (maki keeps a subagent's messages in its
+/// parent's file, as `sub_msg` records).
+pub fn subagent_path(session_path: &str, sub: &str) -> String {
+    format!("{session_path}#{sub}")
+}
+
+/// A maki subagent's transcript path as its session's file and the
+/// subagent's id; a plain path has none.
+pub fn split_subagent_path(path: &str) -> (&str, Option<&str>) {
+    match path.rsplit_once('#') {
+        Some((base, sub)) if base.ends_with(".jsonl") && !sub.is_empty() => (base, Some(sub)),
+        _ => (path, None),
+    }
+}
+
+/// When a record was written, in milliseconds: maki 0.7's messages say
+/// (`d.created_at`), maki 0.4's do not.
+pub fn record_created_ms(record: &Obj) -> Option<f64> {
+    js::rec(record.get("d"))
+        .and_then(|message| message.get("created_at"))
+        .and_then(Value::as_f64)
+        .filter(|at| at.is_finite() && *at > 0.0)
+}
+
+/// The text blocks of a message, joined.
+fn message_text(message: &Obj) -> String {
+    match message.get("content") {
+        Some(Value::String(text)) => text.clone(),
+        Some(Value::Array(items)) => items
+            .iter()
+            .filter_map(Value::as_object)
+            .filter(|block| sv(block.get("type")) == "text")
+            .map(|block| sv(block.get("text")))
+            .collect::<Vec<_>>()
+            .join("\n"),
+        _ => String::new(),
+    }
+}
+
+/// What a background subagent's end says: its result, after the line
+/// naming it ("Background task <id> (<title>) finished:").
+pub fn observation_result(text: &str) -> String {
+    match text.split_once("\n\n") {
+        Some((head, rest)) if head.starts_with("Background task") => js::trim(rest).to_owned(),
+        _ => js::trim(text).to_owned(),
+    }
+}
+
+/// One `task` call of a session.
+struct TaskCall {
+    id: String,
+    title: String,
+    detail: Option<String>,
+    background: bool,
+    started_ms: f64,
+}
+
+fn iso_ms(ms: f64) -> Option<String> {
+    (ms.is_finite() && ms > 0.0).then(|| js::iso(ms))
+}
+
+/// The subagents a maki session started (its `task` calls, alone or in a
+/// `batch`), as Roamgate's agent tasks (`AgentTask`), newest first: each
+/// with its transcript's id (`agentId`: the `sub_msg` stream maki records
+/// for it, named in the meta's `subagents`, else the call's id), running
+/// until its result (a foreground call's, or the observation maki writes
+/// when a background one ends, `settles: {task, end}`).
+pub fn parse_maki_session_tasks(records: &[Obj]) -> Vec<Value> {
+    let times = record_times(records);
+    let mut tasks: Vec<Obj> = Vec::new();
+    let mut by_id: HashMap<String, usize> = HashMap::new();
+    let mut tasks_background: HashSet<usize> = HashSet::new();
+    let subagents: Vec<(String, String)> = maki_last_meta_with(records, "subagents")
+        .and_then(|meta| meta.get("subagents"))
+        .and_then(Value::as_array)
+        .map(|list| {
+            list.iter()
+                .filter_map(Value::as_object)
+                .map(|sub| {
+                    (
+                        sv(sub.get("tool_use_id")).to_owned(),
+                        sv(sub.get("name")).to_owned(),
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let streams: HashSet<&str> = records
+        .iter()
+        .filter(|record| sv(record.get("t")) == "sub_msg")
+        .map(|record| sv(record.get("sub")))
+        .collect();
+    let mut used: HashSet<String> = HashSet::new();
+    for (index, record) in records.iter().enumerate() {
+        if sv(record.get("t")) != "msg" {
+            continue;
+        }
+        let Some(message) = js::rec(record.get("d")) else {
+            continue;
+        };
+        let at = times[index];
+        let blocks: Vec<&Obj> = match message.get("content") {
+            Some(Value::Array(items)) => items.iter().filter_map(Value::as_object).collect(),
+            _ => Vec::new(),
+        };
+        if sv(message.get("role")) == "assistant" {
+            for block in blocks.iter().filter(|b| sv(b.get("type")) == "tool_use") {
+                let id = sv(block.get("id"));
+                let empty = Obj::new();
+                let input = js::rec(block.get("input")).unwrap_or(&empty);
+                let mut add = |id: String, input: &Obj| {
+                    let title = js::truthy(js::trim(sv(input.get("description"))))
+                        .unwrap_or("Subagent")
+                        .to_owned();
+                    let detail = [sv(input.get("subagent_type")), sv(input.get("model_tier"))]
+                        .into_iter()
+                        .filter(|word| !js::trim(word).is_empty())
+                        .collect::<Vec<_>>()
+                        .join(" · ");
+                    let call = TaskCall {
+                        id,
+                        title,
+                        detail: js::truthy(&detail).map(str::to_owned),
+                        background: js::is_true(input.get("background")),
+                        started_ms: at,
+                    };
+                    // Its transcript: named in the meta by the call's id,
+                    // else (maki 0.4) by its title.
+                    let agent_id = subagents
+                        .iter()
+                        .find(|(sub, _)| *sub == call.id)
+                        .or_else(|| {
+                            subagents
+                                .iter()
+                                .find(|(sub, name)| *name == call.title && !used.contains(sub))
+                        })
+                        .map(|(sub, _)| sub.clone())
+                        .or_else(|| streams.contains(call.id.as_str()).then(|| call.id.clone()))
+                        .unwrap_or_else(|| call.id.clone());
+                    used.insert(agent_id.clone());
+                    let task = obj! {
+                        "id" => call.id.as_str(),
+                        "kind" => "agent",
+                        "title" => call.title.as_str(),
+                        "detail" => call.detail.clone(),
+                        "agentId" => agent_id,
+                        "status" => "running",
+                        "startedAt" => iso_ms(call.started_ms),
+                    };
+                    by_id.insert(call.id.clone(), tasks.len());
+                    if call.background {
+                        tasks_background.insert(tasks.len());
+                    }
+                    tasks.push(task);
+                };
+                match sv(block.get("name")) {
+                    "task" if !id.is_empty() => add(id.to_owned(), input),
+                    "batch" if !id.is_empty() => {
+                        let inner = input.get("tool_calls").and_then(Value::as_array);
+                        for (n, call) in inner.into_iter().flatten().enumerate() {
+                            if let Some(call) = call.as_object()
+                                && sv(call.get("tool")) == "task"
+                            {
+                                let args = js::rec(call.get("args")).unwrap_or(call);
+                                add(format!("{id}-{n}"), args);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            continue;
+        }
+        // A foreground call's result is the subagent's; a background one
+        // says it started, its end comes as an observation.
+        for result in blocks.iter().filter(|b| sv(b.get("type")) == "tool_result") {
+            let call = sv(result.get("tool_use_id"));
+            let matching: Vec<usize> = by_id
+                .iter()
+                .filter(|(id, _)| *id == call || id.starts_with(&format!("{call}-")))
+                .map(|(_, index)| *index)
+                .collect();
+            let content = match result.get("content") {
+                Some(Value::String(text)) => text.clone(),
+                other => crate::utils::text_from_content(other),
+            };
+            for index in matching {
+                let task = &mut tasks[index];
+                if tasks_background.contains(&index)
+                    || content.contains("Started in the background")
+                {
+                    continue;
+                }
+                let failed = js::is_true(result.get("is_error"));
+                task.insert(
+                    "status".into(),
+                    (if failed { "failed" } else { "completed" }).into(),
+                );
+                if let Some(at) = iso_ms(at) {
+                    task.insert("endedAt".into(), at.into());
+                }
+                if let Some(summary) = js::truthy(js::trim(&content)) {
+                    task.insert("summary".into(), js::head16(summary, 2000).into());
+                }
+            }
+        }
+        if let Some(settles) = js::rec(message.get("settles")) {
+            let call = sv(settles.get("task"));
+            if let Some(&index) = by_id.get(call) {
+                let task = &mut tasks[index];
+                let status = match sv(settles.get("end")) {
+                    "failed" | "error" => "failed",
+                    "stopped" | "cancelled" | "canceled" | "killed" | "timeout" => "stopped",
+                    _ => "completed",
+                };
+                task.insert("status".into(), status.into());
+                if let Some(at) = iso_ms(at) {
+                    task.insert("endedAt".into(), at.into());
+                }
+                let result = observation_result(&message_text(message));
+                if let Some(summary) = js::truthy(&result) {
+                    task.insert("summary".into(), js::head16(summary, 2000).into());
+                }
+            }
+        }
+    }
+    tasks.reverse();
+    tasks.into_iter().map(Value::Object).collect()
+}
+
+/// The records of a subagent's transcript in its session's: its
+/// `sub_msg` stream as messages; maki not having recorded one (a
+/// subagent `maki acp` ran), the task's prompt and result.
+pub fn subagent_records(records: &[Obj], sub: &str) -> Vec<Obj> {
+    let mut out: Vec<Obj> = records
+        .iter()
+        .filter(|record| sv(record.get("t")) == "header")
+        .take(1)
+        .cloned()
+        .collect();
+    let stream: Vec<Obj> = records
+        .iter()
+        .filter(|record| sv(record.get("t")) == "sub_msg" && sv(record.get("sub")) == sub)
+        .map(|record| {
+            let mut message = record.clone();
+            message.insert("t".into(), "msg".into());
+            message.shift_remove("sub");
+            message
+        })
+        .collect();
+    if !stream.is_empty() {
+        out.extend(stream);
+        return out;
+    }
+    let tasks = parse_maki_session_tasks(records);
+    let Some(task) = tasks
+        .iter()
+        .filter_map(Value::as_object)
+        .find(|task| sv(task.get("agentId")) == sub)
+    else {
+        return out;
+    };
+    let ms = |key: &str| {
+        let at = js::date_parse(sv(task.get(key)));
+        at.is_finite().then(|| Value::from(at))
+    };
+    let message = |role: &str, text: &str, at: Option<Value>| {
+        let mut d = obj! {
+            "role" => role,
+            "content" => vec![Value::Object(obj! { "type" => "text", "text" => text })],
+        };
+        if let Some(at) = at {
+            d.insert("created_at".into(), at);
+        }
+        obj! { "t" => "msg", "d" => d }
+    };
+    let call_id = sv(task.get("id"));
+    let prompt = records
+        .iter()
+        .filter(|record| sv(record.get("t")) == "msg")
+        .filter_map(|record| js::rec(record.get("d")))
+        .filter(|d| sv(d.get("role")) == "assistant")
+        .filter_map(|d| d.get("content").and_then(Value::as_array))
+        .flatten()
+        .filter_map(Value::as_object)
+        .find(|block| sv(block.get("type")) == "tool_use" && sv(block.get("id")) == call_id)
+        .and_then(|call| js::rec(call.get("input")))
+        .map(|input| sv(input.get("prompt")))
+        .unwrap_or("");
+    if !prompt.is_empty() {
+        out.push(message("user", prompt, ms("startedAt")));
+    }
+    let summary = sv(task.get("summary"));
+    if !summary.is_empty() {
+        out.push(message("assistant", summary, ms("endedAt")));
+    }
+    out
+}
+
+/// The last meta naming `key` (maki writes some keys only when they are
+/// not empty).
+fn maki_last_meta_with<'a>(records: &'a [Obj], key: &str) -> Option<&'a Obj> {
+    records
+        .iter()
+        .rev()
+        .find(|record| sv(record.get("t")) == "meta" && record.get(key).is_some())
+}
+
+/// When each record was written, in milliseconds: its own time (maki 0.7),
+/// else the next meta's `updated_at` (written after every append), else
+/// the session's start; a millisecond apart, never going back.
+pub fn record_times(records: &[Obj]) -> Vec<f64> {
+    let created = records
+        .iter()
+        .find(|record| sv(record.get("t")) == "header")
+        .and_then(|header| header.get("created_at"))
+        .and_then(Value::as_f64)
+        .map_or(f64::NAN, |seconds| seconds * 1000.0);
+    record_times_from(records, created)
+}
+
+/// [`record_times`], from a start of the caller's.
+pub fn record_times_from(records: &[Obj], created: f64) -> Vec<f64> {
+    let mut next_meta: Option<f64> = None;
+    let mut written: Vec<Option<f64>> = vec![None; records.len()];
+    for (index, record) in records.iter().enumerate().rev() {
+        if sv(record.get("t")) == "meta"
+            && let Some(at) = record.get("updated_at").and_then(Value::as_f64)
+            && at.is_finite()
+            && at > 0.0
+        {
+            next_meta = Some(at * 1000.0);
+        }
+        written[index] = record_created_ms(record).or(next_meta);
+    }
+    // A record with its own time keeps it; one without takes the next
+    // meta's, never before the record ahead of it (a millisecond on).
+    let mut last = f64::NEG_INFINITY;
+    records
+        .iter()
+        .zip(written)
+        .map(|(record, at)| {
+            if let Some(own) = record_created_ms(record) {
+                last = own;
+                return own;
+            }
+            let at = at.unwrap_or(created);
+            let at = if at.is_finite() {
+                at.max(last + 1.0)
+            } else {
+                at
+            };
+            if at.is_finite() && sv(record.get("t")) != "meta" {
+                last = at;
+            }
+            at
+        })
+        .collect()
+}
+
 /// The last `meta` record of a session's records: its title, usage and
 /// mode.
 pub fn maki_last_meta(records: &[Obj]) -> Option<&Obj> {
@@ -363,5 +725,97 @@ mod tests {
         .collect();
         assert_eq!(maki_session_title(&records).as_deref(), Some("Second"));
         assert_eq!(maki_session_title(&[]), None);
+    }
+}
+
+#[cfg(test)]
+mod subagent_tests {
+    use super::*;
+    use crate::session::SessionFile;
+    use crate::trajectory::project_agent_trajectory;
+
+    fn records(lines: &[Value]) -> Vec<Obj> {
+        lines
+            .iter()
+            .filter_map(|line| line.as_object().cloned())
+            .collect()
+    }
+
+    fn fixture() -> Vec<Obj> {
+        records(&[
+            serde_json::json!({"t":"header","v":3,"id":"s","model":"p/m","cwd":"/work","created_at":1797023500}),
+            serde_json::json!({"t":"msg","d":{"role":"user","content":[{"type":"text","text":"Run a subagent"}],"created_at":1797023501823u64}}),
+            serde_json::json!({"t":"msg","d":{"role":"assistant","content":[{"type":"tool_use","id":"call_1","name":"task","input":{"description":"List files","subagent_type":"research","prompt":"List /work","background":true}}],"created_at":1797023502000u64}}),
+            serde_json::json!({"t":"msg","d":{"role":"user","content":[{"type":"tool_result","tool_use_id":"call_1","content":"Started in the background"}],"receipts":["call_1"],"created_at":1797023502200u64}}),
+            serde_json::json!({"t":"meta","title":"Run a subagent","token_usage":{"input_tokens":10,"output_tokens":1},"updated_at":1797023502,"subagents":[{"tool_use_id":"call_1","name":"List files","model":"p/m"}]}),
+            serde_json::json!({"t":"sub_msg","sub":"call_1","d":{"role":"user","content":[{"type":"text","text":"List /work"}],"created_at":1797023502100u64}}),
+            serde_json::json!({"t":"sub_msg","sub":"call_1","d":{"role":"assistant","content":[{"type":"text","text":"found README"}],"created_at":1797023503500u64}}),
+            serde_json::json!({"t":"msg","d":{"role":"user","content":[{"type":"text","text":"Background task call_1 (List files) finished:\n\nfound README"}],"kind":"observation","settles":{"task":"call_1","end":"finished"},"display_text":"Background task finished: List files","created_at":1797023504000u64}}),
+            serde_json::json!({"t":"msg","d":{"role":"user","content":[{"type":"text","text":"<context-update>\nYou are now running as p/next.\n</context-update>"}],"kind":"context_update","facts":{"model":"p/next"},"created_at":1797023505000u64}}),
+            serde_json::json!({"t":"msg","d":{"role":"user","content":[{"type":"text","text":"Now what?"}],"created_at":1797023506000u64}}),
+        ])
+    }
+
+    #[test]
+    fn a_maki_subagent_s_result_and_context_update_are_not_the_user_s_words() {
+        let records = fixture();
+        let file = SessionFile {
+            path: "/state/maki/sessions/s.jsonl".into(),
+            mtime_ms: 1_797_023_506_000.0,
+            ..Default::default()
+        };
+        let trajectory = project_agent_trajectory("maki", &file, &records);
+        let entries = crate::history::history_entries_from_trajectory(&file, &trajectory);
+        let user: Vec<&Value> = entries
+            .iter()
+            .filter(|entry| entry["role"] == "user" && entry.get("injected").is_none())
+            .collect();
+        assert_eq!(user.len(), 2);
+        assert_eq!(user[0]["text"], "Run a subagent");
+        assert_eq!(user[1]["text"], "Now what?");
+        let notices: Vec<&Value> = entries
+            .iter()
+            .filter(|entry| entry.get("injected").is_some())
+            .collect();
+        assert_eq!(notices.len(), 2);
+        assert_eq!(notices[0]["injected"]["kind"], "task");
+        assert_eq!(notices[1]["injected"]["kind"], "context");
+        assert_eq!(notices[1]["injected"]["label"], "Model: p/next");
+    }
+
+    #[test]
+    fn a_maki_subagent_is_a_task_with_its_own_transcript_and_result() {
+        let records = fixture();
+        let tasks = parse_maki_session_tasks(&records);
+        assert_eq!(tasks.len(), 1);
+        assert_eq!(tasks[0]["id"], "call_1");
+        assert_eq!(tasks[0]["agentId"], "call_1");
+        assert_eq!(tasks[0]["title"], "List files");
+        assert_eq!(tasks[0]["status"], "completed");
+        assert_eq!(tasks[0]["summary"], "found README");
+        let sub = subagent_records(&records, "call_1");
+        assert_eq!(sub.len(), 3);
+        assert_eq!(sub[1]["d"]["content"][0]["text"], "List /work");
+        assert_eq!(sub[2]["d"]["content"][0]["text"], "found README");
+        assert_eq!(
+            split_subagent_path(&subagent_path("/state/maki/sessions/s.jsonl", "call_1")),
+            ("/state/maki/sessions/s.jsonl", Some("call_1"))
+        );
+        let running = &records[..7];
+        assert_eq!(parse_maki_session_tasks(running)[0]["status"], "running");
+    }
+
+    #[test]
+    fn maki_04_subagents_in_batch_are_found_from_the_meta_s_name() {
+        let records = records(&[
+            serde_json::json!({"t":"header","v":2,"id":"s","model":"p/m","cwd":"/work","created_at":1797023500}),
+            serde_json::json!({"t":"msg","d":{"role":"assistant","content":[{"type":"tool_use","id":"batch_1","name":"batch","input":{"tool_calls":[{"tool":"task","description":"List files","prompt":"List /work","args":{"description":"List files","prompt":"List /work"}}]}}]}}),
+            serde_json::json!({"t":"meta","title":"t","updated_at":1797023502,"subagents":[{"tool_use_id":"session-CdgPLv14uysDfRPU8KyGc","name":"List files","model":"p/m"}]}),
+            serde_json::json!({"t":"sub_msg","sub":"session-CdgPLv14uysDfRPU8KyGc","d":{"role":"assistant","content":[{"type":"text","text":"Done"}]}}),
+        ]);
+        let tasks = parse_maki_session_tasks(&records);
+        assert_eq!(tasks.len(), 1);
+        assert_eq!(tasks[0]["agentId"], "session-CdgPLv14uysDfRPU8KyGc");
+        assert_eq!(tasks[0]["title"], "List files");
     }
 }

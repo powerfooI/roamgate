@@ -1329,10 +1329,23 @@ tool, `server__tool` in maki, reads as `mcp__server__tool`, as the other
 agents name it. maki appends, but rewrites a session whole when it
 compacts, so its history is answered whole on a change, as AGY's.
 
+maki writes some messages into the user's role that the user never
+typed: `kind: context_update` (its model changed: a `context` notice,
+"Model: provider/model"), `kind: observation` with `settles: {task,
+end}` (a background task ended: a `task` notice, its result a tap away),
+and receipts or empty nudges (left out). A `task` call (alone or in a
+`batch`) is an `agent` task (`maki::parse_maki_session_tasks`): its
+`agentId` is the `sub_msg` stream maki records for it (the meta's
+`subagents` name it, by call id or, in 0.4, by title), and its own chat
+(`agent_task.get`) reads that stream from the parent's file, addressed
+as `<session>.jsonl#<id>`; a subagent `maki acp` ran records none, and
+its chat is then its prompt and result.
+
 Herdr recognises a maki pane from its screen (its status bar's spinner and
 mode label) and reports no session for it. A running maki holds its live
-session open (the TUI its log, `maki acp` 0.7 its `sessions/locks/<id>`),
-so the resolver first asks Herdr for the pane's processes and reads their
+session open (the TUI its log, `maki acp` 0.7 its `sessions/locks/<id>`;
+0.7 locks a new session before it has a log, and such a lock is passed
+over), so the resolver first asks Herdr for the pane's processes and reads their
 open files (`/proc/<pid>/fd`, else `lsof`; the same reading conversation
 mode's handover uses): two maki panes of one directory, or a resumed
 session, read as their own. A maki that has no message yet holds none: the

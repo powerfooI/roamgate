@@ -1,0 +1,54 @@
+{
+  "connection_id": "legacy-default",
+  "connection_generation": 1,
+  "result": {
+    "task": {
+      "id": "call_1",
+      "kind": "agent",
+      "title": "List files",
+      "detail": "research",
+      "agentId": "call_1",
+      "status": "completed",
+      "startedAt": "2026-12-11T21:11:42.000Z",
+      "endedAt": "2026-12-11T21:11:44.000Z",
+      "summary": "found README"
+    },
+    "entries": [
+      {
+        "kind": "message",
+        "role": "user",
+        "text": "List /work",
+        "sent_at": "2026-12-11T21:11:42.100Z",
+        "id": "4d34b727c37b840230c4d0c0:0"
+      },
+      {
+        "kind": "tool_call",
+        "role": "tool",
+        "tool_name": "todo_write",
+        "source_call_id": "sub_tool_1",
+        "text": "{\n  \"todos\": [\n    {\n      \"content\": \"List README\",\n      \"status\": \"in_progress\"\n    }\n  ]\n}",
+        "summary": "{\"todos\":[{\"content\":\"List README\",\"status\":\"in_progress\"}]}",
+        "sent_at": "2026-12-11T21:11:43.000Z",
+        "id": "5573aba5c3157a03dca39548:0"
+      },
+      {
+        "kind": "tool_result",
+        "role": "tool",
+        "tool_name": "todo_write",
+        "source_call_id": "sub_tool_1",
+        "text": "Tool result",
+        "is_error": false,
+        "sent_at": "2026-12-11T21:11:43.200Z",
+        "id": "82ad74d6e4ed9ac4100a2c90:0"
+      },
+      {
+        "kind": "message",
+        "role": "assistant",
+        "text": "found README",
+        "sent_at": "2026-12-11T21:11:43.500Z",
+        "id": "db1c9f73b08ab94426bc2480:0"
+      }
+    ],
+    "has_more": false
+  }
+}

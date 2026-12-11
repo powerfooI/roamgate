@@ -1881,40 +1881,13 @@ fn maki_tool_name(name: &str) -> String {
     }
 }
 
-/// When each record was written: maki's messages carry no time, but a
-/// `meta` record follows every append with its `updated_at` (seconds), so
-/// a record takes the next meta's, else the session's start; a
-/// millisecond apart, never going back.
-fn maki_message_times(records: &[Obj], created: f64) -> Vec<f64> {
-    let mut next_meta: Option<f64> = None;
-    let mut written: Vec<Option<f64>> = vec![None; records.len()];
-    for (index, record) in records.iter().enumerate().rev() {
-        if sv(record.get("t")) == "meta"
-            && let Some(at) = record.get("updated_at").and_then(Value::as_f64)
-            && at.is_finite()
-            && at > 0.0
-        {
-            next_meta = Some(at * 1000.0);
-        }
-        written[index] = next_meta;
-    }
-    let mut last = f64::NEG_INFINITY;
-    written
-        .into_iter()
-        .map(|at| {
-            let at = at.unwrap_or(created).max(last + 1.0);
-            last = at;
-            at
-        })
-        .collect()
-}
-
-/// A maki session's records: its messages in Anthropic's shape, with no
-/// time of their own (they take the header's, one millisecond apart).
+/// A maki session's records: its messages in Anthropic's shape, with
+/// times in 0.7 or the next meta's time in 0.4. Its own context changes
+/// and background results are notices, not the user's words.
 fn project_maki(file: &SessionFile, records: &[Obj]) -> Value {
     let mut steps: Vec<Step> = Vec::new();
     let created = file.created_at_ms.unwrap_or(file.mtime_ms);
-    let times = maki_message_times(records, created);
+    let times = crate::maki::record_times_from(records, created);
     let mut model_name = file.model_name.clone();
     for (index, record) in records.iter().enumerate() {
         let timestamp = js::iso(times[index]);
@@ -1954,6 +1927,68 @@ fn project_maki(file: &SessionFile, records: &[Obj]) -> Value {
             .filter(|block| sv(block.get("type")) == "image")
             .count();
         if role == "user" {
+            // maki writes its own messages into the user's role: model
+            // changes (`context_update`), a background task's result
+            // (`observation`, with its call id in `settles`), and a
+            // process's internal notes (`display_text`, receipts).
+            // These are not words the user typed. One small notice in
+            // the parent; the task's full result lives on its task.
+            match sv(message.get("kind")) {
+                "context_update" => {
+                    let model =
+                        sv(js::rec(message.get("facts")).and_then(|facts| facts.get("model")));
+                    let label = if model.is_empty() {
+                        "Context updated".to_owned()
+                    } else {
+                        format!("Model: {model}")
+                    };
+                    steps.push(obj! {
+                        "timestamp" => timestamp,
+                        "source" => "user",
+                        "message" => label.clone(),
+                        "extra" => obj! {
+                            "record_type" => "maki-context-update",
+                            "injected" => obj! { "kind" => "context", "label" => label },
+                        },
+                    });
+                    continue;
+                }
+                "observation" => {
+                    let settles = js::rec(message.get("settles"));
+                    let id = sv(settles.and_then(|s| s.get("task")));
+                    let result = crate::maki::observation_result(&raw_text);
+                    let label = match sv(settles.and_then(|s| s.get("end"))) {
+                        "failed" | "error" => "Background task failed",
+                        "stopped" | "cancelled" | "canceled" => "Background task stopped",
+                        _ => "Background task finished",
+                    };
+                    // maki's own line names the task ("Background task
+                    // finished: List files"); else its call id.
+                    let label = match js::truthy(js::trim(sv(message.get("display_text")))) {
+                        Some(shown) => shown.to_owned(),
+                        None if id.is_empty() => label.to_owned(),
+                        None => format!("{label}: {id}"),
+                    };
+                    steps.push(obj! {
+                        "timestamp" => timestamp,
+                        "source" => "user",
+                        "message" => if result.is_empty() { label.clone() } else { result },
+                        "extra" => obj! {
+                            "record_type" => "maki-observation",
+                            "injected" => obj! { "kind" => "task", "label" => label },
+                        },
+                    });
+                    continue;
+                }
+                _ => {}
+            }
+            if message.get("receipts").is_some()
+                || message
+                    .get("display_text")
+                    .is_some_and(|text| text.as_str() == Some(""))
+            {
+                continue;
+            }
             let extra = obj! { "record_type" => "user" };
             if !injected(&mut steps, &raw_text, &timestamp, &extra) {
                 let text = clean_message_text(&raw_text);

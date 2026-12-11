@@ -226,8 +226,8 @@ where
             let mut out = Map::new();
             out.insert("connection_id".into(), json!(connection_id));
             out.insert("pane_id".into(), json!(pane_id));
-            // Only Claude and AGY sessions record their side tasks.
-            if agent != "claude" && agent != "agy" {
+            // The agents whose sessions record their side tasks.
+            if !matches!(agent.as_str(), "claude" | "agy" | "maki") {
                 out.insert("tasks".into(), json!([]));
                 return Some(Value::Object(out));
             }

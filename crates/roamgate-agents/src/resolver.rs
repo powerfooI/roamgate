@@ -842,7 +842,12 @@ async fn session_file_for(
 /// session its process holds open, when one of the pane's processes holds
 /// one. Two maki panes of one directory, or a resumed session, then read
 /// as their own rather than as the directory's newest.
-async fn with_live_maki_session(pane: &str, info: &mut Obj, herdr: &dyn HerdrCall) {
+async fn with_live_maki_session(
+    pane: &str,
+    info: &mut Obj,
+    herdr: &dyn HerdrCall,
+    context: &ResolverContext,
+) {
     if normalize_agent_name(sv(info.get("agent"))) != "maki"
         || parse_agent_session(Some(info)).is_some()
     {
@@ -870,8 +875,14 @@ async fn with_live_maki_session(pane: &str, info: &mut Obj, herdr: &dyn HerdrCal
     if pids.is_empty() {
         return;
     }
-    let Ok(Some(session)) =
-        tokio::task::spawn_blocking(move || maki::live_maki_session(&pids)).await
+    let root = maki::maki_sessions_root(&context.env);
+    // maki 0.7 locks a new session before its first message: no log yet,
+    // the directory's newest is what shows.
+    let Ok(Some(session)) = tokio::task::spawn_blocking(move || {
+        maki::live_maki_session(&pids)
+            .filter(|id| maki::find_maki_session_by_id(id, &root).is_some())
+    })
+    .await
     else {
         return;
     };
@@ -900,7 +911,7 @@ pub async fn resolve_agent_session(
     if let Some(info) = agent.as_mut()
         && !files.remote()
     {
-        with_live_maki_session(pane, info, herdr).await;
+        with_live_maki_session(pane, info, herdr, context).await;
     }
     let resolved = resolve_agent_session_info(params, agent.as_ref(), files, context).await?;
     // A Codex pane whose session Herdr does not know (or knows from before

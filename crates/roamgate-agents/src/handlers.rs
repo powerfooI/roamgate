@@ -101,6 +101,9 @@ pub struct TaskWatcher {
 
 /// Where a subagent's own transcript lives for `agent`.
 fn subagent_path(agent: &str, session_path: &str, agent_id: &str) -> String {
+    if agent == "maki" {
+        return crate::maki::subagent_path(session_path, agent_id);
+    }
     if agent == "agy" {
         let dir = std::path::Path::new(session_path)
             .parent()
@@ -198,7 +201,9 @@ impl TaskWatcher {
             read.used_at = now;
             return read.tasks.clone();
         }
-        let tasks: Vec<Value> = if agent == "agy" {
+        let tasks: Vec<Value> = if agent == "maki" {
+            Vec::new()
+        } else if agent == "agy" {
             if self.files.remote() {
                 return Vec::new();
             }
@@ -257,6 +262,9 @@ impl TaskWatcher {
         session_path: &str,
         tasks: Vec<Value>,
     ) -> Vec<Value> {
+        if agent == "maki" {
+            return tasks; // maki's subagent streams are in the same session.
+        }
         let now = (self.now)();
         let claude = agent == "claude";
         let dir = format!(
@@ -331,7 +339,11 @@ impl TaskWatcher {
         // For AGY, subagent resumes are recorded explicitly via `send_message`,
         // while SQLite checkpoints can touch a finished subagent's `.db` later.
         // Only watch running/lost AGY subagents so checkpoints never revive done ones.
-        let mut ids = subagents_to_watch(&tasks, now, 16);
+        let mut ids = if agent == "maki" {
+            Vec::new() // maki's subagent messages live inside the parent's log.
+        } else {
+            subagents_to_watch(&tasks, now, 16)
+        };
         if agent == "agy" {
             ids.retain(|id| {
                 tasks.iter().filter_map(Value::as_object).any(|t| {
@@ -900,13 +912,38 @@ impl AgentSessionHandlers {
             if !AGENT.is_match(&agent_id) {
                 return Err(HandlerError::new("Unknown subagent"));
             }
-            let page = self
-                .conversation(
-                    &resolved,
-                    &subagent_path(&resolved.agent, &file.path, &agent_id),
-                    params,
+            let path = subagent_path(&resolved.agent, &file.path, &agent_id);
+            let page = if resolved.agent == "maki" {
+                let (projection, _) = crate::projection::read_session_projection(
+                    "maki",
+                    &SessionFile {
+                        path,
+                        ..file.clone()
+                    },
+                    self.files.as_ref(),
+                    None,
                 )
                 .await?;
+                let limit = js::to_number(params.get("limit"));
+                let limit = if limit.is_finite() && limit > 0.0 {
+                    limit as usize
+                } else {
+                    TASK_ENTRIES as usize
+                };
+                let before = sv(params.get("before_id"));
+                let all = &projection.entries;
+                let end = if before.is_empty() {
+                    all.len()
+                } else {
+                    all.iter()
+                        .position(|entry| sv(entry.get("id")) == before)
+                        .unwrap_or(all.len())
+                };
+                let start = end.saturating_sub(limit);
+                obj! { "entries" => all[start..end].to_vec(), "has_more" => start > 0 }
+            } else {
+                self.conversation(&resolved, &path, params).await?
+            };
             return Ok(with(obj! { "task" => task }, page));
         }
         let output_file = sv(task.get("outputFile")).to_owned();

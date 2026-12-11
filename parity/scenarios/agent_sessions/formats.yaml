@@ -30,6 +30,7 @@ server:
       - { pane_id: muse, workspace_id: w1, cwd: "${ROOT}/work" }
       - { pane_id: agy, workspace_id: w1, cwd: /work }
       - { pane_id: maki, workspace_id: w1, cwd: /work }
+      - { pane_id: maki-sub, workspace_id: w1, cwd: /sub-work }
     agents:
       - {
           "pane_id": "codex",
@@ -97,6 +98,12 @@ server:
           "cwd": "/work",
         }
       - { pane_id: maki, agent: maki, agent_status: idle, cwd: /work }
+      - pane_id: maki-sub
+        agent: maki
+        agent_status: idle
+        cwd: /sub-work
+        agent_session:
+          { source: maki, agent: maki, kind: id, value: ChvSubagent0000000001 }
   files:
     "${ROOT}/work/README.md": "# README\n"
     "${ROOT}/codex/sessions/2026/01/01/rollout-2026-01-01T00-00-00-00000000-0000-4000-8000-000000000001.jsonl": "{\"timestamp\": \"2026-01-01T00:00:00.000Z\", \"type\": \"session_meta\", \"payload\": {\"id\": \"00000000-0000-4000-8000-000000000001\", \"cwd\": \"/work\", \"timestamp\": \"2026-01-01T00:00:00.000Z\"}}\n{\"timestamp\": \"2026-01-01T00:00:01.000Z\", \"type\": \"response_item\", \"payload\": {\"type\": \"message\", \"role\": \"user\", \"content\": [{\"type\": \"input_text\", \"text\": \"list the files\"}]}}\n{\"timestamp\": \"2026-01-01T00:00:02.000Z\", \"type\": \"response_item\", \"payload\": {\"type\": \"function_call\", \"name\": \"shell\", \"call_id\": \"call\", \"arguments\": \"{\\\"command\\\":[\\\"ls\\\"]}\"}}\n{\"timestamp\": \"2026-01-01T00:00:03.000Z\", \"type\": \"response_item\", \"payload\": {\"type\": \"function_call_output\", \"call_id\": \"call\", \"output\": \"README.md\"}}\n{\"timestamp\": \"2026-01-01T00:00:04.000Z\", \"type\": \"response_item\", \"payload\": {\"type\": \"message\", \"role\": \"assistant\", \"content\": [{\"type\": \"output_text\", \"text\": \"One file: README.md\"}]}}\n"
@@ -109,6 +116,7 @@ server:
     "${ROOT}/agy-conversations/.keep": ""
     "${ROOT}/state/maki/sessions/cwd_latest.json": '{"/work": "ChvKEvuSHHGgTLWM5Ku7w", "/other": "CdfuckXjrHapt5Ss98sdc"}'
     "${ROOT}/state/maki/sessions/CdfuckXjrHapt5Ss98sdc.jsonl": "{\"t\": \"header\", \"v\": 2, \"id\": \"CdfuckXjrHapt5Ss98sdc\", \"model\": \"igalia/kimi-k3\", \"cwd\": \"/other\", \"created_at\": 1767225600}\n"
+    "${ROOT}/state/maki/sessions/ChvSubagent0000000001.jsonl": "{\"t\":\"header\",\"v\":3,\"id\":\"ChvSubagent0000000001\",\"model\":\"p/m\",\"cwd\":\"/sub-work\",\"created_at\":1797023500}\n{\"t\":\"msg\",\"d\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Run a subagent\"}],\"created_at\":1797023501823}}\n{\"t\":\"msg\",\"d\":{\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\",\"id\":\"call_1\",\"name\":\"task\",\"input\":{\"description\":\"List files\",\"subagent_type\":\"research\",\"prompt\":\"List /work\",\"background\":true}}],\"created_at\":1797023502000}}\n{\"t\":\"msg\",\"d\":{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"call_1\",\"content\":\"Started in the background\"}],\"receipts\":[\"call_1\"],\"created_at\":1797023502200}}\n{\"t\":\"meta\",\"title\":\"Run a subagent\",\"token_usage\":{\"input_tokens\":10,\"output_tokens\":1},\"updated_at\":1797023502,\"subagents\":[{\"tool_use_id\":\"call_1\",\"name\":\"List files\",\"model\":\"p/m\"}]}\n{\"t\":\"sub_msg\",\"sub\":\"call_1\",\"d\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"List /work\"}],\"created_at\":1797023502100}}\n{\"t\":\"sub_msg\",\"sub\":\"call_1\",\"d\":{\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\",\"id\":\"sub_tool_1\",\"name\":\"todo_write\",\"input\":{\"todos\":[{\"content\":\"List README\",\"status\":\"in_progress\"}]}}],\"created_at\":1797023503000}}\n{\"t\":\"sub_msg\",\"sub\":\"call_1\",\"d\":{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"sub_tool_1\",\"content\":\"\"}],\"created_at\":1797023503200}}\n{\"t\":\"sub_msg\",\"sub\":\"call_1\",\"d\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"found README\"}],\"created_at\":1797023503500}}\n{\"t\":\"msg\",\"d\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Background task call_1 (List files) finished:\\n\\nfound README\"}],\"kind\":\"observation\",\"settles\":{\"task\":\"call_1\",\"end\":\"finished\"},\"display_text\":\"Background task finished: List files\",\"created_at\":1797023504000}}\n{\"t\":\"msg\",\"d\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"<context-update>\\nYou are now running as p/next.\\n</context-update>\"}],\"kind\":\"context_update\",\"facts\":{\"model\":\"p/next\"},\"created_at\":1797023505000}}\n{\"t\":\"msg\",\"d\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Now what?\"}],\"created_at\":1797023506000}}\n"
     "${ROOT}/state/maki/sessions/ChvKEvuSHHGgTLWM5Ku7w.jsonl": "{\"t\": \"header\", \"v\": 2, \"id\": \"ChvKEvuSHHGgTLWM5Ku7w\", \"model\": \"igalia/kimi-k3\", \"cwd\": \"/work\", \"created_at\": 1767225600}\n{\"t\": \"msg\", \"d\": {\"role\": \"user\", \"content\": [{\"type\": \"text\", \"text\": \"run the tests\"}]}}\n{\"t\": \"msg\", \"d\": {\"role\": \"assistant\", \"content\": [{\"type\": \"thinking\", \"thinking\": \"Run them.\"}, {\"type\": \"tool_use\", \"id\": \"call_1\", \"name\": \"bash\", \"input\": {\"command\": \"make test\", \"description\": \"Run the tests\"}}]}}\n{\"t\": \"out\", \"id\": \"call_1\", \"d\": {\"Plain\": {\"text\": \"ok\"}}}\n{\"t\": \"msg\", \"d\": {\"role\": \"user\", \"content\": [{\"type\": \"tool_result\", \"tool_use_id\": \"call_1\", \"content\": \"ok\"}]}}\n{\"t\": \"msg\", \"d\": {\"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"The tests pass.\"}]}}\n{\"t\": \"meta\", \"title\": \"Run the tests\", \"token_usage\": {\"input_tokens\": 4911, \"output_tokens\": 35, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0}, \"updated_at\": 1767225605, \"mode\": \"build\", \"context_size\": 4946}\n"
 steps:
   - login: {}
@@ -179,6 +187,20 @@ steps:
     params: { pane_id: maki }
     normalize: [run-paths, session-file-stat]
     golden: maki-history
+  - call: agent_session.get
+    params: { pane_id: maki-sub }
+    normalize: [run-paths, session-file-stat]
+    golden: maki-sub-session
+  - call: agent_history.get
+    params: { pane_id: maki-sub }
+    normalize: [run-paths, session-file-stat]
+    golden: maki-sub-history
+  - call: agent_tasks.get
+    params: { pane_id: maki-sub }
+    golden: maki-sub-tasks
+  - call: agent_task.get
+    params: { pane_id: maki-sub, task_id: call_1 }
+    golden: maki-sub-task
   - http: GET /api/agent-session/download?pane_id=codex
     expect: { status: 200, text_contains: "One file: README.md" }
   - http: GET /api/agent-session/atif?pane_id=pi
