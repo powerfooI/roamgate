@@ -22,6 +22,7 @@ export function TerminalModeStrip({
   writer = null,
   writerPlace = "",
   queued,
+  agentName = "Claude",
   onSwitch,
   onCancel,
   onDismiss,
@@ -37,6 +38,8 @@ export function TerminalModeStrip({
   writerPlace?: string;
   /** Messages waiting for conversation mode. */
   queued: number;
+  /** The pane's agent as the user reads it. */
+  agentName?: string;
   onSwitch: () => void;
   onCancel: () => void;
   onDismiss: () => void;
@@ -67,7 +70,7 @@ export function TerminalModeStrip({
           <span>
             {state === "waiting"
               ? "Waiting for background tasks to finish, then switching to conversation mode"
-              : "Switching to conversation mode when Claude is done"}
+              : `Switching to conversation mode when ${agentName} is done`}
             {"…"}
           </span>
           <button type="button" className="ghost" onClick={onCancel}>

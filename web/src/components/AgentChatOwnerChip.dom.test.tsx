@@ -169,6 +169,35 @@ if (
     }
   });
 
+  test("a maki session's chip names maki, never Claude", async () => {
+    const { root, chat, render, text, buttons, click } = setup();
+    try {
+      // The pane's agent, before the chat's state names one.
+      await render({ agentStatus: "working", agent: "maki" });
+      const button = document.querySelector<HTMLButtonElement>(
+        ".agent-chat-owner-switch",
+      );
+      expect(button?.title).toBe(
+        "Switch to conversation mode once Maki's turn ends",
+      );
+      await click("Switch to conversation mode when idle");
+      expect(text()).toContain("Switching when Maki is done…");
+      expect(text()).not.toContain("Claude");
+      await click("Cancel");
+      expect(buttons()).toEqual(["Switch to conversation mode when idle"]);
+      // The chat's own agent, on the way back to the terminal.
+      await render({
+        chat: { ...chat("to_terminal"), agent: "maki" },
+        agentStatus: "idle",
+      });
+      expect(
+        document.querySelector(".agent-chat-owner")?.getAttribute("title"),
+      ).toBe("Resuming Maki in the terminal");
+    } finally {
+      await React.act(async () => root.unmount());
+    }
+  });
+
   test("terminal mode, Claude busy: the switch is armed, goes once the turn ends, and can be cancelled", async () => {
     const { root, render, text, buttons, click, handovers } = setup();
     const refusal =

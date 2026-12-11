@@ -1,6 +1,10 @@
 import { X } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { AgentChatOwner, AgentChatState } from "../../../shared/agentChat";
+import {
+  type AgentChatOwner,
+  type AgentChatState,
+  agentDisplayName,
+} from "../../../shared/agentChat";
 import { ownershipLabel } from "../agentChatOwnership";
 import type { ConnectionClient } from "../api";
 import { useConversationSwitch } from "../conversationSwitch";
@@ -23,6 +27,7 @@ export function AgentChatOwnerChip({
   agentStatus,
   retryMs,
   retryMaxMs,
+  agent,
 }: {
   client: ConnectionClient;
   paneId: string;
@@ -34,7 +39,11 @@ export function AgentChatOwnerChip({
   /** The first and the longest wait between asks while background work runs. */
   retryMs?: number;
   retryMaxMs?: number;
+  /** The pane's agent (Herdr's name), when the chat's state names none. */
+  agent?: string | null;
 }) {
+  const sessionAgent = chat.agent ?? agent;
+  const name = agentDisplayName(sessionAgent);
   const inTerminal = chat.phase === "terminal" && !handing;
   const inConversation = chat.phase === "conversation" && !handing;
   const switching = useConversationSwitch({
@@ -57,6 +66,7 @@ export function AgentChatOwnerChip({
     chat,
     refusal: inConversation && refusal === putAway ? null : refusal,
     handing,
+    agent: sessionAgent,
   });
   if (!owner) return null;
   const refused = owner.tone === "conversation";
@@ -92,7 +102,7 @@ export function AgentChatOwnerChip({
           <small>
             {switching.state === "waiting"
               ? "Waiting for background tasks to finish"
-              : "Switching when Claude is done"}
+              : `Switching when ${name} is done`}
             {"…"}
           </small>
           <button
@@ -109,7 +119,7 @@ export function AgentChatOwnerChip({
           className="agent-chat-owner-switch ghost"
           title={
             switching.busy
-              ? "Switch to conversation mode once Claude's turn ends"
+              ? `Switch to conversation mode once ${name}'s turn ends`
               : "Hand this session to conversation mode"
           }
           onClick={switching.request}

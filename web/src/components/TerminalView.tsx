@@ -230,7 +230,10 @@ import {
   suspendConversation,
 } from "../conversationSuspend";
 import { SuspendedConversationStrip } from "./SuspendedConversationStrip";
-import { isConversationAgent } from "../../../shared/agentChat";
+import {
+  agentDisplayName,
+  isConversationAgent,
+} from "../../../shared/agentChat";
 import {
   conversationOwns,
   modeView,
@@ -691,6 +694,8 @@ export function TerminalView({
   const conversationOwnsRef = useRef(conversationOwnsPane);
   conversationOwnsRef.current = conversationOwnsPane;
   const chatState = conversation?.state ?? null;
+  // The pane's agent as the user reads it ("Claude", "Maki").
+  const agentName = agentDisplayName(chatState?.agent ?? pane?.agent);
   // The user's "Switch to conversation mode" (toolbar, phone, shortcut):
   // asked once Claude is not busy, shown on the terminal meanwhile.
   const conversationSwitch = useConversationSwitch({
@@ -765,7 +770,7 @@ export function TerminalView({
     store.notify({
       kind: "info",
       message: "That session is in terminal mode",
-      detail: `Voice chat ended: it talks to Claude in conversation mode only. Switch the session to conversation mode to talk to it.${
+      detail: `Voice chat ended: it talks to ${agentName} in conversation mode only. Switch the session to conversation mode to talk to it.${
         handed.message ? ` Not sent: "${handed.message}"` : ""
       }`,
       autoDismissMs: 10_000,
@@ -4368,7 +4373,7 @@ export function TerminalView({
                     ? "Suspending the conversation\u2026"
                     : chatState?.phase === "to_terminal" ||
                         conversation?.handing === "terminal"
-                      ? "Opening Claude in the terminal\u2026"
+                      ? `Opening ${agentName} in the terminal\u2026`
                       : chatState?.phase === "to_conversation" ||
                           conversation?.handing === "conversation"
                         ? "Switching to conversation mode\u2026"
@@ -4379,8 +4384,8 @@ export function TerminalView({
                     ? "The shell's prompt comes back; fg there brings the conversation back."
                     : chatState?.phase === "to_terminal" ||
                         conversation?.handing === "terminal"
-                      ? "Claude resumes here in a moment."
-                      : "Claude in the terminal closes, and its chat shows once conversation mode has the session."}
+                      ? `${agentName} resumes here in a moment.`
+                      : `${agentName} in the terminal closes, and its chat shows once conversation mode has the session.`}
                 </p>
               </div>
             </div>
@@ -4400,6 +4405,7 @@ export function TerminalView({
               writer={refusalWriter}
               writerPlace={refusalWriterPlace}
               queued={chatState?.queue.length ?? 0}
+              agentName={agentName}
               onSwitch={switchToConversation}
               onCancel={conversationSwitch.cancel}
               onDismiss={() => setRefusalShown(null)}
@@ -4421,6 +4427,7 @@ export function TerminalView({
             <SuspendedConversationStrip
               key={pane.suspended_conversation.suspended_at}
               title={pane.suspended_conversation.title}
+              agentName={agentName}
               onForeground={() =>
                 foregroundConversation(connectionClient, pane.pane_id)
               }
@@ -4670,7 +4677,7 @@ export function TerminalView({
               className="terminal-pane-action is-labelled"
               title={shortcutTitle(
                 conversationSwitch.busy
-                  ? "Switch to conversation mode once Claude's turn ends"
+                  ? `Switch to conversation mode once ${agentName}'s turn ends`
                   : "Switch to conversation mode",
                 "pane.chat",
               )}

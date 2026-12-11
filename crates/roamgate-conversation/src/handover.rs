@@ -291,6 +291,8 @@ pub fn shell_in_foreground(info: &PaneProcessInfo, terminal: &dyn TerminalDriver
 /// still exit, and is watched.
 struct ExitWatch {
     command: String,
+    /// The agent asked to exit, as the user reads it ("Claude").
+    name: String,
     sent_at: i64,
     /// Ended: the watch resumes nothing, and stops at its next check.
     over: AtomicBool,
@@ -663,6 +665,7 @@ impl Handover {
             }
             let watch = Arc::new(ExitWatch {
                 command: terminal.exit_command().to_owned(),
+                name: terminal.display_name().to_owned(),
                 sent_at,
                 over: AtomicBool::new(false),
             });
@@ -847,9 +850,10 @@ impl Handover {
                     .exit_was_swallowed(pane_id, &watch.command, watch.sent_at)
                     .await
                 {
-                    return Ok(Exit::Refused(refuse(
-                        "Claude was already asked to exit and may still be exiting; wait for it, or cancel the switch to ask again",
-                    )));
+                    return Ok(Exit::Refused(refuse(format!(
+                        "{} was already asked to exit and may still be exiting; wait for it, or cancel the switch to ask again",
+                        watch.name
+                    ))));
                 }
                 self.end_exit_watch(pane_id);
             }

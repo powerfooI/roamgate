@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { agentDisplayName } from "../../../shared/agentChat";
 import { requestAgentChatHandover } from "../agentChat";
 import { useConnectionClient } from "../useConnectionClient";
 import { requestConversationSwitch } from "../conversationSwitch";
@@ -14,8 +15,10 @@ export type ModeSwitchOffer = {
   connectionId: string;
   paneId: string;
   to: "conversation" | "terminal";
-  /** Claude works or waits on a question: the switch waits for it. */
+  /** The agent works or waits on a question: the switch waits for it. */
   busy: boolean;
+  /** The pane's agent (Herdr's name); absent: Claude. */
+  agent?: string | null;
 };
 
 let offer: ModeSwitchOffer | null = null;
@@ -42,21 +45,22 @@ export function modeSwitchText(next: ModeSwitchOffer): {
   message: string;
   confirmLabel: string;
 } {
+  const name = agentDisplayName(next.agent);
   if (next.to === "conversation")
     return {
       title: "Switch to conversation mode?",
       message: next.busy
-        ? "Claude is in terminal mode and busy in its terminal. Conversation mode shows it as a chat; it switches once Claude's turn ends."
-        : "Claude is in terminal mode. Conversation mode shows it as a chat; Terminal, in More options, brings the terminal back.",
+        ? `${name} is in terminal mode and busy in its terminal. Conversation mode shows it as a chat; it switches once ${name}'s turn ends.`
+        : `${name} is in terminal mode. Conversation mode shows it as a chat; Terminal, in More options, brings the terminal back.`,
       confirmLabel: next.busy
-        ? "Switch when Claude is done"
+        ? `Switch when ${name} is done`
         : "Switch to conversation mode",
     };
   return {
     title: "Open in terminal?",
     message: next.busy
-      ? "Claude is in conversation mode and in the middle of a turn: it opens in the terminal once the turn ends and its queue is empty."
-      : "Claude leaves conversation mode and resumes in the pane's terminal.",
+      ? `${name} is in conversation mode and in the middle of a turn: it opens in the terminal once the turn ends and its queue is empty.`
+      : `${name} leaves conversation mode and resumes in the pane's terminal.`,
     confirmLabel: "Open in terminal",
   };
 }

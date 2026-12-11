@@ -1055,6 +1055,8 @@ export type ChatDelivery = {
   text: string;
   detail: string | null;
   recovering: boolean;
+  /** The session's agent as the user reads it; absent: Claude. */
+  agentName?: string;
   onRecover: () => void;
   stuck?: "silent" | "stop_unanswered";
   onInterrupt?: () => void;
@@ -1085,6 +1087,7 @@ function SessionUnknownNotice({ unknown }: { unknown: ChatSessionUnknown }) {
 
 function DeliveryNotice({ delivery }: { delivery: ChatDelivery }) {
   const restart = !!delivery.stuck;
+  const name = delivery.agentName ?? "Claude";
   return (
     <div
       className="agent-history-chat-cut-off agent-history-chat-lost"
@@ -1104,7 +1107,7 @@ function DeliveryNotice({ delivery }: { delivery: ChatDelivery }) {
           className="agent-history-chat-cut-off-continue"
           onClick={delivery.onInterrupt}
           disabled={delivery.recovering}
-          title="Stop the turn; Claude keeps what it wrote"
+          title={`Stop the turn; ${name} keeps what it wrote`}
         >
           Interrupt
         </button>
@@ -1116,7 +1119,7 @@ function DeliveryNotice({ delivery }: { delivery: ChatDelivery }) {
         disabled={delivery.recovering}
         title={
           restart
-            ? "End this Claude process and resume the session in a new one, with the queued messages; what the turn was doing stops"
+            ? `End this ${name} process and resume the session in a new one, with the queued messages; what the turn was doing stops`
             : "End the conversation process Roamgate cannot reach and resume the session in a new one, with the queued messages"
         }
       >

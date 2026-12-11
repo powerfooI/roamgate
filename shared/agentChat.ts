@@ -57,12 +57,29 @@ export function isConversationAgent(
   );
 }
 
+/** How the agents Herdr names are written for the user. */
+const AGENT_DISPLAY_NAMES: Record<string, string> = {
+  claude: "Claude",
+  agy: "AGY",
+  maki: "Maki",
+  codex: "Codex",
+  pi: "Pi",
+  omp: "OMP",
+  kimi: "Kimi",
+  grok: "Grok",
+  muse: "Muse",
+  opencode: "OpenCode",
+  gemini: "Gemini",
+  cursor: "Cursor",
+  copilot: "Copilot",
+};
+
 /** An agent's name in what the user reads ("Claude", "AGY", "Maki"). */
 export function agentDisplayName(agent: string | null | undefined): string {
-  if (agent === "agy") return "AGY";
-  if (agent === "maki") return "Maki";
-  if (agent === "claude" || !agent) return "Claude";
-  return agent;
+  if (!agent) return "Claude";
+  const known = AGENT_DISPLAY_NAMES[agent.toLowerCase()];
+  if (known) return known;
+  return agent.charAt(0).toUpperCase() + agent.slice(1);
 }
 
 /**

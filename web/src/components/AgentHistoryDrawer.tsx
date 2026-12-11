@@ -1076,6 +1076,8 @@ export function AgentHistoryDrawer({
   // is typed into the pane while Claude exits and the holder starts.
   const owns = conversationOwns(conversationState) || !!conversation?.handing;
   const inConversation = conversationState?.phase === "conversation";
+  // The session's agent as the user reads it ("Claude", "Maki").
+  const agentName = agentDisplayName(conversationState?.agent ?? pane.agent);
   // What the conversation's agent can do (an older bridge says nothing:
   // Claude's); the chat hides the rest.
   const capabilities = chatCapabilities(conversationState);
@@ -1781,7 +1783,7 @@ export function AgentHistoryDrawer({
       // One view per mode: nothing is typed into a terminal-mode Claude
       // from a chat.
       if (paneChat?.modeBound || readOnlyHistoryRef.current)
-        throw new Error("Claude is in terminal mode: switch it first.");
+        throw new Error(`${agentName} is in terminal mode: switch it first.`);
       const scope = pollScopeRef.current;
       // Writing a question's own answer ("Type something.") where Enter would
       // tick the box off again: the text alone.
@@ -2753,6 +2755,7 @@ export function AgentHistoryDrawer({
             text: deliveryText,
             detail: deliveryDetail,
             recovering,
+            agentName,
             ...(deliveryStuck
               ? {
                   stuck: deliveryStuck,
@@ -2763,7 +2766,7 @@ export function AgentHistoryDrawer({
                     ).catch((error: Error) =>
                       store.notify({
                         kind: "error",
-                        message: "Could not interrupt Claude",
+                        message: `Could not interrupt ${agentName}`,
                         detail: error.message,
                       }),
                     ),
@@ -2777,7 +2780,7 @@ export function AgentHistoryDrawer({
                     store.notify({
                       kind: "error",
                       message: deliveryStuck
-                        ? "Could not restart Claude"
+                        ? `Could not restart ${agentName}`
                         : "Could not recover the conversation",
                       detail: result.reason,
                     });
@@ -2796,6 +2799,7 @@ export function AgentHistoryDrawer({
           }
         : null,
     [
+      agentName,
       connectionClient,
       deliveryDetail,
       deliveryStuck,
@@ -3424,7 +3428,7 @@ export function AgentHistoryDrawer({
   // Hidden by not being drawn: its draft stays in the store.
   const shownComposer = readOnlyHistory ? (
     <p className="agent-history-readonly" role="note">
-      Claude is in terminal mode: write to it in its terminal, or switch to
+      {agentName} is in terminal mode: write to it in its terminal, or switch to
       conversation mode to write here.
     </p>
   ) : boxHidden ? null : (
@@ -3443,7 +3447,12 @@ export function AgentHistoryDrawer({
       {paneChat && inConversation && chatWorking ? (
         <div className="agent-chat-activity" role="status">
           <span className="agent-chat-activity-mark" aria-hidden="true" />
-          <strong>{conversationActivity(conversationState!.activity)}</strong>
+          <strong>
+            {conversationActivity(
+              conversationState!.activity,
+              conversationState!.agent,
+            )}
+          </strong>
           {runningNow[0] ? (
             <RunningNowLink task={runningNow[0]} onOpen={openTask} />
           ) : null}
@@ -3791,6 +3800,7 @@ export function AgentHistoryDrawer({
         refusal={conversation?.refusal ?? null}
         handing={conversation?.handing ?? null}
         agentStatus={pane.agent_status}
+        agent={pane.agent}
       />
     ) : null;
   const changeView = (next: AgentHistoryView) => {

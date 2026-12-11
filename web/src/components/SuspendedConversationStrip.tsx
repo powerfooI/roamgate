@@ -9,10 +9,13 @@ import { useState } from "react";
  */
 export function SuspendedConversationStrip({
   title,
+  agentName = "Claude",
   onForeground,
 }: {
   /** The conversation's title when it was stopped. */
   title?: string;
+  /** Its agent as the user reads it. */
+  agentName?: string;
   /** Brings it back: `fg` typed into the pane's shell. */
   onForeground: () => Promise<{ ok: true } | { ok: false; reason: string }>;
 }) {
@@ -28,8 +31,9 @@ export function SuspendedConversationStrip({
           <>Not brought back: {refusal}</>
         ) : (
           <>
-            Claude{title ? <> ({title})</> : null} is suspended in this shell;
-            type <kbd>fg</kbd> or press the fg button to bring it back.
+            {agentName}
+            {title ? <> ({title})</> : null} is suspended in this shell; type{" "}
+            <kbd>fg</kbd> or press the fg button to bring it back.
           </>
         )}
       </span>

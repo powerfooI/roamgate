@@ -4,6 +4,7 @@ import type {
   AgentChatState,
   AgentChatStatus,
 } from "../../shared/agentChat";
+import { agentDisplayName } from "../../shared/agentChat";
 
 /**
  * Who writes to a Claude session, the terminal's TUI or conversation mode's
@@ -74,22 +75,25 @@ export function ownershipLabel(args: {
   chat: { phase: AgentChatPhase; status: AgentChatStatus } | null;
   refusal: string | null;
   handing: AgentChatOwner | null;
+  /** The session's agent (Herdr's name); absent: Claude. */
+  agent?: string | null;
 }): {
   label: string;
   detail: string | null;
   tone: "terminal" | "conversation" | "busy";
 } | null {
   const { chat, refusal, handing } = args;
+  const name = agentDisplayName(args.agent);
   if (handing === "conversation" || chat?.phase === "to_conversation")
     return {
       label: "Switching to conversation mode",
-      detail: "Closing Claude in the terminal",
+      detail: `Closing ${name} in the terminal`,
       tone: "busy",
     };
   if (handing === "terminal" || chat?.phase === "to_terminal")
     return {
       label: "Opening in the terminal",
-      detail: "Resuming Claude in the terminal",
+      detail: `Resuming ${name} in the terminal`,
       tone: "busy",
     };
   if (chat?.phase === "conversation")
@@ -120,11 +124,14 @@ export function conversationAgentStatus(status: AgentChatStatus): string {
 }
 
 /** What the activity line says while conversation mode works. */
-export function conversationActivity(activity: string | null): string {
+export function conversationActivity(
+  activity: string | null,
+  agent?: string | null,
+): string {
   if (!activity) return "Working\u2026";
   if (activity === "thinking") return "Thinking\u2026";
   if (activity === "compacting") return "Compacting\u2026";
   // Its process stopped while idle (idle stop) starts again for a message.
-  if (activity === "waking") return "Waking Claude\u2026";
+  if (activity === "waking") return `Waking ${agentDisplayName(agent)}\u2026`;
   return `Running ${activity}`;
 }
