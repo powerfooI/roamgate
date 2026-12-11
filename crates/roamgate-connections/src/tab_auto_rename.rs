@@ -26,7 +26,7 @@ pub fn is_generic_terminal_title(raw: &str) -> bool {
     });
     static BINARY: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
-            r"(?i)^(bash|zsh|sh|fish|csh|tcsh|dash|tmux|screen|agy|antigravity|claude|hermes|codex|pi|omp|kimi|grok|gemini|opencode|cursor)(?:\s+--?\S[^\n\r\x{2028}\x{2029}]*)?$",
+            r"(?i)^(bash|zsh|sh|fish|csh|tcsh|dash|tmux|screen|agy|antigravity|claude|hermes|codex|pi|omp|kimi|grok|maki|gemini|opencode|cursor)(?:\s+--?\S[^\n\r\x{2028}\x{2029}]*)?$",
         )
         .unwrap()
     });

@@ -1415,7 +1415,9 @@ mod](docs/DEPLOYMENT.md#claude-code-mod).
   [version lookup](docs/ARCHITECTURE.md#agent-integrations).
 
 - Session inspection supports **Codex, Claude, Kimi, Grok Build, Pi, OMP, Muse
-  Code, and Antigravity CLI**. OMP sessions are discovered across local profiles
+  Code, Antigravity CLI, and maki**. Herdr reports no session for a maki pane:
+  Roamgate shows its directory's newest maki session, with the title maki gave
+  it and its token usage. OMP sessions are discovered across local profiles
   and configured roots, including `PI_CONFIG_DIR` (resolved relative to the
   user's home directory). Remote panes must report the transcript path because
   local profile discovery is never used over SSH. Transcripts must be readable
@@ -2877,7 +2879,7 @@ dictation, read-aloud and the server's voices.
   only submits if the agent binds it (oh-my-pi: `super+enter` to
   `tui.input.submit`).
 - The **Commands** button in the input toolbar offers slash commands for
-  Claude Code, Codex, Pi, Kimi Code, Grok Build, and Antigravity CLI.
+  Claude Code, Codex, Pi, Kimi Code, Grok Build, Antigravity CLI, and maki.
 - Install as a PWA for an app-style window; see
   [installation steps](README.md#install-as-a-pwa). **A PWA is not offline
   access**: Roamgate must stay reachable.

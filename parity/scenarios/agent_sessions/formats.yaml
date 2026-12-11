@@ -5,9 +5,10 @@ description: >
   found through the variables that say where: Codex (CODEX_HOME), Pi
   (PI_CODING_AGENT_DIR), Oh My Pi (PI_CONFIG_DIR), Kimi, Grok Build
   (GROK_HOME, found by its working directory), Muse Code (XDG_DATA_HOME,
-  by its working directory) and Antigravity (ANTIGRAVITY_HOME,
+  by its working directory), Antigravity (ANTIGRAVITY_HOME,
   ANTIGRAVITY_CONVERSATIONS_DIR: none there, so the reply says how to start
-  one).
+  one) and maki (XDG_STATE_HOME, by its working directory: the newest of
+  the session cwd_latest.json names and those whose header names it).
 server:
   env:
     CODEX_HOME: "${ROOT}/codex"
@@ -17,6 +18,7 @@ server:
     XDG_DATA_HOME: "${ROOT}/xdg"
     ANTIGRAVITY_HOME: "${ROOT}/agy"
     ANTIGRAVITY_CONVERSATIONS_DIR: "${ROOT}/agy-conversations"
+    XDG_STATE_HOME: "${ROOT}/state"
   herdr:
     workspaces: [{ workspace_id: w1, label: work }]
     panes:
@@ -27,6 +29,7 @@ server:
       - { pane_id: grok, workspace_id: w1, cwd: /work }
       - { pane_id: muse, workspace_id: w1, cwd: "${ROOT}/work" }
       - { pane_id: agy, workspace_id: w1, cwd: /work }
+      - { pane_id: maki, workspace_id: w1, cwd: /work }
     agents:
       - {
           "pane_id": "codex",
@@ -93,6 +96,7 @@ server:
           "agent_status": "idle",
           "cwd": "/work",
         }
+      - { pane_id: maki, agent: maki, agent_status: idle, cwd: /work }
   files:
     "${ROOT}/work/README.md": "# README\n"
     "${ROOT}/codex/sessions/2026/01/01/rollout-2026-01-01T00-00-00-00000000-0000-4000-8000-000000000001.jsonl": "{\"timestamp\": \"2026-01-01T00:00:00.000Z\", \"type\": \"session_meta\", \"payload\": {\"id\": \"00000000-0000-4000-8000-000000000001\", \"cwd\": \"/work\", \"timestamp\": \"2026-01-01T00:00:00.000Z\"}}\n{\"timestamp\": \"2026-01-01T00:00:01.000Z\", \"type\": \"response_item\", \"payload\": {\"type\": \"message\", \"role\": \"user\", \"content\": [{\"type\": \"input_text\", \"text\": \"list the files\"}]}}\n{\"timestamp\": \"2026-01-01T00:00:02.000Z\", \"type\": \"response_item\", \"payload\": {\"type\": \"function_call\", \"name\": \"shell\", \"call_id\": \"call\", \"arguments\": \"{\\\"command\\\":[\\\"ls\\\"]}\"}}\n{\"timestamp\": \"2026-01-01T00:00:03.000Z\", \"type\": \"response_item\", \"payload\": {\"type\": \"function_call_output\", \"call_id\": \"call\", \"output\": \"README.md\"}}\n{\"timestamp\": \"2026-01-01T00:00:04.000Z\", \"type\": \"response_item\", \"payload\": {\"type\": \"message\", \"role\": \"assistant\", \"content\": [{\"type\": \"output_text\", \"text\": \"One file: README.md\"}]}}\n"
@@ -103,6 +107,9 @@ server:
     "${ROOT}/grok/sessions/%2Fwork/grok-session-1/summary.json": '{"info": {"id": "grok-session-1", "cwd": "/work"}, "created_at": "2026-01-01T00:00:00.000Z", "updated_at": "2026-01-01T00:00:05.000Z", "current_model_id": "grok-4.5"}'
     "${ROOT}/xdg/muse/sessions/2026/01/01/muse-1/session.jsonl": "{\"schema_version\": 1, \"stream\": {\"kind\": \"session\", \"id\": \"muse-1\"}, \"recorded_at\": 1767225600000123, \"record_type\": \"event\", \"durability\": \"durable\", \"payload_type\": \"runtime.session.metadata\", \"payload\": {\"kind\": \"metadata\", \"record\": {\"workspace_root\": \"${ROOT}/work\", \"model_id\": \"meta/muse-glimmer-30b\", \"build\": {\"semver\": \"1.3.0\"}}}}\n{\"schema_version\": 1, \"stream\": {\"kind\": \"session\", \"id\": \"muse-1\"}, \"recorded_at\": 1767225601000123, \"record_type\": \"event\", \"durability\": \"durable\", \"payload_type\": \"runtime.user_intent.accepted\", \"payload\": {\"intent_id\": \"intent-1\", \"model_messages\": [{\"content\": [{\"kind\": \"text\", \"text\": \"Read README.md\"}]}], \"refill_blocks\": [{\"kind\": \"text\", \"text\": \"Read README.md\"}]}}\n{\"schema_version\": 1, \"stream\": {\"kind\": \"session\", \"id\": \"muse-1\"}, \"recorded_at\": 1767225602000123, \"record_type\": \"event\", \"durability\": \"durable\", \"payload_type\": \"runtime.session\", \"payload\": {\"kind\": \"run\", \"run_id\": \"run-1\", \"event\": {\"kind\": \"assistant_message_committed\", \"text\": \"Read the README.\"}}}\n"
     "${ROOT}/agy-conversations/.keep": ""
+    "${ROOT}/state/maki/sessions/cwd_latest.json": '{"/work": "ChvKEvuSHHGgTLWM5Ku7w", "/other": "CdfuckXjrHapt5Ss98sdc"}'
+    "${ROOT}/state/maki/sessions/CdfuckXjrHapt5Ss98sdc.jsonl": "{\"t\": \"header\", \"v\": 2, \"id\": \"CdfuckXjrHapt5Ss98sdc\", \"model\": \"igalia/kimi-k3\", \"cwd\": \"/other\", \"created_at\": 1767225600}\n"
+    "${ROOT}/state/maki/sessions/ChvKEvuSHHGgTLWM5Ku7w.jsonl": "{\"t\": \"header\", \"v\": 2, \"id\": \"ChvKEvuSHHGgTLWM5Ku7w\", \"model\": \"igalia/kimi-k3\", \"cwd\": \"/work\", \"created_at\": 1767225600}\n{\"t\": \"msg\", \"d\": {\"role\": \"user\", \"content\": [{\"type\": \"text\", \"text\": \"run the tests\"}]}}\n{\"t\": \"msg\", \"d\": {\"role\": \"assistant\", \"content\": [{\"type\": \"thinking\", \"thinking\": \"Run them.\"}, {\"type\": \"tool_use\", \"id\": \"call_1\", \"name\": \"bash\", \"input\": {\"command\": \"make test\", \"description\": \"Run the tests\"}}]}}\n{\"t\": \"out\", \"id\": \"call_1\", \"d\": {\"Plain\": {\"text\": \"ok\"}}}\n{\"t\": \"msg\", \"d\": {\"role\": \"user\", \"content\": [{\"type\": \"tool_result\", \"tool_use_id\": \"call_1\", \"content\": \"ok\"}]}}\n{\"t\": \"msg\", \"d\": {\"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"The tests pass.\"}]}}\n{\"t\": \"meta\", \"title\": \"Run the tests\", \"token_usage\": {\"input_tokens\": 4911, \"output_tokens\": 35, \"cache_creation_input_tokens\": 0, \"cache_read_input_tokens\": 0}, \"updated_at\": 1767225605, \"mode\": \"build\", \"context_size\": 4946}\n"
 steps:
   - login: {}
   - connect: {}
@@ -164,6 +171,14 @@ steps:
     params: { pane_id: agy }
     normalize: [run-paths, session-file-stat]
     golden: agy-history
+  - call: agent_session.get
+    params: { pane_id: maki }
+    normalize: [run-paths, session-file-stat]
+    golden: maki-session
+  - call: agent_history.get
+    params: { pane_id: maki }
+    normalize: [run-paths, session-file-stat]
+    golden: maki-history
   - http: GET /api/agent-session/download?pane_id=codex
     expect: { status: 200, text_contains: "One file: README.md" }
   - http: GET /api/agent-session/atif?pane_id=pi

@@ -6,6 +6,25 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.118
+
+inventory: 2a8293a45ceeb00b99d12f6aadacdab8fe2afa5b6384579815861848640838f1
+
+maki panes show their session: Herdr reports a maki pane's agent and state
+from its screen, with no session id, and Roamgate reads the directory's
+newest maki session (`$XDG_STATE_HOME/maki/sessions/<id>.jsonl`).
+
+- rpc `agent_session.get`, `agent_history.get` and the history stream: the
+  agent `maki` (session `source: "maki-local"`, by the directory: the
+  newest of the session `cwd_latest.json` names and those whose header
+  names it). `agent_session.get`'s `title` is a string where the agent
+  names its session (maki's last `meta` title, Claude's), and its
+  `stats.token_usage` may carry `cached_input_tokens`. Family:
+  agent_sessions.
+- vectors `session-trajectory` (maki's records to ATIF; a server's tool
+  `server__tool` reads as `mcp__server__tool`) and `token-usage` (maki's
+  last `meta` is the running total).
+
 ## 1.117
 
 inventory: da5ff941f1cec6069430fdfb96d6e3d14dbd04f4d176e157669620156f368f78

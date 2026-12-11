@@ -1,0 +1,45 @@
+{
+  "connection_id": "legacy-default",
+  "connection_generation": 1,
+  "result": {
+    "version": 1,
+    "agent": "maki",
+    "pane_id": "maki",
+    "workspace_id": "w1",
+    "tab_id": "w1:t1",
+    "status": "ok",
+    "detail": "",
+    "updated_at": "{{file-stat}}",
+    "path": "$ROOT/state/maki/sessions/ChvKEvuSHHGgTLWM5Ku7w.jsonl",
+    "session": {
+      "source": "maki-local",
+      "agent": "maki",
+      "kind": "id",
+      "value": "ChvKEvuSHHGgTLWM5Ku7w"
+    },
+    "file": {
+      "path": "$ROOT/state/maki/sessions/ChvKEvuSHHGgTLWM5Ku7w.jsonl",
+      "mtimeMs": "{{file-stat}}",
+      "size": 943,
+      "identity": "{{file-stat}}",
+      "changeToken": "{{file-stat}}",
+      "sessionId": "ChvKEvuSHHGgTLWM5Ku7w",
+      "createdAtMs": 1767225600000,
+      "modelName": "igalia/kimi-k3"
+    },
+    "messages": [
+      {
+        "id": "ChvKEvuSHHGgTLWM5Ku7w.jsonl:1",
+        "role": "user",
+        "text": "run the tests",
+        "sent_at": "2026-01-01T00:00:05.001Z"
+      },
+      {
+        "id": "ChvKEvuSHHGgTLWM5Ku7w.jsonl:4",
+        "role": "assistant",
+        "text": "The tests pass.",
+        "sent_at": "2026-01-01T00:00:05.005Z"
+      }
+    ]
+  }
+}

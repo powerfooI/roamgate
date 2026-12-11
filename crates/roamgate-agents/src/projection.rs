@@ -208,6 +208,8 @@ pub async fn read_session_projection(
         },
         title: if claude {
             title::parse_session_title(&records)
+        } else if agent == "maki" {
+            crate::maki::maki_session_title(&read)
         } else {
             None
         },

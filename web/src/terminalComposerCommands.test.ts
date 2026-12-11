@@ -17,6 +17,7 @@ describe("composer command catalogs", () => {
       ["kimi", "kimi-code", "Kimi Code", "kimi-cli"],
       ["grok", "grok-build", " Grok Build "],
       ["agy", "antigravity", "antigravity-cli", " Antigravity CLI "],
+      ["maki", " Maki "],
     ]) {
       const commands = terminalComposerCommands(names[0]);
       expect(commands.length).toBeGreaterThan(0);
@@ -33,6 +34,7 @@ describe("composer command catalogs", () => {
       "custom-claude",
       "custom-grok",
       "agy-custom",
+      "maki acp",
       "grok --model x",
       "copilot",
       "pi --model x",
@@ -53,6 +55,9 @@ describe("composer command catalogs", () => {
     expect(
       terminalComposerCommands("claude").some((c) => c.name === "/sessions"),
     ).toBe(false);
+    expect(
+      terminalComposerCommands("maki").map((command) => command.name),
+    ).toEqual(expect.arrayContaining(["/yolo", "/compact", "/cd", "/exit"]));
   });
 
   test("catalogs cover common workflows with insertable command names", () => {

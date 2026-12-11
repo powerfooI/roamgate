@@ -980,6 +980,7 @@ session, and how to read its records:
 | codex                   | `${CODEX_HOME:-~/.codex}/sessions/YYYY/MM/DD/rollout-*-<uuid>.jsonl`    | yes                                                                                           | not restored                         |
 | pi                      | `${PI_CODING_AGENT_DIR:-~/.pi/agent}/sessions/--<cwd>--/*.jsonl`        | yes                                                                                           | restore, then `pi --session <id>`    |
 | grok, muse, antigravity | their session directories                                               | archived raw only (stubs); sqlite files are snapshotted with `VACUUM INTO`, never copied live | no                                   |
+| maki                    | `${XDG_STATE_HOME:-~/.local/state}/maki/sessions/<id>.jsonl`            | archived raw only (stub); maki rewrites a session whole when it compacts                      | no                                   |
 
 Only agents listed in `archive.agents` are archived (default claude, codex,
 pi); unknown directories are never guessed. Retention: Claude Code deletes
@@ -1312,6 +1313,27 @@ two things AGY takes: MCP servers and plugins.
   and adds `mcp(roamgate/*)` to `permissions.allow` of AGY's
   `settings.json` with the trusted folders' compare-and-swap write.
   `agy_plugin.uninstall` undoes both. This machine only.
+
+## maki sessions
+
+maki keeps each session in one JSONL file,
+`${XDG_STATE_HOME:-~/.local/state}/maki/sessions/<id>.jsonl` (`~/.maki` on
+Windows), read by `roamgate-agents`' `maki` module. Its records are
+`{"t": ...}`: a `header` first (`id`, `model` as `provider/model`, `cwd`,
+`created_at` in seconds), `msg` (one message in Anthropic's shape, without
+an id or a time: the trajectory gives them the header's time, a
+millisecond apart), `out` (a tool call's display output), `sub_msg` (a
+subagent's messages) and `meta`, written again after every append, whose
+last one is the session's title, running token usage and mode. A server's
+tool, `server__tool` in maki, reads as `mcp__server__tool`, as the other
+agents name it. maki appends, but rewrites a session whole when it
+compacts, so its history is answered whole on a change, as AGY's.
+
+Herdr recognises a maki pane from its screen (its status bar's spinner and
+mode label) and reports no session for it: the resolver takes the
+directory's session, the newer of the one `sessions/cwd_latest.json` names
+and the newest whose header names the directory (`source: maki-local`).
+Only on this machine: a remote maki pane says it is not supported yet.
 
 ## maki integration
 

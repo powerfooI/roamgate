@@ -208,6 +208,51 @@
           }
         }
       ]
+    },
+    {
+      "name": "takes a maki session's last meta record as its running total",
+      "group": ["agent session token usage"],
+      "calls": [
+        {
+          "fn": "token-usage.summarizeTokenUsage",
+          "args": [
+            [
+              {
+                "t": "meta",
+                "title": "t",
+                "token_usage": {
+                  "input_tokens": 100,
+                  "output_tokens": 5,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0
+                }
+              },
+              {
+                "t": "msg",
+                "d": {
+                  "role": "assistant",
+                  "content": [{ "type": "text", "text": "ok" }]
+                }
+              },
+              {
+                "t": "meta",
+                "title": "t",
+                "token_usage": {
+                  "input_tokens": 4911,
+                  "output_tokens": 35,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 1200
+                }
+              }
+            ]
+          ],
+          "result": {
+            "input_tokens": 4911,
+            "cached_input_tokens": 1200,
+            "output_tokens": 35
+          }
+        }
+      ]
     }
   ]
 }

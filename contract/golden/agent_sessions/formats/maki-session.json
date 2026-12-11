@@ -1,0 +1,44 @@
+{
+  "connection_id": "legacy-default",
+  "connection_generation": 1,
+  "result": {
+    "version": 1,
+    "agent": "maki",
+    "pane_id": "maki",
+    "workspace_id": "w1",
+    "tab_id": "w1:t1",
+    "status": "ok",
+    "detail": "",
+    "updated_at": "{{file-stat}}",
+    "path": "$ROOT/state/maki/sessions/ChvKEvuSHHGgTLWM5Ku7w.jsonl",
+    "session": {
+      "source": "maki-local",
+      "agent": "maki",
+      "kind": "id",
+      "value": "ChvKEvuSHHGgTLWM5Ku7w"
+    },
+    "file": {
+      "path": "$ROOT/state/maki/sessions/ChvKEvuSHHGgTLWM5Ku7w.jsonl",
+      "mtimeMs": "{{file-stat}}",
+      "size": 943,
+      "identity": "{{file-stat}}",
+      "changeToken": "{{file-stat}}",
+      "sessionId": "ChvKEvuSHHGgTLWM5Ku7w",
+      "createdAtMs": 1767225600000,
+      "modelName": "igalia/kimi-k3"
+    },
+    "stats": {
+      "turns": 1,
+      "records": 7,
+      "token_usage": {
+        "input_tokens": 4911,
+        "cached_input_tokens": 0,
+        "output_tokens": 35
+      }
+    },
+    "title": "Run the tests",
+    "text": null,
+    "truncated": false,
+    "trajectory": null
+  }
+}

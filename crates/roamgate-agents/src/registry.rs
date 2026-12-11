@@ -73,16 +73,18 @@ pub enum Agent {
     Grok,
     Muse,
     Antigravity,
+    Maki,
 }
 
 /// Every agent, in the registry's order (`ADAPTERS`).
-pub const AGENTS: [Agent; 6] = [
+pub const AGENTS: [Agent; 7] = [
     Agent::Claude,
     Agent::Codex,
     Agent::Pi,
     Agent::Grok,
     Agent::Muse,
     Agent::Antigravity,
+    Agent::Maki,
 ];
 
 /// An environment: a variable's value, if set.
@@ -248,6 +250,7 @@ impl Agent {
             Agent::Grok => "grok",
             Agent::Muse => "muse",
             Agent::Antigravity => "antigravity",
+            Agent::Maki => "maki",
         }
     }
 
@@ -259,13 +262,15 @@ impl Agent {
             Agent::Grok => "Grok",
             Agent::Muse => "Muse",
             Agent::Antigravity => "Antigravity",
+            Agent::Maki => "maki",
         }
     }
 
     pub fn mode(self) -> Mode {
         match self {
             Agent::Claude | Agent::Codex | Agent::Pi => Mode::Append,
-            Agent::Grok | Agent::Muse | Agent::Antigravity => Mode::Replace,
+            // maki appends, but rewrites its log whole when it compacts.
+            Agent::Grok | Agent::Muse | Agent::Antigravity | Agent::Maki => Mode::Replace,
         }
     }
 
@@ -319,6 +324,17 @@ impl Agent {
                         )
                         .join("conversations")
                 }),
+            Agent::Maki => {
+                let state = env_dir(env, "XDG_STATE_HOME").filter(|state| state.starts_with('/'));
+                // Windows has no state directory: maki falls back to ~/.maki.
+                if state.is_none() && cfg!(windows) {
+                    return home.join(".maki").join("sessions");
+                }
+                state
+                    .map_or_else(|| home.join(".local").join("state"), PathBuf::from)
+                    .join("maki")
+                    .join("sessions")
+            }
         }
     }
 
@@ -332,7 +348,7 @@ impl Agent {
             Agent::Claude => session_roots(data_root, AccountAgent::Claude),
             Agent::Codex => session_roots(data_root, AccountAgent::Codex),
             Agent::Antigravity => session_roots(data_root, AccountAgent::Agy),
-            Agent::Pi | Agent::Grok | Agent::Muse => Vec::new(),
+            Agent::Pi | Agent::Grok | Agent::Muse | Agent::Maki => Vec::new(),
         }
     }
 
@@ -350,6 +366,7 @@ impl Agent {
                 "--exclude=*",
             ],
             Agent::Antigravity => &["--include=*.db", "--exclude=*"],
+            Agent::Maki => &["--include=*.jsonl", "--exclude=*"],
         }
     }
 
@@ -362,6 +379,7 @@ impl Agent {
             Agent::Pi => relpath.ends_with(".jsonl") && relpath.contains('/'),
             Agent::Grok => relpath.ends_with(".jsonl") || relpath.ends_with("summary.json"),
             Agent::Antigravity => relpath.ends_with(".db"),
+            Agent::Maki => relpath.ends_with(".jsonl") && !relpath.contains('/'),
         }
     }
 
@@ -411,7 +429,7 @@ impl Agent {
                     subagent: false,
                 }
             }
-            Agent::Grok | Agent::Muse | Agent::Antigravity => {
+            Agent::Grok | Agent::Muse | Agent::Antigravity | Agent::Maki => {
                 let dir = dirname(relpath);
                 let name = basename(relpath, "");
                 let session = match name.rfind('.') {
@@ -458,7 +476,7 @@ impl Agent {
             }
             Agent::Codex => parse_codex(record, state),
             Agent::Pi => parse_pi(record, state),
-            Agent::Grok | Agent::Muse | Agent::Antigravity => Vec::new(),
+            Agent::Grok | Agent::Muse | Agent::Antigravity | Agent::Maki => Vec::new(),
         }
     }
 

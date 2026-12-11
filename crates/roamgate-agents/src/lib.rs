@@ -27,6 +27,7 @@ pub mod history_watch;
 pub mod holders;
 pub mod images;
 pub mod index_store;
+pub mod maki;
 pub mod messages;
 pub mod messenger;
 pub mod owned_panes;

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- A maki roll, after maki's sushi-roll mark (maki.sh). -->
+  <circle cx="12" cy="12" r="10.5" fill="#2f2f3d"/>
+  <circle cx="12" cy="12" r="8" fill="#f4f1ea"/>
+  <circle cx="12" cy="12" r="4.2" fill="#f2845c"/>
+  <path fill="#6fbf73" d="M12 9.3a2.7 2.7 0 0 1 2.4 1.5L12 12Z"/>
+</svg>

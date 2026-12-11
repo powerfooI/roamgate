@@ -1,5 +1,5 @@
 {
-  "description": "Transcripts of the agent formats (Codex, Pi, OMP, Kimi, Grok, Antigravity) to ATIF trajectories. Read by `bun test` in server/src/agent/session-trajectory.test.ts.",
+  "description": "Transcripts of the agent formats (Codex, Pi, OMP, Kimi, Grok, Antigravity, maki) to ATIF trajectories. Read by `bun test` in server/src/agent/session-trajectory.test.ts.",
   "modules": {
     "session-trajectory": "server/src/agent/session-trajectory.ts",
     "session-history": "server/src/agent/session-history.ts"
@@ -2513,6 +2513,267 @@
             "extra": {
               "source_path": "/tmp/conversations/continued.db",
               "source_records": 3,
+              "projection": "roamgate-lightweight"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "projects maki sessions: messages, thinking, tool calls and results, the last meta's usage",
+      "group": ["agent session trajectory projection"],
+      "calls": [
+        {
+          "fn": "session-trajectory.projectAgentTrajectory",
+          "args": [
+            "maki",
+            {
+              "path": "/state/maki/sessions/ChvKEvuSHHGgTLWM5Ku7w.jsonl",
+              "mtimeMs": 1783382405000,
+              "size": 100,
+              "sessionId": "ChvKEvuSHHGgTLWM5Ku7w",
+              "createdAtMs": 1783382400000,
+              "modelName": "igalia/kimi-k3"
+            },
+            [
+              {
+                "t": "header",
+                "v": 2,
+                "id": "ChvKEvuSHHGgTLWM5Ku7w",
+                "model": "igalia/kimi-k3",
+                "cwd": "/work",
+                "created_at": 1783382400
+              },
+              {
+                "t": "msg",
+                "d": {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Make a todo list, then run echo hi"
+                    }
+                  ]
+                }
+              },
+              {
+                "t": "meta",
+                "title": "Make a todo list, then run echo hi",
+                "token_usage": {
+                  "input_tokens": 0,
+                  "output_tokens": 0,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0
+                },
+                "updated_at": 1783382401,
+                "mode": "build",
+                "context_size": 0
+              },
+              {
+                "t": "msg",
+                "d": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "thinking",
+                      "thinking": "Todo first, then bash."
+                    },
+                    {
+                      "type": "tool_use",
+                      "id": "call_1",
+                      "name": "todo_write",
+                      "input": {
+                        "todos": [
+                          { "status": "in_progress", "content": "Run echo hi" }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "t": "msg",
+                "d": {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "tool_result",
+                      "tool_use_id": "call_1",
+                      "content": ""
+                    }
+                  ]
+                }
+              },
+              {
+                "t": "msg",
+                "d": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "tool_use",
+                      "id": "call_2",
+                      "name": "bash",
+                      "input": { "command": "echo hi", "description": "Say hi" }
+                    }
+                  ]
+                }
+              },
+              {
+                "t": "out",
+                "id": "call_2",
+                "d": { "Plain": { "text": "hi" } }
+              },
+              {
+                "t": "msg",
+                "d": {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "tool_result",
+                      "tool_use_id": "call_2",
+                      "content": "hi",
+                      "is_error": false
+                    }
+                  ]
+                }
+              },
+              {
+                "t": "msg",
+                "d": {
+                  "role": "assistant",
+                  "content": [{ "type": "text", "text": "Done." }]
+                }
+              },
+              {
+                "t": "sub_msg",
+                "sub": "session-sub",
+                "d": {
+                  "role": "user",
+                  "content": [{ "type": "text", "text": "a subagent's prompt" }]
+                }
+              },
+              {
+                "t": "meta",
+                "title": "Make a todo list, then run echo hi",
+                "token_usage": {
+                  "input_tokens": 4911,
+                  "output_tokens": 35,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 1200
+                },
+                "updated_at": 1783382405,
+                "mode": "build",
+                "context_size": 5079
+              }
+            ]
+          ],
+          "result": {
+            "schema_version": "ATIF-v1.7",
+            "session_id": "ChvKEvuSHHGgTLWM5Ku7w",
+            "trajectory_id": "ChvKEvuSHHGgTLWM5Ku7w",
+            "agent": {
+              "name": "maki",
+              "version": "unknown",
+              "model_name": "igalia/kimi-k3"
+            },
+            "steps": [
+              {
+                "timestamp": "2026-07-07T00:00:01.001Z",
+                "source": "user",
+                "message": "Make a todo list, then run echo hi",
+                "extra": { "record_type": "user" },
+                "step_id": 1
+              },
+              {
+                "timestamp": "2026-07-07T00:00:05.000Z",
+                "source": "agent",
+                "message": "Tool call: todo_write",
+                "reasoning_content": "Todo first, then bash.",
+                "tool_calls": [
+                  {
+                    "tool_call_id": "call_1",
+                    "function_name": "todo_write",
+                    "arguments": {
+                      "todos": [
+                        { "status": "in_progress", "content": "Run echo hi" }
+                      ]
+                    }
+                  }
+                ],
+                "extra": {
+                  "record_type": "assistant",
+                  "model": "igalia/kimi-k3"
+                },
+                "step_id": 2
+              },
+              {
+                "timestamp": "2026-07-07T00:00:05.001Z",
+                "source": "system",
+                "message": "Tool result",
+                "observation": {
+                  "results": [
+                    {
+                      "source_call_id": "call_1",
+                      "content": "Tool result",
+                      "extra": {}
+                    }
+                  ]
+                },
+                "extra": { "record_type": "tool_result" },
+                "step_id": 3
+              },
+              {
+                "timestamp": "2026-07-07T00:00:05.002Z",
+                "source": "agent",
+                "message": "Tool call: bash",
+                "tool_calls": [
+                  {
+                    "tool_call_id": "call_2",
+                    "function_name": "bash",
+                    "arguments": {
+                      "command": "echo hi",
+                      "description": "Say hi"
+                    }
+                  }
+                ],
+                "extra": {
+                  "record_type": "assistant",
+                  "model": "igalia/kimi-k3"
+                },
+                "step_id": 4
+              },
+              {
+                "timestamp": "2026-07-07T00:00:05.004Z",
+                "source": "system",
+                "message": "hi",
+                "observation": {
+                  "results": [
+                    { "source_call_id": "call_2", "content": "hi", "extra": {} }
+                  ]
+                },
+                "extra": { "record_type": "tool_result" },
+                "step_id": 5
+              },
+              {
+                "timestamp": "2026-07-07T00:00:05.005Z",
+                "source": "agent",
+                "message": "Done.",
+                "extra": {
+                  "record_type": "assistant",
+                  "model": "igalia/kimi-k3"
+                },
+                "step_id": 6
+              }
+            ],
+            "final_metrics": {
+              "total_prompt_tokens": 4911,
+              "total_completion_tokens": 35,
+              "total_cached_tokens": 1200,
+              "total_steps": 6
+            },
+            "extra": {
+              "source_path": "/state/maki/sessions/ChvKEvuSHHGgTLWM5Ku7w.jsonl",
+              "source_records": 11,
               "projection": "roamgate-lightweight"
             }
           }

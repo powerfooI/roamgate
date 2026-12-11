@@ -13,6 +13,7 @@ use crate::antigravity;
 use crate::files::{AgentEnv, BoxFut, SessionFiles, local_stat};
 use crate::grok;
 use crate::js::{self, Obj, sv};
+use crate::maki;
 use crate::paths::resolve;
 use crate::projection::Resolved;
 use crate::session::SessionFile;
@@ -779,6 +780,14 @@ async fn session_file_for(
         };
         return Ok(found.map(|d| d.file));
     }
+    if agent == "maki" && !files.remote() {
+        let found = if session.kind == "path" {
+            maki::describe_maki_session_path(&resolve(&session.value))
+        } else {
+            maki::find_maki_session_by_id(&session.value, &maki::maki_sessions_root(&context.env))
+        };
+        return Ok(found.map(|d| d.file));
+    }
     if agent == "agy" {
         let found = if session.kind == "path" {
             antigravity::describe_antigravity_session_path(&resolve(&session.value))
@@ -880,12 +889,12 @@ pub async fn resolve_agent_session_info(
         .unwrap_or("");
     let agent = normalize_agent_name(raw_agent);
     if ![
-        "codex", "claude", "kimi", "grok", "pi", "omp", "muse", "agy",
+        "codex", "claude", "kimi", "grok", "pi", "omp", "muse", "agy", "maki",
     ]
     .contains(&agent.as_str())
     {
         return Err(io::Error::other(
-            "agent session only supports codex, claude, kimi, grok, pi, omp, muse, and agy",
+            "agent session only supports codex, claude, kimi, grok, pi, omp, muse, agy, and maki",
         ));
     }
     let cwd = js::truthy(info("foreground_cwd"))
@@ -920,6 +929,13 @@ pub async fn resolve_agent_session_info(
             file = Some(found.file);
         }
     }
+    if agent == "maki" && resolved_session.is_none() && !files.remote() {
+        let root = maki::maki_sessions_root(&context.env);
+        if let Some(found) = maki::find_maki_session_for_cwd(&cwd, &root) {
+            resolved_session = Some(make("maki-local", found.session_id.clone()));
+            file = Some(found.file);
+        }
+    }
     if agent == "pi" && resolved_session.is_none() && !cwd.is_empty() {
         static ID: LazyLock<Regex> =
             LazyLock::new(|| Regex::new(r"(?:^|_)([^_]+)\.jsonl$").unwrap());
@@ -950,12 +966,15 @@ pub async fn resolve_agent_session_info(
             "grok" => "Herdr did not report a working directory for this Grok Build pane.".to_owned(),
             "agy" if !cwd.is_empty() => format!("No local Antigravity session was found for {cwd}. Start Antigravity in this directory, then refresh Session Inspect."),
             "agy" => "Herdr did not report a working directory for this Antigravity pane.".to_owned(),
+            "maki" if files.remote() => "maki session inspection over SSH is not supported yet: maki keeps its sessions on the machine it runs on.".to_owned(),
+            "maki" if !cwd.is_empty() => format!("No maki session was found for {cwd}. Send maki a first message in this directory, then refresh Session Inspect."),
+            "maki" => "Herdr did not report a working directory for this maki pane.".to_owned(),
             "codex" => "Herdr has not received this pane's Codex session. Install the Codex integration on the agent's machine and run Codex with --no-daemon so session hooks use this pane's environment. Existing shared-server sessions must be resumed with --no-daemon.".to_owned(),
             _ => "Herdr has not received an agent session id for this pane. Install the Herdr integration for this agent and start a new agent session.".to_owned(),
         };
         base.insert("status".into(), Value::String("missing_session".into()));
         base.insert("detail".into(), Value::String(detail));
-        if agent != "grok" && agent != "muse" {
+        if !matches!(agent.as_str(), "grok" | "muse" | "maki") {
             base.insert(
                 "command".into(),
                 Value::String(integration_install_command(&agent)),
