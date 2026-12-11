@@ -31,7 +31,7 @@ pub type DriverEvent = Object;
 pub const UNNAMED_SESSION_ID: &str = "new";
 
 /// The agents conversation mode drives (`ConversationAgent`).
-pub const CONVERSATION_AGENTS: &[&str] = &["claude", "agy"];
+pub const CONVERSATION_AGENTS: &[&str] = &["claude", "agy", "maki"];
 
 /// The block a message telling the agent of a permission nobody answered
 /// is in, where its protocol's denial carries no message: the chat shows
@@ -555,6 +555,16 @@ pub trait TerminalDriver: Send + Sync {
         session_ids: &[String],
         except_pids: &[u32],
     ) -> Option<u32>;
+    /// Where Herdr names no session for the TUI: a POSIX shell script run
+    /// on the pane's host that tells the session of its process `pid`;
+    /// None: the driver cannot ask.
+    fn session_probe(&self, _pid: u32) -> Option<String> {
+        None
+    }
+    /// The session [`TerminalDriver::session_probe`]'s output names.
+    fn session_from_probe(&self, _output: &str) -> Option<String> {
+        None
+    }
 }
 
 /// How a headless background session of the agent is started around a

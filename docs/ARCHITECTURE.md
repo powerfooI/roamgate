@@ -3351,7 +3351,15 @@ Conversation mode's core (`crates/roamgate-conversation`: session, service,
 handover, holder, continuity) is the same for every agent; it reaches the
 agent only through its drivers: Claude Code's in
 `crates/roamgate-claude/src/conversation`, the Antigravity CLI's (`agy`) in
-`crates/roamgate-agy`; the server composes them, Claude's first. The
+`crates/roamgate-agy`, maki's in `crates/roamgate-maki`; the server
+composes them, Claude's first. AGY and maki speak ACP (`agy acp --stdio`,
+`maki acp`) through one codec (`roamgate_conversation::acp`) and an
+`AcpFlavor` each: AGY switches models with `session/set_model` and has a
+reviewed `auto` mode; maki lists and switches them through its `model`
+configuration option (`session/set_config_option`) and says a tool call's
+input in the `tool_call_update`s after it, so the chat is told the tool
+again with it and maki's permission request (which names the call by id)
+shows that tool and input. The
 protocol driver says what the holder runs (`startCommand`), turns each line
 of the process into normalized events and encodes messages, interrupts,
 prompt answers and the agent's own requests (`createCodec`, its state saved
@@ -3366,10 +3374,15 @@ it), may rewind, and may answer slash commands itself (AGY's /usage,
 /context, /mode). The terminal driver recognizes the TUI, keeps its flags,
 reads its screen before an exit (`readiness`, the exit dialog, background
 work), exits it and resumes it (`resumeArgv`: `claude --resume`, `agy
---conversation`), and probes the host for the headless process and for
-other interactive writers (`agy acp`'s command line names no session: the
-holder, which ends its child before it becomes the TUI, keeps AGY to one
-writer). A lease without `agent` is Claude's. `agent_chat` state carries
+--conversation`, `maki -s`), and probes the host for the headless process and for
+other interactive writers (`agy acp`'s and `maki acp`'s command lines name
+no session: the holder, which ends its child before it becomes the TUI,
+keeps them to one writer). Where Herdr names no session for a
+TUI (maki, which Herdr recognizes from its screen), the terminal driver's
+`session_probe` reads it on the pane's host: a running maki holds its live
+session's file open (the TUI `<state>/maki/sessions/<id>.jsonl` once the
+session has a message, `maki acp` `<state>/maki/sessions/locks/<id>`), so
+its process's open files (`/proc/<pid>/fd`, else `lsof -p`) name it. A lease without `agent` is Claude's. `agent_chat` state carries
 the lease's `agent` and its `capabilities` (steer, questions, "always",
 rewind, prompt suggestions, `!` lines, background tasks, images inline or
 by path, slash commands); the browser gates conversation mode on

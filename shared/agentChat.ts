@@ -39,11 +39,12 @@ export type AgentChatPhase =
  * The agents conversation mode drives (Herdr's agent names): each has a
  * driver on the server, a headless protocol and its terminal side.
  */
-export type ConversationAgent = "claude" | "agy";
+export type ConversationAgent = "claude" | "agy" | "maki";
 
 export const CONVERSATION_AGENTS: readonly ConversationAgent[] = [
   "claude",
   "agy",
+  "maki",
 ];
 
 /** Whether conversation mode can drive this pane's agent. */
@@ -56,9 +57,10 @@ export function isConversationAgent(
   );
 }
 
-/** An agent's name in what the user reads ("Claude", "AGY"). */
+/** An agent's name in what the user reads ("Claude", "AGY", "Maki"). */
 export function agentDisplayName(agent: string | null | undefined): string {
   if (agent === "agy") return "AGY";
+  if (agent === "maki") return "Maki";
   if (agent === "claude" || !agent) return "Claude";
   return agent;
 }

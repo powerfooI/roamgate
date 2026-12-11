@@ -2552,7 +2552,7 @@
     },
     "ConversationAgent": {
       "type": "string",
-      "enum": ["claude", "agy"],
+      "enum": ["claude", "agy", "maki"],
       "description": "The agents conversation mode drives (Herdr's agent names): each has a driver on the server, a headless protocol and its terminal side."
     }
   }

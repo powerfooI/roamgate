@@ -32,7 +32,9 @@ pub static HOLD_CLIENT_INSTALLED_SCRIPT: LazyLock<String> = LazyLock::new(|| {
     )
 });
 
-static SESSION_ID: LazyLock<Regex> = LazyLock::new(|| Regex::new("^(?i)[0-9a-f-]{8,64}$").unwrap());
+/// A session id: a UUID (Claude, AGY) or a nanoid (maki), a word every
+/// shell reads as it is.
+static SESSION_ID: LazyLock<Regex> = LazyLock::new(|| Regex::new("^[A-Za-z0-9_-]{8,64}$").unwrap());
 static TOKEN: LazyLock<Regex> = LazyLock::new(|| Regex::new("^[0-9a-f]{16,64}$").unwrap());
 static PLAIN_WORD: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[A-Za-z0-9_@%+=:,./-]+$").unwrap());
@@ -146,6 +148,9 @@ mod tests {
             " \"$HOME/.cache/roamgate/bin/roamgate-hold\" 11111111-aaaa-bbbb-cccc-000000000000\r"
         );
         assert!(holder_command("x; rm -rf /", None).is_err());
+        // maki's ids are nanoids.
+        assert!(holder_command("ChvKEvuSHHGgTLWM5Ku7w", None).is_ok());
+        assert!(holder_command("short", None).is_err());
         let local = LocalHolder {
             bin: "/Users/me/.cache/roamgate/bin/roamgate-hold".into(),
             socket: "/Users/me/My Files/review.sock".into(),

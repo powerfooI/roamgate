@@ -2530,9 +2530,13 @@ impl ConversationService {
             Some(session) => session.list_models().await,
             None => None,
         };
+        // The profile's models are Claude's: an agent that lists its own
+        // (maki's configuration option) offers only those.
+        let own_list =
+            protocol.agent() != "claude" && agent.as_ref().is_some_and(|a| !a.is_empty());
         let offered = match &inner.options.models {
-            Some(models) => Some((models.offered)(session_id.clone()).await),
-            None => None,
+            Some(models) if !own_list => Some((models.offered)(session_id.clone()).await),
+            _ => None,
         };
         let last = match (
             &known,

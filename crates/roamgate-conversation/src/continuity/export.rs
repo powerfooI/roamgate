@@ -54,6 +54,7 @@ pub fn agent_label(agent: &str) -> &str {
     match agent {
         "claude" => "Claude",
         "agy" => "AGY",
+        "maki" => "Maki",
         "user" => "User",
         "roamgate" => "Roamgate",
         other => other,

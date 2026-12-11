@@ -463,6 +463,20 @@ impl HerdrCalls for ReverseCalls {
         })
     }
 
+    fn run_script<'a>(&'a self, script: &'a str) -> ConvFuture<'a, HerdrResult<String>> {
+        Box::pin(async move {
+            let argv = match &self.ssh {
+                None => vec!["sh".into(), "-c".into(), script.to_owned()],
+                Some(ssh) => ssh.argv(script),
+            };
+            match run_argv(argv, Duration::from_secs(10)).await {
+                Ok((0, stdout)) => Ok(String::from_utf8_lossy(&stdout).into_owned()),
+                Ok((code, _)) => Err(format!("The script exited {code}")),
+                Err(error) => Err(format!("The script did not run ({error})")),
+            }
+        })
+    }
+
     fn list_processes(&self) -> ConvFuture<'_, HerdrResult<String>> {
         Box::pin(async move {
             let argv = match &self.ssh {
@@ -756,6 +770,7 @@ async fn build_connection(
     let drivers: Drivers = Drivers::new(vec![
         roamgate_claude::conversation::claude_driver(),
         roamgate_agy::agy_driver(),
+        roamgate_maki::maki_driver(),
     ]);
     let calls = Arc::new(ReverseCalls {
         cx: cx.clone(),

@@ -285,7 +285,7 @@ pub async fn handle_agent_chat_rpc(
                 Some(agent) if crate::driver::is_conversation_agent(agent) => agent.to_owned(),
                 _ => {
                     return Err(
-                        "agent must be a supported conversation agent (claude or agy)".into(),
+                        "agent must be a supported conversation agent (claude, agy or maki)".into(),
                     );
                 }
             };

@@ -2921,6 +2921,7 @@ dependencies = [
  "roamgate-herdr",
  "roamgate-history",
  "roamgate-http",
+ "roamgate-maki",
  "roamgate-mr-reviews",
  "roamgate-notify",
  "roamgate-phone",
@@ -3403,6 +3404,17 @@ dependencies = [
  "url",
  "uuid",
  "xxhash-rust",
+]
+
+[[package]]
+name = "roamgate-maki"
+version = "0.0.0"
+dependencies = [
+ "regex",
+ "roamgate-agent-client",
+ "roamgate-agents",
+ "roamgate-conversation",
+ "serde_json",
 ]
 
 [[package]]

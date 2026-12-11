@@ -6,6 +6,22 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.117
+
+inventory: da5ff941f1cec6069430fdfb96d6e3d14dbd04f4d176e157669620156f368f78
+
+Conversation mode drives maki.
+
+- schemas `ConversationAgent` (shared/agentChat.ts): `maki`, driven over
+  ACP (`maki acp`) like AGY: `agent_chat.state`, `subscribe`, `handover`
+  leases and `switch_agent` name it; `agent_chat.agents` lists it.
+  Family: conversation.
+- rpc `agent_chat.models` (conversation): an agent that lists its own
+  models (maki's `model` configuration option) offers only those, not the
+  Claude profile's. Family: conversation.
+- rpc `settings.conversation.get` and `settings.conversation.update`
+  (settings): `fallback_agent` may be `maki`. Family: settings.
+
 ## 1.116
 
 inventory: da5ff941f1cec6069430fdfb96d6e3d14dbd04f4d176e157669620156f368f78

@@ -38,6 +38,7 @@ describe("the agent switcher", () => {
         agents: [
           { agent: "claude", name: "Claude", installed: true, current: true },
           { agent: "agy", name: "AGY", installed: false, current: false },
+          { agent: "maki", name: "Maki", installed: true, current: false },
         ],
       }),
     ).toEqual([
@@ -48,6 +49,7 @@ describe("the agent switcher", () => {
         detail: "Not installed on Mac",
         disabled: true,
       },
+      { agent: "maki", label: "Maki", disabled: false },
     ]);
   });
 

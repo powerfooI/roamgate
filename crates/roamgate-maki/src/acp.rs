@@ -1,0 +1,326 @@
+//! maki's headless protocol driver: `maki acp`, conversation mode's
+//! shared ACP codec ([`roamgate_conversation::acp`]) with maki's flavor.
+//!
+//! maki 0.4.5 serves one session per process: `session/new`, or
+//! `session/load` of a stored one (it writes the conversation back before
+//! its answer), `session/prompt`, `session/cancel`, `session/set_mode`
+//! (`build`, `plan`) and the `model` configuration option
+//! (`session/set_config_option`, every configured `provider/model`). A
+//! tool call says its input in the `tool_call_update` after it, and a
+//! permission request names the call by id.
+
+use roamgate_agents::js;
+use roamgate_conversation::acp::{self, AcpCodec, AcpFlavor, AcpModels};
+use roamgate_conversation::driver::{
+    DriverCodec, DriverEvent, DriverPrompt, HolderStartCommand, InputKind, ModelDriver,
+    ProtocolDriver, StartOptions, UNNAMED_SESSION_ID, WrittenMessage,
+};
+use roamgate_conversation::reviewer::ReviewClass;
+use serde_json::{Value, json};
+
+use crate::flags::headless_args;
+
+/// maki's ACP: its ids (`maki-msg-1`), tool input in updates, models by
+/// configuration option.
+#[derive(Clone, Debug, Default)]
+pub struct MakiFlavor;
+
+impl AcpFlavor for MakiFlavor {
+    const ID_PREFIX: &'static str = "maki";
+    const TOOL_INPUT_IN_UPDATES: bool = true;
+    const SET_MODEL_METHOD: bool = false;
+}
+
+/// Stateful ACP JSON-RPC 2.0 codec for `maki acp`.
+pub type MakiAcpCodec = AcpCodec<MakiFlavor>;
+
+/// maki's models: its `model` configuration option.
+pub const MAKI_MODELS: AcpModels = AcpModels {
+    display_name: "Maki",
+    lists: true,
+};
+
+/// maki's conversation capabilities (`AgentChatCapabilities`).
+pub fn maki_capabilities() -> Value {
+    json!({
+        "steer": false,
+        "questions": false,
+        "alwaysAllow": true,
+        "rewind": null,
+        "promptSuggestions": false,
+        "shellLines": "prelude",
+        "backgroundTasks": false,
+        "images": "base64",
+        "slashCommands": null,
+        "models": true,
+        "mcp": false,
+        "backgroundTools": false,
+    })
+}
+
+/// What the pane holder starts for a maki conversation session.
+pub fn holder_start_command(options: &StartOptions) -> HolderStartCommand {
+    acp::holder_start_command(
+        options,
+        "maki",
+        headless_args(options.flags.as_deref().unwrap_or(&[])),
+        roamgate_agent_client::mcp::SESSION_ENV,
+    )
+}
+
+/// maki's headless protocol driver (`maki acp`).
+pub struct MakiProtocolDriver;
+
+impl ProtocolDriver for MakiProtocolDriver {
+    fn agent(&self) -> &str {
+        "maki"
+    }
+
+    fn display_name(&self) -> &str {
+        "Maki"
+    }
+
+    fn capabilities(&self) -> Value {
+        maki_capabilities()
+    }
+
+    fn start_command(&self, options: &StartOptions) -> HolderStartCommand {
+        holder_start_command(options)
+    }
+
+    fn create_codec(&self) -> Box<dyn DriverCodec> {
+        Box::new(MakiAcpCodec::default())
+    }
+
+    /// maki offers "always" itself (`allow_always`, saved to its
+    /// `permissions.toml`).
+    fn prompt_of(&self, request: &DriverEvent) -> DriverPrompt {
+        let suggestions = request
+            .get("suggestions")
+            .and_then(Value::as_array)
+            .map_or(0, Vec::len);
+        DriverPrompt {
+            tool: js::sv(request.get("tool_name")).to_owned(),
+            input: request.get("input").cloned().unwrap_or(Value::Null),
+            can_always: suggestions > 0,
+            always_label: None,
+            questions: None,
+        }
+    }
+
+    fn review_class(&self, request: &DriverEvent) -> ReviewClass {
+        acp::review_class(request)
+    }
+
+    fn input_kind(&self, text: &str) -> InputKind {
+        acp::input_kind(text)
+    }
+
+    fn answer_kind(&self) -> &str {
+        acp::ANSWER_KIND
+    }
+
+    fn parse_written_message(&self, text: &str) -> Option<WrittenMessage> {
+        acp::parse_written_message(text)
+    }
+
+    fn models(&self) -> Option<&dyn ModelDriver> {
+        Some(&MAKI_MODELS)
+    }
+
+    /// ACP's `session/new` names the session.
+    fn new_session_id(&self) -> String {
+        UNNAMED_SESSION_ID.to_owned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use roamgate_conversation::driver::{CodecHints, DriverMessage, StartProfile};
+
+    use super::*;
+
+    fn rpc(id: &str, result: &str) -> String {
+        format!(r#"{{"jsonrpc":"2.0","id":"{id}","result":{result}}}"#)
+    }
+
+    fn update(update: &str) -> String {
+        format!(
+            r#"{{"jsonrpc":"2.0","method":"session/update","params":{{"sessionId":"s-1","update":{update}}}}}"#
+        )
+    }
+
+    const INIT: &str = r#"{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"promptCapabilities":{"image":true,"audio":false,"embeddedContext":true},"mcpCapabilities":{"http":false,"sse":false},"sessionCapabilities":{},"auth":{}},"authMethods":[],"agentInfo":{"name":"maki","version":"0.4.5"}}"#;
+    const READY: &str = r#"{"sessionId":"s-1","modes":{"currentModeId":"build","availableModes":[{"id":"build","name":"Build"},{"id":"plan","name":"Plan"}]},"configOptions":[{"id":"model","name":"Model","category":"model","type":"select","currentValue":"igalia/kimi-k3","options":[{"value":"igalia/kimi-k3","name":"igalia/kimi-k3"},{"value":"igalia/glm-5p2","name":"igalia/glm-5p2"}]}]}"#;
+
+    /// A new session, ready, a prompt sent.
+    fn running() -> MakiAcpCodec {
+        let mut codec = MakiAcpCodec::default();
+        codec.on_start(UNNAMED_SESSION_ID, "/w");
+        codec.line(&rpc("roamgate-acp-init", INIT));
+        assert!(codec.pending_writes()[0].contains("session/new"));
+        let events = codec.line(&rpc("roamgate-acp-new", READY));
+        assert_eq!(events[0]["kind"], "init");
+        assert_eq!(events[0]["session_id"], "s-1");
+        assert_eq!(events[0]["model"], "igalia/kimi-k3");
+        let sent = codec.message(&DriverMessage {
+            text: "make a todo".into(),
+            uuid: "u-1".into(),
+            ..Default::default()
+        });
+        assert_eq!(sent.len(), 1);
+        codec
+    }
+
+    #[test]
+    fn a_tool_s_input_said_in_its_update_tells_the_tool_again_and_names_its_permission() {
+        let mut codec = running();
+        let events = codec.line(&update(
+            r#"{"sessionUpdate":"tool_call","toolCallId":"c1","title":"bash","kind":"execute"}"#,
+        ));
+        let tool = events.iter().find(|e| e["kind"] == "tool_use").unwrap();
+        assert_eq!(tool["name"], "bash");
+        assert_eq!(tool["input"], json!({}));
+        let events = codec.line(&update(
+            r#"{"sessionUpdate":"tool_call_update","toolCallId":"c1","status":"in_progress","title":"Write hi","rawInput":{"command":"echo hi > out.txt","description":"Write hi"}}"#,
+        ));
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0]["kind"], "tool_use");
+        assert_eq!(events[0]["tool_use_id"], "c1");
+        assert_eq!(events[0]["name"], "bash");
+        assert_eq!(events[0]["index"], tool["index"]);
+        assert_eq!(events[0]["input"]["command"], "echo hi > out.txt");
+        // The same input again tells nothing.
+        assert!(
+            codec
+                .line(&update(
+                    r#"{"sessionUpdate":"tool_call_update","toolCallId":"c1","status":"in_progress","rawInput":{"command":"echo hi > out.txt","description":"Write hi"}}"#,
+                ))
+                .is_empty()
+        );
+        let permission = codec.line(r#"{"jsonrpc":"2.0","id":1001,"method":"session/request_permission","params":{"sessionId":"s-1","toolCall":{"toolCallId":"c1","title":"bash: echo hi > out.txt"},"options":[{"optionId":"allow_once","name":"Allow once","kind":"allow_once"},{"optionId":"allow_always","name":"Allow always","kind":"allow_always"},{"optionId":"reject_once","name":"Reject once","kind":"reject_once"},{"optionId":"reject_always","name":"Reject always","kind":"reject_always"}]}}"#);
+        assert_eq!(permission[0]["tool_name"], "bash");
+        assert_eq!(permission[0]["input"]["command"], "echo hi > out.txt");
+        assert_eq!(permission[0]["tool_kind"], "execute");
+        let prompt = MakiProtocolDriver.prompt_of(&permission[0]);
+        assert_eq!(prompt.tool, "bash");
+        assert!(prompt.can_always);
+        let always = codec.answer(&permission[0], Some(&json!("always")));
+        let always: Value = serde_json::from_str(&always[0]).unwrap();
+        assert_eq!(always["id"], 1001);
+        assert_eq!(always["result"]["outcome"]["optionId"], "allow_always");
+        let done = codec.line(&update(
+            r#"{"sessionUpdate":"tool_call_update","toolCallId":"c1","status":"completed","content":[{"type":"content","content":{"type":"text","text":"```\nExit code: 0\n```"}}],"rawOutput":"Exit code: 0"}"#,
+        ));
+        assert_eq!(done[0]["kind"], "tool_result");
+        assert_eq!(done[0]["text"], "```\nExit code: 0\n```");
+        let end = codec.line(&rpc(
+            "roamgate-acp-prompt-1",
+            r#"{"stopReason":"end_turn"}"#,
+        ));
+        assert!(end.iter().any(|e| e["kind"] == "result"));
+        assert_eq!(codec.save()["tools"], json!({}));
+    }
+
+    #[test]
+    fn models_are_listed_and_switched_through_the_model_option() {
+        let mut codec = running();
+        let list = codec
+            .request("list_models", &Default::default(), "r-1")
+            .unwrap();
+        let list: Value = serde_json::from_str(&list[0]).unwrap();
+        assert_eq!(
+            list,
+            json!({"jsonrpc": "2.0", "id": "r-1", "method": "session/set_config_option",
+                   "params": {"sessionId": "s-1", "configId": "model", "value": "igalia/kimi-k3"}})
+        );
+        let options: &str = r#"{"configOptions":[{"id":"model","name":"Model","category":"model","type":"select","currentValue":"igalia/kimi-k3","options":[{"value":"igalia/kimi-k3","name":"igalia/kimi-k3"},{"value":"igalia/glm-5p2","name":"igalia/glm-5p2"},{"value":"igalia/new","name":"igalia/new"}]}]}"#;
+        let answer = codec.line(&rpc("r-1", options));
+        assert_eq!(answer[0]["kind"], "control_response");
+        let models = answer[0]["response"]["models"].as_array().unwrap();
+        assert_eq!(models.len(), 3);
+        assert_eq!(
+            models[2],
+            json!({"value": "igalia/new", "label": "igalia/new"})
+        );
+        let mut params = roamgate_conversation::driver::Object::new();
+        params.insert("model".into(), json!("igalia/glm-5p2"));
+        let set = codec.request("set_model", &params, "r-2").unwrap();
+        assert!(set[0].contains(r#""value":"igalia/glm-5p2""#));
+        codec.line(&rpc(
+            "r-2",
+            &options.replace(
+                r#""currentValue":"igalia/kimi-k3""#,
+                r#""currentValue":"igalia/glm-5p2""#,
+            ),
+        ));
+        assert_eq!(codec.current_model(), Some("igalia/glm-5p2"));
+        assert_eq!(
+            MakiProtocolDriver.input_kind(&set[0]).kind,
+            "control_request"
+        );
+    }
+
+    #[test]
+    fn a_stored_session_is_loaded_and_what_maki_writes_back_is_not_a_turn() {
+        let mut codec = MakiAcpCodec::default();
+        codec.on_start("ChvKEvuSHHGgTLWM5Ku7w", "/w");
+        codec.line(&rpc("roamgate-acp-init", INIT));
+        let load = codec.pending_writes();
+        assert!(load[0].contains(r#""method":"session/load""#));
+        assert!(load[0].contains("ChvKEvuSHHGgTLWM5Ku7w"));
+        assert!(
+            codec
+                .line(&update(
+                    r#"{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"old"}}"#
+                ))
+                .is_empty()
+        );
+        let ready = codec.line(&rpc(
+            "roamgate-acp-load",
+            &READY.replace(r#""sessionId":"s-1","#, ""),
+        ));
+        assert_eq!(ready[0]["session_id"], "ChvKEvuSHHGgTLWM5Ku7w");
+    }
+
+    #[test]
+    fn the_holder_runs_maki_acp_with_the_tui_s_flags_and_the_session_for_the_tools() {
+        let command = holder_start_command(&StartOptions {
+            session_id: "s-9".into(),
+            pane_id: Some("p1".into()),
+            cwd: "/w".into(),
+            flags: Some(
+                ["-m", "igalia/glm-5p2", "--no-jit"]
+                    .map(str::to_owned)
+                    .to_vec(),
+            ),
+            profile: Some(StartProfile {
+                program: "/opt/maki".into(),
+                env: vec![("A".into(), "1".into())],
+                unset: vec!["B".into()],
+            }),
+            ..Default::default()
+        });
+        assert_eq!(
+            Value::Object(command),
+            json!({
+                "argv": ["/opt/maki", "--no-jit", "acp", "-m", "igalia/glm-5p2"],
+                "cwd": "/w",
+                "set": {"HERDR_PANE_ID": "p1", roamgate_agent_client::mcp::SESSION_ENV: "s-9", "A": "1"},
+                "unset": ["B"],
+            })
+        );
+    }
+
+    #[test]
+    fn the_hinted_mcp_servers_go_in_session_new() {
+        let mut codec = MakiAcpCodec::default();
+        codec.hint(&CodecHints {
+            mcp_servers: vec![json!({"name": "roamgate"})],
+            ..CodecHints::default()
+        });
+        codec.on_start(UNNAMED_SESSION_ID, "/w");
+        codec.line(&rpc("roamgate-acp-init", INIT));
+        assert!(codec.pending_writes()[0].contains(r#""mcpServers":[{"name":"roamgate"}]"#));
+    }
+}

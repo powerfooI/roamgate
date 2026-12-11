@@ -10,7 +10,11 @@ import { formatBytes } from "./agentSession";
 import "./AgentModelSheet.css";
 import "./AgentResumeSheet.css";
 
-const AGENT_NAMES: Record<string, string> = { claude: "Claude", agy: "AGY" };
+const AGENT_NAMES: Record<string, string> = {
+  claude: "Claude",
+  agy: "AGY",
+  maki: "Maki",
+};
 
 /** What a session row says first: its title, else its first prompt. */
 export function resumeSessionLabel(session: AgentChatSession): string {

@@ -268,7 +268,7 @@ pub fn is_permission_timeout_seconds(value: Option<&Value>) -> bool {
 
 /// The agents a conversation that hit its usage limit can move to
 /// (`conversation.fallback_agent`): conversation mode's.
-pub const FALLBACK_AGENTS: [&str; 2] = ["claude", "agy"];
+pub const FALLBACK_AGENTS: [&str; 3] = ["claude", "agy", "maki"];
 
 /// `conversation.fallback_agent` as an update sets it: an agent, or null
 /// (off).

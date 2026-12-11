@@ -218,6 +218,12 @@ pub trait HerdrCalls: Send + Sync {
     fn pid_alive(&self, pid: u32) -> BoxFuture<'_, bool>;
     /// `ps -eo pid=,args=` on the pane's host; fails when it cannot run.
     fn list_processes(&self) -> BoxFuture<'_, HerdrResult<String>>;
+    /// A POSIX shell script's output on the pane's host (a terminal
+    /// driver's [`crate::driver::TerminalDriver::session_probe`]); fails
+    /// when it cannot run.
+    fn run_script<'a>(&'a self, _script: &'a str) -> BoxFuture<'a, HerdrResult<String>> {
+        Box::pin(async { Err("This host runs no scripts".to_owned()) })
+    }
 }
 
 static NOT_FOUND: LazyLock<Regex> =
@@ -329,19 +335,64 @@ fn text_of_read(result: &Value) -> String {
         .to_owned()
 }
 
+impl HerdrConversation {
+    /// An agent Herdr names no session for (its integration does not
+    /// report one, as maki's): the session its TUI's process says on the
+    /// pane's host, when its driver can ask
+    /// ([`crate::driver::TerminalDriver::session_probe`]).
+    async fn with_probed_session(&self, pane_id: &str, mut agent: Obj) -> Obj {
+        let Some(name) = str_of(agent.get("agent")).map(str::to_owned) else {
+            return agent;
+        };
+        let Some(driver) = self.drivers.for_herdr_agent(&name) else {
+            return agent;
+        };
+        let terminal = driver.terminal.clone();
+        let Ok(info) = self.process_info(pane_id).await else {
+            return agent;
+        };
+        let Some(tui) = info
+            .foreground_processes
+            .iter()
+            .find(|process| terminal.is_agent_process(process))
+        else {
+            return agent;
+        };
+        let Some(script) = terminal.session_probe(tui.pid) else {
+            return agent;
+        };
+        let Ok(output) = self.calls.run_script(&script).await else {
+            return agent;
+        };
+        if let Some(session) = terminal.session_from_probe(&output) {
+            agent.insert(
+                "agent_session".into(),
+                json!({"source": "roamgate", "agent": name, "kind": "id", "value": session}),
+            );
+        }
+        agent
+    }
+}
+
 impl ConversationHerdr for HerdrConversation {
     fn agent_get<'a>(&'a self, pane_id: &'a str) -> BoxFuture<'a, HerdrResult<Option<Obj>>> {
         Box::pin(async move {
-            match self
+            let agent = match self
                 .calls
                 .call("agent.get", json!({"target": pane_id}), 5000)
                 .await
             {
-                Ok(result) => Ok(rec(Some(&result))
+                Ok(result) => rec(Some(&result))
                     .and_then(|result| rec(result.get("agent")))
-                    .cloned()),
-                Err(error) if NOT_FOUND.is_match(&error) => Ok(None),
-                Err(error) => Err(error),
+                    .cloned(),
+                Err(error) if NOT_FOUND.is_match(&error) => None,
+                Err(error) => return Err(error),
+            };
+            match agent {
+                Some(agent) if agent_session_id(&agent).is_none() => {
+                    Ok(Some(self.with_probed_session(pane_id, agent).await))
+                }
+                agent => Ok(agent),
             }
         })
     }
