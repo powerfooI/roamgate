@@ -1,0 +1,97 @@
+name: A blocked agent in a pane conversation mode holds is left to its own prompt notification, as Claude's is
+family: agent_sessions
+description: >
+  In a pane conversation mode holds, Herdr sees its own idle claude for a
+  Claude session, so it never says a held Claude needs attention: the
+  permission prompt's own notification (with Allow and Deny) is the only
+  one. For any other agent (maki here, AGY too) Herdr takes Roamgate's
+  reports and says it needs attention when a prompt waits; that one is not
+  relayed (no page notification, no Web Push), so the rule is Claude's. A
+  held agent that finished is relayed as before.
+# Conversation mode's pane holder is typed into the pane's POSIX shell, and
+# the session's log is read from /proc.
+platforms: [linux]
+server:
+  env: { ROAMGATE_NOTIFICATION_SOURCE: herdr }
+  herdr:
+    endpoint: true
+    workspaces: [{ workspace_id: w1, label: work }]
+    tabs: [{ tab_id: t1, workspace_id: w1, label: build }]
+    panes:
+      [{ pane_id: p1, workspace_id: w1, tab_id: t1, cwd: "${ROOT}/work" }]
+    agents:
+      - pane_id: p1
+        agent: maki
+        agent_status: idle
+        cwd: "${ROOT}/work"
+    terminals:
+      p1:
+        {
+          program: maki,
+          args: [-m, igalia/kimi-k3],
+          screen: " [BUILD] igalia/kimi-k3\n",
+        }
+  files:
+    "${ROOT}/work/.keep": ""
+  fakes:
+    maki:
+      tui_session: ChvTuiSession000000003
+      model: igalia/kimi-k3
+      modes: [build, plan]
+      turns: []
+steps:
+  - login: {}
+  - connect: {}
+  - expect_log:
+      { contains: "agent socket listening key=@local", within_ms: 10000 }
+  - expect_log:
+      { contains: listening for Herdr notifications, within_ms: 10000 }
+  - call: agent_chat.handover
+    id: handover
+    no_wait: true
+    params: { pane_id: p1, to: conversation }
+  - await: handover
+    advance_every: 200
+    within_ms: 30000
+    reply: { ok: true, owner: conversation }
+  - herdr_notify:
+      {
+        kind: NeedsAttention,
+        title: maki needs attention,
+        body: work,
+        sound: Request,
+        agent: maki,
+        workspace_id: w1,
+        tab_id: t1,
+        pane_id: p1,
+        position: null,
+      }
+  - herdr_notify:
+      {
+        kind: Finished,
+        title: maki finished,
+        body: work,
+        sound: Done,
+        agent: maki,
+        workspace_id: w1,
+        tab_id: t1,
+        pane_id: p1,
+        position: null,
+      }
+  - expect_push: "event:roamgate.task_notification"
+    within_ms: 10000
+    message:
+      event: roamgate.task_notification
+      data:
+        {
+          type: roamgate.task_notification,
+          kind: completed,
+          agent: maki,
+          title: maki finished,
+          body: work,
+          workspace_id: w1,
+          tab_id: t1,
+          pane_id: p1,
+          $exact: true,
+        }
+  - expect_no_push: "event:roamgate.task_notification"

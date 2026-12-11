@@ -4176,6 +4176,14 @@ needs-attention to blocked. The bridge relays these to Web Push and browsers
 (`roamgate.task_notification`) and advertises `herdr_task_notifications` so pages
 skip their own tracking. Servers without endpoint support fall back to the
 `status` tracker, which watches agent transitions (initial state is silent).
+A blocked agent in a pane conversation mode holds is not relayed, from either
+source: its permission prompt or question has its own notification once the
+user is asked. Herdr never says a held Claude needs attention (it sees its own
+idle claude there, over Roamgate's reports); this gives every other agent (AGY,
+maki) the same single notification. Conversation mode reports a session
+blocked only once the user is asked: while the permission reviewer or a
+session rule judges a request, it stays working, as Claude Code's own auto
+mode classifier keeps Claude working.
 
 Web Push stores private VAPID keys and subscriptions, sends to an allowlist of
 push providers with a 10-second deadline, 4 concurrent requests, and a

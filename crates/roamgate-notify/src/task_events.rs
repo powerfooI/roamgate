@@ -74,6 +74,19 @@ pub fn task_event_from_semantic_notification(notification: &Value) -> Option<Val
     Some(Value::Object(event))
 }
 
+/// Whether a task event is left out because conversation mode already
+/// notifies it: an agent blocked in a pane conversation mode holds
+/// (`held`) waits on a permission prompt or a question, which has its own
+/// notification (with Allow and Deny on a permission) once the user is
+/// asked. Claude's held panes never give Herdr's "needs attention": Herdr
+/// sees its own idle claude there, over Roamgate's reports. Other agents
+/// (AGY, maki) would give a second one, pushed even to the device that
+/// shows the chat; they follow Claude's rule.
+pub fn held_prompt_notifies(event: &Value, held: impl Fn(&str) -> bool) -> bool {
+    text(event, "kind") == Some("blocked")
+        && text(event, "paneId").is_some_and(|pane| !pane.is_empty() && held(pane))
+}
+
 /// A Herdr event's name (`event`, else `data.type`), as
 /// utils/herdr-events.ts finds it.
 pub fn herdr_event_name(event: &Value) -> Option<&str> {
@@ -386,6 +399,39 @@ mod tests {
         let begun = tracker.begin_pane_list();
         events.extend(tracker.reconcile_pane_list(&json!({ "panes": [pane()] }), begun));
         assert_eq!(events.len(), 1);
+    }
+
+    #[test]
+    fn a_blocked_agent_in_a_held_pane_is_left_to_its_prompt_notification() {
+        let held = |pane: &str| pane == "wJ:pA";
+        let needs_attention = |agent: &str, pane: &str| {
+            task_event_from_semantic_notification(&json!({
+                "kind": "needs_attention", "title": format!("{agent} needs attention"),
+                "agent": agent, "workspaceId": "wJ", "paneId": pane,
+            }))
+            .unwrap()
+        };
+        assert!(held_prompt_notifies(
+            &needs_attention("maki", "wJ:pA"),
+            held
+        ));
+        assert!(held_prompt_notifies(&needs_attention("agy", "wJ:pA"), held));
+        // A terminal agent's pane, and a held agent that finished: notified.
+        assert!(!held_prompt_notifies(
+            &needs_attention("maki", "wJ:p1"),
+            held
+        ));
+        let finished = task_event_from_semantic_notification(&json!({
+            "kind": "finished", "title": "maki finished", "agent": "maki", "paneId": "wJ:pA",
+        }))
+        .unwrap();
+        assert!(!held_prompt_notifies(&finished, held));
+        // No pane: nothing to hold it.
+        let paneless = task_event_from_semantic_notification(&json!({
+            "kind": "custom", "title": "maki", "sound": "request",
+        }))
+        .unwrap();
+        assert!(!held_prompt_notifies(&paneless, |_| true));
     }
 
     fn notification(fields: Value) -> Value {

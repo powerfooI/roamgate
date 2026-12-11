@@ -260,9 +260,21 @@ impl Tasks {
         );
     }
 
+    /// Conversation mode's own prompt notification says it
+    /// ([`roamgate_notify::task_events::held_prompt_notifies`]).
+    fn held_prompt_notifies(&self, event: &Value) -> bool {
+        let mirror = self.layer.mirror(&self.herdr.id);
+        roamgate_notify::task_events::held_prompt_notifies(event, |pane| {
+            mirror["leases"][pane]["owner"] == "conversation"
+        })
+    }
+
     /// Published, and told to every page (which then leaves its own
     /// tracker off).
     fn relay(self: &Arc<Self>, event: &Value) {
+        if self.held_prompt_notifies(event) {
+            return;
+        }
         self.publish(event);
         if !self.current() {
             return;
@@ -374,6 +386,9 @@ impl Tasks {
                 labeled.insert("tabLabel".into(), json!(label));
             }
             let labeled = Value::Object(labeled);
+            if this.held_prompt_notifies(&labeled) {
+                return;
+            }
             match this.source {
                 TaskNotificationSource::Status => this.publish(&labeled),
                 TaskNotificationSource::Herdr if this.unavailable.load(Ordering::SeqCst) => {
@@ -411,12 +426,15 @@ impl Tasks {
                     return;
                 }
                 let event = roamgate_notify::listener::task_event(notification);
+                let held = event
+                    .as_ref()
+                    .is_some_and(|event| this.held_prompt_notifies(event));
                 this.logger.debug(
                     "Herdr notification",
                     Some(&fields(json!({
                         "connection": this.herdr.id,
                         "kind": notification.kind,
-                        "forwarded": event.is_some(),
+                        "forwarded": event.is_some() && !held,
                     }))),
                 );
                 if let Some(event) = event {

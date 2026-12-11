@@ -2914,6 +2914,60 @@ async fn no_verdict_fails_closed_to_the_user() {
     }
 }
 
+/// An agent the reviewer judges for (AGY, maki in Roamgate's auto) follows
+/// Claude's rule: Claude Code's own auto mode classifier judges inside the
+/// agent, the session working meanwhile, so it is blocked (Herdr's "needs
+/// attention", pushed to the phone) only once the user is asked. The
+/// review itself keeps the session working.
+#[tokio::test(start_paused = true)]
+async fn the_session_is_blocked_only_once_the_user_is_asked_never_while_the_reviewer_judges() {
+    // The fast stage takes its time, then lets it run: never blocked.
+    let (answer, later) = answer_later();
+    let (review, _) = reviewer(None, None);
+    let context = setup(Setup {
+        answer: Some(answer),
+        reviewer: Some(review),
+        auto_mode: true,
+        ..Setup::default()
+    });
+    context.start_turn("Run the tests").await;
+    context.proc().fake.push(permission("git push"));
+    settle().await;
+    tokio::time::sleep(Duration::from_secs(30)).await;
+    settle().await;
+    assert_eq!(context.state()["status"], "working");
+    assert!(context.prompts.lock().unwrap().is_empty());
+    // No answer in its time: the user is asked, and only now is it blocked.
+    tokio::time::sleep(Duration::from_secs(31)).await;
+    settle().await;
+    assert_eq!(context.prompts.lock().unwrap().len(), 1);
+    assert_eq!(context.state()["status"], "blocked");
+    let _ = later
+        .lock()
+        .unwrap()
+        .take()
+        .unwrap()
+        .send(Some(json!("allow")));
+    settle().await;
+    assert_eq!(context.state()["status"], "working");
+    let statuses = context.statuses();
+    let blocked = statuses
+        .iter()
+        .filter(|status| *status == "blocked")
+        .count();
+    assert_eq!(blocked, 1, "{statuses:?}");
+
+    // Allowed by the reviewer: the session never shows blocked.
+    let (context, _, responses) = reviewed(
+        said("<block>yes</block>"),
+        said("<block>no</block><category>none</category><reason>the user asked for it</reason>"),
+        &["git push"],
+    )
+    .await;
+    assert_eq!(behavior(&responses[0]), "allow");
+    assert!(!context.statuses().iter().any(|status| status == "blocked"));
+}
+
 #[tokio::test(start_paused = true)]
 async fn the_reviewer_reads_the_user_and_the_tool_calls_never_the_agent_s_words_nor_outputs() {
     let (review, seen) = reviewer(said("<block>no</block>"), None);

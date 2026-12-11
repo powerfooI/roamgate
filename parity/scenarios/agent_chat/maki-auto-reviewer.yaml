@@ -6,10 +6,11 @@ description: >
   mode, each permission maki asks judged by the permission reviewer before
   the user is asked, as AGY's auto is. maki is already in build, so no
   session/set_mode is sent. A permission the reviewer's first stage lets
-  run is answered allow without asking anyone. /mode build (answered by
-  Roamgate, session/set_mode build) asks the user again, unreviewed;
-  /mode auto goes back to reviewing, maki staying in build; /mode plan
-  puts maki in its plan mode.
+  run is answered allow without asking anyone, the session working (not
+  blocked, so no "needs attention") while it is judged. /mode build
+  (answered by Roamgate, session/set_mode build) asks the user again,
+  unreviewed; /mode auto goes back to reviewing, maki staying in build;
+  /mode plan puts maki in its plan mode.
 # Conversation mode's pane holder is typed into the pane's POSIX shell, and
 # the session's log is read from /proc.
 platforms: [linux]
@@ -266,6 +267,14 @@ steps:
       }
   - call: review.prompts
     reply: { prompts: [] }
+  # Judged without asking anyone, the session never told Herdr it was
+  # blocked (Herdr's "needs attention" push): only asking the user does.
+  - herdr_calls:
+      {
+        method: pane.report_agent,
+        where: { params: { state: blocked } },
+        count: 0,
+      }
   # /mode build: Roamgate's answer, the user asked from then on.
   - call: agent_chat.send
     params: { pane_id: p1, text: /mode build }
@@ -291,6 +300,13 @@ steps:
     until: { prompts: [{ tool: bash }] }
     within_ms: 20000
     reply: { prompts: [{ paneId: p1, agent: Maki, tool: bash }] }
+  - herdr_calls:
+      {
+        method: pane.report_agent,
+        where: { params: { state: blocked } },
+        count: 1,
+        within_ms: 5000,
+      }
   # Nobody answers: denied.
   - advance: 30000
   - expect_push: "event:agent_chat.tool_result"

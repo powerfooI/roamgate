@@ -364,6 +364,11 @@ struct St {
     tools: IndexSet<String>,
     tasks: IndexSet<String>,
     prompts: IndexMap<String, (u64, CancellationToken)>,
+    /// The prompts the permission reviewer (or a session rule) judges
+    /// before the user is asked: the agent works on meanwhile, as Claude
+    /// Code's own auto mode classifier does, so the session is not blocked
+    /// (no "needs attention" from Herdr) until the user is asked.
+    reviewing: IndexSet<String>,
     prompt_ids: u64,
     asking: IndexMap<String, DriverEvent>,
     interrupts: IndexMap<String, oneshot::Sender<()>>,
@@ -451,6 +456,7 @@ impl ConversationSession {
             tools: IndexSet::new(),
             tasks: IndexSet::new(),
             prompts: IndexMap::new(),
+            reviewing: IndexSet::new(),
             prompt_ids: 0,
             asking: IndexMap::new(),
             interrupts: IndexMap::new(),
@@ -589,10 +595,10 @@ impl ConversationSession {
                 "idle"
             };
         }
-        if !st.prompts.is_empty() {
+        if st.prompts.keys().any(|id| !st.reviewing.contains(id)) {
             return "blocked";
         }
-        if st.turn || st.compacting || st.delivering > 0 {
+        if st.turn || st.compacting || st.delivering > 0 || !st.reviewing.is_empty() {
             return "working";
         }
         if st.queued_on_start && !st.queue.is_empty() {
@@ -1384,16 +1390,19 @@ impl ConversationSession {
     async fn answer_permission(&self, item: DriverEvent) {
         let id = s(item.get("request_id")).to_owned();
         let token = CancellationToken::new();
+        let prompt = self.o().driver.prompt_of(&item);
+        let question = prompt.questions.as_ref().is_some_and(|q| !q.is_empty());
         let number = self.with(|st, fx| {
             st.prompt_ids += 1;
             let number = st.prompt_ids;
             st.prompts.insert(id.clone(), (number, token.clone()));
             st.asking.insert(id.clone(), item.clone());
+            if !question {
+                st.reviewing.insert(id.clone());
+            }
             self.push_status(st, fx);
             number
         });
-        let prompt = self.o().driver.prompt_of(&item);
-        let question = prompt.questions.as_ref().is_some_and(|q| !q.is_empty());
         let timeout_ms = if question {
             self.o().question_timeout_ms
         } else {
@@ -1412,6 +1421,12 @@ impl ConversationSession {
             self.review_permission(&item, &prompt.tool, &prompt.input, &token)
                 .await
         };
+        // Judged: the user is asked now (blocked), unless it was allowed.
+        self.with(|st, fx| {
+            if st.reviewing.shift_remove(&id) && auto_allowed.is_none() {
+                self.push_status(st, fx);
+            }
+        });
         let asked_at = self.o().clock.now();
         let asked = match auto_allowed {
             Some(answer) => Ok(Some(answer)),
@@ -1486,6 +1501,7 @@ impl ConversationSession {
             }
             st.prompts.shift_remove(&id);
             st.asking.shift_remove(&id);
+            st.reviewing.shift_remove(&id);
             let mut note = None;
             // Cancelled by the agent (an interrupt): it expects no answer.
             if !token.is_cancelled() && st.proc.is_some() {
@@ -2117,6 +2133,7 @@ impl ConversationSession {
             for (_, (_, token)) in st.prompts.drain(..) {
                 token.cancel();
             }
+            st.reviewing.clear();
             st.asking.clear();
             st.deferred.clear();
             for (_, done) in st.interrupts.drain(..) {
