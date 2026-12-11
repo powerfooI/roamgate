@@ -1330,10 +1330,16 @@ agents name it. maki appends, but rewrites a session whole when it
 compacts, so its history is answered whole on a change, as AGY's.
 
 Herdr recognises a maki pane from its screen (its status bar's spinner and
-mode label) and reports no session for it: the resolver takes the
-directory's session, the newer of the one `sessions/cwd_latest.json` names
-and the newest whose header names the directory (`source: maki-local`).
-Only on this machine: a remote maki pane says it is not supported yet.
+mode label) and reports no session for it. A running maki holds its live
+session open (the TUI its log, `maki acp` 0.7 its `sessions/locks/<id>`),
+so the resolver first asks Herdr for the pane's processes and reads their
+open files (`/proc/<pid>/fd`, else `lsof`; the same reading conversation
+mode's handover uses): two maki panes of one directory, or a resumed
+session, read as their own. A maki that has no message yet holds none: the
+resolver then takes the directory's session, the newer of the one
+`sessions/cwd_latest.json` names and the newest whose header names the
+directory (`source: maki-local` either way). Only on this machine: a
+remote maki pane says it is not supported yet.
 
 ## maki integration
 

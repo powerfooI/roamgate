@@ -27,15 +27,6 @@ static PS_LINE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*(\d+)\s+(.*)
 static ESCAPE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\x1b(?:\[[0-9;:?]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])").unwrap()
 });
-/// A live session's lock (`maki acp`) or log (the TUI, which appends to
-/// it), as `readlink` or `lsof -Fn` names it.
-static SESSION_FILE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"[/\\]maki[/\\]sessions[/\\](?:locks[/\\]([A-Za-z0-9_-]+)|([A-Za-z0-9_-]+)\.jsonl)\s*$",
-    )
-    .unwrap()
-});
-
 /// `maki acp`, `maki -p`, `maki auth ...`: not the TUI.
 fn is_not_tui(parts: &[&str]) -> bool {
     parts.iter().any(|part| {
@@ -175,20 +166,12 @@ impl TerminalDriver for MakiTerminalDriver {
     }
 
     fn session_probe(&self, pid: u32) -> Option<String> {
-        Some(format!(
-            "for f in /proc/{pid}/fd/*; do readlink \"$f\"; done 2>/dev/null; \
-             if command -v lsof >/dev/null 2>&1; then lsof -p {pid} -Fn 2>/dev/null; fi; true"
-        ))
+        Some(roamgate_agents::maki::open_files_script(pid))
     }
 
     /// The last live session the process holds (its newest).
     fn session_from_probe(&self, output: &str) -> Option<String> {
-        output
-            .lines()
-            .rev()
-            .filter_map(|line| SESSION_FILE.captures(line))
-            .find_map(|found| found.get(1).or_else(|| found.get(2)))
-            .map(|found| found.as_str().to_owned())
+        roamgate_agents::maki::session_in_open_files(output)
     }
 }
 

@@ -47,7 +47,11 @@ fn agent(agent: &str, kind: &str, value: &str, cwd: Option<&str>) -> Herdr {
     Herdr(json!({ "agent": info }))
 }
 
-async fn resolve(herdr: &Herdr, files: &dyn SessionFiles, context: &ResolverContext) -> Value {
+async fn resolve(
+    herdr: &dyn HerdrCall,
+    files: &dyn SessionFiles,
+    context: &ResolverContext,
+) -> Value {
     Value::Object(
         resolve_agent_session(&json!({ "pane_id": "p1" }), herdr, files, context)
             .await
@@ -818,4 +822,71 @@ async fn finds_a_codex_session_in_an_account_home() {
     };
     let found = files.find_codex_session_by_id(id).await.unwrap().unwrap();
     assert_eq!(found.path, text(&kept));
+}
+
+/// Herdr's `agent.get` and `pane.process_info`, by method.
+struct MakiHerdr {
+    agent: Value,
+    process_info: Value,
+}
+
+impl HerdrCall for MakiHerdr {
+    fn call(
+        &self,
+        method: &str,
+        _params: Value,
+        _timeout: Option<u64>,
+    ) -> BoxFut<'_, Result<Value, String>> {
+        let value = match method {
+            "agent.get" => json!({ "agent": self.agent }),
+            "pane.process_info" => json!({ "process_info": self.process_info }),
+            other => panic!("unexpected {other}"),
+        };
+        Box::pin(async move { Ok(value) })
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_maki_pane_reads_the_session_its_process_holds_else_its_directory_s_newest() {
+    let root = tempfile::tempdir().unwrap();
+    let sessions = root.path().join("state").join("maki").join("sessions");
+    let header = |id: &str| {
+        format!(
+            "{{\"t\":\"header\",\"v\":2,\"id\":\"{id}\",\"model\":\"p/m\",\"cwd\":\"/work\",\"created_at\":1}}\n"
+        )
+    };
+    write(&sessions.join("ChvHeld.jsonl"), &header("ChvHeld"));
+    age(&sessions.join("ChvHeld.jsonl"), -60);
+    write(&sessions.join("ChvNewest.jsonl"), &header("ChvNewest"));
+    let agent_env = env(
+        root.path(),
+        &[("XDG_STATE_HOME", text(&root.path().join("state")))],
+    );
+    let files = LocalSessionFiles {
+        env: agent_env.clone(),
+    };
+    let context = ResolverContext::new(agent_env);
+    let maki = json!({ "agent": "maki", "workspace_id": "w1", "tab_id": "t1", "cwd": "/work" });
+    // No process holds a session: the directory's newest.
+    let herdr = MakiHerdr {
+        agent: maki.clone(),
+        process_info: json!({ "foreground_processes": [] }),
+    };
+    assert_eq!(
+        resolve(&herdr, &files, &context).await["session"]["value"],
+        json!("ChvNewest")
+    );
+    // This process holds the older one open, as a resumed maki does.
+    let _held = std::fs::File::options()
+        .append(true)
+        .open(sessions.join("ChvHeld.jsonl"))
+        .unwrap();
+    let herdr = MakiHerdr {
+        agent: maki,
+        process_info: json!({ "foreground_processes": [{ "pid": std::process::id() }] }),
+    };
+    let resolved = resolve(&herdr, &files, &context).await;
+    assert_eq!(resolved["session"]["value"], json!("ChvHeld"));
+    assert_eq!(resolved["session"]["source"], json!("maki-local"));
 }

@@ -838,6 +838,49 @@ async fn session_file_for(
     }
 }
 
+/// A maki pane on this machine (Herdr tells no session for it): the
+/// session its process holds open, when one of the pane's processes holds
+/// one. Two maki panes of one directory, or a resumed session, then read
+/// as their own rather than as the directory's newest.
+async fn with_live_maki_session(pane: &str, info: &mut Obj, herdr: &dyn HerdrCall) {
+    if normalize_agent_name(sv(info.get("agent"))) != "maki"
+        || parse_agent_session(Some(info)).is_some()
+    {
+        return;
+    }
+    let Ok(result) = herdr
+        .call(
+            "pane.process_info",
+            serde_json::json!({ "pane_id": pane }),
+            Some(5000),
+        )
+        .await
+    else {
+        return;
+    };
+    let process = result.get("process_info").unwrap_or(&result);
+    let pids: Vec<u32> = process
+        .get("foreground_processes")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|each| each.get("pid").and_then(Value::as_u64))
+        .filter_map(|pid| u32::try_from(pid).ok())
+        .collect();
+    if pids.is_empty() {
+        return;
+    }
+    let Ok(Some(session)) =
+        tokio::task::spawn_blocking(move || maki::live_maki_session(&pids)).await
+    else {
+        return;
+    };
+    info.insert(
+        "agent_session".into(),
+        serde_json::json!({"source": "maki-local", "agent": "maki", "kind": "id", "value": session}),
+    );
+}
+
 /// The pane's session, as Herdr's `agent.get` says it.
 pub async fn resolve_agent_session(
     params: &Value,
@@ -853,7 +896,12 @@ pub async fn resolve_agent_session(
         .call("agent.get", serde_json::json!({ "target": pane }), None)
         .await
         .map_err(io::Error::other)?;
-    let agent = result.get("agent").and_then(Value::as_object).cloned();
+    let mut agent = result.get("agent").and_then(Value::as_object).cloned();
+    if let Some(info) = agent.as_mut()
+        && !files.remote()
+    {
+        with_live_maki_session(pane, info, herdr).await;
+    }
     let resolved = resolve_agent_session_info(params, agent.as_ref(), files, context).await?;
     // A Codex pane whose session Herdr does not know (or knows from before
     // a new thread): the session the chat's messages went to.

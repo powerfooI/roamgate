@@ -13,7 +13,9 @@
 
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
+use regex::Regex;
 use serde_json::Value;
 
 use crate::files::AgentEnv;
@@ -153,6 +155,59 @@ pub fn find_maki_session_for_cwd(cwd: &str, root: &Path) -> Option<MakiSession> 
     }
 }
 
+/// A live session's lock (`maki acp`, maki 0.7) or log (the TUI, which
+/// keeps it open to append), as `readlink` or `lsof -Fn` names it.
+static SESSION_FILE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"[/\\]maki[/\\]sessions[/\\](?:locks[/\\]([A-Za-z0-9_-]+)|([A-Za-z0-9_-]+)\.jsonl)\s*$",
+    )
+    .unwrap()
+});
+
+/// The shell script that lists the files a process holds open, on Linux
+/// (`/proc`) or macOS (`lsof`), one path a line.
+pub fn open_files_script(pid: u32) -> String {
+    format!(
+        "for f in /proc/{pid}/fd/*; do readlink \"$f\"; done 2>/dev/null; \
+         if command -v lsof >/dev/null 2>&1; then lsof -p {pid} -Fn 2>/dev/null; fi; true"
+    )
+}
+
+/// The live session among a process's open files (the last one named:
+/// its newest).
+pub fn session_in_open_files(output: &str) -> Option<String> {
+    output
+        .lines()
+        .rev()
+        .filter_map(|line| SESSION_FILE.captures(line))
+        .find_map(|found| found.get(1).or_else(|| found.get(2)))
+        .map(|found| found.as_str().to_owned())
+}
+
+/// The session one of these processes (a pane's foreground ones) holds
+/// open on this machine: what tells two maki panes of one directory
+/// apart, and a resumed session from the directory's newest.
+pub fn live_maki_session(pids: &[u32]) -> Option<String> {
+    pids.iter().find_map(|pid| {
+        let listed = match std::fs::read_dir(format!("/proc/{pid}/fd")) {
+            Ok(entries) => entries
+                .filter_map(Result::ok)
+                .filter_map(|entry| std::fs::read_link(entry.path()).ok())
+                .map(|path| path.to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join("\n"),
+            Err(_) => std::process::Command::new("lsof")
+                .args(["-p", &pid.to_string(), "-Fn"])
+                .stdin(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .output()
+                .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
+                .unwrap_or_default(),
+        };
+        session_in_open_files(&listed)
+    })
+}
+
 /// The last `meta` record of a session's records: its title, usage and
 /// mode.
 pub fn maki_last_meta(records: &[Obj]) -> Option<&Obj> {
@@ -173,6 +228,29 @@ pub fn maki_session_title(records: &[Obj]) -> Option<String> {
 mod tests {
     use super::*;
     use std::collections::HashMap;
+
+    #[test]
+    fn a_process_s_live_session_is_the_last_lock_or_log_it_holds() {
+        let linux = "/dev/null\n/home/u/.local/state/maki/sessions/ChvOld.jsonl\n/home/u/.local/state/maki/sessions/locks/ChvNew\n";
+        assert_eq!(session_in_open_files(linux).as_deref(), Some("ChvNew"));
+        let mac = "p42\nn/Users/u/.local/state/maki/sessions/ChvMac.jsonl\n";
+        assert_eq!(session_in_open_files(mac).as_deref(), Some("ChvMac"));
+        assert_eq!(session_in_open_files("/tmp/x\n"), None);
+        assert!(open_files_script(42).contains("/proc/42/fd"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn this_process_s_open_session_log_is_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let sessions = dir.path().join("maki").join("sessions");
+        std::fs::create_dir_all(&sessions).unwrap();
+        let _held = std::fs::File::create(sessions.join("ChvHeld.jsonl")).unwrap();
+        assert_eq!(
+            live_maki_session(&[std::process::id()]).as_deref(),
+            Some("ChvHeld")
+        );
+    }
 
     fn env(home: &Path, state: Option<&Path>) -> AgentEnv {
         let mut vars = HashMap::new();
