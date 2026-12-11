@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { parseShowAllTabs, parseWorkspaceAgentLayout } from "./workspaceAgentLayout";
+import {
+  parseShowAllTabs,
+  parseWorkspaceAgentLayout,
+} from "./workspaceAgentLayout";
 
 describe("workspace Agent layout preference", () => {
   test("defaults to nested and accepts the separate and compact modes", () => {

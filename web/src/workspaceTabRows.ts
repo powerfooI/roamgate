@@ -25,12 +25,23 @@ export function paneFolderName(
   return location ? basename(location.replace(/\\/g, "/")) : "";
 }
 
+const NUMERIC_TAB_LABEL = /^(?:Tab )?(\d+)$/;
+
 export function meaningfulTabLabel(label: string): string {
   const trimmed = label.trim();
-  return /^(?:Tab )?\d+$/.test(trimmed) ? "" : trimmed;
+  return NUMERIC_TAB_LABEL.test(trimmed) ? "" : trimmed;
 }
 
-/** Tabs that hold no agent pane, grouped by workspace and sorted by number. */
+/**
+ * The number the tab bar shows. Herdr's `number` counts tabs across all
+ * workspaces; a tab's default label counts within its workspace.
+ */
+export function tabDisplayNumber(label: string, position: number): number {
+  const match = NUMERIC_TAB_LABEL.exec(label.trim());
+  return match ? Number(match[1]) : position;
+}
+
+/** Tabs that hold no agent pane, grouped by workspace in tab order. */
 export function workspaceTabRows(
   tabs: readonly Tab[],
   panes: readonly TabRowPane[],
@@ -42,15 +53,19 @@ export function workspaceTabRows(
     else panesByTab.set(pane.tab_id, [pane]);
   }
   const rows = new Map<string, WorkspaceTabRow[]>();
+  const positions = new Map<string, number>();
   for (const tab of tabs) {
+    const position = (positions.get(tab.workspace_id) ?? 0) + 1;
+    positions.set(tab.workspace_id, position);
     const tabPanes = panesByTab.get(tab.tab_id) ?? [];
     if (tabPanes.some((pane) => paneHasAgentHistory(pane))) continue;
+    const number = tabDisplayNumber(tab.label, position);
     const primary = tabPanes.find((pane) => pane.focused) ?? tabPanes[0];
-    const label = meaningfulTabLabel(tab.label) || `Tab ${tab.number}`;
+    const label = meaningfulTabLabel(tab.label) || `Tab ${number}`;
     const folder = primary ? paneFolderName(primary) : "";
     const row: WorkspaceTabRow = {
       tabId: tab.tab_id,
-      number: tab.number,
+      number,
       title: folder && folder !== label ? `${label} · ${folder}` : label,
       focused: tab.focused,
       paneId: primary?.pane_id,
@@ -60,7 +75,6 @@ export function workspaceTabRows(
     if (group) group.push(row);
     else rows.set(tab.workspace_id, [row]);
   }
-  for (const group of rows.values()) group.sort((a, b) => a.number - b.number);
   return rows;
 }
 

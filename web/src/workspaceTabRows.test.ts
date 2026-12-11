@@ -29,12 +29,30 @@ const pane = (
 ) => ({ pane_id, tab_id, focused: false, ...extra });
 
 describe("workspace tab rows", () => {
-  test("lists only tabs without agent panes, sorted by number", () => {
+  test("lists only tabs without agent panes, in tab order", () => {
     const rows = workspaceTabRows(
       [tab("t1", "w1", 1), tab("t3", "w1", 3), tab("t2", "w1", 2)],
       [pane("p1", "t1", { agent: "claude" }), pane("p2", "t1")],
     );
-    expect(rows.get("w1")?.map((row) => row.tabId)).toEqual(["t2", "t3"]);
+    expect(rows.get("w1")?.map((row) => row.tabId)).toEqual(["t3", "t2"]);
+  });
+
+  test("numbers tabs within their workspace, as the tab bar does", () => {
+    // Herdr numbers tabs across all workspaces; labels count within one.
+    const rows = workspaceTabRows(
+      [
+        tab("t1", "w1", 1, "1"),
+        tab("t3", "w2", 3, "1"),
+        tab("t4", "w2", 4, "2"),
+        tab("t5", "w2", 5, "server"),
+      ],
+      [],
+    ).get("w2");
+    expect(rows?.map((row) => [row.number, row.title])).toEqual([
+      [1, "Tab 1"],
+      [2, "Tab 2"],
+      [3, "server"],
+    ]);
   });
 
   test("titles use the meaningful label and the focused pane folder", () => {
@@ -65,6 +83,6 @@ describe("workspace tab rows", () => {
   test("a tab with no panes still gets a row", () => {
     const row = workspaceTabRows([tab("t1", "w1", 4)], []).get("w1")?.[0];
     expect(row).toMatchObject({ paneId: undefined, paneIds: [] });
-    expect(row?.title).toBe("Tab 4");
+    expect(row?.title).toBe("Tab 1");
   });
 });
