@@ -146,3 +146,16 @@ test("/resume opens the session sheet for either agent, its words naming one", (
   expect(parseResumeCommand("/resumes")).toBeNull();
   expect(parseResumeCommand("please /resume")).toBeNull();
 });
+
+test("a maki chat offers Roamgate's /mode and /model, its TUI's commands stay there", () => {
+  expect(
+    conversationCommands([{ name: "yolo", description: "" }], "maki").map(
+      (c) => c.name,
+    ),
+  ).toEqual(["mode", "model"]);
+  expect(conversationRefusal("/mode auto", "maki")).toBeNull();
+  expect(conversationRefusal("/model", "maki")).toBeNull();
+  expect(conversationRefusal("/yolo", "maki")).toContain("/yolo");
+  expect(conversationRefusal("/my-command", "maki")).toBeNull();
+  expect(conversationRefusal("Hello", "maki")).toBeNull();
+});

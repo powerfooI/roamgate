@@ -128,7 +128,7 @@
         },
         "slashCommands": {
           "type": ["string", "null"],
-          "enum": ["claude", "agy", null],
+          "enum": ["claude", "agy", "maki", null],
           "description": "Which slash command palette the composer offers."
         },
         "models": {

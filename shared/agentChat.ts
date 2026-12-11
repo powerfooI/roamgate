@@ -171,7 +171,7 @@ export type AgentChatCapabilities = {
   /** Images go inline ("base64") or as the uploaded file's host path. */
   images: "base64" | "path";
   /** Which slash command palette the composer offers. */
-  slashCommands: "claude" | "agy" | null;
+  slashCommands: "claude" | "agy" | "maki" | null;
   /** The running agent's model is listed and switched (/model). */
   models: boolean;
   /** The running agent's MCP servers are listed and acted on (/mcp). */

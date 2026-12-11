@@ -1,0 +1,335 @@
+name: a maki session runs in Roamgate's auto mode, the reviewer judging what maki asks; /mode switches it
+family: agent_chat
+description: >
+  maki has no automatic mode of its own (its --yolo allows everything
+  unasked), so a maki conversation starts in Roamgate's auto: maki's build
+  mode, each permission maki asks judged by the permission reviewer before
+  the user is asked, as AGY's auto is. maki is already in build, so no
+  session/set_mode is sent. A permission the reviewer's first stage lets
+  run is answered allow without asking anyone. /mode build (answered by
+  Roamgate, session/set_mode build) asks the user again, unreviewed;
+  /mode auto goes back to reviewing, maki staying in build; /mode plan
+  puts maki in its plan mode.
+# Conversation mode's pane holder is typed into the pane's POSIX shell, and
+# the session's log is read from /proc.
+platforms: [linux]
+server:
+  herdr:
+    workspaces: [{ workspace_id: w1, label: work }]
+    panes: [{ pane_id: p1, workspace_id: w1, cwd: "${ROOT}/work" }]
+    agents:
+      - pane_id: p1
+        agent: maki
+        agent_status: idle
+        cwd: "${ROOT}/work"
+    terminals:
+      p1:
+        {
+          program: maki,
+          args: [-m, igalia/kimi-k3],
+          screen: " [BUILD] igalia/kimi-k3\n",
+        }
+  files:
+    "${ROOT}/work/.keep": ""
+  fakes:
+    claude:
+      # The reviewer's first stage (no thinking) lets the tests run.
+      rules:
+        - args_match: "^-p --model claude-sonnet-5 --output-format json "
+          env: { MAX_THINKING_TOKENS: "0" }
+          stdout_json:
+            {
+              type: result,
+              subtype: success,
+              is_error: false,
+              result: "<block>no</block>",
+            }
+    maki:
+      tui_session: ChvTuiSession000000002
+      model: igalia/kimi-k3
+      modes: [build, plan]
+      turns:
+        - - {
+              jsonrpc: "2.0",
+              method: session/update,
+              params:
+                {
+                  sessionId: "{{session_id}}",
+                  update:
+                    {
+                      sessionUpdate: agent_message_chunk,
+                      content: { type: text, text: "Testing. " },
+                    },
+                },
+            }
+          - {
+              jsonrpc: "2.0",
+              method: session/update,
+              params:
+                {
+                  sessionId: "{{session_id}}",
+                  update:
+                    {
+                      sessionUpdate: tool_call,
+                      toolCallId: call_1,
+                      title: bash,
+                      kind: execute,
+                    },
+                },
+            }
+          - {
+              jsonrpc: "2.0",
+              method: session/update,
+              params:
+                {
+                  sessionId: "{{session_id}}",
+                  update:
+                    {
+                      sessionUpdate: tool_call_update,
+                      toolCallId: call_1,
+                      status: in_progress,
+                      rawInput:
+                        { command: "cargo test", description: "cargo test" },
+                    },
+                },
+            }
+          - {
+              jsonrpc: "2.0",
+              id: 1001,
+              method: session/request_permission,
+              params:
+                {
+                  sessionId: "{{session_id}}",
+                  toolCall: { toolCallId: call_1, title: "bash: cargo test" },
+                  options:
+                    [
+                      {
+                        optionId: allow_once,
+                        name: Allow once,
+                        kind: allow_once,
+                      },
+                      {
+                        optionId: reject_once,
+                        name: Reject once,
+                        kind: reject_once,
+                      },
+                    ],
+                },
+            }
+          - { $await_response: true }
+          - {
+              jsonrpc: "2.0",
+              method: session/update,
+              params:
+                {
+                  sessionId: "{{session_id}}",
+                  update:
+                    {
+                      sessionUpdate: tool_call_update,
+                      toolCallId: call_1,
+                      status: completed,
+                      rawOutput: "answered {{response_outcome}}",
+                    },
+                },
+            }
+          - {
+              jsonrpc: "2.0",
+              method: session/update,
+              params:
+                {
+                  sessionId: "{{session_id}}",
+                  update:
+                    {
+                      sessionUpdate: agent_message_chunk,
+                      content:
+                        { type: text, text: "Done in maki's {{mode}} mode." },
+                    },
+                },
+            }
+        - - {
+              jsonrpc: "2.0",
+              method: session/update,
+              params:
+                {
+                  sessionId: "{{session_id}}",
+                  update:
+                    {
+                      sessionUpdate: tool_call,
+                      toolCallId: call_2,
+                      title: bash,
+                      kind: execute,
+                    },
+                },
+            }
+          - {
+              jsonrpc: "2.0",
+              method: session/update,
+              params:
+                {
+                  sessionId: "{{session_id}}",
+                  update:
+                    {
+                      sessionUpdate: tool_call_update,
+                      toolCallId: call_2,
+                      status: in_progress,
+                      rawInput:
+                        { command: "cargo test", description: "cargo test" },
+                    },
+                },
+            }
+          - {
+              jsonrpc: "2.0",
+              id: 1002,
+              method: session/request_permission,
+              params:
+                {
+                  sessionId: "{{session_id}}",
+                  toolCall: { toolCallId: call_2, title: "bash: cargo test" },
+                  options:
+                    [
+                      {
+                        optionId: allow_once,
+                        name: Allow once,
+                        kind: allow_once,
+                      },
+                      {
+                        optionId: reject_once,
+                        name: Reject once,
+                        kind: reject_once,
+                      },
+                    ],
+                },
+            }
+          - { $await_response: true }
+          - {
+              jsonrpc: "2.0",
+              method: session/update,
+              params:
+                {
+                  sessionId: "{{session_id}}",
+                  update:
+                    {
+                      sessionUpdate: tool_call_update,
+                      toolCallId: call_2,
+                      status: completed,
+                      rawOutput: "answered {{response_outcome}}",
+                    },
+                },
+            }
+          - {
+              jsonrpc: "2.0",
+              method: session/update,
+              params:
+                {
+                  sessionId: "{{session_id}}",
+                  update:
+                    {
+                      sessionUpdate: agent_message_chunk,
+                      content:
+                        { type: text, text: "Done in maki's {{mode}} mode." },
+                    },
+                },
+            }
+steps:
+  - login: {}
+  - connect: {}
+  - expect_log:
+      { contains: "agent socket listening key=@local", within_ms: 10000 }
+  - call: settings.conversation.update
+    params: { permission_timeout_seconds: 30 }
+    reply: { permission_timeout_seconds: 30, permission_reviewer: true }
+  - call: agent_chat.handover
+    id: handover
+    no_wait: true
+    params: { pane_id: p1, to: conversation }
+  - await: handover
+    advance_every: 200
+    within_ms: 30000
+    reply: { ok: true, owner: conversation, session_id: ChvTuiSession000000002 }
+  - call: agent_chat.subscribe
+    params: { pane_id: p1 }
+  # Auto: the reviewer lets the tests run, nobody is asked.
+  - call: agent_chat.send
+    params: { pane_id: p1, text: run the tests, uuid: u-1 }
+    within_ms: 20000
+  - expect_push: "event:agent_chat.notice"
+    within_ms: 20000
+    message: { data: { kind: reviewer, text: Auto-approved by reviewer } }
+  - expect_push: "event:agent_chat.tool_result"
+    within_ms: 20000
+    message: { data: { tool_use_id: call_1, text: answered allow_once } }
+  - expect_push: "event:agent_chat.result"
+    within_ms: 20000
+    message:
+      {
+        data: { subtype: success, text: "Testing. Done in maki's build mode." },
+      }
+  - call: review.prompts
+    reply: { prompts: [] }
+  # /mode build: Roamgate's answer, the user asked from then on.
+  - call: agent_chat.send
+    params: { pane_id: p1, text: /mode build }
+    reply: { status: sent }
+  - expect_push: "event:agent_chat.model_notice"
+    within_ms: 20000
+    message:
+      {
+        data:
+          {
+            model_notice:
+              {
+                ok: true,
+                requested: /mode build,
+                text: Maki mode set to build.,
+              },
+          },
+      }
+  - call: agent_chat.send
+    params: { pane_id: p1, text: run them again, uuid: u-2 }
+    within_ms: 20000
+  - call: review.prompts
+    until: { prompts: [{ tool: bash }] }
+    within_ms: 20000
+    reply: { prompts: [{ paneId: p1, agent: Maki, tool: bash }] }
+  # Nobody answers: denied.
+  - advance: 30000
+  - expect_push: "event:agent_chat.tool_result"
+    within_ms: 20000
+    message: { data: { tool_use_id: call_2, text: answered reject_once } }
+  # /mode auto goes back to reviewing; /mode plan is maki's own.
+  - call: agent_chat.send
+    params: { pane_id: p1, text: /mode auto }
+    reply: { status: sent }
+  - expect_push: "event:agent_chat.model_notice"
+    within_ms: 20000
+    message:
+      {
+        data:
+          {
+            model_notice:
+              { ok: true, requested: /mode auto, text: Maki mode set to auto. },
+          },
+      }
+  - call: agent_chat.send
+    params: { pane_id: p1, text: /mode yolo }
+    reply: { status: sent }
+  - expect_push: "event:agent_chat.model_notice"
+    within_ms: 20000
+    message:
+      {
+        data:
+          {
+            model_notice:
+              {
+                ok: false,
+                requested: /mode yolo,
+                text: "Unknown Maki mode 'yolo'. Expected one of: build, auto, plan.",
+              },
+          },
+      }
+  - fake_calls:
+      {
+        program: claude,
+        argv_match: "^-p --model claude-sonnet-5 --output-format json ",
+        count: 1,
+      }

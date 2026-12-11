@@ -1303,6 +1303,11 @@ limit](docs/DEPLOYMENT.md#resuming-after-a-usage-limit).
   reset, which is then not resumed (an agent the host does not have is
   skipped). In an AGY conversation Roamgate answers
   /usage (the account's quota, from `agy`), /context and /mode itself.
+  A maki conversation starts in **auto**, as Claude's and AGY's do: maki
+  has no such mode of its own, so Roamgate's permission reviewer judges
+  each permission maki asks before you are asked (unless its terminal ran
+  with `--yolo`, where maki asks nothing). `/mode build` asks you again,
+  `/mode plan` is maki's plan mode, `/mode auto` goes back.
   **/resume** in a conversation (Claude or AGY) lists the earlier sessions
   of the pane's folder, newest first, the current one marked, each with its
   title or first message, date and size, searchable; picking one restarts

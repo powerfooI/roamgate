@@ -3399,7 +3399,7 @@ opened conversation back as session updates, before its answer to
 and reads a dropped message back (`parseWrittenMessage`), names a new
 native session (a session id Roamgate picks, or `new` until the agent names
 it), may rewind, and may answer slash commands itself (AGY's /usage,
-/context, /mode). The terminal driver recognizes the TUI, keeps its flags,
+/context, /mode; maki's /mode). The terminal driver recognizes the TUI, keeps its flags,
 reads its screen before an exit (`readiness`, the exit dialog, background
 work), exits it and resumes it (`resumeArgv`: `claude --resume`, `agy
 --conversation`, `maki -s`), and probes the host for the headless process and for
@@ -3525,7 +3525,18 @@ once the session is ready, before any prompt, when the mode differs from
 `currentModeId` and `availableModes` offers it (its answer is the codec's
 own; a refusal leaves the mode the session started in).
 
-In a reviewed mode (`DriverCodec::reviewed_mode`: AGY's `auto`), each
+maki has no automatic mode of its own (its `--yolo` allows everything
+unasked, `maki acp` offers `build` and `plan`), so its flavor adds one of
+Roamgate's (`AcpFlavor::LOCAL_MODES`): `auto`, maki's `build` mode with
+what it asks reviewed. A maki session starts in `auto` unless its TUI ran
+with `--yolo` (maki then asks nothing itself); `session/set_mode` carries
+the agent's mode a Roamgate mode runs in, and none is sent when maki is
+in it already. `/mode build|auto|plan` in a maki chat switches (Roamgate
+answers it, as AGY's `/mode`; the same `acp::mode_command`), and the chat
+offers `/mode` and `/model` only, refusing maki's TUI commands. In a maki
+TUI, maki's own prompts ask: `/yolo` there is maki's.
+
+In a reviewed mode (`DriverCodec::reviewed_mode`: AGY's and maki's `auto`), each
 permission request the agent still sends is reviewed as Claude Code's auto
 mode does (crates/roamgate-conversation `reviewer`). The agent's own deny
 rules apply first (it never asks for what they refuse). A read-only request

@@ -8,12 +8,19 @@
 //! (`session/set_config_option`, every configured `provider/model`). A
 //! tool call says its input in the `tool_call_update` after it, and a
 //! permission request names the call by id.
+//!
+//! maki has no automatic mode of its own (its YOLO, `--yolo`, allows
+//! everything unasked): conversation mode adds Roamgate's `auto`, maki's
+//! `build` mode with each permission it still asks judged by the
+//! permission reviewer first, as AGY's `auto` is. A session starts in it
+//! unless its TUI ran with `--yolo`; `/mode build|auto|plan` switches.
 
 use roamgate_agents::js;
 use roamgate_conversation::acp::{self, AcpCodec, AcpFlavor, AcpModels};
 use roamgate_conversation::driver::{
-    DriverCodec, DriverEvent, DriverPrompt, HolderStartCommand, InputKind, ModelDriver,
-    ProtocolDriver, StartOptions, UNNAMED_SESSION_ID, WrittenMessage,
+    BoxFuture, CommandContext, CommandNotice, DriverCodec, DriverEvent, DriverPrompt,
+    HolderStartCommand, InputKind, ModelDriver, ProtocolDriver, StartOptions, UNNAMED_SESSION_ID,
+    WrittenMessage,
 };
 use roamgate_conversation::reviewer::ReviewClass;
 use serde_json::{Value, json};
@@ -29,6 +36,23 @@ impl AcpFlavor for MakiFlavor {
     const ID_PREFIX: &'static str = "maki";
     const TOOL_INPUT_IN_UPDATES: bool = true;
     const SET_MODEL_METHOD: bool = false;
+    const REVIEWED_MODE: Option<&'static str> = Some(AUTO_MODE);
+    const LOCAL_MODES: &'static [(&'static str, &'static str)] = &[(AUTO_MODE, "build")];
+}
+
+/// Roamgate's automatic mode for maki ([`MakiFlavor::LOCAL_MODES`]).
+pub const AUTO_MODE: &str = "auto";
+
+/// The modes `/mode` switches between: maki's two and Roamgate's `auto`.
+pub const MODES: [&str; 3] = ["build", AUTO_MODE, "plan"];
+
+/// The mode a maki session starts in: `auto`, unless its TUI ran with
+/// `--yolo` (maki then asks nothing itself).
+pub fn start_mode(flags: &[String]) -> Option<String> {
+    let yolo = flags
+        .iter()
+        .any(|flag| flag == "--yolo" || flag == "--dangerously-skip-permissions");
+    (!yolo).then(|| AUTO_MODE.to_owned())
 }
 
 /// Stateful ACP JSON-RPC 2.0 codec for `maki acp`.
@@ -51,7 +75,7 @@ pub fn maki_capabilities() -> Value {
         "shellLines": "prelude",
         "backgroundTasks": false,
         "images": "base64",
-        "slashCommands": null,
+        "slashCommands": "maki",
         "models": true,
         "mcp": false,
         "backgroundTools": false,
@@ -86,6 +110,10 @@ impl ProtocolDriver for MakiProtocolDriver {
 
     fn start_command(&self, options: &StartOptions) -> HolderStartCommand {
         holder_start_command(options)
+    }
+
+    fn start_mode(&self, flags: &[String], _settings: Option<&str>) -> Option<String> {
+        start_mode(flags)
     }
 
     fn create_codec(&self) -> Box<dyn DriverCodec> {
@@ -131,6 +159,22 @@ impl ProtocolDriver for MakiProtocolDriver {
     /// ACP's `session/new` names the session.
     fn new_session_id(&self) -> String {
         UNNAMED_SESSION_ID.to_owned()
+    }
+
+    /// `/mode`: maki's modes and Roamgate's `auto`.
+    fn command<'a>(
+        &'a self,
+        text: &'a str,
+        context: &'a dyn CommandContext,
+    ) -> Option<BoxFuture<'a, CommandNotice>> {
+        let trimmed = js::trim(text);
+        let (name, arg) = match trimmed.split_once(char::is_whitespace) {
+            Some((name, arg)) => (name, arg.trim()),
+            None => (trimmed, ""),
+        };
+        (name.eq_ignore_ascii_case("/mode")).then(|| -> BoxFuture<'a, CommandNotice> {
+            Box::pin(acp::mode_command("Maki", &MODES, arg, context))
+        })
     }
 }
 
@@ -220,6 +264,64 @@ mod tests {
         ));
         assert!(end.iter().any(|e| e["kind"] == "result"));
         assert_eq!(codec.save()["tools"], json!({}));
+    }
+
+    #[test]
+    fn a_session_starts_in_roamgate_s_auto_on_maki_s_build_mode_unless_its_tui_ran_yolo() {
+        let flags =
+            |text: &str| -> Vec<String> { text.split_whitespace().map(str::to_owned).collect() };
+        let driver = MakiProtocolDriver;
+        assert_eq!(driver.start_mode(&[], None).as_deref(), Some("auto"));
+        assert_eq!(
+            driver.start_mode(&flags("-m a/b"), None).as_deref(),
+            Some("auto")
+        );
+        assert_eq!(driver.start_mode(&flags("--yolo"), None), None);
+        assert_eq!(
+            driver.start_mode(&flags("--dangerously-skip-permissions"), None),
+            None
+        );
+        let mut codec = MakiAcpCodec::default();
+        codec.hint(&CodecHints {
+            mode: Some("auto".into()),
+            ..Default::default()
+        });
+        codec.on_start(UNNAMED_SESSION_ID, "/w");
+        codec.line(&rpc("roamgate-acp-init", INIT));
+        codec.pending_writes();
+        codec.line(&rpc("roamgate-acp-new", READY));
+        // maki is in build already: nothing to set, the reviewer judges.
+        assert!(
+            codec
+                .pending_writes()
+                .iter()
+                .all(|line| !line.contains("session/set_mode"))
+        );
+        assert_eq!(codec.reviewed_mode().as_deref(), Some("auto"));
+    }
+
+    #[test]
+    fn mode_switches_maki_s_mode_auto_being_build_reviewed() {
+        let mut codec = running();
+        assert_eq!(codec.reviewed_mode(), None);
+        let mut params = roamgate_conversation::driver::Object::new();
+        params.insert("mode".into(), json!("auto"));
+        let line = codec.request("set_mode", &params, "r-1").unwrap();
+        let sent: Value = serde_json::from_str(&line[0]).unwrap();
+        assert_eq!(sent["method"], "session/set_mode");
+        assert_eq!(sent["params"]["modeId"], "build");
+        assert_eq!(codec.reviewed_mode().as_deref(), Some("auto"));
+        params.insert("mode".into(), json!("plan"));
+        let line = codec.request("set_mode", &params, "r-2").unwrap();
+        let sent: Value = serde_json::from_str(&line[0]).unwrap();
+        assert_eq!(sent["params"]["modeId"], "plan");
+        assert_eq!(codec.reviewed_mode(), None);
+        // The mode survives a reader after this one.
+        params.insert("mode".into(), json!("auto"));
+        codec.request("set_mode", &params, "r-3").unwrap();
+        let mut after = MakiAcpCodec::default();
+        after.restore(&codec.save());
+        assert_eq!(after.reviewed_mode().as_deref(), Some("auto"));
     }
 
     #[test]

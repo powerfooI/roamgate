@@ -43,6 +43,61 @@ pub trait AcpFlavor: Clone + std::fmt::Debug + Default + Send + 'static {
     /// How the model is switched: `session/set_model` (AGY's), else the
     /// `model` configuration option.
     const SET_MODEL_METHOD: bool = true;
+    /// Roamgate's own modes for an agent that has none of the kind, each
+    /// with the agent's mode it runs in (maki's `auto`: its `build` mode,
+    /// with what it asks reviewed first, [`Self::REVIEWED_MODE`]).
+    const LOCAL_MODES: &'static [(&'static str, &'static str)] = &[];
+}
+
+/// The agent's own mode a mode runs in ([`AcpFlavor::LOCAL_MODES`]).
+fn agent_mode<F: AcpFlavor>(mode: &str) -> &str {
+    F::LOCAL_MODES
+        .iter()
+        .find(|(local, _)| *local == mode)
+        .map_or(mode, |(_, agent)| agent)
+}
+
+/// `/mode <mode>` in a conversation: the session switched to one of
+/// `modes` (`session/set_mode`, through the codec's `set_mode` request),
+/// as `agent` names itself in the notice.
+pub async fn mode_command(
+    agent: &str,
+    modes: &[&str],
+    arg: &str,
+    context: &dyn crate::driver::CommandContext,
+) -> crate::driver::CommandNotice {
+    use crate::driver::CommandNotice;
+    if arg.is_empty() {
+        return CommandNotice {
+            ok: true,
+            text: format!("{agent} mode: use /mode <{}>.", modes.join("|")),
+        };
+    }
+    if !modes.contains(&arg) {
+        return CommandNotice {
+            ok: false,
+            text: format!(
+                "Unknown {agent} mode '{arg}'. Expected one of: {}.",
+                modes.join(", ")
+            ),
+        };
+    }
+    let mut params = Object::new();
+    params.insert("mode".into(), Value::String(arg.to_owned()));
+    let error = match context.control("set_mode", params).await {
+        None => Some(format!("{agent} did not answer in time")),
+        Some(answer) => answer.error.filter(|error| !error.is_empty()),
+    };
+    match error {
+        None => CommandNotice {
+            ok: true,
+            text: format!("{agent} mode set to {arg}."),
+        },
+        Some(error) => CommandNotice {
+            ok: false,
+            text: format!("Could not set {agent} mode to {arg}: {error}"),
+        },
+    }
 }
 
 /// What the pane holder starts for an ACP session: `program` (unless the
@@ -576,18 +631,23 @@ impl<F: AcpFlavor> AcpCodec<F> {
             .unwrap_or_default();
         if let Some(desired) = self.desired_mode.clone()
             && self.current_mode.as_deref() != Some(desired.as_str())
-            && (offered.is_empty() || offered.contains(&desired.as_str()))
         {
-            self.started_mode = self.current_mode.replace(desired.clone());
-            self.pending_out.push(line(json!({
-                "jsonrpc": "2.0",
-                "id": MODE_REQUEST_ID,
-                "method": "session/set_mode",
-                "params": {
-                    "sessionId": self.session_id,
-                    "modeId": desired,
-                },
-            })));
+            let target = agent_mode::<F>(&desired).to_owned();
+            if self.current_mode.as_deref() == Some(target.as_str()) {
+                // One of Roamgate's modes on the agent's mode it runs in.
+                self.current_mode = Some(desired);
+            } else if offered.is_empty() || offered.contains(&target.as_str()) {
+                self.started_mode = self.current_mode.replace(desired.clone());
+                self.pending_out.push(line(json!({
+                    "jsonrpc": "2.0",
+                    "id": MODE_REQUEST_ID,
+                    "method": "session/set_mode",
+                    "params": {
+                        "sessionId": self.session_id,
+                        "modeId": target,
+                    },
+                })));
+            }
         }
         self.session_ready = true;
         self.flush_buffered_prompts();
@@ -1293,7 +1353,7 @@ impl<F: AcpFlavor> DriverCodec for AcpCodec<F> {
                     "method": "session/set_mode",
                     "params": {
                         "sessionId": self.session_id,
-                        "modeId": mode,
+                        "modeId": agent_mode::<F>(mode),
                     },
                 }))])
             }

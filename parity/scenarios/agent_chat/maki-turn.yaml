@@ -132,7 +132,8 @@ server:
                         [
                           {
                             type: content,
-                            content: { type: text, text: "{{response_outcome}}" },
+                            content:
+                              { type: text, text: "{{response_outcome}}" },
                           },
                         ],
                       rawOutput: "Exit code: 0",
@@ -148,7 +149,8 @@ server:
                   update:
                     {
                       sessionUpdate: agent_message_chunk,
-                      content: { type: text, text: "Build green on {{model}}." },
+                      content:
+                        { type: text, text: "Build green on {{model}}." },
                     },
                 },
             }
@@ -188,7 +190,7 @@ steps:
         owner: conversation,
         agent: maki,
         capabilities:
-          { slashCommands: null, rewind: null, models: true, steer: false },
+          { slashCommands: maki, rewind: null, models: true, steer: false },
       }
   - call: agent_chat.send
     params: { pane_id: p1, text: check the build, uuid: u-1 }
@@ -211,17 +213,7 @@ steps:
     until: { prompts: [{ tool: bash }] }
     within_ms: 20000
     reply:
-      {
-        prompts:
-          [
-            {
-              paneId: p1,
-              agent: Maki,
-              tool: bash,
-              canAlways: true,
-            },
-          ],
-      }
+      { prompts: [{ paneId: p1, agent: Maki, tool: bash, canAlways: true }] }
     save: { permission: /result/prompts/0/id }
   - call: review.prompt.answer
     params: { id: "${permission}", answer: always }
@@ -287,7 +279,11 @@ steps:
     within_ms: 30000
     reply: { ok: true, owner: terminal, session_id: ChvTuiSession000000001 }
   - fake_calls:
-      { program: maki, argv_match: "^--no-jit acp -m igalia/kimi-k3$", count: 1 }
+      {
+        program: maki,
+        argv_match: "^--no-jit acp -m igalia/kimi-k3$",
+        count: 1,
+      }
   - fake_calls:
       {
         program: maki,
