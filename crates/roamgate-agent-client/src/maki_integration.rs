@@ -347,18 +347,20 @@ pub fn install_changes(files: &Files, home: &Path) -> Result<Vec<Change>, String
 /// The changes that take it out again: only what it wrote.
 pub fn uninstall_changes(files: &Files) -> Vec<Change> {
     let mut changes = Vec::new();
+    // A file left with nothing in it goes, as install made it.
+    let kept = |text: String| (!text.trim().is_empty()).then_some(text);
     if let Some(new) = without_server(files.mcp.as_deref()) {
         changes.push(Change {
             file: MCP_FILE,
             old: files.mcp.clone(),
-            new: Some(new),
+            new: kept(new),
         });
     }
     if let Some(new) = without_permission(files.permissions.as_deref()) {
         changes.push(Change {
             file: PERMISSIONS_FILE,
             old: files.permissions.clone(),
-            new: Some(new),
+            new: kept(new),
         });
     }
     // The skill only while it is Roamgate's (any version of it).
@@ -377,7 +379,7 @@ pub fn uninstall_changes(files: &Files) -> Vec<Change> {
         changes.push(Change {
             file: RULES_FILE,
             old: files.rules.clone(),
-            new: (!new.trim().is_empty()).then_some(new),
+            new: kept(new),
         });
     }
     changes
@@ -589,7 +591,7 @@ mod tests {
         assert_eq!(
             after,
             [
-                (MCP_FILE, Some("")),
+                (MCP_FILE, None),
                 (PERMISSIONS_FILE, Some("[bash]\nallow = [\"ls *\"]\n")),
                 (SKILL_FILE, None),
                 (RULES_FILE, Some("Mine.\n")),

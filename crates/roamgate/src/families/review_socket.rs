@@ -562,9 +562,13 @@ pub async fn maki_integration_call(
                 }),
                 None => match std::fs::read_to_string(&path).ok() == change.old {
                     true => std::fs::remove_file(&path).map(|()| {
-                        // The skill's folder, once empty.
-                        if let Some(parent) = path.parent() {
-                            let _ = std::fs::remove_dir(parent);
+                        // The folders it made (the skill's), once empty.
+                        let mut parent = path.parent();
+                        while let Some(folder) = parent.filter(|folder| *folder != dir.as_path()) {
+                            if std::fs::remove_dir(folder).is_err() {
+                                break;
+                            }
+                            parent = folder.parent();
                         }
                         true
                     }),
