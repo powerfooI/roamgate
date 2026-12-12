@@ -14,7 +14,10 @@
 //!   `{{user_text}}`, `{{model}}`, `{{effort}}`, `{{approval}}` (the
 //!   turn's or the thread's approval policy), `{{decision}}` (the last
 //!   answer's `decision`, as JSON text when not a string) and
-//!   `{{mcp_servers}}` (the thread's `config`, as JSON) are filled in;
+//!   `{{mcp_servers}}` (the thread's `config`, as JSON) and
+//!   `{{session_history}}` (the messages of the thread's rollout,
+//!   [`super::sessions`]) are filled in; with `persist: true` each turn
+//!   (its text, its agent messages) is appended to that rollout;
 //!   except `{"$await_response": true}` (waits for the answer to a
 //!   request the turn made), `{"$await_interrupt": true}` (waits for
 //!   `turn/interrupt`) and `{"$delay_ms": n}`.
@@ -293,6 +296,9 @@ fn serve(script: &Script, args: &[String]) -> i32 {
                     &json!({"method": "turn/started", "params": {"threadId": thread, "turn": {"id": turn_id, "status": "inProgress"}}}),
                 );
                 let text = text_of(&message);
+                let cwd = std::env::current_dir().unwrap_or_default();
+                let history = super::sessions::history("codex", &thread, &cwd);
+                let mut said = String::new();
                 let mut interrupted = false;
                 for entry in &turn {
                     if let Some(delay) = entry.get("$delay_ms").and_then(Value::as_u64) {
@@ -335,8 +341,21 @@ fn serve(script: &Script, args: &[String]) -> i32 {
                         ("approval", approval.as_str()),
                         ("decision", decision.as_str()),
                         ("mcp_servers", config_text.as_str()),
+                        ("session_history", history.as_str()),
                     ];
-                    write(&mut out, &fill(entry, &vars));
+                    let line = fill(entry, &vars);
+                    if line.pointer("/params/item/type").and_then(Value::as_str)
+                        == Some("agentMessage")
+                        && line.get("method").and_then(Value::as_str) == Some("item/completed")
+                        && let Some(chunk) =
+                            line.pointer("/params/item/text").and_then(Value::as_str)
+                    {
+                        said.push_str(chunk);
+                    }
+                    write(&mut out, &line);
+                }
+                if extra("persist") == Some(&Value::Bool(true)) {
+                    super::sessions::append("codex", &thread, &cwd, &text, &said);
                 }
                 let status = if interrupted {
                     "interrupted"

@@ -6,6 +6,26 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.123
+
+inventory: ff2ab38ce8611d0b35ea7617e1955ba5dc8cf9d30c15a2008d00ba497d18ae6e
+
+A switch of agents converts the conversation instead of summarizing it.
+
+- storage `file:converted-agent-session`: at `agent_chat.switch_agent`,
+  the outgoing agent's whole transcript is written as a new session of
+  the incoming agent's own (Claude's JSONL, maki's JSONL, AGY's SQLite;
+  Codex's rollout ready for its driver), which it resumes; its first
+  message is a short `roamgate-continuation` note (where the history
+  comes from, the jobs Roamgate runs, the calls a switch cut off, what
+  was left out for length). Without a writer or a transcript, or when
+  the write fails, the history goes as the continuation message as
+  before; so does it when the agent opens another session instead of
+  the written one. The reply's `from_seq` is 1 and `reused_session`
+  false for a converted session. Family: conversation.
+- vectors `vectors/session-convert.json`: the writers' golden files, read
+  by roamgate-agents.
+
 ## 1.122
 
 inventory: 2a8293a45ceeb00b99d12f6aadacdab8fe2afa5b6384579815861848640838f1

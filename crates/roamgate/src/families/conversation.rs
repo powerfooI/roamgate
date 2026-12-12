@@ -761,6 +761,96 @@ async fn write_home_file(
     }
 }
 
+/// The most a converted session may weigh.
+const SESSION_FILE_LIMIT: usize = 256 * 1024 * 1024;
+/// How long writing it may take.
+const SESSION_FILE_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Writes a new session of `agent`'s, Roamgate's conversion of a
+/// conversation, at `path` under the agent's sessions root on the
+/// connection's host (where `env`, its start's profile, puts it), private
+/// (0600) and never over an existing file: the path written.
+async fn write_session_file(
+    ssh: Option<&SshArgv>,
+    agent: &str,
+    env: &[(String, String)],
+    path: &str,
+    bytes: Vec<u8>,
+) -> Result<String, String> {
+    if path.starts_with('/') || path.split('/').any(|part| part == ".." || part.is_empty()) {
+        return Err("invalid session path".to_owned());
+    }
+    if bytes.len() > SESSION_FILE_LIMIT {
+        return Err("the session is too large".to_owned());
+    }
+    match ssh {
+        None => {
+            let mut agent_env = roamgate_agents::files::AgentEnv::from_process();
+            for (key, value) in env {
+                if key == "HOME" {
+                    agent_env.home = PathBuf::from(value);
+                }
+                agent_env.vars.insert(key.clone(), value.clone());
+            }
+            let root = roamgate_agents::session_convert::local_root(agent, &agent_env)
+                .ok_or_else(|| format!("no sessions root for {agent}"))?;
+            let file = root.join(path);
+            let parent = file
+                .parent()
+                .ok_or_else(|| "missing parent directory".to_owned())?
+                .to_path_buf();
+            let write = async {
+                tokio::fs::create_dir_all(&parent)
+                    .await
+                    .map_err(|error| error.to_string())?;
+                let target = file.clone();
+                tokio::task::spawn_blocking(move || {
+                    use std::io::Write;
+                    let mut options = std::fs::OpenOptions::new();
+                    options.write(true).create_new(true);
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::OpenOptionsExt;
+                        options.mode(0o600);
+                    }
+                    let mut out = options.open(&target)?;
+                    out.write_all(&bytes)?;
+                    out.sync_all()
+                })
+                .await
+                .map_err(|error| error.to_string())?
+                .map_err(|error| error.to_string())
+            };
+            tokio::time::timeout(SESSION_FILE_TIMEOUT, write)
+                .await
+                .map_err(|_| "writing the session timed out".to_owned())??;
+            Ok(file.to_string_lossy().into_owned())
+        }
+        Some(ssh) => {
+            let root = roamgate_agents::session_convert::shell_root(agent)
+                .ok_or_else(|| format!("no sessions root for {agent}"))?;
+            let exports: String = env
+                .iter()
+                .filter(|(key, _)| {
+                    !key.is_empty() && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                })
+                .map(|(key, value)| format!("{key}={}; export {key}; ", sh_quote(value)))
+                .collect();
+            let command = format!(
+                "{exports}f={root}/{}; [ ! -e \"$f\" ] && mkdir -p \"$(dirname \"$f\")\" && (umask 077; cat > \"$f.rg-tmp\") && mv \"$f.rg-tmp\" \"$f\" && printf '%s' \"$f\"",
+                sh_quote(path)
+            );
+            let (code, out) =
+                run_argv_input(ssh.argv(&command), Some(bytes), SESSION_FILE_TIMEOUT).await?;
+            if code == 0 {
+                Ok(String::from_utf8_lossy(&out).into_owned())
+            } else {
+                Err(format!("remote write exited with {code}"))
+            }
+        }
+    }
+}
+
 async fn build_connection(
     cx: &FamilyContext,
     connection_id: Option<&str>,
@@ -1090,6 +1180,29 @@ async fn build_connection(
                         .get("text")
                         .and_then(Value::as_str)
                         .map(str::to_owned))
+                })
+            },
+        ));
+    }
+    {
+        let readers = readers.clone();
+        options.read_conversation = Some(Arc::new(move |pane: String| {
+            let readers = readers.clone();
+            Box::pin(async move {
+                readers
+                    .read_conversation(&json!({"pane_id": pane}))
+                    .await
+                    .map_err(|error| error.message)
+            })
+        }));
+    }
+    {
+        let ssh = ssh_argv.clone();
+        options.write_session = Some(Arc::new(
+            move |agent: String, env: Vec<(String, String)>, path: String, bytes: Vec<u8>| {
+                let ssh = ssh.clone();
+                Box::pin(async move {
+                    write_session_file(ssh.as_deref(), &agent, &env, &path, bytes).await
                 })
             },
         ));

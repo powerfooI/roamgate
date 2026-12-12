@@ -3483,18 +3483,38 @@ writer at a time, each step saved before the next (the lease says it in
 outgoing agent's turn is interrupted, its queue kept, its process stopped
 (`quiescing`); its native session is marked as having seen every event, or
 as not to be resumed when its turn would not end, and the `!` lines'
-state is recorded (`checkpointed`); the lease names the incoming agent and a
-native session, the switch event is recorded, and the incoming agent's
-first message is a `<roamgate-continuation>` block (a one-line notice in
-the chat) with the first request, the `!` lines, what was cut off and the
-events its native session has not seen: all of them for a new one, those
-since it last ran for its earlier session, resumed; the earlier messages
-come first unless that session is the one they were read from. Within its
-budget (32,000 characters), the latest events go in whole (half of it
-when there are earlier messages too), then the latest earlier messages in
-full, the user's requests before them one line each, and the count left
-out with the native session that holds them; the switch logs what it
-carried (`bytes`, `prior_messages`, `prior_condensed`)
+state is recorded (`checkpointed`). The conversation is then converted
+(`roamgate_agents::session_convert`): the outgoing agent's whole
+transcript, read as its ATIF trajectory (user and assistant messages, tool
+calls with their results, a Claude user message's images; no thinking,
+which is signed for its model), is made fit for any agent (it starts with
+the user and ends with the assistant, roles alternate, every call has a
+result, ids and tool names are what every API takes, a tool output keeps
+its first 12,000 and last 4,000 characters) and written on the pane's host
+as a new session of the incoming agent's own, under its start's profile's
+directories, never over a file: Claude's JSONL (`--resume`), maki's JSONL
+and AGY's SQLite database (`session/load`), and Codex's rollout, ready for
+its driver. Past the incoming agent's budget (400,000 characters for
+Claude and maki, 600,000 for AGY and Codex) its oldest exchanges are left
+out. The lease names the incoming agent and that session, the switch event
+is recorded, and the incoming agent's first message is a short
+`<roamgate-continuation>` block (a one-line notice in the chat): where the
+history comes from, the `!` lines, what a switch cut off, and the user's
+requests of the exchanges left out with the session that holds them; the
+switch logs what it wrote (`converted`, `path`, `turns`, `left_out`).
+Should the agent open another session than the written one (it could not
+load it), the history follows as the message below. Without a writer for
+the agent or a transcript, or when the read or the write fails, the first
+message carries the history itself: the first request, the `!` lines,
+what was cut off and the events its native session has not seen: all of
+them for a new one, those since it last ran for its earlier session,
+resumed; the earlier messages come first unless that session is the one
+they were read from. Within its budget (32,000 characters), the latest
+events go in whole (half of it when there are earlier messages too), then
+the latest earlier messages in full, the user's requests before them one
+line each, and the count left out with the native session that holds
+them; the switch logs what it carried (`bytes`, `prior_messages`,
+`prior_condensed`)
 (`starting_replacement`); then the messages sent meanwhile follow, once,
 and browsers get `backend_switched` with the new agent's capabilities. The
 lease keeps each agent's terminal flags apart (`agent_terminal_args`). The

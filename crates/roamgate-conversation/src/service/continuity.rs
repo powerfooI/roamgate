@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 
 use crate::continuity::{
     BootstrapOptions, CanonicalEventKind, ExternalJob, PriorMessage, QueuedHandoffMessage,
-    Recovery, export_bootstrap,
+    Recovery, WorkSession, conversion_note, export_bootstrap,
 };
 use crate::holder::hold_reply;
 use crate::shared::{Obj, lease_str};
@@ -28,8 +28,34 @@ const SWITCH_INTERRUPT_WAIT_MS: u64 = 3000;
 /// history from before its work session.
 const PRIOR_HISTORY_READ_MS: u64 = 10_000;
 
+/// How long a switch waits for the whole transcript it converts.
+const CONVERSION_READ_MS: u64 = 20_000;
+/// How long writing the converted session on the pane's host may take.
+const CONVERSION_WRITE_MS: u64 = 30_000;
+
 /// A pane's running tool calls: id to (name, input summary).
 type RunningTools = HashMap<String, (String, String)>;
+
+/// The incoming agent's session a switch wrote from the conversation.
+struct Conversion {
+    session_id: String,
+    /// Its first message: where the history comes from, and what the
+    /// session cannot hold.
+    note: String,
+    turns: usize,
+    left_out: usize,
+    path: String,
+    source_agent: String,
+}
+
+/// A converted session the incoming agent was started on, until its
+/// first turn ends: should the agent open another one instead (it could
+/// not load the one written), the history goes to it as a message.
+struct PendingConversion {
+    session_id: String,
+    fallback_text: String,
+    fallback_images: Vec<String>,
+}
 
 #[derive(Default)]
 pub(crate) struct ContinuityRuntime {
@@ -39,6 +65,8 @@ pub(crate) struct ContinuityRuntime {
     /// The images of messages sent, by id, until the agent has them (its
     /// replay counts them only).
     images: Mutex<HashMap<String, Vec<String>>>,
+    /// Each pane's converted session, until its first turn ends.
+    conversions: Mutex<HashMap<String, PendingConversion>>,
 }
 
 fn summarize(value: Option<&Value>, max_chars: usize) -> String {
@@ -282,7 +310,17 @@ impl Inner {
                     Some(format!("tool:{tool_id}")),
                 );
             }
+            "session" => self.check_conversion_loaded(
+                pane_id,
+                sv(event.get("session_id")),
+                sv(event.get("previous")),
+            ),
             "result" => {
+                self.continuity_rt
+                    .conversions
+                    .lock()
+                    .unwrap()
+                    .remove(pane_id);
                 let text = sv(event.get("text"));
                 if event.get("is_error") == Some(&Value::Bool(true)) || text.trim().is_empty() {
                     return;
@@ -304,6 +342,146 @@ impl Inner {
             }
             _ => {}
         }
+    }
+
+    /// The conversation written as a new session of `target_agent`'s on
+    /// the pane's host (the outgoing agent's whole transcript, converted
+    /// by [`roamgate_agents::session_convert`]), with the note its first
+    /// message is; None when it cannot be (no writer for the agent, no
+    /// transcript, a failed read or write: logged), and the switch tells
+    /// the history in a message instead.
+    async fn convert_for_switch(
+        &self,
+        pane_id: &str,
+        snapshot: &WorkSession,
+        target_agent: &str,
+    ) -> Option<Conversion> {
+        use roamgate_agents::session_convert::{WriteContext, convert, writer};
+        let writer = writer(target_agent)?;
+        let (Some(read), Some(write)) = (
+            self.options.read_conversation.clone(),
+            self.options.write_session.clone(),
+        ) else {
+            return None;
+        };
+        let lease = self.lease(pane_id)?;
+        let source_session = lease_str(&lease, "session_id").unwrap_or("").to_owned();
+        let cwd = lease_str(&lease, "cwd").unwrap_or("").to_owned();
+        let not_converted = |why: String| {
+            self.log(
+                "the conversation was not converted for the switch; it goes as a message",
+                json!({"pane": pane_id, "to": target_agent, "why": why}),
+            );
+        };
+        let read = tokio::time::timeout(
+            std::time::Duration::from_millis(CONVERSION_READ_MS),
+            read(pane_id.to_owned()),
+        )
+        .await;
+        let (source_agent, transcript) = match read {
+            Ok(Ok(Some(found))) => found,
+            Ok(Ok(None)) => {
+                not_converted("no transcript".into());
+                return None;
+            }
+            Ok(Err(error)) => {
+                not_converted(error);
+                return None;
+            }
+            Err(_) => {
+                not_converted("the transcript took too long to read".into());
+                return None;
+            }
+        };
+        if transcript.turns.is_empty() {
+            not_converted("the transcript has no messages".into());
+            return None;
+        }
+        let now = self.now();
+        let session_id = writer.new_session_id(now);
+        let env = self
+            .command_of_for(&session_id, target_agent)
+            .ok()
+            .flatten()
+            .map(|command| command.env)
+            .unwrap_or_default();
+        let ctx = WriteContext {
+            session_id: session_id.clone(),
+            cwd,
+            now_ms: now,
+            model: None,
+        };
+        let native = match convert(target_agent, transcript, &ctx)? {
+            Ok(native) => native,
+            Err(error) => {
+                not_converted(error);
+                return None;
+            }
+        };
+        let written = tokio::time::timeout(
+            std::time::Duration::from_millis(CONVERSION_WRITE_MS),
+            write(
+                target_agent.to_owned(),
+                env,
+                native.relative_path.clone(),
+                native.bytes,
+            ),
+        )
+        .await;
+        let path = match written {
+            Ok(Ok(path)) => path,
+            Ok(Err(error)) => {
+                not_converted(error);
+                return None;
+            }
+            Err(_) => {
+                not_converted("writing the session took too long".into());
+                return None;
+            }
+        };
+        let note = conversion_note(snapshot, &native.left_out, (&source_agent, &source_session));
+        Some(Conversion {
+            session_id,
+            note,
+            turns: native.turns,
+            left_out: native.left_out.len(),
+            path,
+            source_agent,
+        })
+    }
+
+    /// The agent of a pane started on a converted session named another
+    /// one (`session_id`, it opened a new session instead of loading
+    /// `previous`): the history goes to it as a message, as when nothing
+    /// is converted.
+    fn check_conversion_loaded(&self, pane_id: &str, session_id: &str, previous: &str) {
+        let pending = {
+            let mut conversions = self.continuity_rt.conversions.lock().unwrap();
+            match conversions.get(pane_id) {
+                Some(pending)
+                    if pending.session_id == previous && pending.session_id != session_id =>
+                {
+                    conversions.remove(pane_id)
+                }
+                _ => None,
+            }
+        };
+        let Some(pending) = pending else {
+            return;
+        };
+        self.log(
+            "the agent did not load the converted session; the history goes as a message",
+            json!({"pane": pane_id, "written": pending.session_id, "opened": session_id}),
+        );
+        let Some(session) = self.session(pane_id) else {
+            return;
+        };
+        let id = format!("{BOOTSTRAP_PREFIX}{}", &random_uuid()[..8]);
+        tokio::spawn(async move {
+            let _ = session
+                .send(&pending.fallback_text, pending.fallback_images, Some(id))
+                .await;
+        });
     }
 
     /// Keeps a message sent while the pane's agent is being switched, for
@@ -589,21 +767,32 @@ impl Inner {
                 ..BootstrapOptions::default()
             },
         );
-        let native = bootstrap
-            .reused_native_session_id
-            .clone()
-            .unwrap_or_else(|| {
-                self.options
-                    .drivers
-                    .of(Some(target_agent))
-                    .protocol
-                    .new_session_id()
-            });
+        // The history as the incoming agent's own session, where it can
+        // be written: it resumes that, told only what it cannot hold.
+        let conversion = self
+            .convert_for_switch(pane_id, &snapshot, target_agent)
+            .await;
+        let (native, reused_execution) = match &conversion {
+            Some(conversion) => (conversion.session_id.clone(), None),
+            None => (
+                bootstrap
+                    .reused_native_session_id
+                    .clone()
+                    .unwrap_or_else(|| {
+                        self.options
+                            .drivers
+                            .of(Some(target_agent))
+                            .protocol
+                            .new_session_id()
+                    }),
+                bootstrap.reused_execution_id.clone(),
+            ),
+        };
         if let Err(error) = self.continuity.begin_starting_replacement(
             &ws,
             generation,
             &native,
-            bootstrap.reused_execution_id.as_deref(),
+            reused_execution.as_deref(),
         ) {
             let queued = self.continuity.abort_switch(&ws, generation);
             self.set_lease_handoff_phase(pane_id, None);
@@ -651,14 +840,38 @@ impl Inner {
             }
         };
         let bootstrap_id = format!("{BOOTSTRAP_PREFIX}{}", &random_uuid()[..8]);
+        let (first_text, first_images) = match &conversion {
+            Some(conversion) => {
+                // Should the agent not load it, the history as a message.
+                let fallback = export_bootstrap(
+                    &snapshot,
+                    target_agent,
+                    &BootstrapOptions {
+                        force_fresh_native_session: true,
+                        ..BootstrapOptions::default()
+                    },
+                );
+                self.continuity_rt.conversions.lock().unwrap().insert(
+                    pane_id.to_owned(),
+                    PendingConversion {
+                        session_id: conversion.session_id.clone(),
+                        fallback_text: fallback.prompt_text,
+                        fallback_images: fallback.images,
+                    },
+                );
+                (conversion.note.clone(), Vec::new())
+            }
+            None => (bootstrap.prompt_text.clone(), bootstrap.images.clone()),
+        };
         if let Err(error) = replacement
-            .send(
-                &bootstrap.prompt_text,
-                bootstrap.images.clone(),
-                Some(bootstrap_id),
-            )
+            .send(&first_text, first_images, Some(bootstrap_id))
             .await
         {
+            self.continuity_rt
+                .conversions
+                .lock()
+                .unwrap()
+                .remove(pane_id);
             self.sessions.lock().unwrap().remove(pane_id);
             replacement.dispose(false);
             self.roll_back_switch(pane_id, &ws, generation, previous);
@@ -698,23 +911,46 @@ impl Inner {
         // first message: none for an agent that names its own sessions,
         // which it may do before this answers (the state says it then).
         let session_id = (native != crate::driver::UNNAMED_SESSION_ID).then_some(native);
-        let reused = bootstrap.reused_execution_id.is_some();
-        self.log(
-            "conversation moved to another agent",
-            json!({
-                "pane": pane_id,
-                "from": from_agent,
-                "to": target_agent,
-                "reason": reason,
-                "from_seq": bootstrap.from_seq,
-                "through_seq": bootstrap.through_seq,
-                "reused": reused,
-                "bytes": bootstrap.prompt_text.len(),
-                "compacted": bootstrap.compacted,
-                "prior_messages": bootstrap.prior_messages,
-                "prior_condensed": bootstrap.prior_condensed,
-            }),
-        );
+        let reused = reused_execution.is_some();
+        let (from_seq, through_seq) = match &conversion {
+            Some(_) => (1, bootstrap.through_seq),
+            None => (bootstrap.from_seq, bootstrap.through_seq),
+        };
+        match &conversion {
+            Some(conversion) => self.log(
+                "conversation moved to another agent",
+                json!({
+                    "pane": pane_id,
+                    "from": from_agent,
+                    "to": target_agent,
+                    "reason": reason,
+                    "converted": true,
+                    "source": conversion.source_agent,
+                    "path": conversion.path,
+                    "turns": conversion.turns,
+                    "left_out": conversion.left_out,
+                    "bytes": conversion.note.len(),
+                    "through_seq": through_seq,
+                }),
+            ),
+            None => self.log(
+                "conversation moved to another agent",
+                json!({
+                    "pane": pane_id,
+                    "from": from_agent,
+                    "to": target_agent,
+                    "reason": reason,
+                    "converted": false,
+                    "from_seq": from_seq,
+                    "through_seq": through_seq,
+                    "reused": reused,
+                    "bytes": bootstrap.prompt_text.len(),
+                    "compacted": bootstrap.compacted,
+                    "prior_messages": bootstrap.prior_messages,
+                    "prior_condensed": bootstrap.prior_condensed,
+                }),
+            ),
+        }
         self.emit_lease(pane_id);
         self.emit(
             pane_id,
@@ -737,8 +973,8 @@ impl Inner {
             "agent": target_agent,
             "session_id": session_id,
             "checkpoint_version": updated.checkpoint.version,
-            "from_seq": bootstrap.from_seq,
-            "through_seq": bootstrap.through_seq,
+            "from_seq": from_seq,
+            "through_seq": through_seq,
             "reused_session": reused,
         })
     }

@@ -264,27 +264,7 @@ pub fn export_bootstrap(
     if let Some(goal) = session.goal() {
         out.push_str(&format!("First request: {}\n", truncate(goal, 400)));
     }
-    let jobs = &session.checkpoint.running_jobs;
-    if !jobs.is_empty() {
-        out.push_str("\nJobs Roamgate runs outside the agent (read their results, do not start them again):\n");
-        for job in jobs {
-            out.push_str(&format!("- {} ({}): {}", job.label, job.kind, job.status));
-            if let Some(code) = job.exit_code {
-                out.push_str(&format!(", exit {code}"));
-            }
-            if let Some(tail) = job.output_tail.as_deref().filter(|t| !t.is_empty()) {
-                out.push_str(&format!(", output ends: {}", tail.replace('\n', " ")));
-            }
-            out.push('\n');
-        }
-    }
-    let uncertain: Vec<&str> = session.uncertain_actions().collect();
-    if !uncertain.is_empty() {
-        out.push_str("\nCut off by a switch, outcome unknown (check before doing them again):\n");
-        for action in uncertain {
-            out.push_str(&format!("- {action}\n"));
-        }
-    }
+    push_jobs_and_uncertain(session, &mut out);
 
     let formatted: Vec<(u64, String, &[String])> = missing
         .iter()
@@ -360,22 +340,7 @@ pub fn export_bootstrap(
             }
         }
     }
-    // The history's own text never closes the block.
-    let out = out
-        .replace(
-            &format!("<{CONTINUATION_TAG}"),
-            &format!("&lt;{CONTINUATION_TAG}"),
-        )
-        .replace(
-            &format!("</{CONTINUATION_TAG}"),
-            &format!("&lt;/{CONTINUATION_TAG}"),
-        );
-    let from = &session.active_agent;
-    let prompt_text = format!(
-        "<{CONTINUATION_TAG} from=\"{from}\" from-name=\"{}\">\n{}</{CONTINUATION_TAG}>",
-        agent_label(from),
-        out
-    );
+    let prompt_text = continuation_block(&session.active_agent, &out);
 
     BootstrapPackage {
         prompt_text,
@@ -392,6 +357,113 @@ pub fn export_bootstrap(
         prior_messages,
         prior_condensed,
     }
+}
+
+/// The jobs Roamgate runs outside the agent and the tool calls a switch
+/// cut off, where the incoming agent is told them.
+fn push_jobs_and_uncertain(session: &WorkSession, out: &mut String) {
+    let jobs = &session.checkpoint.running_jobs;
+    if !jobs.is_empty() {
+        out.push_str("\nJobs Roamgate runs outside the agent (read their results, do not start them again):\n");
+        for job in jobs {
+            out.push_str(&format!("- {} ({}): {}", job.label, job.kind, job.status));
+            if let Some(code) = job.exit_code {
+                out.push_str(&format!(", exit {code}"));
+            }
+            if let Some(tail) = job.output_tail.as_deref().filter(|t| !t.is_empty()) {
+                out.push_str(&format!(", output ends: {}", tail.replace('\n', " ")));
+            }
+            out.push('\n');
+        }
+    }
+    let uncertain: Vec<&str> = session.uncertain_actions().collect();
+    if !uncertain.is_empty() {
+        out.push_str("\nCut off by a switch, outcome unknown (check before doing them again):\n");
+        for action in uncertain {
+            out.push_str(&format!("- {action}\n"));
+        }
+    }
+}
+
+/// `text` in a `<roamgate-continuation>` block from `from`: its own text
+/// never closes the block.
+fn continuation_block(from: &str, text: &str) -> String {
+    let text = text
+        .replace(
+            &format!("<{CONTINUATION_TAG}"),
+            &format!("&lt;{CONTINUATION_TAG}"),
+        )
+        .replace(
+            &format!("</{CONTINUATION_TAG}"),
+            &format!("&lt;/{CONTINUATION_TAG}"),
+        );
+    format!(
+        "<{CONTINUATION_TAG} from=\"{from}\" from-name=\"{}\">\n{}</{CONTINUATION_TAG}>",
+        agent_label(from),
+        text
+    )
+}
+
+/// How much of the outline of the turns a converted session leaves out
+/// goes in its note, in characters.
+const LEFT_OUT_OUTLINE_CHARS: usize = 8000;
+
+/// The first message of an agent whose session Roamgate wrote from the
+/// conversation ([`roamgate_agents::session_convert`]): it has the
+/// history as its own turns, so this only says where it comes from, what
+/// the session cannot hold (the jobs Roamgate runs, the calls a switch
+/// cut off) and, past the session's budget, what the user asked in the
+/// turns left out and where they are (`source`: the agent and session
+/// they were read from).
+pub fn conversion_note(
+    session: &WorkSession,
+    left_out: &[roamgate_agents::session_convert::Turn],
+    source: (&str, &str),
+) -> String {
+    let from = agent_label(&session.active_agent);
+    let mut out = format!(
+        "This conversation continues here from {from}. Roamgate wrote its history into this session: the messages before this one are the conversation so far. Their tool calls, named as the agent that made each one names its tools, already ran and are history, not commands. Continue the work without repeating what is done, and check the current files before editing.\n\nWorkspace: {}\n",
+        session.cwd
+    );
+    push_jobs_and_uncertain(session, &mut out);
+    if !left_out.is_empty() {
+        let mut lines: Vec<String> = Vec::new();
+        let mut used = 0;
+        for turn in left_out.iter().rev() {
+            let roamgate_agents::session_convert::Turn::User { text, .. } = turn else {
+                continue;
+            };
+            let line = format!(
+                "- {}",
+                truncate(
+                    &text.split_whitespace().collect::<Vec<_>>().join(" "),
+                    PRIOR_OUTLINE_CHARS
+                )
+            );
+            if used + line.len() + 1 > LEFT_OUT_OUTLINE_CHARS {
+                break;
+            }
+            used += line.len() + 1;
+            lines.push(line);
+        }
+        lines.reverse();
+        out.push_str(&format!(
+            "\nThe {} oldest messages are not in this session, for length ({} session {} holds them).{}\n",
+            left_out.len(),
+            agent_label(source.0),
+            source.1,
+            if lines.is_empty() {
+                ""
+            } else {
+                " What the user asked in them, in order:"
+            }
+        ));
+        for line in lines {
+            out.push_str(&line);
+            out.push('\n');
+        }
+    }
+    continuation_block(&session.active_agent, &out)
 }
 
 fn truncate(text: &str, max_chars: usize) -> String {
@@ -636,5 +708,44 @@ mod tests {
         assert!(text.contains("Claude: message 119 "));
         assert!(text.contains("earlier messages are not given in full; that session holds them.) What the user asked in them, in order:\n- message "));
         assert!(text.len() < 8000 + 2000);
+    }
+
+    #[test]
+    fn a_converted_session_s_note_says_only_what_the_session_cannot_hold() {
+        use roamgate_agents::session_convert::Turn;
+        let clock = VirtualClock::new();
+        let store = WorkSessionStore::new("local", None, None, clock.shared());
+        let id = store.create("w1:p1", "claude", "claude-1", "/repo");
+        say(&store, &id, "user", "Use tabs");
+        let generation = store.begin_quiescing(&id, "agy", "manual").unwrap();
+        let snapshot = store
+            .mark_checkpointed(&id, generation, true, vec![])
+            .unwrap();
+        let left_out = vec![
+            Turn::User {
+                text: "Plan the\nfeature".into(),
+                images: vec![],
+                images_left_out: 0,
+                at: None,
+            },
+            Turn::Assistant {
+                text: "Planned".into(),
+                calls: vec![],
+                model: None,
+                at: None,
+            },
+        ];
+        let note = conversion_note(&snapshot, &left_out, ("claude", "claude-1"));
+        assert!(note.starts_with(
+            "<roamgate-continuation from=\"claude\" from-name=\"Claude\">\nThis conversation continues here from Claude. Roamgate wrote its history into this session"
+        ));
+        assert!(note.contains("Workspace: /repo\n"));
+        assert!(note.contains("The 2 oldest messages are not in this session, for length (Claude session claude-1 holds them). What the user asked in them, in order:\n- Plan the feature\n"));
+        // The history itself is the session's, not the note's.
+        assert!(!note.contains("Use tabs"));
+        assert!(note.ends_with("</roamgate-continuation>"));
+        assert!(
+            !conversion_note(&snapshot, &[], ("claude", "claude-1")).contains("oldest messages")
+        );
     }
 }

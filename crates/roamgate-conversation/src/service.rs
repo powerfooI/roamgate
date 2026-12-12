@@ -72,6 +72,32 @@ pub type PaneTranscript =
 /// transcript of a pane's session as its lease names it; None: none found.
 pub type PaneMessages =
     Arc<dyn Fn(String) -> BoxFuture<'static, Result<Option<Vec<Value>>, String>> + Send + Sync>;
+/// The conversation of a pane's session as its whole transcript tells it
+/// (the lease's agent and session): its agent and turns; None: no
+/// transcript.
+pub type PaneConversation = Arc<
+    dyn Fn(
+            String,
+        ) -> BoxFuture<
+            'static,
+            Result<Option<(String, roamgate_agents::session_convert::Transcript)>, String>,
+        > + Send
+        + Sync,
+>;
+/// Writes a converted session on the pane's host, new (an agent's
+/// session Roamgate made, [`roamgate_agents::session_convert`]): the
+/// agent, the environment its start sets (a profile's), the file under
+/// the agent's sessions root and its bytes; the path written.
+pub type WriteSession = Arc<
+    dyn Fn(
+            String,
+            Vec<(String, String)>,
+            String,
+            Vec<u8>,
+        ) -> BoxFuture<'static, Result<String, String>>
+        + Send
+        + Sync,
+>;
 /// The sessions an agent kept for a working directory on the connection's
 /// host (agent, cwd), newest first: `{agent, session_id, title, prompt,
 /// updated_at, size}` each (/resume).
@@ -130,6 +156,12 @@ pub struct ServiceOptions {
     /// Reads what a conversation said before its work session began, at
     /// its first switch to another agent.
     pub read_messages: Option<PaneMessages>,
+    /// Reads a conversation whole at a switch, to be written as the
+    /// incoming agent's own session; None: the switch tells it the
+    /// history in a message instead.
+    pub read_conversation: Option<PaneConversation>,
+    /// Writes that session on the pane's host.
+    pub write_session: Option<WriteSession>,
     /// Lists the sessions a chat's /resume picks from; None: no list.
     pub list_sessions: Option<ListSessions>,
     pub send: SendFn,
@@ -261,6 +293,8 @@ impl ServiceOptions {
             host_label: None,
             read_transcript: None,
             read_messages: None,
+            read_conversation: None,
+            write_session: None,
             list_sessions: None,
             send,
             holder_command,

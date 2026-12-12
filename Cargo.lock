@@ -3004,6 +3004,7 @@ dependencies = [
 name = "roamgate-agents"
 version = "0.0.0"
 dependencies = [
+ "base64 0.22.1",
  "fancy-regex 0.21.0",
  "futures-util",
  "hex",
@@ -3012,6 +3013,7 @@ dependencies = [
  "jiff",
  "libc",
  "notify",
+ "rand 0.9.5",
  "regex",
  "roamgate-accounts",
  "roamgate-base",

@@ -28,6 +28,11 @@
 //! (lines, after `{{session_id}}` is filled in): the conversation the
 //! agent writes back when it opens an existing one: after its answer to
 //! `session/resume`, before its answer to `session/load`.
+//! `refuse_load: true`: `session/load` and `session/resume` answer that
+//! the session is not found (an agent that cannot read a session).
+//! `{{session_history}}`: the messages of the session it opened, read
+//! from its file ([`super::sessions`]); with `persist: true`, each turn
+//! (the prompt's text, the agent's message chunks) is appended to it.
 
 use std::collections::VecDeque;
 use std::io::{BufRead, Write};
@@ -87,6 +92,8 @@ fn prompt_text(message: &Value) -> String {
 
 /// What one ACP agent does its own way.
 pub struct Flavor {
+    /// The agent whose session files it reads and keeps.
+    pub agent: &'static str,
     /// The id a `session/new` gets without the script's `session_id`.
     pub session: &'static str,
     /// The model without the script's `model`.
@@ -220,6 +227,14 @@ pub fn serve(script: &Script, flavor: &Flavor) -> i32 {
                     &json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601, "message": "Method not found"}}),
                 );
             }
+            Some("session/resume" | "session/load")
+                if script.extra.get("refuse_load") == Some(&Value::Bool(true)) =>
+            {
+                write(
+                    &mut out,
+                    &json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32002, "message": "Resource not found"}}),
+                );
+            }
             Some(method @ ("session/resume" | "session/load")) => {
                 servers = message
                     .pointer("/params/mcpServers")
@@ -277,6 +292,9 @@ pub fn serve(script: &Script, flavor: &Flavor) -> i32 {
                     other => other.to_string(),
                 };
                 let text = prompt_text(&message);
+                let cwd = std::env::current_dir().unwrap_or_default();
+                let history = super::sessions::history(flavor.agent, &session, &cwd);
+                let mut said = String::new();
                 let mut outcome = String::new();
                 let mut cancelled = false;
                 let mut answered = false;
@@ -326,11 +344,25 @@ pub fn serve(script: &Script, flavor: &Flavor) -> i32 {
                         ("model", model.as_str()),
                         ("mcp_result", mcp_result.as_str()),
                         ("mcp_servers", servers_text.as_str()),
+                        ("session_history", history.as_str()),
                     ];
                     let line = fill(entry, &vars);
+                    if line
+                        .pointer("/params/update/sessionUpdate")
+                        .and_then(Value::as_str)
+                        == Some("agent_message_chunk")
+                        && let Some(chunk) = line
+                            .pointer("/params/update/content/text")
+                            .and_then(Value::as_str)
+                    {
+                        said.push_str(chunk);
+                    }
                     answered |= line.get("id").is_some_and(|line_id| *line_id == id)
                         && line.get("method").is_none();
                     write(&mut out, &line);
+                }
+                if script.extra.get("persist") == Some(&Value::Bool(true)) {
+                    super::sessions::append(flavor.agent, &session, &cwd, &text, &said);
                 }
                 if !answered {
                     let reason = if cancelled { "cancelled" } else { "end_turn" };

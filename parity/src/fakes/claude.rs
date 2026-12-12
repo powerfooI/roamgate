@@ -18,7 +18,10 @@
 //!   answer's),
 //!   `{"$echo_user": true}` (the user line replayed, as
 //!   `--replay-user-messages` does), `{"$exit": <code>}` (the process dies
-//!   mid-turn); strings may name `{{user_text}}` and `{{user_uuid}}`.
+//!   mid-turn); strings may name `{{user_text}}`, `{{user_uuid}}` and
+//!   `{{session_history}}` (the messages of the session it resumed,
+//!   [`super::sessions`]). With `persist: true`, each turn (the user's
+//!   text, its `result`) is appended to that session.
 //!   `answers` (a list of `{"match": <regex>, "turn": [...]}`) answers the
 //!   user lines whose text matches before any turn is taken.
 //!   After the last turn, `default_turn` answers, else a bare `result`. A
@@ -148,6 +151,8 @@ pub fn run(args: &[String], script: &Script, picked: Option<Answer>) -> i32 {
 /// stand for.
 struct Current {
     text: String,
+    /// The session's messages before this one ([`super::sessions::history`]).
+    history: String,
     uuid: String,
     message: Value,
     /// The answer of the last `control_response` awaited.
@@ -158,6 +163,7 @@ fn fill_user(value: &Value, current: &Current) -> Value {
     match value {
         Value::String(text) => Value::String(
             text.replace("{{user_text}}", &current.text)
+                .replace("{{session_history}}", &current.history)
                 .replace("{{user_uuid}}", &current.uuid)
                 .replace(
                     "{{response_behavior}}",
@@ -240,7 +246,9 @@ fn converse(turns: &[Value], script: &Script, session: &str, out: &mut impl Writ
                         .join("\n"),
                     _ => String::new(),
                 };
+                let cwd = std::env::current_dir().unwrap_or_default();
                 let mut current = Current {
+                    history: super::sessions::history("claude", session, &cwd),
                     text,
                     uuid: message
                         .get("uuid")
@@ -330,7 +338,14 @@ fn converse(turns: &[Value], script: &Script, session: &str, out: &mut impl Writ
                         let _ = out.flush();
                         std::process::exit(code as i32);
                     }
-                    emit(out, &[fill_user(entry, &current)], session);
+                    let line = fill_user(entry, &current);
+                    if line.get("type").and_then(Value::as_str) == Some("result")
+                        && script.extra.get("persist") == Some(&Value::Bool(true))
+                    {
+                        let answer = line.get("result").and_then(Value::as_str).unwrap_or("");
+                        super::sessions::append("claude", session, &cwd, &current.text, answer);
+                    }
+                    emit(out, &[line], session);
                 }
             }
             _ => {}

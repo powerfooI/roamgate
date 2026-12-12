@@ -616,6 +616,42 @@ impl AgentSessionHandlers {
         Ok(Some(self.cache.records(&resolved).await?))
     }
 
+    /// The pane's conversation as its whole transcript tells it, for its
+    /// move to another agent's session ([`crate::session_convert`]): its
+    /// agent and turns; None without a transcript. A Claude user
+    /// message's images come along; other agents' are left out (said in
+    /// the turn).
+    pub async fn read_conversation(
+        &self,
+        params: &Value,
+    ) -> Result<Option<(String, crate::session_convert::Transcript)>> {
+        let resolved = self.resolve(params).await?;
+        let Some(file) = resolved.file.clone() else {
+            return Ok(None);
+        };
+        let trajectory = self.cache.trajectory(&resolved, true).await?;
+        let has_images = trajectory
+            .get("steps")
+            .and_then(Value::as_array)
+            .is_some_and(|steps| {
+                steps.iter().any(|step| {
+                    step.pointer("/extra/images")
+                        .and_then(Value::as_f64)
+                        .is_some_and(|n| n > 0.0)
+                })
+            });
+        let images = if has_images && resolved.agent == "claude" {
+            let records = crate::projection::read_jsonl_records(&file, self.files.as_ref()).await?;
+            crate::session_convert::record_images(&records)
+        } else {
+            crate::session_convert::ImageMap::new()
+        };
+        Ok(Some((
+            resolved.agent.clone(),
+            crate::session_convert::Transcript::from_trajectory(&trajectory, &images),
+        )))
+    }
+
     /// `agent_history.older`.
     pub async fn read_older(&self, params: &Value) -> Result<Value> {
         let before = sv(params.get("before_id"));

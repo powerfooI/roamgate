@@ -38,6 +38,7 @@ pub mod resolver;
 pub mod rewind;
 pub mod seen;
 pub mod session;
+pub mod session_convert;
 pub mod shared;
 pub mod tail;
 pub mod tasks;

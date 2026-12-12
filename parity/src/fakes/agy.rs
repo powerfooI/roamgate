@@ -11,6 +11,7 @@ use super::respond;
 use super::script::{Answer, Script};
 
 const AGY: Flavor = Flavor {
+    agent: "agy",
     session: "00000000-0000-4000-8000-0000000000a1",
     model: "gemini-fake",
     config_options: false,

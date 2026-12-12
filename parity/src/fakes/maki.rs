@@ -14,6 +14,7 @@ use super::respond;
 use super::script::{Answer, Script};
 
 const MAKI: Flavor = Flavor {
+    agent: "maki",
     session: "ChvKEvuSHHGgTLWM5Ku7w",
     model: "fake/maki-model",
     config_options: true,

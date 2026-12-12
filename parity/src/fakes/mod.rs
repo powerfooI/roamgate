@@ -17,6 +17,7 @@ pub mod herdr_panes;
 pub mod http;
 pub mod maki;
 pub mod script;
+pub mod sessions;
 pub mod ssh;
 pub mod voice;
 

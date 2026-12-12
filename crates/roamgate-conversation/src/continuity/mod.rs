@@ -8,7 +8,8 @@ pub mod model;
 pub mod store;
 
 pub use export::{
-    BootstrapOptions, BootstrapPackage, DEFAULT_BOOTSTRAP_BUDGET_CHARS, export_bootstrap,
+    BootstrapOptions, BootstrapPackage, DEFAULT_BOOTSTRAP_BUDGET_CHARS, conversion_note,
+    export_bootstrap,
 };
 pub use model::{
     AgentExecution, CanonicalEvent, CanonicalEventKind, ExternalJob, HandoffMachine, HandoffPhase,
