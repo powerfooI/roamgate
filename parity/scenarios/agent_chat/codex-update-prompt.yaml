@@ -1,0 +1,91 @@
+name: a Codex TUI showing its update prompt is taken over once the prompt is skipped
+family: agent_chat
+description: >
+  Codex shows "Update available" when it starts, which Herdr sees as
+  blocked. Skipping it changes nothing (Esc: this time only), so a
+  takeover sends Esc, waits for the TUI's prompt box, and goes on; a TUI
+  still blocked after it is refused, saying what to answer.
+platforms: [linux, macos]
+server:
+  herdr:
+    workspaces: [{ workspace_id: w1, label: work }]
+    panes:
+      - { pane_id: p1, workspace_id: w1, cwd: "${ROOT}/work" }
+      - { pane_id: p2, workspace_id: w1, cwd: "${ROOT}/work" }
+    agents:
+      - pane_id: p1
+        agent: codex
+        agent_status: blocked
+        cwd: "${ROOT}/work"
+        agent_session:
+          {
+            source: codex,
+            agent: codex,
+            kind: id,
+            value: 019c1111-2222-7333-8444-777777777777,
+          }
+      - pane_id: p2
+        agent: codex
+        agent_status: blocked
+        cwd: "${ROOT}/work"
+        agent_session:
+          {
+            source: codex,
+            agent: codex,
+            kind: id,
+            value: 019c1111-2222-7333-8444-888888888888,
+          }
+    terminals:
+      p1:
+        program: codex
+        args: [--no-daemon]
+        screen: "  Update available · 0.174.0 → 0.177.3\n› 1. Update now (runs `npm install -g @openai/codex`)\n  2. Skip\n  3. Skip until next version\n\n  enter continue · esc skip\n"
+        on_keys:
+          {
+            key: Escape,
+            screen: "› Ask Codex to do anything\n",
+            status: idle,
+          }
+      p2:
+        program: codex
+        args: [--no-daemon]
+        screen: "  Update available · 0.174.0 → 0.177.3\n› 1. Update now (runs `npm install -g @openai/codex`)\n  2. Skip\n  3. Skip until next version\n\n  enter continue · esc skip\n"
+  files:
+    "${ROOT}/work/.keep": ""
+steps:
+  - login: {}
+  - connect: {}
+  - expect_log:
+      { contains: "agent socket listening key=@local", within_ms: 10000 }
+  - call: agent_chat.handover
+    id: handover
+    no_wait: true
+    params: { pane_id: p1, to: conversation }
+  - await: handover
+    advance_every: 200
+    within_ms: 30000
+    reply:
+      {
+        ok: true,
+        owner: conversation,
+        session_id: 019c1111-2222-7333-8444-777777777777,
+      }
+  - herdr_calls:
+      {
+        method: pane.send_keys,
+        where: { params: { pane_id: p1, keys: [Escape] } },
+        count: 1,
+      }
+  # The prompt stays: the user is told what to answer.
+  - call: agent_chat.handover
+    id: stuck
+    no_wait: true
+    params: { pane_id: p2, to: conversation }
+  - await: stuck
+    advance_every: 200
+    within_ms: 30000
+    reply:
+      {
+        ok: false,
+        reason: "Codex is showing its update prompt in the terminal; answer it there, then try again",
+      }

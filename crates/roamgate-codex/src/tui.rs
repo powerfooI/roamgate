@@ -177,6 +177,14 @@ impl TerminalDriver for CodexTerminalDriver {
         None
     }
 
+    /// Codex's "Update available" at its start: Esc skips it this once,
+    /// changing nothing.
+    fn dismissable_prompt(&self, screen: &str) -> Option<(String, String)> {
+        let plain = ESCAPE.replace_all(screen, "").to_lowercase();
+        (plain.contains("update available") && plain.contains("esc skip"))
+            .then(|| ("Escape".to_owned(), "its update prompt".to_owned()))
+    }
+
     fn background_work(&self, _screen: &str) -> Option<String> {
         None
     }
@@ -371,6 +379,19 @@ mod tests {
             CodexTerminalDriver.session_from_probe(
                 "/home/u/.codex/thread-writer-locks/01a26b51-601c-7542-abe9-294d171b6f64.lock\n"
             ),
+            None
+        );
+    }
+
+    #[test]
+    fn codex_s_update_prompt_is_skipped_with_escape() {
+        let screen = "  Update available · 0.174.0 → 0.177.3\n  Release notes: https://github.com/openai/codex/releases/latest\n› 1. Update now (runs `npm install -g @openai/codex`)\n  2. Skip\n  3. Skip until next version\n\n  enter continue · esc skip\n";
+        assert_eq!(
+            CodexTerminalDriver.dismissable_prompt(screen),
+            Some(("Escape".to_owned(), "its update prompt".to_owned()))
+        );
+        assert_eq!(
+            CodexTerminalDriver.dismissable_prompt("› Ask Codex to do anything\n"),
             None
         );
     }

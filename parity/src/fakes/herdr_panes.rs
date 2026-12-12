@@ -23,7 +23,9 @@
 //!   `<herdr dir>/pane-<id>.log`.
 //! - `pane.report_agent`, `pane.report_agent_session` and
 //!   `pane.release_agent` update the pane's agent record as Herdr does;
-//!   `pane.send_keys` is acknowledged.
+//!   `pane.send_keys` is acknowledged; a key the seed's `on_keys` names
+//!   (`{key, screen, status}`) changes the TUI's screen and Herdr's status
+//!   of it (a prompt the key dismissed).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -57,6 +59,19 @@ pub struct TerminalSeed {
     /// writes to with `pane_type`) instead of an ended input.
     #[serde(default)]
     pub keyboard: bool,
+    /// What a key sent to the TUI changes.
+    #[serde(default)]
+    pub on_keys: Option<OnKeys>,
+}
+
+/// A key's effect on a TUI: its screen and Herdr's status of it after.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OnKeys {
+    pub key: String,
+    pub screen: String,
+    #[serde(default)]
+    pub status: Option<String>,
 }
 
 fn yes() -> bool {
@@ -197,7 +212,26 @@ impl Panes {
                 }
                 Some(ResponseResult::Ok {})
             }
-            Method::PaneReleaseAgent(_) | Method::PaneSendKeys(_) => Some(ResponseResult::Ok {}),
+            Method::PaneSendKeys(params) => {
+                let pane = self.panes.get_mut(&params.pane_id)?;
+                let effect = pane
+                    .seed
+                    .on_keys
+                    .clone()
+                    .filter(|effect| params.keys.contains(&effect.key));
+                if let Some(effect) = effect {
+                    pane.seed.screen = Some(effect.screen);
+                    pane.seed.on_keys = None;
+                    if let (Some(status), Some(agent)) =
+                        (effect.status, find_agent(model, &params.pane_id))
+                    {
+                        agent.agent_status = serde_json::from_value(serde_json::json!(status))
+                            .unwrap_or(agent.agent_status);
+                    }
+                }
+                Some(ResponseResult::Ok {})
+            }
+            Method::PaneReleaseAgent(_) => Some(ResponseResult::Ok {}),
             Method::PaneProcessInfo(params) => {
                 let pane_id = params.pane_id.clone()?;
                 let pane = self.panes.get_mut(&pane_id)?;

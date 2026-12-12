@@ -542,6 +542,13 @@ pub trait TerminalDriver: Send + Sync {
     fn exit_command(&self) -> &str;
     /// The TUI asks before exiting: the key that stays.
     fn exit_dialog(&self, screen: &str) -> Option<String>;
+    /// A prompt of the TUI's own that answering changes nothing (Codex's
+    /// "Update available": Skip), which leaves Herdr seeing it blocked:
+    /// the key that dismisses it, and what it is in the user's words.
+    /// None: nothing such on screen.
+    fn dismissable_prompt(&self, _screen: &str) -> Option<(String, String)> {
+        None
+    }
     /// The background work the screen shows, if any.
     fn background_work(&self, screen: &str) -> Option<String>;
     /// The command line that resumes the session in the TUI.
