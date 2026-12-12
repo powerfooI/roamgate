@@ -763,3 +763,66 @@ fn a_maki_profile_keeps_its_model() {
         .is_err()
     );
 }
+
+#[tokio::test]
+async fn rangers_account_is_a_claude_account_profile_and_remote_control_a_switch() {
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path().join("settings.json");
+    std::fs::write(
+        &path,
+        json!({
+            "profiles": {"list": [
+                {"name": "Perso", "agent": "claude", "account": {"id": "perso"}},
+                {"name": "Codex", "agent": "codex", "account": {"id": "codex"}},
+                {"name": "Proxy", "agent": "claude", "env": {"ANTHROPIC_BASE_URL": "http://x"}},
+            ]},
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let settings = service(&path);
+    let call = |method: &'static str, params: Value| {
+        let settings = &settings;
+        async move { settings.rpc(method, &params, None, "").await }
+    };
+    assert_eq!(
+        call("settings.ranger.get", json!({})).await.unwrap().result,
+        json!({"account": null, "remote_control": false, "accounts": ["Perso"]})
+    );
+    // Kept as the profile names itself.
+    let answer = call(
+        "settings.ranger.update",
+        json!({"account": " perso ", "remote_control": true}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        answer.result,
+        json!({"account": "Perso", "remote_control": true, "accounts": ["Perso"]})
+    );
+    assert!(answer.written.is_some());
+    assert_eq!(
+        file(&path)["ranger"],
+        json!({"account": "Perso", "remote_control": true})
+    );
+    for refused in [
+        json!({}),
+        json!({"account": "Codex"}),
+        json!({"account": "Proxy"}),
+        json!({"remote_control": "yes"}),
+        json!({"other": 1}),
+    ] {
+        assert!(
+            call("settings.ranger.update", refused.clone())
+                .await
+                .unwrap_err()
+                .starts_with("settings.ranger.update takes account"),
+            "{refused}"
+        );
+    }
+    // Null: back on your own sign-in.
+    call("settings.ranger.update", json!({"account": null}))
+        .await
+        .unwrap();
+    assert_eq!(file(&path)["ranger"], json!({"remote_control": true}));
+}

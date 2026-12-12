@@ -6,6 +6,28 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.124
+
+inventory: aac052e474622ef57e85d45f4c1933ab73e091b7dec088e9365c66a88a758d54
+
+Ranger's Claude Code runs on an account of its own, never moved by the
+account chain.
+
+- rpc `settings.ranger.get`, `settings.ranger.update`: settings.json's
+  `ranger` section, `{account, remote_control, accounts}`: the Claude
+  account profile Ranger's Claude Code runs on (null: the default profile
+  on your own sign-in), whether its session is reachable from the Claude
+  app, and the Claude account profiles it can run on. An update takes
+  `account` (a Claude account profile's name, kept as the profile names
+  itself, or null) and `remote_control`. Family: settings.
+- storage `data:settings.json`: the `ranger` section, `{account?,
+  remote_control?}`. Ranger's turns and scheduled runs on Claude Code
+  start in that account's directory (CLAUDE_CONFIG_DIR) through the
+  default launch profile; at its usage limit the turn fails with
+  "Ranger's account <name> has reached its usage limit (resets in ...).
+  Ranger stays on <name>: it does not move to another account." Family:
+  assistant.
+
 ## 1.123
 
 inventory: ff2ab38ce8611d0b35ea7617e1955ba5dc8cf9d30c15a2008d00ba497d18ae6e

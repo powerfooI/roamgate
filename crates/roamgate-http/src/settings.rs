@@ -19,13 +19,14 @@ use roamgate_base::settings::{
     LEGACY_DEFAULT_CONNECTION_ID, MAX_IDLE_STOP_MINUTES, MAX_PERMISSION_TIMEOUT_SECONDS,
     MAX_REVIEWER_RULE_CHARS, MAX_REVIEWER_RULES, REVIEWER_RULE_SLOTS, Settings, SettingsError,
     SettingsStore, is_fallback_agent, is_idle_stop_minutes, is_permission_timeout_seconds, js_trim,
-    normalize_title_suffix, reviewer_rule_entries, ui_setting_key_is_valid, ui_setting_value_error,
+    normalize_title_suffix, ranger_account_name, reviewer_rule_entries, ui_setting_key_is_valid,
+    ui_setting_value_error,
 };
 use roamgate_connections::usage_limit::limit_resume_settings_of;
 use serde_json::{Map, Value, json};
 
 /// The browser RPCs the settings family answers.
-pub const RPC_METHODS: [&str; 13] = [
+pub const RPC_METHODS: [&str; 15] = [
     "settings.get",
     "settings.agent_auto_rename.get",
     "settings.agent_auto_rename.update",
@@ -35,6 +36,8 @@ pub const RPC_METHODS: [&str; 13] = [
     "settings.conversation.update",
     "settings.limit_resume.get",
     "settings.limit_resume.update",
+    "settings.ranger.get",
+    "settings.ranger.update",
     "settings.terminal_transport.get",
     "settings.terminal_transport.update",
     "bridge.ui_settings.get",
@@ -237,6 +240,75 @@ impl SettingsService {
                     .await?;
                 Ok(RpcAnswer {
                     result: json!({ "mode": written.settings.claude_start_mode() }),
+                    written: Some(written),
+                })
+            }
+            "settings.ranger.get" => {
+                let settings = self.store.read().await;
+                Ok(read(ranger_reply(&settings)))
+            }
+            "settings.ranger.update" => {
+                let settings = self.store.read().await;
+                let accounts = ranger_accounts(&settings);
+                let account = params_map.get("account");
+                let known_account = |value: &Value| {
+                    value.is_null()
+                        || ranger_account_name(Some(value)).is_some_and(|name| {
+                            accounts
+                                .iter()
+                                .any(|known| known.to_lowercase() == name.to_lowercase())
+                        })
+                };
+                let valid = !params_map.is_empty()
+                    && params_map
+                        .keys()
+                        .all(|key| key == "account" || key == "remote_control")
+                    && account.is_none_or(known_account)
+                    && params_map
+                        .get("remote_control")
+                        .is_none_or(Value::is_boolean);
+                if !valid {
+                    return Err("settings.ranger.update takes account (a Claude account profile's name, or null for your own sign-in) and remote_control (a boolean)".into());
+                }
+                // Kept as the profile names itself.
+                let account = account.map(|value| {
+                    ranger_account_name(Some(value))
+                        .and_then(|name| {
+                            accounts
+                                .iter()
+                                .find(|known| known.to_lowercase() == name.to_lowercase())
+                                .cloned()
+                        })
+                        .map_or(Value::Null, Value::String)
+                });
+                let remote = params_map.get("remote_control").cloned();
+                let written = self
+                    .write(|current| {
+                        let mut ranger = current
+                            .get("ranger")
+                            .and_then(Value::as_object)
+                            .cloned()
+                            .unwrap_or_default();
+                        match account {
+                            Some(Value::Null) => {
+                                ranger.remove("account");
+                            }
+                            Some(account) => {
+                                ranger.insert("account".into(), account);
+                            }
+                            None => {}
+                        }
+                        if let Some(remote) = remote {
+                            ranger.insert("remote_control".into(), remote);
+                        }
+                        current.with(
+                            "ranger",
+                            (!ranger.is_empty()).then_some(Value::Object(ranger)),
+                        )
+                    })
+                    .await?;
+                Ok(RpcAnswer {
+                    result: ranger_reply(&written.settings),
                     written: Some(written),
                 })
             }
@@ -519,6 +591,33 @@ impl SettingsService {
 }
 
 /// `settings.conversation.get`'s answer, and an update's.
+/// The Claude account profiles Ranger can run on, by name.
+fn ranger_accounts(settings: &Settings) -> Vec<String> {
+    use roamgate_connections::agent_profiles::shared::{
+        profile_account_id, profile_agent, profile_name,
+    };
+    use roamgate_connections::agent_profiles::store::{profiles_list, profiles_of};
+    let settings = Value::Object(settings.as_map().clone());
+    profiles_list(&profiles_of(Some(&settings)))
+        .iter()
+        .filter(|profile| {
+            profile_account_id(profile).is_some() && profile_agent(profile) == "claude"
+        })
+        .map(|profile| profile_name(profile).to_owned())
+        .collect()
+}
+
+/// `settings.ranger.get`'s answer: Ranger's account (null: your own
+/// sign-in), whether it is reachable from the Claude app, and the accounts
+/// it can run on.
+fn ranger_reply(settings: &Settings) -> Value {
+    json!({
+        "account": settings.ranger_account(),
+        "remote_control": settings.ranger_remote_control(),
+        "accounts": ranger_accounts(settings),
+    })
+}
+
 fn conversation_reply(settings: &Settings) -> Value {
     let mut result = json!({
         "idle_stop_minutes": settings.conversation_idle_stop_minutes(),

@@ -966,6 +966,51 @@ pub fn default_command(settings: Option<&Value>, home: &Path) -> Result<AgentCom
     command_for_session(None, settings, None, home)
 }
 
+/// The command Ranger's Claude Code runs (`ranger.account` of
+/// settings.json): that account profile through the default launch
+/// profile, never moved by the account chain (the chain moves sessions on
+/// your own sign-in; an account's directory is its own); the default
+/// profile's command when it names none. `direct` starts the account with
+/// Claude as installed, without the launch profile or any
+/// ANTHROPIC_BASE_URL (Remote Control only reaches api.anthropic.com).
+pub fn ranger_command(
+    settings: Option<&Value>,
+    home: &Path,
+    direct: bool,
+) -> Result<AgentCommand, String> {
+    let wanted = settings
+        .and_then(|settings| settings.get("ranger"))
+        .and_then(|ranger| ranger.get("account"))
+        .and_then(Value::as_str);
+    let Some(wanted) = wanted else {
+        return default_command(settings, home);
+    };
+    let list = profiles_list(&profiles_of(settings));
+    let account = profile_named(&list, Some(wanted))
+        .filter(|profile| {
+            profile_account_id(profile).is_some() && profile_agent(profile) == "claude"
+        })
+        .ok_or_else(|| format!("Ranger's account {wanted} is not a Claude account profile"))?;
+    let profile = if direct {
+        account
+    } else {
+        with_launch(&account, &default_launch_profile(settings))
+    };
+    let mut command = profile_command(&profile, home)
+        .map_err(|error| format!("Ranger's account {wanted} cannot start: {error}"))?;
+    if direct {
+        command.env.shift_remove("ANTHROPIC_BASE_URL");
+        if !command
+            .unset
+            .iter()
+            .any(|name| name == "ANTHROPIC_BASE_URL")
+        {
+            command.unset.push("ANTHROPIC_BASE_URL".into());
+        }
+    }
+    Ok(command)
+}
+
 /// What a pane's roamgate-hold trades a launch token for.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct LaunchSpec {

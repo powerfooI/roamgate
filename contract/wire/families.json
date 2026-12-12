@@ -45,6 +45,8 @@
         "settings.conversation.update",
         "settings.limit_resume.get",
         "settings.limit_resume.update",
+        "settings.ranger.get",
+        "settings.ranger.update",
         "settings.terminal_transport.get",
         "settings.terminal_transport.update",
         "settings.trusted_folders.get",

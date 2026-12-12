@@ -72,6 +72,7 @@ fn agent() -> &'static Agent {
             spawn: None,
             available: None,
             system_prompt: Arc::new(move |_| system.lock().unwrap().clone()),
+            limit_notice: None,
         });
         Agent {
             driver,
@@ -244,28 +245,12 @@ async fn run(cx: &FamilyContext, turn: Value) -> Result<Value, RpcError> {
 /// `defaultCommand()`: the default profile's command, from settings.json
 /// as it is now; a profile whose secret cannot be read is an error.
 fn default_command() -> Result<ClaudeCommand, ClaudeError> {
-    let env = ProcessEnv;
-    let settings = roamgate_base::settings::settings_path(&env, &DataContext::from_env(&env))
-        .ok()
-        .and_then(|path| std::fs::read_to_string(path).ok())
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-        .map(|raw| {
-            Value::Object(
-                roamgate_base::settings::Settings::normalize(&raw)
-                    .as_map()
-                    .clone(),
-            )
-        });
+    let settings = roamgate_base::settings::read_current(&ProcessEnv).map(|s| s.into_value());
     let home = std::env::var_os("HOME")
         .map(std::path::PathBuf::from)
         .unwrap_or_default();
     let command =
         roamgate_connections::agent_profiles::store::default_command(settings.as_ref(), &home)
             .map_err(ClaudeError::User)?;
-    Ok(ClaudeCommand {
-        program: command.program,
-        env: command.env.into_iter().collect(),
-        unset: command.unset,
-        profile: !command.plain,
-    })
+    Ok(roamgate_assistant::claude_driver::claude_command(command))
 }

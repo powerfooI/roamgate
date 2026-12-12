@@ -205,6 +205,7 @@ fn driver_for(out: Vec<Out>, exit: i32) -> Harness {
         spawn: Some(spawn),
         available: Some(Arc::new(|| true)),
         system_prompt: system_prompt(),
+        limit_notice: None,
     });
     Harness {
         driver,
@@ -511,6 +512,7 @@ async fn a_spawn_failure_removes_the_private_mcp_configuration() {
         })),
         available: None,
         system_prompt: system_prompt(),
+        limit_notice: None,
     });
     let error = driver
         .run(
@@ -551,4 +553,78 @@ async fn a_write_after_stdin_closed_throws_instead_of_vanishing() {
     }
     assert_eq!(lines, ["kept"]);
     assert_eq!(child.wait().await.unwrap(), 0);
+}
+
+#[tokio::test]
+async fn a_turn_the_usage_limit_stopped_fails_with_the_limit_notice() {
+    let limited = vec![
+        Out::Line(json!({
+            "type": "rate_limit_event",
+            "rate_limit_info": { "status": "rejected", "resetsAt": 1_800_000_000, "rateLimitType": "five_hour" },
+        })),
+        Out::Line(json!({
+            "type": "result", "subtype": "success", "is_error": true,
+            "result": "You've hit your limit · resets 5am",
+        })),
+    ];
+    let mut harness = driver_for(limited.clone(), 1);
+    let notices = Arc::new(Mutex::new(Vec::new()));
+    let seen = notices.clone();
+    let (spawn, runs) = fake_claude(limited, 1);
+    harness.runs = runs;
+    harness.driver = ClaudeCodeDriver::new(ClaudeCodeOptions {
+        directory: harness.directory.path().to_owned(),
+        data: data(harness.directory.path()),
+        mcp: mcp(),
+        command: CommandSource::default(),
+        spawn: Some(spawn),
+        available: Some(Arc::new(|| true)),
+        system_prompt: system_prompt(),
+        limit_notice: Some(Arc::new(move |resets| {
+            seen.lock().unwrap().push(resets);
+            "perso is at its limit".to_owned()
+        })),
+    });
+    let recorder = Recorder::default();
+    let error = harness
+        .driver
+        .run(
+            recorder.turn(config(json!({})), Vec::new(), "Still there?"),
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(error, ClaudeError::User("perso is at its limit".into()));
+    assert_eq!(*notices.lock().unwrap(), [Some(1_800_000_000)]);
+    // A failed result alone that says so is one too, its reset unknown.
+    let harness = driver_for(
+        vec![Out::Line(json!({
+            "type": "result", "subtype": "error_during_execution", "is_error": true,
+            "result": "Claude AI usage limit reached",
+        }))],
+        1,
+    );
+    let error = harness
+        .driver
+        .run(
+            Recorder::default().turn(config(json!({})), Vec::new(), "Again?"),
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(
+        error,
+        ClaudeError::User("Claude Code has reached its usage limit.".into())
+    );
+}
+
+#[test]
+fn a_reset_reads_in_hours_and_minutes() {
+    assert_eq!(resets_in(None, 100), "");
+    assert_eq!(resets_in(Some(50), 100), "");
+    assert_eq!(resets_in(Some(100 + 59), 100), " (resets in 1 min)");
+    assert_eq!(
+        resets_in(Some(100 + 2 * 3600 + 5 * 60), 100),
+        " (resets in 2 h 05 min)"
+    );
 }

@@ -5,12 +5,16 @@
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
+use roamgate_base::env::ProcessEnv;
 use roamgate_base::paths::DataContext;
+use roamgate_base::settings::{Settings, read_current};
+use roamgate_claude::driver::{resets_in, unix_now};
 use roamgate_claude::mcp::RANGER_MCP_SERVER;
 use roamgate_claude::{
-    ClaudeCodeDriver, ClaudeCodeOptions, ClaudeError, ClaudeMcp, ClaudeTurn, CommandSource,
-    McpTool, McpToolResult, TurnEvent,
+    ClaudeCodeDriver, ClaudeCodeOptions, ClaudeCommand, ClaudeError, ClaudeMcp, ClaudeTurn,
+    CommandSource, LimitNotice, McpTool, McpToolResult, TurnEvent,
 };
+use roamgate_connections::agent_profiles::store::{AgentCommand, ranger_command};
 use serde_json::{Map, Value, json};
 use tokio_util::sync::CancellationToken;
 
@@ -96,6 +100,58 @@ pub fn run_event(event: TurnEvent) -> RunEvent {
     }
 }
 
+/// A profile's command as the Claude Code driver runs it.
+pub fn claude_command(command: AgentCommand) -> ClaudeCommand {
+    ClaudeCommand {
+        program: command.program,
+        env: command.env.into_iter().collect(),
+        unset: command.unset,
+        profile: !command.plain,
+    }
+}
+
+fn home() -> PathBuf {
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_default()
+}
+
+/// Ranger's command, read from settings.json at each run: its account
+/// (`ranger.account`), never moved by the account chain; `direct` without
+/// the launch profile (Remote Control's session).
+pub fn ranger_command_source(direct: bool) -> CommandSource {
+    CommandSource::Resolve(Arc::new(move || {
+        let settings = read_current(&ProcessEnv).map(Settings::into_value);
+        ranger_command(settings.as_ref(), &home(), direct)
+            .map(claude_command)
+            .map_err(ClaudeError::User)
+    }))
+}
+
+/// What a Ranger turn stopped at its account's usage limit says: Ranger
+/// stays on its account.
+pub fn ranger_limit_message(account: Option<&str>, resets_at: Option<i64>, now: i64) -> String {
+    let resets = resets_in(resets_at, now);
+    match account {
+        Some(account) => format!(
+            "Ranger's account {account} has reached its usage limit{resets}. Ranger stays on {account}: it does not move to another account."
+        ),
+        None => format!("Claude Code has reached its usage limit{resets}."),
+    }
+}
+
+/// [`ranger_limit_message`] with the account settings.json names now.
+pub fn ranger_limit_notice() -> LimitNotice {
+    Arc::new(|resets_at| {
+        let settings = read_current(&ProcessEnv);
+        ranger_limit_message(
+            settings.as_ref().and_then(Settings::ranger_account),
+            resets_at,
+            unix_now(),
+        )
+    })
+}
+
 /// Ranger's driver for its own provider.
 #[derive(Clone)]
 pub struct RangerClaude(ClaudeCodeDriver);
@@ -111,6 +167,7 @@ impl RangerClaude {
             spawn: None,
             available: None,
             system_prompt: Arc::new(ranger_system_prompt),
+            limit_notice: Some(ranger_limit_notice()),
         }))
     }
 
@@ -230,6 +287,18 @@ mod tests {
         assert_eq!(
             run_event(TurnEvent::Sources(vec![json!({"kind": "terminal"})])),
             RunEvent::Sources(json!([{"kind": "terminal"}]))
+        );
+    }
+
+    #[test]
+    fn rangers_usage_limit_names_its_account_and_says_it_stays() {
+        assert_eq!(
+            ranger_limit_message(Some("perso"), Some(1_000 + 3_600), 1_000),
+            "Ranger's account perso has reached its usage limit (resets in 1 h 00 min). Ranger stays on perso: it does not move to another account."
+        );
+        assert_eq!(
+            ranger_limit_message(None, None, 1_000),
+            "Claude Code has reached its usage limit."
         );
     }
 

@@ -24,6 +24,7 @@ import {
 } from "../assistantModels";
 import { useSystemBack } from "../systemBack";
 import { AssistantModelForm } from "./AssistantModelForm";
+import { RangerClaudeSettings } from "./RangerClaudeSettings";
 import type { AssistantSettingsFields } from "./AssistantSettings";
 import { ThemedSelect } from "./ThemedSelect";
 
@@ -603,6 +604,9 @@ export function AssistantModelSettings({
               </div>
             </fieldset>
           </section>
+          {config.provider === CLAUDE_CODE_PROVIDER ? (
+            <RangerClaudeSettings mobile={false} />
+          ) : null}
           {provider?.configured ? children : null}
         </>
       )}

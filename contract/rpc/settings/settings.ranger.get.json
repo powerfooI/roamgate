@@ -1,0 +1,30 @@
+{
+  "method": "settings.ranger.get",
+  "family": "settings",
+  "scope": "connection",
+  "handler": "crates/roamgate-http/src/settings.rs",
+  "params": {
+    "type": "object"
+  },
+  "reply": {
+    "type": "object",
+    "description": "Ranger's section of settings.json: the account its Claude Code runs on (null: the default profile on your own sign-in, which the account chain moves; an account is never moved), whether its session is reachable from the Claude app (Remote Control), and the Claude account profiles it can run on.",
+    "properties": {
+      "account": {
+        "type": ["string", "null"]
+      },
+      "remote_control": {
+        "type": "boolean"
+      },
+      "accounts": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "additionalProperties": false,
+    "required": ["account", "remote_control", "accounts"]
+  },
+  "status": "typed"
+}

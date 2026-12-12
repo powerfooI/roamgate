@@ -505,6 +505,42 @@ pub struct ClaudeCodeOptions {
     /// Whether the command can be found; checked for each catalog.
     pub available: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
     pub system_prompt: SystemPrompt,
+    /// What a turn stopped at the account's usage limit fails with, given
+    /// when the limit resets (Unix seconds); [`usage_limit_message`] when
+    /// None.
+    pub limit_notice: Option<LimitNotice>,
+}
+
+/// The message of a turn stopped at the usage limit, given its reset.
+pub type LimitNotice = Arc<dyn Fn(Option<i64>) -> String + Send + Sync>;
+
+/// " (resets in 2 h 05 min)", or nothing when the reset is unknown or past.
+pub fn resets_in(resets_at: Option<i64>, now: i64) -> String {
+    let Some(left) = resets_at.map(|at| at - now).filter(|left| *left > 0) else {
+        return String::new();
+    };
+    let minutes = (left + 59) / 60;
+    if minutes < 60 {
+        format!(" (resets in {minutes} min)")
+    } else {
+        format!(" (resets in {} h {:02} min)", minutes / 60, minutes % 60)
+    }
+}
+
+/// Unix seconds now.
+pub fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+/// The usage limit's message when the caller gives none.
+pub fn usage_limit_message(resets_at: Option<i64>) -> String {
+    format!(
+        "Claude Code has reached its usage limit{}.",
+        resets_in(resets_at, unix_now())
+    )
 }
 
 struct Active {
@@ -520,6 +556,7 @@ struct Inner {
     spawn: SpawnClaude,
     available: Arc<dyn Fn() -> bool + Send + Sync>,
     system_prompt: SystemPrompt,
+    limit_notice: LimitNotice,
     active: Mutex<Option<Active>>,
 }
 
@@ -580,6 +617,9 @@ impl ClaudeCodeDriver {
             spawn,
             available,
             system_prompt: options.system_prompt,
+            limit_notice: options
+                .limit_notice
+                .unwrap_or_else(|| Arc::new(usage_limit_message)),
             active: Mutex::new(None),
         }))
     }
@@ -830,6 +870,7 @@ impl ClaudeCodeDriver {
             thinking_now: None,
             answered: false,
             failed: false,
+            limited: None,
         };
         loop {
             let line = tokio::select! {
@@ -848,6 +889,9 @@ impl ClaudeCodeDriver {
         if stopped.load(Ordering::SeqCst) || kill.is_cancelled() {
             return Ok(());
         }
+        if let Some(resets_at) = reader.limited.filter(|_| reader.failed || !reader.answered) {
+            return Err(ClaudeError::User((inner.limit_notice)(resets_at)));
+        }
         if reader.failed || !reader.answered || code != 0 {
             (reader.events)(TurnEvent::Error);
         }
@@ -865,6 +909,14 @@ struct StreamReader {
     thinking_now: Option<String>,
     answered: bool,
     failed: bool,
+    /// The account's usage limit stopped the turn: when it resets.
+    limited: Option<Option<i64>>,
+}
+
+/// Whether a failed result's text says the usage limit stopped it.
+fn says_usage_limit(text: &str) -> bool {
+    let text = text.to_lowercase();
+    text.contains("usage limit") || text.contains("hit your limit")
 }
 
 impl StreamReader {
@@ -989,6 +1041,20 @@ impl StreamReader {
             self.answered = true;
             self.failed = event.get("subtype").and_then(Value::as_str) != Some("success")
                 || event.get("is_error") == Some(&Value::Bool(true));
+            if self.failed
+                && self.limited.is_none()
+                && event
+                    .get("result")
+                    .and_then(Value::as_str)
+                    .is_some_and(says_usage_limit)
+            {
+                self.limited = Some(None);
+            }
+        } else if kind == Some("rate_limit_event")
+            && let Some(info) = event.get("rate_limit_info")
+            && info.get("status").and_then(Value::as_str) == Some("rejected")
+        {
+            self.limited = Some(info.get("resetsAt").and_then(Value::as_i64));
         }
     }
 }
