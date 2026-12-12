@@ -243,25 +243,130 @@ pub(crate) fn is_conversation_turn(record: &Map<String, Value>) -> bool {
 }
 
 /// The usage limit a session is paused by, from the end of its transcript
-/// (Claude Code's JSONL): its last turn is a usage-limit stop.
+/// (Claude Code's JSONL, or Codex's rollout): its last turn is a
+/// usage-limit stop.
 pub fn usage_limit_stop(transcript_tail: &str) -> Option<UsageLimitStop> {
-    for line in transcript_tail.split('\n').rev() {
-        let line = line.trim();
-        if !line.starts_with('{') {
+    let records: Vec<Map<String, Value>> = transcript_tail
+        .split('\n')
+        .filter_map(|line| {
+            let line = line.trim();
+            if !line.starts_with('{') {
+                return None;
+            }
+            match serde_json::from_str::<Value>(line) {
+                Ok(Value::Object(record)) => Some(record),
+                _ => None,
+            }
+        })
+        .collect();
+    for (at, record) in records.iter().enumerate().rev() {
+        if is_codex_turn(record) {
+            return codex_limit_stop(&records[..at], record);
+        }
+        if !is_conversation_turn(record) {
             continue;
         }
-        let Ok(record) = serde_json::from_str::<Value>(line) else {
-            continue;
-        };
-        let Some(object) = record.as_object() else {
-            continue;
-        };
-        if !is_conversation_turn(object) {
-            continue;
-        }
-        return usage_limit_stop_of(&record);
+        return usage_limit_stop_of(&Value::Object(record.clone()));
     }
     None
+}
+
+/// A record of Codex's rollout that is a turn of the conversation: a turn
+/// started or ended, or a message of the user or of the agent.
+fn is_codex_turn(record: &Map<String, Value>) -> bool {
+    let payload = record.get("payload").and_then(Value::as_object);
+    let kind = payload
+        .and_then(|payload| payload.get("type"))
+        .and_then(Value::as_str);
+    match record.get("type").and_then(Value::as_str) {
+        Some("event_msg") => matches!(
+            kind,
+            Some(
+                "task_started"
+                    | "task_complete"
+                    | "turn_aborted"
+                    | "user_message"
+                    | "agent_message"
+            )
+        ),
+        Some("response_item") => {
+            kind == Some("message")
+                && matches!(
+                    payload
+                        .and_then(|payload| payload.get("role"))
+                        .and_then(Value::as_str),
+                    Some("user" | "assistant")
+                )
+        }
+        _ => false,
+    }
+}
+
+/// The usage limit a Codex turn ended on (`task_complete` with the error
+/// `usage_limit_exceeded`), its reset from the rate limits Codex recorded
+/// last before it: the window used the most.
+fn codex_limit_stop(
+    before: &[Map<String, Value>],
+    record: &Map<String, Value>,
+) -> Option<UsageLimitStop> {
+    let payload = record.get("payload")?.as_object()?;
+    if payload.get("type").and_then(Value::as_str) != Some("task_complete") {
+        return None;
+    }
+    let error = payload.get("error")?.as_object()?;
+    let info = match error.get("codex_error_info") {
+        Some(Value::String(kind)) => kind.as_str(),
+        Some(Value::Object(kind)) => kind.keys().next().map_or("", String::as_str),
+        _ => "",
+    };
+    if info != "usage_limit_exceeded" {
+        return None;
+    }
+    let limits = before.iter().rev().find_map(|earlier| {
+        let payload = earlier.get("payload")?.as_object()?;
+        (payload.get("type").and_then(Value::as_str) == Some("token_count"))
+            .then(|| payload.get("rate_limits")?.as_object())
+            .flatten()
+            .filter(|limits| {
+                ["primary", "secondary"]
+                    .iter()
+                    .any(|window| limits.get(*window).is_some_and(Value::is_object))
+            })
+    })?;
+    let (window, _) = ["primary", "secondary"]
+        .iter()
+        .filter_map(|name| {
+            let window = limits.get(*name)?.as_object()?;
+            let used = window.get("used_percent")?.as_f64()?;
+            Some((window, used))
+        })
+        .fold(
+            None,
+            |best: Option<(&Map<String, Value>, f64)>, (window, used)| match best {
+                Some((_, most)) if most >= used => best,
+                _ => Some((window, used)),
+            },
+        )?;
+    let resets_at = reset_ms(window.get("resets_at"))?;
+    let kind = match window.get("window_minutes").and_then(Value::as_f64) {
+        Some(300.0) => "five_hour",
+        Some(10080.0) => "seven_day",
+        _ => "usage",
+    };
+    let message = error.get("message").and_then(Value::as_str).unwrap_or("");
+    Some(UsageLimitStop {
+        resets_at,
+        kind: kind.to_owned(),
+        stopped_at: record
+            .get("timestamp")
+            .and_then(Value::as_str)
+            .and_then(parse_iso_millis),
+        uuid: payload
+            .get("turn_id")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        message: slice_utf16(message.trim(), 400).to_owned(),
+    })
 }
 
 /// A limit's kind as said to the user ("5-hour", "weekly").

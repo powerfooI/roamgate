@@ -219,7 +219,8 @@ pub fn limit_panes(listed: &Value, owned: &[OwnedPane], mods: &[ModPane]) -> Vec
     }
     for pane in owned {
         // Being handed over: neither side may be typed into meanwhile.
-        if pane.phase != "conversation" || pane.agent != "claude" {
+        // Claude's and Codex's transcripts say a usage limit's stop.
+        if pane.phase != "conversation" || !matches!(pane.agent.as_str(), "claude" | "codex") {
             continue;
         }
         panes.push(LimitPane {
@@ -399,6 +400,25 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn a_codex_conversation_is_listed_its_terminal_is_not() {
+        let mut codex = asleep("w3:p1", "codex-thread", "conversation");
+        codex.agent = "codex".into();
+        let mut maki = asleep("w3:p2", "maki-session", "conversation");
+        maki.agent = "maki".into();
+        let host = Arc::new(Fake {
+            owned: vec![codex, maki],
+            ..Fake::default()
+        });
+        let connection = HostConnection::new("desktop", host);
+        let panes = connection.panes().await.unwrap();
+        assert_eq!(
+            panes.iter().map(|p| p.pane_id.as_str()).collect::<Vec<_>>(),
+            ["w1:p1", "w2:p1", "w3:p1"]
+        );
+        assert_eq!(panes[2].owner, PaneOwner::Conversation);
     }
 
     #[tokio::test]

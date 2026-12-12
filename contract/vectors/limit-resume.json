@@ -493,6 +493,80 @@
           ]
         }
       ]
+    },
+    {
+      "name": "reads a Codex rollout's usage limit, its reset from the window it used the most",
+      "group": ["usageLimitStop"],
+      "calls": [
+        {
+          "fn": "limitResume.usageLimitStop",
+          "args": [
+            {
+              "$text": [
+                "{\"timestamp\":\"2026-11-13T17:58:36.000Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"task_started\",\"turn_id\":\"01a1d60f-b65f-7a80-98f4-44f728ccd5a3\",\"model_context_window\":258400}}\n{\"timestamp\":\"2026-11-13T17:58:36.100Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"user_message\",\"message\":\"Fix the GValue checks\",\"images\":[]}}\n{\"timestamp\":\"2026-11-13T17:59:16.804Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":2384244,\"output_tokens\":15422,\"total_tokens\":2399666},\"model_context_window\":258400},\"rate_limits\":{\"limit_id\":\"codex\",\"limit_name\":null,\"primary\":{\"used_percent\":98.0,\"window_minutes\":300,\"resets_at\":1794609886},\"secondary\":{\"used_percent\":15.0,\"window_minutes\":10080,\"resets_at\":1795196686},\"plan_type\":\"plus\"}}}\n{\"timestamp\":\"2026-11-13T17:59:16.988Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":2384244,\"output_tokens\":15422,\"total_tokens\":2399666},\"model_context_window\":258400},\"rate_limits\":{\"limit_id\":\"premium\",\"limit_name\":null,\"primary\":null,\"secondary\":null,\"plan_type\":\"plus\"}}}\n{\"timestamp\":\"2026-11-13T17:59:16.999Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"task_complete\",\"turn_id\":\"01a1d60f-b65f-7a80-98f4-44f728ccd5a3\",\"last_agent_message\":null,\"error\":{\"message\":\"You've hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/codex/settings/usage to purchase more credits or try again at 7:44 PM.\",\"codex_error_info\":\"usage_limit_exceeded\"},\"started_at\":1794592716,\"completed_at\":1794592756}}\n"
+              ]
+            }
+          ],
+          "result": {
+            "resets_at": 1794609886000,
+            "kind": "five_hour",
+            "stopped_at": 1794592756999,
+            "uuid": "01a1d60f-b65f-7a80-98f4-44f728ccd5a3",
+            "message": "You've hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/codex/settings/usage to purchase more credits or try again at 7:44 PM."
+          }
+        }
+      ]
+    },
+    {
+      "name": "a Codex turn after the stop, or another error, is no stop",
+      "group": ["usageLimitStop"],
+      "calls": [
+        {
+          "fn": "limitResume.usageLimitStop",
+          "args": [
+            {
+              "$text": [
+                "{\"timestamp\":\"2026-11-13T17:58:36.000Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"task_started\",\"turn_id\":\"01a1d60f-b65f-7a80-98f4-44f728ccd5a3\",\"model_context_window\":258400}}\n{\"timestamp\":\"2026-11-13T17:58:36.100Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"user_message\",\"message\":\"Fix the GValue checks\",\"images\":[]}}\n{\"timestamp\":\"2026-11-13T17:59:16.804Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":2384244,\"output_tokens\":15422,\"total_tokens\":2399666},\"model_context_window\":258400},\"rate_limits\":{\"limit_id\":\"codex\",\"limit_name\":null,\"primary\":{\"used_percent\":98.0,\"window_minutes\":300,\"resets_at\":1794609886},\"secondary\":{\"used_percent\":15.0,\"window_minutes\":10080,\"resets_at\":1795196686},\"plan_type\":\"plus\"}}}\n{\"timestamp\":\"2026-11-13T17:59:16.988Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":2384244,\"output_tokens\":15422,\"total_tokens\":2399666},\"model_context_window\":258400},\"rate_limits\":{\"limit_id\":\"premium\",\"limit_name\":null,\"primary\":null,\"secondary\":null,\"plan_type\":\"plus\"}}}\n{\"timestamp\":\"2026-11-13T17:59:16.999Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"task_complete\",\"turn_id\":\"01a1d60f-b65f-7a80-98f4-44f728ccd5a3\",\"last_agent_message\":null,\"error\":{\"message\":\"You've hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/codex/settings/usage to purchase more credits or try again at 7:44 PM.\",\"codex_error_info\":\"usage_limit_exceeded\"},\"started_at\":1794592716,\"completed_at\":1794592756}}\n{\"timestamp\":\"2026-11-13T19:50:00.000Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"task_started\",\"turn_id\":\"01a1d700-0000-7000-8000-000000000001\",\"model_context_window\":258400}}\n"
+              ]
+            }
+          ],
+          "result": null
+        },
+        {
+          "fn": "limitResume.usageLimitStop",
+          "args": [
+            {
+              "$text": [
+                "{\"timestamp\":\"2026-11-13T17:58:36.000Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"task_started\",\"turn_id\":\"01a1d60f-b65f-7a80-98f4-44f728ccd5a3\",\"model_context_window\":258400}}\n{\"timestamp\":\"2026-11-13T17:58:36.100Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"user_message\",\"message\":\"Fix the GValue checks\",\"images\":[]}}\n{\"timestamp\":\"2026-11-13T17:59:16.804Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":2384244,\"output_tokens\":15422,\"total_tokens\":2399666},\"model_context_window\":258400},\"rate_limits\":{\"limit_id\":\"codex\",\"limit_name\":null,\"primary\":{\"used_percent\":98.0,\"window_minutes\":300,\"resets_at\":1794609886},\"secondary\":{\"used_percent\":15.0,\"window_minutes\":10080,\"resets_at\":1795196686},\"plan_type\":\"plus\"}}}\n{\"timestamp\":\"2026-11-13T17:59:16.999Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"task_complete\",\"turn_id\":\"01a1d60f-b65f-7a80-98f4-44f728ccd5a3\",\"last_agent_message\":null,\"error\":{\"message\":\"stream disconnected before completion\",\"codex_error_info\":{\"response_stream_disconnected\":{\"http_status_code\":null}}},\"started_at\":1794592716,\"completed_at\":1794592756}}\n"
+              ]
+            }
+          ],
+          "result": null
+        }
+      ]
+    },
+    {
+      "name": "a Codex weekly limit resets with its weekly window",
+      "group": ["usageLimitStop"],
+      "calls": [
+        {
+          "fn": "limitResume.usageLimitStop",
+          "args": [
+            {
+              "$text": [
+                "{\"timestamp\":\"2026-11-13T17:58:36.000Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"task_started\",\"turn_id\":\"01a1d60f-b65f-7a80-98f4-44f728ccd5a3\",\"model_context_window\":258400}}\n{\"timestamp\":\"2026-11-13T17:59:16.804Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":2384244,\"output_tokens\":15422,\"total_tokens\":2399666},\"model_context_window\":258400},\"rate_limits\":{\"limit_id\":\"codex\",\"limit_name\":null,\"primary\":{\"used_percent\":40.0,\"window_minutes\":300,\"resets_at\":1794609886},\"secondary\":{\"used_percent\":100.0,\"window_minutes\":10080,\"resets_at\":1795196686},\"plan_type\":\"plus\"}}}\n{\"timestamp\":\"2026-11-13T17:59:16.999Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"task_complete\",\"turn_id\":\"01a1d60f-b65f-7a80-98f4-44f728ccd5a3\",\"last_agent_message\":null,\"error\":{\"message\":\"You've hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/codex/settings/usage to purchase more credits or try again at 7:44 PM.\",\"codex_error_info\":\"usage_limit_exceeded\"},\"started_at\":1794592716,\"completed_at\":1794592756}}\n"
+              ]
+            }
+          ],
+          "result": {
+            "resets_at": 1795196686000,
+            "kind": "seven_day",
+            "stopped_at": 1794592756999,
+            "uuid": "01a1d60f-b65f-7a80-98f4-44f728ccd5a3",
+            "message": "You've hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/codex/settings/usage to purchase more credits or try again at 7:44 PM."
+          }
+        }
+      ]
     }
   ]
 }

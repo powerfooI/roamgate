@@ -288,6 +288,9 @@ shared/limitResume.test.ts	validates each key	vector:contract/vectors/limit-resu
 shared/limitResume.test.ts	keeps the valid stored keys only	vector:contract/vectors/limit-resume.json	S5 vectors, read by bun test and the Rust crate
 shared/limitResume.test.ts	limit kinds read as the user knows them	vector:contract/vectors/limit-resume.json	S5 vectors, read by bun test and the Rust crate
 shared/limitResume.test.ts	parseLimitPauses keeps well-formed pauses	vector:contract/vectors/limit-resume.json	S5 vectors, read by bun test and the Rust crate
+shared/limitResume.test.ts	reads a Codex rollout's usage limit, its reset from the window it used the most	vector:contract/vectors/limit-resume.json	S5 vectors, read by bun test and the Rust crate
+shared/limitResume.test.ts	a Codex turn after the stop, or another error, is no stop	vector:contract/vectors/limit-resume.json	S5 vectors, read by bun test and the Rust crate
+shared/limitResume.test.ts	a Codex weekly limit resets with its weekly window	vector:contract/vectors/limit-resume.json	S5 vectors, read by bun test and the Rust crate
 shared/mrReviewsFilter.test.ts	tokens and words, negation, several values of one key	vector:contract/vectors/mr-reviews-filter.json	S5 vectors, read by bun test and the Rust crate
 shared/mrReviewsFilter.test.ts	waiting: an override's whose-move, unless outdated	vector:contract/vectors/mr-reviews-filter.json	S5 vectors, read by bun test and the Rust crate
 shared/mrReviewsFilter.test.ts	own-work filters and completions	vector:contract/vectors/mr-reviews-filter.json	S5 vectors, read by bun test and the Rust crate

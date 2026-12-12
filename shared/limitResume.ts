@@ -211,23 +211,115 @@ function isConversationTurn(record: Record<string, unknown>): boolean {
 }
 
 /**
+ * A record of Codex's rollout that is a turn of the conversation: a turn
+ * started or ended, or a message of the user or of the agent.
+ */
+function isCodexTurn(record: Record<string, unknown>): boolean {
+  const payload = isRecord(record.payload) ? record.payload : null;
+  const kind = payload?.type;
+  if (record.type === "event_msg")
+    return (
+      kind === "task_started" ||
+      kind === "task_complete" ||
+      kind === "turn_aborted" ||
+      kind === "user_message" ||
+      kind === "agent_message"
+    );
+  if (record.type === "response_item")
+    return (
+      kind === "message" &&
+      (payload?.role === "user" || payload?.role === "assistant")
+    );
+  return false;
+}
+
+/**
+ * The usage limit a Codex turn ended on (`task_complete` with the error
+ * `usage_limit_exceeded`), its reset from the rate limits Codex recorded
+ * last before it: the window used the most.
+ */
+function codexLimitStop(
+  before: Record<string, unknown>[],
+  record: Record<string, unknown>,
+): UsageLimitStop | null {
+  const payload = isRecord(record.payload) ? record.payload : null;
+  if (payload?.type !== "task_complete" || !isRecord(payload.error))
+    return null;
+  const error = payload.error;
+  const info = error.codex_error_info;
+  const kindOf =
+    typeof info === "string"
+      ? info
+      : isRecord(info)
+        ? (Object.keys(info)[0] ?? "")
+        : "";
+  if (kindOf !== "usage_limit_exceeded") return null;
+  let limits: Record<string, unknown> | null = null;
+  for (let index = before.length - 1; index >= 0; index--) {
+    const earlier = before[index]!.payload;
+    if (!isRecord(earlier) || earlier.type !== "token_count") continue;
+    const rates = earlier.rate_limits;
+    if (
+      isRecord(rates) &&
+      (isRecord(rates.primary) || isRecord(rates.secondary))
+    ) {
+      limits = rates;
+      break;
+    }
+  }
+  if (!limits) return null;
+  let window: Record<string, unknown> | null = null;
+  let most = -Infinity;
+  for (const name of ["primary", "secondary"]) {
+    const each = limits[name];
+    if (!isRecord(each) || typeof each.used_percent !== "number") continue;
+    if (each.used_percent > most) {
+      most = each.used_percent;
+      window = each;
+    }
+  }
+  if (!window) return null;
+  const resetsAt = resetMs(window.resets_at);
+  if (resetsAt === null) return null;
+  const minutes = window.window_minutes;
+  const at =
+    typeof record.timestamp === "string" ? Date.parse(record.timestamp) : NaN;
+  return {
+    resets_at: resetsAt,
+    kind:
+      minutes === 300 ? "five_hour" : minutes === 10080 ? "seven_day" : "usage",
+    stopped_at: Number.isFinite(at) ? at : null,
+    uuid: typeof payload.turn_id === "string" ? payload.turn_id : null,
+    message: (typeof error.message === "string" ? error.message : "")
+      .trim()
+      .slice(0, 400),
+  };
+}
+
+/**
  * The usage limit a session is paused by, from the end of its transcript
- * (Claude Code's JSONL): its last turn is a usage-limit stop. Anything the
- * conversation got after the stop (the user typed, a turn went through)
- * means it is not paused any more. The reset may have passed already.
+ * (Claude Code's JSONL, or Codex's rollout): its last turn is a
+ * usage-limit stop. Anything the conversation got after the stop (the
+ * user typed, a turn went through) means it is not paused any more. The
+ * reset may have passed already.
  */
 export function usageLimitStop(transcriptTail: string): UsageLimitStop | null {
-  const lines = transcriptTail.split("\n");
-  for (let index = lines.length - 1; index >= 0; index--) {
-    const line = lines[index]!.trim();
+  const records: Record<string, unknown>[] = [];
+  for (const raw of transcriptTail.split("\n")) {
+    const line = raw.trim();
     if (!line.startsWith("{")) continue;
-    let record: unknown;
     try {
-      record = JSON.parse(line);
+      const record: unknown = JSON.parse(line);
+      if (isRecord(record)) records.push(record);
     } catch {
-      continue;
+      // A tail cut inside a record.
     }
-    if (!isRecord(record) || !isConversationTurn(record)) continue;
+  }
+  for (let index = records.length - 1; index >= 0; index--) {
+    const record = records[index]!;
+    if (isCodexTurn(record))
+      return codexLimitStop(records.slice(0, index), record);
+    if (!isConversationTurn(record)) continue;
     return usageLimitStopOf(record);
   }
   return null;
