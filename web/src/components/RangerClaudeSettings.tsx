@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { AssistantRemoteControl } from "../../../shared/assistant";
 import { bridge } from "../api";
 import { ThemedSelect } from "./ThemedSelect";
 
@@ -47,8 +48,34 @@ export function rangerAccountOptions(settings: RangerSettings) {
   ];
 }
 
-/** Ranger's Claude Code account, in Ranger's settings. */
-export function RangerClaudeSettings({ mobile }: { mobile: boolean }) {
+/** What the Claude app switch says of Ranger's session now. */
+export function remoteControlStatus(
+  enabled: boolean,
+  remote: AssistantRemoteControl | undefined,
+): string {
+  if (!enabled) return "Off: Ranger answers in Roamgate only";
+  const on = remote?.account ? ` on ${remote.account}` : "";
+  switch (remote?.state) {
+    case "connected":
+      return `Connected as ${remote.name}${on}`;
+    case "failed":
+      return `Not connected${remote.detail ? `: ${remote.detail}` : ""}`;
+    case "starting":
+    case "connecting":
+      return `Connecting as ${remote.name}${on}...`;
+    default:
+      return "Starts with Ranger's next message or once a Claude Code model is chosen";
+  }
+}
+
+/** Ranger's Claude Code account and the Claude app, in Ranger's settings. */
+export function RangerClaudeSettings({
+  mobile,
+  remote,
+}: {
+  mobile: boolean;
+  remote?: AssistantRemoteControl;
+}) {
   const [settings, setSettings] = useState<RangerSettings | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -101,9 +128,9 @@ export function RangerClaudeSettings({ mobile }: { mobile: boolean }) {
   return (
     <section
       className="assistant-settings-section"
-      aria-label="Claude Code account"
+      aria-label="Claude Code account and the Claude app"
     >
-      <h4>Claude Code account</h4>
+      <h4>Claude Code account and the Claude app</h4>
       <div className="form-field">
         <span>Account</span>
         <ThemedSelect
@@ -127,6 +154,47 @@ export function RangerClaudeSettings({ mobile }: { mobile: boolean }) {
             : "Ranger runs on your own sign-in, which the account chain moves."}
         </p>
       </div>
+      <div className="assistant-remote-control">
+        <div className="assistant-remote-control-copy">
+          <strong id="ranger-remote-control-label">
+            Reachable from the Claude app
+          </strong>
+          <span role="status">
+            {remoteControlStatus(settings?.remote_control === true, remote)}
+            {settings?.remote_control &&
+            remote?.state === "connected" &&
+            remote.session_url ? (
+              <>
+                {" "}
+                <a href={remote.session_url} target="_blank" rel="noreferrer">
+                  Open in Claude
+                </a>
+              </>
+            ) : null}
+          </span>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-labelledby="ranger-remote-control-label"
+          aria-checked={settings?.remote_control === true}
+          disabled={!settings || saving}
+          className={`settings-switch${settings?.remote_control ? " is-on" : ""}`}
+          onClick={() => {
+            if (settings)
+              void save({ remote_control: !settings.remote_control });
+          }}
+        >
+          <span />
+        </button>
+      </div>
+      <p className="assistant-hint">
+        Ranger keeps one Claude Code session open, named Ranger in
+        claude.ai/code and the Claude app: a message sent there reaches the same
+        conversation, answered with Ranger&apos;s tools. It runs on the account
+        above, with Claude as installed (Remote Control only reaches
+        api.anthropic.com).
+      </p>
       {error ? (
         <p className="assistant-hint" role="alert">
           {error}

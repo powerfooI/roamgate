@@ -409,6 +409,21 @@ export type AssistantSnapshot = {
   error: string | null;
   auth: AssistantAuthState | null;
   tasks?: AssistantTask[];
+  /** Ranger's chat kept open and reachable from the Claude app. */
+  remote_control?: AssistantRemoteControl;
+};
+
+/**
+ * Ranger's Claude Code session kept open with Remote Control on
+ * (settings.json's ranger.remote_control): its name in the Claude app, the
+ * account it runs on, and where it stands.
+ */
+export type AssistantRemoteControl = {
+  state: "off" | "starting" | "connecting" | "connected" | "failed";
+  name: string;
+  account?: string;
+  session_url?: string;
+  detail?: string;
 };
 
 function record(value: unknown): value is Record<string, unknown> {

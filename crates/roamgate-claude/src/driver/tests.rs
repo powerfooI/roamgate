@@ -206,6 +206,7 @@ fn driver_for(out: Vec<Out>, exit: i32) -> Harness {
         available: Some(Arc::new(|| true)),
         system_prompt: system_prompt(),
         limit_notice: None,
+        live: None,
     });
     Harness {
         driver,
@@ -243,6 +244,7 @@ impl Recorder {
                 Box::pin(async { Ok(()) })
             })),
             events: Arc::new(move |event| events.lock().unwrap().push(Call::Event(event))),
+            adopt: None,
         }
     }
 }
@@ -513,6 +515,7 @@ async fn a_spawn_failure_removes_the_private_mcp_configuration() {
         available: None,
         system_prompt: system_prompt(),
         limit_notice: None,
+        live: None,
     });
     let error = driver
         .run(
@@ -584,6 +587,7 @@ async fn a_turn_the_usage_limit_stopped_fails_with_the_limit_notice() {
             seen.lock().unwrap().push(resets);
             "perso is at its limit".to_owned()
         })),
+        live: None,
     });
     let recorder = Recorder::default();
     let error = harness

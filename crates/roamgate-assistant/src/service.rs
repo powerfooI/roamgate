@@ -350,6 +350,35 @@ impl Drop for Locked<'_> {
     }
 }
 
+/// What Ranger's chat hears from its driver outside its turns: a message
+/// from the Claude app is sent as the user's (queued behind a running
+/// turn), and a status change is published.
+fn driver_hooks(inner: &Arc<Inner>) -> crate::driver::DriverHooks {
+    let inbound = {
+        let weak = Arc::downgrade(inner);
+        Arc::new(move |request_id: String, text: String| {
+            let Some(inner) = weak.upgrade() else { return };
+            tokio::spawn(async move {
+                let params = json!({"request_id": request_id, "text": text, "when_busy": "queue"});
+                if let Err(error) = inner.send(params, None).await {
+                    tracing::warn!(error = ?error, "a message from the Claude app was not taken");
+                }
+            });
+        }) as Arc<dyn Fn(String, String) + Send + Sync>
+    };
+    let changed = {
+        let weak = Arc::downgrade(inner);
+        Arc::new(move || {
+            let Some(inner) = weak.upgrade() else { return };
+            let mut s = inner.lock();
+            if !s.disposed {
+                inner.publish(&mut s, true);
+            }
+        }) as Arc<dyn Fn() + Send + Sync>
+    };
+    crate::driver::DriverHooks { inbound, changed }
+}
+
 fn io_error(error: io::Error) -> AssistantError {
     err(error.to_string())
 }
@@ -554,6 +583,11 @@ impl AssistantService {
         });
         inner.load();
         if inner.options.task_run.is_none() {
+            inner.driver.set_hooks(driver_hooks(&inner));
+            {
+                let s = inner.lock();
+                inner.driver.sync(&s.config, &s.entries);
+            }
             let tasks = task_glue::create_tasks(&inner);
             let _ = inner.tasks.set(tasks.clone());
             let mut s = inner.lock();
@@ -1003,6 +1037,11 @@ impl Inner {
             s.error.clone().map_or(Value::Null, Value::String),
         );
         map.insert("auth".into(), s.auth.clone());
+        if self.options.task_run.is_none()
+            && let Some(status) = self.driver.remote_status()
+        {
+            map.insert("remote_control".into(), status);
+        }
         map
     }
 
@@ -1390,6 +1429,9 @@ impl Inner {
             MAX_STATE_BYTES,
         );
         s.invalid_saved_state = invalid;
+        if result.is_ok() && self.options.task_run.is_none() {
+            self.driver.sync(&s.config, &s.entries);
+        }
         result
     }
 

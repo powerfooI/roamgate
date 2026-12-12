@@ -13,6 +13,7 @@ pub mod background;
 pub mod catalog;
 pub mod conversation;
 pub mod driver;
+pub mod live;
 pub mod mcp;
 pub mod mod_hub;
 pub mod plugin;

@@ -2257,7 +2257,10 @@ export function AssistantPanel({
                   </div>
                 </section>
                 {config.provider === CLAUDE_CODE_PROVIDER ? (
-                  <RangerClaudeSettings mobile={mobile} />
+                  <RangerClaudeSettings
+                    mobile={mobile}
+                    remote={snapshot?.remote_control}
+                  />
                 ) : null}
                 <section
                   className="assistant-settings-section"

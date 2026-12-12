@@ -73,6 +73,7 @@ fn agent() -> &'static Agent {
             available: None,
             system_prompt: Arc::new(move |_| system.lock().unwrap().clone()),
             limit_notice: None,
+            live: None,
         });
         Agent {
             driver,
@@ -112,6 +113,7 @@ fn event_of(event: TurnEvent) -> Value {
         }
         TurnEvent::Sources(_) => Value::Null,
         TurnEvent::Error => json!({"kind": "error"}),
+        TurnEvent::Joined(text) => json!({"kind": "joined", "text": text}),
     }
 }
 
@@ -229,6 +231,7 @@ async fn run(cx: &FamilyContext, turn: Value) -> Result<Value, RpcError> {
                         let _ = reported.send((event, None));
                     }
                 }),
+                adopt: None,
             },
             cancel,
         )

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   parseRangerSettings,
   rangerAccountOptions,
+  remoteControlStatus,
 } from "./RangerClaudeSettings";
 
 describe("Ranger's Claude Code settings", () => {
@@ -31,5 +32,31 @@ describe("Ranger's Claude Code settings", () => {
         accounts: ["perso"],
       }).map((option) => option.value),
     ).toEqual(["", "perso", "gone"]);
+  });
+
+  test("the Claude app switch says where Ranger's session stands", () => {
+    expect(remoteControlStatus(false, undefined)).toBe(
+      "Off: Ranger answers in Roamgate only",
+    );
+    expect(
+      remoteControlStatus(true, {
+        state: "connected",
+        name: "Ranger",
+        account: "perso",
+      }),
+    ).toBe("Connected as Ranger on perso");
+    expect(
+      remoteControlStatus(true, {
+        state: "failed",
+        name: "Ranger",
+        detail:
+          "Remote Control is only available when using Claude via api.anthropic.com.",
+      }),
+    ).toBe(
+      "Not connected: Remote Control is only available when using Claude via api.anthropic.com.",
+    );
+    expect(
+      remoteControlStatus(true, { state: "connecting", name: "Ranger" }),
+    ).toBe("Connecting as Ranger...");
   });
 });

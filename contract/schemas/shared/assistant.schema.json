@@ -638,6 +638,30 @@
       "additionalProperties": false,
       "description": "A message sent while Ranger was answering. A steer joins the current turn after its next tool round; a follow-up waits for the answer and then starts the next turn. A steer that misses the turn becomes a follow-up."
     },
+    "AssistantRemoteControl": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": ["off", "starting", "connecting", "connected", "failed"]
+        },
+        "name": {
+          "type": "string"
+        },
+        "account": {
+          "type": "string"
+        },
+        "session_url": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        }
+      },
+      "required": ["state", "name"],
+      "additionalProperties": false,
+      "description": "Ranger's Claude Code session kept open with Remote Control on (settings.json's ranger.remote_control): its name in the Claude app, the account it runs on, and where it stands."
+    },
     "AssistantSessionSummary": {
       "type": "object",
       "properties": {
@@ -831,6 +855,10 @@
           "items": {
             "$ref": "#/$defs/AssistantTask"
           }
+        },
+        "remote_control": {
+          "$ref": "#/$defs/AssistantRemoteControl",
+          "description": "Ranger's chat kept open and reachable from the Claude app."
         }
       },
       "required": [

@@ -1703,3 +1703,24 @@
 .assistant-panel-footer.is-docked .assistant-mention-trigger {
   top: 1px;
 }
+
+.assistant-remote-control {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.assistant-remote-control-copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.assistant-remote-control-copy span {
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}

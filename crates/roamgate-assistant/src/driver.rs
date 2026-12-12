@@ -92,6 +92,15 @@ pub trait LoginInteraction: Send + Sync + 'static {
 /// Writes models.json (`path`, `value`).
 pub type SaveModels = Arc<dyn Fn(String, Value) -> AssistantResult<()> + Send + Sync>;
 
+/// What a driver tells its service outside a turn: a message the user
+/// sent from elsewhere (the Claude app) started a turn the service should
+/// take (its request id, then its text), and its status changed.
+#[derive(Clone)]
+pub struct DriverHooks {
+    pub inbound: Arc<dyn Fn(String, String) + Send + Sync>,
+    pub changed: Arc<dyn Fn() + Send + Sync>,
+}
+
 /// `AssistantDriver`.
 pub trait AssistantDriver: Send + Sync + 'static {
     /// `{providers, models}` for the credential source.
@@ -149,4 +158,14 @@ pub trait AssistantDriver: Send + Sync + 'static {
     }
     fn stop(&self) -> BoxFuture<AssistantResult<()>>;
     fn dispose(&self) -> BoxFuture<AssistantResult<()>>;
+    /// The chat as it is now, between turns (its config and saved
+    /// context): a driver that keeps a session open follows it.
+    fn sync(&self, _config: &Value, _entries: &[Value]) {}
+    /// Where the service hears of what happens outside its turns.
+    fn set_hooks(&self, _hooks: DriverHooks) {}
+    /// The kept-open session's Remote Control status
+    /// (`{state, name, session_url?, detail?}`), when the driver has one.
+    fn remote_status(&self) -> Option<Value> {
+        None
+    }
 }

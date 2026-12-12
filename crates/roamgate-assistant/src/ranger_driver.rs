@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
-use crate::driver::{AssistantDriver, LoginInteraction, RunInput, SaveModels};
+use crate::driver::{AssistantDriver, DriverHooks, LoginInteraction, RunInput, SaveModels};
 use crate::errors::{AssistantError, AssistantResult};
 use crate::tools::BoxFuture;
 use crate::wire::{CLAUDE_CODE_PROVIDER, is_uuid};
@@ -52,7 +52,10 @@ impl RangerDriver {
 
     /// `createRangerDriver(directory, credentialDirectory)`: Native HTTP
     /// providers, Claude Code on Ranger's account
-    /// ([`crate::claude_driver::ranger_command_source`]).
+    /// ([`crate::claude_driver::ranger_command_source`]). Ranger's own
+    /// chat (its directory is its credentials'; a task run's is not) keeps
+    /// its Claude Code session open while it is reachable from the Claude
+    /// app.
     pub fn for_directory(
         directory: &std::path::Path,
         credential_directory: &std::path::Path,
@@ -63,6 +66,7 @@ impl RangerDriver {
             directory.to_path_buf(),
             data,
             crate::claude_driver::ranger_command_source(false),
+            directory == credential_directory,
         );
         Self::new(Arc::new(native), Arc::new(claude))
     }
@@ -228,6 +232,18 @@ impl AssistantDriver for RangerDriver {
             let (a, b) = tokio::join!(native, claude);
             a.and(b)
         })
+    }
+
+    fn sync(&self, config: &Value, entries: &[Value]) {
+        self.claude.sync(config, entries);
+    }
+
+    fn set_hooks(&self, hooks: DriverHooks) {
+        self.claude.set_hooks(hooks);
+    }
+
+    fn remote_status(&self) -> Option<Value> {
+        self.claude.remote_status()
     }
 }
 
