@@ -60,6 +60,11 @@ pub const DEFAULT_MODE: &str = "default";
 pub const READ_ONLY_MODE: &str = "read-only";
 /// No sandbox, nothing asked.
 pub const FULL_ACCESS_MODE: &str = "full-access";
+/// Where Codex sends its approval requests in Roamgate's modes: to the
+/// client, never to Codex's own reviewer (`auto_review`, which a user's
+/// config.toml may set): Roamgate's permission reviewer judges them in
+/// `auto`, the user in the others.
+const APPROVALS_REVIEWER: &str = "user";
 /// The modes `/mode` switches between.
 pub const MODES: [&str; 4] = [READ_ONLY_MODE, DEFAULT_MODE, AUTO_MODE, FULL_ACCESS_MODE];
 
@@ -549,6 +554,7 @@ impl CodexCodec {
         let mut params = obj! {"cwd" => self.st.cwd.as_str()};
         if let Some((approval, sandbox)) = self.st.mode.as_deref().and_then(policy_of) {
             params.insert("approvalPolicy".into(), json!(approval));
+            params.insert("approvalsReviewer".into(), json!(APPROVALS_REVIEWER));
             params.insert("sandbox".into(), json!(sandbox));
         }
         if !self.st.config.is_empty() {
@@ -1727,6 +1733,9 @@ impl DriverCodec for CodexCodec {
                 self.st
                     .overrides
                     .insert("approvalPolicy".into(), json!(approval));
+                self.st
+                    .overrides
+                    .insert("approvalsReviewer".into(), json!(APPROVALS_REVIEWER));
                 self.st
                     .overrides
                     .insert("sandboxPolicy".into(), sandbox_policy(sandbox));

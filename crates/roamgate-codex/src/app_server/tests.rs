@@ -39,7 +39,7 @@ fn running() -> CodexCodec {
     assert_eq!(writes[1]["method"], "thread/start");
     assert_eq!(
         writes[1]["params"],
-        json!({"cwd": "/w", "approvalPolicy": "on-request", "sandbox": "workspace-write"})
+        json!({"cwd": "/w", "approvalPolicy": "on-request", "approvalsReviewer": "user", "sandbox": "workspace-write"})
     );
     let ready = codec.line(&rpc(START_ID, THREAD));
     assert_eq!(ready[0]["kind"], "init");
@@ -332,6 +332,7 @@ fn models_efforts_and_modes_are_the_next_turn_s_after_model_list_answers() {
     assert_eq!(params["model"], "gpt-6.2-pro");
     assert_eq!(params["effort"], "medium");
     assert_eq!(params["approvalPolicy"], "never");
+    assert_eq!(params["approvalsReviewer"], "user");
     assert_eq!(params["sandboxPolicy"], json!({"type": "dangerFullAccess"}));
     // Said once: the turn after keeps them without saying them again.
     codec.line(&note(

@@ -165,15 +165,6 @@ static SESSION_FILE: LazyLock<Regex> = LazyLock::new(|| {
     .unwrap()
 });
 
-/// The shell script that lists the files a process holds open, on Linux
-/// (`/proc`) or macOS (`lsof`), one path a line.
-pub fn open_files_script(pid: u32) -> String {
-    format!(
-        "for f in /proc/{pid}/fd/*; do readlink \"$f\"; done 2>/dev/null; \
-         if command -v lsof >/dev/null 2>&1; then lsof -p {pid} -Fn 2>/dev/null; fi; true"
-    )
-}
-
 /// The live session among a process's open files (the last one named:
 /// its newest).
 pub fn session_in_open_files(output: &str) -> Option<String> {
@@ -598,7 +589,7 @@ mod tests {
         let mac = "p42\nn/Users/u/.local/state/maki/sessions/ChvMac.jsonl\n";
         assert_eq!(session_in_open_files(mac).as_deref(), Some("ChvMac"));
         assert_eq!(session_in_open_files("/tmp/x\n"), None);
-        assert!(open_files_script(42).contains("/proc/42/fd"));
+        assert!(crate::utils::open_files_script(42).contains("/proc/42/fd"));
     }
 
     #[cfg(target_os = "linux")]

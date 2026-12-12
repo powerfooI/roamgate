@@ -3445,7 +3445,11 @@ TUI (maki, which Herdr recognizes from its screen), the terminal driver's
 `session_probe` reads it on the pane's host: a running maki holds its live
 session's file open (the TUI `<state>/maki/sessions/<id>.jsonl` once the
 session has a message, `maki acp` `<state>/maki/sessions/locks/<id>`), so
-its process's open files (`/proc/<pid>/fd`, else `lsof -p`) name it. A lease without `agent` is Claude's. `agent_chat` state carries
+its process's open files (`/proc/<pid>/fd`, else `lsof -p`) name it. A
+Codex TUI resumed with `codex resume` runs Codex's SessionStart hook (what
+tells Herdr its session) only at its first message, so until then the
+rollout it holds open (the first it opened: its subagents' come after)
+names its session the same way. A lease without `agent` is Claude's. `agent_chat` state carries
 the lease's `agent` and its `capabilities` (steer, questions, "always",
 rewind, prompt suggestions, `!` lines, background tasks, images inline or
 by path, slash commands); the browser gates conversation mode on
@@ -3579,7 +3583,10 @@ chose its sandbox (`-s read-only`, `-s danger-full-access`,
 `--dangerously-bypass-approvals-and-sandbox`: that mode) or its approvals
 (`-a untrusted`, `-a never`: no mode, its flags kept); `thread/start` and
 `thread/resume` carry the mode's `approvalPolicy` and `sandbox`, and a
-`/mode` the next `turn/start`'s `approvalPolicy` and `sandboxPolicy`. A
+`/mode` the next `turn/start`'s `approvalPolicy` and `sandboxPolicy`; in
+each mode `approvalsReviewer` is `user`, so what Codex asks comes to
+Roamgate (its reviewer in `auto`, the user otherwise), never to Codex's
+own reviewer a config.toml may set (`approvals_reviewer = "auto_review"`). A
 command Codex parses as reads only (`commandActions` all `read`,
 `listFiles` or `search`) is a read-only request.
 

@@ -166,7 +166,7 @@ impl TerminalDriver for MakiTerminalDriver {
     }
 
     fn session_probe(&self, pid: u32) -> Option<String> {
-        Some(roamgate_agents::maki::open_files_script(pid))
+        Some(roamgate_agents::utils::open_files_script(pid))
     }
 
     /// The last live session the process holds (its newest).
@@ -245,7 +245,7 @@ mod tests {
     #[test]
     fn a_running_maki_s_session_is_the_lock_it_holds() {
         let script = MakiTerminalDriver.session_probe(42).unwrap();
-        assert!(script.contains("/proc/42/fd/*"));
+        assert!(script.contains("/proc/42/fd"));
         assert!(script.contains("lsof -p 42 -Fn"));
         let linux = "/dev/pts/3\n/home/u/.local/logs/maki/maki.log\n\
                      /home/u/.local/state/maki/sessions/locks/ChvKbUU3pzvWJvptDGt7D\n";

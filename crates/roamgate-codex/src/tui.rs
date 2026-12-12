@@ -246,7 +246,31 @@ impl TerminalDriver for CodexTerminalDriver {
         }
         None
     }
+
+    /// Herdr learns a Codex pane's session from Codex's SessionStart hook,
+    /// which a resumed TUI runs only at its first message: until then the
+    /// session is the rollout the TUI holds open.
+    fn session_probe(&self, pid: u32) -> Option<String> {
+        Some(roamgate_agents::utils::open_files_script(pid))
+    }
+
+    /// The first rollout the process opened: its own thread's (its
+    /// subagents' come after).
+    fn session_from_probe(&self, output: &str) -> Option<String> {
+        output
+            .lines()
+            .find_map(|line| ROLLOUT.captures(line))
+            .map(|found| found[1].to_owned())
+    }
 }
+
+/// A rollout, as `readlink` or `lsof -Fn` names it.
+static ROLLOUT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"[/\\]sessions[/\\]\d{4}[/\\]\d{2}[/\\]\d{2}[/\\]rollout-[^/\\]*?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl\s*$",
+    )
+    .unwrap()
+});
 
 #[cfg(test)]
 mod tests {
@@ -321,6 +345,33 @@ mod tests {
         assert_eq!(
             CodexTerminalDriver.interactive_writer(ps, &ids("01a3"), &[]),
             Some(303)
+        );
+    }
+
+    #[test]
+    fn a_resumed_tui_s_session_is_the_first_rollout_it_holds() {
+        let script = CodexTerminalDriver.session_probe(42).unwrap();
+        assert!(script.contains("/proc/42/fd"));
+        assert!(script.contains("lsof -p 42 -Fn"));
+        let linux = "/home/u/.codex/state_5.sqlite\n\
+                     /home/u/.codex/thread-writer-locks/01a26b4b-a3cc-7ce3-90c3-6701ef622245.lock\n\
+                     /home/u/.codex/sessions/2026/12/12/rollout-2026-12-12T14-27-28-01a26b4b-a3cc-7ce3-90c3-6701ef622245.jsonl\n\
+                     /home/u/.codex/sessions/2026/12/12/rollout-2026-12-12T14-29-00-01a26b51-601c-7542-abe9-294d171b6f64.jsonl\n";
+        assert_eq!(
+            CodexTerminalDriver.session_from_probe(linux).as_deref(),
+            Some("01a26b4b-a3cc-7ce3-90c3-6701ef622245")
+        );
+        let mac = "p42\nfcwd\nn/Users/u/.codex/sessions/2026/12/12/rollout-2026-12-12T14-27-28-01a26b4b-a3cc-7ce3-90c3-6701ef622245.jsonl\n";
+        assert_eq!(
+            CodexTerminalDriver.session_from_probe(mac).as_deref(),
+            Some("01a26b4b-a3cc-7ce3-90c3-6701ef622245")
+        );
+        // A TUI with no message yet holds only its lock: no session.
+        assert_eq!(
+            CodexTerminalDriver.session_from_probe(
+                "/home/u/.codex/thread-writer-locks/01a26b51-601c-7542-abe9-294d171b6f64.lock\n"
+            ),
+            None
         );
     }
 

@@ -7,6 +7,17 @@ use serde_json::Value;
 
 use crate::js::{self, Obj, sv};
 
+/// The shell script that lists the files a process holds open, on Linux
+/// (`/proc`, in the order of their descriptors: the oldest opened first)
+/// or macOS (`lsof`), one path a line. What a running agent holds open
+/// names its live session where Herdr does not (maki's, a resumed Codex).
+pub fn open_files_script(pid: u32) -> String {
+    format!(
+        "for f in $(ls /proc/{pid}/fd 2>/dev/null | sort -n); do readlink \"/proc/{pid}/fd/$f\"; done 2>/dev/null; \
+         if command -v lsof >/dev/null 2>&1; then lsof -p {pid} -Fn 2>/dev/null; fi; true"
+    )
+}
+
 /// An agent's name as Herdr or a user may spell it, as Roamgate names it.
 pub fn normalize_agent_name(value: &str) -> String {
     let normalized = js::trim(value).to_lowercase();
