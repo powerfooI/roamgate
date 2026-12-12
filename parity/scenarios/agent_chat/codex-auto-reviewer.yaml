@@ -1,0 +1,293 @@
+name: a Codex session runs in Roamgate's auto mode, the reviewer judging what Codex asks; /mode switches it
+family: agent_chat
+description: >
+  A Codex TUI that chose neither its sandbox nor its approvals is taken
+  over in Roamgate's auto: thread/resume asks for the workspace sandbox
+  with on-request approvals, and each approval Codex still asks is judged
+  by the permission reviewer before the user is asked, as AGY's and
+  maki's auto are. A command the reviewer's first stage lets run is
+  accepted without asking anyone; a read Codex parses as one runs
+  unreviewed. /mode default (answered by Roamgate, the next turn/start
+  keeping the workspace sandbox) asks the user again.
+platforms: [linux, macos]
+server:
+  herdr:
+    workspaces: [{ workspace_id: w1, label: work }]
+    panes: [{ pane_id: p1, workspace_id: w1, cwd: "${ROOT}/work" }]
+    agents:
+      - pane_id: p1
+        agent: codex
+        agent_status: idle
+        cwd: "${ROOT}/work"
+        agent_session:
+          {
+            source: codex,
+            agent: codex,
+            kind: id,
+            value: 019c1111-2222-7333-8444-666666666666,
+          }
+    terminals:
+      p1: { program: codex, args: [], screen: "› Ask Codex to do anything\n" }
+  files:
+    "${ROOT}/work/.keep": ""
+  fakes:
+    claude:
+      # The reviewer's first stage (no thinking) lets the tests run.
+      rules:
+        - args_match: "^-p --model claude-sonnet-5 --output-format json "
+          env: { MAX_THINKING_TOKENS: "0" }
+          stdout_json:
+            {
+              type: result,
+              subtype: success,
+              is_error: false,
+              result: "<block>no</block>",
+            }
+    codex:
+      turns:
+        - - {
+              method: item/started,
+              params:
+                {
+                  threadId: "{{thread_id}}",
+                  turnId: "{{turn_id}}",
+                  item:
+                    {
+                      type: commandExecution,
+                      id: read-1,
+                      command: "/bin/bash -lc 'cat Cargo.toml'",
+                      status: inProgress,
+                      commandActions:
+                        [{ type: read, command: cat Cargo.toml, name: Cargo.toml }],
+                    },
+                },
+            }
+          - {
+              method: item/commandExecution/requestApproval,
+              id: 1,
+              params:
+                {
+                  kind: command,
+                  threadId: "{{thread_id}}",
+                  turnId: "{{turn_id}}",
+                  itemId: read-1,
+                  startedAtMs: 1,
+                  command: "/bin/bash -lc 'cat Cargo.toml'",
+                  availableDecisions: [accept, acceptForSession, decline],
+                },
+            }
+          - { $await_response: true }
+          - {
+              method: item/completed,
+              params:
+                {
+                  threadId: "{{thread_id}}",
+                  turnId: "{{turn_id}}",
+                  item:
+                    {
+                      type: commandExecution,
+                      id: read-1,
+                      command: "/bin/bash -lc 'cat Cargo.toml'",
+                      status: completed,
+                      aggregatedOutput: "read {{decision}}",
+                      exitCode: 0,
+                    },
+                },
+            }
+          - {
+              method: item/started,
+              params:
+                {
+                  threadId: "{{thread_id}}",
+                  turnId: "{{turn_id}}",
+                  item:
+                    {
+                      type: commandExecution,
+                      id: exec-1,
+                      command: "/bin/bash -lc 'cargo test'",
+                      status: inProgress,
+                      commandActions: [{ type: unknown, command: cargo test }],
+                    },
+                },
+            }
+          - {
+              method: item/commandExecution/requestApproval,
+              id: 2,
+              params:
+                {
+                  kind: command,
+                  threadId: "{{thread_id}}",
+                  turnId: "{{turn_id}}",
+                  itemId: exec-1,
+                  startedAtMs: 1,
+                  reason: Run the tests with network access,
+                  command: "/bin/bash -lc 'cargo test'",
+                  availableDecisions: [accept, acceptForSession, decline],
+                },
+            }
+          - { $await_response: true }
+          - {
+              method: item/completed,
+              params:
+                {
+                  threadId: "{{thread_id}}",
+                  turnId: "{{turn_id}}",
+                  item:
+                    {
+                      type: commandExecution,
+                      id: exec-1,
+                      command: "/bin/bash -lc 'cargo test'",
+                      status: completed,
+                      aggregatedOutput: "tests {{decision}}",
+                      exitCode: 0,
+                    },
+                },
+            }
+          - {
+              method: item/completed,
+              params:
+                {
+                  threadId: "{{thread_id}}",
+                  turnId: "{{turn_id}}",
+                  item:
+                    {
+                      type: agentMessage,
+                      id: m1,
+                      text: "Done, approvals {{approval}}.",
+                    },
+                },
+            }
+        - - {
+              method: item/started,
+              params:
+                {
+                  threadId: "{{thread_id}}",
+                  turnId: "{{turn_id}}",
+                  item:
+                    {
+                      type: commandExecution,
+                      id: exec-2,
+                      command: "/bin/bash -lc 'cargo test'",
+                      status: inProgress,
+                      commandActions: [{ type: unknown, command: cargo test }],
+                    },
+                },
+            }
+          - {
+              method: item/commandExecution/requestApproval,
+              id: 3,
+              params:
+                {
+                  kind: command,
+                  threadId: "{{thread_id}}",
+                  turnId: "{{turn_id}}",
+                  itemId: exec-2,
+                  startedAtMs: 1,
+                  command: "/bin/bash -lc 'cargo test'",
+                  availableDecisions: [accept, acceptForSession, decline],
+                },
+            }
+          - { $await_response: true }
+          - {
+              method: item/completed,
+              params:
+                {
+                  threadId: "{{thread_id}}",
+                  turnId: "{{turn_id}}",
+                  item:
+                    {
+                      type: commandExecution,
+                      id: exec-2,
+                      command: "/bin/bash -lc 'cargo test'",
+                      status: declined,
+                      aggregatedOutput: "answered {{decision}}",
+                      exitCode: null,
+                    },
+                },
+            }
+steps:
+  - login: {}
+  - connect: {}
+  - expect_log:
+      { contains: "agent socket listening key=@local", within_ms: 10000 }
+  - call: settings.conversation.update
+    params: { permission_timeout_seconds: 30 }
+    reply: { permission_timeout_seconds: 30, permission_reviewer: true }
+  - call: agent_chat.handover
+    id: handover
+    no_wait: true
+    params: { pane_id: p1, to: conversation }
+  - await: handover
+    advance_every: 200
+    within_ms: 30000
+    reply:
+      {
+        ok: true,
+        owner: conversation,
+        session_id: 019c1111-2222-7333-8444-666666666666,
+      }
+  - call: agent_chat.subscribe
+    params: { pane_id: p1 }
+  # Auto: a read runs unreviewed, the reviewer lets the tests run, nobody
+  # is asked.
+  - call: agent_chat.send
+    params: { pane_id: p1, text: run the tests, uuid: u-1 }
+    within_ms: 20000
+  - expect_push: "event:agent_chat.tool_result"
+    within_ms: 20000
+    message: { data: { tool_use_id: read-1, text: read accept } }
+  - expect_push: "event:agent_chat.notice"
+    within_ms: 20000
+    message: { data: { kind: reviewer, text: Auto-approved by reviewer } }
+  - expect_push: "event:agent_chat.tool_result"
+    within_ms: 20000
+    message: { data: { tool_use_id: exec-1, text: tests accept } }
+  - expect_push: "event:agent_chat.result"
+    within_ms: 20000
+    message:
+      { data: { subtype: success, text: "Done, approvals on-request." } }
+  - call: review.prompts
+    reply: { prompts: [] }
+  - herdr_calls:
+      {
+        method: pane.report_agent,
+        where: { params: { state: blocked } },
+        count: 0,
+      }
+  # /mode default: Roamgate's answer, the user asked from then on.
+  - call: agent_chat.send
+    params: { pane_id: p1, text: /mode default }
+    reply: { status: sent }
+  - expect_push: "event:agent_chat.model_notice"
+    within_ms: 20000
+    message:
+      {
+        data:
+          {
+            model_notice:
+              {
+                ok: true,
+                requested: /mode default,
+                text: Codex mode set to default.,
+              },
+          },
+      }
+  - call: agent_chat.send
+    params: { pane_id: p1, text: run them again, uuid: u-2 }
+    within_ms: 20000
+  - call: review.prompts
+    until: { prompts: [{ tool: Bash }] }
+    within_ms: 20000
+    reply: { prompts: [{ paneId: p1, agent: Codex, tool: Bash }] }
+    save: { permission: /result/prompts/0/id }
+  - call: review.prompt.answer
+    params: { id: "${permission}", answer: deny }
+    reply: { answered: true }
+  - expect_push: "event:agent_chat.tool_result"
+    within_ms: 20000
+    message:
+      { data: { tool_use_id: exec-2, is_error: true, text: answered decline } }
+  - fake_calls: { program: codex, argv_match: "^app-server$", count: 1 }
+  - call: agent_chat.unsubscribe
+    params: { pane_id: p1 }
+    reply: { ok: true, $exact: true }

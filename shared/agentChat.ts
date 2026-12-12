@@ -39,12 +39,13 @@ export type AgentChatPhase =
  * The agents conversation mode drives (Herdr's agent names): each has a
  * driver on the server, a headless protocol and its terminal side.
  */
-export type ConversationAgent = "claude" | "agy" | "maki";
+export type ConversationAgent = "claude" | "agy" | "maki" | "codex";
 
 export const CONVERSATION_AGENTS: readonly ConversationAgent[] = [
   "claude",
   "agy",
   "maki",
+  "codex",
 ];
 
 /** Whether conversation mode can drive this pane's agent. */
@@ -188,7 +189,7 @@ export type AgentChatCapabilities = {
   /** Images go inline ("base64") or as the uploaded file's host path. */
   images: "base64" | "path";
   /** Which slash command palette the composer offers. */
-  slashCommands: "claude" | "agy" | "maki" | null;
+  slashCommands: "claude" | "agy" | "maki" | "codex" | null;
   /** The running agent's model is listed and switched (/model). */
   models: boolean;
   /** The running agent's MCP servers are listed and acted on (/mcp). */

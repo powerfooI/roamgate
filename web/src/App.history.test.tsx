@@ -53,7 +53,7 @@ if (process.env.ROAMGATE_APP_HISTORY_TEST !== "1") {
       terminal_id: `terminal-${id}`,
       workspace_id: "workspace",
       tab_id: "tab",
-      agent: "codex",
+      agent: "pi",
       agent_status: "working",
       focused: id === "a",
       revision: 1,
@@ -416,7 +416,7 @@ if (process.env.ROAMGATE_APP_HISTORY_TEST !== "1") {
             panes: panes.map((pane) => ({
               ...pane,
               tab_id: `tab-${pane.pane_id}`,
-              agent: pane.pane_id === id && !agent ? undefined : "codex",
+              agent: pane.pane_id === id && !agent ? undefined : "pi",
               focused: pane.pane_id === id,
             })),
             tabs: panes.map((pane, index) => ({

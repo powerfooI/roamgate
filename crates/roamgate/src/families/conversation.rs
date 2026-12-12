@@ -99,7 +99,7 @@ fn data() -> DataContext {
 }
 
 /// ACP's `mcpServers` for a new process of an MCP client agent (AGY,
-/// maki) in `pane` (see `ServiceOptions::mcp_servers`): Roamgate's tools,
+/// maki, Codex) in `pane` (see `ServiceOptions::mcp_servers`): Roamgate's tools,
 /// unless the home the agent runs with (`env`'s `HOME`, an account's)
 /// already gives them (AGY's plugin, the maki integration).
 fn acp_mcp_servers(agent: &str, pane: &str, session: &str, env: &[(String, String)]) -> Vec<Value> {
@@ -114,6 +114,10 @@ fn acp_mcp_servers(agent: &str, pane: &str, session: &str, env: &[(String, Strin
     let agent_home = var("HOME").map(PathBuf::from).unwrap_or_else(home);
     let installed = match agent {
         "agy" => roamgate_agy::plugin::installed(&agent_home),
+        // Codex is given the server as a configuration override of its
+        // thread (`mcp_servers.roamgate`), which an entry of its own
+        // config.toml would only be replaced by: never installed.
+        "codex" => false,
         _ => {
             use roamgate_agent_client::maki_integration as maki;
             let xdg = var("XDG_CONFIG_HOME").or_else(|| std::env::var("XDG_CONFIG_HOME").ok());
@@ -771,6 +775,7 @@ async fn build_connection(
         roamgate_claude::conversation::claude_driver(),
         roamgate_agy::agy_driver(),
         roamgate_maki::maki_driver(),
+        roamgate_codex::codex_driver(),
     ]);
     let calls = Arc::new(ReverseCalls {
         cx: cx.clone(),

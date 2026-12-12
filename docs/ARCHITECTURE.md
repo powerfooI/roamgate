@@ -3392,8 +3392,29 @@ Conversation mode's core (`crates/roamgate-conversation`: session, service,
 handover, holder, continuity) is the same for every agent; it reaches the
 agent only through its drivers: Claude Code's in
 `crates/roamgate-claude/src/conversation`, the Antigravity CLI's (`agy`) in
-`crates/roamgate-agy`, maki's in `crates/roamgate-maki`; the server
-composes them, Claude's first. AGY and maki speak ACP (`agy acp --stdio`,
+`crates/roamgate-agy`, maki's in `crates/roamgate-maki`, Codex's in
+`crates/roamgate-codex`; the server composes them, Claude's first. Codex
+speaks its own app server protocol (`codex app-server`, JSON-RPC on
+stdio, its v2 API): `initialize`, then `thread/resume` of the pane's
+thread (else `thread/start`, which names a new one), a `turn/start` per
+message (`turn/steer` while a turn runs, `turn/interrupt` for Stop),
+items streamed (`item/started`, deltas, `item/completed`: agent messages
+as text blocks, commands as `Bash`, file changes as `apply_patch` with the
+patch Codex's own tool reads, MCP calls as `mcp__<server>__<tool>`, the
+turn's plan as `update_plan`), approvals and questions as requests to the
+client (`item/commandExecution/requestApproval`,
+`item/fileChange/requestApproval`, `item/permissions/requestApproval`,
+`item/tool/requestUserInput`; "always" is Codex's own: the execpolicy
+amendment it proposes, else acceptance for the session), and the turn's
+last message as its result. The app server takes a turn's model, effort,
+approval policy and sandbox with the `turn/start` that runs it, so
+`/model`, `/effort` and `/mode` keep their change for the next turn,
+answered by `model/list` (which tells whether the model or effort
+exists); `/compact` is `thread/compact/start`. The TUI's kept flags
+(`-m`, `-s`, `-a`, `-c`, `--enable`, `--search`...) become the app
+server's `-c` overrides; Roamgate's tools reach Codex as a configuration
+override of its thread (`mcp_servers.roamgate`), its config.toml
+untouched. AGY and maki speak ACP (`agy acp --stdio`,
 `maki acp`) through one codec (`roamgate_conversation::acp`) and an
 `AcpFlavor` each: AGY switches models with `session/set_model` and has a
 reviewed `auto` mode; maki lists and switches them through its `model`
@@ -3412,11 +3433,12 @@ opened conversation back as session updates, before its answer to
 and reads a dropped message back (`parseWrittenMessage`), names a new
 native session (a session id Roamgate picks, or `new` until the agent names
 it), may rewind, and may answer slash commands itself (AGY's /usage,
-/context, /mode; maki's /mode). The terminal driver recognizes the TUI, keeps its flags,
+/context, /mode; maki's /mode; Codex's /mode, /effort, /compact). The terminal driver recognizes the TUI, keeps its flags,
 reads its screen before an exit (`readiness`, the exit dialog, background
 work), exits it and resumes it (`resumeArgv`: `claude --resume`, `agy
---conversation`, `maki -s`), and probes the host for the headless process and for
-other interactive writers (`agy acp`'s and `maki acp`'s command lines name
+--conversation`, `maki -s`, `codex resume`), and probes the host for the headless process and for
+other interactive writers (`agy acp`'s, `maki acp`'s and `codex
+app-server`'s command lines name
 no session: the holder, which ends its child before it becomes the TUI,
 keeps them to one writer). Where Herdr names no session for a
 TUI (maki, which Herdr recognizes from its screen), the terminal driver's
@@ -3549,7 +3571,19 @@ answers it, as AGY's `/mode`; the same `acp::mode_command`), and the chat
 offers `/mode` and `/model` only, refusing maki's TUI commands. In a maki
 TUI, maki's own prompts ask: `/yolo` there is maki's.
 
-In a reviewed mode (`DriverCodec::reviewed_mode`: AGY's and maki's `auto`), each
+Codex's modes are Roamgate's, each an approval policy and a sandbox:
+`read-only`, `default` (the workspace sandbox, every escalation asked),
+`auto` (the same, what Codex still asks reviewed) and `full-access` (no
+sandbox, nothing asked). A Codex session starts in `auto` unless its TUI
+chose its sandbox (`-s read-only`, `-s danger-full-access`,
+`--dangerously-bypass-approvals-and-sandbox`: that mode) or its approvals
+(`-a untrusted`, `-a never`: no mode, its flags kept); `thread/start` and
+`thread/resume` carry the mode's `approvalPolicy` and `sandbox`, and a
+`/mode` the next `turn/start`'s `approvalPolicy` and `sandboxPolicy`. A
+command Codex parses as reads only (`commandActions` all `read`,
+`listFiles` or `search`) is a read-only request.
+
+In a reviewed mode (`DriverCodec::reviewed_mode`: AGY's, maki's and Codex's `auto`), each
 permission request the agent still sends is reviewed as Claude Code's auto
 mode does (crates/roamgate-conversation `reviewer`). The agent's own deny
 rules apply first (it never asks for what they refuse). A read-only request

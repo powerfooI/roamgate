@@ -10,6 +10,7 @@ pub mod acp;
 pub mod agent_socket;
 pub mod agy;
 pub mod claude;
+pub mod codex;
 pub mod forge;
 pub mod herdr;
 pub mod herdr_panes;
@@ -33,6 +34,7 @@ pub const COMMAND_FAKES: &[(&str, &[&str])] = &[
     ("fake-claude", &["claude"]),
     ("fake-agy", &["agy"]),
     ("fake-maki", &["maki"]),
+    ("fake-codex", &["codex"]),
     ("fake-voice-helper", &["roamgate-voice"]),
     ("fake-provider", &["time-report-provider"]),
     (

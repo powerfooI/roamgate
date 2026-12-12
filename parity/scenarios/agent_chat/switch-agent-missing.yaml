@@ -83,6 +83,7 @@ steps:
             { agent: claude, name: Claude, installed: true, current: true },
             { agent: agy, name: AGY, installed: false, current: false },
             { agent: maki, name: Maki, installed: true, current: false },
+            { agent: codex, name: Codex, installed: true, current: false },
           ],
       }
   - call: agent_chat.switch_agent

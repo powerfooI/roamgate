@@ -159,3 +159,18 @@ test("a maki chat offers Roamgate's /mode and /model, its TUI's commands stay th
   expect(conversationRefusal("/my-command", "maki")).toBeNull();
   expect(conversationRefusal("Hello", "maki")).toBeNull();
 });
+
+test("a Codex chat offers Roamgate's /mode, /model, /effort and /compact, its TUI's commands stay there", () => {
+  expect(
+    conversationCommands([{ name: "diff", description: "" }], "codex").map(
+      (c) => c.name,
+    ),
+  ).toEqual(["mode", "model", "effort", "compact"]);
+  expect(conversationRefusal("/mode auto", "codex")).toBeNull();
+  expect(conversationRefusal("/effort high", "codex")).toBeNull();
+  expect(conversationRefusal("/compact", "codex")).toBeNull();
+  expect(conversationRefusal("/diff", "codex")).toContain("/diff");
+  expect(conversationRefusal("/permissions", "codex")).toContain("terminal");
+  expect(conversationRefusal("/my-prompt", "codex")).toBeNull();
+  expect(conversationRefusal("Hello", "codex")).toBeNull();
+});

@@ -1308,6 +1308,14 @@ limit](docs/DEPLOYMENT.md#resuming-after-a-usage-limit).
   each permission maki asks before you are asked (unless its terminal ran
   with `--yolo`, where maki asks nothing). `/mode build` asks you again,
   `/mode plan` is maki's plan mode, `/mode auto` goes back.
+  A Codex pane switches to conversation mode and back as Claude's does
+  (Codex's app server in the chat, `codex resume` in the terminal), its
+  approvals and questions as cards in the chat. It starts in **auto**: the
+  workspace sandbox, Roamgate's permission reviewer judging what Codex
+  still asks (unless its terminal chose its sandbox or approvals).
+  `/mode read-only|default|auto|full-access`, `/model`, `/effort` and
+  `/compact` are answered in the chat, the model and effort taking effect
+  from the next turn.
   **/resume** in a conversation (Claude or AGY) lists the earlier sessions
   of the pane's folder, newest first, the current one marked, each with its
   title or first message, date and size, searchable; picking one restarts

@@ -223,6 +223,8 @@ pub const AGY_MCP_VIA: &str = "agy-mcp";
 /// The name of the requests of the MCP server maki runs (`roamgate-review
 /// mcp --agent maki`).
 pub const MAKI_MCP_VIA: &str = "maki-mcp";
+/// What a Codex conversation's requests through `roamgate-review mcp` say.
+pub const CODEX_MCP_VIA: &str = "codex-mcp";
 
 /// An agent that takes Roamgate's tools as the MCP server `roamgate-review
 /// mcp` rather than a mod.
@@ -252,6 +254,12 @@ pub const MCP_CLIENTS: &[McpClient] = &[
         via: MAKI_MCP_VIA,
         name: "Maki",
         tool_prefix: "roamgate__",
+    },
+    McpClient {
+        agent: "codex",
+        via: CODEX_MCP_VIA,
+        name: "Codex",
+        tool_prefix: "mcp__roamgate__",
     },
 ];
 

@@ -31,7 +31,7 @@ pub type DriverEvent = Object;
 pub const UNNAMED_SESSION_ID: &str = "new";
 
 /// The agents conversation mode drives (`ConversationAgent`).
-pub const CONVERSATION_AGENTS: &[&str] = &["claude", "agy", "maki"];
+pub const CONVERSATION_AGENTS: &[&str] = &["claude", "agy", "maki", "codex"];
 
 /// The block a message telling the agent of a permission nobody answered
 /// is in, where its protocol's denial carries no message: the chat shows

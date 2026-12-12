@@ -128,7 +128,7 @@
         },
         "slashCommands": {
           "type": ["string", "null"],
-          "enum": ["claude", "agy", "maki", null],
+          "enum": ["claude", "agy", "maki", "codex", null],
           "description": "Which slash command palette the composer offers."
         },
         "models": {
@@ -2552,7 +2552,7 @@
     },
     "ConversationAgent": {
       "type": "string",
-      "enum": ["claude", "agy", "maki"],
+      "enum": ["claude", "agy", "maki", "codex"],
       "description": "The agents conversation mode drives (Herdr's agent names): each has a driver on the server, a headless protocol and its terminal side."
     }
   }

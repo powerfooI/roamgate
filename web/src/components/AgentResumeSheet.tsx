@@ -14,6 +14,7 @@ const AGENT_NAMES: Record<string, string> = {
   claude: "Claude",
   agy: "AGY",
   maki: "Maki",
+  codex: "Codex",
 };
 
 /** What a session row says first: its title, else its first prompt. */

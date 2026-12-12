@@ -16,7 +16,7 @@
         "maximum": 86400
       },
       "fallback_agent": {
-        "enum": ["claude", "agy", null]
+        "enum": ["claude", "agy", "maki", "codex", null]
       },
       "permission_reviewer": {
         "type": "boolean"
@@ -79,7 +79,7 @@
         "maximum": 86400
       },
       "fallback_agent": {
-        "enum": ["claude", "agy", "maki"]
+        "enum": ["claude", "agy", "maki", "codex"]
       },
       "permission_reviewer": {
         "type": "boolean"

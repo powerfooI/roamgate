@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 use roamgate_parity::fakes::script::{self, Call, Script};
-use roamgate_parity::fakes::{agy, claude, forge, maki, respond, ssh, voice};
+use roamgate_parity::fakes::{agy, claude, codex, forge, maki, respond, ssh, voice};
 
 fn program_name() -> (String, Vec<String>) {
     let mut args = std::env::args();
@@ -98,7 +98,7 @@ fn main() -> ExitCode {
     // only when a rule looks at it.
     let streaming = matches!(
         program.as_str(),
-        "claude" | "agy" | "maki" | "roamgate-voice" | "ssh"
+        "claude" | "agy" | "maki" | "codex" | "roamgate-voice" | "ssh"
     );
     let stdin = if !streaming && script.rules.iter().any(|rule| rule.needs_stdin()) {
         Some(read_stdin())
@@ -128,6 +128,7 @@ fn main() -> ExitCode {
         "claude" => claude::run(&args, &script, picked),
         "agy" => agy::run(&args, &script, picked),
         "maki" => maki::run(&args, &script, picked),
+        "codex" => codex::run(&args, &script, picked),
         "roamgate-voice" => voice::run(&script),
         "glab" | "gh" => match picked.or_else(|| script.default.clone()) {
             Some(found) => forge::run(&args, &found, &cwd),

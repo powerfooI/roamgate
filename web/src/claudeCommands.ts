@@ -101,6 +101,43 @@ export const MAKI_BUILTIN_COMMANDS: AgentCommand[] = [
   { name: "model", description: "Choose the model" },
 ];
 
+/**
+ * Codex's commands in conversation mode, which Roamgate answers: its app
+ * server takes none of its TUI's. /mode: Codex's sandbox and approvals
+ * (read-only, default, Roamgate's auto with what Codex asks reviewed
+ * first, full-access); /model and /effort: the next turn's.
+ */
+export const CODEX_BUILTIN_COMMANDS: AgentCommandWithArgs[] = [
+  {
+    name: "mode",
+    description: "Switch mode (read-only, default, auto, full-access)",
+  },
+  { name: "model", description: "Choose the model" },
+  {
+    name: "effort",
+    description: "Set the reasoning effort",
+    args: [
+      { name: "low", description: "Low effort" },
+      { name: "medium", description: "Medium effort" },
+      { name: "high", description: "High effort" },
+      { name: "xhigh", description: "Extra high effort" },
+      { name: "max", description: "Maximum effort" },
+    ],
+  },
+  {
+    name: "compact",
+    description: "Summarize the conversation to free context",
+  },
+];
+
+/** Codex's TUI commands (its terminal's palette), without their slash. */
+function codexTerminalCommands(): AgentCommand[] {
+  return terminalComposerCommands("codex").map((each) => ({
+    name: each.name.replace(/^\//, ""),
+    description: each.description,
+  }));
+}
+
 /** maki's TUI commands (its terminal's palette), without their slash. */
 function makiTerminalCommands(): AgentCommand[] {
   return terminalComposerCommands("maki").map((each) => ({
@@ -341,10 +378,12 @@ export function isMcpCommand(text: string): boolean {
 /** The commands offered in conversation mode: no TUI-only ones. */
 export function conversationCommands(
   commands: readonly AgentCommandWithArgs[],
-  kind: "claude" | "agy" | "maki" = "claude",
+  kind: "claude" | "agy" | "maki" | "codex" = "claude",
 ): AgentCommandWithArgs[] {
   // Roamgate answers maki's: its ACP takes none of its TUI's.
   if (kind === "maki") return [...MAKI_BUILTIN_COMMANDS];
+  // And Codex's: its app server takes none of its TUI's.
+  if (kind === "codex") return [...CODEX_BUILTIN_COMMANDS];
   if (kind === "agy") {
     const builtin = new Set(AGY_BUILTIN_COMMANDS.map((each) => each.name));
     return commands.filter(
@@ -364,11 +403,19 @@ export function conversationCommands(
  */
 export function conversationRefusal(
   text: string,
-  kind: "claude" | "agy" | "maki" = "claude",
+  kind: "claude" | "agy" | "maki" | "codex" = "claude",
 ): string | null {
   const trimmed = text.trim();
   const command = /^\/([\w:.-]+)/.exec(trimmed)?.[1];
   if (!command) return null;
+  if (kind === "codex") {
+    if (
+      !CODEX_BUILTIN_COMMANDS.some((each) => each.name === command) &&
+      codexTerminalCommands().some((each) => each.name === command)
+    )
+      return `/${command} works only in the terminal: show the terminal to use it.`;
+    return null;
+  }
   if (kind === "maki") {
     if (
       !MAKI_BUILTIN_COMMANDS.some((each) => each.name === command) &&

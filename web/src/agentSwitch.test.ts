@@ -39,6 +39,7 @@ describe("the agent switcher", () => {
           { agent: "claude", name: "Claude", installed: true, current: true },
           { agent: "agy", name: "AGY", installed: false, current: false },
           { agent: "maki", name: "Maki", installed: true, current: false },
+          { agent: "codex", name: "Codex", installed: true, current: false },
         ],
       }),
     ).toEqual([
@@ -50,6 +51,7 @@ describe("the agent switcher", () => {
         disabled: true,
       },
       { agent: "maki", label: "Maki", disabled: false },
+      { agent: "codex", label: "Codex", disabled: false },
     ]);
   });
 

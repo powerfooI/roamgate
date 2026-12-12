@@ -38,6 +38,7 @@ roamgate-base = { path = "../roamgate-base" }
 roamgate-agy = { path = "../roamgate-agy" }
 roamgate-maki = { path = "../roamgate-maki" }
 roamgate-claude = { path = "../roamgate-claude" }
+roamgate-codex = { path = "../roamgate-codex" }
 roamgate-cli = { path = "../roamgate-cli" }
 roamgate-assistant = { path = "../roamgate-assistant" }
 roamgate-connections = { path = "../roamgate-connections" }
