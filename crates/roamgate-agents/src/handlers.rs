@@ -262,8 +262,10 @@ impl TaskWatcher {
         session_path: &str,
         tasks: Vec<Value>,
     ) -> Vec<Value> {
-        if agent == "maki" {
-            return tasks; // maki's subagent streams are in the same session.
+        if agent == "maki" || agent == "codex" {
+            // maki's subagent streams are in the same session; Codex's
+            // subagents are threads found by id, theirs in their own.
+            return tasks;
         }
         let now = (self.now)();
         let claude = agent == "claude";
@@ -339,8 +341,10 @@ impl TaskWatcher {
         // For AGY, subagent resumes are recorded explicitly via `send_message`,
         // while SQLite checkpoints can touch a finished subagent's `.db` later.
         // Only watch running/lost AGY subagents so checkpoints never revive done ones.
-        let mut ids = if agent == "maki" {
-            Vec::new() // maki's subagent messages live inside the parent's log.
+        let mut ids = if agent == "maki" || agent == "codex" {
+            // maki's subagent messages live inside the parent's log; a Codex
+            // subagent's end is written to its parent's.
+            Vec::new()
         } else {
             subagents_to_watch(&tasks, now, 16)
         };
@@ -948,7 +952,20 @@ impl AgentSessionHandlers {
             if !AGENT.is_match(&agent_id) {
                 return Err(HandlerError::new("Unknown subagent"));
             }
-            let path = subagent_path(&resolved.agent, &file.path, &agent_id);
+            let path = if resolved.agent == "codex" {
+                // A Codex subagent is a thread of its own.
+                match self.files.find_codex_session_by_id(&agent_id).await? {
+                    Some(child) => child.path,
+                    None => {
+                        return Ok(with(
+                            obj! { "task" => task },
+                            obj! { "entries" => Vec::<Value>::new(), "has_more" => false },
+                        ));
+                    }
+                }
+            } else {
+                subagent_path(&resolved.agent, &file.path, &agent_id)
+            };
             let page = if resolved.agent == "maki" {
                 let (projection, _) = crate::projection::read_session_projection(
                     "maki",

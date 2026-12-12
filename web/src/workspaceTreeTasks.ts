@@ -157,11 +157,16 @@ function subscribe(listener: () => void) {
 
 /** Agents whose sessions record subagents / background tasks in Roamgate. */
 export function supportsAgentTasks(agent: string | null | undefined): boolean {
-  return agent === "claude" || agent === "agy" || agent === "maki";
+  return (
+    agent === "claude" ||
+    agent === "agy" ||
+    agent === "maki" ||
+    agent === "codex"
+  );
 }
 
 /**
- * Keeps the given agents' side tasks current (Claude, AGY, maki) and re-renders
+ * Keeps the given agents' side tasks current (Claude, AGY, maki, Codex) and re-renders
  * when they change. Returns a lookup by connection and pane.
  */
 export function useTreeAgentTasks(

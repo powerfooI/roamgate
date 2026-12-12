@@ -1,0 +1,61 @@
+{
+  "connection_id": "legacy-default",
+  "connection_generation": 1,
+  "result": {
+    "task": {
+      "id": "call_6af9aedb5c914abc96fb82eabe30c5c2",
+      "kind": "agent",
+      "title": "read_readme",
+      "detail": "gpt-6.2-sol · low",
+      "agentId": "01a26b64-9535-7521-b7d4-7b4eb017b37b",
+      "status": "completed",
+      "startedAt": "2026-12-12T17:54:43.781Z",
+      "endedAt": "2026-12-12T17:54:52.214Z",
+      "summary": "The first line of `README.md` is `# probe`."
+    },
+    "entries": [
+      {
+        "kind": "message",
+        "role": "user",
+        "text": "Task: read_readme",
+        "sent_at": "2026-12-12T17:54:47.456Z",
+        "id": "e2c4d7f78db538a43a6dee68:0"
+      },
+      {
+        "kind": "message",
+        "role": "assistant",
+        "text": "I’ll read the first line of `README.md`.",
+        "sent_at": "2026-12-12T17:54:49.008Z",
+        "id": "fc7c244d96b2aba5bc1c37c2:0"
+      },
+      {
+        "kind": "tool_call",
+        "role": "tool",
+        "tool_name": "exec",
+        "source_call_id": "call_38e4e1d945114058aa49cc7663c58c16",
+        "text": "{\n  \"value\": \"text(await tools.exec_command({cmd:\\\"head -n 1 -- README.md\\\",workdir:\\\"/tmp/codex-probe2/work\\\"}))\\n\"\n}",
+        "summary": "head -n 1 -- README.md",
+        "sent_at": "2026-12-12T17:54:49.633Z",
+        "id": "827ef03436f90da4f78ee3ab:0"
+      },
+      {
+        "kind": "tool_result",
+        "role": "tool",
+        "tool_name": "exec",
+        "source_call_id": "call_38e4e1d945114058aa49cc7663c58c16",
+        "text": "Script completed\nWall time 0.6 seconds\nOutput:\n\n{\"chunk_id\":\"1580bc\",\"wall_time_seconds\":0.363129294,\"exit_code\":0,\"original_token_count\":2,\"output\":\"# probe\\n\"}",
+        "is_error": false,
+        "sent_at": "2026-12-12T17:54:50.430Z",
+        "id": "4fbc92021001c221ec80dfb0:0"
+      },
+      {
+        "kind": "message",
+        "role": "assistant",
+        "text": "The first line of `README.md` is `# probe`.",
+        "sent_at": "2026-12-12T17:54:52.204Z",
+        "id": "6f1bb137d0706ea282f8a189:0"
+      }
+    ],
+    "has_more": false
+  }
+}

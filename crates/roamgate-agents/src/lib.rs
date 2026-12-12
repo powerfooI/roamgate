@@ -15,6 +15,7 @@ pub mod artifacts;
 pub mod codex_injected;
 pub mod codex_layout;
 pub mod codex_recovery;
+pub mod codex_tasks;
 pub mod commands;
 pub mod compaction;
 pub mod cwd_sessions;

@@ -389,6 +389,21 @@ fn tool_of(item: &Obj) -> Option<(String, Value, &'static str, Vec<String>)> {
                 Vec::new(),
             )
         }
+        "subAgentActivity" => {
+            let path = js::sv(item.get("agentPath"));
+            let name = path.rsplit('/').next().unwrap_or(path);
+            (
+                "spawn_agent".into(),
+                Value::Object(obj! {
+                    "message" => name,
+                    "agent" => (!path.is_empty()).then_some(path),
+                    "agent_thread" => js::sv(item.get("agentThreadId")),
+                    "model" => item.get("model").and_then(Value::as_str),
+                }),
+                "agent",
+                Vec::new(),
+            )
+        }
         "imageGeneration" => ("image_generation".into(), json!({}), "other", Vec::new()),
         _ => return None,
     })
@@ -784,10 +799,45 @@ impl CodexCodec {
             "agentMessage" | "plan" => {
                 self.text_started(&id, events);
             }
+            "subAgentActivity" if js::sv(item.get("kind")) == "started" => {
+                self.tool_started(item, events);
+            }
             "userMessage" | "hookPrompt" | "reasoning" | "enteredReviewMode"
             | "exitedReviewMode" | "contextCompaction" | "sleep" | "subAgentActivity" => {}
             _ => self.tool_started(item, events),
         }
+    }
+
+    /// A subagent's end (`subAgentActivity` other than `started`): the
+    /// result of the spawn that started it.
+    fn subagent_ended(&mut self, item: &Obj, events: &mut Vec<DriverEvent>) {
+        let thread = js::sv(item.get("agentThreadId"));
+        let Some(id) = self
+            .st
+            .tools
+            .iter()
+            .find(|(_, tool)| {
+                !thread.is_empty()
+                    && js::sv(
+                        tool.get("input")
+                            .and_then(|input| input.get("agent_thread")),
+                    ) == thread
+                    && tool.get("ended") != Some(&Value::Bool(true))
+            })
+            .map(|(id, _)| id.clone())
+        else {
+            return;
+        };
+        if let Some(Value::Object(tool)) = self.st.tools.get_mut(&id) {
+            tool.insert("ended".into(), Value::Bool(true));
+        }
+        let kind = js::sv(item.get("kind"));
+        events.push(obj! {
+            "kind" => "tool_result",
+            "tool_use_id" => id.as_str(),
+            "is_error" => matches!(kind, "failed" | "errored" | "error"),
+            "text" => kind,
+        });
     }
 
     fn item_completed(&mut self, item: &Obj, events: &mut Vec<DriverEvent>) {
@@ -798,8 +848,15 @@ impl CodexCodec {
                 self.text_completed(&id, &text, events);
             }
             "contextCompaction" => events.push(obj! {"kind" => "compact_boundary"}),
+            "subAgentActivity" => {
+                if js::sv(item.get("kind")) == "started" {
+                    self.tool_started(item, events);
+                } else {
+                    self.subagent_ended(item, events);
+                }
+            }
             "userMessage" | "hookPrompt" | "reasoning" | "enteredReviewMode"
-            | "exitedReviewMode" | "sleep" | "subAgentActivity" => {}
+            | "exitedReviewMode" | "sleep" => {}
             _ => {
                 if tool_of(item).is_none() {
                     return;
@@ -882,6 +939,16 @@ impl CodexCodec {
 
     fn notification(&mut self, method: &str, params: &Obj) -> Vec<DriverEvent> {
         let mut events = Vec::new();
+        // A subagent's thread streams on the same connection: its turns
+        // and items are its own chat's (a task's), never this one's.
+        let thread = js::sv(params.get("threadId"));
+        if !thread.is_empty()
+            && !self.st.thread_id.is_empty()
+            && self.st.thread_id != UNNAMED_SESSION_ID
+            && thread != self.st.thread_id
+        {
+            return events;
+        }
         let item = params.get("item").and_then(Value::as_object);
         match method {
             "turn/started" => {

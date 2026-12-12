@@ -227,7 +227,7 @@ where
             out.insert("connection_id".into(), json!(connection_id));
             out.insert("pane_id".into(), json!(pane_id));
             // The agents whose sessions record their side tasks.
-            if !matches!(agent.as_str(), "claude" | "agy" | "maki") {
+            if !matches!(agent.as_str(), "claude" | "agy" | "maki" | "codex") {
                 out.insert("tasks".into(), json!([]));
                 return Some(Value::Object(out));
             }

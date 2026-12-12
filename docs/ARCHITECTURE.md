@@ -1354,6 +1354,27 @@ resolver then takes the directory's session, the newer of the one
 directory (`source: maki-local` either way). Only on this machine: a
 remote maki pane says it is not supported yet.
 
+## Codex subagents
+
+A Codex subagent is a thread of its own, with its own rollout under the
+same sessions (its `session_meta` names its `parent_thread_id` and its
+`agent_path`, `/root/<task name>`). Its parent records it two ways,
+by Codex's multi-agent version, both read as `agent` tasks
+(`roamgate-agents`' `codex_tasks`): the collaboration tools write
+`SubAgentActivity` items (`started` with the call's id, the thread and
+the path; `completed` and the other ends) and the subagent's final
+answer as an `agent_message` from its path; the first multi-agent tools
+a `spawn_agent` call whose output is `{agent_id, nickname}` and
+`wait_agent` / `close_agent` outputs with each agent's status. The
+task's `agentId` is the thread's id: `agent_task.get` finds its rollout by
+id and pages it as its chat, leaving out the parent's history Codex forks
+into it (from its second `session_meta` through the `spawn_agent` call)
+and reading its task (an `agent_message` `NEW_TASK`, its prompt
+encrypted) as the user's message. In conversation mode the app server
+streams a subagent's own turns and items on the same connection, under
+its thread's id: the codec keeps them out of the parent's chat, the
+spawn a `spawn_agent` row its end answers.
+
 ## maki integration
 
 maki takes MCP servers too, from its own configuration, and no plugin
@@ -3449,7 +3470,11 @@ its process's open files (`/proc/<pid>/fd`, else `lsof -p`) name it. A
 Codex TUI resumed with `codex resume` runs Codex's SessionStart hook (what
 tells Herdr its session) only at its first message, so until then the
 rollout it holds open (the first it opened: its subagents' come after)
-names its session the same way. A lease without `agent` is Claude's. `agent_chat` state carries
+names its session the same way. A TUI Herdr sees blocked on a prompt
+of its own that answering changes nothing (`dismissable_prompt`: Codex's
+"Update available", skipped with Esc for this time only) is answered
+before the exit, and the takeover goes on once its prompt box is back;
+still blocked, it is refused saying what to answer there. A lease without `agent` is Claude's. `agent_chat` state carries
 the lease's `agent` and its `capabilities` (steer, questions, "always",
 rewind, prompt suggestions, `!` lines, background tasks, images inline or
 by path, slash commands); the browser gates conversation mode on

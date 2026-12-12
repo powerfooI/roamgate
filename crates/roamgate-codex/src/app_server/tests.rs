@@ -518,3 +518,53 @@ fn the_holder_runs_codex_app_server_with_the_tui_s_flags_and_the_session_for_the
         })
     );
 }
+
+#[test]
+fn a_subagent_s_thread_stays_out_of_the_chat_its_spawn_is_a_row_with_its_end() {
+    let mut codec = running();
+    let started = codec.line(&note(
+        "item/started",
+        r#"{"item":{"type":"subAgentActivity","model":"gpt-6.2-sol","reasoningEffort":"low","id":"call_6af9","kind":"started","agentThreadId":"t-child","agentPath":"/root/read_readme"},"threadId":"t-1","turnId":"turn-1"}"#,
+    ));
+    assert_eq!(started[1]["kind"], "tool_use");
+    assert_eq!(started[1]["name"], "spawn_agent");
+    assert_eq!(started[1]["input"]["message"], "read_readme");
+    assert!(
+        codec
+            .line(&note(
+                "item/completed",
+                r#"{"item":{"type":"subAgentActivity","model":"gpt-6.2-sol","reasoningEffort":"low","id":"call_6af9","kind":"started","agentThreadId":"t-child","agentPath":"/root/read_readme"},"threadId":"t-1","turnId":"turn-1"}"#,
+            ))
+            .is_empty()
+    );
+    // The child's own turn streams on the same connection.
+    for text in [
+        note(
+            "turn/started",
+            r#"{"threadId":"t-child","turn":{"id":"turn-c","status":"inProgress"}}"#,
+        ),
+        note(
+            "item/completed",
+            r#"{"item":{"type":"agentMessage","id":"mc","text":"The first line is # probe."},"threadId":"t-child","turnId":"turn-c"}"#,
+        ),
+        note(
+            "turn/completed",
+            r#"{"threadId":"t-child","turn":{"id":"turn-c","status":"completed"}}"#,
+        ),
+    ] {
+        assert!(codec.line(&text).is_empty(), "{text}");
+    }
+    let ended = codec.line(&note(
+        "item/completed",
+        r#"{"item":{"type":"subAgentActivity","id":"subagent-completed-turn-c","kind":"completed","agentThreadId":"t-child","agentPath":"/root/read_readme"},"threadId":"t-1","turnId":"turn-1"}"#,
+    ));
+    assert_eq!(ended[0]["kind"], "tool_result");
+    assert_eq!(ended[0]["tool_use_id"], "call_6af9");
+    assert_eq!(ended[0]["text"], "completed");
+    // The parent's turn still runs until its own end.
+    let end = codec.line(&note(
+        "turn/completed",
+        r#"{"threadId":"t-1","turn":{"id":"turn-1","status":"completed"}}"#,
+    ));
+    assert_eq!(end.last().unwrap()["kind"], "result");
+}

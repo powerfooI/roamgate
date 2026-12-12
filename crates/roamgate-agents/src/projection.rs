@@ -183,7 +183,11 @@ async fn read_records(
             ));
         }
     }
-    read_jsonl_records(file, files).await
+    let records = read_jsonl_records(file, files).await?;
+    if agent == "codex" {
+        return Ok(crate::codex_tasks::subagent_records(records));
+    }
+    Ok(records)
 }
 
 /// A session's whole projection and trajectory.
@@ -215,6 +219,8 @@ pub async fn read_session_projection(
             tasks::parse_agy_session_tasks(&read)
         } else if agent == "maki" {
             crate::maki::parse_maki_session_tasks(&read)
+        } else if agent == "codex" {
+            crate::codex_tasks::parse_codex_session_tasks(&read)
         } else {
             Vec::new()
         },
