@@ -354,6 +354,7 @@ shared/toolSummary.test.ts	a reply says where it went and its first words	vector
 shared/toolSummary.test.ts	the review client's commands read as the tools they do	vector:contract/vectors/tool-summary.json	S5 vectors, read by bun test and the Rust crate
 shared/toolSummary.test.ts	a write says what it wrote, where, and the ids to open it at	vector:contract/vectors/tool-summary.json	S5 vectors, read by bun test and the Rust crate
 shared/toolSummary.test.ts	a Work board call says what it changed and links to the item	vector:contract/vectors/tool-summary.json	S5 vectors, read by bun test and the Rust crate
+shared/toolSummary.test.ts	maki's batch lists its calls, its todo_write and task read as Claude's	vector:contract/vectors/tool-summary.json	S5 vectors, read by bun test and the Rust crate
 shared/voiceLibrary.test.ts	every language has a text to read and a sample	vector:contract/vectors/voice-library.json	S5 vectors, read by bun test and the Rust crate
 shared/voiceLibrary.test.ts	names are trimmed and bounded	vector:contract/vectors/voice-library.json	S5 vectors, read by bun test and the Rust crate
 shared/voiceLibrary.test.ts	slugs are plain file names	vector:contract/vectors/voice-library.json	S5 vectors, read by bun test and the Rust crate
