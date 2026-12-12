@@ -1,0 +1,114 @@
+name: a message sent right after a takeover goes to the session the takeover started
+family: agent_chat
+description: >
+  The takeover warms the pane's session up (its process starts in the
+  background) and returns; a message sent at once, before anything else is
+  asked, reaches that same session and its process, for Claude and for
+  Codex: never a second session of its own whose start the pane holder
+  refuses ("The pane holder still runs a conversation process").
+platforms: [linux, macos]
+server:
+  herdr:
+    workspaces: [{ workspace_id: w1, label: work }]
+    panes:
+      - { pane_id: p1, workspace_id: w1, cwd: "${ROOT}/work" }
+      - { pane_id: p2, workspace_id: w1, cwd: "${ROOT}/work" }
+    agents:
+      - pane_id: p1
+        agent: claude
+        agent_status: idle
+        cwd: "${ROOT}/work"
+        agent_session:
+          {
+            source: claude,
+            agent: claude,
+            kind: id,
+            value: 11111111-2222-4333-8444-999999999999,
+          }
+      - pane_id: p2
+        agent: codex
+        agent_status: idle
+        cwd: "${ROOT}/work"
+        agent_session:
+          {
+            source: codex,
+            agent: codex,
+            kind: id,
+            value: 019c1111-2222-7333-8444-999999999999,
+          }
+    terminals:
+      p1: { args: [] }
+      p2: { program: codex, args: [], screen: "› Ask Codex to do anything\n" }
+  files:
+    "${ROOT}/work/.keep": ""
+  fakes:
+    claude:
+      default_turn:
+        - { $echo_user: true }
+        - {
+            type: system,
+            subtype: init,
+            session_id: "{{session_id}}",
+            cwd: /work,
+            model: claude-opus,
+          }
+        - {
+            type: result,
+            subtype: success,
+            is_error: false,
+            result: Claude answered,
+            session_id: "{{session_id}}",
+          }
+    codex:
+      default_turn:
+        - {
+            method: item/completed,
+            params:
+              {
+                threadId: "{{thread_id}}",
+                turnId: "{{turn_id}}",
+                item: { type: agentMessage, id: m1, text: "Codex answered {{user_text}}" },
+              },
+          }
+steps:
+  - login: {}
+  - connect: {}
+  - expect_log:
+      { contains: "agent socket listening key=@local", within_ms: 10000 }
+  - call: agent_chat.subscribe
+    params: { pane_id: p1 }
+  - call: agent_chat.subscribe
+    params: { pane_id: p2 }
+  - call: agent_chat.handover
+    id: claude
+    no_wait: true
+    params: { pane_id: p1, to: conversation }
+  - await: claude
+    advance_every: 200
+    within_ms: 30000
+    reply: { ok: true, owner: conversation }
+  - call: agent_chat.send
+    params: { pane_id: p1, text: fix the parser, uuid: u-1 }
+    within_ms: 20000
+    reply: { status: sent, id: u-1 }
+  - expect_push: "event:agent_chat.result"
+    within_ms: 20000
+    message: { data: { pane_id: p1, text: Claude answered } }
+  - call: agent_chat.handover
+    id: codex
+    no_wait: true
+    params: { pane_id: p2, to: conversation }
+  - await: codex
+    advance_every: 200
+    within_ms: 30000
+    reply: { ok: true, owner: conversation }
+  - call: agent_chat.send
+    params: { pane_id: p2, text: add a test, uuid: u-2 }
+    within_ms: 20000
+    reply: { status: sent, id: u-2 }
+  - expect_push: "event:agent_chat.result"
+    within_ms: 20000
+    message: { data: { pane_id: p2, text: Codex answered add a test } }
+  - fake_calls: { program: codex, argv_match: "^app-server$", count: 1 }
+  - expect_log:
+      { lacks: "The pane holder still runs a conversation process" }

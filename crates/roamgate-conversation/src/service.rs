@@ -1195,10 +1195,13 @@ impl Inner {
             tweak(&mut options);
         }
         let session = ConversationSession::new(options);
-        self.sessions
-            .lock()
-            .unwrap()
-            .insert(pane_id.to_owned(), session.clone());
+        // Made by two callers at once (a takeover's warm-up, a message on
+        // another thread): the first one kept is the pane's only session.
+        let mut sessions = self.sessions.lock().unwrap();
+        if let Some(made) = sessions.get(pane_id) {
+            return Ok(made.clone());
+        }
+        sessions.insert(pane_id.to_owned(), session.clone());
         Ok(session)
     }
 
@@ -1300,14 +1303,18 @@ impl Inner {
     }
 
     /// Warms the process for the next turn; a failure shows on that turn.
+    /// The pane's session is made before this returns, so a message sent
+    /// right after a takeover reaches the session whose process is
+    /// starting, never one of its own that would start a second.
     pub(crate) fn warm(&self, pane_id: &str) {
         if self.closed() {
             return;
         }
         let me = self.me();
         let pane = pane_id.to_owned();
+        let session = self.session_for(pane_id);
         tokio::spawn(async move {
-            let result = match me.session_for(&pane) {
+            let result = match session {
                 Ok(session) => session.warm().await,
                 Err(error) => Err(error),
             };

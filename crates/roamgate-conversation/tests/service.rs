@@ -1174,3 +1174,33 @@ async fn a_stopped_job_whose_holder_is_gone_is_forgotten() {
     assert!(made.service.suspended_panes().is_empty());
     assert!(changed.lock().unwrap().contains(&PANE.to_owned()));
 }
+
+/// A message sent the moment a takeover returns, while its warm-up runs on
+/// another worker: one session, one process, the message sent to it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_message_sent_right_after_a_takeover_reaches_the_session_it_started() {
+    for round in 0..20 {
+        let setup = setup();
+        let taken = setup
+            .service
+            .handover(PANE, "conversation", false, false, None, None, None)
+            .await;
+        assert_eq!(taken["ok"], json!(true), "round {round}: {taken:?}");
+        let sent = send(&setup, "hi", Some("m1")).await;
+        // Sent, or queued while the process the takeover started starts.
+        let status = sent
+            .as_ref()
+            .ok()
+            .and_then(|sent| sent["status"].as_str().map(str::to_owned));
+        assert!(
+            matches!(status.as_deref(), Some("sent" | "queued")),
+            "round {round}: {sent:?}"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        assert_eq!(
+            setup.spawner.spawned.lock().unwrap().len(),
+            1,
+            "round {round}: one process"
+        );
+    }
+}
