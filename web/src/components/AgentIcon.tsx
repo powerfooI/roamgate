@@ -14,7 +14,7 @@ import kimiIcon from "@lobehub/icons-static-svg/icons/kimi-color.svg?raw";
 import kiroIcon from "@lobehub/icons-static-svg/icons/kiro-color.svg?raw";
 import opencodeIcon from "@lobehub/icons-static-svg/icons/opencode.svg?raw";
 import qoderIcon from "@lobehub/icons-static-svg/icons/qoder-color.svg?raw";
-import makiIcon from "../assets/maki-logo.svg?raw";
+import makiIcon from "../assets/maki-logo.png";
 import piIcon from "../assets/pi-logo.svg?raw";
 import { cn } from "../utils";
 import "./AgentIcon.css";
@@ -59,7 +59,6 @@ const AGENT_ICON_SVGS: Partial<Record<AgentKind, string>> = {
   grok: grokIcon,
   kilo: kiloCodeIcon,
   qodercli: qoderIcon,
-  maki: makiIcon,
 };
 
 function agentKind(agent?: string): AgentKind {
@@ -107,7 +106,9 @@ function agentKind(agent?: string): AgentKind {
 }
 
 export function hasAgentIcon(agent?: string): boolean {
-  return Boolean(AGENT_ICON_SVGS[agentKind(agent)]);
+  return (
+    agentKind(agent) === "maki" || Boolean(AGENT_ICON_SVGS[agentKind(agent)])
+  );
 }
 
 export function AgentIcon({
@@ -127,7 +128,9 @@ export function AgentIcon({
       title={agent || "Agent"}
       aria-hidden="true"
     >
-      {iconSvg ? (
+      {kind === "maki" ? (
+        <img src={makiIcon} alt="" />
+      ) : iconSvg ? (
         <span
           className="agent-icon-svg"
           dangerouslySetInnerHTML={{ __html: iconSvg }}
