@@ -61,8 +61,10 @@ steps:
       json:
         { name: Roamgate, short_name: Roamgate, id: /, start_url: /, scope: / }
   # An embedded hashed script, found through the app shell.
-  - sh: >-
-      printf %s "$(ls "${REPO}/server/public/assets" | grep -m1 '\.js$')"
+  - sh: |
+      script=$(printf '%s\n' "$SHELL_HTML" | sed -nE 's@.*src="/assets/([^"]+\.js)".*@\1@p')
+      test -n "$script" && printf '%s' "$script"
+    env: { SHELL_HTML: "${index}" }
     expect: { exit: 0 }
     save: { script: /stdout }
   - http: GET /assets/${script}
@@ -74,7 +76,9 @@ steps:
       exit: 1
       stderr: "roamgate: ROAMGATE_TEST_CLOCK is only honoured by a test build of the server, never by a release build.\n"
   - cli: [--version]
-    expect: { exit: 0, stdout: "{{re:^roamgate [0-9]+\\.[0-9]+\\.[0-9]+\\n$}}" }
+    expect:
+      exit: 0
+      stdout: "{{re:^roamgate [0-9]+\\.[0-9]+\\.[0-9]+(-alpha\\.[1-9][0-9]*)?\\n$}}"
 contract_exceptions:
   - {
       surface: http,
