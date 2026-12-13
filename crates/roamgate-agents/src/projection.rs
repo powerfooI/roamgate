@@ -1564,6 +1564,16 @@ impl ProjectionCache {
             .unwrap_or_default())
     }
 
+    pub async fn full_records(&self, resolved: &Resolved) -> io::Result<Vec<Obj>> {
+        let cached = self.load(resolved).await?;
+        read_records(
+            &resolved.agent,
+            &cached.projection.file,
+            self.files.as_ref(),
+        )
+        .await
+    }
+
     /// A page of entries before `before_id`, or the last page without it.
     pub async fn older(
         &self,

@@ -412,6 +412,34 @@ pub async fn work_tool(
     by: By,
     subagent: Option<CallSubagent>,
 ) -> WorkResult<String> {
+    work_tool_impl(service, tool, params, caller, address, by, subagent, false).await
+}
+
+pub async fn ranger_list(service: &WorkService, params: &Value) -> WorkResult<String> {
+    work_tool_impl(
+        service,
+        "work_list",
+        params,
+        "Ranger",
+        None,
+        By::User,
+        None,
+        true,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn work_tool_impl(
+    service: &WorkService,
+    tool: &str,
+    params: &Value,
+    caller: &str,
+    address: Option<&str>,
+    by: By,
+    subagent: Option<CallSubagent>,
+    full: bool,
+) -> WorkResult<String> {
     let work = table("work");
     if tool == "help" {
         return Ok(serde_json::to_string(&work.socket_help()).expect("JSON"));
@@ -476,9 +504,16 @@ pub async fn work_tool(
             out.insert("count".into(), json!(items.len()));
             out.insert(
                 "items".into(),
-                Value::Array(lines_of(service, &items[..items.len().min(200)])),
+                Value::Array(lines_of(
+                    service,
+                    &items[..if full {
+                        items.len()
+                    } else {
+                        items.len().min(200)
+                    }],
+                )),
             );
-            if items.len() > 200 {
+            if !full && items.len() > 200 {
                 out.insert(
                     "note".into(),
                     json!("the first 200: filter by state, tags or words"),

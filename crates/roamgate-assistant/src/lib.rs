@@ -10,6 +10,7 @@ pub mod context;
 pub mod driver;
 pub mod errors;
 mod native;
+mod paging;
 pub mod ranger_driver;
 pub mod saved;
 pub mod service;

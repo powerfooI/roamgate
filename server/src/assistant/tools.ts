@@ -1,3 +1,4 @@
+import TOOL_CATALOG from "../../../contract/tools/catalog.json";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import {
@@ -40,55 +41,75 @@ export type NotificationToolSender = (
   signal?: AbortSignal,
 ) => Promise<WorkspaceToolResult>;
 
+export function pagedTool<
+  T extends {
+    name: string;
+    description: string;
+    parameters: ReturnType<typeof Type.Object>;
+  },
+>(tool: T): T {
+  const entry = TOOL_CATALOG.tables.ranger.tools.find(
+    (entry) => entry.name === tool.name,
+  );
+  if (!entry) throw new Error(`Missing Ranger tool ${tool.name}`);
+  return {
+    ...tool,
+    description: entry.description,
+    parameters: entry.input_schema as unknown as T["parameters"],
+  };
+}
+
 export const workspaceTools = (
   ["status", "history", "diff", "terminal"] as const
-).map((kind) => ({
-  name: `workspace_${kind}` as const,
-  kind,
-  label: `Read workspace ${kind}`,
-  description:
-    kind === "status"
-      ? "List authorized workspaces, panes, agents and task status. A pane whose session a usage limit stopped has usage_limit: when the limit resets and when Roamgate resumes it (null: the user resumes it). Omit identifiers to list the authorized scope."
-      : kind === "terminal"
-        ? `Read recent terminal output from an authorized workspace. Use identifiers from workspace_status. Choose lines from 1 to ${ASSISTANT_MAX_TERMINAL_LINES} (default ${ASSISTANT_DEFAULT_TERMINAL_LINES}); request more when earlier context is needed. Available output depends on Herdr support and agent state; application-owned history may remain unavailable. Results retain at most 32,000 newest characters and indicate truncation.`
-        : kind === "diff"
-          ? `Read working-tree changes from an authorized workspace. Use identifiers from workspace_status. Omit path to list changed files, then pass an entry's path and kind to read its diff. Supported kinds are staged, unstaged, untracked and conflicted; omitting kind reads unstaged changes. ${UNIX_ONLY_NOTE}`
-          : `Read ${kind} from an authorized workspace. Use identifiers from workspace_status. ${UNIX_ONLY_NOTE}`,
-  parameters: Type.Object(
-    {
-      connection_id: Type.Optional(Type.String()),
-      workspace_id: Type.Optional(Type.String()),
-      ...(kind === "history" || kind === "terminal"
-        ? { pane_id: Type.String() }
-        : {}),
-      ...(kind === "diff"
-        ? {
-            path: Type.Optional(Type.String()),
-            kind: Type.Optional(
-              Type.Union([
-                Type.Literal("staged"),
-                Type.Literal("unstaged"),
-                Type.Literal("untracked"),
-                Type.Literal("conflicted"),
-              ]),
-            ),
-          }
-        : {}),
-      ...(kind === "terminal"
-        ? {
-            lines: Type.Optional(
-              Type.Integer({
-                minimum: 1,
-                maximum: ASSISTANT_MAX_TERMINAL_LINES,
-                default: ASSISTANT_DEFAULT_TERMINAL_LINES,
-              }),
-            ),
-          }
-        : {}),
-    },
-    { additionalProperties: false },
-  ),
-}));
+)
+  .map((kind) => ({
+    name: `workspace_${kind}` as const,
+    kind,
+    label: `Read workspace ${kind}`,
+    description:
+      kind === "status"
+        ? "List authorized workspaces, panes, agents and task status. A pane whose session a usage limit stopped has usage_limit: when the limit resets and when Roamgate resumes it (null: the user resumes it). Omit identifiers to list the authorized scope."
+        : kind === "terminal"
+          ? `Read recent terminal output from an authorized workspace. Use identifiers from workspace_status. Choose lines from 1 to ${ASSISTANT_MAX_TERMINAL_LINES} (default ${ASSISTANT_DEFAULT_TERMINAL_LINES}); request more when earlier context is needed. Available output depends on Herdr support and agent state; application-owned history may remain unavailable. Results retain at most 32,000 newest characters and indicate truncation.`
+          : kind === "diff"
+            ? `Read working-tree changes from an authorized workspace. Use identifiers from workspace_status. Omit path to list changed files, then pass an entry's path and kind to read its diff. Supported kinds are staged, unstaged, untracked and conflicted; omitting kind reads unstaged changes. ${UNIX_ONLY_NOTE}`
+            : `Read ${kind} from an authorized workspace. Use identifiers from workspace_status. ${UNIX_ONLY_NOTE}`,
+    parameters: Type.Object(
+      {
+        connection_id: Type.Optional(Type.String()),
+        workspace_id: Type.Optional(Type.String()),
+        ...(kind === "history" || kind === "terminal"
+          ? { pane_id: Type.String() }
+          : {}),
+        ...(kind === "diff"
+          ? {
+              path: Type.Optional(Type.String()),
+              kind: Type.Optional(
+                Type.Union([
+                  Type.Literal("staged"),
+                  Type.Literal("unstaged"),
+                  Type.Literal("untracked"),
+                  Type.Literal("conflicted"),
+                ]),
+              ),
+            }
+          : {}),
+        ...(kind === "terminal"
+          ? {
+              lines: Type.Optional(
+                Type.Integer({
+                  minimum: 1,
+                  maximum: ASSISTANT_MAX_TERMINAL_LINES,
+                  default: ASSISTANT_DEFAULT_TERMINAL_LINES,
+                }),
+              ),
+            }
+          : {}),
+      },
+      { additionalProperties: false },
+    ),
+  }))
+  .map(pagedTool);
 
 const actionTarget = {
   connection_id: Type.String(),
@@ -117,76 +138,80 @@ const taskSchedule = Type.Union([
   ),
 ]);
 
-export const taskTools = [
-  {
-    name: "list_ranger_tasks",
-    kind: "list",
-    label: "Read Ranger tasks",
-    description:
-      "List scheduled Ranger tasks in this turn's authorized scope and the current time and timezone. Use the current time before interpreting relative dates.",
-    parameters: Type.Object({}, { additionalProperties: false }),
-  },
-  {
-    name: "propose_ranger_task",
-    kind: "create",
-    label: "Propose a scheduled task",
-    description:
-      "Propose a Ranger task with an exact prompt, authorized workspace scope and schedule. Selected workspace and Agent reference identities within that scope are preserved for monitoring. A once schedule uses a future UTC ISO 8601 timestamp ending in Z. A daily schedule uses HH:mm and an IANA timezone; skipped DST times do not run and repeated times run once. An interval starts the given number of minutes after confirmation. Choose notification_mode agent for monitoring and follow-up requests: Ranger can notify only on meaningful requested outcomes or needed input, with its own title and body. The default status mode sends fixed run status notifications. Returns a pending preview: the task is enabled only when the user clicks Confirm. Scheduled tasks may read and propose operations; they never automatically confirm management actions. Ask the user if their schedule or timezone is ambiguous. Set all_workspaces when the user wants the task to cover every workspace, including ones created later: each run then uses every workspace Ranger may use at that time. scope is still required: give the workspaces to cover now; each run replaces it with those it covers.",
-    parameters: Type.Object(
-      {
-        title: Type.String({ minLength: 1, maxLength: 100 }),
-        prompt: Type.String({ minLength: 1, maxLength: 32_000 }),
-        notification_mode: Type.Optional(
-          Type.Union([Type.Literal("status"), Type.Literal("agent")]),
-        ),
-        scope: Type.Array(
-          Type.Object(actionTarget, { additionalProperties: false }),
-          { minItems: 1, maxItems: ASSISTANT_MAX_WORKSPACES },
-        ),
-        all_workspaces: Type.Optional(Type.Literal(true)),
-        schedule: taskSchedule,
-      },
-      { additionalProperties: false },
-    ),
-  },
-  {
-    name: "propose_ranger_task_update",
-    kind: "update",
-    label: "Propose a task edit",
-    description:
-      "Propose edits to a scheduled Ranger task from list_ranger_tasks. Supply only fields to change. Preserves its workspace scope, model and bound Agent identities; changing those settings is unavailable through this tool. Never increases its approval mode; manual confirmation requires future workspace actions to be confirmed. Editing a paused task does not resume it. Returns a pending preview: the operation is applied only when the user clicks Confirm.",
-    parameters: Type.Object(
-      {
-        task_id: Type.String({ minLength: 1 }),
-        title: Type.Optional(Type.String({ minLength: 1, maxLength: 100 })),
-        prompt: Type.Optional(Type.String({ minLength: 1, maxLength: 32_000 })),
-        schedule: Type.Optional(taskSchedule),
-        notification_mode: Type.Optional(
-          Type.Union([Type.Literal("status"), Type.Literal("agent")]),
-        ),
-      },
-      { additionalProperties: false, minProperties: 2 },
-    ),
-  },
-  ...(["pause", "resume", "cancel", "delete"] as const).map((kind) => ({
-    name: `propose_ranger_task_${kind}` as const,
-    kind,
-    label: `Propose task ${kind}`,
-    description: `${
-      kind === "pause"
-        ? "Pause future scheduled dispatch of a Ranger task while allowing its already-started run to finish."
-        : kind === "resume"
-          ? "Resume a paused Ranger task. Cancelled tasks cannot resume."
-          : kind === "cancel"
-            ? "Cancel a Ranger task permanently, stopping its active run and all future scheduled dispatch. Keeps its history."
-            : "Delete an already cancelled Ranger task and its private run history. The task must have no remaining active or draining run. This cannot be undone."
-    } Use task_id from list_ranger_tasks. Returns a pending preview: the operation is applied only when the user clicks Confirm.`,
-    parameters: Type.Object(
-      { task_id: Type.String({ minLength: 1 }) },
-      { additionalProperties: false },
-    ),
-  })),
-] as const;
+export const taskTools = (
+  [
+    {
+      name: "list_ranger_tasks",
+      kind: "list",
+      label: "Read Ranger tasks",
+      description:
+        "List scheduled Ranger tasks in this turn's authorized scope and the current time and timezone. Use the current time before interpreting relative dates.",
+      parameters: Type.Object({}, { additionalProperties: false }),
+    },
+    {
+      name: "propose_ranger_task",
+      kind: "create",
+      label: "Propose a scheduled task",
+      description:
+        "Propose a Ranger task with an exact prompt, authorized workspace scope and schedule. Selected workspace and Agent reference identities within that scope are preserved for monitoring. A once schedule uses a future UTC ISO 8601 timestamp ending in Z. A daily schedule uses HH:mm and an IANA timezone; skipped DST times do not run and repeated times run once. An interval starts the given number of minutes after confirmation. Choose notification_mode agent for monitoring and follow-up requests: Ranger can notify only on meaningful requested outcomes or needed input, with its own title and body. The default status mode sends fixed run status notifications. Returns a pending preview: the task is enabled only when the user clicks Confirm. Scheduled tasks may read and propose operations; they never automatically confirm management actions. Ask the user if their schedule or timezone is ambiguous. Set all_workspaces when the user wants the task to cover every workspace, including ones created later: each run then uses every workspace Ranger may use at that time. scope is still required: give the workspaces to cover now; each run replaces it with those it covers.",
+      parameters: Type.Object(
+        {
+          title: Type.String({ minLength: 1, maxLength: 100 }),
+          prompt: Type.String({ minLength: 1, maxLength: 32_000 }),
+          notification_mode: Type.Optional(
+            Type.Union([Type.Literal("status"), Type.Literal("agent")]),
+          ),
+          scope: Type.Array(
+            Type.Object(actionTarget, { additionalProperties: false }),
+            { minItems: 1, maxItems: ASSISTANT_MAX_WORKSPACES },
+          ),
+          all_workspaces: Type.Optional(Type.Literal(true)),
+          schedule: taskSchedule,
+        },
+        { additionalProperties: false },
+      ),
+    },
+    {
+      name: "propose_ranger_task_update",
+      kind: "update",
+      label: "Propose a task edit",
+      description:
+        "Propose edits to a scheduled Ranger task from list_ranger_tasks. Supply only fields to change. Preserves its workspace scope, model and bound Agent identities; changing those settings is unavailable through this tool. Never increases its approval mode; manual confirmation requires future workspace actions to be confirmed. Editing a paused task does not resume it. Returns a pending preview: the operation is applied only when the user clicks Confirm.",
+      parameters: Type.Object(
+        {
+          task_id: Type.String({ minLength: 1 }),
+          title: Type.Optional(Type.String({ minLength: 1, maxLength: 100 })),
+          prompt: Type.Optional(
+            Type.String({ minLength: 1, maxLength: 32_000 }),
+          ),
+          schedule: Type.Optional(taskSchedule),
+          notification_mode: Type.Optional(
+            Type.Union([Type.Literal("status"), Type.Literal("agent")]),
+          ),
+        },
+        { additionalProperties: false, minProperties: 2 },
+      ),
+    },
+    ...(["pause", "resume", "cancel", "delete"] as const).map((kind) => ({
+      name: `propose_ranger_task_${kind}` as const,
+      kind,
+      label: `Propose task ${kind}`,
+      description: `${
+        kind === "pause"
+          ? "Pause future scheduled dispatch of a Ranger task while allowing its already-started run to finish."
+          : kind === "resume"
+            ? "Resume a paused Ranger task. Cancelled tasks cannot resume."
+            : kind === "cancel"
+              ? "Cancel a Ranger task permanently, stopping its active run and all future scheduled dispatch. Keeps its history."
+              : "Delete an already cancelled Ranger task and its private run history. The task must have no remaining active or draining run. This cannot be undone."
+      } Use task_id from list_ranger_tasks. Returns a pending preview: the operation is applied only when the user clicks Confirm.`,
+      parameters: Type.Object(
+        { task_id: Type.String({ minLength: 1 }) },
+        { additionalProperties: false },
+      ),
+    })),
+  ] as const
+).map((tool) => (tool.kind === "list" ? pagedTool(tool) : tool));
 
 export const notificationTools = [
   {

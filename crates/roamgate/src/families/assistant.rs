@@ -637,16 +637,13 @@ impl WorkspaceTreeToolBackend for CoreTree {
 /// work family for the user. Its refusals (no such item, no such project)
 /// reach the model; anything else is masked.
 async fn work_list(cx: &FamilyContext, params: Value) -> AssistantResult<String> {
-    let answer = super::standalone::call(
-        cx,
-        "internal.work.tool",
-        json!({"tool": "work_list", "params": params, "caller": "Ranger", "by": "user"}),
-    )
-    .await
-    .map_err(|error| match error.code.as_deref() {
-        Some("invalid" | "not_found") => AssistantError::user(error.message),
-        _ => AssistantError::internal(error.message),
-    })?;
+    let answer =
+        super::standalone::call(cx, "internal.work.ranger_list", json!({"params": params}))
+            .await
+            .map_err(|error| match error.code.as_deref() {
+                Some("invalid" | "not_found") => AssistantError::user(error.message),
+                _ => AssistantError::internal(error.message),
+            })?;
     Ok(answer["text"].as_str().unwrap_or_default().to_owned())
 }
 

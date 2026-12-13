@@ -1500,6 +1500,25 @@ impl Turn {
         let turn = self.clone();
         let read: Handler =
             Arc::new(move |kind, args, signal| turn.clone().read(kind, args, signal));
+        let read = crate::paging::bounded(read, &["status", "history", "diff", "terminal"]);
+        let turn = self.clone();
+        let read: Handler = Arc::new(move |kind, args, signal| {
+            let read = read.clone();
+            let turn = turn.clone();
+            Box::pin(async move {
+                let result = read(kind, args, signal).await?;
+                let mut s = turn.inner.lock();
+                turn.inner
+                    .assert_scope_value(&s, &turn.captured().workspaces)?;
+                if let Some(message) = s.message_mut(&turn.draft()) {
+                    for source in result.sources.iter().flatten() {
+                        push_source(message, source, None);
+                    }
+                }
+                turn.inner.publish(&mut s, false);
+                Ok(result)
+            }) as ToolFuture
+        });
         let turn = self.clone();
         let propose: Handler =
             Arc::new(move |kind, args, signal| turn.clone().propose(kind, args, signal));
@@ -1572,13 +1591,13 @@ impl Turn {
         RangerHandlers {
             read,
             propose: Some(propose),
-            task,
+            task: task.map(|handler| crate::paging::bounded(handler, &["list"])),
             notify,
             show,
-            arrange,
+            arrange: arrange.map(|handler| crate::paging::bounded(handler, &["get"])),
             threads,
             archive,
-            work,
+            work: work.map(|handler| crate::paging::bounded(handler, &["boards", "items", "item"])),
         }
     }
 
@@ -1651,15 +1670,7 @@ impl Turn {
                 .read(kind, &captured, args, Some(combined.clone()))
                 .await?;
             throw_if(Some(&combined))?;
-            let mut s = inner.lock();
-            inner.assert_scope_value(&s, &self.captured().workspaces)?;
-            let draft = self.draft();
-            if let Some(message) = s.message_mut(&draft) {
-                for source in result.sources.iter().flatten() {
-                    push_source(message, source, None);
-                }
-            }
-            inner.publish(&mut s, false);
+            inner.assert_scope_value(&inner.lock(), &self.captured().workspaces)?;
             Ok(result)
         })
     }

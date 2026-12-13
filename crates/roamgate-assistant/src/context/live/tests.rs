@@ -1361,7 +1361,7 @@ async fn history_is_pane_scoped_without_transcript_paths_or_arbitrary_parameters
 }
 
 #[tokio::test]
-async fn large_history_reads_retain_the_newest_messages_within_the_text_budget() {
+async fn large_history_reads_preserve_every_message_for_pagination() {
     let f = fixture(false);
     let captured = f.capture(json!([first()])).await.unwrap();
     let start = js::date_parse("2026-11-09T00:00:00Z") as i64;
@@ -1380,6 +1380,8 @@ async fn large_history_reads_retain_the_newest_messages_within_the_text_budget()
             })
         })
         .collect();
+    let records = json!([{ "type": "tool_result", "output": "long output".repeat(8_000) }]);
+    let expected_records = records.clone();
     let history = json!({
         "pane_id": "w1:p1",
         "workspace_id": "w1",
@@ -1387,6 +1389,7 @@ async fn large_history_reads_retain_the_newest_messages_within_the_text_budget()
         "status": "ok",
         "updated_at": sent_at(79),
         "messages": messages,
+        "records": records,
     });
     f.conn(|conn| {
         conn.history
@@ -1400,7 +1403,7 @@ async fn large_history_reads_retain_the_newest_messages_within_the_text_budget()
         )
         .await
         .unwrap();
-    assert!(js::len16(&result.text) <= 32_000);
+    assert!(result.text.len() > 59_000);
     let output = &parsed(&result)[0];
     let kept = output["messages"].as_array().unwrap();
     let latest = kept.last().unwrap();
@@ -1411,14 +1414,10 @@ async fn large_history_reads_retain_the_newest_messages_within_the_text_budget()
             .unwrap()
             .starts_with("LATEST: the MR was merged.")
     );
-    assert!(kept[0]["sent_at"].as_str().unwrap() > sent_at(0).as_str());
-    assert_eq!(output["truncated"], true);
-    assert!(
-        output["warning"]
-            .as_str()
-            .unwrap()
-            .contains("partial evidence")
-    );
+    assert_eq!(kept.len(), 80);
+    assert_eq!(output["records"], expected_records);
+    assert_eq!(kept[0]["sent_at"], sent_at(0));
+    assert_eq!(output["truncated"], false);
 }
 
 #[tokio::test]
@@ -1554,7 +1553,7 @@ async fn terminal_uses_verified_readonly_pane_read_with_bounded_lines() {
 }
 
 #[tokio::test]
-async fn large_terminal_reads_retain_newest_evidence_within_the_text_budget() {
+async fn large_terminal_reads_preserve_the_requested_window_for_pagination() {
     let f = fixture(false);
     let captured = f.capture(json!([first()])).await.unwrap();
     let text = Arc::new(Mutex::new(format!(
@@ -1582,16 +1581,10 @@ async fn large_terminal_reads_retain_newest_evidence_within_the_text_budget() {
     let output = &parsed(&result)[0];
     let kept = output["text"].as_str().unwrap();
     assert_eq!(output["requested_lines"], 1000);
-    assert!(js::len16(&result.text) <= 32_000);
-    assert!(!kept.contains("VERY OLD MARKER"));
+    assert_eq!(kept, *text.lock().unwrap());
+    assert!(kept.contains("VERY OLD MARKER"));
     assert!(kept.ends_with("LATEST RESULT: tests passed"));
-    assert_eq!(output["truncated"], true);
-    assert!(
-        output["warning"]
-            .as_str()
-            .unwrap()
-            .contains("partial evidence")
-    );
+    assert_eq!(output["truncated"], false);
     assert!(
         output["terminal_window"]
             .as_str()
@@ -1604,9 +1597,9 @@ async fn large_terminal_reads_retain_newest_evidence_within_the_text_budget() {
     );
     *text.lock().unwrap() = format!("{}LATEST RESULT: tests passed", "\0".repeat(7000));
     let escaped = f.read("terminal", &captured, pane).await.unwrap();
-    assert!(js::len16(&escaped.text) <= 32_000);
     let output = &parsed(&escaped)[0];
-    assert_eq!(output["truncated"], true);
+    assert_eq!(output["text"], *text.lock().unwrap());
+    assert_eq!(output["truncated"], false);
     assert!(
         output["text"]
             .as_str()
@@ -1779,7 +1772,7 @@ async fn shared_tool_invocation_preserves_approved_scopes_lease_checks_sources_a
 }
 
 #[tokio::test]
-async fn abort_stops_an_in_flight_read_and_bounded_outputs_mark_truncation() {
+async fn abort_stops_an_in_flight_read_and_large_outputs_remain_complete() {
     let f = fixture(false);
     let captured = f.capture(json!([first()])).await.unwrap();
     let (gate, started) = gated_diff(&f);
@@ -1797,20 +1790,16 @@ async fn abort_stops_an_in_flight_read_and_bounded_outputs_mark_truncation() {
     f.conn(|conn| {
         let template = conn.panes[0].clone();
         for index in 0..100 {
-            let id = json!({ "pane_id": format!("w1:p{}", index + 2) });
+            let id =
+                json!({ "pane_id": format!("w1:p{}", index + 2), "label": "status".repeat(120) });
             conn.panes.push(merged(&template, id));
         }
     });
     let status = f.read("status", &captured, json!({})).await.unwrap();
+    assert!(status.text.len() > 59_000);
     let status = &parsed(&status)[0];
-    assert_eq!(status["panes"].as_array().unwrap().len(), 80);
-    assert_eq!(status["truncated"], true);
-    assert!(
-        status["warning"]
-            .as_str()
-            .unwrap()
-            .contains("partial evidence")
-    );
+    assert_eq!(status["panes"].as_array().unwrap().len(), 101);
+    assert_eq!(status["truncated"], false);
     f.conn(|conn| {
         conn.diff_file.push_back(Box::new(|_, _| {
             Box::pin(async {
@@ -1831,9 +1820,8 @@ async fn abort_stops_an_in_flight_read_and_bounded_outputs_mark_truncation() {
         )
         .await
         .unwrap();
-    assert!(js::len16(&diff.text) < 32_100);
-    assert!(diff.text.contains("[truncated]"));
-    assert!(diff.text.contains("partial evidence"));
+    assert_eq!(parsed(&diff)[0]["diff"], "x".repeat(100_000));
+    assert_eq!(parsed(&diff)[0]["truncated"], false);
 }
 
 // ------------------------------------------------------------ mention targets

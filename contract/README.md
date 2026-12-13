@@ -27,6 +27,17 @@ only; record mode (`bun run contract:record check`, which reads this
 directory through `record-check.ts`) and the parity suite tighten it into a
 `typed` one.
 
+## Ranger tool paging
+
+`tools/catalog.json` is the canonical Ranger tool schema and paging guidance.
+Large reads return pages bounded to 12,000 serialized bytes, with `format`
+(`path-records` or `text`), `prefix`, `part`, `data`, `next_cursor` and `done`.
+Repeat the same tool and arguments with `cursor=next_cursor` until `done=true`;
+concatenate `data` in `part` order, then reconstruct path records or read the
+text. Small results retain their original shape. Continuations serve a stable
+snapshot while revalidating access; expired cursors or changed authorization
+scope require restarting the read without a cursor.
+
 ## The checks
 
 `scripts/contract/check.test.ts` runs with the rest of `bun test` and fails

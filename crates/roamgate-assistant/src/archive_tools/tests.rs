@@ -38,29 +38,28 @@ fn runtime(root: &Path) -> ArchiveRuntime {
 
 impl Fixture {
     fn new() -> Self {
+        Self::with_first_message("first question about the zebra")
+    }
+
+    fn with_first_message(first_message: &str) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().to_path_buf();
         let settings = normalize_archive_settings(Some(&json!({"host": "testhost"})));
         let project = root.join(".claude/projects/-Users-t-proj");
         std::fs::create_dir_all(&project).unwrap();
-        let lines: Vec<String> = [
-            "first question about the zebra",
-            "an answer",
-            "third message",
-            "fourth",
-        ]
-        .iter()
-        .enumerate()
-        .map(|(i, text)| {
-            json!({
-                "type": if i % 2 == 1 { "assistant" } else { "user" },
-                "timestamp": format!("2026-11-14T10:0{i}:00Z"),
-                "cwd": "/Users/t/proj",
-                "message": {"content": text},
+        let lines: Vec<String> = [first_message, "an answer", "third message", "fourth"]
+            .iter()
+            .enumerate()
+            .map(|(i, text)| {
+                json!({
+                    "type": if i % 2 == 1 { "assistant" } else { "user" },
+                    "timestamp": format!("2026-11-14T10:0{i}:00Z"),
+                    "cwd": "/Users/t/proj",
+                    "message": {"content": text},
+                })
+                .to_string()
             })
-            .to_string()
-        })
-        .collect();
+            .collect();
         std::fs::write(
             project.join(format!("{SESSION}.jsonl")),
             format!("{}\n", lines.join("\n")),
@@ -160,6 +159,49 @@ async fn hidden_projects_are_never_shown() {
         let text = f.call(name, json!({"id": SESSION})).await.unwrap();
         assert!(text.contains("No archived session"), "{text}");
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn hiding_a_project_invalidates_cached_read_pages() {
+    let f = Fixture::with_first_message(&"private zebra message ".repeat(2_000));
+    let handler = f.handler();
+    f.settings.lock().unwrap().hide = vec![ArchiveRule {
+        host: None,
+        agent: None,
+        project: Some("another-project".into()),
+    }];
+    let args = json!({"id": SESSION});
+    let first = call_tool(
+        Family::Archive,
+        "archive_read",
+        args.clone(),
+        &handler,
+        None,
+    )
+    .await
+    .unwrap();
+    let first: Value = serde_json::from_str(&first.text).unwrap();
+    assert!(first["next_cursor"].is_string(), "{first}");
+    let mut next = args.clone();
+    next["cursor"] = first["next_cursor"].clone();
+    call_tool(
+        Family::Archive,
+        "archive_read",
+        next.clone(),
+        &handler,
+        None,
+    )
+    .await
+    .unwrap();
+    f.settings.lock().unwrap().hide[0].project = Some("proj".into());
+    let error = call_tool(Family::Archive, "archive_read", next, &handler, None)
+        .await
+        .unwrap_err();
+    assert!(error.message().contains("scope changed"), "{error}");
+    let fresh = call_tool(Family::Archive, "archive_read", args, &handler, None)
+        .await
+        .unwrap();
+    assert!(fresh.text.contains("No archived session"), "{}", fresh.text);
 }
 
 #[tokio::test(flavor = "multi_thread")]

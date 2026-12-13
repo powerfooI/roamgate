@@ -41,8 +41,6 @@ use crate::tools::{
 use crate::wire::{ASSISTANT_MAX_MENTIONS, ASSISTANT_MAX_WORKSPACES, is_hex64, is_mention_target};
 
 const MAX_SCOPE_READS: usize = 8;
-const MAX_ITEMS: usize = 80;
-const MAX_TEXT: usize = 32_000;
 const INCOMPLETE_NOTICE: &str = "Some data was truncated. This is partial evidence; do not infer that omitted records do not exist.";
 const NOT_APPROVED: &str = "Ranger workspace scope was not approved";
 const SESSION_CHANGED: &str = "Mentioned agent session changed; select it again";
@@ -1661,6 +1659,8 @@ impl Inner {
         params: Value,
         signal: Option<&Stop>,
     ) -> AssistantResult<ToolResult> {
+        let read_text =
+            |value: Option<&Value>| value.and_then(Value::as_str).unwrap_or_default().to_owned();
         let items = workspaces(captured);
         let Some(state) = self.state(captured).filter(|_| !items.is_empty()) else {
             return Err(err(NOT_APPROVED));
@@ -1746,7 +1746,7 @@ impl Inner {
                 }
                 data.insert(
                     "agent_status".into(),
-                    json!(limited_text(current_workspace.get("agent_status"), 200)),
+                    json!(read_text(current_workspace.get("agent_status"))),
                 );
                 put(
                     &mut data,
@@ -1760,22 +1760,15 @@ impl Inner {
                 );
                 let listed: Vec<Value> = panes
                     .iter()
-                    .take(MAX_ITEMS)
                     .map(|pane| {
                         let mut entry = Map::new();
-                        entry.insert(
-                            "pane_id".into(),
-                            json!(limited_text(pane.get("pane_id"), 128)),
-                        );
-                        entry.insert(
-                            "tab_id".into(),
-                            json!(limited_text(pane.get("tab_id"), 128)),
-                        );
-                        entry.insert("label".into(), json!(limited_text(pane.get("label"), 200)));
-                        entry.insert("agent".into(), json!(limited_text(pane.get("agent"), 200)));
+                        entry.insert("pane_id".into(), json!(read_text(pane.get("pane_id"))));
+                        entry.insert("tab_id".into(), json!(read_text(pane.get("tab_id"))));
+                        entry.insert("label".into(), json!(read_text(pane.get("label"))));
+                        entry.insert("agent".into(), json!(read_text(pane.get("agent"))));
                         entry.insert(
                             "agent_status".into(),
-                            json!(limited_text(pane.get("agent_status"), 200)),
+                            json!(read_text(pane.get("agent_status"))),
                         );
                         put(
                             &mut entry,
@@ -1786,7 +1779,7 @@ impl Inner {
                     })
                     .collect();
                 data.insert("panes".into(), Value::Array(listed));
-                data.insert("truncated".into(), json!(panes.len() > MAX_ITEMS));
+                data.insert("truncated".into(), json!(false));
             } else if kind == "history" || kind == "terminal" {
                 let pane = identifier(params.get("pane_id"), "pane_id")?;
                 pane_id = Some(pane.clone());
@@ -1831,14 +1824,11 @@ impl Inner {
                     }
                     let messages = records(history.get("messages"));
                     data.insert("pane_id".into(), json!(pane));
-                    data.insert(
-                        "agent".into(),
-                        json!(limited_text(history.get("agent"), 200)),
-                    );
+                    data.insert("agent".into(), json!(read_text(history.get("agent"))));
                     put(&mut data, "status", history.get("status"));
                     data.insert(
                         "updated_at".into(),
-                        json!(limited_text(history.get("updated_at"), 200)),
+                        json!(read_text(history.get("updated_at"))),
                     );
                     if !is(history.get("status"), "ok") {
                         data.insert(
@@ -1849,35 +1839,15 @@ impl Inner {
                     data.insert(
                         "history_window".into(),
                         json!(
-                            "Recent conversation messages; tool calls, tool outputs and older messages are not included"
+                            "Complete available transcript records (including tool calls and outputs), plus recent conversation messages"
                         ),
                     );
-                    let start = messages.len().saturating_sub(MAX_ITEMS);
+                    put(&mut data, "records", history.get("records"));
                     data.insert(
                         "messages".into(),
-                        Value::Array(
-                            messages[start..]
-                                .iter()
-                                .map(|message| {
-                                    json!({
-                                        "role": limited_text(message.get("role"), 200),
-                                        "sent_at": limited_text(message.get("sent_at"), 200),
-                                        "text": limited_text(message.get("text"), 8000),
-                                    })
-                                })
-                                .collect(),
-                        ),
+                        Value::Array(messages.into_iter().map(Value::Object).collect()),
                     );
-                    let long = messages.iter().any(|message| {
-                        message
-                            .get("text")
-                            .and_then(Value::as_str)
-                            .is_some_and(|text| js::len16(text) > 8000)
-                    });
-                    data.insert(
-                        "truncated".into(),
-                        json!(messages.len() > MAX_ITEMS || long),
-                    );
+                    data.insert("truncated".into(), json!(false));
                 } else {
                     let lines = params.get("lines");
                     if let Some(lines) = lines {
@@ -1941,13 +1911,10 @@ impl Inner {
                             "Most recent available terminal output; older output outside the requested line window is not included. Application history recovery depends on Herdr support and agent state"
                         ),
                     );
-                    data.insert(
-                        "text".into(),
-                        json!(js::slice16(text, -(MAX_TEXT as i64), None)),
-                    );
+                    data.insert("text".into(), json!(text));
                     data.insert(
                         "truncated".into(),
-                        json!(js::is_true(terminal.get("truncated")) || js::len16(text) > MAX_TEXT),
+                        json!(js::is_true(terminal.get("truncated"))),
                     );
                 }
             } else {
@@ -2002,19 +1969,16 @@ impl Inner {
                     if !is(diff.get("workspace_id"), workspace_id) {
                         return Err(err("Workspace changed during Ranger diff read"));
                     }
-                    let Some(text) = diff.get("diff").and_then(Value::as_str) else {
+                    let Some(_text) = diff.get("diff").and_then(Value::as_str) else {
                         return Err(err("Invalid diff"));
                     };
-                    data.insert("path".into(), json!(limited_text(diff.get("path"), 1024)));
+                    data.insert("path".into(), json!(read_text(diff.get("path"))));
                     put(&mut data, "kind", diff.get("kind"));
-                    data.insert(
-                        "diff".into(),
-                        json!(limited_text(diff.get("diff"), MAX_TEXT)),
-                    );
+                    data.insert("diff".into(), json!(read_text(diff.get("diff"))));
                     let truncated = if truthy(diff.get("truncated")) {
                         diff["truncated"].clone()
                     } else {
-                        json!(js::len16(text) > MAX_TEXT)
+                        json!(false)
                     };
                     data.insert("truncated".into(), truncated);
                 } else {
@@ -2057,17 +2021,10 @@ impl Inner {
                     data.insert("counts".into(), Value::Object(counted));
                     let listed = entries
                         .iter()
-                        .take(MAX_ITEMS)
                         .map(|entry| {
                             let mut item = Map::new();
-                            item.insert(
-                                "path".into(),
-                                json!(limited_text(entry.get("path"), 1024)),
-                            );
-                            item.insert(
-                                "old_path".into(),
-                                json!(limited_text(entry.get("old_path"), 1024)),
-                            );
+                            item.insert("path".into(), json!(read_text(entry.get("path"))));
+                            item.insert("old_path".into(), json!(read_text(entry.get("old_path"))));
                             for key in ["kind", "status", "additions", "deletions"] {
                                 put(&mut item, key, entry.get(key));
                             }
@@ -2075,7 +2032,7 @@ impl Inner {
                         })
                         .collect();
                     data.insert("entries".into(), Value::Array(listed));
-                    data.insert("truncated".into(), json!(entries.len() > MAX_ITEMS));
+                    data.insert("truncated".into(), json!(false));
                 }
             }
             if let Some(pane) = &pane_id {
@@ -2099,10 +2056,7 @@ impl Inner {
                 .map_or(String::new(), |pane| format!(" / {pane}"));
             source.insert(
                 "title".into(),
-                json!(format!(
-                    "{}{suffix}",
-                    limited_text(target.get("label"), 200)
-                )),
+                json!(format!("{}{suffix}", read_text(target.get("label")))),
             );
             source.insert("kind".into(), json!(kind));
             if let Some(pane) = &pane_id {
@@ -2119,64 +2073,7 @@ impl Inner {
                 output.iter().cloned().map(Value::Object).collect(),
             ))
         };
-        let mut serialized = stringify(&output);
-        if kind == "terminal" && js::len16(&serialized) > MAX_TEXT {
-            // JSON escaping and metadata count against the budget; retain the newest evidence.
-            let text = output[0]["text"].as_str().unwrap_or("").to_owned();
-            output[0].insert("truncated".into(), json!(true));
-            output[0].insert("warning".into(), json!(INCOMPLETE_NOTICE));
-            let tail = |length: usize| {
-                if length == 0 {
-                    String::new()
-                } else {
-                    js::slice16(&text, -(length as i64), None)
-                }
-            };
-            let (mut low, mut high) = (0usize, js::len16(&text));
-            while low < high {
-                let length = (low + high).div_ceil(2);
-                output[0].insert("text".into(), json!(tail(length)));
-                if js::len16(&stringify(&output)) <= MAX_TEXT {
-                    low = length;
-                } else {
-                    high = length - 1;
-                }
-            }
-            output[0].insert("text".into(), json!(tail(low)));
-            serialized = stringify(&output);
-        } else if kind == "history" && js::len16(&serialized) > MAX_TEXT {
-            // Messages run oldest first: drop the oldest so the newest fit,
-            // rather than cutting the serialized text and losing the latest turns.
-            let messages = output[0]["messages"]
-                .as_array()
-                .cloned()
-                .unwrap_or_default();
-            output[0].insert("truncated".into(), json!(true));
-            output[0].insert("warning".into(), json!(INCOMPLETE_NOTICE));
-            let (mut low, mut high) = (0usize, messages.len());
-            while low < high {
-                let kept = (low + high).div_ceil(2);
-                output[0].insert("messages".into(), json!(messages[messages.len() - kept..]));
-                if js::len16(&stringify(&output)) <= MAX_TEXT {
-                    low = kept;
-                } else {
-                    high = kept - 1;
-                }
-            }
-            // At least the newest message, cut below if even it is too long.
-            let kept = low.max(1).min(messages.len());
-            output[0].insert("messages".into(), json!(messages[messages.len() - kept..]));
-            serialized = stringify(&output);
-        }
-        let text = if js::len16(&serialized) > MAX_TEXT {
-            let budget = MAX_TEXT - js::len16(INCOMPLETE_NOTICE) - 14;
-            format!(
-                "{}\n{INCOMPLETE_NOTICE}",
-                limited_text(Some(&json!(serialized)), budget)
-            )
-        } else {
-            serialized
-        };
+        let text = stringify(&output);
         Ok(ToolResult {
             text,
             sources: Some(sources),

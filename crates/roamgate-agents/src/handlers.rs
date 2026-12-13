@@ -630,6 +630,14 @@ impl AgentSessionHandlers {
         Ok(Some(self.cache.records(&resolved).await?))
     }
 
+    pub async fn read_full_records(&self, params: &Value) -> Result<Option<Vec<Obj>>> {
+        let resolved = self.resolve(params).await?;
+        if resolved.file.is_none() {
+            return Ok(None);
+        }
+        Ok(Some(self.cache.full_records(&resolved).await?))
+    }
+
     /// The pane's conversation as its whole transcript tells it, for its
     /// move to another agent's session ([`crate::session_convert`]): its
     /// agent and turns; None without a transcript. A Claude user

@@ -715,6 +715,36 @@ async fn reaches_lines_at_the_file_s_start() {
 }
 
 #[tokio::test]
+async fn full_records_preserve_large_history_tool_outputs() {
+    let records = transcript(1500, 3, 0);
+    let bytes = lines(&records);
+    assert!(bytes.len() as u64 > LARGE_SESSION_BYTES);
+    let session = fixture(bytes, None);
+    let params = json!({ "pane_id": "p" });
+    let slim = session
+        .handlers
+        .read_records(&params)
+        .await
+        .map_err(|e| e.message)
+        .unwrap()
+        .unwrap();
+    let full = session
+        .handlers
+        .read_full_records(&params)
+        .await
+        .map_err(|e| e.message)
+        .unwrap()
+        .unwrap();
+    let expected: Vec<_> = records
+        .into_iter()
+        .map(|r| js::js_value(r).as_object().unwrap().clone())
+        .collect();
+    assert_eq!(full, expected);
+    assert_ne!(slim, full);
+    assert_eq!(session.files.whole_reads.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
 async fn a_rewind_s_scan_reads_the_slim_index_as_it_would_the_text() {
     use crate::rewind::{RewindScan, Transcript, scan_rewind};
     let mut records = transcript(1500, 3, 0);

@@ -330,7 +330,13 @@ async fn host(layer: &Arc<Layer>, cx: &FamilyContext, args: &Value) -> Result<Va
                 .await
                 .map_err(|error| platform_error(&held, error))?;
             let read = if op == "read_history" {
-                readers.read_history(&query).await
+                async {
+                    let mut history = readers.read_history(&query).await?;
+                    let records = readers.read_full_records(&query).await?;
+                    history["records"] = json!(records.unwrap_or_default());
+                    Ok(history)
+                }
+                .await
             } else {
                 readers.read_summary(&query).await
             };
