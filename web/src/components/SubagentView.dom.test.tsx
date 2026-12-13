@@ -1,4 +1,4 @@
-import { expect, mock, test } from "bun:test";
+import { afterEach, expect, mock, setSystemTime, test } from "bun:test";
 import * as React from "react";
 import type { AgentTask } from "../agentTasks";
 import type { Pane } from "../types";
@@ -20,6 +20,8 @@ if (process.env.ROAMGATE_SUBAGENT_VIEW_DOM_TEST !== "1") {
     expect(code).toBe(0);
   }, 20_000);
 } else {
+  afterEach(() => setSystemTime());
+
   async function setupDom() {
     const { Window } = await import("happy-dom");
     const browser = new Window({ url: "http://localhost/" });
@@ -159,6 +161,7 @@ if (process.env.ROAMGATE_SUBAGENT_VIEW_DOM_TEST !== "1") {
     const root = createRoot(container);
 
     // 1. The subagent tree: desktop segments, phone header + sheet, swipe.
+    setSystemTime(new Date("2026-01-01T12:00:00Z"));
     const nowIso = new Date().toISOString();
     const startedIso = new Date(Date.now() - 94_000).toISOString();
     const doneStartIso = new Date(Date.now() - 300_000).toISOString();
