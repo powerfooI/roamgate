@@ -265,7 +265,20 @@ impl HolderRegistry {
         let Some(entry) = self.found(pane_id) else {
             return;
         };
-        let waiters = std::mem::take(&mut entry.lock().unwrap().waiters);
+        let waiters = {
+            let mut pane = entry.lock().unwrap();
+            let waiters = std::mem::take(&mut pane.waiters);
+            // Told to hold another session (a switch of agents), the
+            // holder holds it from now: a start right after must not take
+            // the one it held for its own.
+            if !waiters.is_empty()
+                && reply_action(reply) == "hold"
+                && let Some(session) = lease_str(reply, "session_id").filter(|id| !id.is_empty())
+            {
+                pane.session_id = Some(session.to_owned());
+            }
+            waiters
+        };
         for (_, sender) in waiters {
             let _ = sender.send(reply.clone());
         }
@@ -302,6 +315,21 @@ mod tests {
     use super::*;
     use crate::testing::test_drivers;
     use crate::time::{TokioClock, VirtualClock};
+
+    #[tokio::test(start_paused = true)]
+    async fn a_holder_told_to_hold_another_session_holds_it_at_once() {
+        let clock: SharedClock = Arc::new(TokioClock::starting_at(0));
+        let holders = HolderRegistry::new(clock.clone());
+        let waiting = tokio::spawn(holders.wait("p", hold_reply("s"), 25_000, Some("s")));
+        tokio::task::yield_now().await;
+        holders.send("p", &hold_reply("next"));
+        assert_eq!(waiting.await.unwrap()["session_id"], "next");
+        // Before it polls again.
+        assert_eq!(holders.session("p").as_deref(), Some("next"));
+        // Told nothing while it was away: what it said stands.
+        holders.send("p", &hold_reply("other"));
+        assert_eq!(holders.session("p").as_deref(), Some("next"));
+    }
 
     #[tokio::test(start_paused = true)]
     async fn a_poll_waits_for_a_reply_or_its_timeout() {
