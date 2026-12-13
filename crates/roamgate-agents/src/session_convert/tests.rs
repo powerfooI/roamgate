@@ -85,6 +85,103 @@ fn session_convert_vectors() {
 }
 
 #[test]
+fn maki_preserves_large_messages_outputs_and_full_history() {
+    let user = format!("{}USER-MIDDLE{}", "u".repeat(70_000), "v".repeat(70_000));
+    let assistant = format!(
+        "{}ASSISTANT-MIDDLE{}",
+        "a".repeat(70_000),
+        "b".repeat(70_000)
+    );
+    let output = format!("{}OUTPUT-MIDDLE{}", "x".repeat(20_000), "y".repeat(20_000));
+    let mut turns = Vec::new();
+    for i in 0..8 {
+        turns.push(json!({"role": "user", "text": format!("exchange-{i}:{}", "h".repeat(80_000))}));
+        turns.push(json!({"role": "assistant", "text": format!("reply-{i}")}));
+    }
+    turns.push(json!({"role": "user", "text": user}));
+    turns.push(json!({"role": "assistant", "text": assistant, "calls": [
+        {"id": "tool_1", "name": "Bash", "arguments": {"command": "test"}, "output": output}
+    ]}));
+    let transcript: Transcript = serde_json::from_value(json!({"turns": turns})).unwrap();
+    assert!(transcript.turns.iter().map(Turn::weight).sum::<usize>() > 400_000);
+    let ctx = WriteContext {
+        session_id: "test-session".into(),
+        cwd: "/work".into(),
+        now_ms: 1_765_000_000_000,
+        model: None,
+    };
+    let native = convert("maki", transcript.clone(), &ctx).unwrap().unwrap();
+    assert!(native.left_out.is_empty());
+    assert_eq!(native.turns, transcript.turns.len());
+    let records = lines(&native.bytes);
+    let messages: Vec<_> = records
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["t"] == "msg")
+        .collect();
+    assert_eq!(messages.len(), 19);
+    for i in 0..8 {
+        assert_eq!(
+            messages[i * 2]["d"]["content"][0]["text"],
+            turns[i * 2]["text"]
+        );
+        assert_eq!(
+            messages[i * 2 + 1]["d"]["content"][0]["text"],
+            turns[i * 2 + 1]["text"]
+        );
+    }
+    assert_eq!(messages[16]["d"]["content"][0]["text"], user);
+    assert_eq!(messages[17]["d"]["content"][0]["text"], assistant);
+    let result = &messages[18]["d"]["content"][0];
+    assert_eq!(result["content"], output);
+    assert!(
+        result["content"]
+            .as_str()
+            .unwrap()
+            .contains("OUTPUT-MIDDLE")
+    );
+    assert_eq!(result["tool_use_id"], messages[17]["d"]["content"][1]["id"]);
+
+    let normalized = transcript.clone().normalized();
+    let Turn::Assistant { text, calls, .. } = normalized.turns.last().unwrap() else {
+        panic!("expected assistant");
+    };
+    assert_ne!(text, &assistant);
+    assert!(!calls[0].output.contains("OUTPUT-MIDDLE"));
+    for agent in ["claude", "codex", "agy"] {
+        let native = convert(agent, transcript.clone(), &ctx).unwrap().unwrap();
+        let (expected, left_out) = normalized
+            .clone()
+            .fit(writer(agent).unwrap().budget_chars());
+        assert!(!native.left_out.is_empty(), "{agent}");
+        assert_eq!(native.left_out, left_out, "{agent}");
+        assert_eq!(native.turns, expected.turns.len(), "{agent}");
+        assert_eq!(
+            native.bytes,
+            writer(agent).unwrap().encode(&expected, &ctx).unwrap(),
+            "{agent}"
+        );
+    }
+}
+
+#[test]
+fn lossless_normalization_keeps_structural_repairs() {
+    let transcript: Transcript = serde_json::from_value(json!({"turns": [
+        {"role": "assistant", "text": "", "calls": [
+            {"id": "duplicate", "name": "bad tool name", "arguments": "input", "output": ""},
+            {"id": "duplicate", "name": "Bash", "arguments": {}, "output": "result"}
+        ]},
+        {"role": "user", "text": "next"}
+    ]}))
+    .unwrap();
+    assert_eq!(
+        transcript.clone().normalized_with_content_limits(false),
+        transcript.normalized()
+    );
+}
+
+#[test]
 fn new_ids_are_of_each_agent_s_kind() {
     let maki = writer("maki").unwrap().new_session_id(1_765_000_000_000);
     assert!((21..=22).contains(&maki.len()), "{maki}");

@@ -43,6 +43,9 @@ pub trait SessionWriter: Send + Sync {
     /// more leaves out its oldest turns): well within the smallest
     /// context window the agent's models have.
     fn budget_chars(&self) -> usize;
+    fn preserve_content(&self) -> bool {
+        false
+    }
     /// The session's file, relative to the agent's sessions root
     /// ([`local_root`], [`shell_root`]).
     fn relative_path(&self, ctx: &WriteContext) -> String;
@@ -111,7 +114,12 @@ pub fn convert(
     ctx: &WriteContext,
 ) -> Option<Result<NativeSession, String>> {
     let writer = writer(agent)?;
-    let (kept, left_out) = transcript.normalized().fit(writer.budget_chars());
+    let transcript = if writer.preserve_content() {
+        transcript.normalized_with_content_limits(false)
+    } else {
+        transcript.normalized()
+    };
+    let (kept, left_out) = transcript.fit(writer.budget_chars());
     Some(writer.encode(&kept, ctx).map(|bytes| NativeSession {
         agent: agent.to_owned(),
         session_id: ctx.session_id.clone(),

@@ -376,7 +376,11 @@ impl Transcript {
     /// the user and ends with the assistant, the roles alternate, every
     /// call has a result, call ids and tool names are what every API
     /// accepts (and ids unique), and long outputs and messages are cut.
-    pub fn normalized(mut self) -> Self {
+    pub fn normalized(self) -> Self {
+        self.normalized_with_content_limits(true)
+    }
+
+    pub fn normalized_with_content_limits(mut self, limit_content: bool) -> Self {
         // Empty assistant turns go; then the same roles in a row merge.
         let mut turns: Vec<Turn> = Vec::new();
         for turn in self.turns.drain(..) {
@@ -467,7 +471,9 @@ impl Transcript {
                     images_left_out,
                     ..
                 } => {
-                    *text = cut_message(text);
+                    if limit_content {
+                        *text = cut_message(text);
+                    }
                     if *images_left_out > 0 {
                         let note = format!(
                             "[{} image{} attached here could not be carried over.]",
@@ -491,7 +497,9 @@ impl Transcript {
                     }
                 }
                 Turn::Assistant { text, calls, .. } => {
-                    *text = cut_message(text);
+                    if limit_content {
+                        *text = cut_message(text);
+                    }
                     for (k, call) in calls.iter_mut().enumerate() {
                         call.id = unique_id(&call.id, n, k, &mut ids);
                         call.name = clean_name(&call.name);
@@ -502,7 +510,9 @@ impl Transcript {
                             NO_RESULT.clone_into(&mut call.output);
                             call.is_error = true;
                         }
-                        call.output = cut_output(&call.output);
+                        if limit_content {
+                            call.output = cut_output(&call.output);
+                        }
                     }
                 }
             }

@@ -51,10 +51,12 @@ impl SessionWriter for MakiWriter {
         base58(uuid_v7(now_ms, rand::random()))
     }
 
-    /// About 100k tokens: maki compacts what its model's window cannot
-    /// hold at the first prompt, but the models it runs vary.
     fn budget_chars(&self) -> usize {
-        400_000
+        usize::MAX
+    }
+
+    fn preserve_content(&self) -> bool {
+        true
     }
 
     fn relative_path(&self, ctx: &WriteContext) -> String {
