@@ -205,6 +205,7 @@ fn a_machine_asks_again_for_a_login_it_lost() {
     assert_eq!(reply.accounts[0].state, "written");
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn the_user_s_own_sign_in_follows_the_account_on_a_linux_host() {
     let world = world(false);

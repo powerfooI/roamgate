@@ -1104,6 +1104,7 @@ mod tests {
         options
     }
 
+    #[cfg(unix)]
     fn calls(home: &Path) -> String {
         std::fs::read_to_string(home.join("clauth-calls.log")).unwrap_or_default()
     }
@@ -1223,11 +1224,18 @@ mod tests {
         let found = scan(home).unwrap();
         let data = home.join("data");
         let dir = link_sign_in(&data, &found.accounts[0], "work").unwrap();
+        let original = std::fs::read_to_string(dir.join(".credentials.json")).unwrap();
         let taken = take_over(&dir, AccountAgent::Claude, &options(home, &program), 0).unwrap();
-        assert_eq!(taken.from, "user");
+        // macOS uses the Keychain for the user's sign-in.
+        let (source, expected) = if cfg!(target_os = "macos") {
+            ("clauth", original.as_str())
+        } else {
+            ("user", users)
+        };
+        assert_eq!(taken.from, source);
         assert_eq!(
             std::fs::read_to_string(dir.join(".credentials.json")).unwrap(),
-            users
+            expected
         );
         // The user's own file stays as it was.
         assert_eq!(

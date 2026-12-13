@@ -177,8 +177,10 @@ impl Checks for FakeChecks {
 
 struct World {
     _dir: tempfile::TempDir,
+    #[cfg(target_os = "linux")]
     host: Arc<LocalHost>,
     state: Arc<FakeState>,
+    #[cfg(target_os = "linux")]
     checks: Arc<FakeChecks>,
     home: Home,
     steps: Arc<Mutex<Vec<Step>>>,
@@ -252,8 +254,10 @@ fn world() -> World {
     };
     World {
         _dir: dir,
+        #[cfg(target_os = "linux")]
         host,
         state,
+        #[cfg(target_os = "linux")]
         checks,
         home,
         steps: Arc::new(Mutex::new(Vec::new())),
@@ -269,6 +273,7 @@ impl World {
         setup(&self.home, &options, progress).await
     }
 
+    #[cfg(target_os = "linux")]
     fn lines(&self) -> String {
         self.steps
             .lock()
@@ -279,6 +284,7 @@ impl World {
             .join("\n")
     }
 
+    #[cfg(target_os = "linux")]
     fn remote(&self, path: &str) -> PathBuf {
         self.host.home.join(path)
     }

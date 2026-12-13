@@ -342,12 +342,14 @@ fn an_account_profile_starts_on_its_own_directory() {
         "account": {"id": "work"},
     });
     let dir = data_root_for(home).join("accounts/claude/work");
-    // Not signed in yet: it cannot start.
-    let refused = profile_command(&profile, home).unwrap_err();
-    assert!(
-        refused.starts_with("account work is not ready: "),
-        "{refused}"
-    );
+    // An absent credentials file prevents launch on hosts that use it.
+    if !cfg!(target_os = "macos") {
+        let refused = profile_command(&profile, home).unwrap_err();
+        assert!(
+            refused.starts_with("account work is not ready: "),
+            "{refused}"
+        );
+    }
     ready_claude(&dir);
     let command = profile_command(&profile, home).unwrap();
     assert!(!command.plain);
@@ -533,9 +535,10 @@ fn an_account_not_ready_starts_its_session_on_the_normal_config_with_a_warning()
     let settings = account_settings("Claude");
     let store = store_at(Some(temp.path().join("s.json")), None);
     store.set("s-1", Some("Perso"), None, None);
-    // Not signed in yet (an import of a profile clauth never signed in).
+    // The account cannot be prepared if its directory is blocked by a file.
     let perso = data_root_for(home).join("accounts/claude/perso");
-    std::fs::create_dir_all(&perso).unwrap();
+    std::fs::create_dir_all(perso.parent().unwrap()).unwrap();
+    std::fs::write(&perso, "").unwrap();
     let (command, warning) =
         command_for_session_on(Some("s-1"), Some(&settings), Some(&store), home, None).unwrap();
     assert!(command.plain);

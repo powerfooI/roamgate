@@ -487,6 +487,7 @@ mod tests {
         }
     }
 
+    #[cfg(not(target_os = "macos"))]
     fn at(iso: &str) -> i64 {
         roamgate_base::log::parse_iso_millis(iso).unwrap()
     }
