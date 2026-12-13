@@ -41,6 +41,7 @@ pub mod seen;
 pub mod session;
 pub mod session_convert;
 pub mod shared;
+pub mod subagent_handover;
 pub mod tail;
 pub mod tasks;
 pub mod title;

@@ -1197,6 +1197,18 @@ async fn build_connection(
         }));
     }
     {
+        let readers = readers.clone();
+        options.read_subagents = Some(Arc::new(move |pane: String| {
+            let readers = readers.clone();
+            Box::pin(async move {
+                readers
+                    .read_subagents(&json!({"pane_id": pane}))
+                    .await
+                    .map_err(|error| error.message)
+            })
+        }));
+    }
+    {
         let ssh = ssh_argv.clone();
         options.write_session = Some(Arc::new(
             move |agent: String, env: Vec<(String, String)>, path: String, bytes: Vec<u8>| {

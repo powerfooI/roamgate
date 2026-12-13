@@ -14,7 +14,7 @@ use roamgate_base::paths::{DataContext, random_uuid};
 
 use crate::continuity::model::{
     AgentExecution, CanonicalEvent, CanonicalEventKind, ExternalJob, HandoffMachine, HandoffPhase,
-    PortableCheckpoint, PriorMessage, QueuedHandoffMessage, WorkSession,
+    PortableCheckpoint, PriorMessage, QueuedHandoffMessage, SubagentsHandover, WorkSession,
 };
 use crate::time::SharedClock;
 
@@ -441,8 +441,29 @@ impl WorkSessionStore {
                 version: session.checkpoint.version + 1,
                 at_seq: latest,
                 running_jobs,
+                subagents: Default::default(),
             };
             session.handoff.phase = HandoffPhase::Checkpointed;
+            Ok(session.clone())
+        })
+        .unwrap_or_else(|| Err("The work session is gone".into()))
+    }
+
+    /// The subagents the switch at its checkpoint hands over (see
+    /// [`crate::continuity::SubagentsHandover`]).
+    pub fn set_checkpoint_subagents(
+        &self,
+        id: &str,
+        generation: u64,
+        subagents: SubagentsHandover,
+    ) -> Result<WorkSession, String> {
+        self.mutate(id, |session| {
+            if session.handoff.generation != generation
+                || session.handoff.phase != HandoffPhase::Checkpointed
+            {
+                return Err("The switch changed before its checkpoint".into());
+            }
+            session.checkpoint.subagents = subagents;
             Ok(session.clone())
         })
         .unwrap_or_else(|| Err("The work session is gone".into()))

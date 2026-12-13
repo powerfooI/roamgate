@@ -3549,7 +3549,40 @@ its own sessions (AGY's new one), which the state says once it has. A
 switch that fails before the incoming agent started gives the conversation
 back to the outgoing one. A restart mid-switch, before any process starts,
 gives it to the agent the lease names: undone before the lease moved,
-finished after (that agent is given the history again, first). With
+finished after (that agent is given the history again, first).
+
+A switch hands the outgoing agent's subagents over. Before the agent is
+stopped (stopping it ends them), its subagents are read as the subagent
+view reads them (`AgentSessionHandlers::read_subagents`: the session's
+agent and teammate tasks, Claude's subagent files, Codex's subagent
+threads, AGY's subtrajectories, maki's task streams, each with its own
+transcript's ATIF trajectory), and read again once it stopped for the
+steps they took meanwhile (the state stays the one before the stop unless
+a subagent finished). Each one's whole transcript (every step: messages,
+reasoning, tool calls' arguments and results in full) and an index are
+written as Markdown files on the pane's host, next to the converted
+session: `<incoming agent's sessions root>/roamgate-handover/<work
+session>/<switch>/NN-<title>-<subagent id>.md` and `index.md`, created new.
+The checkpoint keeps them (`checkpoint.subagents`), and the incoming
+agent's first message, converted or not, has a subagents section: each
+subagent, its state (finished, running, failed), its prompt, its final
+report or its last steps and the files it touched, and its transcript
+file, within 16,000 characters (the index has the rest). When some were
+still running, Roamgate sends the incoming agent a second
+`<roamgate-continuation>` turn right after the first: relaunch each one
+now with its own subagent mechanism (Claude's Agent tool, Codex's
+`spawn_agent`, maki's task tool, AGY's `invoke_subagent`), all together
+as before, each given its original prompt, an instruction to continue
+from where it stopped, its last steps, the files it touched and its
+transcript file; an agent with none does that work itself. A running
+subagent's call is then recorded as a `subagent_relaunched` event instead
+of an uncertain action (as an uncertain action when the turn could not be
+sent). A restart that finishes a cut-short switch sends that turn again
+unless it was recorded. This holds for every direction and reason
+(manual, `usage_limit` fallback, takeover), and nothing is sent without
+subagents.
+
+With
 `conversation.fallback_agent` set, a conversation the limit resumer pauses
 on a usage limit is switched to that agent and its pause skipped.
 

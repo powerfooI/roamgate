@@ -8,10 +8,13 @@
 use std::sync::{Arc, Mutex};
 
 use roamgate_agents::obj;
+use roamgate_agents::subagent_handover::SubagentSnapshot;
 use roamgate_agy::agy_driver;
 use roamgate_base::paths::DataContext;
 use roamgate_claude::conversation::claude_driver;
-use roamgate_conversation::continuity::{QueuedHandoffMessage, default_continuity_dir};
+use roamgate_conversation::continuity::{
+    CanonicalEventKind, QueuedHandoffMessage, default_continuity_dir,
+};
 use roamgate_conversation::driver::{BoxFuture, Drivers, HeadlessProcess};
 use roamgate_conversation::headless::{HeadlessSpawnOptions, SpawnHeadless};
 use roamgate_conversation::images::ConversationImage;
@@ -21,6 +24,7 @@ use roamgate_conversation::service::{ConversationService, HolderSideInput, Servi
 use roamgate_conversation::shared::Obj;
 use roamgate_conversation::testing::{FakeClaude, FakeHerdr, FakeHerdrOptions, Respond, settle};
 use roamgate_conversation::time::VirtualClock;
+use roamgate_maki::maki_driver;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
@@ -211,11 +215,32 @@ fn make_service(
     permission_answer: Option<Value>,
     initial_session_id: &str,
 ) -> (ConversationService, LeaseStore, CancellationToken) {
+    make_service_with(
+        clock,
+        spawner,
+        root,
+        events,
+        permission_answer,
+        initial_session_id,
+        |_| {},
+    )
+}
+
+/// [`make_service`], its options changed by `tweak` first.
+fn make_service_with(
+    clock: &VirtualClock,
+    spawner: Arc<dyn SpawnHeadless>,
+    root: Option<&std::path::Path>,
+    events: Arc<Mutex<Vec<Obj>>>,
+    permission_answer: Option<Value>,
+    initial_session_id: &str,
+    tweak: impl FnOnce(&mut ServiceOptions),
+) -> (ConversationService, LeaseStore, CancellationToken) {
     let data =
         root.map(|root| DataContext::new(root, roamgate_base::paths::Platform::current(), None));
     let continuity_dir = data.as_ref().map(default_continuity_dir);
     let lease_file = root.map(|root| root.join("leases.json"));
-    let drivers = Drivers::new(vec![claude_driver(), agy_driver()]);
+    let drivers = Drivers::new(vec![claude_driver(), agy_driver(), maki_driver()]);
     let herdr = FakeHerdr::new(FakeHerdrOptions::default());
     herdr
         .state
@@ -261,6 +286,7 @@ fn make_service(
     opts.stuck_check_ms = 0;
     opts.holder_watch_ms = 0;
     opts.suspended_watch_ms = 0;
+    tweak(&mut opts);
     let service = ConversationService::new(opts);
     let stop_holder = CancellationToken::new();
     let hold_service = service.clone();
@@ -665,4 +691,393 @@ async fn agy_claude_agy_claude_gives_each_agent_exactly_what_it_missed() {
     assert_eq!(state["work_session_id"], hop1["work_session_id"]);
     assert_eq!(state["work_session_id"], hop3["work_session_id"]);
     assert_eq!(state["agent"], "claude");
+}
+
+// ---- A switch hands the outgoing agent's subagents over ----
+
+/// A subagent of the subagent view (`agent_tasks.get`'s task) with its
+/// transcript: its prompt, then `steps` more of its work.
+fn subagent(
+    id: &str,
+    title: &str,
+    status: &str,
+    steps: usize,
+    report: Option<&str>,
+) -> SubagentSnapshot {
+    let mut trajectory =
+        vec![json!({"source": "user", "message": format!("Prompt of {title}: port {id}")})];
+    for n in 0..steps {
+        trajectory.push(json!({
+            "source": "agent",
+            "message": format!("{title} step {n}"),
+            "extra": {"model": "sub-model"},
+            "tool_calls": [{"tool_call_id": format!("{id}-c{n}"), "function_name": "Edit",
+                "arguments": {"file_path": format!("/repo/{id}.rs"), "old_string": "a", "new_string": "b"}}],
+        }));
+        trajectory.push(json!({"source": "system", "observation": {"results": [
+            {"source_call_id": format!("{id}-c{n}"), "content": format!("edited {id} {n}")}
+        ]}}));
+    }
+    if let Some(report) = report {
+        trajectory.push(json!({"source": "agent", "message": report}));
+    }
+    let task = json!({"id": id, "kind": "agent", "title": title, "detail": "general-purpose",
+        "agentId": format!("agent-{id}"), "status": status});
+    SubagentSnapshot::from_task(
+        task.as_object().unwrap(),
+        Some(format!("/src/{id}.jsonl")),
+        json!({"steps": trajectory}),
+    )
+    .unwrap()
+}
+
+/// What the switch wrote on the pane's host: (agent, path, text).
+type Written = Arc<Mutex<Vec<(String, String, String)>>>;
+
+/// Options that read `reads` (one list a read, the last again after) as
+/// the agent's subagents, and keep what is written.
+fn with_subagents(
+    reads: Vec<Vec<SubagentSnapshot>>,
+    written: Written,
+) -> impl FnOnce(&mut ServiceOptions) {
+    move |opts| {
+        let reads = Arc::new(Mutex::new(reads));
+        opts.read_subagents = Some(Arc::new(move |_pane: String| {
+            let reads = reads.clone();
+            Box::pin(async move {
+                let mut reads = reads.lock().unwrap();
+                Ok(if reads.len() > 1 {
+                    reads.remove(0)
+                } else {
+                    reads.first().cloned().unwrap_or_default()
+                })
+            })
+        }));
+        opts.write_session = Some(Arc::new(
+            move |agent: String, _env: Vec<(String, String)>, path: String, bytes: Vec<u8>| {
+                let written = written.clone();
+                Box::pin(async move {
+                    let text = String::from_utf8(bytes).unwrap();
+                    written
+                        .lock()
+                        .unwrap()
+                        .push((agent.clone(), path.clone(), text));
+                    Ok(format!("/home/u/.{agent}/{path}"))
+                })
+            },
+        ));
+    }
+}
+
+/// The texts a fake process was sent as prompts (Claude's user messages,
+/// ACP's `session/prompt`), in order.
+fn prompts_of(spawner: &MultiBackendSpawner, index: usize) -> Vec<String> {
+    spawner
+        .written_of(index)
+        .iter()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter_map(|msg| {
+            if msg["method"] == "session/prompt" {
+                return msg["params"]["prompt"][0]["text"]
+                    .as_str()
+                    .map(str::to_owned);
+            }
+            if msg["type"] == "user" {
+                return match &msg["message"]["content"] {
+                    Value::String(text) => Some(text.clone()),
+                    Value::Array(parts) => Some(
+                        parts
+                            .iter()
+                            .filter_map(|p| p["text"].as_str())
+                            .collect::<Vec<_>>()
+                            .join("\n"),
+                    ),
+                    _ => None,
+                };
+            }
+            None
+        })
+        .collect()
+}
+
+async fn start_on(leases: &LeaseStore, service: &ConversationService, agent: &str, session: &str) {
+    leases.set(obj! {
+        "pane_id" => "w1:p1",
+        "session_id" => session,
+        "cwd" => "/repo",
+        "phase" => "conversation",
+        "agent" => agent,
+    });
+    settle().await;
+    service.subscribe(1, "w1:p1");
+    service
+        .send(
+            "w1:p1",
+            "Port the parser, split in two",
+            vec![],
+            Some("u1".into()),
+        )
+        .await
+        .unwrap();
+    settle().await;
+}
+
+#[tokio::test]
+async fn maki_to_claude_hands_over_a_finished_and_a_running_subagent_and_relaunches_the_running_one()
+ {
+    let clock = VirtualClock::new();
+    clock.set(1_700_000_000_000);
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let spawner = MultiBackendSpawner::new(default_claude_responder, default_agy_responder);
+    let written: Written = Arc::default();
+    // Before the stop: one finished, one running; after it, the running
+    // one went one step further and the stop killed it.
+    let before = vec![
+        subagent(
+            "call_1",
+            "Lexer",
+            "completed",
+            1,
+            Some("Lexer ported; tests pass."),
+        ),
+        subagent("call_2", "Parser", "running", 1, None),
+    ];
+    let after = vec![
+        before[0].clone(),
+        subagent("call_2", "Parser", "killed", 2, None),
+    ];
+    let (service, leases, _holder) = make_service_with(
+        &clock,
+        spawner.clone(),
+        None,
+        events.clone(),
+        Some(json!("allow")),
+        "maki-1",
+        with_subagents(vec![before, after], written.clone()),
+    );
+    start_on(&leases, &service, "maki", "maki-1").await;
+
+    let switched = service
+        .switch_agent("w1:p1", "claude", "manual", false)
+        .await;
+    settle().await;
+    assert_eq!(switched["ok"], true, "{switched}");
+    let ws = switched["work_session_id"].as_str().unwrap().to_owned();
+
+    // Each transcript whole, and the index, next to Claude's sessions.
+    let files = written.lock().unwrap().clone();
+    assert_eq!(files.len(), 3, "{files:?}");
+    assert!(files.iter().all(|(agent, path, _)| agent == "claude"
+        && path.starts_with(&format!("roamgate-handover/{ws}/"))));
+    let parser = files
+        .iter()
+        .find(|(_, path, _)| path.ends_with("02-parser-agent-call_2.md"))
+        .expect("the running subagent's transcript");
+    assert!(parser.2.contains("Prompt of Parser: port call_2"));
+    // The steps it took while the switch stopped it are in.
+    assert!(parser.2.contains("Parser step 1"));
+    assert!(parser.2.contains("edited call_2 1"));
+    let index = files
+        .iter()
+        .find(|(_, path, _)| path.ends_with("/index.md"))
+        .expect("the index");
+    assert!(
+        index
+            .2
+            .contains("# Subagents handed over from Maki to Claude")
+    );
+    assert!(index.2.contains(&format!("/home/u/.claude/{}", parser.1)));
+
+    // Claude is told both, then asked to relaunch the running one.
+    let prompts = prompts_of(&spawner, 1);
+    assert!(prompts.len() >= 2, "{prompts:?}");
+    let first = &prompts[0];
+    assert!(first.contains("Subagents Maki had in this conversation (2)"));
+    assert!(
+        first.contains(
+            "1. \"Lexer\" (agent, general-purpose, model sub-model), id call_1: finished"
+        )
+    );
+    assert!(first.contains("   Final report: Lexer ported; tests pass.\n"));
+    assert!(first.contains("2. \"Parser\" (agent, general-purpose, model sub-model), id call_2: was still running when the switch stopped it"));
+    assert!(first.contains(&format!("   Transcript: /home/u/.claude/{}\n", parser.1)));
+    let relaunch = &prompts[1];
+    assert!(relaunch.contains("The switch from Maki stopped 1 subagent that was still running. Relaunch it now, before anything else, with your Agent tool"));
+    assert!(relaunch.contains("Prompt of Parser: port call_2\n\nContinue from where you stopped"));
+    assert!(relaunch.contains(&format!(
+        "Your whole earlier transcript is at /home/u/.claude/{}",
+        parser.1
+    )));
+    assert!(relaunch.contains(
+        "Files you had touched (check their current state before editing): /repo/call_2.rs"
+    ));
+    assert!(!relaunch.contains("Prompt of Lexer"));
+
+    // The record says it was relaunched, and nothing of it is uncertain.
+    let recorded = service.continuity().get(&ws).unwrap();
+    let relaunched: Vec<&str> = recorded
+        .events
+        .iter()
+        .filter_map(|e| match &e.kind {
+            CanonicalEventKind::SubagentRelaunched {
+                task_id, to_agent, ..
+            } => {
+                assert_eq!(to_agent, "claude");
+                Some(task_id.as_str())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(relaunched, vec!["call_2"]);
+    assert_eq!(recorded.uncertain_actions().count(), 0);
+    // The relaunch is not the user's message.
+    assert_eq!(
+        recorded.events.iter().filter(|e| e.actor == "user").count(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn claude_to_agy_relaunches_with_agy_s_own_subagents() {
+    let clock = VirtualClock::new();
+    clock.set(1_700_000_000_000);
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let spawner = MultiBackendSpawner::new(default_claude_responder, default_agy_responder);
+    let written: Written = Arc::default();
+    let (service, leases, _holder) = make_service_with(
+        &clock,
+        spawner.clone(),
+        None,
+        events.clone(),
+        Some(json!("allow")),
+        "claude-1",
+        with_subagents(
+            vec![vec![subagent("toolu_9", "Docs", "running", 3, None)]],
+            written.clone(),
+        ),
+    );
+    start_on(&leases, &service, "claude", "claude-1").await;
+    let switched = service
+        .switch_agent("w1:p1", "agy", "usage_limit", false)
+        .await;
+    settle().await;
+    assert_eq!(switched["ok"], true, "{switched}");
+    assert!(
+        written
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|(agent, _, _)| agent == "agy")
+    );
+    let prompts = prompts_of(&spawner, 1);
+    assert!(prompts[0].contains("Subagents Claude had in this conversation (1)"));
+    let relaunch = prompts
+        .iter()
+        .find(|p| p.contains("Relaunch it now"))
+        .expect("the relaunch turn");
+    assert!(relaunch.contains("with invoke_subagent"));
+    assert!(relaunch.contains("Prompt of Docs: port toolu_9"));
+    assert!(relaunch.contains("- Said: Docs step 2\n"));
+}
+
+#[tokio::test]
+async fn a_switch_without_subagents_sends_no_extra_turn() {
+    let clock = VirtualClock::new();
+    clock.set(1_700_000_000_000);
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let spawner = MultiBackendSpawner::new(default_claude_responder, default_agy_responder);
+    let written: Written = Arc::default();
+    let (service, leases, _holder) = make_service_with(
+        &clock,
+        spawner.clone(),
+        None,
+        events.clone(),
+        Some(json!("allow")),
+        "claude-1",
+        with_subagents(vec![Vec::new()], written.clone()),
+    );
+    start_on(&leases, &service, "claude", "claude-1").await;
+    let switched = service.switch_agent("w1:p1", "agy", "manual", false).await;
+    settle().await;
+    assert_eq!(switched["ok"], true, "{switched}");
+    assert!(written.lock().unwrap().is_empty());
+    let prompts = prompts_of(&spawner, 1);
+    assert_eq!(prompts.len(), 1, "{prompts:?}");
+    assert!(!prompts[0].contains("Subagents"));
+    let recorded = service
+        .continuity()
+        .get(switched["work_session_id"].as_str().unwrap())
+        .unwrap();
+    assert!(
+        !recorded
+            .events
+            .iter()
+            .any(|e| matches!(e.kind, CanonicalEventKind::SubagentRelaunched { .. }))
+    );
+}
+
+/// A Claude whose turn starts a foreground subagent (`toolu_9`) and a
+/// Bash call, and ends only when interrupted.
+fn claude_with_a_running_subagent(_idx: usize, line: &str, fake: &FakeClaude) {
+    let Ok(val) = serde_json::from_str::<Value>(line) else {
+        return;
+    };
+    if val["type"] == "user" {
+        fake.push(json!({"type": "user", "isReplay": true, "uuid": val["uuid"], "message": val["message"]}));
+        fake.push(json!({
+            "type": "assistant",
+            "message": {"id": "c-msg-1", "model": "claude-opus", "content": [
+                {"type": "tool_use", "id": "toolu_9", "name": "Agent", "input": {"description": "Docs", "prompt": "Prompt of Docs"}},
+                {"type": "tool_use", "id": "toolu_bash", "name": "Bash", "input": {"command": "make"}},
+            ]}
+        }));
+    } else if val["type"] == "control_request" {
+        let req_id = val["request_id"].as_str().unwrap_or("");
+        fake.push(json!({
+            "type": "control_response",
+            "response": {"subtype": "success", "request_id": req_id, "response": {}},
+        }));
+        fake.push(json!({"type": "result", "subtype": "error_during_execution", "is_error": true, "result": ""}));
+    }
+}
+
+#[tokio::test]
+async fn a_running_subagent_s_call_is_relaunched_not_uncertain() {
+    let clock = VirtualClock::new();
+    clock.set(1_700_000_000_000);
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let spawner = MultiBackendSpawner::new(claude_with_a_running_subagent, default_agy_responder);
+    let written: Written = Arc::default();
+    let (service, leases, _holder) = make_service_with(
+        &clock,
+        spawner.clone(),
+        None,
+        events.clone(),
+        Some(json!("allow")),
+        "claude-1",
+        with_subagents(
+            vec![vec![subagent("toolu_9", "Docs", "running", 1, None)]],
+            written.clone(),
+        ),
+    );
+    start_on(&leases, &service, "claude", "claude-1").await;
+    let switched = service.switch_agent("w1:p1", "agy", "manual", false).await;
+    settle().await;
+    assert_eq!(switched["ok"], true, "{switched}");
+    let recorded = service
+        .continuity()
+        .get(switched["work_session_id"].as_str().unwrap())
+        .unwrap();
+    // The Bash call is uncertain; the subagent's call is relaunched.
+    let uncertain: Vec<&str> = recorded.uncertain_actions().collect();
+    assert_eq!(uncertain.len(), 1, "{uncertain:?}");
+    assert!(uncertain[0].starts_with("Bash"));
+    assert!(recorded.events.iter().any(|e| matches!(
+        &e.kind,
+        CanonicalEventKind::SubagentRelaunched { task_id, .. } if task_id == "toolu_9"
+    )));
+    let prompts = prompts_of(&spawner, 1);
+    assert!(prompts[0].contains("Bash (")); // told as uncertain
+    assert!(!prompts[0].contains("Agent ("));
+    assert!(prompts.iter().any(|p| p.contains("Relaunch it now")));
 }

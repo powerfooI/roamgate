@@ -84,6 +84,18 @@ pub type PaneConversation = Arc<
         > + Send
         + Sync,
 >;
+/// The subagents the pane's agent has in its session as its lease names
+/// it, each with its whole transcript
+/// ([`roamgate_agents::handlers::AgentSessionHandlers::read_subagents`]).
+pub type PaneSubagents = Arc<
+    dyn Fn(
+            String,
+        ) -> BoxFuture<
+            'static,
+            Result<Vec<roamgate_agents::subagent_handover::SubagentSnapshot>, String>,
+        > + Send
+        + Sync,
+>;
 /// Writes a converted session on the pane's host, new (an agent's
 /// session Roamgate made, [`roamgate_agents::session_convert`]): the
 /// agent, the environment its start sets (a profile's), the file under
@@ -162,6 +174,10 @@ pub struct ServiceOptions {
     pub read_conversation: Option<PaneConversation>,
     /// Writes that session on the pane's host.
     pub write_session: Option<WriteSession>,
+    /// Reads the outgoing agent's subagents at a switch, to hand them over
+    /// (their transcripts written with `write_session`, next to the
+    /// converted session); None: a switch hands none over.
+    pub read_subagents: Option<PaneSubagents>,
     /// Lists the sessions a chat's /resume picks from; None: no list.
     pub list_sessions: Option<ListSessions>,
     pub send: SendFn,
@@ -295,6 +311,7 @@ impl ServiceOptions {
             read_messages: None,
             read_conversation: None,
             write_session: None,
+            read_subagents: None,
             list_sessions: None,
             send,
             holder_command,

@@ -58,7 +58,7 @@
       "kind": "data",
       "used_in": ["crates/roamgate-conversation/src/continuity/store.rs"],
       "format": "dir",
-      "description": "conversation mode's work sessions, kept across agent switches: <id>.json (the session, its agents' native sessions and the switch in progress, version 1) and <id>.events.jsonl (its numbered events, appended); a work session no lease names is deleted at start",
+      "description": "conversation mode's work sessions, kept across agent switches: <id>.json (the session, its agents' native sessions and the switch in progress, version 1) and <id>.events.jsonl (its numbered events, appended); its checkpoint keeps the subagents a switch handed over (`subagents`) and its events the ones the incoming agent relaunched (`subagent_relaunched`); a work session no lease names is deleted at start",
       "status": "inventoried"
     },
     "data:history": {
@@ -331,7 +331,7 @@
         "crates/roamgate-conversation/src/service/continuity.rs",
         "crates/roamgate/src/families/conversation.rs"
       ],
-      "description": "an agent's session Roamgate writes when a conversation-mode conversation switches to that agent: the outgoing agent's whole transcript (its ATIF trajectory: user and assistant messages, tool calls with their results, a Claude user message's images; no thinking) as a new session of the incoming agent's own, which it then resumes. Claude: ${CLAUDE_CONFIG_DIR:-~/.claude}/projects/<cwd's name>/<uuid>.jsonl; maki: ${XDG_STATE_HOME:-~/.local/state}/maki/sessions/<base58 UUIDv7>.jsonl; AGY: <conversations>/<uuid>.db (SQLite, steps as protobuf); Codex: ${CODEX_HOME:-~/.codex}/sessions/YYYY/MM/DD/rollout-<time>-<UUIDv7>.jsonl. Under the start's profile's directories when it names them, on the pane's host (over SSH for a remote one); created new (never over a file), 0600. Formats: contract/vectors/session-convert.json",
+      "description": "an agent's session Roamgate writes when a conversation-mode conversation switches to that agent: the outgoing agent's whole transcript (its ATIF trajectory: user and assistant messages, tool calls with their results, a Claude user message's images; no thinking) as a new session of the incoming agent's own, which it then resumes. Claude: ${CLAUDE_CONFIG_DIR:-~/.claude}/projects/<cwd's name>/<uuid>.jsonl; maki: ${XDG_STATE_HOME:-~/.local/state}/maki/sessions/<base58 UUIDv7>.jsonl; AGY: <conversations>/<uuid>.db (SQLite, steps as protobuf); Codex: ${CODEX_HOME:-~/.codex}/sessions/YYYY/MM/DD/rollout-<time>-<UUIDv7>.jsonl. Under the start's profile's directories when it names them, on the pane's host (over SSH for a remote one); created new (never over a file), 0600. Formats: contract/vectors/session-convert.json. Next to it, the switch writes its subagent handover: <root>/roamgate-handover/<work session>/<switch>/NN-<title>-<subagent id>.md (each subagent of the outgoing agent, its whole transcript as Markdown) and index.md, created new, 0600",
       "status": "inventoried"
     },
     "file:companion-memory.json": {

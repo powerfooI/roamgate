@@ -8,9 +8,15 @@ use std::sync::Mutex;
 use roamgate_base::paths::random_uuid;
 use serde_json::{Map, Value, json};
 
+use roamgate_agents::subagent_handover::{
+    IndexEntry, SubagentSnapshot, SubagentState, handover_dir, index_markdown, transcript_file,
+};
+
+use crate::continuity::export::agent_label;
 use crate::continuity::{
-    BootstrapOptions, CanonicalEventKind, ExternalJob, PriorMessage, QueuedHandoffMessage,
-    Recovery, WorkSession, conversion_note, export_bootstrap,
+    BootstrapOptions, CanonicalEventKind, ExternalJob, HandedSubagent, PriorMessage,
+    QueuedHandoffMessage, Recovery, SubagentsHandover, WorkSession, conversion_note,
+    export_bootstrap, subagent_relaunch_turn,
 };
 use crate::holder::hold_reply;
 use crate::shared::{Obj, lease_str};
@@ -32,6 +38,11 @@ const PRIOR_HISTORY_READ_MS: u64 = 10_000;
 const CONVERSION_READ_MS: u64 = 20_000;
 /// How long writing the converted session on the pane's host may take.
 const CONVERSION_WRITE_MS: u64 = 30_000;
+
+/// How long a switch waits for the outgoing agent's subagents to be read.
+const SUBAGENTS_READ_MS: u64 = 20_000;
+/// How many of a stopped subagent's last steps its handover tells.
+const SUBAGENT_STEPS: usize = 8;
 
 /// A pane's running tool calls: id to (name, input summary).
 type RunningTools = HashMap<String, (String, String)>;
@@ -93,6 +104,74 @@ fn strings(value: Option<&Value>) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// The subagents read once the outgoing agent stopped (`after`) over
+/// those read before (`before`): the transcripts as they ended, the state
+/// as it was before the stop, unless one finished meanwhile (a stop's
+/// killing a running one does not make it failed). A subagent first seen
+/// after is kept as read.
+fn merge_subagents(
+    before: Vec<SubagentSnapshot>,
+    mut after: Vec<SubagentSnapshot>,
+) -> Vec<SubagentSnapshot> {
+    let steps = |s: &SubagentSnapshot| {
+        s.trajectory
+            .get("steps")
+            .and_then(Value::as_array)
+            .map_or(0, Vec::len)
+    };
+    let mut out = Vec::with_capacity(before.len().max(after.len()));
+    for mut earlier in before {
+        if let Some(index) = after.iter().position(|later| later.id == earlier.id) {
+            let later = after.remove(index);
+            let finished = later.state() == SubagentState::Finished;
+            if steps(&later) >= steps(&earlier) {
+                earlier.trajectory = later.trajectory;
+            }
+            if later.source_path.is_some() {
+                earlier.source_path = later.source_path;
+            }
+            if finished {
+                earlier.status = later.status;
+                earlier.ended_at = later.ended_at.or(earlier.ended_at);
+                earlier.summary = later.summary.or(earlier.summary);
+            }
+        }
+        out.push(earlier);
+    }
+    out.extend(after);
+    out
+}
+
+/// A subagent as the incoming agent is told it.
+fn handed_subagent(subagent: &SubagentSnapshot, transcript_path: Option<String>) -> HandedSubagent {
+    let state = subagent.state();
+    let finished = state == SubagentState::Finished;
+    HandedSubagent {
+        id: subagent.id.clone(),
+        agent_id: subagent.agent_id.clone(),
+        title: subagent.title.clone(),
+        kind: subagent.kind.clone(),
+        detail: subagent.detail.clone(),
+        model: subagent.model(),
+        state: state.as_str().to_owned(),
+        status: subagent.status.clone(),
+        prompt: subagent.prompt().unwrap_or_default(),
+        report: if finished {
+            subagent.report()
+        } else {
+            subagent.last_message().or_else(|| subagent.summary.clone())
+        },
+        progress: if finished {
+            Vec::new()
+        } else {
+            subagent.last_steps(SUBAGENT_STEPS)
+        },
+        files: subagent.files_touched(),
+        transcript_path,
+        source_path: subagent.source_path.clone(),
+    }
 }
 
 fn queue_item(message: &QueuedHandoffMessage) -> Value {
@@ -228,6 +307,194 @@ impl Inner {
                 }
             })
             .collect()
+    }
+
+    /// The pane's agent's subagents, read for a switch; none when they
+    /// cannot be (logged).
+    async fn read_subagents(&self, pane_id: &str) -> Vec<SubagentSnapshot> {
+        let Some(read) = self.options.read_subagents.clone() else {
+            return Vec::new();
+        };
+        let read = tokio::time::timeout(
+            std::time::Duration::from_millis(SUBAGENTS_READ_MS),
+            read(pane_id.to_owned()),
+        )
+        .await;
+        match read {
+            Ok(Ok(subagents)) => subagents,
+            Ok(Err(error)) => {
+                self.log(
+                    "the agent's subagents could not be read for the switch",
+                    json!({"pane": pane_id, "why": error}),
+                );
+                Vec::new()
+            }
+            Err(_) => {
+                self.log(
+                    "the agent's subagents took too long to read for the switch",
+                    json!({"pane": pane_id}),
+                );
+                Vec::new()
+            }
+        }
+    }
+
+    /// Writes each subagent's whole transcript, and their index, as
+    /// readable files on the pane's host, in a handover directory of the
+    /// switch next to the converted session (under `target_agent`'s
+    /// sessions root): what the incoming agent is told of them.
+    async fn hand_over_subagents(
+        &self,
+        pane_id: &str,
+        ws: &str,
+        generation: u64,
+        from_agent: &str,
+        target_agent: &str,
+        subagents: &[SubagentSnapshot],
+    ) -> SubagentsHandover {
+        let mut handover = SubagentsHandover {
+            from_agent: from_agent.to_owned(),
+            index_path: None,
+            subagents: Vec::new(),
+        };
+        if subagents.is_empty() {
+            return handover;
+        }
+        let write = self.options.write_session.clone();
+        let env = self
+            .lease(pane_id)
+            .and_then(|lease| lease_str(&lease, "session_id").map(str::to_owned))
+            .and_then(|session| self.command_of_for(&session, target_agent).ok().flatten())
+            .map(|command| command.env)
+            .unwrap_or_default();
+        let dir = handover_dir(ws, &format!("{generation}-{}", &random_uuid()[..8]));
+        let from_name = agent_label(from_agent);
+        let write_file = |path: String, text: String| {
+            let write = write.clone();
+            let env = env.clone();
+            async move {
+                let write = write?;
+                let written = tokio::time::timeout(
+                    std::time::Duration::from_millis(CONVERSION_WRITE_MS),
+                    write(
+                        target_agent.to_owned(),
+                        env,
+                        path.clone(),
+                        text.into_bytes(),
+                    ),
+                )
+                .await;
+                match written {
+                    Ok(Ok(path)) => Some(path),
+                    Ok(Err(error)) => {
+                        self.log(
+                            "a subagent handover file could not be written",
+                            json!({"pane": pane_id, "path": path, "why": error}),
+                        );
+                        None
+                    }
+                    Err(_) => {
+                        self.log(
+                            "a subagent handover file took too long to write",
+                            json!({"pane": pane_id, "path": path}),
+                        );
+                        None
+                    }
+                }
+            }
+        };
+        let mut written: Vec<Option<String>> = Vec::with_capacity(subagents.len());
+        for (n, subagent) in subagents.iter().enumerate() {
+            let path = transcript_file(&dir, n, subagent);
+            written.push(write_file(path, subagent.transcript_markdown(from_name)).await);
+        }
+        let entries: Vec<IndexEntry<'_>> = subagents
+            .iter()
+            .zip(&written)
+            .map(|(subagent, path)| IndexEntry {
+                subagent,
+                transcript: path.as_deref(),
+            })
+            .collect();
+        let index = index_markdown(from_name, agent_label(target_agent), &entries);
+        handover.index_path = write_file(format!("{dir}/index.md"), index).await;
+        handover.subagents = subagents
+            .iter()
+            .zip(written)
+            .map(|(subagent, path)| handed_subagent(subagent, path))
+            .collect();
+        self.log(
+            "the agent's subagents were handed over",
+            json!({
+                "pane": pane_id,
+                "from": from_agent,
+                "to": target_agent,
+                "subagents": handover.subagents.len(),
+                "running": handover.to_relaunch().count(),
+                "index": handover.index_path,
+            }),
+        );
+        handover
+    }
+
+    /// The subagents the pane's agent relays as at work that its session
+    /// does not have yet (maki stores a subagent with the turn that ran
+    /// it), as far as it relayed them.
+    fn relayed_subagents(
+        &self,
+        pane_id: &str,
+        stored: &[SubagentSnapshot],
+    ) -> Vec<SubagentSnapshot> {
+        let Some(session) = self.sessions.lock().unwrap().get(pane_id).cloned() else {
+            return Vec::new();
+        };
+        let tools = self
+            .continuity_rt
+            .tools
+            .lock()
+            .unwrap()
+            .get(pane_id)
+            .cloned()
+            .unwrap_or_default();
+        session
+            .live_subagents()
+            .into_iter()
+            .filter(|(id, _)| !stored.iter().any(|subagent| &subagent.id == id))
+            .filter_map(|(id, trajectory)| {
+                // Its title, the `task` call's description.
+                let title = tools
+                    .get(&id)
+                    .and_then(|(_, input)| serde_json::from_str::<Value>(input).ok())
+                    .and_then(|input| {
+                        input
+                            .get("description")
+                            .and_then(Value::as_str)
+                            .map(str::to_owned)
+                    })
+                    .unwrap_or_default();
+                let task = json!({"id": id, "kind": "agent", "title": title, "agentId": id,
+                    "status": "running"});
+                SubagentSnapshot::from_task(task.as_object()?, None, trajectory)
+            })
+            .collect()
+    }
+
+    /// Records the subagents the incoming agent was told to relaunch.
+    fn record_relaunched(&self, ws: &str, handover: &SubagentsHandover, to_agent: &str) {
+        for subagent in handover.to_relaunch() {
+            self.continuity.record_event(
+                ws,
+                "roamgate",
+                CanonicalEventKind::SubagentRelaunched {
+                    task_id: subagent.id.clone(),
+                    title: subagent.title.clone(),
+                    from_agent: handover.from_agent.clone(),
+                    to_agent: to_agent.to_owned(),
+                    transcript_path: subagent.transcript_path.clone(),
+                },
+                Some(format!("relaunch:{to_agent}:{}", subagent.id)),
+            );
+        }
     }
 
     /// Records what the session says in the pane's work session: the
@@ -622,6 +889,40 @@ impl Inner {
                             "queued_at": self.iso_now(),
                         })
                     });
+                    // The subagents that ran, unless they were relaunched
+                    // before the restart.
+                    let relaunch = self
+                        .continuity
+                        .read_with(&id, |session| {
+                            let handover = &session.checkpoint.subagents;
+                            let relaunched = handover.to_relaunch().all(|subagent| {
+                                session.events.iter().any(|event| {
+                                    matches!(
+                                        &event.kind,
+                                        CanonicalEventKind::SubagentRelaunched { task_id, to_agent, .. }
+                                            if *task_id == subagent.id && *to_agent == agent
+                                    )
+                                })
+                            });
+                            (!relaunched)
+                                .then(|| subagent_relaunch_turn(handover, &agent))
+                                .flatten()
+                                .map(|text| (text, handover.clone()))
+                        })
+                        .flatten();
+                    let mut queued = queued;
+                    if let Some((text, handover)) = relaunch {
+                        queued.insert(
+                            0,
+                            QueuedHandoffMessage {
+                                id: format!("{BOOTSTRAP_PREFIX}subagents-{}", &random_uuid()[..8]),
+                                text,
+                                images: Vec::new(),
+                                queued_at: self.iso_now(),
+                            },
+                        );
+                        self.record_relaunched(&id, &handover, &agent);
+                    }
                     self.requeue(&pane, first, &queued);
                 }
             }
@@ -686,6 +987,17 @@ impl Inner {
             Err(error) => return fail(error),
         };
         self.set_lease_handoff_phase(pane_id, Some("quiescing"));
+        // Its subagents, as they stand before it stops (stopping it ends
+        // them): the incoming agent is told each one, and relaunches
+        // those that ran.
+        let mut subagents_before = self.read_subagents(pane_id).await;
+        let relayed = self.relayed_subagents(pane_id, &subagents_before);
+        subagents_before.extend(relayed);
+        let relaunching: Vec<String> = subagents_before
+            .iter()
+            .filter(|s| s.state() == SubagentState::Running)
+            .map(|s| s.id.clone())
+            .collect();
         let mut resync_safe = true;
         let outgoing = self.sessions.lock().unwrap().remove(pane_id);
         if let Some(old) = outgoing {
@@ -697,6 +1009,16 @@ impl Inner {
                 }
             }
             for tool_id in running {
+                if relaunching.contains(&tool_id) {
+                    // A running subagent's call: relaunched, not uncertain.
+                    self.continuity_rt
+                        .tools
+                        .lock()
+                        .unwrap()
+                        .get_mut(pane_id)
+                        .and_then(|tools| tools.remove(&tool_id));
+                    continue;
+                }
                 let (name, input) = self
                     .continuity_rt
                     .tools
@@ -738,6 +1060,12 @@ impl Inner {
         // Its transcript is whole now: what it said before the work
         // session is kept for the incoming agent.
         self.import_prior_history(pane_id, &ws).await;
+        // Their transcripts as they ended.
+        let subagents = if subagents_before.is_empty() {
+            Vec::new()
+        } else {
+            merge_subagents(subagents_before, self.read_subagents(pane_id).await)
+        };
 
         // Quiescing -> Checkpointed.
         let snapshot = match self.continuity.mark_checkpointed(
@@ -755,6 +1083,32 @@ impl Inner {
             }
         };
         self.set_lease_handoff_phase(pane_id, Some("checkpointed"));
+        let snapshot = if subagents.is_empty() {
+            snapshot
+        } else {
+            let handover = self
+                .hand_over_subagents(
+                    pane_id,
+                    &ws,
+                    generation,
+                    &from_agent,
+                    target_agent,
+                    &subagents,
+                )
+                .await;
+            match self
+                .continuity
+                .set_checkpoint_subagents(&ws, generation, handover)
+            {
+                Ok(snapshot) => snapshot,
+                Err(error) => {
+                    let queued = self.continuity.abort_switch(&ws, generation);
+                    self.set_lease_handoff_phase(pane_id, None);
+                    self.requeue(pane_id, None, &queued);
+                    return fail(error);
+                }
+            }
+        };
 
         // Checkpointed -> StartingReplacement: the lease names the
         // incoming agent, its terminal flags dropped (the outgoing
@@ -885,6 +1239,33 @@ impl Inner {
                 self.start_failure_text(target_agent, &from_agent, &error)
             };
             return self.switch_refused(pane_id, &from_agent, target_agent, reason, text, missing);
+        }
+        // The subagents that ran start again right away, the incoming
+        // agent's own, from where they stopped.
+        if let Some(relaunch) = subagent_relaunch_turn(&snapshot.checkpoint.subagents, target_agent)
+        {
+            let id = format!("{BOOTSTRAP_PREFIX}subagents-{}", &random_uuid()[..8]);
+            match replacement.send(&relaunch, Vec::new(), Some(id)).await {
+                Ok(_) => self.record_relaunched(&ws, &snapshot.checkpoint.subagents, target_agent),
+                Err(error) => {
+                    self.log(
+                        "the subagents' relaunch could not be sent",
+                        json!({"pane": pane_id, "to": target_agent, "why": error}),
+                    );
+                    for subagent in snapshot.checkpoint.subagents.to_relaunch() {
+                        self.continuity.record_event(
+                            &ws,
+                            &from_agent,
+                            CanonicalEventKind::UncertainAction {
+                                tool_call_id: Some(subagent.id.clone()),
+                                name: "subagent".into(),
+                                summary: format!("subagent \"{}\"", subagent.title),
+                            },
+                            Some(format!("uncertain:{}", subagent.id)),
+                        );
+                    }
+                }
+            }
         }
         // What was sent so far goes now, behind the history.
         for queued in self.continuity.take_handoff_queue(&ws) {

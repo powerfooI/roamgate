@@ -26,6 +26,7 @@ use crate::resolver::{
     resolve_agent_session_info,
 };
 use crate::session::SessionFile;
+use crate::subagent_handover::SubagentSnapshot;
 use crate::tail::find_line_from_end;
 use crate::tasks::{
     NESTED_DEPTH, agent_ids, command_outputs_to_watch, parse_agy_session_tasks,
@@ -858,6 +859,98 @@ impl AgentSessionHandlers {
         Ok(obj! { "entries" => entries, "has_more" => page.has_more })
     }
 
+    /// Where a subagent's own transcript is: a Codex subagent is a thread
+    /// of its own (None: not found), the others' are by their parent's
+    /// session.
+    async fn subagent_transcript(
+        &self,
+        agent: &str,
+        session_path: &str,
+        agent_id: &str,
+    ) -> Result<Option<String>> {
+        if agent == "codex" {
+            return Ok(self
+                .files
+                .find_codex_session_by_id(agent_id)
+                .await?
+                .map(|child| child.path));
+        }
+        Ok(Some(subagent_path(agent, session_path, agent_id)))
+    }
+
+    /// The pane's agent's subagents in its session, each with its whole
+    /// transcript, for a switch to another agent to hand them over
+    /// ([`crate::subagent_handover`]): the tasks the subagent view lists
+    /// (`agent_tasks.get`'s, the foreground ones too), read as
+    /// `agent_task.get` reads them.
+    pub async fn read_subagents(&self, params: &Value) -> Result<Vec<SubagentSnapshot>> {
+        static AGENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z0-9_-]+$").unwrap());
+        let resolved = self.resolve(params).await?;
+        let Some(file) = resolved.file.clone() else {
+            return Ok(Vec::new());
+        };
+        let projection = self.cache.get(&resolved, true).await?;
+        let tasks = self
+            .tasks
+            .with_nested(&resolved.agent, &file.path, projection.aggregates.tasks)
+            .await;
+        let tasks = self.tasks.watch(&resolved.agent, &file.path, tasks).await;
+        let mut out = Vec::new();
+        for task in tasks.iter().filter_map(Value::as_object) {
+            if !matches!(sv(task.get("kind")), "agent" | "teammate") {
+                continue;
+            }
+            let agent_id = sv(task.get("agentId"));
+            let path = if AGENT.is_match(agent_id) {
+                self.subagent_transcript(&resolved.agent, &file.path, agent_id)
+                    .await?
+            } else {
+                None
+            };
+            let trajectory = match &path {
+                Some(path) => {
+                    let stat = if resolved.agent == "maki" {
+                        // Its transcript is in its parent's file.
+                        Some(SessionFile {
+                            path: path.clone(),
+                            ..file.clone()
+                        })
+                    } else {
+                        self.files.stat_file(path).await.ok().flatten()
+                    };
+                    match stat {
+                        Some(stat) => crate::projection::read_session_projection(
+                            &resolved.agent,
+                            &stat,
+                            self.files.as_ref(),
+                            None,
+                        )
+                        .await
+                        .map(|(_, trajectory)| trajectory)
+                        .unwrap_or(Value::Null),
+                        None => Value::Null,
+                    }
+                }
+                None => Value::Null,
+            };
+            if let Some(snapshot) = SubagentSnapshot::from_task(task, path, trajectory) {
+                out.push(snapshot);
+            }
+        }
+        // In the order they started (the view lists the latest first).
+        out.sort_by(|a, b| {
+            let at = |s: &SubagentSnapshot| {
+                s.started_at
+                    .as_deref()
+                    .map_or(f64::INFINITY, js::date_parse)
+            };
+            at(a)
+                .partial_cmp(&at(b))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        Ok(out)
+    }
+
     /// `agent_task.get`.
     pub async fn read_task(&self, params: &Value) -> Result<Value> {
         static WORKFLOW: LazyLock<Regex> =
@@ -952,19 +1045,14 @@ impl AgentSessionHandlers {
             if !AGENT.is_match(&agent_id) {
                 return Err(HandlerError::new("Unknown subagent"));
             }
-            let path = if resolved.agent == "codex" {
-                // A Codex subagent is a thread of its own.
-                match self.files.find_codex_session_by_id(&agent_id).await? {
-                    Some(child) => child.path,
-                    None => {
-                        return Ok(with(
-                            obj! { "task" => task },
-                            obj! { "entries" => Vec::<Value>::new(), "has_more" => false },
-                        ));
-                    }
-                }
-            } else {
-                subagent_path(&resolved.agent, &file.path, &agent_id)
+            let Some(path) = self
+                .subagent_transcript(&resolved.agent, &file.path, &agent_id)
+                .await?
+            else {
+                return Ok(with(
+                    obj! { "task" => task },
+                    obj! { "entries" => Vec::<Value>::new(), "has_more" => false },
+                ));
             };
             let page = if resolved.agent == "maki" {
                 let (projection, _) = crate::projection::read_session_projection(

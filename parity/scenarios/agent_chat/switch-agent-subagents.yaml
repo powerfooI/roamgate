@@ -1,0 +1,299 @@
+name: a switch hands the outgoing agent's subagents over and has the incoming agent relaunch the running ones
+family: agent_chat
+description: >
+  Claude ran two subagents: a foreground one that finished with its report
+  and a background one still running. agent_chat.switch_agent to AGY reads
+  both as the subagent view does, writes each one's whole transcript and an
+  index as Markdown files in a handover directory next to AGY's converted
+  session, tells AGY each subagent (its prompt, its report or its last
+  steps, its transcript file) in the roamgate-continuation note, then sends
+  it a second roamgate-continuation turn on its own: relaunch the running
+  subagent with invoke_subagent, from where it stopped.
+# Conversation mode's pane holder is typed into the pane's POSIX shell (sh,
+# bash, zsh or fish, with job control), which a Windows pane does not have.
+platforms: [linux, macos]
+server:
+  herdr:
+    workspaces: [{ workspace_id: w1, label: work }]
+    panes: [{ pane_id: p1, workspace_id: w1, cwd: "${ROOT}/work" }]
+    agents:
+      - pane_id: p1
+        agent: claude
+        agent_status: idle
+        cwd: "${ROOT}/work"
+        agent_session:
+          {
+            source: claude,
+            agent: claude,
+            kind: id,
+            value: 11111111-2222-4333-8444-555555555555,
+          }
+    terminals:
+      p1: { args: [--model, opus] }
+  files:
+    "${ROOT}/work/.keep": ""
+    .claude/projects/-work/11111111-2222-4333-8444-555555555555.jsonl:
+      jsonl:
+        - {
+            type: user,
+            uuid: u1,
+            timestamp: "2025-12-31T23:58:00.000Z",
+            sessionId: 11111111-2222-4333-8444-555555555555,
+            cwd: /work,
+            message: { role: user, content: Port the lexer and the parser },
+          }
+        - {
+            type: assistant,
+            uuid: a1,
+            parentUuid: u1,
+            timestamp: "2025-12-31T23:58:10.000Z",
+            sessionId: 11111111-2222-4333-8444-555555555555,
+            cwd: /work,
+            message:
+              {
+                id: msg_0,
+                role: assistant,
+                model: claude-opus,
+                content:
+                  [
+                    {
+                      type: tool_use,
+                      id: toolu_lexer,
+                      name: Agent,
+                      input:
+                        {
+                          description: Lexer,
+                          subagent_type: general-purpose,
+                          prompt: Port the lexer to Rust,
+                        },
+                    },
+                  ],
+              },
+          }
+        - {
+            type: user,
+            uuid: r1,
+            parentUuid: a1,
+            timestamp: "2025-12-31T23:58:40.000Z",
+            sessionId: 11111111-2222-4333-8444-555555555555,
+            cwd: /work,
+            message:
+              {
+                role: user,
+                content:
+                  [
+                    {
+                      type: tool_result,
+                      tool_use_id: toolu_lexer,
+                      content: "Lexer ported; its tests pass.\nagentId: a1111111111111",
+                    },
+                  ],
+              },
+            toolUseResult: { status: completed, agentId: a1111111111111 },
+          }
+        - {
+            type: assistant,
+            uuid: a2,
+            parentUuid: r1,
+            timestamp: "2025-12-31T23:58:50.000Z",
+            sessionId: 11111111-2222-4333-8444-555555555555,
+            cwd: /work,
+            message:
+              {
+                id: msg_1,
+                role: assistant,
+                model: claude-opus,
+                content:
+                  [
+                    {
+                      type: tool_use,
+                      id: toolu_parser,
+                      name: Agent,
+                      input:
+                        {
+                          description: Parser,
+                          subagent_type: general-purpose,
+                          prompt: Port the parser to Rust,
+                          run_in_background: true,
+                        },
+                    },
+                  ],
+              },
+          }
+        - {
+            type: user,
+            uuid: r2,
+            parentUuid: a2,
+            timestamp: "2025-12-31T23:58:55.000Z",
+            sessionId: 11111111-2222-4333-8444-555555555555,
+            cwd: /work,
+            message:
+              {
+                role: user,
+                content:
+                  [
+                    {
+                      type: tool_result,
+                      tool_use_id: toolu_parser,
+                      content: "Async agent launched successfully.\nagentId: a2222222222222",
+                    },
+                  ],
+              },
+            toolUseResult:
+              { isAsync: true, status: async_launched, agentId: a2222222222222 },
+          }
+        - {
+            type: assistant,
+            uuid: a3,
+            parentUuid: r2,
+            timestamp: "2025-12-31T23:59:00.000Z",
+            sessionId: 11111111-2222-4333-8444-555555555555,
+            cwd: /work,
+            message:
+              {
+                id: msg_2,
+                role: assistant,
+                model: claude-opus,
+                content: [{ type: text, text: The parser runs in the background }],
+              },
+          }
+    .claude/projects/-work/11111111-2222-4333-8444-555555555555/subagents/agent-a1111111111111.jsonl:
+      jsonl:
+        - {
+            type: user,
+            uuid: l1,
+            isSidechain: true,
+            timestamp: "2025-12-31T23:58:11.000Z",
+            message: { role: user, content: Port the lexer to Rust },
+          }
+        - {
+            type: assistant,
+            uuid: l2,
+            isSidechain: true,
+            timestamp: "2025-12-31T23:58:39.000Z",
+            message:
+              {
+                id: lm1,
+                role: assistant,
+                model: claude-sonnet,
+                content: [{ type: text, text: "Lexer ported; its tests pass." }],
+              },
+          }
+    .claude/projects/-work/11111111-2222-4333-8444-555555555555/subagents/agent-a2222222222222.jsonl:
+      jsonl:
+        - {
+            type: user,
+            uuid: p1,
+            isSidechain: true,
+            timestamp: "2025-12-31T23:58:51.000Z",
+            message: { role: user, content: Port the parser to Rust },
+          }
+        - {
+            type: assistant,
+            uuid: p2,
+            isSidechain: true,
+            timestamp: "2025-12-31T23:58:58.000Z",
+            message:
+              {
+                id: pm1,
+                role: assistant,
+                model: claude-sonnet,
+                content:
+                  [
+                    { type: text, text: Writing the expression parser first },
+                    {
+                      type: tool_use,
+                      id: toolu_write,
+                      name: Write,
+                      input: { file_path: /work/src/parser.rs, content: "fn parse() {}" },
+                    },
+                  ],
+              },
+          }
+  fakes:
+    claude:
+      default_turn:
+        - { $echo_user: true }
+        - {
+            type: result,
+            subtype: success,
+            is_error: false,
+            result: Claude answered,
+            session_id: "{{session_id}}",
+          }
+    agy:
+      persist: true
+      default_turn:
+        - {
+            jsonrpc: "2.0",
+            method: session/update,
+            params:
+              {
+                sessionId: "{{session_id}}",
+                update:
+                  {
+                    sessionUpdate: agent_message_chunk,
+                    content: { type: text, text: AGY answered },
+                  },
+              },
+          }
+steps:
+  - login: {}
+  - connect: {}
+  - expect_log:
+      { contains: "agent socket listening key=@local", within_ms: 10000 }
+  # The subagents' transcripts were last written when their turns were,
+  # not now (a transcript written after its end reads as a resumed one).
+  - sh: touch -d '2025-12-31 23:58:39 UTC' "${HOME}"/.claude/projects/-work/11111111-2222-4333-8444-555555555555/subagents/agent-a1111111111111.jsonl
+    expect: { exit: 0 }
+  - sh: touch -d '2025-12-31 23:58:58 UTC' "${HOME}"/.claude/projects/-work/11111111-2222-4333-8444-555555555555/subagents/agent-a2222222222222.jsonl
+    expect: { exit: 0 }
+  - call: agent_chat.handover
+    id: handover
+    no_wait: true
+    params: { pane_id: p1, to: conversation }
+  - await: handover
+    advance_every: 200
+    within_ms: 30000
+    reply: { ok: true, owner: conversation }
+  - call: agent_chat.subscribe
+    params: { pane_id: p1 }
+  - call: agent_chat.switch_agent
+    id: to-agy
+    no_wait: true
+    params: { pane_id: p1, agent: agy, reason: usage_limit }
+  - await: to-agy
+    advance_every: 200
+    within_ms: 30000
+    reply: { ok: true, from_agent: claude, agent: agy }
+  - expect_log:
+      { contains: "the agent's subagents were handed over", within_ms: 5000 }
+  # The note tells both subagents, each with its transcript file.
+  - expect_push: "event:agent_chat.user"
+    within_ms: 20000
+    message:
+      {
+        data:
+          {
+            text: "{{re:^<roamgate-continuation from=\"claude\" from-name=\"Claude\">\\nThis conversation continues here from Claude[\\s\\S]*Subagents Claude had in this conversation \\(2\\): each one's whole transcript is a file you can open, all listed in [^\\n]*/roamgate-handover/[^\\n]*/index\\.md\\. Those that were still running are relaunched in the next message\\.\\n1\\. \"Lexer\" \\(agent, general-purpose, model claude-sonnet\\), id toolu_lexer: finished\\n   Prompt: Port the lexer to Rust\\n   Final report: Lexer ported; its tests pass\\.\\n   Transcript: [^\\n]*/01-lexer-a1111111111111\\.md\\n2\\. \"Parser\" \\(agent, general-purpose, model claude-sonnet\\), id toolu_parser: was still running when the switch stopped it\\n[\\s\\S]*Files it touched: /work/src/parser\\.rs\\n   Transcript: [^\\n]*/02-parser-a2222222222222\\.md\\n[\\s\\S]*</roamgate-continuation>$}}",
+          },
+      }
+  # Then, on its own, the relaunch of the running one.
+  - expect_push: "event:agent_chat.user"
+    within_ms: 20000
+    message:
+      {
+        data:
+          {
+            text: "{{re:^<roamgate-continuation from=\"claude\" from-name=\"Claude\">\\nThe switch from Claude stopped 1 subagent that was still running\\. Relaunch it now, before anything else, with invoke_subagent[\\s\\S]*Port the parser to Rust\\n\\nContinue from where you stopped[\\s\\S]*/02-parser-a2222222222222\\.md: read it first\\.[\\s\\S]*</roamgate-continuation>$}}",
+          },
+      }
+  - sh: find "${HOME}/.gemini/antigravity-cli/conversations/roamgate-handover" -name '*.md' -exec basename {} \; | sort
+    expect:
+      {
+        exit: 0,
+        stdout: "01-lexer-a1111111111111.md\n02-parser-a2222222222222.md\nindex.md\n",
+      }
+  - call: agent_chat.unsubscribe
+    params: { pane_id: p1 }
+    reply: { ok: true, $exact: true }

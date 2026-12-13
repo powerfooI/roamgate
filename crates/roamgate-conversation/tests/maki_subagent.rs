@@ -680,6 +680,103 @@ async fn a_maki_subagent_s_relayed_updates_are_its_own_never_the_turn_s() {
     );
 }
 
+/// A subagent maki relays as running but has not stored yet (maki writes
+/// a subagent with the turn that ran it): a switch hands it over from what
+/// maki relayed, and the incoming agent relaunches it.
+#[tokio::test(start_paused = true)]
+async fn a_switch_hands_over_a_running_subagent_maki_only_relayed() {
+    let peer = Arc::new(Peer {
+        task_control: true,
+        ..Peer::default()
+    });
+    let written: Arc<Mutex<Vec<(String, String, String)>>> = Arc::default();
+    let env = setup_with(peer, {
+        let written = written.clone();
+        move |options| {
+            // Maki's session file has no subagent.
+            options.read_subagents = Some(Arc::new(|_| Box::pin(async { Ok(Vec::new()) })));
+            options.write_session = Some(Arc::new(
+                move |agent: String, _env: Vec<(String, String)>, path: String, bytes: Vec<u8>| {
+                    let written = written.clone();
+                    Box::pin(async move {
+                        let text = String::from_utf8(bytes).unwrap();
+                        written
+                            .lock()
+                            .unwrap()
+                            .push((agent.clone(), path.clone(), text));
+                        Ok(format!("/home/u/.{agent}/{path}"))
+                    })
+                },
+            ));
+        }
+    });
+    running_maki(&env).await;
+    let maki = env.spawner.alive()[0].clone();
+    let sub = |update: Value| {
+        json!({"jsonrpc": "2.0", "method": "session/update", "params": {
+            "sessionId": SESSION, "update": update,
+            "_meta": {"maki": {"taskId": "call_7"}},
+        }})
+    };
+    maki.push(sub(json!({"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": "Port the lexer"}})));
+    maki.push(sub(json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Reading lexer.rs"}})));
+    maki.push(
+        json!({"jsonrpc": "2.0", "method": "_maki/task/state", "params": {
+            "sessionId": SESSION, "taskId": "call_7",
+            "active": true, "running": true, "queued": 0, "error": null,
+        }}),
+    );
+    // One that ended is maki's to store, not handed over from the relay.
+    maki.push(json!({"jsonrpc": "2.0", "method": "session/update", "params": {
+        "sessionId": SESSION,
+        "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Done"}},
+        "_meta": {"maki": {"taskId": "call_8"}},
+    }}));
+    maki.push(
+        json!({"jsonrpc": "2.0", "method": "_maki/task/state", "params": {
+            "sessionId": SESSION, "taskId": "call_8",
+            "active": false, "running": false, "queued": 0, "error": null,
+        }}),
+    );
+    settle().await;
+
+    let switched = env
+        .service
+        .switch_agent(PANE, "claude", "manual", false)
+        .await;
+    settle().await;
+    assert_eq!(switched["ok"], true, "{switched}");
+    let files = written.lock().unwrap().clone();
+    let names: Vec<&str> = files.iter().map(|(_, path, _)| path.as_str()).collect();
+    assert_eq!(files.len(), 2, "{names:?}");
+    let transcript = files
+        .iter()
+        .find(|(_, path, _)| path.ends_with("01-subagent-call_7.md"))
+        .unwrap_or_else(|| panic!("{names:?}"));
+    assert!(transcript.2.contains("Port the lexer"), "{}", transcript.2);
+    assert!(
+        transcript.2.contains("Reading lexer.rs"),
+        "{}",
+        transcript.2
+    );
+
+    let claude = env.spawner.alive().pop().unwrap();
+    let prompts: Vec<String> = claude
+        .written()
+        .iter()
+        .filter(|msg| msg.get("type").and_then(Value::as_str) == Some("user"))
+        .map(|msg| msg["message"]["content"].to_string())
+        .collect();
+    assert_eq!(prompts.len(), 2, "{prompts:#?}");
+    assert!(
+        prompts[0].contains("id call_7: was still running"),
+        "{}",
+        prompts[0]
+    );
+    assert!(!prompts[0].contains("call_8"), "{}", prompts[0]);
+    assert!(prompts[1].contains("Port the lexer"), "{}", prompts[1]);
+}
+
 /// Right after its `task` call says it started, maki may not have heard
 /// from the subagent yet (-32002): a message and a stop are asked again
 /// for a moment, and a subagent it never hears of is refused in the end.

@@ -5,7 +5,12 @@
 
 use roamgate_agents::shared::injected::CONTINUATION_TAG;
 
-use crate::continuity::model::{CanonicalEvent, CanonicalEventKind, PriorMessage, WorkSession};
+use roamgate_agents::subagent_handover::{clip, one_line, subagent_mechanism};
+
+use crate::continuity::model::{
+    CanonicalEvent, CanonicalEventKind, HandedSubagent, PriorMessage, SubagentsHandover,
+    WorkSession,
+};
 
 /// How much of the history goes in, in characters: past it, the oldest
 /// missing events are left out and the agent told where they are.
@@ -105,6 +110,21 @@ fn format_event(event: &CanonicalEvent) -> String {
         } => format!(
             "[#{seq}] Cut off by the switch, outcome unknown: {name} (id={}): {summary}; check the actual state before acting",
             tool_call_id.as_deref().unwrap_or("unknown")
+        ),
+        CanonicalEventKind::SubagentRelaunched {
+            task_id,
+            title,
+            from_agent,
+            to_agent,
+            transcript_path,
+        } => format!(
+            "[#{seq}] {}'s subagent \"{title}\" (id={task_id}) was stopped by the switch and relaunched by {} to continue where it stopped{}",
+            agent_label(from_agent),
+            agent_label(to_agent),
+            transcript_path
+                .as_deref()
+                .map(|path| format!("; its earlier transcript: {path}"))
+                .unwrap_or_default()
         ),
         CanonicalEventKind::PriorHistory {
             agent, messages, ..
@@ -383,6 +403,237 @@ fn push_jobs_and_uncertain(session: &WorkSession, out: &mut String) {
             out.push_str(&format!("- {action}\n"));
         }
     }
+    push_subagents(&session.checkpoint.subagents, out);
+}
+
+/// How much of the incoming agent's first message the subagents take, in
+/// characters: past it, the rest are only in the index.
+const SUBAGENTS_CHARS: usize = 16_000;
+/// How much of a subagent's prompt the first message shows.
+const SUBAGENT_PROMPT_SHOWN: usize = 1200;
+/// How much of a finished subagent's report the first message shows.
+const SUBAGENT_REPORT_SHOWN: usize = 2500;
+/// How many files a subagent touched the first message names.
+const SUBAGENT_FILES_SHOWN: usize = 20;
+/// How much of a relaunched subagent's prompt goes in the relaunch.
+const RELAUNCH_PROMPT_CHARS: usize = 20_000;
+
+/// The subagents section of the incoming agent's first message: each
+/// subagent the outgoing agent had, where it stands, what it was asked,
+/// its report or how far it got, and its transcript file.
+fn push_subagents(handover: &SubagentsHandover, out: &mut String) {
+    if handover.is_empty() {
+        return;
+    }
+    let from = agent_label(&handover.from_agent);
+    let relaunched = handover.to_relaunch().count();
+    out.push_str(&format!(
+        "\nSubagents {from} had in this conversation ({}): each one's whole transcript is a file you can open{}.{}\n",
+        handover.subagents.len(),
+        handover
+            .index_path
+            .as_deref()
+            .map(|path| format!(", all listed in {path}"))
+            .unwrap_or_default(),
+        if relaunched > 0 {
+            " Those that were still running are relaunched in the next message."
+        } else {
+            ""
+        }
+    ));
+    let mut used = 0usize;
+    for (n, subagent) in handover.subagents.iter().enumerate() {
+        let entry = subagent_entry(n, subagent, from);
+        if used > 0 && used + entry.len() > SUBAGENTS_CHARS {
+            out.push_str(&format!(
+                "({} more subagents are left out here for length; see the index.)\n",
+                handover.subagents.len() - n
+            ));
+            break;
+        }
+        used += entry.len();
+        out.push_str(&entry);
+    }
+}
+
+fn subagent_entry(n: usize, subagent: &HandedSubagent, from: &str) -> String {
+    let mut about: Vec<String> = Vec::new();
+    if !subagent.kind.is_empty() {
+        about.push(subagent.kind.clone());
+    }
+    if let Some(detail) = &subagent.detail {
+        about.push(detail.clone());
+    }
+    if let Some(model) = subagent
+        .model
+        .as_ref()
+        .filter(|m| Some(*m) != subagent.detail.as_ref())
+    {
+        about.push(format!("model {model}"));
+    }
+    let mut out = format!(
+        "{}. \"{}\" ({}), id {}: {}",
+        n + 1,
+        subagent.title,
+        about.join(", "),
+        subagent.id,
+        match subagent.state.as_str() {
+            "running" => "was still running when the switch stopped it".to_owned(),
+            "finished" => "finished".to_owned(),
+            other => format!("{other} ({})", subagent.status),
+        }
+    );
+    out.push('\n');
+    if !subagent.prompt.is_empty() {
+        out.push_str(&format!(
+            "   Prompt: {}\n",
+            one_line(&subagent.prompt, SUBAGENT_PROMPT_SHOWN)
+        ));
+    }
+    match subagent.state.as_str() {
+        "finished" => {
+            if let Some(report) = &subagent.report {
+                out.push_str(&format!(
+                    "   Final report: {}\n",
+                    one_line(report, SUBAGENT_REPORT_SHOWN)
+                ));
+            }
+        }
+        _ => {
+            if let Some(report) = subagent
+                .report
+                .as_ref()
+                .filter(|_| subagent.progress.is_empty())
+            {
+                out.push_str(&format!(
+                    "   Last said: {}\n",
+                    one_line(report, SUBAGENT_PROMPT_SHOWN)
+                ));
+            }
+            if !subagent.progress.is_empty() {
+                out.push_str("   Its last steps:\n");
+                for step in &subagent.progress {
+                    out.push_str(&format!("   - {step}\n"));
+                }
+            }
+        }
+    }
+    if !subagent.files.is_empty() {
+        let shown: Vec<&str> = subagent
+            .files
+            .iter()
+            .take(SUBAGENT_FILES_SHOWN)
+            .map(String::as_str)
+            .collect();
+        let more = subagent.files.len() - shown.len();
+        out.push_str(&format!(
+            "   Files it touched: {}{}\n",
+            shown.join(", "),
+            if more > 0 {
+                format!(" and {more} more")
+            } else {
+                String::new()
+            }
+        ));
+    }
+    match (&subagent.transcript_path, &subagent.source_path) {
+        (Some(path), _) => out.push_str(&format!("   Transcript: {path}\n")),
+        (None, Some(source)) => out.push_str(&format!(
+            "   Transcript, in {from}'s own format: {source}\n"
+        )),
+        (None, None) => {}
+    }
+    out
+}
+
+/// The turn Roamgate sends the incoming agent right after its first
+/// message when the switch stopped subagents that were running: start
+/// each again now, with its own subagent mechanism (`to_agent`'s), from
+/// where it stopped; None when none was running.
+pub fn subagent_relaunch_turn(handover: &SubagentsHandover, to_agent: &str) -> Option<String> {
+    let running: Vec<&HandedSubagent> = handover.to_relaunch().collect();
+    if running.is_empty() {
+        return None;
+    }
+    let from = agent_label(&handover.from_agent);
+    let mut out = match subagent_mechanism(to_agent) {
+        Some(mechanism) => format!(
+            "The switch from {from} stopped {} subagent{} that {} still running. Relaunch {} now, before anything else, with {mechanism}: one subagent for each below, all started together as before, keeping the same split of work. Give each the prompt below as written (its original prompt, then where to continue from). Then wait for their reports and carry on with the conversation's work as {from} would have.\n",
+            running.len(),
+            if running.len() == 1 { "" } else { "s" },
+            if running.len() == 1 { "was" } else { "were" },
+            if running.len() == 1 {
+                "it"
+            } else {
+                "each of them"
+            },
+        ),
+        None => format!(
+            "The switch from {from} stopped {} subagent{} that {} still running. You have no subagent mechanism here, so do {} work yourself now, before anything else, continuing from where {} stopped: the prompt each was given and its progress are below. Keep each one's work apart as it was split.\n",
+            running.len(),
+            if running.len() == 1 { "" } else { "s" },
+            if running.len() == 1 { "was" } else { "were" },
+            if running.len() == 1 { "its" } else { "their" },
+            if running.len() == 1 { "it" } else { "each" },
+        ),
+    };
+    for (n, subagent) in running.iter().enumerate() {
+        let mut about: Vec<String> = Vec::new();
+        if let Some(detail) = &subagent.detail {
+            about.push(detail.clone());
+        }
+        if let Some(model) = &subagent.model {
+            about.push(format!("it ran on {model}"));
+        }
+        out.push_str(&format!(
+            "\n{}. \"{}\" (was {}{})\nPrompt for the relaunched subagent:\n-----\n",
+            n + 1,
+            subagent.title,
+            subagent.id,
+            if about.is_empty() {
+                String::new()
+            } else {
+                format!("; {}", about.join(", "))
+            }
+        ));
+        let prompt = if subagent.prompt.is_empty() {
+            format!(
+                "(Its prompt was not recorded; its title was \"{}\".)",
+                subagent.title
+            )
+        } else {
+            clip(&subagent.prompt, RELAUNCH_PROMPT_CHARS)
+        };
+        out.push_str(&prompt);
+        out.push_str(
+            "\n\nContinue from where you stopped: a switch of agents interrupted you while you worked on this. Do not start over and do not repeat finished steps.",
+        );
+        if let Some(path) = &subagent.transcript_path {
+            out.push_str(&format!(
+                " Your whole earlier transcript is at {path}: read it first."
+            ));
+        } else if let Some(path) = &subagent.source_path {
+            out.push_str(&format!(
+                " Your earlier transcript is at {path}: read it first."
+            ));
+        }
+        if !subagent.progress.is_empty() {
+            out.push_str("\nYour last steps before the interruption:\n");
+            for step in &subagent.progress {
+                out.push_str(&format!("- {step}\n"));
+            }
+        } else {
+            out.push('\n');
+        }
+        if !subagent.files.is_empty() {
+            out.push_str(&format!(
+                "Files you had touched (check their current state before editing): {}\n",
+                subagent.files.join(", ")
+            ));
+        }
+        out.push_str("-----\n");
+    }
+    Some(continuation_block(&handover.from_agent, &out))
 }
 
 /// `text` in a `<roamgate-continuation>` block from `from`: its own text
@@ -517,6 +768,79 @@ mod tests {
             .unwrap();
         store.finish_switch(id, generation).unwrap();
         package
+    }
+
+    fn handed(id: &str, state: &str) -> HandedSubagent {
+        HandedSubagent {
+            id: id.into(),
+            agent_id: format!("agent-{id}"),
+            title: format!("Task {id}"),
+            kind: "agent".into(),
+            detail: Some("general-purpose".into()),
+            model: Some("claude-opus".into()),
+            state: state.into(),
+            status: if state == "finished" {
+                "completed"
+            } else {
+                "running"
+            }
+            .into(),
+            prompt: format!("Do part {id} of the port"),
+            report: Some(format!("Report of {id}")),
+            progress: vec![format!("Ran Edit on part {id}")],
+            files: vec![format!("/repo/{id}.rs")],
+            transcript_path: Some(format!("/root/roamgate-handover/ws/1/{id}.md")),
+            source_path: None,
+        }
+    }
+
+    #[test]
+    fn the_subagents_section_tells_each_one_and_the_relaunch_names_the_mechanism() {
+        let clock = VirtualClock::new();
+        let store = WorkSessionStore::new("local", None, None, clock.shared());
+        let id = store.create("w1:p1", "claude", "claude-1", "/repo");
+        say(&store, &id, "user", "Port it");
+        let generation = store.begin_quiescing(&id, "codex", "usage_limit").unwrap();
+        store
+            .mark_checkpointed(&id, generation, true, vec![])
+            .unwrap();
+        let handover = SubagentsHandover {
+            from_agent: "claude".into(),
+            index_path: Some("/root/roamgate-handover/ws/1/index.md".into()),
+            subagents: vec![handed("a", "finished"), handed("b", "running")],
+        };
+        let snapshot = store
+            .set_checkpoint_subagents(&id, generation, handover.clone())
+            .unwrap();
+        let package = export_bootstrap(&snapshot, "codex", &BootstrapOptions::default());
+        let text = &package.prompt_text;
+        assert!(text.contains("Subagents Claude had in this conversation (2): each one's whole transcript is a file you can open, all listed in /root/roamgate-handover/ws/1/index.md. Those that were still running are relaunched in the next message.\n"));
+        assert!(text.contains("1. \"Task a\" (agent, general-purpose, model claude-opus), id a: finished\n   Prompt: Do part a of the port\n   Final report: Report of a\n"));
+        assert!(text.contains("2. \"Task b\" (agent, general-purpose, model claude-opus), id b: was still running when the switch stopped it\n"));
+        assert!(text.contains("   Its last steps:\n   - Ran Edit on part b\n"));
+        assert!(text.contains("   Transcript: /root/roamgate-handover/ws/1/b.md\n"));
+        // The converted session's note says the same.
+        assert!(conversion_note(&snapshot, &[], ("claude", "claude-1")).contains("2. \"Task b\""));
+
+        let relaunch = subagent_relaunch_turn(&handover, "codex").unwrap();
+        assert!(relaunch.starts_with("<roamgate-continuation from=\"claude\" from-name=\"Claude\">\nThe switch from Claude stopped 1 subagent that was still running. Relaunch it now, before anything else, with spawn_agent"));
+        assert!(relaunch.contains("Do part b of the port\n\nContinue from where you stopped"));
+        assert!(relaunch.contains(
+            "Your whole earlier transcript is at /root/roamgate-handover/ws/1/b.md: read it first."
+        ));
+        assert!(relaunch.contains("- Ran Edit on part b\n"));
+        assert!(relaunch.contains("/repo/b.rs"));
+        // Only the running one goes again.
+        assert!(!relaunch.contains("Do part a"));
+        // No subagent mechanism: the work is the agent's own.
+        let own = subagent_relaunch_turn(&handover, "pi").unwrap();
+        assert!(own.contains("You have no subagent mechanism here, so do its work yourself now"));
+        // None running, none relaunched.
+        let finished = SubagentsHandover {
+            subagents: vec![handed("a", "finished")],
+            ..handover
+        };
+        assert!(subagent_relaunch_turn(&finished, "codex").is_none());
     }
 
     #[test]

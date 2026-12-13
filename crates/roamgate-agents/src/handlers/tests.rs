@@ -915,3 +915,66 @@ async fn a_subagent_s_conversation_is_read_back_a_page_at_a_time_to_its_prompt()
             .is_err()
     );
 }
+
+#[tokio::test]
+async fn a_switch_reads_each_subagent_whole_from_its_own_transcript() {
+    let dir = tempfile::tempdir().unwrap();
+    let session = dir.path().join("session.jsonl");
+    let agent_id = "a944ab65588066ace";
+    let record = |value: Value| format!("{value}\n");
+    let parent = [
+        json!({ "type": "assistant", "uuid": "a1", "timestamp": "2026-01-01T00:00:01.000Z",
+            "message": { "role": "assistant", "id": "m1", "content": [{ "type": "tool_use",
+                "id": "toolu_lead", "name": "Agent", "input": { "description": "Lead",
+                    "subagent_type": "general-purpose", "run_in_background": true } }] } }),
+        json!({ "type": "user", "uuid": "u1", "timestamp": "2026-01-01T00:00:02.000Z",
+            "message": { "role": "user", "content": [{ "type": "tool_result",
+                "tool_use_id": "toolu_lead", "content": format!("agentId: {agent_id}") }] },
+            "toolUseResult": { "isAsync": true, "status": "async_launched", "agentId": agent_id } }),
+    ]
+    .map(record)
+    .concat();
+    std::fs::write(&session, parent).unwrap();
+    let subagents = dir.path().join("session/subagents");
+    std::fs::create_dir_all(&subagents).unwrap();
+    let transcript: String = (0..80)
+        .flat_map(|i| {
+            let at = |s: i64| format!("2026-01-01T01:{:02}:{:02}.000Z", s / 60, s % 60);
+            [
+                json!({ "type": "user", "uuid": format!("su{i}"), "timestamp": at(2 * i),
+                    "isSidechain": true, "message": { "role": "user", "content": format!("Prompt {i}") } }),
+                json!({ "type": "assistant", "uuid": format!("sa{i}"), "timestamp": at(2 * i + 1),
+                    "isSidechain": true, "message": { "role": "assistant", "id": format!("sm{i}"),
+                        "content": [{ "type": "text", "text": format!("Answer {i}") }] } }),
+            ]
+        })
+        .map(record)
+        .collect();
+    let path = subagents.join(format!("agent-{agent_id}.jsonl"));
+    std::fs::write(&path, transcript).unwrap();
+    let handlers = AgentSessionHandlers::new(
+        agent_call("claude", &session.to_string_lossy()),
+        Arc::new(LocalSessionFiles {
+            env: crate::files::AgentEnv::default(),
+        }),
+        Arc::new(ResolverContext::default()),
+        None,
+        Arc::new(js::now_ms),
+    );
+    let read = handlers
+        .read_subagents(&json!({ "pane_id": "p1" }))
+        .await
+        .map_err(|e| e.message)
+        .unwrap();
+    assert_eq!(read.len(), 1);
+    let lead = &read[0];
+    assert_eq!(lead.id, "toolu_lead");
+    assert_eq!(lead.agent_id, agent_id);
+    assert_eq!(lead.title, "Lead");
+    assert_eq!(lead.source_path.as_deref(), Some(&*path.to_string_lossy()));
+    assert_eq!(lead.prompt().as_deref(), Some("Prompt 0"));
+    // Whole: every one of its 160 messages, not a page of them.
+    let md = lead.transcript_markdown("Claude");
+    assert!(md.contains("Prompt 0") && md.contains("Answer 79"));
+    assert_eq!(md.matches("Answer ").count(), 80);
+}
