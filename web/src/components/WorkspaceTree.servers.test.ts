@@ -9,6 +9,7 @@ import { WORKSPACE_PINS_STORAGE_KEY } from "../workspacePins";
 import { COLLAPSED_WORKTREE_GROUPS_STORAGE_KEY } from "../workspaceTreeCollapse";
 import {
   AGENT_LIST_SCOPE_STORAGE_KEY,
+  SHOW_ALL_TABS_STORAGE_KEY,
   WORKSPACE_AGENT_LAYOUT_STORAGE_KEY,
 } from "../workspaceAgentLayout";
 import type { ConnectionAgentSessions } from "../useAllServerAgentSessions";
@@ -315,7 +316,8 @@ if (process.env.ROAMGATE_SERVER_TREE_DOM_TEST !== "1") {
           connectionId: "beta",
           runtimeGeneration: 1,
           workspaceId: "w2",
-          paneId: "w2:p2",
+          paneId: undefined,
+          tabId: "w2:t2",
         },
         { fromKnownList: true },
       );
@@ -328,6 +330,22 @@ if (process.env.ROAMGATE_SERVER_TREE_DOM_TEST !== "1") {
       expect(onSelect).toHaveBeenLastCalledWith(snapshots[0].workspaces[1]);
 
       await write(WORKSPACE_AGENT_LAYOUT_STORAGE_KEY, "nested");
+      await write(SHOW_ALL_TABS_STORAGE_KEY, "true");
+      const emptyTab = [
+        ...container.querySelectorAll<HTMLElement>(".workspace-tab-row"),
+      ].find((row) => row.textContent === "beta w2 tab")!;
+      await act(async () => emptyTab.click());
+      expect(navigate).toHaveBeenLastCalledWith(
+        {
+          connectionId: "beta",
+          runtimeGeneration: 1,
+          workspaceId: "w2",
+          paneId: undefined,
+          tabId: "w2:t1",
+        },
+        { fromKnownList: true },
+      );
+      await write(SHOW_ALL_TABS_STORAGE_KEY, "false");
       await act(async () =>
         workspace("beta", "beta w2")
           .querySelector<HTMLButtonElement>(".workspace-group-toggle")!

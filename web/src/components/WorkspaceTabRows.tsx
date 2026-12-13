@@ -22,7 +22,8 @@ export function TabRow({
   onActivate: () => void;
 }) {
   const prefix = `Tab ${row.number}`;
-  const named = row.title.startsWith(prefix);
+  const hasNumber =
+    row.title === prefix || row.title.startsWith(`${prefix} \u00b7 `);
   return (
     <div
       className={`agent-row is-nested workspace-tab-row ${
@@ -33,8 +34,8 @@ export function TabRow({
       tabIndex={selected ? 0 : -1}
       aria-level={depth + 1}
       aria-selected={selected}
-      title={named ? row.title : `${prefix}: ${row.title}`}
-      aria-label={named ? row.title : `${prefix}, ${row.title}`}
+      title={hasNumber ? row.title : `${prefix}: ${row.title}`}
+      aria-label={hasNumber ? row.title : `${prefix}, ${row.title}`}
       onClick={onActivate}
       onKeyDown={(event) => {
         if (event.target !== event.currentTarget) return;

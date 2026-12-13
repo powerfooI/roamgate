@@ -68,21 +68,21 @@ describe("workspace tab rows", () => {
       ],
     ).get("w1")?.[0];
     expect(row?.title).toBe("server · web");
-    expect(row?.paneId).toBe("p2");
-    expect(row?.paneIds).toEqual(["p1", "p2"]);
   });
 
-  test("numeric labels fall back to Tab N without a folder when no cwd", () => {
+  test("gives a repeated numeric label its own positional number", () => {
     const rows = workspaceTabRows(
-      [tab("t1", "w1", 2, "2"), tab("t2", "w1", 2, "Tab 2")],
+      [tab("t1", "w1", 1, "1"), tab("t2", "w1", 2, "1")],
       [pane("p1", "t1"), pane("p2", "t2")],
     ).get("w1");
-    expect(rows?.map((row) => row.title)).toEqual(["Tab 2", "Tab 2"]);
+    expect(rows?.map(({ number, title }) => [number, title])).toEqual([
+      [1, "Tab 1"],
+      [2, "1"],
+    ]);
   });
 
   test("a tab with no panes still gets a row", () => {
     const row = workspaceTabRows([tab("t1", "w1", 4)], []).get("w1")?.[0];
-    expect(row).toMatchObject({ paneId: undefined, paneIds: [] });
-    expect(row?.title).toBe("Tab 1");
+    expect(row).toMatchObject({ tabId: "t1", title: "Tab 1" });
   });
 });

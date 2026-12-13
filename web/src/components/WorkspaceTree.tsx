@@ -1452,10 +1452,8 @@ function WorkspaceRow({
         pane.pane_id === activePaneId || (!activePaneId && pane.focused),
     );
   const tabRowSelected = (row: WorkspaceTabRow) =>
-    current &&
-    (activePaneId
-      ? row.paneIds.includes(activePaneId)
-      : w.focused && row.focused);
+    workspaceFocused &&
+    (w.active_tab_id ? w.active_tab_id === row.tabId : row.focused);
   const directChildActive = hasActiveAgent || tabRows.some(tabRowSelected);
   const hiddenDescendantActive =
     current &&
@@ -1499,11 +1497,11 @@ function WorkspaceRow({
     }
   };
 
-  const openTab = (tabId: string, paneId?: string) => {
+  const openTab = (tabId: string) => {
     if (current) {
       void store.focusTab(tabId).then(() => onSelect?.(w));
     } else if (source) {
-      void openServerSession(source, w.workspace_id, paneId);
+      void openServerSession(source, w.workspace_id, undefined, tabId);
     }
   };
 
@@ -1690,7 +1688,7 @@ function WorkspaceRow({
           <WorkspaceTabChips
             chips={tabChips}
             workspaceFocused={workspaceFocused}
-            onOpen={(chip) => openTab(chip.tabId, chip.paneId)}
+            onOpen={(chip) => openTab(chip.tabId)}
           />
         ) : null}
         {source ? (
@@ -1768,7 +1766,7 @@ function WorkspaceRow({
               row={row}
               depth={depth + 1}
               selected={tabRowSelected(row)}
-              onActivate={() => openTab(row.tabId, row.paneId)}
+              onActivate={() => openTab(row.tabId)}
             />
           ))}
           {children.map((child) => (

@@ -134,6 +134,7 @@ export type PopupInfo = NonNullable<PopupStatePush["popup"]>;
 
 export type WorkspaceSourceTarget = Omit<TaskNotificationTarget, "paneId"> & {
   paneId?: string;
+  tabId?: string;
 };
 
 export interface ForwardListeners {
@@ -3439,7 +3440,8 @@ export const store = {
       !selectConnectionNow(target.connectionId)
     )
       return false;
-    if (options.terminalId && state.lastRefresh === 0) {
+    const { tabId, workspaceId } = target;
+    if (tabId || (options.terminalId && state.lastRefresh === 0)) {
       // First-visit navigation needs the mode published by the active refresh.
       const lease = captureConnectionLease();
       await refreshNow(lease, true);
@@ -3452,18 +3454,31 @@ export const store = {
     ) {
       return false;
     }
+    if (tabId) {
+      if (
+        !state.tabs.some(
+          (tab) => tab.tab_id === tabId && tab.workspace_id === workspaceId,
+        )
+      )
+        return false;
+      if (state.navigationMode === "browser-local") {
+        void navigateBrowser(workspaceId, tabId);
+        return true;
+      }
+    }
     // Known from the connection's last list and shown by the browser alone:
     // go there now. The refresh navigateBrowser starts corrects the rest,
     // instead of the switch waiting on a round trip to the host.
     const known =
       options.fromKnownList &&
       !options.terminalId &&
+      !tabId &&
       knownBrowserTarget(target.workspaceId, target.paneId);
     if (known) {
       void navigateBrowser(known.workspaceId, known.tabId, known.paneId);
       return true;
     }
-    if (!target.paneId) {
+    if (!target.paneId || tabId) {
       return action(
         async (lease) => {
           // A connection switch already starts a coalesced refresh. Read the
@@ -3491,6 +3506,7 @@ export const store = {
                 selectBrowserTarget(
                   state.browserNavigation,
                   target.workspaceId,
+                  tabId,
                 ),
                 workspaces,
                 state.tabs,
@@ -3512,6 +3528,9 @@ export const store = {
             await lease.client.call("workspace.focus", {
               workspace_id: target.workspaceId,
             });
+            if (tabId && leaseIsCurrent(lease)) {
+              await lease.client.call("tab.focus", { tab_id: tabId });
+            }
             return (
               leaseIsCurrent(lease) &&
               taskNotificationTargetIsCurrent(state, target)

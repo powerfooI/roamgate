@@ -25,12 +25,12 @@ const pane = (
 ) => ({ pane_id, tab_id, agent_status, agent, focused });
 
 describe("workspace tab chips", () => {
-  test("number tabs within their workspace, as the tab bar does", () => {
+  test("number reordered tabs by position even if labels repeat a number", () => {
     const chips = workspaceTabChips(
       [
         { ...tab("t3", "w2", 3), label: "1" },
-        { ...tab("t4", "w2", 4), label: "2" },
-        { ...tab("t5", "w2", 5), label: "server" },
+        { ...tab("t5", "w2", 5), label: "1" },
+        { ...tab("t4", "w2", 4), label: "server" },
       ],
       [],
     );
@@ -52,12 +52,7 @@ describe("workspace tab chips", () => {
       [1, "working"],
       [2, "done"],
     ]);
-    expect(chips.get("w1")?.[0].paneId).toBe("p2");
-    expect(chips.get("w1")?.[1].paneId).toBe("p3");
-    expect(chips.get("w2")?.[0]).toMatchObject({
-      status: "unknown",
-      paneId: undefined,
-    });
+    expect(chips.get("w2")?.[0]?.status).toBe("unknown");
   });
 
   test("shows up to the limit and folds the rest into a +N marker", () => {
