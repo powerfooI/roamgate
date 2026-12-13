@@ -3318,6 +3318,84 @@
             2
           ],
           "result": null
+        },
+        {
+          "fn": "sessionConvert.leftAt",
+          "args": [
+            {
+              "turns": [
+                {
+                  "role": "user",
+                  "text": "the last of Claude's"
+                },
+                {
+                  "role": "assistant",
+                  "text": "done"
+                },
+                {
+                  "role": "user",
+                  "text": "This conversation continues here from Claude. Roamgate wrote its history into this session: the messages before this one are the conversation so far."
+                },
+                {
+                  "role": "assistant",
+                  "text": "AGY here"
+                },
+                {
+                  "role": "user",
+                  "text": "<roamgate-continuation from-name=\"AGY\">\nThis conversation continues here from AGY.\n</roamgate-continuation>"
+                },
+                {
+                  "role": "assistant",
+                  "text": "Maki here"
+                }
+              ]
+            },
+            [
+              "claude",
+              "Claude"
+            ],
+            2
+          ],
+          "result": 2
+        },
+        {
+          "fn": "sessionConvert.leftAt",
+          "args": [
+            {
+              "turns": [
+                {
+                  "role": "user",
+                  "text": "the last of Claude's"
+                },
+                {
+                  "role": "assistant",
+                  "text": "done"
+                },
+                {
+                  "role": "user",
+                  "text": "This conversation continues here from Claude. Roamgate wrote its history into this session: the messages before this one are the conversation so far."
+                },
+                {
+                  "role": "assistant",
+                  "text": "AGY here"
+                },
+                {
+                  "role": "user",
+                  "text": "<roamgate-continuation from-name=\"AGY\">\nThis conversation continues here from AGY.\n</roamgate-continuation>"
+                },
+                {
+                  "role": "assistant",
+                  "text": "Maki here"
+                }
+              ]
+            },
+            [
+              "agy",
+              "AGY"
+            ],
+            1
+          ],
+          "result": 4
         }
       ]
     },

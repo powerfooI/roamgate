@@ -587,15 +587,25 @@ impl Transcript {
 /// name (`shared/injectedMessage.ts`).
 const CONTINUED_FROM: &str = "Continued from ";
 
+/// What a switch's note said first, before Roamgate kept it a note in
+/// the sessions it wrote: a session converted then holds it as the
+/// user's plain text (`This conversation continues here from AGY.`).
+const LEGACY_NOTE: &str = "This conversation continues here from ";
+
 /// The agent a switch's note (`<roamgate-continuation from="claude"
 /// from-name="Claude">`, as sent, or with its name only, as a transcript
-/// read back carries it) says the conversation came from, by its id or
-/// its name, when a user turn starts with one (or has one after a message
-/// merged before it).
+/// read back carries it, or the plain text an older conversion left)
+/// says the conversation came from, by its id or its name, when a user
+/// turn starts with one (or has one after a message merged before it).
 pub fn continuation_from(text: &str) -> Option<&str> {
     let open = format!("<{CONTINUATION_TAG} ");
-    let at = if text.trim_start().starts_with(&open) {
-        text.len() - text.trim_start().len()
+    let trimmed = text.trim_start();
+    if let Some(rest) = trimmed.strip_prefix(LEGACY_NOTE) {
+        let end = rest.find(['.', ';', ','])?;
+        return Some(&rest[..end]);
+    }
+    let at = if trimmed.starts_with(&open) {
+        text.len() - trimmed.len()
     } else {
         text.find(&format!("\n\n{open}"))? + 2
     };
