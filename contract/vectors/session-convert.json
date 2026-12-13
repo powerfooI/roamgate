@@ -6,7 +6,9 @@
   "cases": [
     {
       "name": "a conversation becomes a claude session",
-      "group": ["convert"],
+      "group": [
+        "convert"
+      ],
       "calls": [
         {
           "fn": "sessionConvert.convert",
@@ -148,7 +150,7 @@
                   "stop_reason": "tool_use",
                   "stop_sequence": null,
                   "usage": {
-                    "input_tokens": 0,
+                    "input_tokens": 1561,
                     "output_tokens": 0
                   }
                 }
@@ -205,7 +207,7 @@
                   "stop_reason": "end_turn",
                   "stop_sequence": null,
                   "usage": {
-                    "input_tokens": 0,
+                    "input_tokens": 1570,
                     "output_tokens": 0
                   }
                 }
@@ -254,7 +256,7 @@
                   "stop_reason": "end_turn",
                   "stop_sequence": null,
                   "usage": {
-                    "input_tokens": 0,
+                    "input_tokens": 1575,
                     "output_tokens": 0
                   }
                 }
@@ -266,7 +268,9 @@
     },
     {
       "name": "a conversation becomes a maki session",
-      "group": ["convert"],
+      "group": [
+        "convert"
+      ],
       "calls": [
         {
           "fn": "sessionConvert.convert",
@@ -481,7 +485,9 @@
     },
     {
       "name": "a conversation becomes a agy session",
-      "group": ["convert"],
+      "group": [
+        "convert"
+      ],
       "calls": [
         {
           "fn": "sessionConvert.convert",
@@ -669,7 +675,9 @@
     },
     {
       "name": "a conversation becomes a codex session",
-      "group": ["convert"],
+      "group": [
+        "convert"
+      ],
       "calls": [
         {
           "fn": "sessionConvert.convert",
@@ -945,6 +953,31 @@
                   "turn_id": "0aac4c78-a4bb-47d7-9f1f-f67789a5bba9",
                   "last_agent_message": "You're welcome."
                 }
+              },
+              {
+                "timestamp": "2025-12-12T10:00:00.000Z",
+                "type": "event_msg",
+                "payload": {
+                  "type": "token_count",
+                  "info": {
+                    "total_token_usage": {
+                      "input_tokens": 1575,
+                      "cached_input_tokens": 0,
+                      "output_tokens": 0,
+                      "reasoning_output_tokens": 0,
+                      "total_tokens": 1575
+                    },
+                    "last_token_usage": {
+                      "input_tokens": 1575,
+                      "cached_input_tokens": 0,
+                      "output_tokens": 0,
+                      "reasoning_output_tokens": 0,
+                      "total_tokens": 1575
+                    },
+                    "model_context_window": 272000
+                  },
+                  "rate_limits": null
+                }
               }
             ]
           }
@@ -952,8 +985,10 @@
       ]
     },
     {
-      "name": "over its budget a session keeps the latest exchanges",
-      "group": ["convert"],
+      "name": "past the most a session may weigh it keeps the latest exchanges, and nothing is cut",
+      "group": [
+        "convert"
+      ],
       "calls": [
         {
           "fn": "sessionConvert.convert",
@@ -1015,7 +1050,8 @@
               "session_id": "11111111-2222-4333-8444-555555555555",
               "cwd": "/work/repo",
               "now_ms": 1765533600000
-            }
+            },
+            350000
           ],
           "result": {
             "session_id": "11111111-2222-4333-8444-555555555555",
@@ -1067,7 +1103,7 @@
                   "stop_reason": "end_turn",
                   "stop_sequence": null,
                   "usage": {
-                    "input_tokens": 0,
+                    "input_tokens": 25004,
                     "output_tokens": 0
                   }
                 }
@@ -1116,7 +1152,7 @@
                   "stop_reason": "end_turn",
                   "stop_sequence": null,
                   "usage": {
-                    "input_tokens": 0,
+                    "input_tokens": 50009,
                     "output_tokens": 0
                   }
                 }
@@ -1165,7 +1201,7 @@
                   "stop_reason": "end_turn",
                   "stop_sequence": null,
                   "usage": {
-                    "input_tokens": 0,
+                    "input_tokens": 75013,
                     "output_tokens": 0
                   }
                 }
@@ -1176,8 +1212,2120 @@
       ]
     },
     {
+      "name": "what was said since appends to an earlier claude session after its last message",
+      "group": [
+        "append"
+      ],
+      "calls": [
+        {
+          "fn": "sessionConvert.append",
+          "args": [
+            "claude",
+            {
+              "turns": [
+                {
+                  "role": "user",
+                  "text": "Remember: the secret word is PELICAN-42.",
+                  "images": [
+                    {
+                      "media_type": "image/png",
+                      "data": "iVBORw0KGgo="
+                    }
+                  ],
+                  "at": "2026-12-12T10:00:00.000Z"
+                },
+                {
+                  "role": "assistant",
+                  "text": "Checking the build.",
+                  "model": "claude-opus-5",
+                  "calls": [
+                    {
+                      "id": "toolu_01A",
+                      "name": "Bash",
+                      "arguments": {
+                        "command": "cat build.txt"
+                      },
+                      "output": "Build number: 7731"
+                    },
+                    {
+                      "id": "toolu_01B",
+                      "name": "Read",
+                      "arguments": {
+                        "file_path": "/work/missing.txt"
+                      },
+                      "output": "File does not exist.",
+                      "is_error": true
+                    }
+                  ],
+                  "at": "2026-12-12T10:00:05.000Z"
+                },
+                {
+                  "role": "assistant",
+                  "text": "Build 7731; missing.txt is not there.",
+                  "model": "claude-opus-5",
+                  "at": "2026-12-12T10:00:09.000Z"
+                },
+                {
+                  "role": "user",
+                  "text": "Thanks",
+                  "at": "2026-12-12T10:01:00.000Z"
+                },
+                {
+                  "role": "assistant",
+                  "text": "You're welcome.",
+                  "at": "2026-12-12T10:01:02.000Z"
+                }
+              ]
+            },
+            {
+              "session_id": "11111111-2222-4333-8444-555555555555",
+              "cwd": "/work/repo",
+              "now_ms": 1765533600000
+            },
+            {
+              "turns": [
+                {
+                  "role": "user",
+                  "text": "<roamgate-continuation from=\"claude\" from-name=\"Claude\">\nThis conversation continues here from Claude.\n</roamgate-continuation>",
+                  "at": "2026-12-12T11:00:00.000Z"
+                },
+                {
+                  "role": "assistant",
+                  "text": "Running the tests.",
+                  "model": "gemini-3",
+                  "calls": [
+                    {
+                      "id": "run_1",
+                      "name": "run_command",
+                      "arguments": {
+                        "CommandLine": "cargo test"
+                      },
+                      "output": "test result: ok. 12 passed"
+                    }
+                  ],
+                  "at": "2026-12-12T11:00:05.000Z"
+                },
+                {
+                  "role": "assistant",
+                  "text": "All 12 pass.",
+                  "at": "2026-12-12T11:00:09.000Z"
+                },
+                {
+                  "role": "user",
+                  "text": "ship it",
+                  "at": "2026-12-12T11:01:00.000Z"
+                },
+                {
+                  "role": "assistant",
+                  "text": "Shipped.",
+                  "at": "2026-12-12T11:01:02.000Z"
+                }
+              ]
+            },
+            {
+              "session_id": "11111111-2222-4333-8444-555555555555",
+              "cwd": "/work/repo",
+              "now_ms": 1765540800000
+            }
+          ],
+          "result": {
+            "turns": 5,
+            "content": [
+              {
+                "parentUuid": null,
+                "isSidechain": false,
+                "userType": "external",
+                "cwd": "/work/repo",
+                "sessionId": "11111111-2222-4333-8444-555555555555",
+                "version": "2.1.346",
+                "type": "user",
+                "uuid": "3441122d-4e0b-464d-be3c-d6204accbdad",
+                "timestamp": "2026-12-12T10:00:00.000Z",
+                "message": {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Remember: the secret word is PELICAN-42."
+                    },
+                    {
+                      "type": "image",
+                      "source": {
+                        "type": "base64",
+                        "media_type": "image/png",
+                        "data": "iVBORw0KGgo="
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "parentUuid": "3441122d-4e0b-464d-be3c-d6204accbdad",
+                "isSidechain": false,
+                "userType": "external",
+                "cwd": "/work/repo",
+                "sessionId": "11111111-2222-4333-8444-555555555555",
+                "version": "2.1.346",
+                "type": "assistant",
+                "uuid": "9534c811-ed72-4030-a957-28bf50c824bd",
+                "timestamp": "2026-12-12T10:00:05.000Z",
+                "message": {
+                  "id": "msg_roamgate_1",
+                  "type": "message",
+                  "role": "assistant",
+                  "model": "claude-opus-5",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Checking the build."
+                    },
+                    {
+                      "type": "tool_use",
+                      "id": "toolu_01A",
+                      "name": "Bash",
+                      "input": {
+                        "command": "cat build.txt"
+                      }
+                    },
+                    {
+                      "type": "tool_use",
+                      "id": "toolu_01B",
+                      "name": "Read",
+                      "input": {
+                        "file_path": "/work/missing.txt"
+                      }
+                    }
+                  ],
+                  "stop_reason": "tool_use",
+                  "stop_sequence": null,
+                  "usage": {
+                    "input_tokens": 1561,
+                    "output_tokens": 0
+                  }
+                }
+              },
+              {
+                "parentUuid": "9534c811-ed72-4030-a957-28bf50c824bd",
+                "isSidechain": false,
+                "userType": "external",
+                "cwd": "/work/repo",
+                "sessionId": "11111111-2222-4333-8444-555555555555",
+                "version": "2.1.346",
+                "type": "user",
+                "uuid": "40c1a7d6-f3e3-49b4-9ac1-331079967f51",
+                "timestamp": "2026-12-12T10:00:05.000Z",
+                "message": {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "tool_result",
+                      "tool_use_id": "toolu_01A",
+                      "content": "Build number: 7731",
+                      "is_error": false
+                    },
+                    {
+                      "type": "tool_result",
+                      "tool_use_id": "toolu_01B",
+                      "content": "File does not exist.",
+                      "is_error": true
+                    }
+                  ]
+                }
+              },
+              {
+                "parentUuid": "40c1a7d6-f3e3-49b4-9ac1-331079967f51",
+                "isSidechain": false,
+                "userType": "external",
+                "cwd": "/work/repo",
+                "sessionId": "11111111-2222-4333-8444-555555555555",
+                "version": "2.1.346",
+                "type": "assistant",
+                "uuid": "dc08b9b4-96f3-478b-97e0-0acc840b4c09",
+                "timestamp": "2026-12-12T10:00:09.000Z",
+                "message": {
+                  "id": "msg_roamgate_2",
+                  "type": "message",
+                  "role": "assistant",
+                  "model": "claude-opus-5",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Build 7731; missing.txt is not there."
+                    }
+                  ],
+                  "stop_reason": "end_turn",
+                  "stop_sequence": null,
+                  "usage": {
+                    "input_tokens": 1570,
+                    "output_tokens": 0
+                  }
+                }
+              },
+              {
+                "parentUuid": "dc08b9b4-96f3-478b-97e0-0acc840b4c09",
+                "isSidechain": false,
+                "userType": "external",
+                "cwd": "/work/repo",
+                "sessionId": "11111111-2222-4333-8444-555555555555",
+                "version": "2.1.346",
+                "type": "user",
+                "uuid": "53093e97-b60d-4205-a47f-d4996fc68901",
+                "timestamp": "2026-12-12T10:01:00.000Z",
+                "message": {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Thanks"
+                    }
+                  ]
+                }
+              },
+              {
+                "parentUuid": "53093e97-b60d-4205-a47f-d4996fc68901",
+                "isSidechain": false,
+                "userType": "external",
+                "cwd": "/work/repo",
+                "sessionId": "11111111-2222-4333-8444-555555555555",
+                "version": "2.1.346",
+                "type": "assistant",
+                "uuid": "45fb903c-1521-4ad7-969a-44c24928b5e3",
+                "timestamp": "2026-12-12T10:01:02.000Z",
+                "message": {
+                  "id": "msg_roamgate_4",
+                  "type": "message",
+                  "role": "assistant",
+                  "model": "unknown",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "You're welcome."
+                    }
+                  ],
+                  "stop_reason": "end_turn",
+                  "stop_sequence": null,
+                  "usage": {
+                    "input_tokens": 1575,
+                    "output_tokens": 0
+                  }
+                }
+              },
+              {
+                "parentUuid": "45fb903c-1521-4ad7-969a-44c24928b5e3",
+                "isSidechain": false,
+                "userType": "external",
+                "cwd": "/work/repo",
+                "sessionId": "11111111-2222-4333-8444-555555555555",
+                "version": "2.1.346",
+                "type": "user",
+                "uuid": "c9f38ae7-0c95-47d4-beb6-eb21daba87f2",
+                "timestamp": "2026-12-12T11:00:00.000Z",
+                "message": {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "<roamgate-continuation from=\"claude\" from-name=\"Claude\">\nThis conversation continues here from Claude.\n</roamgate-continuation>"
+                    }
+                  ]
+                }
+              },
+              {
+                "parentUuid": "c9f38ae7-0c95-47d4-beb6-eb21daba87f2",
+                "isSidechain": false,
+                "userType": "external",
+                "cwd": "/work/repo",
+                "sessionId": "11111111-2222-4333-8444-555555555555",
+                "version": "2.1.346",
+                "type": "assistant",
+                "uuid": "97e29b72-343f-4eec-9821-60361267f98a",
+                "timestamp": "2026-12-12T11:00:05.000Z",
+                "message": {
+                  "id": "msg_roamgate_1765540800000_1",
+                  "type": "message",
+                  "role": "assistant",
+                  "model": "gemini-3",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Running the tests."
+                    },
+                    {
+                      "type": "tool_use",
+                      "id": "run_1",
+                      "name": "run_command",
+                      "input": {
+                        "CommandLine": "cargo test"
+                      }
+                    }
+                  ],
+                  "stop_reason": "tool_use",
+                  "stop_sequence": null,
+                  "usage": {
+                    "input_tokens": 1637,
+                    "output_tokens": 0
+                  }
+                }
+              },
+              {
+                "parentUuid": "97e29b72-343f-4eec-9821-60361267f98a",
+                "isSidechain": false,
+                "userType": "external",
+                "cwd": "/work/repo",
+                "sessionId": "11111111-2222-4333-8444-555555555555",
+                "version": "2.1.346",
+                "type": "user",
+                "uuid": "eb5e93f0-e1e2-46a8-86cb-04c1df1ea0f3",
+                "timestamp": "2026-12-12T11:00:05.000Z",
+                "message": {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "tool_result",
+                      "tool_use_id": "run_1",
+                      "content": "test result: ok. 12 passed",
+                      "is_error": false
+                    }
+                  ]
+                }
+              },
+              {
+                "parentUuid": "eb5e93f0-e1e2-46a8-86cb-04c1df1ea0f3",
+                "isSidechain": false,
+                "userType": "external",
+                "cwd": "/work/repo",
+                "sessionId": "11111111-2222-4333-8444-555555555555",
+                "version": "2.1.346",
+                "type": "assistant",
+                "uuid": "74915d82-eada-4bcc-8621-9acb8c2d7ed7",
+                "timestamp": "2026-12-12T11:00:09.000Z",
+                "message": {
+                  "id": "msg_roamgate_1765540800000_2",
+                  "type": "message",
+                  "role": "assistant",
+                  "model": "unknown",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "All 12 pass."
+                    }
+                  ],
+                  "stop_reason": "end_turn",
+                  "stop_sequence": null,
+                  "usage": {
+                    "input_tokens": 1640,
+                    "output_tokens": 0
+                  }
+                }
+              },
+              {
+                "parentUuid": "74915d82-eada-4bcc-8621-9acb8c2d7ed7",
+                "isSidechain": false,
+                "userType": "external",
+                "cwd": "/work/repo",
+                "sessionId": "11111111-2222-4333-8444-555555555555",
+                "version": "2.1.346",
+                "type": "user",
+                "uuid": "82ecb35f-848a-4529-aff1-935403e09225",
+                "timestamp": "2026-12-12T11:01:00.000Z",
+                "message": {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "ship it"
+                    }
+                  ]
+                }
+              },
+              {
+                "parentUuid": "82ecb35f-848a-4529-aff1-935403e09225",
+                "isSidechain": false,
+                "userType": "external",
+                "cwd": "/work/repo",
+                "sessionId": "11111111-2222-4333-8444-555555555555",
+                "version": "2.1.346",
+                "type": "assistant",
+                "uuid": "d5f0b167-1221-4fc7-82a4-b0a9eb8695b6",
+                "timestamp": "2026-12-12T11:01:02.000Z",
+                "message": {
+                  "id": "msg_roamgate_1765540800000_4",
+                  "type": "message",
+                  "role": "assistant",
+                  "model": "unknown",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Shipped."
+                    }
+                  ],
+                  "stop_reason": "end_turn",
+                  "stop_sequence": null,
+                  "usage": {
+                    "input_tokens": 1644,
+                    "output_tokens": 0
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "what was said since appends to an earlier maki session after its last message",
+      "group": [
+        "append"
+      ],
+      "calls": [
+        {
+          "fn": "sessionConvert.append",
+          "args": [
+            "maki",
+            {
+              "turns": [
+                {
+                  "role": "user",
+                  "text": "Remember: the secret word is PELICAN-42.",
+                  "images": [
+                    {
+                      "media_type": "image/png",
+                      "data": "iVBORw0KGgo="
+                    }
+                  ],
+                  "at": "2026-12-12T10:00:00.000Z"
+                },
+                {
+                  "role": "assistant",
+                  "text": "Checking the build.",
+                  "model": "claude-opus-5",
+                  "calls": [
+                    {
+                      "id": "toolu_01A",
+                      "name": "Bash",
+                      "arguments": {
+                        "command": "cat build.txt"
+                      },
+                      "output": "Build number: 7731"
+                    },
+                    {
+                      "id": "toolu_01B",
+                      "name": "Read",
+                      "arguments": {
+                        "file_path": "/work/missing.txt"
+                      },
+                      "output": "File does not exist.",
+                      "is_error": true
+                    }
+                  ],
+                  "at": "2026-12-12T10:00:05.000Z"
+                },
+                {
+                  "role": "assistant",
+                  "text": "Build 7731; missing.txt is not there.",
+                  "model": "claude-opus-5",
+                  "at": "2026-12-12T10:00:09.000Z"
+                },
+                {
+                  "role": "user",
+                  "text": "Thanks",
+                  "at": "2026-12-12T10:01:00.000Z"
+                },
+                {
+                  "role": "assistant",
+                  "text": "You're welcome.",
+                  "at": "2026-12-12T10:01:02.000Z"
+                }
+              ]
+            },
+            {
+              "session_id": "ChygbY6nK48TLnCYXd8u7",
+              "cwd": "/work/repo",
+              "now_ms": 1765533600000
+            },
+            {
+              "turns": [
+                {
+                  "role": "user",
+                  "text": "<roamgate-continuation from=\"claude\" from-name=\"Claude\">\nThis conversation continues here from Claude.\n</roamgate-continuation>",
+                  "at": "2026-12-12T11:00:00.000Z"
+                },
+                {
+                  "role": "assistant",
+                  "text": "Running the tests.",
+                  "model": "gemini-3",
+                  "calls": [
+                    {
+                      "id": "run_1",
+                      "name": "run_command",
+                      "arguments": {
+                        "CommandLine": "cargo test"
+                      },
+                      "output": "test result: ok. 12 passed"
+                    }
+                  ],
+                  "at": "2026-12-12T11:00:05.000Z"
+                },
+                {
+                  "role": "assistant",
+                  "text": "All 12 pass.",
+                  "at": "2026-12-12T11:00:09.000Z"
+                },
+                {
+                  "role": "user",
+                  "text": "ship it",
+                  "at": "2026-12-12T11:01:00.000Z"
+                },
+                {
+                  "role": "assistant",
+                  "text": "Shipped.",
+                  "at": "2026-12-12T11:01:02.000Z"
+                }
+              ]
+            },
+            {
+              "session_id": "ChygbY6nK48TLnCYXd8u7",
+              "cwd": "/work/repo",
+              "now_ms": 1765540800000
+            }
+          ],
+          "result": {
+            "turns": 5,
+            "content": [
+              {
+                "t": "header",
+                "v": 3,
+                "id": "ChygbY6nK48TLnCYXd8u7",
+                "model": "",
+                "cwd": "/work/repo",
+                "created_at": 1765533600
+              },
+              {
+                "t": "msg",
+                "d": {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Remember: the secret word is PELICAN-42."
+                    },
+                    {
+                      "type": "image",
+                      "source": {
+                        "type": "base64",
+                        "media_type": "image/png",
+                        "data": "iVBORw0KGgo="
+                      }
+                    }
+                  ],
+                  "created_at": 1797069600000
+                }
+              },
+              {
+                "t": "msg",
+                "d": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Checking the build."
+                    },
+                    {
+                      "type": "tool_use",
+                      "id": "toolu_01A",
+                      "name": "Bash",
+                      "input": {
+                        "command": "cat build.txt"
+                      }
+                    },
+                    {
+                      "type": "tool_use",
+                      "id": "toolu_01B",
+                      "name": "Read",
+                      "input": {
+                        "file_path": "/work/missing.txt"
+                      }
+                    }
+                  ],
+                  "created_at": 1797069605000
+                }
+              },
+              {
+                "t": "msg",
+                "d": {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "tool_result",
+                      "tool_use_id": "toolu_01A",
+                      "content": "Build number: 7731"
+                    },
+                    {
+                      "type": "tool_result",
+                      "tool_use_id": "toolu_01B",
+                      "content": "File does not exist.",
+                      "is_error": true
+                    }
+                  ],
+                  "created_at": 1797069605000
+                }
+              },
+              {
+                "t": "msg",
+                "d": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Build 7731; missing.txt is not there."
+                    }
+                  ],
+                  "created_at": 1797069609000
+                }
+              },
+              {
+                "t": "msg",
+                "d": {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Thanks"
+                    }
+                  ],
+                  "created_at": 1797069660000
+                }
+              },
+              {
+                "t": "msg",
+                "d": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "You're welcome."
+                    }
+                  ],
+                  "created_at": 1797069662000
+                }
+              },
+              {
+                "t": "msg",
+                "d": {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "<roamgate-continuation from=\"claude\" from-name=\"Claude\">\nThis conversation continues here from Claude.\n</roamgate-continuation>"
+                    }
+                  ],
+                  "created_at": 1797073200000
+                }
+              },
+              {
+                "t": "msg",
+                "d": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Running the tests."
+                    },
+                    {
+                      "type": "tool_use",
+                      "id": "run_1",
+                      "name": "run_command",
+                      "input": {
+                        "CommandLine": "cargo test"
+                      }
+                    }
+                  ],
+                  "created_at": 1797073205000
+                }
+              },
+              {
+                "t": "msg",
+                "d": {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "tool_result",
+                      "tool_use_id": "run_1",
+                      "content": "test result: ok. 12 passed"
+                    }
+                  ],
+                  "created_at": 1797073205000
+                }
+              },
+              {
+                "t": "msg",
+                "d": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "All 12 pass."
+                    }
+                  ],
+                  "created_at": 1797073209000
+                }
+              },
+              {
+                "t": "msg",
+                "d": {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "ship it"
+                    }
+                  ],
+                  "created_at": 1797073260000
+                }
+              },
+              {
+                "t": "msg",
+                "d": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Shipped."
+                    }
+                  ],
+                  "created_at": 1797073262000
+                }
+              },
+              {
+                "t": "meta",
+                "title": "Remember: the secret word is PELICAN-42.",
+                "token_usage": {
+                  "input_tokens": 0,
+                  "output_tokens": 0,
+                  "cache_creation_input_tokens": 0,
+                  "cache_read_input_tokens": 0
+                },
+                "updated_at": 1765533600,
+                "mode": "build",
+                "plan_path": null,
+                "plan_written": false,
+                "session_rules": [],
+                "context_size": 0
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "what was said since appends to an earlier agy session after its last message",
+      "group": [
+        "append"
+      ],
+      "calls": [
+        {
+          "fn": "sessionConvert.append",
+          "args": [
+            "agy",
+            {
+              "turns": [
+                {
+                  "role": "user",
+                  "text": "Remember: the secret word is PELICAN-42.",
+                  "images": [
+                    {
+                      "media_type": "image/png",
+                      "data": "iVBORw0KGgo="
+                    }
+                  ],
+                  "at": "2026-12-12T10:00:00.000Z"
+                },
+                {
+                  "role": "assistant",
+                  "text": "Checking the build.",
+                  "model": "claude-opus-5",
+                  "calls": [
+                    {
+                      "id": "toolu_01A",
+                      "name": "Bash",
+                      "arguments": {
+                        "command": "cat build.txt"
+                      },
+                      "output": "Build number: 7731"
+                    },
+                    {
+                      "id": "toolu_01B",
+                      "name": "Read",
+                      "arguments": {
+                        "file_path": "/work/missing.txt"
+                      },
+                      "output": "File does not exist.",
+                      "is_error": true
+                    }
+                  ],
+                  "at": "2026-12-12T10:00:05.000Z"
+                },
+                {
+                  "role": "assistant",
+                  "text": "Build 7731; missing.txt is not there.",
+                  "model": "claude-opus-5",
+                  "at": "2026-12-12T10:00:09.000Z"
+                },
+                {
+                  "role": "user",
+                  "text": "Thanks",
+                  "at": "2026-12-12T10:01:00.000Z"
+                },
+                {
+                  "role": "assistant",
+                  "text": "You're welcome.",
+                  "at": "2026-12-12T10:01:02.000Z"
+                }
+              ]
+            },
+            {
+              "session_id": "11111111-2222-4333-8444-555555555555",
+              "cwd": "/work/repo",
+              "now_ms": 1765533600000
+            },
+            {
+              "turns": [
+                {
+                  "role": "user",
+                  "text": "<roamgate-continuation from=\"claude\" from-name=\"Claude\">\nThis conversation continues here from Claude.\n</roamgate-continuation>",
+                  "at": "2026-12-12T11:00:00.000Z"
+                },
+                {
+                  "role": "assistant",
+                  "text": "Running the tests.",
+                  "model": "gemini-3",
+                  "calls": [
+                    {
+                      "id": "run_1",
+                      "name": "run_command",
+                      "arguments": {
+                        "CommandLine": "cargo test"
+                      },
+                      "output": "test result: ok. 12 passed"
+                    }
+                  ],
+                  "at": "2026-12-12T11:00:05.000Z"
+                },
+                {
+                  "role": "assistant",
+                  "text": "All 12 pass.",
+                  "at": "2026-12-12T11:00:09.000Z"
+                },
+                {
+                  "role": "user",
+                  "text": "ship it",
+                  "at": "2026-12-12T11:01:00.000Z"
+                },
+                {
+                  "role": "assistant",
+                  "text": "Shipped.",
+                  "at": "2026-12-12T11:01:02.000Z"
+                }
+              ]
+            },
+            {
+              "session_id": "11111111-2222-4333-8444-555555555555",
+              "cwd": "/work/repo",
+              "now_ms": 1765540800000
+            }
+          ],
+          "result": {
+            "turns": 5,
+            "content": {
+              "trajectory_meta": [
+                {
+                  "trajectory_id": "3441122d-4e0b-464d-be3c-d6204accbdad",
+                  "cascade_id": "11111111-2222-4333-8444-555555555555",
+                  "trajectory_type": 4,
+                  "source": 17
+                }
+              ],
+              "trajectory_metadata_blob": [
+                {
+                  "id": "main",
+                  "data": "0a260a1166696c653a2f2f2f776f726b2f7265706f121166696c653a2f2f2f776f726b2f7265706f120608a0cfefc906322431313131313131312d323232322d343333332d383434342d3535353535353535353535353a1166696c653a2f2f2f776f726b2f7265706f"
+                }
+              ],
+              "steps": [
+                {
+                  "idx": 0,
+                  "step_type": 14,
+                  "status": 3,
+                  "has_subtrajectory": 0,
+                  "metadata": "0a0608a0b6f4d8061804a2014c0a2433343431313232642d346530622d343634642d626533632d643632303461636362646164222431313131313131312d323232322d343333332d383434342d353535353535353535353535",
+                  "error_details": null,
+                  "permissions": null,
+                  "task_details": null,
+                  "render_info": null,
+                  "step_payload": "080e20032a590a0608a0b6f4d8061804a2014c0a2433343431313232642d346530622d343634642d626533632d643632303461636362646164222431313131313131312d323232322d343333332d383434342d3535353535353535353535359a016d122852656d656d6265723a207468652073656372657420776f72642069732050454c4943414e2d34322e1a2a0a2852656d656d6265723a207468652073656372657420776f72642069732050454c4943414e2d34322e4a150a09696d6167652f706e67120889504e470d0a1a0a",
+                  "step_format": 0
+                },
+                {
+                  "idx": 1,
+                  "step_type": 15,
+                  "status": 3,
+                  "has_subtrajectory": 0,
+                  "metadata": "0a0608a5b6f4d8061802a2014e0a2433343431313232642d346530622d343634642d626533632d6436323034616363626461641001222431313131313131312d323232322d343333332d383434342d353535353535353535353535",
+                  "error_details": null,
+                  "permissions": null,
+                  "task_details": null,
+                  "render_info": null,
+                  "step_payload": "080f20032a5b0a0608a5b6f4d8061802a2014e0a2433343431313232642d346530622d343634642d626533632d6436323034616363626461641001222431313131313131312d323232322d343333332d383434342d353535353535353535353535a20190010a13436865636b696e6720746865206275696c642e4213436865636b696e6720746865206275696c642e3a2e0a09746f6f6c755f3031411204426173681a1b7b22636f6d6d616e64223a22636174206275696c642e747874227d3a340a09746f6f6c755f3031421204526561641a217b2266696c655f70617468223a222f776f726b2f6d697373696e672e747874227d",
+                  "step_format": 0
+                },
+                {
+                  "idx": 2,
+                  "step_type": 132,
+                  "status": 3,
+                  "has_subtrajectory": 0,
+                  "metadata": "0a0608a5b6f4d8061802222e0a09746f6f6c755f3031411204426173681a1b7b22636f6d6d616e64223a22636174206275696c642e747874227da2014e0a2433343431313232642d346530622d343634642d626533632d6436323034616363626461641002222431313131313131312d323232322d343333332d383434342d353535353535353535353535",
+                  "error_details": null,
+                  "permissions": null,
+                  "task_details": null,
+                  "render_info": null,
+                  "step_payload": "08840120032a8b010a0608a5b6f4d8061802222e0a09746f6f6c755f3031411204426173681a1b7b22636f6d6d616e64223a22636174206275696c642e747874227da2014e0a2433343431313232642d346530622d343634642d626533632d6436323034616363626461641002222431313131313131312d323232322d343333332d383434342d353535353535353535353535e208300a180a07636f6d6d616e64120d636174206275696c642e74787412140a124275696c64206e756d6265723a2037373331",
+                  "step_format": 0
+                },
+                {
+                  "idx": 3,
+                  "step_type": 132,
+                  "status": 3,
+                  "has_subtrajectory": 0,
+                  "metadata": "0a0608a5b6f4d806180222340a09746f6f6c755f3031421204526561641a217b2266696c655f70617468223a222f776f726b2f6d697373696e672e747874227da2014e0a2433343431313232642d346530622d343634642d626533632d6436323034616363626461641003222431313131313131312d323232322d343333332d383434342d353535353535353535353535",
+                  "error_details": null,
+                  "permissions": null,
+                  "task_details": null,
+                  "render_info": null,
+                  "step_payload": "08840120032a91010a0608a5b6f4d806180222340a09746f6f6c755f3031421204526561641a217b2266696c655f70617468223a222f776f726b2f6d697373696e672e747874227da2014e0a2433343431313232642d346530622d343634642d626533632d6436323034616363626461641003222431313131313131312d323232322d343333332d383434342d353535353535353535353535e208380a1e0a0966696c655f7061746812112f776f726b2f6d697373696e672e74787412160a1446696c6520646f6573206e6f742065786973742e",
+                  "step_format": 0
+                },
+                {
+                  "idx": 4,
+                  "step_type": 15,
+                  "status": 3,
+                  "has_subtrajectory": 0,
+                  "metadata": "0a0608a9b6f4d8061802a2014e0a2433343431313232642d346530622d343634642d626533632d6436323034616363626461641004222431313131313131312d323232322d343333332d383434342d353535353535353535353535",
+                  "error_details": null,
+                  "permissions": null,
+                  "task_details": null,
+                  "render_info": null,
+                  "step_payload": "080f20032a5b0a0608a9b6f4d8061802a2014e0a2433343431313232642d346530622d343634642d626533632d6436323034616363626461641004222431313131313131312d323232322d343333332d383434342d353535353535353535353535a2014e0a254275696c6420373733313b206d697373696e672e747874206973206e6f742074686572652e42254275696c6420373733313b206d697373696e672e747874206973206e6f742074686572652e",
+                  "step_format": 0
+                },
+                {
+                  "idx": 5,
+                  "step_type": 14,
+                  "status": 3,
+                  "has_subtrajectory": 0,
+                  "metadata": "0a0608dcb6f4d8061804a2014e0a2433343431313232642d346530622d343634642d626533632d6436323034616363626461641005222431313131313131312d323232322d343333332d383434342d353535353535353535353535",
+                  "error_details": null,
+                  "permissions": null,
+                  "task_details": null,
+                  "render_info": null,
+                  "step_payload": "080e20032a5b0a0608dcb6f4d8061804a2014e0a2433343431313232642d346530622d343634642d626533632d6436323034616363626461641005222431313131313131312d323232322d343333332d383434342d3535353535353535353535359a011212065468616e6b731a080a065468616e6b73",
+                  "step_format": 0
+                },
+                {
+                  "idx": 6,
+                  "step_type": 15,
+                  "status": 3,
+                  "has_subtrajectory": 0,
+                  "metadata": "0a0608deb6f4d8061802a2014e0a2433343431313232642d346530622d343634642d626533632d6436323034616363626461641006222431313131313131312d323232322d343333332d383434342d353535353535353535353535",
+                  "error_details": null,
+                  "permissions": null,
+                  "task_details": null,
+                  "render_info": null,
+                  "step_payload": "080f20032a5b0a0608deb6f4d8061802a2014e0a2433343431313232642d346530622d343634642d626533632d6436323034616363626461641006222431313131313131312d323232322d343333332d383434342d353535353535353535353535a201220a0f596f752772652077656c636f6d652e420f596f752772652077656c636f6d652e",
+                  "step_format": 0
+                },
+                {
+                  "idx": 7,
+                  "step_type": 14,
+                  "status": 3,
+                  "has_subtrajectory": 0,
+                  "metadata": "0a0608b0d2f4d8061804a2014e0a2433343431313232642d346530622d343634642d626533632d6436323034616363626461641007222431313131313131312d323232322d343333332d383434342d353535353535353535353535",
+                  "error_details": null,
+                  "permissions": null,
+                  "task_details": null,
+                  "render_info": null,
+                  "step_payload": "080e20032a5b0a0608b0d2f4d8061804a2014e0a2433343431313232642d346530622d343634642d626533632d6436323034616363626461641007222431313131313131312d323232322d343333332d383434342d3535353535353535353535359a018502127f3c726f616d676174652d636f6e74696e756174696f6e2066726f6d3d22636c61756465222066726f6d2d6e616d653d22436c61756465223e0a5468697320636f6e766572736174696f6e20636f6e74696e75657320686572652066726f6d20436c617564652e0a3c2f726f616d676174652d636f6e74696e756174696f6e3e1a81010a7f3c726f616d676174652d636f6e74696e756174696f6e2066726f6d3d22636c61756465222066726f6d2d6e616d653d22436c61756465223e0a5468697320636f6e766572736174696f6e20636f6e74696e75657320686572652066726f6d20436c617564652e0a3c2f726f616d676174652d636f6e74696e756174696f6e3e",
+                  "step_format": 0
+                },
+                {
+                  "idx": 8,
+                  "step_type": 15,
+                  "status": 3,
+                  "has_subtrajectory": 0,
+                  "metadata": "0a0608b5d2f4d8061802a2014e0a2433343431313232642d346530622d343634642d626533632d6436323034616363626461641008222431313131313131312d323232322d343333332d383434342d353535353535353535353535",
+                  "error_details": null,
+                  "permissions": null,
+                  "task_details": null,
+                  "render_info": null,
+                  "step_payload": "080f20032a5b0a0608b5d2f4d8061802a2014e0a2433343431313232642d346530622d343634642d626533632d6436323034616363626461641008222431313131313131312d323232322d343333332d383434342d353535353535353535353535a2015c0a1252756e6e696e67207468652074657374732e421252756e6e696e67207468652074657374732e3a320a0572756e5f31120b72756e5f636f6d6d616e641a1c7b22436f6d6d616e644c696e65223a22636172676f2074657374227d",
+                  "step_format": 0
+                },
+                {
+                  "idx": 9,
+                  "step_type": 132,
+                  "status": 3,
+                  "has_subtrajectory": 0,
+                  "metadata": "0a0608b5d2f4d806180222320a0572756e5f31120b72756e5f636f6d6d616e641a1c7b22436f6d6d616e644c696e65223a22636172676f2074657374227da2014e0a2433343431313232642d346530622d343634642d626533632d6436323034616363626461641009222431313131313131312d323232322d343333332d383434342d353535353535353535353535",
+                  "error_details": null,
+                  "permissions": null,
+                  "task_details": null,
+                  "render_info": null,
+                  "step_payload": "08840120032a8f010a0608b5d2f4d806180222320a0572756e5f31120b72756e5f636f6d6d616e641a1c7b22436f6d6d616e644c696e65223a22636172676f2074657374227da2014e0a2433343431313232642d346530622d343634642d626533632d6436323034616363626461641009222431313131313131312d323232322d343333332d383434342d353535353535353535353535e208390a190a0b436f6d6d616e644c696e65120a636172676f2074657374121c0a1a7465737420726573756c743a206f6b2e20313220706173736564",
+                  "step_format": 0
+                },
+                {
+                  "idx": 10,
+                  "step_type": 15,
+                  "status": 3,
+                  "has_subtrajectory": 0,
+                  "metadata": "0a0608b9d2f4d8061802a2014e0a2433343431313232642d346530622d343634642d626533632d643632303461636362646164100a222431313131313131312d323232322d343333332d383434342d353535353535353535353535",
+                  "error_details": null,
+                  "permissions": null,
+                  "task_details": null,
+                  "render_info": null,
+                  "step_payload": "080f20032a5b0a0608b9d2f4d8061802a2014e0a2433343431313232642d346530622d343634642d626533632d643632303461636362646164100a222431313131313131312d323232322d343333332d383434342d353535353535353535353535a2011c0a0c416c6c20313220706173732e420c416c6c20313220706173732e",
+                  "step_format": 0
+                },
+                {
+                  "idx": 11,
+                  "step_type": 14,
+                  "status": 3,
+                  "has_subtrajectory": 0,
+                  "metadata": "0a0608ecd2f4d8061804a2014e0a2433343431313232642d346530622d343634642d626533632d643632303461636362646164100b222431313131313131312d323232322d343333332d383434342d353535353535353535353535",
+                  "error_details": null,
+                  "permissions": null,
+                  "task_details": null,
+                  "render_info": null,
+                  "step_payload": "080e20032a5b0a0608ecd2f4d8061804a2014e0a2433343431313232642d346530622d343634642d626533632d643632303461636362646164100b222431313131313131312d323232322d343333332d383434342d3535353535353535353535359a01141207736869702069741a090a0773686970206974",
+                  "step_format": 0
+                },
+                {
+                  "idx": 12,
+                  "step_type": 15,
+                  "status": 3,
+                  "has_subtrajectory": 0,
+                  "metadata": "0a0608eed2f4d8061802a2014e0a2433343431313232642d346530622d343634642d626533632d643632303461636362646164100c222431313131313131312d323232322d343333332d383434342d353535353535353535353535",
+                  "error_details": null,
+                  "permissions": null,
+                  "task_details": null,
+                  "render_info": null,
+                  "step_payload": "080f20032a5b0a0608eed2f4d8061802a2014e0a2433343431313232642d346530622d343634642d626533632d643632303461636362646164100c222431313131313131312d323232322d343333332d383434342d353535353535353535353535a201140a08536869707065642e4208536869707065642e",
+                  "step_format": 0
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "what was said since appends to an earlier codex session after its last message",
+      "group": [
+        "append"
+      ],
+      "calls": [
+        {
+          "fn": "sessionConvert.append",
+          "args": [
+            "codex",
+            {
+              "turns": [
+                {
+                  "role": "user",
+                  "text": "Remember: the secret word is PELICAN-42.",
+                  "images": [
+                    {
+                      "media_type": "image/png",
+                      "data": "iVBORw0KGgo="
+                    }
+                  ],
+                  "at": "2026-12-12T10:00:00.000Z"
+                },
+                {
+                  "role": "assistant",
+                  "text": "Checking the build.",
+                  "model": "claude-opus-5",
+                  "calls": [
+                    {
+                      "id": "toolu_01A",
+                      "name": "Bash",
+                      "arguments": {
+                        "command": "cat build.txt"
+                      },
+                      "output": "Build number: 7731"
+                    },
+                    {
+                      "id": "toolu_01B",
+                      "name": "Read",
+                      "arguments": {
+                        "file_path": "/work/missing.txt"
+                      },
+                      "output": "File does not exist.",
+                      "is_error": true
+                    }
+                  ],
+                  "at": "2026-12-12T10:00:05.000Z"
+                },
+                {
+                  "role": "assistant",
+                  "text": "Build 7731; missing.txt is not there.",
+                  "model": "claude-opus-5",
+                  "at": "2026-12-12T10:00:09.000Z"
+                },
+                {
+                  "role": "user",
+                  "text": "Thanks",
+                  "at": "2026-12-12T10:01:00.000Z"
+                },
+                {
+                  "role": "assistant",
+                  "text": "You're welcome.",
+                  "at": "2026-12-12T10:01:02.000Z"
+                }
+              ]
+            },
+            {
+              "session_id": "019b1234-5678-7abc-8def-0123456789ab",
+              "cwd": "/work/repo",
+              "now_ms": 1765533600000
+            },
+            {
+              "turns": [
+                {
+                  "role": "user",
+                  "text": "<roamgate-continuation from=\"claude\" from-name=\"Claude\">\nThis conversation continues here from Claude.\n</roamgate-continuation>",
+                  "at": "2026-12-12T11:00:00.000Z"
+                },
+                {
+                  "role": "assistant",
+                  "text": "Running the tests.",
+                  "model": "gemini-3",
+                  "calls": [
+                    {
+                      "id": "run_1",
+                      "name": "run_command",
+                      "arguments": {
+                        "CommandLine": "cargo test"
+                      },
+                      "output": "test result: ok. 12 passed"
+                    }
+                  ],
+                  "at": "2026-12-12T11:00:05.000Z"
+                },
+                {
+                  "role": "assistant",
+                  "text": "All 12 pass.",
+                  "at": "2026-12-12T11:00:09.000Z"
+                },
+                {
+                  "role": "user",
+                  "text": "ship it",
+                  "at": "2026-12-12T11:01:00.000Z"
+                },
+                {
+                  "role": "assistant",
+                  "text": "Shipped.",
+                  "at": "2026-12-12T11:01:02.000Z"
+                }
+              ]
+            },
+            {
+              "session_id": "019b1234-5678-7abc-8def-0123456789ab",
+              "cwd": "/work/repo",
+              "now_ms": 1765540800000
+            }
+          ],
+          "result": {
+            "turns": 5,
+            "content": [
+              {
+                "timestamp": "2025-12-12T10:00:00.000Z",
+                "type": "session_meta",
+                "payload": {
+                  "id": "019b1234-5678-7abc-8def-0123456789ab",
+                  "timestamp": "2025-12-12T10:00:00.000Z",
+                  "cwd": "/work/repo",
+                  "originator": "roamgate",
+                  "cli_version": "0.174.0",
+                  "source": "cli",
+                  "model_provider": "openai"
+                }
+              },
+              {
+                "timestamp": "2026-12-12T10:00:00.000Z",
+                "type": "event_msg",
+                "payload": {
+                  "type": "task_started",
+                  "turn_id": "2c65011d-57e6-4b95-bf2d-95740783ea3b"
+                }
+              },
+              {
+                "timestamp": "2026-12-12T10:00:00.000Z",
+                "type": "event_msg",
+                "payload": {
+                  "type": "user_message",
+                  "message": "Remember: the secret word is PELICAN-42.",
+                  "local_images": [],
+                  "text_elements": []
+                }
+              },
+              {
+                "timestamp": "2026-12-12T10:00:00.000Z",
+                "type": "response_item",
+                "payload": {
+                  "type": "message",
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "input_text",
+                      "text": "Remember: the secret word is PELICAN-42."
+                    },
+                    {
+                      "type": "input_image",
+                      "image_url": "data:image/png;base64,iVBORw0KGgo="
+                    }
+                  ]
+                }
+              },
+              {
+                "timestamp": "2026-12-12T10:00:05.000Z",
+                "type": "event_msg",
+                "payload": {
+                  "type": "agent_message",
+                  "message": "Checking the build."
+                }
+              },
+              {
+                "timestamp": "2026-12-12T10:00:05.000Z",
+                "type": "response_item",
+                "payload": {
+                  "type": "message",
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "output_text",
+                      "text": "Checking the build."
+                    }
+                  ]
+                }
+              },
+              {
+                "timestamp": "2026-12-12T10:00:05.000Z",
+                "type": "response_item",
+                "payload": {
+                  "type": "function_call",
+                  "name": "Bash",
+                  "arguments": "{\"command\":\"cat build.txt\"}",
+                  "call_id": "toolu_01A"
+                }
+              },
+              {
+                "timestamp": "2026-12-12T10:00:05.000Z",
+                "type": "response_item",
+                "payload": {
+                  "type": "function_call_output",
+                  "call_id": "toolu_01A",
+                  "output": "Build number: 7731"
+                }
+              },
+              {
+                "timestamp": "2026-12-12T10:00:05.000Z",
+                "type": "response_item",
+                "payload": {
+                  "type": "function_call",
+                  "name": "Read",
+                  "arguments": "{\"file_path\":\"/work/missing.txt\"}",
+                  "call_id": "toolu_01B"
+                }
+              },
+              {
+                "timestamp": "2026-12-12T10:00:05.000Z",
+                "type": "response_item",
+                "payload": {
+                  "type": "function_call_output",
+                  "call_id": "toolu_01B",
+                  "output": "File does not exist."
+                }
+              },
+              {
+                "timestamp": "2026-12-12T10:00:09.000Z",
+                "type": "event_msg",
+                "payload": {
+                  "type": "agent_message",
+                  "message": "Build 7731; missing.txt is not there."
+                }
+              },
+              {
+                "timestamp": "2026-12-12T10:00:09.000Z",
+                "type": "response_item",
+                "payload": {
+                  "type": "message",
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "output_text",
+                      "text": "Build 7731; missing.txt is not there."
+                    }
+                  ]
+                }
+              },
+              {
+                "timestamp": "2026-12-12T10:01:00.000Z",
+                "type": "event_msg",
+                "payload": {
+                  "type": "task_complete",
+                  "turn_id": "2c65011d-57e6-4b95-bf2d-95740783ea3b",
+                  "last_agent_message": "Build 7731; missing.txt is not there."
+                }
+              },
+              {
+                "timestamp": "2026-12-12T10:01:00.000Z",
+                "type": "event_msg",
+                "payload": {
+                  "type": "task_started",
+                  "turn_id": "0aac4c78-a4bb-47d7-9f1f-f67789a5bba9"
+                }
+              },
+              {
+                "timestamp": "2026-12-12T10:01:00.000Z",
+                "type": "event_msg",
+                "payload": {
+                  "type": "user_message",
+                  "message": "Thanks",
+                  "local_images": [],
+                  "text_elements": []
+                }
+              },
+              {
+                "timestamp": "2026-12-12T10:01:00.000Z",
+                "type": "response_item",
+                "payload": {
+                  "type": "message",
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "input_text",
+                      "text": "Thanks"
+                    }
+                  ]
+                }
+              },
+              {
+                "timestamp": "2026-12-12T10:01:02.000Z",
+                "type": "event_msg",
+                "payload": {
+                  "type": "agent_message",
+                  "message": "You're welcome."
+                }
+              },
+              {
+                "timestamp": "2026-12-12T10:01:02.000Z",
+                "type": "response_item",
+                "payload": {
+                  "type": "message",
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "output_text",
+                      "text": "You're welcome."
+                    }
+                  ]
+                }
+              },
+              {
+                "timestamp": "2025-12-12T10:00:00.000Z",
+                "type": "event_msg",
+                "payload": {
+                  "type": "task_complete",
+                  "turn_id": "0aac4c78-a4bb-47d7-9f1f-f67789a5bba9",
+                  "last_agent_message": "You're welcome."
+                }
+              },
+              {
+                "timestamp": "2025-12-12T10:00:00.000Z",
+                "type": "event_msg",
+                "payload": {
+                  "type": "token_count",
+                  "info": {
+                    "total_token_usage": {
+                      "input_tokens": 1575,
+                      "cached_input_tokens": 0,
+                      "output_tokens": 0,
+                      "reasoning_output_tokens": 0,
+                      "total_tokens": 1575
+                    },
+                    "last_token_usage": {
+                      "input_tokens": 1575,
+                      "cached_input_tokens": 0,
+                      "output_tokens": 0,
+                      "reasoning_output_tokens": 0,
+                      "total_tokens": 1575
+                    },
+                    "model_context_window": 272000
+                  },
+                  "rate_limits": null
+                }
+              },
+              {
+                "timestamp": "2026-12-12T11:00:00.000Z",
+                "type": "event_msg",
+                "payload": {
+                  "type": "task_started",
+                  "turn_id": "d3548a76-ffaf-4973-b6d0-ecad108d445c"
+                }
+              },
+              {
+                "timestamp": "2026-12-12T11:00:00.000Z",
+                "type": "event_msg",
+                "payload": {
+                  "type": "user_message",
+                  "message": "<roamgate-continuation from=\"claude\" from-name=\"Claude\">\nThis conversation continues here from Claude.\n</roamgate-continuation>",
+                  "local_images": [],
+                  "text_elements": []
+                }
+              },
+              {
+                "timestamp": "2026-12-12T11:00:00.000Z",
+                "type": "response_item",
+                "payload": {
+                  "type": "message",
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "input_text",
+                      "text": "<roamgate-continuation from=\"claude\" from-name=\"Claude\">\nThis conversation continues here from Claude.\n</roamgate-continuation>"
+                    }
+                  ]
+                }
+              },
+              {
+                "timestamp": "2026-12-12T11:00:05.000Z",
+                "type": "event_msg",
+                "payload": {
+                  "type": "agent_message",
+                  "message": "Running the tests."
+                }
+              },
+              {
+                "timestamp": "2026-12-12T11:00:05.000Z",
+                "type": "response_item",
+                "payload": {
+                  "type": "message",
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "output_text",
+                      "text": "Running the tests."
+                    }
+                  ]
+                }
+              },
+              {
+                "timestamp": "2026-12-12T11:00:05.000Z",
+                "type": "response_item",
+                "payload": {
+                  "type": "function_call",
+                  "name": "run_command",
+                  "arguments": "{\"CommandLine\":\"cargo test\"}",
+                  "call_id": "run_1"
+                }
+              },
+              {
+                "timestamp": "2026-12-12T11:00:05.000Z",
+                "type": "response_item",
+                "payload": {
+                  "type": "function_call_output",
+                  "call_id": "run_1",
+                  "output": "test result: ok. 12 passed"
+                }
+              },
+              {
+                "timestamp": "2026-12-12T11:00:09.000Z",
+                "type": "event_msg",
+                "payload": {
+                  "type": "agent_message",
+                  "message": "All 12 pass."
+                }
+              },
+              {
+                "timestamp": "2026-12-12T11:00:09.000Z",
+                "type": "response_item",
+                "payload": {
+                  "type": "message",
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "output_text",
+                      "text": "All 12 pass."
+                    }
+                  ]
+                }
+              },
+              {
+                "timestamp": "2026-12-12T11:01:00.000Z",
+                "type": "event_msg",
+                "payload": {
+                  "type": "task_complete",
+                  "turn_id": "d3548a76-ffaf-4973-b6d0-ecad108d445c",
+                  "last_agent_message": "All 12 pass."
+                }
+              },
+              {
+                "timestamp": "2026-12-12T11:01:00.000Z",
+                "type": "event_msg",
+                "payload": {
+                  "type": "task_started",
+                  "turn_id": "e3691f57-8b2f-4291-86d4-add23e25f223"
+                }
+              },
+              {
+                "timestamp": "2026-12-12T11:01:00.000Z",
+                "type": "event_msg",
+                "payload": {
+                  "type": "user_message",
+                  "message": "ship it",
+                  "local_images": [],
+                  "text_elements": []
+                }
+              },
+              {
+                "timestamp": "2026-12-12T11:01:00.000Z",
+                "type": "response_item",
+                "payload": {
+                  "type": "message",
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "input_text",
+                      "text": "ship it"
+                    }
+                  ]
+                }
+              },
+              {
+                "timestamp": "2026-12-12T11:01:02.000Z",
+                "type": "event_msg",
+                "payload": {
+                  "type": "agent_message",
+                  "message": "Shipped."
+                }
+              },
+              {
+                "timestamp": "2026-12-12T11:01:02.000Z",
+                "type": "response_item",
+                "payload": {
+                  "type": "message",
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "output_text",
+                      "text": "Shipped."
+                    }
+                  ]
+                }
+              },
+              {
+                "timestamp": "2025-12-12T12:00:00.000Z",
+                "type": "event_msg",
+                "payload": {
+                  "type": "task_complete",
+                  "turn_id": "e3691f57-8b2f-4291-86d4-add23e25f223",
+                  "last_agent_message": "Shipped."
+                }
+              },
+              {
+                "timestamp": "2025-12-12T12:00:00.000Z",
+                "type": "event_msg",
+                "payload": {
+                  "type": "token_count",
+                  "info": {
+                    "total_token_usage": {
+                      "input_tokens": 1644,
+                      "cached_input_tokens": 0,
+                      "output_tokens": 0,
+                      "reasoning_output_tokens": 0,
+                      "total_tokens": 1644
+                    },
+                    "last_token_usage": {
+                      "input_tokens": 1644,
+                      "cached_input_tokens": 0,
+                      "output_tokens": 0,
+                      "reasoning_output_tokens": 0,
+                      "total_tokens": 1644
+                    },
+                    "model_context_window": 272000
+                  },
+                  "rate_limits": null
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "where the conversation left an agent is the note that opened the next agent's session, the switches since counted from the end",
+      "group": [
+        "append"
+      ],
+      "calls": [
+        {
+          "fn": "sessionConvert.leftAt",
+          "args": [
+            {
+              "turns": [
+                {
+                  "role": "user",
+                  "text": "Plan it"
+                },
+                {
+                  "role": "assistant",
+                  "text": "Planned"
+                },
+                {
+                  "role": "user",
+                  "text": "<roamgate-continuation from=\"claude\" from-name=\"Claude\">\nnote 1\n</roamgate-continuation>"
+                },
+                {
+                  "role": "assistant",
+                  "text": "AGY here"
+                },
+                {
+                  "role": "user",
+                  "text": "<roamgate-continuation from=\"agy\" from-name=\"AGY\">\nnote 2\n</roamgate-continuation>"
+                },
+                {
+                  "role": "assistant",
+                  "text": "Maki here"
+                },
+                {
+                  "role": "user",
+                  "text": "<roamgate-continuation from=\"maki\" from-name=\"Maki\">\nnote 3\n</roamgate-continuation>"
+                },
+                {
+                  "role": "assistant",
+                  "text": "Claude again"
+                },
+                {
+                  "role": "user",
+                  "text": "<roamgate-continuation from=\"claude\" from-name=\"Claude\">\nnote 4\n</roamgate-continuation>"
+                },
+                {
+                  "role": "assistant",
+                  "text": "AGY again"
+                }
+              ]
+            },
+            [
+              "claude"
+            ],
+            1
+          ],
+          "result": 8
+        },
+        {
+          "fn": "sessionConvert.leftAt",
+          "args": [
+            {
+              "turns": [
+                {
+                  "role": "user",
+                  "text": "Plan it"
+                },
+                {
+                  "role": "assistant",
+                  "text": "Planned"
+                },
+                {
+                  "role": "user",
+                  "text": "<roamgate-continuation from=\"claude\" from-name=\"Claude\">\nnote 1\n</roamgate-continuation>"
+                },
+                {
+                  "role": "assistant",
+                  "text": "AGY here"
+                },
+                {
+                  "role": "user",
+                  "text": "<roamgate-continuation from=\"agy\" from-name=\"AGY\">\nnote 2\n</roamgate-continuation>"
+                },
+                {
+                  "role": "assistant",
+                  "text": "Maki here"
+                },
+                {
+                  "role": "user",
+                  "text": "<roamgate-continuation from=\"maki\" from-name=\"Maki\">\nnote 3\n</roamgate-continuation>"
+                },
+                {
+                  "role": "assistant",
+                  "text": "Claude again"
+                },
+                {
+                  "role": "user",
+                  "text": "<roamgate-continuation from=\"claude\" from-name=\"Claude\">\nnote 4\n</roamgate-continuation>"
+                },
+                {
+                  "role": "assistant",
+                  "text": "AGY again"
+                }
+              ]
+            },
+            [
+              "agy"
+            ],
+            3
+          ],
+          "result": 4
+        },
+        {
+          "fn": "sessionConvert.leftAt",
+          "args": [
+            {
+              "turns": [
+                {
+                  "role": "user",
+                  "text": "Plan it"
+                },
+                {
+                  "role": "assistant",
+                  "text": "Planned"
+                },
+                {
+                  "role": "user",
+                  "text": "<roamgate-continuation from=\"claude\" from-name=\"Claude\">\nnote 1\n</roamgate-continuation>"
+                },
+                {
+                  "role": "assistant",
+                  "text": "AGY here"
+                },
+                {
+                  "role": "user",
+                  "text": "<roamgate-continuation from=\"agy\" from-name=\"AGY\">\nnote 2\n</roamgate-continuation>"
+                },
+                {
+                  "role": "assistant",
+                  "text": "Maki here"
+                },
+                {
+                  "role": "user",
+                  "text": "<roamgate-continuation from=\"maki\" from-name=\"Maki\">\nnote 3\n</roamgate-continuation>"
+                },
+                {
+                  "role": "assistant",
+                  "text": "Claude again"
+                },
+                {
+                  "role": "user",
+                  "text": "<roamgate-continuation from=\"claude\" from-name=\"Claude\">\nnote 4\n</roamgate-continuation>"
+                },
+                {
+                  "role": "assistant",
+                  "text": "AGY again"
+                }
+              ]
+            },
+            [
+              "claude"
+            ],
+            4
+          ],
+          "result": 2
+        },
+        {
+          "fn": "sessionConvert.leftAt",
+          "args": [
+            {
+              "turns": [
+                {
+                  "role": "user",
+                  "text": "Plan it"
+                },
+                {
+                  "role": "assistant",
+                  "text": "Planned"
+                },
+                {
+                  "role": "user",
+                  "text": "<roamgate-continuation from=\"claude\" from-name=\"Claude\">\nnote 1\n</roamgate-continuation>"
+                },
+                {
+                  "role": "assistant",
+                  "text": "AGY here"
+                },
+                {
+                  "role": "user",
+                  "text": "<roamgate-continuation from=\"agy\" from-name=\"AGY\">\nnote 2\n</roamgate-continuation>"
+                },
+                {
+                  "role": "assistant",
+                  "text": "Maki here"
+                },
+                {
+                  "role": "user",
+                  "text": "<roamgate-continuation from=\"maki\" from-name=\"Maki\">\nnote 3\n</roamgate-continuation>"
+                },
+                {
+                  "role": "assistant",
+                  "text": "Claude again"
+                },
+                {
+                  "role": "user",
+                  "text": "<roamgate-continuation from=\"claude\" from-name=\"Claude\">\nnote 4\n</roamgate-continuation>"
+                },
+                {
+                  "role": "assistant",
+                  "text": "AGY again"
+                }
+              ]
+            },
+            [
+              "maki"
+            ],
+            1
+          ],
+          "result": 6
+        },
+        {
+          "fn": "sessionConvert.leftAt",
+          "args": [
+            {
+              "turns": [
+                {
+                  "role": "user",
+                  "text": "Plan it"
+                },
+                {
+                  "role": "assistant",
+                  "text": "Planned"
+                },
+                {
+                  "role": "user",
+                  "text": "<roamgate-continuation from=\"claude\" from-name=\"Claude\">\nnote 1\n</roamgate-continuation>"
+                },
+                {
+                  "role": "assistant",
+                  "text": "AGY here"
+                },
+                {
+                  "role": "user",
+                  "text": "<roamgate-continuation from=\"agy\" from-name=\"AGY\">\nnote 2\n</roamgate-continuation>"
+                },
+                {
+                  "role": "assistant",
+                  "text": "Maki here"
+                },
+                {
+                  "role": "user",
+                  "text": "<roamgate-continuation from=\"maki\" from-name=\"Maki\">\nnote 3\n</roamgate-continuation>"
+                },
+                {
+                  "role": "assistant",
+                  "text": "Claude again"
+                },
+                {
+                  "role": "user",
+                  "text": "<roamgate-continuation from=\"claude\" from-name=\"Claude\">\nnote 4\n</roamgate-continuation>"
+                },
+                {
+                  "role": "assistant",
+                  "text": "AGY again"
+                }
+              ]
+            },
+            [
+              "claude"
+            ],
+            5
+          ],
+          "result": null
+        },
+        {
+          "fn": "sessionConvert.leftAt",
+          "args": [
+            {
+              "turns": [
+                {
+                  "role": "user",
+                  "text": "Plan it"
+                },
+                {
+                  "role": "assistant",
+                  "text": "Planned"
+                },
+                {
+                  "role": "user",
+                  "text": "<roamgate-continuation from=\"claude\" from-name=\"Claude\">\nnote 1\n</roamgate-continuation>"
+                },
+                {
+                  "role": "assistant",
+                  "text": "AGY here"
+                },
+                {
+                  "role": "user",
+                  "text": "<roamgate-continuation from=\"agy\" from-name=\"AGY\">\nnote 2\n</roamgate-continuation>"
+                },
+                {
+                  "role": "assistant",
+                  "text": "Maki here"
+                },
+                {
+                  "role": "user",
+                  "text": "<roamgate-continuation from=\"maki\" from-name=\"Maki\">\nnote 3\n</roamgate-continuation>"
+                },
+                {
+                  "role": "assistant",
+                  "text": "Claude again"
+                },
+                {
+                  "role": "user",
+                  "text": "<roamgate-continuation from=\"claude\" from-name=\"Claude\">\nnote 4\n</roamgate-continuation>"
+                },
+                {
+                  "role": "assistant",
+                  "text": "AGY again"
+                }
+              ]
+            },
+            [
+              "claude"
+            ],
+            0
+          ],
+          "result": null
+        },
+        {
+          "fn": "sessionConvert.leftAt",
+          "args": [
+            {
+              "turns": [
+                {
+                  "role": "user",
+                  "text": "Plan it"
+                },
+                {
+                  "role": "assistant",
+                  "text": "Planned"
+                },
+                {
+                  "role": "user",
+                  "text": "<roamgate-continuation from-name=\"Claude\">\nnote 1\n</roamgate-continuation>"
+                },
+                {
+                  "role": "assistant",
+                  "text": "AGY here"
+                },
+                {
+                  "role": "user",
+                  "text": "wait\n\n<roamgate-continuation from=\"agy\" from-name=\"AGY\">\nnote 2\n</roamgate-continuation>"
+                },
+                {
+                  "role": "assistant",
+                  "text": "Claude here"
+                }
+              ]
+            },
+            [
+              "claude",
+              "Claude"
+            ],
+            2
+          ],
+          "result": 2
+        },
+        {
+          "fn": "sessionConvert.leftAt",
+          "args": [
+            {
+              "turns": [
+                {
+                  "role": "user",
+                  "text": "Plan it"
+                },
+                {
+                  "role": "assistant",
+                  "text": "Planned"
+                },
+                {
+                  "role": "user",
+                  "text": "<roamgate-continuation from-name=\"Claude\">\nnote 1\n</roamgate-continuation>"
+                },
+                {
+                  "role": "assistant",
+                  "text": "AGY here"
+                },
+                {
+                  "role": "user",
+                  "text": "wait\n\n<roamgate-continuation from=\"agy\" from-name=\"AGY\">\nnote 2\n</roamgate-continuation>"
+                },
+                {
+                  "role": "assistant",
+                  "text": "Claude here"
+                }
+              ]
+            },
+            [
+              "agy",
+              "AGY"
+            ],
+            1
+          ],
+          "result": 4
+        },
+        {
+          "fn": "sessionConvert.leftAt",
+          "args": [
+            {
+              "turns": [
+                {
+                  "role": "user",
+                  "text": "Plan it"
+                },
+                {
+                  "role": "assistant",
+                  "text": "Planned"
+                },
+                {
+                  "role": "user",
+                  "text": "<roamgate-continuation from-name=\"Claude\">\nnote 1\n</roamgate-continuation>"
+                },
+                {
+                  "role": "assistant",
+                  "text": "AGY here"
+                },
+                {
+                  "role": "user",
+                  "text": "wait\n\n<roamgate-continuation from=\"agy\" from-name=\"AGY\">\nnote 2\n</roamgate-continuation>"
+                },
+                {
+                  "role": "assistant",
+                  "text": "Claude here"
+                }
+              ]
+            },
+            [
+              "agy",
+              "AGY"
+            ],
+            2
+          ],
+          "result": null
+        }
+      ]
+    },
+    {
       "name": "an agent without a writer gets none",
-      "group": ["convert"],
+      "group": [
+        "convert"
+      ],
       "calls": [
         {
           "fn": "sessionConvert.convert",
@@ -1251,7 +3399,9 @@
     },
     {
       "name": "a trajectory reads as a conversation every agent takes",
-      "group": ["fromTrajectory"],
+      "group": [
+        "fromTrajectory"
+      ],
       "calls": [
         {
           "fn": "sessionConvert.fromTrajectory",
@@ -1411,32 +3561,112 @@
       ]
     },
     {
+      "name": "a switch's note read from a transcript stays a note, its agent named",
+      "group": [
+        "trajectory"
+      ],
+      "calls": [
+        {
+          "fn": "sessionConvert.fromTrajectory",
+          "args": [
+            {
+              "steps": [
+                {
+                  "source": "user",
+                  "message": "Plan it",
+                  "timestamp": "2026-12-12T09:00:00.000Z"
+                },
+                {
+                  "source": "agent",
+                  "message": "Planned",
+                  "timestamp": "2026-12-12T09:00:01.000Z"
+                },
+                {
+                  "source": "user",
+                  "message": "This conversation continues here from Claude.",
+                  "timestamp": "2026-12-12T09:01:00.000Z",
+                  "extra": {
+                    "injected": {
+                      "kind": "continuation",
+                      "label": "Continued from Claude"
+                    }
+                  }
+                },
+                {
+                  "source": "agent",
+                  "message": "On it",
+                  "timestamp": "2026-12-12T09:01:02.000Z"
+                }
+              ]
+            },
+            {}
+          ],
+          "result": {
+            "turns": [
+              {
+                "role": "user",
+                "text": "Plan it",
+                "at": "2026-12-12T09:00:00.000Z"
+              },
+              {
+                "role": "assistant",
+                "text": "Planned",
+                "at": "2026-12-12T09:00:01.000Z"
+              },
+              {
+                "role": "user",
+                "text": "<roamgate-continuation from-name=\"Claude\">\nThis conversation continues here from Claude.\n</roamgate-continuation>",
+                "at": "2026-12-12T09:01:00.000Z"
+              },
+              {
+                "role": "assistant",
+                "text": "On it",
+                "at": "2026-12-12T09:01:02.000Z"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
       "name": "each agent's sessions root as a shell word",
-      "group": ["shellRoot"],
+      "group": [
+        "shellRoot"
+      ],
       "calls": [
         {
           "fn": "sessionConvert.shellRoot",
-          "args": ["claude"],
+          "args": [
+            "claude"
+          ],
           "result": "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"
         },
         {
           "fn": "sessionConvert.shellRoot",
-          "args": ["maki"],
+          "args": [
+            "maki"
+          ],
           "result": "${XDG_STATE_HOME:-$HOME/.local/state}/maki/sessions"
         },
         {
           "fn": "sessionConvert.shellRoot",
-          "args": ["agy"],
+          "args": [
+            "agy"
+          ],
           "result": "${ANTIGRAVITY_CONVERSATIONS_DIR:-${ANTIGRAVITY_HOME:-${GEMINI_HOME:-$HOME/.gemini/antigravity-cli}}/conversations}"
         },
         {
           "fn": "sessionConvert.shellRoot",
-          "args": ["codex"],
+          "args": [
+            "codex"
+          ],
           "result": "${CODEX_HOME:-$HOME/.codex}/sessions"
         },
         {
           "fn": "sessionConvert.shellRoot",
-          "args": ["pi"],
+          "args": [
+            "pi"
+          ],
           "result": null
         }
       ]

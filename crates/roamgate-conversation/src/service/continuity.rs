@@ -16,10 +16,11 @@ use crate::continuity::export::agent_label;
 use crate::continuity::{
     BootstrapOptions, CanonicalEventKind, ExternalJob, HandedSubagent, PriorMessage,
     QueuedHandoffMessage, Recovery, SubagentsHandover, WorkSession, conversion_note,
-    export_bootstrap, subagent_relaunch_turn,
+    export_bootstrap, reopen_note, subagent_relaunch_turn,
 };
 use crate::holder::hold_reply;
 use crate::shared::{Obj, lease_str};
+use roamgate_agents::session_convert::Transcript;
 
 use super::{Inner, fail, obj_of, sv};
 
@@ -57,6 +58,18 @@ struct Conversion {
     left_out: usize,
     path: String,
     source_agent: String,
+}
+
+/// The incoming agent's earlier session a switch back to it reopened.
+struct Reopened {
+    execution_id: String,
+    session_id: String,
+    /// Its first message: the conversation comes back, what was added.
+    note: String,
+    /// The messages it held, and those appended.
+    held: usize,
+    appended: usize,
+    path: String,
 }
 
 /// A converted session the incoming agent was started on, until its
@@ -611,6 +624,185 @@ impl Inner {
         }
     }
 
+    /// The outgoing agent's whole transcript, read once for a switch (to
+    /// reopen the incoming agent's earlier session, else to convert it):
+    /// its agent and turns; None when it cannot be (logged).
+    async fn read_outgoing(
+        &self,
+        pane_id: &str,
+        target_agent: &str,
+    ) -> Option<(String, Transcript)> {
+        let read = self.options.read_conversation.clone()?;
+        let not_read = |why: String| {
+            self.log(
+                "the conversation was not converted for the switch; it goes as a message",
+                json!({"pane": pane_id, "to": target_agent, "why": why}),
+            );
+        };
+        let read = tokio::time::timeout(
+            std::time::Duration::from_millis(CONVERSION_READ_MS),
+            read(pane_id.to_owned()),
+        )
+        .await;
+        match read {
+            Ok(Ok(Some((_, transcript)))) if transcript.turns.is_empty() => {
+                not_read("the transcript has no messages".into());
+                None
+            }
+            Ok(Ok(Some(found))) => Some(found),
+            Ok(Ok(None)) => {
+                not_read("no transcript".into());
+                None
+            }
+            Ok(Err(error)) => {
+                not_read(error);
+                None
+            }
+            Err(_) => {
+                not_read("the transcript took too long to read".into());
+                None
+            }
+        }
+    }
+
+    /// The incoming agent's earlier session of this conversation, the
+    /// one it would resume, with what was said since it was left (read
+    /// from the outgoing agent's transcript, from the note that opened
+    /// the next agent's session on) appended in its own format, so that
+    /// it gets its own session back whole rather than a converted copy;
+    /// None when it cannot be (no writer, no earlier session, gone or
+    /// unreadable, holding less than the conversation had when it was
+    /// left, the transcript not reaching back to it, a failed write:
+    /// logged), and the switch converts the conversation instead.
+    async fn reopen_for_switch(
+        &self,
+        pane_id: &str,
+        snapshot: &WorkSession,
+        target_agent: &str,
+        outgoing: Option<&(String, Transcript)>,
+    ) -> Option<Reopened> {
+        use roamgate_agents::session_convert::{WriteContext, append, writer};
+        writer(target_agent)?;
+        let (Some(read), Some(replace)) = (
+            self.options.read_native_session.clone(),
+            self.options.replace_session.clone(),
+        ) else {
+            return None;
+        };
+        let exec = snapshot.latest_resyncable_execution(target_agent)?.clone();
+        let not_reopened = |why: String| {
+            self.log(
+                "the agent's earlier session was not reopened; the conversation is converted instead",
+                json!({"pane": pane_id, "to": target_agent, "session": exec.native_session_id, "why": why}),
+            );
+        };
+        let Some((_, transcript)) = outgoing else {
+            not_reopened("no transcript".into());
+            return None;
+        };
+        // The switches since it was left, its own first: each sent the
+        // next agent a note, carried into every later session.
+        let switches = snapshot
+            .events
+            .iter()
+            .filter(|event| {
+                event.seq > exec.delivered_through_seq
+                    && matches!(event.kind, CanonicalEventKind::BackendSwitch { .. })
+            })
+            .count();
+        let names = [
+            target_agent,
+            crate::continuity::export::agent_label(target_agent),
+        ];
+        let Some(at) = transcript.left_at(&names, switches) else {
+            not_reopened("the transcript does not reach back to where it was left".into());
+            return None;
+        };
+        let cwd = self
+            .lease(pane_id)
+            .and_then(|lease| lease_str(&lease, "cwd").map(str::to_owned))
+            .unwrap_or_else(|| snapshot.cwd.clone());
+        let file = match tokio::time::timeout(
+            std::time::Duration::from_millis(CONVERSION_READ_MS),
+            read(
+                target_agent.to_owned(),
+                exec.native_session_id.clone(),
+                cwd.clone(),
+            ),
+        )
+        .await
+        {
+            Ok(Ok(Some(file))) => file,
+            Ok(Ok(None)) => {
+                not_reopened("the session is gone".into());
+                return None;
+            }
+            Ok(Err(error)) => {
+                not_reopened(error);
+                return None;
+            }
+            Err(_) => {
+                not_reopened("the session took too long to read".into());
+                return None;
+            }
+        };
+        // It must hold what the conversation had when it was left: a
+        // session a lossy conversion made does not.
+        let had = Transcript {
+            turns: transcript.turns[..at].to_vec(),
+        }
+        .normalized()
+        .turns
+        .len();
+        let holds = file.transcript.clone().normalized().turns.len();
+        if holds * 10 < had * 9 {
+            not_reopened(format!(
+                "the session holds {holds} of the {had} messages the conversation had when it was left"
+            ));
+            return None;
+        }
+        let since = Transcript {
+            turns: transcript.turns[at..].to_vec(),
+        };
+        let ctx = WriteContext {
+            session_id: exec.native_session_id.clone(),
+            cwd,
+            now_ms: self.now(),
+            model: None,
+        };
+        let (bytes, appended) = match append(target_agent, &file.bytes, since, &ctx)? {
+            Ok(done) => done,
+            Err(error) => {
+                not_reopened(error);
+                return None;
+            }
+        };
+        let written = tokio::time::timeout(
+            std::time::Duration::from_millis(CONVERSION_WRITE_MS),
+            replace(file.path.clone(), bytes),
+        )
+        .await;
+        match written {
+            Ok(Ok(_)) => {}
+            Ok(Err(error)) => {
+                not_reopened(error);
+                return None;
+            }
+            Err(_) => {
+                not_reopened("writing the session took too long".into());
+                return None;
+            }
+        }
+        Some(Reopened {
+            execution_id: exec.id,
+            session_id: exec.native_session_id,
+            note: reopen_note(snapshot, appended),
+            held: holds,
+            appended,
+            path: file.path,
+        })
+    }
+
     /// The conversation written as a new session of `target_agent`'s on
     /// the pane's host (the outgoing agent's whole transcript, converted
     /// by [`roamgate_agents::session_convert`]), with the note its first
@@ -622,15 +814,12 @@ impl Inner {
         pane_id: &str,
         snapshot: &WorkSession,
         target_agent: &str,
+        outgoing: Option<(String, Transcript)>,
     ) -> Option<Conversion> {
         use roamgate_agents::session_convert::{WriteContext, convert, writer};
         let writer = writer(target_agent)?;
-        let (Some(read), Some(write)) = (
-            self.options.read_conversation.clone(),
-            self.options.write_session.clone(),
-        ) else {
-            return None;
-        };
+        let write = self.options.write_session.clone()?;
+        let (source_agent, transcript) = outgoing?;
         let lease = self.lease(pane_id)?;
         let source_session = lease_str(&lease, "session_id").unwrap_or("").to_owned();
         let cwd = lease_str(&lease, "cwd").unwrap_or("").to_owned();
@@ -640,30 +829,6 @@ impl Inner {
                 json!({"pane": pane_id, "to": target_agent, "why": why}),
             );
         };
-        let read = tokio::time::timeout(
-            std::time::Duration::from_millis(CONVERSION_READ_MS),
-            read(pane_id.to_owned()),
-        )
-        .await;
-        let (source_agent, transcript) = match read {
-            Ok(Ok(Some(found))) => found,
-            Ok(Ok(None)) => {
-                not_converted("no transcript".into());
-                return None;
-            }
-            Ok(Err(error)) => {
-                not_converted(error);
-                return None;
-            }
-            Err(_) => {
-                not_converted("the transcript took too long to read".into());
-                return None;
-            }
-        };
-        if transcript.turns.is_empty() {
-            not_converted("the transcript has no messages".into());
-            return None;
-        }
         let now = self.now();
         let session_id = writer.new_session_id(now);
         let env = self
@@ -689,7 +854,7 @@ impl Inner {
             std::time::Duration::from_millis(CONVERSION_WRITE_MS),
             write(
                 target_agent.to_owned(),
-                env,
+                env.clone(),
                 native.relative_path.clone(),
                 native.bytes,
             ),
@@ -706,7 +871,38 @@ impl Inner {
                 return None;
             }
         };
-        let note = conversion_note(snapshot, &native.left_out, (&source_agent, &source_session));
+        // What did not fit, whole in a file beside it, for the agent to
+        // read.
+        let mut earlier = None;
+        if !native.left_out.is_empty() {
+            let text = roamgate_agents::session_convert::left_out_markdown(
+                &native.left_out,
+                &format!(
+                    "{} session {source_session}",
+                    crate::continuity::export::agent_label(&source_agent)
+                ),
+            );
+            match write(
+                target_agent.to_owned(),
+                env.clone(),
+                format!("{}.earlier.md", native.relative_path),
+                text.into_bytes(),
+            )
+            .await
+            {
+                Ok(path) => earlier = Some(path),
+                Err(error) => self.log(
+                    "the turns a converted session left out were not written",
+                    json!({"pane": pane_id, "to": target_agent, "why": error}),
+                ),
+            }
+        }
+        let note = conversion_note(
+            snapshot,
+            &native.left_out,
+            (&source_agent, &source_session),
+            earlier.as_deref(),
+        );
         Some(Conversion {
             session_id,
             note,
@@ -1121,14 +1317,31 @@ impl Inner {
                 ..BootstrapOptions::default()
             },
         );
-        // The history as the incoming agent's own session, where it can
-        // be written: it resumes that, told only what it cannot hold.
-        let conversion = self
-            .convert_for_switch(pane_id, &snapshot, target_agent)
-            .await;
-        let (native, reused_execution) = match &conversion {
-            Some(conversion) => (conversion.session_id.clone(), None),
-            None => (
+        // The incoming agent's earlier session of this conversation,
+        // reopened with what was said since appended; else the history
+        // as a new session of its own, where it can be written: it
+        // resumes that, told only what it cannot hold.
+        let outgoing = self.read_outgoing(pane_id, target_agent).await;
+        let reopened = if fresh_session {
+            None
+        } else {
+            self.reopen_for_switch(pane_id, &snapshot, target_agent, outgoing.as_ref())
+                .await
+        };
+        let conversion = match reopened {
+            Some(_) => None,
+            None => {
+                self.convert_for_switch(pane_id, &snapshot, target_agent, outgoing)
+                    .await
+            }
+        };
+        let (native, reused_execution) = match (&reopened, &conversion) {
+            (Some(reopened), _) => (
+                reopened.session_id.clone(),
+                Some(reopened.execution_id.clone()),
+            ),
+            (None, Some(conversion)) => (conversion.session_id.clone(), None),
+            (None, None) => (
                 bootstrap
                     .reused_native_session_id
                     .clone()
@@ -1196,8 +1409,15 @@ impl Inner {
             }
         };
         let bootstrap_id = format!("{BOOTSTRAP_PREFIX}{}", &random_uuid()[..8]);
-        let (first_text, first_images) = match &conversion {
-            Some(conversion) => {
+        let written = match (&reopened, &conversion) {
+            (Some(reopened), _) => Some((reopened.session_id.clone(), reopened.note.clone())),
+            (None, Some(conversion)) => {
+                Some((conversion.session_id.clone(), conversion.note.clone()))
+            }
+            (None, None) => None,
+        };
+        let (first_text, first_images) = match written {
+            Some((session_id, note)) => {
                 // Should the agent not load it, the history as a message.
                 let fallback = export_bootstrap(
                     &snapshot,
@@ -1210,12 +1430,12 @@ impl Inner {
                 self.continuity_rt.conversions.lock().unwrap().insert(
                     pane_id.to_owned(),
                     PendingConversion {
-                        session_id: conversion.session_id.clone(),
+                        session_id,
                         fallback_text: fallback.prompt_text,
                         fallback_images: fallback.images,
                     },
                 );
-                (conversion.note.clone(), Vec::new())
+                (note, Vec::new())
             }
             None => (bootstrap.prompt_text.clone(), bootstrap.images.clone()),
         };
@@ -1295,12 +1515,27 @@ impl Inner {
         // which it may do before this answers (the state says it then).
         let session_id = (native != crate::driver::UNNAMED_SESSION_ID).then_some(native);
         let reused = reused_execution.is_some();
-        let (from_seq, through_seq) = match &conversion {
-            Some(_) => (1, bootstrap.through_seq),
-            None => (bootstrap.from_seq, bootstrap.through_seq),
+        let (from_seq, through_seq) = match (&reopened, &conversion) {
+            (None, Some(_)) => (1, bootstrap.through_seq),
+            _ => (bootstrap.from_seq, bootstrap.through_seq),
         };
-        match &conversion {
-            Some(conversion) => self.log(
+        match (&reopened, &conversion) {
+            (Some(reopened), _) => self.log(
+                "conversation moved to another agent",
+                json!({
+                    "pane": pane_id,
+                    "from": from_agent,
+                    "to": target_agent,
+                    "reason": reason,
+                    "reopened": true,
+                    "path": reopened.path,
+                    "held": reopened.held,
+                    "appended": reopened.appended,
+                    "bytes": reopened.note.len(),
+                    "through_seq": through_seq,
+                }),
+            ),
+            (None, Some(conversion)) => self.log(
                 "conversation moved to another agent",
                 json!({
                     "pane": pane_id,
@@ -1316,7 +1551,7 @@ impl Inner {
                     "through_seq": through_seq,
                 }),
             ),
-            None => self.log(
+            (None, None) => self.log(
                 "conversation moved to another agent",
                 json!({
                     "pane": pane_id,

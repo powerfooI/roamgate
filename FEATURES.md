@@ -1285,10 +1285,11 @@ limit](docs/DEPLOYMENT.md#resuming-after-a-usage-limit).
   conversation goes on with the other agent, in the same chat. The outgoing
   agent's turn is stopped (a tool call it cut off is named to the incoming
   agent as one whose outcome is unknown), and the incoming agent is given
-  the conversation in one message, shown in the chat as one **Continued
-  from Claude** (or AGY) line: all of it the first time, and only what
-  happened since when that agent had the conversation before, its own
-  session resumed. Messages sent meanwhile go to it after; each agent keeps
+  the whole conversation, written as a session of its own (nothing cut:
+  the agent compacts what its model cannot hold), with a **Continued from
+  Claude** (or AGY) line in the chat. Back to an agent that had the
+  conversation before, its own session is reopened, whole, with what
+  happened since added after it. Messages sent meanwhile go to it after; each agent keeps
   its own terminal flags. An agent the session's host does not have is
   shown as **Not installed on** that host and cannot be picked; the
   running agent is never stopped for it. **Share trusted folders between

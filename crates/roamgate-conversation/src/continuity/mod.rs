@@ -9,7 +9,7 @@ pub mod store;
 
 pub use export::{
     BootstrapOptions, BootstrapPackage, DEFAULT_BOOTSTRAP_BUDGET_CHARS, conversion_note,
-    export_bootstrap, subagent_relaunch_turn,
+    export_bootstrap, reopen_note, subagent_relaunch_turn,
 };
 pub use model::{
     AgentExecution, CanonicalEvent, CanonicalEventKind, ExternalJob, HandedSubagent,

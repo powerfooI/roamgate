@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::js::{self, Obj, sv};
+use crate::shared::injected::CONTINUATION_TAG;
 
 /// An image of a user message, as Anthropic's base64 source has it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -96,13 +97,6 @@ impl Turn {
 /// What one image weighs against a budget, in characters (about the
 /// tokens a model gives a screenshot, times four).
 pub const IMAGE_WEIGHT: usize = 6000;
-
-/// The most of one tool output a converted session keeps, in characters:
-/// its head and its end.
-pub const TOOL_OUTPUT_KEPT: usize = 16_000;
-const TOOL_OUTPUT_TAIL: usize = 4_000;
-/// The most of one message a converted session keeps, in characters.
-pub const MESSAGE_KEPT: usize = 120_000;
 
 /// What an answer no turn gave says (a session ends with an assistant
 /// turn).
@@ -195,7 +189,19 @@ impl Transcript {
             let extra = js::rec(step.get("extra"));
             match sv(step.get("source")) {
                 "user" => {
-                    let text = text_of(step);
+                    let mut text = text_of(step);
+                    // A switch's note stays one, for the chat and for the
+                    // switch back that looks for it ([`Transcript::left_at`]).
+                    if let Some(injected) = extra.and_then(|e| js::rec(e.get("injected")))
+                        && sv(injected.get("kind")) == "continuation"
+                    {
+                        let from = sv(injected.get("label"))
+                            .strip_prefix(CONTINUED_FROM)
+                            .unwrap_or("another agent");
+                        text = format!(
+                            "<{CONTINUATION_TAG} from-name=\"{from}\">\n{text}\n</{CONTINUATION_TAG}>"
+                        );
+                    }
                     let count = extra
                         .and_then(|e| e.get("images"))
                         .and_then(Value::as_f64)
@@ -375,12 +381,9 @@ impl Transcript {
     /// The conversation as every agent's session takes it: it starts with
     /// the user and ends with the assistant, the roles alternate, every
     /// call has a result, call ids and tool names are what every API
-    /// accepts (and ids unique), and long outputs and messages are cut.
-    pub fn normalized(self) -> Self {
-        self.normalized_with_content_limits(true)
-    }
-
-    pub fn normalized_with_content_limits(mut self, limit_content: bool) -> Self {
+    /// accepts (and ids unique). Its content stays whole, however long:
+    /// each agent compacts what its model's window cannot hold.
+    pub fn normalized(mut self) -> Self {
         // Empty assistant turns go; then the same roles in a row merge.
         let mut turns: Vec<Turn> = Vec::new();
         for turn in self.turns.drain(..) {
@@ -471,9 +474,6 @@ impl Transcript {
                     images_left_out,
                     ..
                 } => {
-                    if limit_content {
-                        *text = cut_message(text);
-                    }
                     if *images_left_out > 0 {
                         let note = format!(
                             "[{} image{} attached here could not be carried over.]",
@@ -496,10 +496,7 @@ impl Transcript {
                         "(image)".clone_into(text);
                     }
                 }
-                Turn::Assistant { text, calls, .. } => {
-                    if limit_content {
-                        *text = cut_message(text);
-                    }
+                Turn::Assistant { calls, .. } => {
                     for (k, call) in calls.iter_mut().enumerate() {
                         call.id = unique_id(&call.id, n, k, &mut ids);
                         call.name = clean_name(&call.name);
@@ -509,9 +506,6 @@ impl Transcript {
                         if call.output.is_empty() {
                             NO_RESULT.clone_into(&mut call.output);
                             call.is_error = true;
-                        }
-                        if limit_content {
-                            call.output = cut_output(&call.output);
                         }
                     }
                 }
@@ -547,35 +541,70 @@ impl Transcript {
         (Transcript { turns: kept }, turns)
     }
 
+    /// About how many tokens it takes in a model's window (a character
+    /// of [`Turn::weight`] is a quarter of one): the usage a written
+    /// session records, from which its agent knows to compact it.
+    pub fn estimated_tokens(&self) -> usize {
+        self.turns.iter().map(Turn::weight).sum::<usize>() / 4
+    }
+
     /// The user's and the assistant's messages, for what a check compares.
     pub fn messages(&self) -> usize {
         self.turns.len()
     }
+
+    /// Where the conversation left `agent` for another agent, `switches`
+    /// switches ago (the switches since, as the work session counts
+    /// them): the index of the user turn that opened the next agent's
+    /// session, the continuation note from `agent` every switch sends
+    /// first. Each switch's note is carried into every later session, so
+    /// it is the `switches`-th note from the end, or an earlier one from
+    /// `agent` where a switch sent more than one. None: the transcript
+    /// does not reach back that far.
+    pub fn left_at(&self, agent: &[&str], switches: usize) -> Option<usize> {
+        if switches == 0 {
+            return None;
+        }
+        let notes: Vec<(usize, &str)> = self
+            .turns
+            .iter()
+            .enumerate()
+            .filter_map(|(index, turn)| match turn {
+                Turn::User { text, .. } => continuation_from(text).map(|from| (index, from)),
+                Turn::Assistant { .. } => None,
+            })
+            .collect();
+        let last = notes.len().checked_sub(switches)?;
+        notes[..=last]
+            .iter()
+            .rev()
+            .find(|(_, from)| agent.contains(from))
+            .map(|(index, _)| *index)
+    }
 }
 
-fn cut_message(text: &str) -> String {
-    if text.len() <= MESSAGE_KEPT {
-        return text.to_owned();
-    }
-    let head = js::head16(text, MESSAGE_KEPT);
-    format!("{head}\n[... the rest of this message is left out ...]")
-}
+/// What the chat's notice of a switch's note says before the agent's
+/// name (`shared/injectedMessage.ts`).
+const CONTINUED_FROM: &str = "Continued from ";
 
-/// A tool output within [`TOOL_OUTPUT_KEPT`]: its head and its end.
-pub fn cut_output(text: &str) -> String {
-    let chars = text.chars().count();
-    if chars <= TOOL_OUTPUT_KEPT {
-        return text.to_owned();
-    }
-    let head: String = text
-        .chars()
-        .take(TOOL_OUTPUT_KEPT - TOOL_OUTPUT_TAIL)
-        .collect();
-    let tail: String = text.chars().skip(chars - TOOL_OUTPUT_TAIL).collect();
-    format!(
-        "{head}\n[... {} characters left out ...]\n{tail}",
-        chars - TOOL_OUTPUT_KEPT
-    )
+/// The agent a switch's note (`<roamgate-continuation from="claude"
+/// from-name="Claude">`, as sent, or with its name only, as a transcript
+/// read back carries it) says the conversation came from, by its id or
+/// its name, when a user turn starts with one (or has one after a message
+/// merged before it).
+pub fn continuation_from(text: &str) -> Option<&str> {
+    let open = format!("<{CONTINUATION_TAG} ");
+    let at = if text.trim_start().starts_with(&open) {
+        text.len() - text.trim_start().len()
+    } else {
+        text.find(&format!("\n\n{open}"))? + 2
+    };
+    let tag = &text[at + open.len()..];
+    let tag = &tag[..tag.find('>')?];
+    ["from=\"", "from-name=\""].iter().find_map(|attr| {
+        let start = tag.find(attr)? + attr.len();
+        tag[start..].split_once('"').map(|(value, _)| value)
+    })
 }
 
 /// A tool name every API takes: `[A-Za-z0-9_-]`, 1 to 64 characters.
@@ -742,11 +771,34 @@ mod tests {
     }
 
     #[test]
-    fn a_long_output_keeps_its_head_and_its_end() {
-        let text = format!("{}{}", "h".repeat(20_000), "t".repeat(5_000));
-        let cut = cut_output(&text);
-        assert!(cut.starts_with(&"h".repeat(12_000)));
-        assert!(cut.ends_with(&"t".repeat(4_000)));
-        assert!(cut.contains("[... 9000 characters left out ...]"));
+    fn long_messages_and_outputs_stay_whole() {
+        let long = "x".repeat(500_000);
+        let t = Transcript {
+            turns: vec![
+                user(&long),
+                Turn::Assistant {
+                    text: long.clone(),
+                    calls: vec![ToolCall {
+                        id: "t1".into(),
+                        name: "Bash".into(),
+                        arguments: json!({"command": "cat big"}),
+                        output: long.clone(),
+                        is_error: false,
+                    }],
+                    model: None,
+                    at: None,
+                },
+            ],
+        }
+        .normalized();
+        let Turn::User { text, .. } = &t.turns[0] else {
+            panic!()
+        };
+        assert_eq!(text.len(), long.len());
+        let Turn::Assistant { text, calls, .. } = &t.turns[1] else {
+            panic!()
+        };
+        assert_eq!(text.len(), long.len());
+        assert_eq!(calls[0].output.len(), long.len());
     }
 }

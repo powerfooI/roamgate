@@ -3508,27 +3508,55 @@ writer at a time, each step saved before the next (the lease says it in
 outgoing agent's turn is interrupted, its queue kept, its process stopped
 (`quiescing`); its native session is marked as having seen every event, or
 as not to be resumed when its turn would not end, and the `!` lines'
-state is recorded (`checkpointed`). The conversation is then converted
-(`roamgate_agents::session_convert`): the outgoing agent's whole
-transcript, read as its ATIF trajectory (user and assistant messages, tool
-calls with their results, a Claude user message's images; no thinking,
-which is signed for its model), is made fit for any agent (it starts with
-the user and ends with the assistant, roles alternate, every call has a
-result, ids and tool names are what every API takes, a tool output keeps
-its first 12,000 and last 4,000 characters) and written on the pane's host
-as a new session of the incoming agent's own, under its start's profile's
-directories, never over a file: Claude's JSONL (`--resume`), maki's JSONL
-and AGY's SQLite database (`session/load`), and Codex's rollout, ready for
-its driver. Past the incoming agent's budget (400,000 characters for
-Claude and maki, 600,000 for AGY and Codex) its oldest exchanges are left
-out. The lease names the incoming agent and that session, the switch event
-is recorded, and the incoming agent's first message is a short
-`<roamgate-continuation>` block (a one-line notice in the chat): where the
-history comes from, the `!` lines, what a switch cut off, and the user's
-requests of the exchanges left out with the session that holds them; the
-switch logs what it wrote (`converted`, `path`, `turns`, `left_out`).
-Should the agent open another session than the written one (it could not
-load it), the history follows as the message below. Without a writer for
+state is recorded (`checkpointed`). The outgoing agent's whole transcript
+is read, as its ATIF trajectory (user and assistant messages, tool calls
+with their results, a Claude user message's images; no thinking, which is
+signed for its model), and made fit for any agent
+(`roamgate_agents::session_convert`: it starts with the user and ends with
+the assistant, roles alternate, every call has a result, ids and tool
+names are what every API takes); nothing of its content is cut, and no
+turn is left out for a model's window: each agent compacts what its window
+cannot hold, from the usage the written session records (Claude's answers'
+`usage`, a Codex `token_count` after the conversation; AGY and maki size
+it from the messages themselves).
+
+When the incoming agent already ran this conversation (its latest native
+session that can be resumed), that session is reopened: read from its file
+on the pane's host (an AGY database with a write-ahead log not yet in it
+is not), it gets what was said since it was left appended in its own
+format after its last message (Claude's records chained on its last one,
+maki's messages before its closing lines, AGY's steps after its last,
+Codex's items and a new `token_count`), from the outgoing transcript's note
+that opened the next agent's session on: each switch's first message is a
+`<roamgate-continuation from="<agent>">` note carried into every later
+session, so it is the note as many from the end as switches happened
+since the agent left, or an earlier one from that agent. The file is
+replaced whole at once (written beside it, then moved over it), and the
+agent resumes it; its first message is a note saying the conversation
+comes back from the outgoing agent, with the `!` lines and what a switch
+cut off, and the switch logs `reopened`, `path`, `held` and `appended`.
+The earlier session is not reopened, and the conversation converted
+instead, when it is gone or cannot be read, when it holds less than 90%
+of the messages the conversation had when it was left (a lossy conversion
+made it), when the transcript does not reach back to where it was left,
+or when the write fails; a switch asked for a fresh session never reopens
+one.
+
+Otherwise the conversation is written on the pane's host as a new session
+of the incoming agent's own, under its start's profile's directories,
+never over a file: Claude's JSONL (`--resume`), maki's JSONL and AGY's
+SQLite database (`session/load`), and Codex's rollout, ready for its
+driver. Past 256 MiB (what Roamgate writes at once) its oldest exchanges
+are left out and written whole as Markdown beside it
+(`<session file>.earlier.md`). The lease names the incoming agent and that
+session, the switch event is recorded, and the incoming agent's first
+message is a short `<roamgate-continuation>` block (a one-line notice in
+the chat): where the history comes from, the `!` lines, what a switch cut
+off, and the user's requests of the exchanges left out with the file and
+the session that hold them; the switch logs what it wrote (`converted`,
+`path`, `turns`, `left_out`). Should the agent open another session than
+the reopened or written one (it could not load it), the history follows
+as the message below. Without a writer for
 the agent or a transcript, or when the read or the write fails, the first
 message carries the history itself: the first request, the `!` lines,
 what was cut off and the events its native session has not seen: all of

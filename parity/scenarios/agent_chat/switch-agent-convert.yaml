@@ -1,4 +1,4 @@
-name: a conversation switched Claude to AGY to maki to Codex to Claude keeps every message in each agent's own session
+name: a conversation switched Claude to AGY to maki to Codex and back to Claude keeps every message in each agent's own session
 family: agent_chat
 description: >
   Each switch writes the conversation, read whole from the outgoing
@@ -9,7 +9,8 @@ description: >
   agents read the session they loaded from its file and say its messages
   back, and keep each turn in it as the real agents do: every message,
   the earlier tool call and its result among them, reaches the last
-  agent.
+  agent. Back to Claude, its own session is reopened with the rest
+  appended after it.
 # Conversation mode's pane holder is typed into the pane's POSIX shell (sh,
 # bash, zsh or fish, with job control), which a Windows pane does not have.
 platforms: [linux, macos]
@@ -349,7 +350,7 @@ steps:
     message: { data: { text: Codex answered } }
   - expect_push: "event:agent_chat.status"
     message: { data: { status: idle } }
-  # Back to Claude: a new session of its own holds every message.
+  # Back to Claude: its own session, reopened, holds every message.
   - call: agent_chat.switch_agent
     id: to-claude
     no_wait: true
@@ -362,8 +363,8 @@ steps:
         ok: true,
         from_agent: codex,
         agent: claude,
-        session_id: "{{any}}",
-        reused_session: false,
+        session_id: 11111111-2222-4333-8444-555555555555,
+        reused_session: true,
       }
   - expect_push: "event:agent_chat.result"
     within_ms: 20000

@@ -51,14 +51,6 @@ impl SessionWriter for MakiWriter {
         base58(uuid_v7(now_ms, rand::random()))
     }
 
-    fn budget_chars(&self) -> usize {
-        usize::MAX
-    }
-
-    fn preserve_content(&self) -> bool {
-        true
-    }
-
     fn relative_path(&self, ctx: &WriteContext) -> String {
         format!("{}.jsonl", ctx.session_id)
     }
@@ -72,54 +64,8 @@ impl SessionWriter for MakiWriter {
             "cwd": ctx.cwd,
             "created_at": ctx.now_ms / 1000,
         })];
-        let mut title = String::new();
-        for turn in &transcript.turns {
-            let at = turn_ms(turn, ctx.now_ms);
-            match turn {
-                Turn::User { text, images, .. } => {
-                    if title.is_empty() {
-                        title = text.split_whitespace().collect::<Vec<_>>().join(" ");
-                        title = crate::js::head16(&title, 80);
-                    }
-                    let mut content = vec![json!({"type": "text", "text": text})];
-                    content.extend(images.iter().map(|image| {
-                        json!({"type": "image", "source": {
-                            "type": "base64",
-                            "media_type": image.media_type,
-                            "data": image.data,
-                        }})
-                    }));
-                    lines.push(json!({"t": "msg", "d": {"role": "user", "content": content, "created_at": at}}));
-                }
-                Turn::Assistant { text, calls, .. } => {
-                    let mut content = Vec::new();
-                    if !text.is_empty() {
-                        content.push(json!({"type": "text", "text": text}));
-                    }
-                    content.extend(calls.iter().map(|call| {
-                        json!({"type": "tool_use", "id": call.id, "name": call.name, "input": call.arguments})
-                    }));
-                    lines.push(json!({"t": "msg", "d": {"role": "assistant", "content": content, "created_at": at}}));
-                    if !calls.is_empty() {
-                        let results: Vec<Value> = calls
-                            .iter()
-                            .map(|call| {
-                                let mut result = json!({
-                                    "type": "tool_result",
-                                    "tool_use_id": call.id,
-                                    "content": call.output,
-                                });
-                                if call.is_error {
-                                    result["is_error"] = json!(true);
-                                }
-                                result
-                            })
-                            .collect();
-                        lines.push(json!({"t": "msg", "d": {"role": "user", "content": results, "created_at": at}}));
-                    }
-                }
-            }
-        }
+        let (messages, title) = messages(transcript, ctx);
+        lines.extend(messages);
         lines.push(json!({
             "t": "meta",
             "title": title,
@@ -143,4 +89,112 @@ impl SessionWriter for MakiWriter {
         }
         Ok(out.into_bytes())
     }
+
+    /// Its messages after the session's last one (before the lines
+    /// that close it, its frame and meta).
+    fn append(
+        &self,
+        existing: &[u8],
+        transcript: &Transcript,
+        ctx: &WriteContext,
+    ) -> Result<Vec<u8>, String> {
+        let text = std::str::from_utf8(existing).map_err(|e| e.to_string())?;
+        let lines: Vec<&str> = text
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .collect();
+        let kind = |line: &str| {
+            serde_json::from_str::<Value>(line)
+                .ok()
+                .and_then(|value| value["t"].as_str().map(str::to_owned))
+        };
+        let at = match lines
+            .iter()
+            .rposition(|line| kind(line).as_deref() == Some("msg"))
+        {
+            Some(last) => last + 1,
+            None => lines
+                .iter()
+                .position(|line| kind(line).as_deref() != Some("header"))
+                .unwrap_or(lines.len()),
+        };
+        let (messages, _) = messages(transcript, ctx);
+        let mut out = String::new();
+        for line in &lines[..at] {
+            out.push_str(line);
+            out.push('\n');
+        }
+        for message in messages {
+            out.push_str(&message.to_string());
+            out.push('\n');
+        }
+        // maki sizes the window from its meta's measure when it has one:
+        // without it, from the whole history, the messages added among it.
+        for line in &lines[at..] {
+            match serde_json::from_str::<Value>(line) {
+                Ok(mut meta) if meta["t"] == "meta" && meta.get("context_size").is_some() => {
+                    meta["context_size"] = json!(0);
+                    out.push_str(&meta.to_string());
+                }
+                _ => out.push_str(line),
+            }
+            out.push('\n');
+        }
+        Ok(out.into_bytes())
+    }
+}
+
+/// The conversation as maki's `msg` lines, and the title its first user
+/// message gives.
+fn messages(transcript: &Transcript, ctx: &WriteContext) -> (Vec<Value>, String) {
+    let mut out: Vec<Value> = Vec::new();
+    let mut title = String::new();
+    for turn in &transcript.turns {
+        let at = turn_ms(turn, ctx.now_ms);
+        match turn {
+            Turn::User { text, images, .. } => {
+                if title.is_empty() {
+                    title = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                    title = crate::js::head16(&title, 80);
+                }
+                let mut content = vec![json!({"type": "text", "text": text})];
+                content.extend(images.iter().map(|image| {
+                    json!({"type": "image", "source": {
+                        "type": "base64",
+                        "media_type": image.media_type,
+                        "data": image.data,
+                    }})
+                }));
+                out.push(json!({"t": "msg", "d": {"role": "user", "content": content, "created_at": at}}));
+            }
+            Turn::Assistant { text, calls, .. } => {
+                let mut content = Vec::new();
+                if !text.is_empty() {
+                    content.push(json!({"type": "text", "text": text}));
+                }
+                content.extend(calls.iter().map(|call| {
+                    json!({"type": "tool_use", "id": call.id, "name": call.name, "input": call.arguments})
+                }));
+                out.push(json!({"t": "msg", "d": {"role": "assistant", "content": content, "created_at": at}}));
+                if !calls.is_empty() {
+                    let results: Vec<Value> = calls
+                        .iter()
+                        .map(|call| {
+                            let mut result = json!({
+                                "type": "tool_result",
+                                "tool_use_id": call.id,
+                                "content": call.output,
+                            });
+                            if call.is_error {
+                                result["is_error"] = json!(true);
+                            }
+                            result
+                        })
+                        .collect();
+                    out.push(json!({"t": "msg", "d": {"role": "user", "content": results, "created_at": at}}));
+                }
+            }
+        }
+    }
+    (out, title)
 }

@@ -32,7 +32,12 @@ fn run(call: &vectors::Call) -> Value {
             let agent = call.args[0].as_str().unwrap();
             let transcript: Transcript = serde_json::from_value(call.args[1].clone()).unwrap();
             let ctx = context(&call.args[2]);
-            match convert(agent, transcript, &ctx) {
+            let max_bytes = call
+                .args
+                .get(3)
+                .and_then(Value::as_u64)
+                .map_or(MAX_SESSION_BYTES, |n| n as usize);
+            match convert_within(agent, transcript, &ctx, max_bytes) {
                 None => Value::Null,
                 Some(Err(error)) => json!({"error": error}),
                 Some(Ok(native)) => json!({
@@ -43,6 +48,33 @@ fn run(call: &vectors::Call) -> Value {
                     "content": if agent == "agy" { agy::dump(&native.bytes) } else { lines(&native.bytes) },
                 }),
             }
+        }
+        "sessionConvert.append" => {
+            let agent = call.args[0].as_str().unwrap();
+            let existing: Transcript = serde_json::from_value(call.args[1].clone()).unwrap();
+            let existing = convert(agent, existing, &context(&call.args[2]))
+                .unwrap()
+                .unwrap()
+                .bytes;
+            let since: Transcript = serde_json::from_value(call.args[3].clone()).unwrap();
+            match append(agent, &existing, since, &context(&call.args[4])) {
+                None => Value::Null,
+                Some(Err(error)) => json!({"error": error}),
+                Some(Ok((bytes, turns))) => json!({
+                    "turns": turns,
+                    "content": if agent == "agy" { agy::dump(&bytes) } else { lines(&bytes) },
+                }),
+            }
+        }
+        "sessionConvert.leftAt" => {
+            let transcript: Transcript = serde_json::from_value(call.args[0].clone()).unwrap();
+            let names: Vec<&str> = call.args[1]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|name| name.as_str().unwrap())
+                .collect();
+            json!(transcript.left_at(&names, call.args[2].as_u64().unwrap() as usize))
         }
         "sessionConvert.fromTrajectory" => {
             let images: ImageMap = serde_json::from_value(call.args[1].clone()).unwrap();
@@ -85,7 +117,7 @@ fn session_convert_vectors() {
 }
 
 #[test]
-fn maki_preserves_large_messages_outputs_and_full_history() {
+fn every_writer_preserves_large_messages_outputs_and_full_history() {
     let user = format!("{}USER-MIDDLE{}", "u".repeat(70_000), "v".repeat(70_000));
     let assistant = format!(
         "{}ASSISTANT-MIDDLE{}",
@@ -143,42 +175,12 @@ fn maki_preserves_large_messages_outputs_and_full_history() {
     );
     assert_eq!(result["tool_use_id"], messages[17]["d"]["content"][1]["id"]);
 
-    let normalized = transcript.clone().normalized();
-    let Turn::Assistant { text, calls, .. } = normalized.turns.last().unwrap() else {
-        panic!("expected assistant");
-    };
-    assert_ne!(text, &assistant);
-    assert!(!calls[0].output.contains("OUTPUT-MIDDLE"));
+    // Every other writer keeps it whole too.
     for agent in ["claude", "codex", "agy"] {
         let native = convert(agent, transcript.clone(), &ctx).unwrap().unwrap();
-        let (expected, left_out) = normalized
-            .clone()
-            .fit(writer(agent).unwrap().budget_chars());
-        assert!(!native.left_out.is_empty(), "{agent}");
-        assert_eq!(native.left_out, left_out, "{agent}");
-        assert_eq!(native.turns, expected.turns.len(), "{agent}");
-        assert_eq!(
-            native.bytes,
-            writer(agent).unwrap().encode(&expected, &ctx).unwrap(),
-            "{agent}"
-        );
+        assert!(native.left_out.is_empty(), "{agent}");
+        assert_eq!(native.turns, transcript.turns.len(), "{agent}");
     }
-}
-
-#[test]
-fn lossless_normalization_keeps_structural_repairs() {
-    let transcript: Transcript = serde_json::from_value(json!({"turns": [
-        {"role": "assistant", "text": "", "calls": [
-            {"id": "duplicate", "name": "bad tool name", "arguments": "input", "output": ""},
-            {"id": "duplicate", "name": "Bash", "arguments": {}, "output": "result"}
-        ]},
-        {"role": "user", "text": "next"}
-    ]}))
-    .unwrap();
-    assert_eq!(
-        transcript.clone().normalized_with_content_limits(false),
-        transcript.normalized()
-    );
 }
 
 #[test]
@@ -250,4 +252,206 @@ fn an_agy_database_reads_back_as_the_conversation() {
     assert!(text.contains("Build number: 7731"), "{text}");
     assert!(text.contains("\"name\":\"Bash\""), "{text}");
     assert!(text.contains("Build 7731"), "{text}");
+}
+
+fn read_back_agy(bytes: &[u8], name: &str) -> Transcript {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(name);
+    std::fs::write(&path, bytes).unwrap();
+    let records = crate::antigravity::read_antigravity_session_records(&path.to_string_lossy());
+    let file = crate::session::SessionFile {
+        path: path.to_string_lossy().into_owned(),
+        ..Default::default()
+    };
+    let trajectory = crate::trajectory::project_agent_trajectory("agy", &file, &records);
+    Transcript::from_trajectory(&trajectory, &ImageMap::new()).normalized()
+}
+
+#[test]
+fn an_agy_session_appended_to_reads_back_as_its_turns_then_the_new_ones() {
+    let ctx = WriteContext {
+        session_id: "11111111-2222-4333-8444-555555555555".into(),
+        cwd: "/work".into(),
+        now_ms: 1_765_000_000_000,
+        model: None,
+    };
+    let before: Transcript = serde_json::from_value(json!({"turns": [
+        {"role": "user", "text": "the secret word is PELICAN-42"},
+        {"role": "assistant", "text": "Noted", "calls": [
+            {"id": "toolu_1", "name": "Bash", "arguments": {"command": "cat build.txt"}, "output": "Build number: 7731"}
+        ]},
+        {"role": "assistant", "text": "Build 7731"},
+    ]}))
+    .unwrap();
+    let since: Transcript = serde_json::from_value(json!({"turns": [
+        {"role": "user", "text": "now add the tests"},
+        {"role": "assistant", "text": "Added", "calls": [
+            {"id": "call_9", "name": "write_file", "arguments": {"path": "t.rs"}, "output": "written"}
+        ]},
+        {"role": "assistant", "text": "Tests in t.rs"},
+    ]}))
+    .unwrap();
+    let existing = convert("agy", before, &ctx).unwrap().unwrap().bytes;
+    let later = WriteContext {
+        now_ms: 1_765_000_100_000,
+        ..ctx
+    };
+    let (bytes, turns) = append("agy", &existing, since, &later).unwrap().unwrap();
+    assert_eq!(turns, 3);
+    let back = read_back_agy(&bytes, "11111111-2222-4333-8444-555555555555.db");
+    let texts: Vec<String> = back
+        .turns
+        .iter()
+        .map(|turn| match turn {
+            Turn::User { text, .. } | Turn::Assistant { text, .. } => text.clone(),
+        })
+        .collect();
+    assert_eq!(
+        texts,
+        [
+            "the secret word is PELICAN-42",
+            "Noted",
+            "Build 7731",
+            "now add the tests",
+            "Added",
+            "Tests in t.rs"
+        ]
+    );
+}
+
+/// A conversation far past every model's window: 400 exchanges, each
+/// tool output 40k characters, one of them 2M, a message of 300k.
+fn large_transcript() -> Transcript {
+    let mut turns = Vec::new();
+    for n in 0..400 {
+        turns.push(Turn::User {
+            text: format!("request {n} {}", "r".repeat(2_000)),
+            images: vec![],
+            images_left_out: 0,
+            at: None,
+        });
+        let output = if n == 7 {
+            format!("BIG-START{}BIG-END", "o".repeat(2_000_000))
+        } else {
+            format!("output {n} {}end {n}", "o".repeat(40_000))
+        };
+        turns.push(Turn::Assistant {
+            text: if n == 3 {
+                format!("LONG-START{}LONG-END", "a".repeat(300_000))
+            } else {
+                format!("answer {n}")
+            },
+            calls: vec![ToolCall {
+                id: format!("call_{n}"),
+                name: "Bash".into(),
+                arguments: json!({"command": format!("step {n}")}),
+                output,
+                is_error: false,
+            }],
+            model: None,
+            at: None,
+        });
+        turns.push(Turn::Assistant {
+            text: format!("done {n}"),
+            calls: vec![],
+            model: None,
+            at: None,
+        });
+    }
+    Transcript { turns }
+}
+
+#[test]
+fn every_writer_keeps_a_conversation_past_any_window_whole() {
+    let transcript = large_transcript();
+    for agent in ["claude", "maki", "agy", "codex"] {
+        let writer = writer(agent).unwrap();
+        let ctx = WriteContext {
+            session_id: writer.new_session_id(1_765_000_000_000),
+            cwd: "/work".into(),
+            now_ms: 1_765_000_000_000,
+            model: None,
+        };
+        let native = convert(agent, transcript.clone(), &ctx).unwrap().unwrap();
+        assert!(native.left_out.is_empty(), "{agent}");
+        assert_eq!(native.turns, 1200, "{agent}");
+        let text = if agent == "agy" {
+            serde_json::to_string(&read_back_agy(&native.bytes, "x.db")).unwrap()
+        } else {
+            String::from_utf8(native.bytes.clone()).unwrap()
+        };
+        for marker in [
+            "request 0 ",
+            "end 0",
+            "BIG-END",
+            "LONG-END",
+            "output 399 ",
+            "done 399",
+        ] {
+            assert!(text.contains(marker), "{agent} lost {marker}");
+        }
+        assert!(text.contains(&"o".repeat(2_000_000)), "{agent}");
+    }
+}
+
+#[test]
+fn a_written_session_says_how_much_of_the_window_it_takes() {
+    let transcript = large_transcript();
+    let tokens = transcript.clone().normalized().estimated_tokens();
+    assert!(tokens > 1_000_000, "{tokens}");
+    let ctx = WriteContext {
+        session_id: "11111111-2222-4333-8444-555555555555".into(),
+        cwd: "/work".into(),
+        now_ms: 1_765_000_000_000,
+        model: None,
+    };
+    // Claude Code compacts from its last answer's usage.
+    let claude = convert("claude", transcript.clone(), &ctx)
+        .unwrap()
+        .unwrap();
+    let last_usage = String::from_utf8(claude.bytes)
+        .unwrap()
+        .lines()
+        .rev()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .find(|record| record["type"] == "assistant")
+        .unwrap()["message"]["usage"]["input_tokens"]
+        .as_u64()
+        .unwrap() as usize;
+    assert!(last_usage >= tokens * 9 / 10, "{last_usage} of {tokens}");
+    // Codex, from the rollout's last token count.
+    let codex = convert("codex", transcript, &ctx).unwrap().unwrap();
+    let count = String::from_utf8(codex.bytes)
+        .unwrap()
+        .lines()
+        .rev()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .find(|line| line["payload"]["type"] == "token_count")
+        .unwrap();
+    assert_eq!(
+        count["payload"]["info"]["last_token_usage"]["total_tokens"].as_u64(),
+        Some(tokens as u64)
+    );
+}
+
+#[test]
+fn past_the_most_a_session_may_weigh_the_left_out_turns_read_whole_in_markdown() {
+    let transcript = large_transcript();
+    let ctx = WriteContext {
+        session_id: "11111111-2222-4333-8444-555555555555".into(),
+        cwd: "/work".into(),
+        now_ms: 1_765_000_000_000,
+        model: None,
+    };
+    let native = convert_within("claude", transcript, &ctx, 4_000_000)
+        .unwrap()
+        .unwrap();
+    assert!(native.bytes.len() <= 4_000_000, "{}", native.bytes.len());
+    assert!(!native.left_out.is_empty());
+    assert_eq!(native.turns + native.left_out.len(), 1200);
+    let markdown = left_out_markdown(&native.left_out, "AGY session x");
+    assert!(markdown.starts_with("# The start of this conversation"));
+    assert!(markdown.contains("request 0 "));
+    assert!(markdown.contains("BIG-END"));
+    assert!(markdown.contains("### Tool call Bash (call_0)"));
 }

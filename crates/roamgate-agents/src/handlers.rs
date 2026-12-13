@@ -49,6 +49,15 @@ const NESTED_KEPT_MS: f64 = 10.0 * 60.0 * 1000.0;
 const TASK_ENTRY_CHARS: usize = 4000;
 const FOREGROUND_RUNNING_MS: f64 = 2.0 * 60.0 * 60.0 * 1000.0;
 
+/// An agent's session file as a switch back to it reads it
+/// ([`AgentSessionHandlers::read_native_session`]).
+#[derive(Clone, Debug)]
+pub struct NativeSessionFile {
+    pub path: String,
+    pub bytes: Vec<u8>,
+    pub transcript: crate::session_convert::Transcript,
+}
+
 /// An error with the code the browser gets (`image_gone`).
 #[derive(Debug, Clone)]
 pub struct HandlerError {
@@ -634,7 +643,16 @@ impl AgentSessionHandlers {
         let Some(file) = resolved.file.clone() else {
             return Ok(None);
         };
-        let trajectory = self.cache.trajectory(&resolved, true).await?;
+        let transcript = self.conversation_of(&resolved, &file).await?;
+        Ok(Some((resolved.agent.clone(), transcript)))
+    }
+
+    async fn conversation_of(
+        &self,
+        resolved: &Resolved,
+        file: &SessionFile,
+    ) -> Result<crate::session_convert::Transcript> {
+        let trajectory = self.cache.trajectory(resolved, true).await?;
         let has_images = trajectory
             .get("steps")
             .and_then(Value::as_array)
@@ -646,15 +664,58 @@ impl AgentSessionHandlers {
                 })
             });
         let images = if has_images && resolved.agent == "claude" {
-            let records = crate::projection::read_jsonl_records(&file, self.files.as_ref()).await?;
+            let records = crate::projection::read_jsonl_records(file, self.files.as_ref()).await?;
             crate::session_convert::record_images(&records)
         } else {
             crate::session_convert::ImageMap::new()
         };
-        Ok(Some((
-            resolved.agent.clone(),
-            crate::session_convert::Transcript::from_trajectory(&trajectory, &images),
-        )))
+        Ok(crate::session_convert::Transcript::from_trajectory(
+            &trajectory,
+            &images,
+        ))
+    }
+
+    /// Session `id` of `agent`, run in `cwd`, as its file on the
+    /// connection's host holds it, for a switch back to it: its path, its
+    /// bytes and the conversation it tells; None without a transcript. An
+    /// SQLite session with writes not yet in its file (a write-ahead log
+    /// that is not empty: its agent still runs) is refused.
+    pub async fn read_native_session(
+        &self,
+        agent: &str,
+        id: &str,
+        cwd: &str,
+    ) -> Result<Option<NativeSessionFile>> {
+        let info = serde_json::json!({
+            "agent": agent,
+            "cwd": cwd,
+            "agent_session": {"agent": agent, "kind": "id", "value": id},
+        });
+        let resolved = resolve_agent_session_info(
+            &serde_json::json!({"pane_id": "-"}),
+            info.as_object(),
+            self.files.as_ref(),
+            &self.resolver,
+        )
+        .await?;
+        let Some(file) = resolved.file.clone() else {
+            return Ok(None);
+        };
+        if file.path.ends_with(".db")
+            && let Some(wal) = self.files.stat_file(&format!("{}-wal", file.path)).await?
+            && wal.size.unwrap_or(0.0) > 0.0
+        {
+            return Err(HandlerError::new(
+                "the session has writes not yet in its file",
+            ));
+        }
+        let bytes = self.files.read_download(&file.path).await?;
+        let transcript = self.conversation_of(&resolved, &file).await?;
+        Ok(Some(NativeSessionFile {
+            path: file.path,
+            bytes,
+            transcript,
+        }))
     }
 
     /// `agent_history.older`.

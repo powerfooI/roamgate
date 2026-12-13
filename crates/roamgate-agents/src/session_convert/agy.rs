@@ -105,9 +105,14 @@ struct Step {
 }
 
 /// The conversation's steps, in order.
-fn steps(transcript: &Transcript, ctx: &WriteContext, trajectory_id: &str) -> Vec<Step> {
+fn steps(
+    transcript: &Transcript,
+    ctx: &WriteContext,
+    trajectory_id: &str,
+    first: u64,
+) -> Vec<Step> {
     let mut out = Vec::new();
-    let mut idx = 0u64;
+    let mut idx = first;
     let meta = |at: i64, source: u64, call: Option<&[u8]>, idx: u64| {
         let mut m = fb(1, &timestamp(at));
         m.extend(fv(3, source));
@@ -212,12 +217,6 @@ impl SessionWriter for AgyWriter {
         roamgate_base::paths::random_uuid()
     }
 
-    /// About 250k tokens: Gemini's window is a million, but agy also runs
-    /// Claude's models.
-    fn budget_chars(&self) -> usize {
-        600_000
-    }
-
     fn relative_path(&self, ctx: &WriteContext) -> String {
         format!("{}.db", ctx.session_id)
     }
@@ -249,18 +248,7 @@ impl SessionWriter for AgyWriter {
                 rusqlite::params![blob],
             )
             .map_err(|e| e.to_string())?;
-            let tx = db.unchecked_transaction().map_err(|e| e.to_string())?;
-            for (idx, step) in steps(transcript, ctx, &trajectory_id)
-                .into_iter()
-                .enumerate()
-            {
-                tx.execute(
-                    "INSERT INTO steps (idx, step_type, status, metadata, step_payload) VALUES (?1, ?2, ?3, ?4, ?5)",
-                    rusqlite::params![idx as i64, step.kind as i64, DONE as i64, step.metadata, step.payload],
-                )
-                .map_err(|e| e.to_string())?;
-            }
-            tx.commit().map_err(|e| e.to_string())?;
+            insert_steps(&db, steps(transcript, ctx, &trajectory_id, 0), 0)?;
             // agy runs its databases in WAL mode; written back whole.
             let _: String = db
                 .query_row("PRAGMA journal_mode=WAL", [], |row| row.get(0))
@@ -269,6 +257,53 @@ impl SessionWriter for AgyWriter {
         }
         std::fs::read(&path).map_err(|e| e.to_string())
     }
+
+    /// Its steps after the database's last, in its trajectory.
+    fn append(
+        &self,
+        existing: &[u8],
+        transcript: &Transcript,
+        ctx: &WriteContext,
+    ) -> Result<Vec<u8>, String> {
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let path = dir.path().join("conversation.db");
+        std::fs::write(&path, existing).map_err(|e| e.to_string())?;
+        {
+            let db = rusqlite::Connection::open(&path).map_err(|e| e.to_string())?;
+            let trajectory_id: String = db
+                .query_row(
+                    "SELECT trajectory_id FROM trajectory_meta ORDER BY cascade_id = ?1 DESC LIMIT 1",
+                    rusqlite::params![ctx.session_id],
+                    |row| row.get(0),
+                )
+                .map_err(|e| format!("no trajectory in the session: {e}"))?;
+            let next: i64 = db
+                .query_row("SELECT COALESCE(MAX(idx) + 1, 0) FROM steps", [], |row| {
+                    row.get(0)
+                })
+                .map_err(|e| e.to_string())?;
+            insert_steps(
+                &db,
+                steps(transcript, ctx, &trajectory_id, next as u64),
+                next,
+            )?;
+            db.close().map_err(|(_, e)| e.to_string())?;
+        }
+        std::fs::read(&path).map_err(|e| e.to_string())
+    }
+}
+
+/// Writes `steps`, numbered on from `first`.
+fn insert_steps(db: &rusqlite::Connection, steps: Vec<Step>, first: i64) -> Result<(), String> {
+    let tx = db.unchecked_transaction().map_err(|e| e.to_string())?;
+    for (step, idx) in steps.into_iter().zip(first..) {
+        tx.execute(
+            "INSERT INTO steps (idx, step_type, status, metadata, step_payload) VALUES (?1, ?2, ?3, ?4, ?5)",
+            rusqlite::params![idx, step.kind as i64, DONE as i64, step.metadata, step.payload],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    tx.commit().map_err(|e| e.to_string())
 }
 
 /// The rows of a written database, for the golden files: each table's

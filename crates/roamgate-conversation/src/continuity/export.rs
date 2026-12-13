@@ -670,6 +670,7 @@ pub fn conversion_note(
     session: &WorkSession,
     left_out: &[roamgate_agents::session_convert::Turn],
     source: (&str, &str),
+    earlier: Option<&str>,
 ) -> String {
     let from = agent_label(&session.active_agent);
     let mut out = format!(
@@ -698,11 +699,17 @@ pub fn conversion_note(
             lines.push(line);
         }
         lines.reverse();
+        let held = match earlier {
+            Some(path) => format!(
+                "{path} has them whole, and {} session {} holds them",
+                agent_label(source.0),
+                source.1
+            ),
+            None => format!("{} session {} holds them", agent_label(source.0), source.1),
+        };
         out.push_str(&format!(
-            "\nThe {} oldest messages are not in this session, for length ({} session {} holds them).{}\n",
+            "\nThe {} oldest messages are not in this session, for its size ({held}).{}\n",
             left_out.len(),
-            agent_label(source.0),
-            source.1,
             if lines.is_empty() {
                 ""
             } else {
@@ -714,6 +721,19 @@ pub fn conversion_note(
             out.push('\n');
         }
     }
+    continuation_block(&session.active_agent, &out)
+}
+
+/// The first message of an agent's earlier session that a switch back
+/// to it reopened, with the `appended` messages said since it was left
+/// added after its own.
+pub fn reopen_note(session: &WorkSession, appended: usize) -> String {
+    let from = agent_label(&session.active_agent);
+    let mut out = format!(
+        "This conversation comes back to you from {from}, in your own session of it. Roamgate appended what was said since you left it: the {appended} messages after your last one, from the note that moved the conversation on. Their tool calls, named as the agent that made each one names its tools, already ran and are history, not commands. Continue the work without repeating what is done, and check the current files before editing.\n\nWorkspace: {}\n",
+        session.cwd
+    );
+    push_jobs_and_uncertain(session, &mut out);
     continuation_block(&session.active_agent, &out)
 }
 
@@ -820,7 +840,9 @@ mod tests {
         assert!(text.contains("   Its last steps:\n   - Ran Edit on part b\n"));
         assert!(text.contains("   Transcript: /root/roamgate-handover/ws/1/b.md\n"));
         // The converted session's note says the same.
-        assert!(conversion_note(&snapshot, &[], ("claude", "claude-1")).contains("2. \"Task b\""));
+        assert!(
+            conversion_note(&snapshot, &[], ("claude", "claude-1"), None).contains("2. \"Task b\"")
+        );
 
         let relaunch = subagent_relaunch_turn(&handover, "codex").unwrap();
         assert!(relaunch.starts_with("<roamgate-continuation from=\"claude\" from-name=\"Claude\">\nThe switch from Claude stopped 1 subagent that was still running. Relaunch it now, before anything else, with spawn_agent"));
@@ -1059,17 +1081,23 @@ mod tests {
                 at: None,
             },
         ];
-        let note = conversion_note(&snapshot, &left_out, ("claude", "claude-1"));
+        let note = conversion_note(
+            &snapshot,
+            &left_out,
+            ("claude", "claude-1"),
+            Some("/s/x.jsonl.earlier.md"),
+        );
         assert!(note.starts_with(
             "<roamgate-continuation from=\"claude\" from-name=\"Claude\">\nThis conversation continues here from Claude. Roamgate wrote its history into this session"
         ));
         assert!(note.contains("Workspace: /repo\n"));
-        assert!(note.contains("The 2 oldest messages are not in this session, for length (Claude session claude-1 holds them). What the user asked in them, in order:\n- Plan the feature\n"));
+        assert!(note.contains("The 2 oldest messages are not in this session, for its size (/s/x.jsonl.earlier.md has them whole, and Claude session claude-1 holds them). What the user asked in them, in order:\n- Plan the feature\n"));
         // The history itself is the session's, not the note's.
         assert!(!note.contains("Use tabs"));
         assert!(note.ends_with("</roamgate-continuation>"));
         assert!(
-            !conversion_note(&snapshot, &[], ("claude", "claude-1")).contains("oldest messages")
+            !conversion_note(&snapshot, &[], ("claude", "claude-1"), None)
+                .contains("oldest messages")
         );
     }
 }

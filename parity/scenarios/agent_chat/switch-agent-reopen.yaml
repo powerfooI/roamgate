@@ -1,0 +1,322 @@
+name: a conversation switched back to an agent reopens that agent's own session with only what was said since, and converts when it is gone
+family: agent_chat
+description: >
+  Claude to AGY, then back to Claude: Claude's own session, the one it
+  left, is reopened (the switch answers reused_session and its id), with
+  AGY's turns appended after its last message in Claude's format, from
+  the note that opened AGY's session on; nothing in it is there twice.
+  Its first message is a note saying the conversation comes back from
+  AGY. Then to AGY again, whose session is reopened the same way. Back to
+  Claude once its session file is gone: the conversation is converted
+  into a new session of Claude's instead, every message in it.
+# Conversation mode's pane holder is typed into the pane's POSIX shell (sh,
+# bash, zsh or fish, with job control), which a Windows pane does not have.
+platforms: [linux, macos]
+server:
+  herdr:
+    workspaces: [{ workspace_id: w1, label: work }]
+    panes: [{ pane_id: p1, workspace_id: w1, cwd: "${ROOT}/work" }]
+    agents:
+      - pane_id: p1
+        agent: claude
+        agent_status: idle
+        cwd: "${ROOT}/work"
+        agent_session:
+          {
+            source: claude,
+            agent: claude,
+            kind: id,
+            value: 11111111-2222-4333-8444-555555555555,
+          }
+    terminals:
+      p1: { args: [--model, opus] }
+  files:
+    "${ROOT}/work/.keep": ""
+    .claude/projects/-work/11111111-2222-4333-8444-555555555555.jsonl:
+      jsonl:
+        - {
+            type: user,
+            uuid: u1,
+            timestamp: "2025-12-31T23:58:00.000Z",
+            sessionId: 11111111-2222-4333-8444-555555555555,
+            cwd: /work,
+            message: { role: user, content: Plan the transactions feature },
+          }
+        - {
+            type: assistant,
+            uuid: a1,
+            parentUuid: u1,
+            timestamp: "2025-12-31T23:58:30.000Z",
+            sessionId: 11111111-2222-4333-8444-555555555555,
+            cwd: /work,
+            message:
+              {
+                id: msg_0,
+                role: assistant,
+                model: claude-opus,
+                content:
+                  [
+                    { type: text, text: "Three commits, staged then committed" },
+                    {
+                      type: tool_use,
+                      id: toolu_01,
+                      name: Bash,
+                      input: { command: git log -1 },
+                    },
+                  ],
+              },
+          }
+        - {
+            type: user,
+            uuid: r1,
+            parentUuid: a1,
+            timestamp: "2025-12-31T23:58:40.000Z",
+            sessionId: 11111111-2222-4333-8444-555555555555,
+            cwd: /work,
+            message:
+              {
+                role: user,
+                content:
+                  [
+                    {
+                      type: tool_result,
+                      tool_use_id: toolu_01,
+                      content: commit 80105a24fe,
+                    },
+                  ],
+              },
+          }
+        - {
+            type: assistant,
+            uuid: a2,
+            parentUuid: r1,
+            timestamp: "2025-12-31T23:59:30.000Z",
+            sessionId: 11111111-2222-4333-8444-555555555555,
+            cwd: /work,
+            message:
+              {
+                id: msg_1,
+                role: assistant,
+                model: claude-opus,
+                content: [{ type: text, text: Done at 80105a24fe }],
+              },
+          }
+  fakes:
+    claude:
+      persist: true
+      answers:
+        - match: "^<roamgate-continuation"
+          turn:
+            - { $echo_user: true }
+            - {
+                type: result,
+                subtype: success,
+                is_error: false,
+                result: "Claude saw: {{session_history}}",
+                session_id: "{{session_id}}",
+              }
+      default_turn:
+        - { $echo_user: true }
+        - {
+            type: result,
+            subtype: success,
+            is_error: false,
+            result: Claude answered,
+            session_id: "{{session_id}}",
+          }
+    agy:
+      persist: true
+      turns:
+        - - {
+              jsonrpc: "2.0",
+              method: session/update,
+              params:
+                {
+                  sessionId: "{{session_id}}",
+                  update:
+                    {
+                      sessionUpdate: agent_message_chunk,
+                      content: { type: text, text: "AGY saw: {{session_history}}" },
+                    },
+                },
+            }
+      default_turn:
+        - {
+            jsonrpc: "2.0",
+            method: session/update,
+            params:
+              {
+                sessionId: "{{session_id}}",
+                update:
+                  {
+                    sessionUpdate: agent_message_chunk,
+                    content: { type: text, text: AGY answered },
+                  },
+              },
+          }
+steps:
+  - login: {}
+  - connect: {}
+  - expect_log:
+      { contains: "agent socket listening key=@local", within_ms: 10000 }
+  - call: agent_chat.handover
+    id: handover
+    no_wait: true
+    params: { pane_id: p1, to: conversation }
+  - await: handover
+    advance_every: 200
+    within_ms: 30000
+    reply: { ok: true, owner: conversation }
+  - call: agent_chat.subscribe
+    params: { pane_id: p1 }
+  - call: agent_chat.send
+    params: { pane_id: p1, text: the secret word is PELICAN-42, uuid: u-1 }
+    within_ms: 20000
+  - expect_push: "event:agent_chat.result"
+    within_ms: 20000
+    message: { data: { text: Claude answered } }
+  - expect_push: "event:agent_chat.status"
+    message: { data: { status: idle } }
+  - call: agent_chat.switch_agent
+    id: to-agy
+    no_wait: true
+    params: { pane_id: p1, agent: agy, reason: manual }
+  - await: to-agy
+    advance_every: 200
+    within_ms: 30000
+    reply:
+      {
+        ok: true,
+        from_agent: claude,
+        agent: agy,
+        session_id: "{{any}}",
+        reused_session: false,
+      }
+  - expect_push: "event:agent_chat.result"
+    within_ms: 20000
+    message:
+      {
+        data: { text: "{{re:^AGY saw: user: Plan the transactions feature \\| assistant: Three commits, staged then committed \\| assistant: call Bash \\| user: result commit 80105a24fe \\| assistant: Done at 80105a24fe \\| user: the secret word is PELICAN-42 \\| assistant: Claude answered$}}" },
+      }
+  - expect_push: "event:agent_chat.status"
+    message: { data: { status: idle } }
+  - call: agent_chat.send
+    params: { pane_id: p1, text: now add the tests, uuid: u-2 }
+    within_ms: 20000
+  - expect_push: "event:agent_chat.result"
+    within_ms: 20000
+    message: { data: { text: AGY answered } }
+  - expect_push: "event:agent_chat.status"
+    message: { data: { status: idle } }
+  # Back to Claude: its own session, reopened, with AGY's turns after it.
+  - call: agent_chat.switch_agent
+    id: to-claude
+    no_wait: true
+    params: { pane_id: p1, agent: claude, reason: manual }
+  - await: to-claude
+    advance_every: 200
+    within_ms: 30000
+    reply:
+      {
+        ok: true,
+        from_agent: agy,
+        agent: claude,
+        session_id: 11111111-2222-4333-8444-555555555555,
+        reused_session: true,
+      }
+  - expect_log:
+      {
+        contains: 'reopened\":true,',
+        within_ms: 5000,
+      }
+  - expect_push: "event:agent_chat.user"
+    within_ms: 20000
+    message:
+      {
+        data:
+          {
+            text: "{{re:^<roamgate-continuation from=\"agy\" from-name=\"AGY\">\\nThis conversation comes back to you from AGY, in your own session of it. Roamgate appended what was said since you left it: the 4 messages after your last one[\\s\\S]*</roamgate-continuation>$}}",
+          },
+      }
+  - expect_push: "event:agent_chat.result"
+    within_ms: 20000
+    message:
+      {
+        data:
+          {
+            text: "{{re:^Claude saw: user: Plan the transactions feature \\| assistant: Three commits, staged then committed \\| assistant: call Bash \\| user: result commit 80105a24fe \\| assistant: Done at 80105a24fe \\| user: the secret word is PELICAN-42 \\| assistant: Claude answered \\| user: <roamgate-continuation[^|]*This conversation continues here from Claude[^|]* \\| assistant: AGY saw: user: Plan the transactions feature \\| assistant: Three commits, staged then committed \\| assistant: call Bash \\| user: result commit 80105a24fe \\| assistant: Done at 80105a24fe \\| user: the secret word is PELICAN-42 \\| assistant: Claude answered \\| user: now add the tests \\| assistant: AGY answered$}}",
+          },
+      }
+  - expect_push: "event:agent_chat.status"
+    message: { data: { status: idle } }
+  - call: agent_chat.send
+    params: { pane_id: p1, text: open the merge request, uuid: u-3 }
+    within_ms: 20000
+  - expect_push: "event:agent_chat.result"
+    within_ms: 20000
+    message: { data: { text: Claude answered } }
+  - expect_push: "event:agent_chat.status"
+    message: { data: { status: idle } }
+  # To AGY again: its own session, reopened, Claude's turns after it.
+  - call: agent_chat.switch_agent
+    id: to-agy-2
+    no_wait: true
+    params: { pane_id: p1, agent: agy, reason: manual }
+  - await: to-agy-2
+    advance_every: 200
+    within_ms: 30000
+    reply:
+      {
+        ok: true,
+        from_agent: claude,
+        agent: agy,
+        session_id: "{{any}}",
+        reused_session: true,
+      }
+  - expect_push: "event:agent_chat.result"
+    within_ms: 20000
+    message:
+      {
+        data:
+          {
+            text: "{{re:^AGY saw: user: Plan the transactions feature \\| assistant: Three commits, staged then committed \\| assistant: call Bash \\| user: result commit 80105a24fe \\| assistant: Done at 80105a24fe \\| user: the secret word is PELICAN-42 \\| assistant: Claude answered \\| user: <roamgate-continuation[^|]* \\| assistant: AGY saw: user: Plan the transactions feature \\| assistant: Three commits, staged then committed \\| assistant: call Bash \\| user: result commit 80105a24fe \\| assistant: Done at 80105a24fe \\| user: the secret word is PELICAN-42 \\| assistant: Claude answered \\| user: now add the tests \\| assistant: AGY answered \\| user: <roamgate-continuation[^|]*comes back to you from AGY[^|]* \\| assistant: Claude saw: [^|]*user: Plan the transactions feature \\| assistant: Three commits, staged then committed \\| assistant: call Bash \\| user: result commit 80105a24fe \\| assistant: Done at 80105a24fe \\| user: the secret word is PELICAN-42 \\| assistant: Claude answered[\\s\\S]* \\| user: open the merge request \\| assistant: Claude answered$}}",
+          },
+      }
+  - expect_push: "event:agent_chat.status"
+    message: { data: { status: idle } }
+  # Claude's session is gone: the conversation is converted instead.
+  - sh: rm "${HOME}/.claude/projects/-work/11111111-2222-4333-8444-555555555555.jsonl"
+    expect: { exit: 0 }
+  - call: agent_chat.switch_agent
+    id: to-claude-2
+    no_wait: true
+    params: { pane_id: p1, agent: claude, reason: manual }
+  - await: to-claude-2
+    advance_every: 200
+    within_ms: 30000
+    reply:
+      {
+        ok: true,
+        from_agent: agy,
+        agent: claude,
+        session_id: "{{any}}",
+        reused_session: false,
+      }
+  - expect_log:
+      {
+        contains: "the agent's earlier session was not reopened; the conversation is converted instead",
+        within_ms: 5000,
+      }
+  - expect_push: "event:agent_chat.result"
+    within_ms: 20000
+    message:
+      {
+        data:
+          {
+            text: "{{re:^Claude saw: user: Plan the transactions feature \\| assistant: Three commits, staged then committed \\| assistant: call Bash \\| user: result commit 80105a24fe \\| assistant: Done at 80105a24fe \\| user: the secret word is PELICAN-42 \\| assistant: Claude answered \\| [\\s\\S]* \\| user: now add the tests \\| assistant: AGY answered \\| [\\s\\S]* \\| user: open the merge request \\| assistant: Claude answered \\| [\\s\\S]*$}}",
+          },
+      }
+  - fake_calls: { program: agy, argv_match: "^acp --stdio$", count: 2 }
+  - call: agent_chat.unsubscribe
+    params: { pane_id: p1 }
+    reply: { ok: true, $exact: true }

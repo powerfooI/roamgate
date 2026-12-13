@@ -110,6 +110,25 @@ pub type WriteSession = Arc<
         + Send
         + Sync,
 >;
+/// An earlier session of an agent's own on the pane's host (agent,
+/// session id, working directory), for a switch back to it: its file;
+/// None: no transcript.
+pub type ReadNativeSession = Arc<
+    dyn Fn(
+            String,
+            String,
+            String,
+        ) -> BoxFuture<
+            'static,
+            Result<Option<roamgate_agents::handlers::NativeSessionFile>, String>,
+        > + Send
+        + Sync,
+>;
+/// Replaces an agent's session file on the pane's host (the path
+/// [`ReadNativeSession`] gave) with its bytes, whole and at once; the
+/// path written.
+pub type ReplaceSession =
+    Arc<dyn Fn(String, Vec<u8>) -> BoxFuture<'static, Result<String, String>> + Send + Sync>;
 /// The sessions an agent kept for a working directory on the connection's
 /// host (agent, cwd), newest first: `{agent, session_id, title, prompt,
 /// updated_at, size}` each (/resume).
@@ -178,6 +197,12 @@ pub struct ServiceOptions {
     /// (their transcripts written with `write_session`, next to the
     /// converted session); None: a switch hands none over.
     pub read_subagents: Option<PaneSubagents>,
+    /// Reads an agent's earlier session at a switch back to it, to be
+    /// resumed with what was said since appended; None: the switch
+    /// converts the conversation instead.
+    pub read_native_session: Option<ReadNativeSession>,
+    /// Writes that session back.
+    pub replace_session: Option<ReplaceSession>,
     /// Lists the sessions a chat's /resume picks from; None: no list.
     pub list_sessions: Option<ListSessions>,
     pub send: SendFn,
@@ -312,6 +337,8 @@ impl ServiceOptions {
             read_conversation: None,
             write_session: None,
             read_subagents: None,
+            read_native_session: None,
+            replace_session: None,
             list_sessions: None,
             send,
             holder_command,

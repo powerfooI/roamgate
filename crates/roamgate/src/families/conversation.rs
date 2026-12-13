@@ -762,7 +762,7 @@ async fn write_home_file(
 }
 
 /// The most a converted session may weigh.
-const SESSION_FILE_LIMIT: usize = 256 * 1024 * 1024;
+const SESSION_FILE_LIMIT: usize = roamgate_agents::session_convert::MAX_SESSION_BYTES;
 /// How long writing it may take.
 const SESSION_FILE_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -839,6 +839,77 @@ async fn write_session_file(
             let command = format!(
                 "{exports}f={root}/{}; [ ! -e \"$f\" ] && mkdir -p \"$(dirname \"$f\")\" && (umask 077; cat > \"$f.rg-tmp\") && mv \"$f.rg-tmp\" \"$f\" && printf '%s' \"$f\"",
                 sh_quote(path)
+            );
+            let (code, out) =
+                run_argv_input(ssh.argv(&command), Some(bytes), SESSION_FILE_TIMEOUT).await?;
+            if code == 0 {
+                Ok(String::from_utf8_lossy(&out).into_owned())
+            } else {
+                Err(format!("remote write exited with {code}"))
+            }
+        }
+    }
+}
+
+/// Replaces the session file at `path` (an agent's own session that a
+/// switch back to it appends to, as the session reader found it) on the
+/// connection's host: written beside it, private (0600), then moved over
+/// it, so the agent never reads half of it. Only an existing file is
+/// replaced. An SQLite session's stale shared-memory index goes with it
+/// (its write-ahead log was empty). The path written.
+async fn replace_session_file(
+    ssh: Option<&SshArgv>,
+    path: &str,
+    bytes: Vec<u8>,
+) -> Result<String, String> {
+    if !path.starts_with('/') || path.split('/').any(|part| part == "..") {
+        return Err("invalid session path".to_owned());
+    }
+    if bytes.len() > SESSION_FILE_LIMIT {
+        return Err("the session is too large".to_owned());
+    }
+    let sqlite = path.ends_with(".db");
+    match ssh {
+        None => {
+            let file = PathBuf::from(path);
+            let write = tokio::task::spawn_blocking(move || {
+                use std::io::Write;
+                if !std::fs::metadata(&file)?.is_file() {
+                    return Err(std::io::Error::other("not a session file"));
+                }
+                let mut name = file.as_os_str().to_owned();
+                name.push(".rg-tmp");
+                let tmp = PathBuf::from(name);
+                let mut options = std::fs::OpenOptions::new();
+                options.write(true).create(true).truncate(true);
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::OpenOptionsExt;
+                    options.mode(0o600);
+                }
+                let mut out = options.open(&tmp)?;
+                out.write_all(&bytes)?;
+                out.sync_all()?;
+                std::fs::rename(&tmp, &file)?;
+                if sqlite {
+                    let mut shm = file.as_os_str().to_owned();
+                    shm.push("-shm");
+                    let _ = std::fs::remove_file(PathBuf::from(shm));
+                }
+                Ok(())
+            });
+            tokio::time::timeout(SESSION_FILE_TIMEOUT, write)
+                .await
+                .map_err(|_| "writing the session timed out".to_owned())?
+                .map_err(|error| error.to_string())?
+                .map_err(|error| error.to_string())?;
+            Ok(path.to_owned())
+        }
+        Some(ssh) => {
+            let command = format!(
+                "f={}; [ -f \"$f\" ] && (umask 077; cat > \"$f.rg-tmp\") && mv \"$f.rg-tmp\" \"$f\" && {{ {} }} && printf '%s' \"$f\"",
+                sh_quote(path),
+                if sqlite { "rm -f \"$f-shm\"" } else { ":" }
             );
             let (code, out) =
                 run_argv_input(ssh.argv(&command), Some(bytes), SESSION_FILE_TIMEOUT).await?;
@@ -1218,6 +1289,26 @@ async fn build_connection(
                 })
             },
         ));
+    }
+    {
+        let readers = readers.clone();
+        options.read_native_session =
+            Some(Arc::new(move |agent: String, id: String, cwd: String| {
+                let readers = readers.clone();
+                Box::pin(async move {
+                    readers
+                        .read_native_session(&agent, &id, &cwd)
+                        .await
+                        .map_err(|error| error.message)
+                })
+            }));
+    }
+    {
+        let ssh = ssh_argv.clone();
+        options.replace_session = Some(Arc::new(move |path: String, bytes: Vec<u8>| {
+            let ssh = ssh.clone();
+            Box::pin(async move { replace_session_file(ssh.as_deref(), &path, bytes).await })
+        }));
     }
     {
         let ssh = ssh_argv.clone();

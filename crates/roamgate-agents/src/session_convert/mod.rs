@@ -39,18 +39,20 @@ pub trait SessionWriter: Send + Sync {
     fn agent(&self) -> &'static str;
     /// A new session id of the agent's own kind.
     fn new_session_id(&self, now_ms: i64) -> String;
-    /// How much of a conversation goes in, in characters (what weighs
-    /// more leaves out its oldest turns): well within the smallest
-    /// context window the agent's models have.
-    fn budget_chars(&self) -> usize;
-    fn preserve_content(&self) -> bool {
-        false
-    }
     /// The session's file, relative to the agent's sessions root
     /// ([`local_root`], [`shell_root`]).
     fn relative_path(&self, ctx: &WriteContext) -> String;
     /// The session's file, holding `transcript` (normalized).
     fn encode(&self, transcript: &Transcript, ctx: &WriteContext) -> Result<Vec<u8>, String>;
+    /// `existing`, a session of the agent's own (`ctx.session_id`,
+    /// ended on the assistant's turn), with `transcript` (normalized)
+    /// after its last message: the whole file again.
+    fn append(
+        &self,
+        existing: &[u8],
+        transcript: &Transcript,
+        ctx: &WriteContext,
+    ) -> Result<Vec<u8>, String>;
 }
 
 /// The writer of `agent`'s sessions, if Roamgate has one.
@@ -92,6 +94,12 @@ pub fn shell_root(agent: &str) -> Option<&'static str> {
     }
 }
 
+/// The most a written session may weigh, in bytes (what Roamgate writes
+/// on a host at once): past it, its oldest turns are left out. Nothing
+/// else is: every agent compacts what its model's window cannot hold,
+/// from the usage the session records ([`Transcript::estimated_tokens`]).
+pub const MAX_SESSION_BYTES: usize = 256 * 1024 * 1024;
+
 /// A converted session, ready to be written.
 #[derive(Clone, Debug)]
 pub struct NativeSession {
@@ -102,32 +110,111 @@ pub struct NativeSession {
     pub bytes: Vec<u8>,
     /// The turns it holds.
     pub turns: usize,
-    /// The oldest turns left out for the budget.
+    /// The oldest turns left out for [`MAX_SESSION_BYTES`].
     pub left_out: Vec<Turn>,
 }
 
-/// `transcript` as a new session of `agent`'s, within its budget; None
-/// when Roamgate has no writer for it.
+/// `transcript` as a new session of `agent`'s, whole; None when Roamgate
+/// has no writer for it.
 pub fn convert(
     agent: &str,
     transcript: Transcript,
     ctx: &WriteContext,
 ) -> Option<Result<NativeSession, String>> {
+    convert_within(agent, transcript, ctx, MAX_SESSION_BYTES)
+}
+
+/// [`convert`], the session within `max_bytes`: its latest turns, from a
+/// user's.
+pub fn convert_within(
+    agent: &str,
+    transcript: Transcript,
+    ctx: &WriteContext,
+    max_bytes: usize,
+) -> Option<Result<NativeSession, String>> {
     let writer = writer(agent)?;
-    let transcript = if writer.preserve_content() {
-        transcript.normalized_with_content_limits(false)
-    } else {
-        transcript.normalized()
-    };
-    let (kept, left_out) = transcript.fit(writer.budget_chars());
-    Some(writer.encode(&kept, ctx).map(|bytes| NativeSession {
-        agent: agent.to_owned(),
-        session_id: ctx.session_id.clone(),
-        relative_path: writer.relative_path(ctx),
-        bytes,
-        turns: kept.turns.len(),
-        left_out,
-    }))
+    let whole = transcript.normalized();
+    let mut kept = whole.clone();
+    let mut left_out = Vec::new();
+    for _ in 0..8 {
+        let bytes = match writer.encode(&kept, ctx) {
+            Ok(bytes) => bytes,
+            Err(error) => return Some(Err(error)),
+        };
+        let weight: usize = kept.turns.iter().map(Turn::weight).sum();
+        if bytes.len() <= max_bytes || kept.turns.len() <= 2 || weight == 0 {
+            return Some(Ok(NativeSession {
+                agent: agent.to_owned(),
+                session_id: ctx.session_id.clone(),
+                relative_path: writer.relative_path(ctx),
+                bytes,
+                turns: kept.turns.len(),
+                left_out,
+            }));
+        }
+        // What the bytes allow, in weight, with a margin.
+        let budget = (weight as f64 * max_bytes as f64 / bytes.len() as f64 * 0.9) as usize;
+        (kept, left_out) = whole.clone().fit(budget);
+    }
+    Some(Err("the conversation does not fit in a session".to_owned()))
+}
+
+/// Turns a converted session left out, as a Markdown file the agent can
+/// read: each message whole, each tool call with its input and result.
+pub fn left_out_markdown(turns: &[Turn], source: &str) -> String {
+    let mut out = format!(
+        "# The start of this conversation\n\nThe oldest {} messages of the conversation, from {source}, which did not fit in the session. Their tool calls already ran: history, not commands.\n",
+        turns.len()
+    );
+    for turn in turns {
+        match turn {
+            Turn::User { text, images, .. } => {
+                out.push_str("\n## User\n\n");
+                out.push_str(text);
+                out.push('\n');
+                if !images.is_empty() {
+                    out.push_str(&format!("\n({} image(s) attached)\n", images.len()));
+                }
+            }
+            Turn::Assistant { text, calls, .. } => {
+                out.push_str("\n## Assistant\n\n");
+                if !text.is_empty() {
+                    out.push_str(text);
+                    out.push('\n');
+                }
+                for call in calls {
+                    out.push_str(&format!(
+                        "\n### Tool call {} ({}){}\n\nInput:\n\n```json\n{}\n```\n\nResult:\n\n````text\n{}\n````\n",
+                        call.name,
+                        call.id,
+                        if call.is_error { ", failed" } else { "" },
+                        call.arguments,
+                        call.output
+                    ));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// `existing`, an earlier session of `agent`'s own that the conversation
+/// returns to, with `since` (what was said after it was left) after its
+/// last message: the file's new bytes and the turns added; None when
+/// Roamgate has no writer for it.
+pub fn append(
+    agent: &str,
+    existing: &[u8],
+    since: Transcript,
+    ctx: &WriteContext,
+) -> Option<Result<(Vec<u8>, usize), String>> {
+    let writer = writer(agent)?;
+    let since = since.normalized();
+    Some(
+        writer
+            .append(existing, &since, ctx)
+            .map(|bytes| (bytes, since.turns.len())),
+    )
 }
 
 /// A UUID (version 4's shape) made from `seed` and `n`: the ids a written
