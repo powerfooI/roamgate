@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -144,6 +145,54 @@ test("task receipts persist while optional metadata reads are pending", async ()
     expect(inbox.list(() => 1)).toEqual(afterRestart);
   } finally {
     inbox.close();
+    rmSync(directory, { force: true, recursive: true });
+  }
+});
+
+test("read state migrates existing receipts and is shared across inbox clients", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "roamgate-inbox-"));
+  const path = join(directory, "inbox.sqlite");
+  let now = 30 * 60 * 60 * 1_000;
+  const first = createTaskInbox(
+    () => path,
+    () => now,
+  );
+  const second = createTaskInbox(
+    () => path,
+    () => now,
+  );
+  const source = {
+    connectionId: "alpha",
+    fingerprint: "host-a",
+    connectionLabel: "Alpha",
+  };
+  try {
+    await first.add({ agent: "Codex", kind: "completed" }, source, now);
+    first.close();
+    using legacy = new Database(path);
+    legacy.exec("ALTER TABLE events DROP COLUMN isRead");
+
+    expect(second.unreadCount()).toBe(1);
+    const [entry] = first.list(() => undefined);
+    expect(entry).toMatchObject({ read: false, target: null });
+    first.markRead(entry!.id);
+    second.markRead(entry!.id);
+    expect(second.unreadCount()).toBe(0);
+    expect(second.list(() => undefined)).toEqual([{ ...entry!, read: true }]);
+
+    await second.add({ agent: "Codex", kind: "blocked" }, source, now);
+    first.close();
+    expect(first.unreadCount()).toBe(1);
+    expect(first.list(() => undefined).map(({ read }) => read)).toEqual([
+      false,
+      true,
+    ]);
+    now += 24 * 60 * 60 * 1_000;
+    expect(second.unreadCount()).toBe(0);
+    expect(second.list(() => undefined)).toEqual([]);
+  } finally {
+    first.close();
+    second.close();
     rmSync(directory, { force: true, recursive: true });
   }
 });
