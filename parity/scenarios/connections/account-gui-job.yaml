@@ -1,0 +1,22 @@
+name: the macOS account helper runs directly inside its launchd job
+family: agent_profile
+platforms: [macos]
+server:
+  start: false
+  herdr: false
+  files:
+    "${ROOT}/bin/launchctl":
+      mode: "0755"
+      text: |
+        #!/bin/sh
+        [ "$1" = print ]
+steps:
+  # A GUI session is available, but the fake refuses to bootstrap a job.
+  - cli: [node, accounts]
+    stdin: "{}"
+    expect: { exit: 1, stderr_contains: [launchctl bootstrap] }
+  # launchd sets this on the child to keep it from starting another job.
+  - cli: [node, accounts]
+    env: { ROAMGATE_ACCOUNTS_GUI_JOB: "1" }
+    stdin: "{}"
+    expect: { exit: 0, stdout_json: { platform: macos, accounts: [], own: [] } }

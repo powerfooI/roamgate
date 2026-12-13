@@ -491,6 +491,7 @@ scripts/brand-assets.test.ts	brand icons and sharing images have the declared di
 scripts/brand-assets.test.ts	legacy public image URLs serve Roamgate artwork too	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/check-release-assets.test.js	publishes exactly the seven Roamgate targets and no legacy discovery paths	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/check-release-assets.test.js	rejects missing or wrong-version assets	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/check-release-assets.test.js	checks alpha assets with their full tag version	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/check-release-assets.test.js	the publish workflow enforces the boundary and installs only Roamgate	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/check-web-assets.test.js	counts transitive eager JS/CSS once, without charging lazy features	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/check-web-assets.test.js	keeps grammar groups out of unrelated feature dependency graphs	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
@@ -583,6 +584,7 @@ scripts/prepare-release.test.ts	replaces only the version line and preserves the
 scripts/prepare-release.test.ts	rejects an unexpected current version#2	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/prepare-release.test.ts	supports patch, minor, and major keywords	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/prepare-release.test.ts	accepts an explicit version greater than the current one	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/prepare-release.test.ts	prepares a new alpha and advances an existing alpha numerically	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/prepare-release.test.ts	rejects versions that are not greater than the current one	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/prepare-release.test.ts	rejects malformed input	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/prepare-release.test.ts	reads and replaces only [workspace.package]'s version	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
