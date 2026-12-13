@@ -572,9 +572,50 @@ pub fn maki_last_meta(records: &[Obj]) -> Option<&Obj> {
 
 /// The title maki gave a session (its last meta's).
 pub fn maki_session_title(records: &[Obj]) -> Option<String> {
-    maki_last_meta(records)
-        .and_then(|meta| js::truthy(js::trim(sv(meta.get("title")))))
-        .map(str::to_owned)
+    let title =
+        maki_last_meta(records).and_then(|meta| js::truthy(js::trim(sv(meta.get("title")))))?;
+    let prefix = title.trim_end_matches('\u{2026}').trim_end_matches("...");
+    let prompt = records
+        .iter()
+        .filter(|record| sv(record.get("t")) == "msg")
+        .filter_map(|record| record.get("d").and_then(Value::as_object))
+        .filter(|message| sv(message.get("role")) == "user")
+        .map(|message| crate::utils::text_from_content(message.get("content")))
+        .find(|text| !js::trim(text).is_empty());
+    prompt
+        .filter(|text| js::collapse_space(js::trim(text), " ").starts_with(prefix))
+        .and_then(|text| maki_injected_title(&text))
+        .or_else(|| maki_injected_title(title))
+        .or_else(|| Some(title.to_owned()))
+}
+
+fn maki_injected_title(text: &str) -> Option<String> {
+    static PASTED: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^\s*<pasted_content[^>]*>\s*").unwrap());
+    static WORK: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"^\[Roamgate work item [0-9a-f]{8} "([^\n]+)" \([^\n]*\)\]"#).unwrap()
+    });
+    static COMMENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^  (\S[^\n]*)").unwrap());
+    let text = PASTED.replace(js::trim(text), "");
+    if let Some(item) = WORK.captures(&text) {
+        return js::truthy(js::trim(&item[1])).map(str::to_owned);
+    }
+    if text.starts_with("[Roamgate chat comment]") {
+        return Some(
+            COMMENT
+                .captures(&text)
+                .map(|comment| js::head16(js::trim(&comment[1]), 80))
+                .unwrap_or_else(|| "Chat comment".into()),
+        );
+    }
+    let parsed = crate::shared::injected::parse_injected_message(&text)?;
+    let notice = parsed.notices.first()?;
+    let body = js::collapse_space(js::trim(&notice.body), " ");
+    Some(if body.is_empty() {
+        notice.label.clone()
+    } else {
+        js::head16(&body, 80)
+    })
 }
 
 #[cfg(test)]

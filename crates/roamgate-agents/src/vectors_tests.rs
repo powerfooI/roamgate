@@ -322,6 +322,10 @@ impl Runner {
                 &text_arg(call, 0),
                 &text_arg(call, 1),
             )),
+            "maki-session.sessionTitle" => opt(crate::maki::maki_session_title(&objects(&values(
+                &arg(call, 0),
+            )))
+            .map(Value::String)),
             "session-title.parseSessionTitle" => {
                 opt(title::parse_session_title(&objects(&values(&arg(call, 0)))).map(Value::String))
             }
@@ -615,6 +619,7 @@ vector_test!(session_artifacts_vectors, "session-artifacts");
 vector_test!(session_commands_vectors, "session-commands");
 vector_test!(session_compaction_vectors, "session-compaction");
 vector_test!(session_title_vectors, "session-title");
+vector_test!(maki_session_title_vectors, "maki-session-title");
 vector_test!(token_usage_vectors, "token-usage");
 vector_test!(muse_session_vectors, "muse-session");
 vector_test!(grok_session_vectors, "grok-session");

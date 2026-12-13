@@ -1,0 +1,396 @@
+{
+  "description": "Maki session title extraction. Replayed by roamgate-agents::vectors_tests::maki_session_title_vectors.",
+  "modules": {
+    "maki-session": "crates/roamgate-agents/src/maki.rs"
+  },
+  "cases": [
+    {
+      "name": "missing or blank titles remain absent",
+      "calls": [
+        {
+          "fn": "maki-session.sessionTitle",
+          "args": [[]],
+          "result": null
+        }
+      ]
+    },
+    {
+      "name": "blank last meta does not revive an old title",
+      "calls": [
+        {
+          "fn": "maki-session.sessionTitle",
+          "args": [
+            [
+              {
+                "t": "meta",
+                "title": "Old"
+              },
+              {
+                "t": "meta",
+                "title": " "
+              }
+            ]
+          ],
+          "result": null
+        }
+      ]
+    },
+    {
+      "name": "latest ordinary title is trimmed",
+      "calls": [
+        {
+          "fn": "maki-session.sessionTitle",
+          "args": [
+            [
+              {
+                "t": "meta",
+                "title": "Old"
+              },
+              {
+                "t": "msg",
+                "d": {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Hello"
+                    }
+                  ]
+                }
+              },
+              {
+                "t": "meta",
+                "title": "  Named session  "
+              }
+            ]
+          ],
+          "result": "Named session"
+        }
+      ]
+    },
+    {
+      "name": "complete work delivery title without prompt",
+      "calls": [
+        {
+          "fn": "maki-session.sessionTitle",
+          "args": [
+            [
+              {
+                "t": "meta",
+                "title": "[Roamgate work item 21a7b678 \"Full support for the maki agent (as for Claude and agy)\" (yours, needs triage)]\n- [1234abcd] on the item:\n  Please implement this.\n\nAnswer in the thread."
+              }
+            ]
+          ],
+          "result": "Full support for the maki agent (as for Claude and agy)"
+        }
+      ]
+    },
+    {
+      "name": "truncated automatic title recovers full work title from first user prompt",
+      "calls": [
+        {
+          "fn": "maki-session.sessionTitle",
+          "args": [
+            [
+              {
+                "t": "msg",
+                "d": {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "[Roamgate work item 21a7b678 \"Full support for the maki agent (as for Claude and agy)\" (yours, needs triage)]\n- [1234abcd] on the item:\n  Please implement this.\n\nAnswer in the thread."
+                    }
+                  ]
+                }
+              },
+              {
+                "t": "meta",
+                "title": "[Roamgate work item 21a7b678 \"Full support for the maki"
+              }
+            ]
+          ],
+          "result": "Full support for the maki agent (as for Claude and agy)"
+        }
+      ]
+    },
+    {
+      "name": "ellipsis after a truncated title is not part of the item title",
+      "calls": [
+        {
+          "fn": "maki-session.sessionTitle",
+          "args": [
+            [
+              {
+                "t": "msg",
+                "d": {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "[Roamgate work item 21a7b678 \"Full support for the maki agent (as for Claude and agy)\" (yours, needs triage)]\n- [1234abcd] on the item:\n  Please implement this.\n\nAnswer in the thread."
+                    }
+                  ]
+                }
+              },
+              {
+                "t": "meta",
+                "title": "[Roamgate work item 21a7b678 \"Full support for the maki\u2026"
+              }
+            ]
+          ],
+          "result": "Full support for the maki agent (as for Claude and agy)"
+        }
+      ]
+    },
+    {
+      "name": "three-dot ellipsis also recovers the item title",
+      "calls": [
+        {
+          "fn": "maki-session.sessionTitle",
+          "args": [
+            [
+              {
+                "t": "msg",
+                "d": {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "[Roamgate work item 21a7b678 \"Full support for the maki agent (as for Claude and agy)\" (yours, needs triage)]\n- [1234abcd] on the item:\n  Please implement this.\n\nAnswer in the thread."
+                    }
+                  ]
+                }
+              },
+              {
+                "t": "meta",
+                "title": "[Roamgate work item 21a7b678 \"Full support for the maki..."
+              }
+            ]
+          ],
+          "result": "Full support for the maki agent (as for Claude and agy)"
+        }
+      ]
+    },
+    {
+      "name": "renaming an injected session is preserved",
+      "calls": [
+        {
+          "fn": "maki-session.sessionTitle",
+          "args": [
+            [
+              {
+                "t": "msg",
+                "d": {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "[Roamgate work item 21a7b678 \"Full support for the maki agent (as for Claude and agy)\" (yours, needs triage)]\n- [1234abcd] on the item:\n  Please implement this.\n\nAnswer in the thread."
+                    }
+                  ]
+                }
+              },
+              {
+                "t": "meta",
+                "title": "Maki implementation"
+              }
+            ]
+          ],
+          "result": "Maki implementation"
+        }
+      ]
+    },
+    {
+      "name": "later work deliveries do not rename an ordinary session",
+      "calls": [
+        {
+          "fn": "maki-session.sessionTitle",
+          "args": [
+            [
+              {
+                "t": "msg",
+                "d": {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Hello"
+                    }
+                  ]
+                }
+              },
+              {
+                "t": "msg",
+                "d": {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "[Roamgate work item 21a7b678 \"Full support for the maki agent (as for Claude and agy)\" (yours, needs triage)]\n- [1234abcd] on the item:\n  Please implement this.\n\nAnswer in the thread."
+                    }
+                  ]
+                }
+              },
+              {
+                "t": "meta",
+                "title": "Hello"
+              }
+            ]
+          ],
+          "result": "Hello"
+        }
+      ]
+    },
+    {
+      "name": "quoted item names are preserved",
+      "calls": [
+        {
+          "fn": "maki-session.sessionTitle",
+          "args": [
+            [
+              {
+                "t": "msg",
+                "d": {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "[Roamgate work item 21a7b678 \"Support \"quoted\" titles\" (yours)]\n- [1234abcd] on the item:\n  Implement"
+                    }
+                  ]
+                }
+              },
+              {
+                "t": "meta",
+                "title": "[Roamgate work item 21a7b678 \"Support \"q"
+              }
+            ]
+          ],
+          "result": "Support \"quoted\" titles"
+        }
+      ]
+    },
+    {
+      "name": "pasted delivery wrappers are removed",
+      "calls": [
+        {
+          "fn": "maki-session.sessionTitle",
+          "args": [
+            [
+              {
+                "t": "msg",
+                "d": {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "<pasted_content>\n[Roamgate work item 21a7b678 \"Full support for the maki agent (as for Claude and agy)\" (yours, needs triage)]\n- [1234abcd] on the item:\n  Please implement this.\n\nAnswer in the thread.\n</pasted_content>"
+                    }
+                  ]
+                }
+              },
+              {
+                "t": "meta",
+                "title": "<pasted_content> [Roamgate work item 21a7b678"
+              }
+            ]
+          ],
+          "result": "Full support for the maki agent (as for Claude and agy)"
+        }
+      ]
+    },
+    {
+      "name": "chat comments use comment text rather than thread identifiers",
+      "calls": [
+        {
+          "fn": "maki-session.sessionTitle",
+          "args": [
+            [
+              {
+                "t": "msg",
+                "d": {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "[Roamgate chat comment]\n- [1234abcd] on your message:\n  Why does the mobile title hide the task?\n\nAnswer in each thread."
+                    }
+                  ]
+                }
+              },
+              {
+                "t": "meta",
+                "title": "[Roamgate chat comment] - [1234abcd]"
+              }
+            ]
+          ],
+          "result": "Why does the mobile title hide the task?"
+        }
+      ]
+    },
+    {
+      "name": "agent messages reuse injected notice parsing",
+      "calls": [
+        {
+          "fn": "maki-session.sessionTitle",
+          "args": [
+            [
+              {
+                "t": "msg",
+                "d": {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Another agent session sent you a message through Roamgate:\n<roamgate-agent-message from=\"local/p1\" from-name=\"Builder\">\nCheck the mobile session title.\n</roamgate-agent-message>"
+                    }
+                  ]
+                }
+              },
+              {
+                "t": "meta",
+                "title": "Another agent session sent you a message through Roamgate:"
+              }
+            ]
+          ],
+          "result": "Check the mobile session title."
+        }
+      ]
+    },
+    {
+      "name": "empty agent messages use the parsed sender label",
+      "calls": [
+        {
+          "fn": "maki-session.sessionTitle",
+          "args": [
+            [
+              {
+                "t": "meta",
+                "title": "<roamgate-agent-message from=\"local/p1\" from-name=\"Builder\"></roamgate-agent-message>"
+              }
+            ]
+          ],
+          "result": "From Builder"
+        }
+      ]
+    },
+    {
+      "name": "malformed delivery headers are left alone",
+      "calls": [
+        {
+          "fn": "maki-session.sessionTitle",
+          "args": [
+            [
+              {
+                "t": "meta",
+                "title": "[Roamgate work item not-an-id \"Task\" (yours)]"
+              }
+            ]
+          ],
+          "result": "[Roamgate work item not-an-id \"Task\" (yours)]"
+        }
+      ]
+    }
+  ]
+}
