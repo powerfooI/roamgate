@@ -391,6 +391,10 @@ impl ModelDriver for AcpModels {
             Ok(resolved)
         })
     }
+
+    fn lists_own(&self) -> bool {
+        self.lists
+    }
 }
 
 /// The `model` configuration option of an ACP answer (`configOptions`):
@@ -426,6 +430,24 @@ pub fn config_model(result: &Obj) -> Option<(String, Vec<Value>)> {
         })
         .unwrap_or_default();
     Some((current, offered))
+}
+
+/// A control request's JSON-RPC error as the user reads it: its message,
+/// and what its `data` says (maki's "Invalid params" says why in it).
+fn control_error_text(error: &Obj) -> String {
+    let message = js::trim(js::sv(error.get("message")));
+    let detail = match error.get("data") {
+        Some(Value::String(text)) => js::trim(text),
+        Some(Value::Object(data)) => js::trim(js::sv(data.get("message"))),
+        _ => "",
+    };
+    match (message.is_empty(), detail.is_empty()) {
+        (true, true) => "ACP error".to_owned(),
+        (true, false) => detail.to_owned(),
+        (false, true) => message.to_owned(),
+        (false, false) if message.contains(detail) => message.to_owned(),
+        (false, false) => format!("{message}: {detail}"),
+    }
 }
 
 fn line(value: Value) -> String {
@@ -572,6 +594,18 @@ pub struct AcpCodec<F: AcpFlavor> {
     /// `initialize` said the agent takes its subagents' messages
     /// ([`AcpFlavor::NAMESPACE`]).
     task_control: bool,
+    /// Control requests (kind, params, id) asked before the session is
+    /// open: the agent knows no session yet (maki answers "Resource not
+    /// found"), so they go once it is.
+    deferred_requests: Vec<(String, Object, String)>,
+}
+
+/// The control requests that name the session, held until it is open.
+fn needs_session(kind: &str) -> bool {
+    matches!(
+        kind,
+        "set_model" | "list_models" | "task_send" | "task_state" | "task_stop"
+    )
 }
 
 /// Whether `initialize`'s answer offers the subagent control extension of
@@ -774,6 +808,11 @@ impl<F: AcpFlavor> AcpCodec<F> {
         }
         self.session_ready = true;
         self.flush_buffered_prompts();
+        for (kind, params, request_id) in std::mem::take(&mut self.deferred_requests) {
+            if let Some(lines) = self.request(&kind, &params, &request_id) {
+                self.pending_out.extend(lines);
+            }
+        }
         let mut init = obj! {
             "kind" => "init",
             "session_id" => self.session_id.as_str(),
@@ -1056,6 +1095,7 @@ impl<F: AcpFlavor> DriverCodec for AcpCodec<F> {
         self.cwd = cwd.to_owned();
         self.initialized = false;
         self.session_ready = false;
+        self.deferred_requests.clear();
         vec![line(json!({
             "jsonrpc": "2.0",
             "id": INIT_REQUEST_ID,
@@ -1268,14 +1308,7 @@ impl<F: AcpFlavor> DriverCodec for AcpCodec<F> {
         }
 
         // Control request responses (e.g. session/set_model).
-        let err_msg = error.map(|err| {
-            let m = js::sv(err.get("message"));
-            if m.is_empty() {
-                "ACP error".to_owned()
-            } else {
-                m.to_owned()
-            }
-        });
+        let err_msg = error.map(control_error_text);
         let mut resp = result.cloned();
         // A refusal's JSON-RPC code, for who tells one apart (maki's
         // -32002 for a subagent it has not heard from yet).
@@ -1500,6 +1533,11 @@ impl<F: AcpFlavor> DriverCodec for AcpCodec<F> {
     }
 
     fn request(&mut self, kind: &str, params: &Object, request_id: &str) -> Option<Vec<String>> {
+        if !self.session_ready && needs_session(kind) {
+            self.deferred_requests
+                .push((kind.to_owned(), params.clone(), request_id.to_owned()));
+            return Some(Vec::new());
+        }
         match kind {
             "set_model" => {
                 let model = params.get("model").and_then(Value::as_str)?;

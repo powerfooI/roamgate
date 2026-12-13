@@ -2338,18 +2338,29 @@ impl ConversationSession {
     }
 
     /// The models the running process offers (/model's picker); None when
-    /// none runs or it cannot say.
+    /// none runs or it cannot say. An agent that names its own models
+    /// ([`crate::driver::ModelDriver::lists_own`]) is started to ask it, and answers once
+    /// its session is open.
     pub async fn list_models(&self) -> Option<Vec<Value>> {
         let driver = self.o().driver.clone();
         let models = driver.models()?;
-        let child = self.with(|st, _| {
-            if st.ending || st.stopping || st.disposed {
-                None
+        let running = self.with(|st, _| {
+            if st.ending || st.stopping || st.disposed || st.rewinding {
+                Err(())
             } else {
-                st.proc.clone()
+                Ok(st.proc.clone())
             }
-        })?;
-        let context = self.context(child, self.o().rewind_wait_ms.min(5000));
+        });
+        let (child, wait_ms) = match running {
+            Err(()) => return None,
+            Ok(Some(child)) => (child, self.o().rewind_wait_ms.min(5000)),
+            Ok(None) if models.lists_own() => {
+                let child = self.ensure_process(false).await.ok()??;
+                (child, self.o().rewind_wait_ms)
+            }
+            Ok(None) => return None,
+        };
+        let context = self.context(child, wait_ms);
         models.list(&context).await
     }
 

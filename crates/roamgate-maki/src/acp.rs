@@ -370,6 +370,54 @@ mod tests {
     }
 
     #[test]
+    fn a_model_switch_asked_while_the_session_loads_goes_once_it_is_open() {
+        let mut codec = MakiAcpCodec::default();
+        codec.on_start("ChvKEvuSHHGgTLWM5Ku7w", "/w");
+        codec.line(&rpc("roamgate-acp-init", INIT));
+        assert!(codec.pending_writes()[0].contains(r#""method":"session/load""#));
+        // Maki knows no session yet: nothing is written now.
+        let mut params = roamgate_conversation::driver::Object::new();
+        params.insert("model".into(), json!("proxy/gpt-6.3-astra"));
+        assert_eq!(codec.request("set_model", &params, "r-1"), Some(Vec::new()));
+        assert_eq!(
+            codec.request("list_models", &Default::default(), "r-2"),
+            Some(Vec::new())
+        );
+        assert!(codec.pending_writes().is_empty());
+        codec.line(&rpc(
+            "roamgate-acp-load",
+            &READY.replace(r#""sessionId":"s-1","#, ""),
+        ));
+        let sent: Vec<Value> = codec
+            .pending_writes()
+            .iter()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .filter(|line: &Value| line["method"] == "session/set_config_option")
+            .collect();
+        assert_eq!(sent.len(), 2);
+        assert_eq!(sent[0]["id"], "r-1");
+        assert_eq!(sent[0]["params"]["sessionId"], "ChvKEvuSHHGgTLWM5Ku7w");
+        assert_eq!(sent[0]["params"]["value"], "proxy/gpt-6.3-astra");
+        assert_eq!(sent[1]["id"], "r-2");
+    }
+
+    #[test]
+    fn a_refused_switch_says_why_maki_refused_it() {
+        let mut codec = running();
+        let mut params = roamgate_conversation::driver::Object::new();
+        params.insert("model".into(), json!("gpt-6.3-astra"));
+        codec.request("set_model", &params, "r-1").unwrap();
+        let answer = codec.line(
+            r#"{"jsonrpc":"2.0","id":"r-1","error":{"code":-32602,"message":"Invalid params","data":"model must be in 'provider/model' format"}}"#,
+        );
+        assert_eq!(answer[0]["kind"], "control_response");
+        assert_eq!(
+            answer[0]["error"],
+            "Invalid params: model must be in 'provider/model' format"
+        );
+    }
+
+    #[test]
     fn a_stored_session_is_loaded_and_what_maki_writes_back_is_not_a_turn() {
         let mut codec = MakiAcpCodec::default();
         codec.on_start("ChvKEvuSHHGgTLWM5Ku7w", "/w");

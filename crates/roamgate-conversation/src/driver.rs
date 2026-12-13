@@ -408,6 +408,12 @@ pub trait ModelDriver: Send + Sync {
     /// when it cannot say.
     fn list<'a>(&'a self, context: &'a dyn ModelContext) -> BoxFuture<'a, Option<Vec<Value>>>;
     fn set<'a>(&'a self, context: &'a dyn ModelContext, model: &'a str) -> BoxFuture<'a, ModelSet>;
+    /// Whether the agent names its own models (maki's `provider/model`,
+    /// Codex's): the profile's (Claude's) are then never offered, as it
+    /// cannot run them.
+    fn lists_own(&self) -> bool {
+        false
+    }
 }
 
 pub trait McpDriver: Send + Sync {

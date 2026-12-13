@@ -3305,7 +3305,16 @@ starts.
 picker rows: aliases, the default, a gateway's custom slots, with the model
 id each stands for) briefly, and adds the models the session's profile
 offers that no row covers (`profileModels`: a gateway's `/v1/models`, else
-Claude's aliases); nothing is started for it. `agent_chat.model` (and a
+Claude's aliases); nothing is started for it. An agent that names its own
+models (maki's `provider/model` configuration option) is started to be
+asked, and offers only its own: the profile's are never offered to it, as
+it cannot run them, and a list it does not give is an error the picker
+shows. An ACP agent knows no session until its `session/new` or
+`session/load` is answered (a long session takes a while to load), so a
+control request asked before (a model's switch or list, a subagent's
+message) waits in the codec and goes once the session is open; an ACP
+refusal says its `data` too (maki's "Invalid params: model must be in
+'provider/model' format"). `agent_chat.model` (and a
 `/model <name>` sent as a message) starts the child if none runs and sends
 `set_model`, which applies from the next turn and answers the model id it
 runs then, or Claude Code's refusal. A switch writes nothing to the

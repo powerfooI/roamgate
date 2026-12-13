@@ -2655,20 +2655,32 @@ impl ConversationService {
             return Err(not_owned_reason(&lease));
         };
         let protocol = inner.driver_of(pane_id).protocol;
-        if protocol.models().is_none() {
+        let Some(model_driver) = protocol.models() else {
             return Err(format!("{} cannot switch models", protocol.display_name()));
-        }
-        let session = inner.session(pane_id);
+        };
+        // The profile's models are Claude's: an agent that names its own
+        // (maki's `provider/model`) is asked, started if need be, and
+        // offers only those, as it cannot run the profile's.
+        let lists_own = model_driver.lists_own();
+        let session = if lists_own {
+            inner.session_for(pane_id).ok()
+        } else {
+            inner.session(pane_id)
+        };
         let session_id = lease_str(&lease, "session_id").unwrap_or("").to_owned();
-        let known = session.as_ref().and_then(|session| session.model());
         let agent = match &session {
             Some(session) => session.list_models().await,
             None => None,
         };
-        // The profile's models are Claude's: an agent that lists its own
-        // (maki's configuration option) offers only those.
-        let own_list =
-            protocol.agent() != "claude" && agent.as_ref().is_some_and(|a| !a.is_empty());
+        let known = session.as_ref().and_then(|session| session.model());
+        let own_list = lists_own
+            || (protocol.agent() != "claude" && agent.as_ref().is_some_and(|a| !a.is_empty()));
+        if lists_own && agent.as_ref().is_none_or(Vec::is_empty) {
+            return Err(format!(
+                "{} did not list its models; try again once it has started",
+                protocol.display_name()
+            ));
+        }
         let offered = match &inner.options.models {
             Some(models) if !own_list => Some((models.offered)(session_id.clone()).await),
             _ => None,

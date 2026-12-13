@@ -14,7 +14,10 @@
 //! with `{"stopReason": "end_turn"}` (or `"cancelled"` after a cancel).
 //! `session/set_model` and `session/set_mode` answer `{}`;
 //! `session/set_config_option` sets the model and answers the `model`
-//! option. With `modes` (a list of mode ids), a session starts in the
+//! option; as maki's, it answers -32002 (`Resource not found`) for a
+//! session it has not opened (one asked before `session/new` or
+//! `session/load` is answered) and -32602 (`Invalid params`, the reason in
+//! `data`) for a model that is not `provider/model`. With `modes` (a list of mode ids), a session starts in the
 //! first, `session/new` and `session/resume` say so (`modes:
 //! {currentModeId, availableModes}`), and a `session/set_mode` to one of
 //! them changes it. The model is the script's `model` (else the
@@ -28,6 +31,10 @@
 //! (lines, after `{{session_id}}` is filled in): the conversation the
 //! agent writes back when it opens an existing one: after its answer to
 //! `session/resume`, before its answer to `session/load`.
+//! `load_ms: n`: `session/load` takes n ms, as maki's of a long session
+//! does; what comes meanwhile waits for it, but a
+//! `session/set_config_option`, which maki answers while it loads, is
+//! refused as not found.
 //! `refuse_load: true`: `session/load` and `session/resume` answer that
 //! the session is not found (an agent that cannot read a session).
 //! `{{session_history}}`: the messages of the session it opened, read
@@ -193,6 +200,7 @@ pub fn serve(script: &Script, flavor: &Flavor) -> i32 {
     });
     let mut out = std::io::stdout().lock();
     let mut session = fresh.clone();
+    let mut opened = false;
     let mut waiting: VecDeque<Value> = VecDeque::new();
     let mut next = 0;
     let mut servers = Value::Array(Vec::new());
@@ -218,6 +226,7 @@ pub fn serve(script: &Script, flavor: &Flavor) -> i32 {
                     .cloned()
                     .unwrap_or(Value::Null);
                 session = fresh.clone();
+                opened = true;
                 mode = modes.first().cloned().unwrap_or_default();
                 answer(&mut out, &id, ready(&session, &mode, &model));
             }
@@ -245,8 +254,33 @@ pub fn serve(script: &Script, flavor: &Flavor) -> i32 {
                     .and_then(Value::as_str)
                     .unwrap_or(&fresh)
                     .to_owned();
+                opened = true;
                 mode = modes.first().cloned().unwrap_or_default();
                 let load = method == "session/load";
+                let load_ms = script.extra.get("load_ms").and_then(Value::as_u64);
+                if let Some(load_ms) = load_ms.filter(|_| load) {
+                    let deadline = std::time::Instant::now() + Duration::from_millis(load_ms);
+                    while let Some(left) =
+                        deadline.checked_duration_since(std::time::Instant::now())
+                    {
+                        let early = match lines.recv_timeout(left) {
+                            Ok(early) => early,
+                            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+                            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                        };
+                        if early.get("method").and_then(Value::as_str)
+                            == Some("session/set_config_option")
+                        {
+                            let early_id = early.get("id").cloned().unwrap_or(Value::Null);
+                            write(
+                                &mut out,
+                                &json!({"jsonrpc": "2.0", "id": early_id, "error": {"code": -32002, "message": "Resource not found"}}),
+                            );
+                        } else {
+                            waiting.push_back(early);
+                        }
+                    }
+                }
                 if !load {
                     answer(&mut out, &id, ready(&session, &mode, &model));
                 }
@@ -268,6 +302,27 @@ pub fn serve(script: &Script, flavor: &Flavor) -> i32 {
                 answer(&mut out, &id, json!({}));
             }
             Some("session/set_model") => answer(&mut out, &id, json!({})),
+            Some("session/set_config_option")
+                if !opened
+                    || message.pointer("/params/sessionId").and_then(Value::as_str)
+                        != Some(session.as_str()) =>
+            {
+                write(
+                    &mut out,
+                    &json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32002, "message": "Resource not found"}}),
+                );
+            }
+            Some("session/set_config_option")
+                if message
+                    .pointer("/params/value")
+                    .and_then(Value::as_str)
+                    .is_some_and(|asked| !asked.contains('/')) =>
+            {
+                write(
+                    &mut out,
+                    &json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32602, "message": "Invalid params", "data": "model must be in 'provider/model' format"}}),
+                );
+            }
             Some("session/set_config_option") => {
                 if let Some(asked) = message.pointer("/params/value").and_then(Value::as_str) {
                     model = asked.to_owned();

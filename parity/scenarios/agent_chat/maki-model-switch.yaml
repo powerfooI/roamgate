@@ -1,0 +1,80 @@
+name: a maki pane's /model lists and switches maki's own models, even before its process runs
+family: agent_chat
+description: >
+  Right after a maki TUI is taken over no maki acp runs yet. A switch then
+  starts it and goes once its session is open (maki knows no session
+  before session/load is answered, and refuses it as not found). /model
+  starts it to list maki's model option, and never offers the profile's
+  models, which maki cannot run. A model maki refuses says why (the
+  error's data), not only "Invalid params".
+platforms: [linux]
+server:
+  herdr:
+    workspaces: [{ workspace_id: w1, label: work }]
+    panes: [{ pane_id: p1, workspace_id: w1, cwd: "${ROOT}/work" }]
+    agents:
+      - pane_id: p1
+        agent: maki
+        agent_status: idle
+        cwd: "${ROOT}/work"
+    terminals:
+      p1:
+        {
+          program: maki,
+          args: [-m, igalia/kimi-k3, --no-jit],
+          screen: " [BUILD] igalia/kimi-k3\n",
+        }
+  files:
+    "${ROOT}/work/.keep": ""
+  fakes:
+    maki:
+      tui_session: ChvTuiSession000000001
+      model: igalia/kimi-k3
+      models: [igalia/kimi-k3, igalia/glm-5p2]
+      modes: [build, plan]
+      # maki takes a while to open a long session.
+      load_ms: 1500
+steps:
+  - login: {}
+  - connect: {}
+  - expect_log:
+      { contains: "agent socket listening key=@local", within_ms: 10000 }
+  - call: agent_chat.handover
+    id: handover
+    no_wait: true
+    params: { pane_id: p1, to: conversation }
+  - await: handover
+    advance_every: 200
+    within_ms: 30000
+    reply: { ok: true, owner: conversation, session_id: ChvTuiSession000000001 }
+  - call: agent_chat.subscribe
+    params: { pane_id: p1 }
+  # No process runs: the switch starts it and goes once the session is open.
+  - call: agent_chat.model
+    params: { pane_id: p1, model: igalia/glm-5p2 }
+    within_ms: 20000
+    reply: { ok: true, model: igalia/glm-5p2 }
+  - call: agent_chat.models
+    params: { pane_id: p1 }
+    within_ms: 20000
+    reply:
+      {
+        models:
+          [
+            { value: igalia/kimi-k3, label: igalia/kimi-k3 },
+            { value: igalia/glm-5p2, label: igalia/glm-5p2 },
+          ],
+        current: igalia/glm-5p2,
+        source: agent,
+      }
+  - call: agent_chat.model
+    params: { pane_id: p1, model: kimi-k3 }
+    within_ms: 20000
+    reply:
+      {
+        ok: false,
+        reason: "Invalid params: model must be in 'provider/model' format",
+      }
+  - call: agent_chat.unsubscribe
+    params: { pane_id: p1 }
+    reply: { ok: true, $exact: true }
