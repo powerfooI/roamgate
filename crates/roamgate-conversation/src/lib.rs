@@ -33,6 +33,7 @@ pub mod service;
 pub mod session;
 pub mod shared;
 pub mod shell;
+pub mod subagent_live;
 pub mod suspended;
 pub mod testing;
 pub mod time;

@@ -212,6 +212,14 @@ pub trait DriverCodec: Send {
     fn reviewed_mode(&self) -> Option<String> {
         None
     }
+    /// Whether the process takes messages for its subagents itself
+    /// (`request`'s `task_send`, `task_state` and `task_stop`, with
+    /// `task_id`, and `text` and `interrupt` for a message): None, the
+    /// protocol has no such thing; Some(false), this version of the agent
+    /// does not offer it.
+    fn task_control(&self) -> Option<bool> {
+        None
+    }
 }
 
 /// What a process's start tells its codec.

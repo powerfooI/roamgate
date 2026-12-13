@@ -1677,6 +1677,17 @@ impl Inner {
         result
     }
 
+    /// The pane's running conversation when its agent's protocol can take
+    /// its subagents' messages itself (maki's ACP task control), whether
+    /// or not this version of the agent offers it.
+    pub(crate) fn subagent_session(&self, pane_id: &str) -> Option<ConversationSession> {
+        if self.closed() || !self.owns(pane_id) {
+            return None;
+        }
+        self.session(pane_id)
+            .filter(|session| session.task_control().is_some())
+    }
+
     /// Resolves whether `pane_id` belongs to an AGY session (active lease,
     /// suspended entry, or Herdr `agent.get` fallback) and builds the AGY ACP
     /// launch configuration for a subagent of that pane.
@@ -2735,27 +2746,43 @@ impl ConversationService {
         value
     }
 
+    /// A direct message to a subagent of the pane's agent: to the
+    /// subagent of the pane's running conversation when its process takes
+    /// them itself (maki's task control), else to the AGY subagent runner
+    /// Roamgate starts for it.
     pub async fn send_task(&self, pane_id: &str, agent_id: &str, text: &str) -> Value {
         let inner = &self.inner;
         if inner.closed() {
             return json!({"ok": false, "error": "The connection is closing"});
         }
-        let launch = match inner.resolve_agy_subagent_launch(pane_id, agent_id).await {
-            Ok(Some(launch)) => launch,
-            Ok(None) => {
-                return json!({
-                    "ok": false,
-                    "error": "Direct subagent messaging is only supported for AGY sessions",
-                });
-            }
-            Err(error) => return json!({"ok": false, "error": error}),
+        let (agent, sent) = if let Some(session) = inner.subagent_session(pane_id) {
+            (
+                session.agent_name().to_owned(),
+                session.send_subagent(agent_id, text).await,
+            )
+        } else {
+            let launch = match inner.resolve_agy_subagent_launch(pane_id, agent_id).await {
+                Ok(Some(launch)) => launch,
+                Ok(None) => {
+                    return json!({
+                        "ok": false,
+                        "error": "Direct subagent messaging is only supported for AGY sessions and Maki conversations",
+                    });
+                }
+                Err(error) => return json!({"ok": false, "error": error}),
+            };
+            (
+                "AGY".to_owned(),
+                inner.agy_subagents.send(agent_id, text, launch).await,
+            )
         };
-        match inner.agy_subagents.send(agent_id, text, launch).await {
+        match sent {
             Ok(sent) => {
                 inner.log(
-                    "conversation agy subagent message dispatched",
+                    "conversation subagent message dispatched",
                     json!({
                         "pane": pane_id,
+                        "agent": agent,
                         "agent_id": agent_id,
                         "queued": sent.queued,
                         "queued_count": sent.queued_count,
@@ -2770,33 +2797,69 @@ impl ConversationService {
             }
             Err(error) => {
                 inner.log(
-                    "conversation agy subagent message failed",
-                    json!({"pane": pane_id, "agent_id": agent_id, "error": error}),
+                    "conversation subagent message failed",
+                    json!({"pane": pane_id, "agent": agent, "agent_id": agent_id, "error": error}),
                 );
                 json!({"ok": false, "error": error})
             }
         }
     }
 
-    pub fn task_state(&self, _pane_id: &str, agent_id: &str) -> Value {
-        let state = self.inner.agy_subagents.state(agent_id);
-        json!({
+    /// A subagent's live state ([`ConversationService::send_task`]'s).
+    /// A subagent the agent relays (maki's) also answers with what it
+    /// relayed of it, `entries`, its view's live part; its state is the
+    /// last the agent said, asked only when it said none.
+    pub async fn task_state(&self, pane_id: &str, agent_id: &str) -> Value {
+        let (state, entries) = match self.inner.subagent_session(pane_id) {
+            Some(session) => {
+                // Maki's answer is the state now (a message just sent
+                // waits in its inbox, which no notification says); what
+                // it relayed stands in when it cannot answer.
+                let (said, entries) = session.live_subagent(agent_id);
+                let state = match (session.subagent_state(agent_id).await, said) {
+                    (Ok(state), _) | (Err(_), Some(state)) => state,
+                    (Err(error), None) => return json!({"ok": false, "error": error}),
+                };
+                (state, entries)
+            }
+            None => (self.inner.agy_subagents.state(agent_id), Vec::new()),
+        };
+        let mut reply = json!({
             "ok": true,
             "active": state.active,
             "running": state.running,
             "queued": state.queued,
             "error": state.error,
-        })
+        });
+        if !entries.is_empty() {
+            reply["entries"] = Value::Array(entries);
+        }
+        reply
     }
 
     pub async fn stop_task(&self, pane_id: &str, task_id: &str) -> Value {
         let inner = &self.inner;
-        if !inner.closed() && inner.agy_subagents.stop(task_id) {
-            inner.log(
-                "conversation agy subagent stopped",
-                json!({"pane": pane_id, "task": task_id, "ok": true}),
-            );
-            return json!({"ok": true});
+        let stopped = if inner.closed() {
+            None
+        } else if inner.agy_subagents.stop(task_id) {
+            Some(("AGY".to_owned(), Ok(())))
+        } else if let Some(session) = inner.subagent_session(pane_id) {
+            let agent = session.agent_name().to_owned();
+            Some((agent, session.stop_subagent(task_id).await))
+        } else {
+            None
+        };
+        if let Some((agent, result)) = stopped {
+            let mut fields =
+                json!({"pane": pane_id, "agent": agent, "task": task_id, "ok": result.is_ok()});
+            if let Err(reason) = &result {
+                fields["reason"] = json!(reason);
+            }
+            inner.log("conversation subagent stopped", fields);
+            return match result {
+                Ok(()) => json!({"ok": true}),
+                Err(reason) => fail(reason),
+            };
         }
         let session = inner.session(pane_id);
         let Some(session) = session.filter(|_| !inner.closed() && inner.owns(pane_id)) else {

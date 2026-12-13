@@ -345,7 +345,7 @@ async fn rejects_non_agy_panes_for_both_lease_and_herdr_fallback() {
         res,
         json!({
             "ok": false,
-            "error": "Direct subagent messaging is only supported for AGY sessions",
+            "error": "Direct subagent messaging is only supported for AGY sessions and Maki conversations",
         })
     );
 
@@ -363,7 +363,7 @@ async fn rejects_non_agy_panes_for_both_lease_and_herdr_fallback() {
         res,
         json!({
             "ok": false,
-            "error": "Direct subagent messaging is only supported for AGY sessions",
+            "error": "Direct subagent messaging is only supported for AGY sessions and Maki conversations",
         })
     );
 
@@ -389,7 +389,7 @@ async fn rejects_non_agy_panes_for_both_lease_and_herdr_fallback() {
             res,
             json!({
                 "ok": false,
-                "error": "Direct subagent messaging is only supported for AGY sessions",
+                "error": "Direct subagent messaging is only supported for AGY sessions and Maki conversations",
             }),
             "agent={other}"
         );
@@ -592,12 +592,12 @@ async fn service_dispose_shuts_down_active_subagent_runners() {
     .await
     .unwrap();
     assert_eq!(res["ok"], json!(true));
-    assert!(env.service.task_state(PANE, "sub-dispose")["active"] == json!(true));
+    assert!(env.service.task_state(PANE, "sub-dispose").await["active"] == json!(true));
 
     env.service.dispose();
     settle().await;
     assert_eq!(
-        env.service.task_state(PANE, "sub-dispose"),
+        env.service.task_state(PANE, "sub-dispose").await,
         json!({"ok": true, "active": false, "running": false, "queued": 0, "error": null})
     );
     assert!(env.acp.killed.load(Ordering::SeqCst) >= 1);

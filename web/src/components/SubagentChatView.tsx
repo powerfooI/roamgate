@@ -71,6 +71,21 @@ function countMatchingUserEntries(
   return count;
 }
 
+/**
+ * The relayed entries (`agent_chat.task.state`'s, Maki's) the stored
+ * transcript does not show yet, by their words.
+ */
+export function unstoredLiveEntries(
+  live: readonly HistoryEntry[] | undefined,
+  stored: readonly HistoryEntry[],
+): HistoryEntry[] {
+  if (!live?.length) return [];
+  const key = (entry: HistoryEntry) =>
+    `${entry.role}\n${entry.kind}\n${entry.text.trim()}`;
+  const shown = new Set(stored.map(key));
+  return live.filter((entry) => !shown.has(key(entry)));
+}
+
 function reconcilePendingMessages(
   pending: readonly PendingSubagentMessage[],
   entries: readonly HistoryEntry[],
@@ -114,7 +129,9 @@ const noopOpenEntry = () => {};
 /**
  * Lightweight virtual chat view for a single subagent scoped to its parent
  * session. Renders the full `AgentHistoryChat` timeline, polls live updates,
- * and provides a direct messaging composer for AGY subagents.
+ * and provides a direct messaging composer for the subagents that take
+ * messages: AGY's (Roamgate runs them), and Maki's when its process offers
+ * task control (`agent_chat.task.state` answers for them).
  */
 export function SubagentChatView({
   pane,
@@ -135,9 +152,13 @@ export function SubagentChatView({
   const client = useConnectionClient();
 
   const effectiveAgent = agent ?? pane.agent;
-  const isAgyDirect =
-    effectiveAgent === "agy" && task.kind === "agent" && !!task.agentId;
-  const agyAgentId = isAgyDirect ? (task.agentId ?? null) : null;
+  const directAgent =
+    task.kind === "agent" && task.agentId
+      ? effectiveAgent === "agy" || effectiveAgent === "maki"
+        ? effectiveAgent
+        : null
+      : null;
+  const directAgentId = directAgent ? (task.agentId ?? null) : null;
 
   const [detail, setDetail] = useState<AgentTaskDetail | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -145,6 +166,11 @@ export function SubagentChatView({
   const [directState, setDirectState] = useState<AgentTaskStateResult | null>(
     null,
   );
+  // Why Maki's subagent takes no messages (its state's refusal: an old
+  // Maki, no running conversation).
+  const [directRefusal, setDirectRefusal] = useState("");
+  // Whether Maki answered this subagent's state once.
+  const directAnsweredRef = useRef(false);
   const [pendingMessages, setPendingMessages] = useState<
     PendingSubagentMessage[]
   >([]);
@@ -250,18 +276,26 @@ export function SubagentChatView({
         setLoadError(caught instanceof Error ? caught.message : String(caught));
       });
 
-    const statePromise = agyAgentId
-      ? getAgentTaskState(client, pane.pane_id, agyAgentId).then((state) => {
+    const statePromise = directAgentId
+      ? getAgentTaskState(client, pane.pane_id, directAgentId).then((state) => {
           if (!isCurrent()) return;
           if (state.ok) {
+            directAnsweredRef.current = true;
             setDirectState(state);
+            setDirectRefusal("");
+          } else if (directAgent === "maki" && !directAnsweredRef.current) {
+            // A refusal after Maki once answered (a subagent it has not
+            // heard from yet, a slow read) keeps the composer.
+            setDirectState(null);
+            setDirectRefusal(state.error || "");
           }
         })
       : Promise.resolve();
 
     await Promise.all([taskPromise, statePromise]);
   }, [
-    agyAgentId,
+    directAgent,
+    directAgentId,
     client,
     olderRef,
     pane.pane_id,
@@ -279,6 +313,8 @@ export function SubagentChatView({
     setLoaded(false);
     setLoadError("");
     setDirectState(null);
+    setDirectRefusal("");
+    directAnsweredRef.current = false;
     setPendingMessages([]);
     setDraft("");
     setSending(false);
@@ -344,7 +380,11 @@ export function SubagentChatView({
   }, [isRunning]);
 
   const { items, outbox } = useMemo(() => {
-    const baseEntries = shownEntries;
+    // What the agent relayed of it that its transcript does not have yet.
+    const liveEntries = unstoredLiveEntries(directState?.entries, shownEntries);
+    const baseEntries = liveEntries.length
+      ? [...shownEntries, ...liveEntries]
+      : shownEntries;
     const queuedSynthetic: HistoryEntry[] = [];
     const sendingOutbox: OutboxMessage[] = [];
     for (const pending of pendingMessages) {
@@ -383,6 +423,7 @@ export function SubagentChatView({
       });
     return { items: chatItems, outbox: sendingOutbox };
   }, [
+    directState?.entries,
     older,
     olderLoading,
     pane.pane_id,
@@ -391,8 +432,16 @@ export function SubagentChatView({
     shownWindow,
   ]);
 
+  // AGY's subagents always take messages (Roamgate starts them); Maki's
+  // once its process answered for them.
+  const canMessage =
+    directAgent === "agy" || (directAgent === "maki" && !!directState?.ok);
+  // Maki's answer is not in yet: neither the composer nor the note.
+  const directPending =
+    directAgent === "maki" && !directState && !directRefusal;
+
   const handleSend = useCallback(async () => {
-    if (!agyAgentId || sending) return;
+    if (!directAgentId || !canMessage || sending) return;
     const text = draft.trim();
     if (!text) return;
     const pendingId = messageUuid();
@@ -414,7 +463,12 @@ export function SubagentChatView({
     setSending(true);
     setPendingMessages((current) => [...current, optimistic]);
 
-    const result = await sendAgentTask(client, pane.pane_id, agyAgentId, text);
+    const result = await sendAgentTask(
+      client,
+      pane.pane_id,
+      directAgentId,
+      text,
+    );
     setSending(false);
     if (!result.ok) {
       setPendingMessages((current) =>
@@ -443,7 +497,8 @@ export function SubagentChatView({
     }));
     void fetchSnapshot();
   }, [
-    agyAgentId,
+    canMessage,
+    directAgentId,
     client,
     draft,
     fetchSnapshot,
@@ -453,17 +508,24 @@ export function SubagentChatView({
   ]);
 
   const handleStop = useCallback(async () => {
-    if (!agyAgentId || stopping) return;
+    if (!directAgentId || !canMessage || stopping) return;
     setStopping(true);
     setSendError("");
-    const result = await stopAgentTask(client, pane.pane_id, agyAgentId);
+    const result = await stopAgentTask(client, pane.pane_id, directAgentId);
     setStopping(false);
     if (!result.ok) {
       setSendError(result.reason || "Failed to stop subagent.");
       return;
     }
     void fetchSnapshot();
-  }, [agyAgentId, client, fetchSnapshot, pane.pane_id, stopping]);
+  }, [
+    canMessage,
+    directAgentId,
+    client,
+    fetchSnapshot,
+    pane.pane_id,
+    stopping,
+  ]);
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
     if (
@@ -593,7 +655,7 @@ export function SubagentChatView({
         )}
       </div>
 
-      {isAgyDirect ? (
+      {directPending ? null : canMessage ? (
         <div className="subagent-chat-composer">
           {sendError ? (
             <div className="subagent-chat-send-error" role="alert">
@@ -655,8 +717,9 @@ export function SubagentChatView({
         </div>
       ) : (
         <p className="subagent-chat-readonly" role="note">
-          Read-only subagent view (direct messaging is available for AGY
-          subagents)
+          {directRefusal
+            ? `Read-only subagent view: ${directRefusal}`
+            : "Read-only subagent view (this agent's subagents cannot take direct messages)"}
         </p>
       )}
     </section>

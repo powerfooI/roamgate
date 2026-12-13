@@ -433,6 +433,68 @@ mod tests {
     }
 
     #[test]
+    fn subagent_requests_go_to_maki_s_task_control_when_initialize_offers_it() {
+        let offered = INIT.replace(
+            r#""auth":{}"#,
+            r#""auth":{},"_meta":{"maki":{"taskControl":true}}"#,
+        );
+        let mut codec = MakiAcpCodec::default();
+        codec.on_start(UNNAMED_SESSION_ID, "/w");
+        codec.line(&rpc("roamgate-acp-init", &offered));
+        codec.line(&rpc("roamgate-acp-new", READY));
+        assert_eq!(codec.task_control(), Some(true));
+        let params = |value: Value| value.as_object().cloned().unwrap();
+        let sent = codec
+            .request(
+                "task_send",
+                &params(json!({"task_id": "call_1", "text": "hi", "interrupt": true})),
+                "r-1",
+            )
+            .unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&sent[0]).unwrap(),
+            json!({"jsonrpc": "2.0", "id": "r-1", "method": "_maki/task/send",
+                "params": {"sessionId": "s-1", "taskId": "call_1", "text": "hi", "interrupt": true}})
+        );
+        for (kind, method) in [
+            ("task_state", "_maki/task/state"),
+            ("task_stop", "_maki/task/stop"),
+        ] {
+            let lines = codec
+                .request(kind, &params(json!({"task_id": "call_1"})), "r-2")
+                .unwrap();
+            assert_eq!(
+                serde_json::from_str::<Value>(&lines[0]).unwrap(),
+                json!({"jsonrpc": "2.0", "id": "r-2", "method": method,
+                    "params": {"sessionId": "s-1", "taskId": "call_1"}})
+            );
+        }
+        // The next runtime's codec knows it too.
+        let mut next = MakiAcpCodec::default();
+        next.restore(&codec.save());
+        assert_eq!(next.task_control(), Some(true));
+        // The answer is the control request's.
+        let answer = codec.line(&rpc(
+            "r-2",
+            r#"{"queued":false,"running":true,"queuedCount":0}"#,
+        ));
+        assert_eq!(answer[0]["kind"], "control_response");
+        assert_eq!(answer[0]["response"]["running"], true);
+    }
+
+    #[test]
+    fn a_maki_that_does_not_offer_task_control_takes_no_subagent_requests() {
+        let codec = running();
+        assert_eq!(codec.task_control(), Some(false));
+        let mut codec = codec;
+        let params = json!({"task_id": "call_1", "text": "hi"})
+            .as_object()
+            .cloned()
+            .unwrap();
+        assert!(codec.request("task_send", &params, "r-1").is_none());
+    }
+
+    #[test]
     fn a_failed_turn_says_why_as_maki_answers_it() {
         // `maki acp`'s answers, from live runs: a usage limit, and an
         // error it does not explain.

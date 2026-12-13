@@ -52,6 +52,7 @@ use serde_json::{Value, json};
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 
+use crate::agy_subagent::{SubagentSendResult, SubagentState};
 use crate::driver::{
     BoxFuture, CommandContext, CommandNotice, CommandOutput, ControlAnswer, DriverCodec,
     DriverEvent, DriverImage, DriverMessage, HeadlessProcess, ModelContext, Object, ProtocolDriver,
@@ -407,6 +408,8 @@ struct St {
     /// memory in case the running process does not reload its settings file
     /// until restart.
     session_always_rules: Vec<String>,
+    /// What the agent relays of its subagents ([`crate::subagent_live`]).
+    subagents: crate::subagent_live::LiveSubagents,
 }
 
 struct Inner {
@@ -459,6 +462,7 @@ impl ConversationSession {
             last_block: None,
             tools: IndexSet::new(),
             tasks: IndexSet::new(),
+            subagents: Default::default(),
             prompts: IndexMap::new(),
             reviewing: IndexSet::new(),
             prompt_ids: 0,
@@ -1206,6 +1210,14 @@ impl ConversationSession {
                     self.emit(st, fx, json!({"type": "notice", "kind": "error", "text": text}));
                 }
             }
+            // A subagent's: kept for its view, never the turn's.
+            "subagent_update" => {
+                if let Some(update) = item.get("update").and_then(Value::as_object) {
+                    let at = js::iso(self.now() as f64);
+                    st.subagents.update(s(item.get("task_id")), update, &at);
+                }
+            }
+            "subagent_state" => st.subagents.set_state(s(item.get("task_id")), &item),
             "task_started" => {
                 st.tasks.insert(s(item.get("task_id")).to_owned());
             }
@@ -2525,6 +2537,163 @@ impl ConversationSession {
         }
     }
 
+    /// Whether the process takes messages for its subagents itself
+    /// ([`DriverCodec::task_control`]): None, its protocol cannot.
+    pub fn task_control(&self) -> Option<bool> {
+        self.with(|st, _| st.codec.task_control())
+    }
+
+    /// One of the process's subagent requests (`task_send`, `task_state`,
+    /// `task_stop`, [`DriverCodec::task_control`]) for its subagent
+    /// `task_id`: the agent's answer.
+    async fn subagent_request(
+        &self,
+        kind: &str,
+        task_id: &str,
+        params: Object,
+    ) -> Result<Object, String> {
+        self.subagent_call(kind, task_id, params)
+            .await
+            .map_err(|(error, _)| error)
+    }
+
+    /// [`Self::subagent_request`], its refusal with the agent's code.
+    async fn subagent_call(
+        &self,
+        kind: &str,
+        task_id: &str,
+        mut params: Object,
+    ) -> Result<Object, (String, Option<i64>)> {
+        let name = &self.0.agent_name;
+        let child = self.with(|st, _| {
+            if st.ending || st.disposed {
+                None
+            } else {
+                st.proc.clone()
+            }
+        });
+        let Some(child) = child else {
+            return Err((format!("{name} is not running"), None));
+        };
+        match self.task_control() {
+            Some(true) => {}
+            Some(false) => {
+                return Err((
+                    format!(
+                        "This {name} version cannot take messages for its subagents; update {name}"
+                    ),
+                    None,
+                ));
+            }
+            None => {
+                return Err((
+                    format!("{name} cannot take messages for its subagents"),
+                    None,
+                ));
+            }
+        }
+        params.insert("task_id".into(), Value::from(task_id));
+        let answer = self
+            .control(&child, kind, params, self.o().rewind_wait_ms.min(5000))
+            .await;
+        let Some(answer) = answer else {
+            return Err((format!("{name} did not answer"), None));
+        };
+        match answer.error {
+            Some(error) => {
+                let code = answer
+                    .response
+                    .as_ref()
+                    .and_then(|response| response.get("error_code"))
+                    .and_then(Value::as_i64);
+                Err((error, code))
+            }
+            None => Ok(answer.response.unwrap_or_default()),
+        }
+    }
+
+    /// [`Self::subagent_request`], asked again for a moment while the
+    /// agent has not heard from the subagent yet (maki's -32002: a
+    /// subagent is reachable from its first event, a breath after its
+    /// `task` call says it started).
+    async fn subagent_request_soon(
+        &self,
+        kind: &str,
+        task_id: &str,
+        params: Object,
+    ) -> Result<Object, String> {
+        const NOT_YET: i64 = -32002;
+        const TRIES: usize = 8;
+        const EVERY_MS: u64 = 250;
+        let mut tries = 0;
+        loop {
+            match self.subagent_call(kind, task_id, params.clone()).await {
+                Ok(answer) => return Ok(answer),
+                Err((_, Some(NOT_YET))) if tries + 1 < TRIES => {}
+                Err((error, _)) => return Err(error),
+            }
+            tries += 1;
+            self.sleep(EVERY_MS).await;
+        }
+    }
+
+    /// A message to the process's subagent `task_id`: queued behind its
+    /// turn, or its next one.
+    pub async fn send_subagent(
+        &self,
+        task_id: &str,
+        text: &str,
+    ) -> Result<SubagentSendResult, String> {
+        let answer = self
+            .subagent_request_soon("task_send", task_id, obj(json!({"text": text})))
+            .await?;
+        let flag = |key: &str| answer.get(key).and_then(Value::as_bool) == Some(true);
+        Ok(SubagentSendResult {
+            queued: flag("queued"),
+            running: flag("running"),
+            queued_count: answer
+                .get("queuedCount")
+                .and_then(Value::as_u64)
+                .unwrap_or(0) as usize,
+        })
+    }
+
+    /// What the agent relayed of its subagent `task_id`: its last state
+    /// said, and its entries.
+    pub fn live_subagent(&self, task_id: &str) -> (Option<SubagentState>, Vec<Value>) {
+        self.with(|st, _| st.subagents.of(task_id))
+    }
+
+    /// The subagents the agent relays as still at work, each with what it
+    /// relayed as a trajectory ([`crate::subagent_live::LiveSubagents::active`]).
+    pub fn live_subagents(&self) -> Vec<(String, Value)> {
+        self.with(|st, _| st.subagents.active())
+    }
+
+    /// The state of the process's subagent `task_id`.
+    pub async fn subagent_state(&self, task_id: &str) -> Result<SubagentState, String> {
+        let answer = self
+            .subagent_request("task_state", task_id, Object::new())
+            .await?;
+        let flag = |key: &str| answer.get(key).and_then(Value::as_bool) == Some(true);
+        Ok(SubagentState {
+            active: flag("active"),
+            running: flag("running"),
+            queued: answer.get("queued").and_then(Value::as_u64).unwrap_or(0) as usize,
+            error: answer
+                .get("error")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+        })
+    }
+
+    /// Stops the process's subagent `task_id`.
+    pub async fn stop_subagent(&self, task_id: &str) -> Result<(), String> {
+        self.subagent_request_soon("task_stop", task_id, Object::new())
+            .await
+            .map(|_| ())
+    }
+
     // ------------------------------------------------------------ rewinds
 
     fn busy_now(st: &St) -> bool {
@@ -2678,6 +2847,11 @@ impl ConversationSession {
     /// Whether both are the same session.
     pub fn same(&self, other: &ConversationSession) -> bool {
         Arc::ptr_eq(&self.0, &other.0)
+    }
+
+    /// The agent's name as the chat says it (`Maki`).
+    pub fn agent_name(&self) -> &str {
+        &self.0.agent_name
     }
 
     pub fn pane_id(&self) -> &str {

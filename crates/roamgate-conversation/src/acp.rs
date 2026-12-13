@@ -58,6 +58,49 @@ pub trait AcpFlavor: Clone + std::fmt::Debug + Default + Send + 'static {
     const SILENT_TURN_NOTICE: bool = false;
 }
 
+/// The subagent a notification is about: a `session/update` whose
+/// `_meta.<ns>.taskId` names it (its own update, relayed when `initialize`
+/// asked `clientCapabilities._meta.<ns>.subagentUpdates`), or the agent's
+/// `_<ns>/task/state` notification. None: the session's own.
+fn subagent_task_of<'a>(ns: &str, method: &str, params: &'a Obj) -> Option<&'a str> {
+    if method == format!("_{ns}/task/state") {
+        return params.get("taskId").and_then(Value::as_str);
+    }
+    if method != "session/update" {
+        return None;
+    }
+    params
+        .get("_meta")?
+        .get(ns)?
+        .get("taskId")?
+        .as_str()
+        .filter(|id| !id.is_empty())
+}
+
+/// A subagent's notification as the session hears it: `subagent_update`
+/// (`task_id`, the ACP `update`) or `subagent_state` (`task_id`, `active`,
+/// `running`, `queued`, `error`).
+fn subagent_event<F: AcpFlavor>(method: &str, params: &Obj) -> Option<DriverEvent> {
+    let ns = F::NAMESPACE?;
+    let task_id = subagent_task_of(ns, method, params)?;
+    if method == "session/update" {
+        return Some(obj! {
+            "kind" => "subagent_update",
+            "task_id" => task_id,
+            "update" => params.get("update").cloned().unwrap_or(Value::Null),
+        });
+    }
+    let field = |key: &str| params.get(key).cloned().unwrap_or(Value::Null);
+    Some(obj! {
+        "kind" => "subagent_state",
+        "task_id" => task_id,
+        "active" => field("active"),
+        "running" => field("running"),
+        "queued" => field("queued"),
+        "error" => field("error"),
+    })
+}
+
 /// A JSON-RPC error's words: its `data` when that is text, else its
 /// `message`.
 fn error_text(error: &Obj) -> String {
@@ -526,6 +569,21 @@ pub struct AcpCodec<F: AcpFlavor> {
     tools: Obj,
     /// The control request that lists the models, while unanswered.
     list_request: Option<String>,
+    /// `initialize` said the agent takes its subagents' messages
+    /// ([`AcpFlavor::NAMESPACE`]).
+    task_control: bool,
+}
+
+/// Whether `initialize`'s answer offers the subagent control extension of
+/// namespace `ns` (`agentCapabilities._meta.<ns>.taskControl`).
+fn offers_task_control(result: &Obj, ns: &str) -> bool {
+    result
+        .get("agentCapabilities")
+        .and_then(|caps| caps.get("_meta"))
+        .and_then(|meta| meta.get(ns))
+        .and_then(|ns| ns.get("taskControl"))
+        .and_then(Value::as_bool)
+        == Some(true)
 }
 
 /// Whether `initialize`'s answer says the agent has `session/load`.
@@ -1004,13 +1062,22 @@ impl<F: AcpFlavor> DriverCodec for AcpCodec<F> {
             "method": "initialize",
             "params": {
                 "protocolVersion": 1,
-                "clientCapabilities": {},
+                // The agent's subagents' updates, relayed apart
+                // ([`subagent_task_of`]).
+                "clientCapabilities": match F::NAMESPACE {
+                    Some(ns) => json!({"_meta": {ns: {"subagentUpdates": true}}}),
+                    None => json!({}),
+                },
             },
         }))]
     }
 
     fn pending_writes(&mut self) -> Vec<String> {
         std::mem::take(&mut self.pending_out)
+    }
+
+    fn task_control(&self) -> Option<bool> {
+        F::NAMESPACE.map(|_| self.task_control)
     }
 
     fn line(&mut self, text: &str) -> Vec<DriverEvent> {
@@ -1022,11 +1089,17 @@ impl<F: AcpFlavor> DriverCodec for AcpCodec<F> {
 
         // 1. Server -> client notification (method, no id)
         if let (Some(method), None) = (method, raw_id) {
+            let empty = Obj::new();
+            let params = msg
+                .get("params")
+                .and_then(Value::as_object)
+                .unwrap_or(&empty);
+            // A subagent's: its own, never the turn's.
+            if let Some(event) = subagent_event::<F>(method, params) {
+                return vec![event];
+            }
             if method == "session/update"
-                && let Some(update) = msg
-                    .get("params")
-                    .and_then(|p| p.get("update"))
-                    .and_then(Value::as_object)
+                && let Some(update) = params.get("update").and_then(Value::as_object)
             {
                 return self.handle_update(update);
             }
@@ -1056,6 +1129,9 @@ impl<F: AcpFlavor> DriverCodec for AcpCodec<F> {
 
         if req_id == INIT_REQUEST_ID {
             self.initialized = true;
+            self.task_control = F::NAMESPACE
+                .zip(result)
+                .is_some_and(|(ns, result)| offers_task_control(result, ns));
             if !self.session_id.is_empty() && self.session_id != UNNAMED_SESSION_ID {
                 // An agent writes an existing conversation back as session
                 // updates when it opens it: after its answer to
@@ -1201,6 +1277,15 @@ impl<F: AcpFlavor> DriverCodec for AcpCodec<F> {
             }
         });
         let mut resp = result.cloned();
+        // A refusal's JSON-RPC code, for who tells one apart (maki's
+        // -32002 for a subagent it has not heard from yet).
+        if let Some(code) = error
+            .and_then(|err| err.get("code"))
+            .and_then(Value::as_i64)
+        {
+            resp.get_or_insert_default()
+                .insert("error_code".into(), Value::from(code));
+        }
         if err_msg.is_none()
             && let Some(answer) = resp.as_mut()
             && let Some((current, offered)) = config_model(answer)
@@ -1253,6 +1338,7 @@ impl<F: AcpFlavor> DriverCodec for AcpCodec<F> {
             "context_size": self.context_size,
             "mcp_servers": self.mcp_servers,
             "tools": self.tools,
+            "task_control": self.task_control,
             "pending_prompts": self
                 .pending_prompts
                 .iter()
@@ -1321,6 +1407,7 @@ impl<F: AcpFlavor> DriverCodec for AcpCodec<F> {
             .and_then(Value::as_object)
             .cloned()
             .unwrap_or_default();
+        self.task_control = state.get("task_control").and_then(Value::as_bool) == Some(true);
         self.pending_prompts = state
             .get("pending_prompts")
             .and_then(Value::as_array)
@@ -1424,6 +1511,24 @@ impl<F: AcpFlavor> DriverCodec for AcpCodec<F> {
                 let current = self.current_model.clone()?;
                 self.list_request = Some(request_id.to_owned());
                 Some(vec![self.set_model_line(&current, request_id)])
+            }
+            "task_send" | "task_state" | "task_stop" => {
+                let ns = F::NAMESPACE.filter(|_| self.task_control)?;
+                let task_id = params.get("task_id").and_then(Value::as_str)?;
+                let op = kind.trim_start_matches("task_");
+                let mut request = json!({"sessionId": self.session_id, "taskId": task_id});
+                if kind == "task_send" {
+                    request["text"] = json!(params.get("text").and_then(Value::as_str)?);
+                    if let Some(interrupt) = params.get("interrupt").and_then(Value::as_bool) {
+                        request["interrupt"] = json!(interrupt);
+                    }
+                }
+                Some(vec![line(json!({
+                    "jsonrpc": "2.0",
+                    "id": request_id,
+                    "method": format!("_{ns}/task/{op}"),
+                    "params": request,
+                }))])
             }
             "set_mode" => {
                 let mode = params.get("mode").and_then(Value::as_str)?;

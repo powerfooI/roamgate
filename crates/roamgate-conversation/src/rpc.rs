@@ -237,7 +237,7 @@ pub async fn handle_agent_chat_rpc(
         }
         "agent_chat.task.state" => {
             let agent_id = id_of(params, "agent_id")?.ok_or("agent_id is required")?;
-            service.task_state(pane, &agent_id)
+            service.task_state(pane, &agent_id).await
         }
         "agent_chat.task.stop" => {
             let task = id_of(params, "task_id")?.ok_or("task_id is required")?;
