@@ -465,9 +465,7 @@ export function ConfigurationDialog({
                 </span>
                 <span className="config-item-copy">
                   <strong>Layout</strong>
-                  <span>
-                    Display mode, mobile breakpoint, and sidebar order
-                  </span>
+                  <span>Display mode, desktop style, and sidebar order</span>
                 </span>
                 <ChevronRight size={15} />
               </button>

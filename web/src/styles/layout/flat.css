@@ -1,0 +1,224 @@
+/* ===== flat desktop style =====
+   Layout Preferences > Desktop style > Flat. The panes run edge to edge with
+   1px dividers, an accent line marks the active split pane, and corners are
+   square. layoutPreferences.ts sets data-flat on <html> for desktop pages
+   only, so phones keep the standard look. The :where() scope adds no
+   specificity, so each rule wins over the one it replaces by coming later:
+   App.tsx imports this file after the other shell styles. TerminalView.css,
+   PaneMoveMenu.css and the inspector and annotation styles load lazily,
+   after this file, so rules against them carry one extra class. */
+:where(html[data-flat]) {
+  /* ===== shell ===== */
+  /* Drop the 12px gutter around the sidebar and main column. */
+  .body {
+    padding: 0;
+  }
+
+  /* Tab bar and panes meet without a gap. */
+  .main {
+    gap: 0;
+    padding-left: 0;
+  }
+
+  /* The resizer column is painted like the sidebar with a 1px line on its
+     main-column edge, so it reads as a hairline while keeping its drag area.
+     The hover and active accent from app.css still win. */
+  .resizer {
+    background: var(--shell-panel);
+    box-shadow: inset -1px 0 var(--shell-border);
+  }
+
+  /* Sidebar panels become one flat column; a 1px line separates the
+     workspace tree from a separate agents panel. */
+  .sidebar-content {
+    gap: 0;
+  }
+
+  /* Tighter than the 14px card padding, so the tree gets more width. */
+  .sidebar-content > .panel {
+    padding: 8px;
+    border: 0;
+  }
+
+  .sidebar-content > .panel + .panel {
+    border-top: 1px solid var(--shell-border);
+  }
+
+  /* The agent layout switch fills the footer; its group keeps the
+     accessible name, so the "Agents" label goes. */
+  .sidebar .workspace-agent-layout-control > span {
+    display: none;
+  }
+
+  .sidebar .workspace-agent-layout-control > div,
+  .sidebar .workspace-agent-layout-control button {
+    flex: 1;
+  }
+
+  /* Tree rows and the footer line run the full sidebar width (the panel
+     keeps 8px padding for the head and footer controls). The toggle chevron
+     lines up with the "Workspaces" heading, and nested rows shift with it so
+     agent icons stay under the workspace name. Row padding and nested
+     margins are inline styles, so the shifts use the toggle and nested
+     padding instead. */
+  .sidebar .workspace-tree-content {
+    margin: 0 -8px;
+    padding: 0;
+  }
+
+  .sidebar .workspace-group-toggle {
+    margin-left: -3px;
+  }
+
+  .sidebar .agent-row.is-nested {
+    padding-left: 1px;
+  }
+
+  .sidebar .workspace-agent-layout-control {
+    margin-inline: -8px;
+    padding-inline: 10px;
+  }
+
+  /* ===== tab bar =====
+     Flat strip; a 1px bottom line separates it from the panes. Zen still
+     hides it (TabBar.css). */
+  .tabbar {
+    border-width: 0 0 1px;
+  }
+
+  /* ===== panes =====
+     No frame, rounded corners or focus outline/glow; the active split pane
+     is marked by the accent line below. !important because the focus
+     selectors in TerminalView.css are far more specific than any plain
+     one. */
+  .terminal-shell .terminal-main > .terminal-view {
+    border: 0;
+    outline: none !important;
+    box-shadow: none !important;
+  }
+
+  /* Keep a 2px sliver so text does not touch the edge. Right stays 0 (the
+     scrollbar side). */
+  .terminal-main > .terminal-view .xterm {
+    padding: 2px 0 2px 2px;
+  }
+
+  /* The drag grip sat 2px above the pane, inside the old 3px cell padding;
+     with flush edges it would clip, so it rests on the top edge instead. */
+  .terminal-shell > .pane-drag-handle {
+    top: 0;
+  }
+
+  /* ===== split panes =====
+     Each cell gives up its right and bottom pixel so the layout's background
+     shows through as a 1px divider. The layout grows 1px past its right and
+     bottom edges (clipped by .workspace-terminal-surface), so no line shows
+     at the outer edges. The resize handles still sit on the shared edges. */
+  .pane-layout {
+    margin: 0 -1px -1px 0;
+    background: var(--shell-border);
+  }
+
+  .pane-layout-cell {
+    padding: 0 1px 1px 0;
+  }
+
+  /* The active split pane gets a 2px accent line on its top edge instead of
+     a frame. It overlays only the xterm top padding, so it never resizes the
+     terminal. The cell's own ::before/::after stay free for PaneMoveMenu's
+     swap overlays. z-index 4 sits above the agent chat layer (3) and below
+     the drag grip (7) and swap overlays (5, 6). */
+  .pane-layout-cell.is-active > .terminal-shell::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto;
+    z-index: 4;
+    height: 2px;
+    background: var(--accent);
+    pointer-events: none;
+  }
+
+  /* ===== inspector, annotations and docked assistant =====
+     The panels lose their floating-card frame, corners and shadow and meet
+     the terminal at a 1px line. */
+  .workspace-inspector-slot > .workspace-inspector {
+    border: 0;
+    box-shadow: none;
+  }
+
+  .inspector-dock-right .workspace-inspector-slot > .workspace-inspector {
+    border-left: 1px solid var(--shell-border);
+  }
+
+  .inspector-dock-bottom .workspace-inspector-slot > .workspace-inspector {
+    border-top: 1px solid var(--shell-border);
+  }
+
+  /* The 7px resize strip reads as terminal, not a gap; hover and focus keep
+     the app.css accent. The slot overlay mode drops its drop shadow. */
+  .workspace-inspector-resizer {
+    background: var(--terminal-bg);
+  }
+
+  .workspace-stage .workspace-inspector-slot {
+    box-shadow: none;
+  }
+
+  .app .annotation-panel,
+  .workspace-surfaces > .assistant-panel:not(.is-floating) {
+    border-width: 0 0 0 1px;
+    border-color: var(--shell-border);
+    box-shadow: none;
+  }
+
+  /* Docked panels sit flush against the stage. When the surfaces wrap, the
+     panel moves below the stage, so its line moves to the top. */
+  .workspace-surfaces {
+    --workspace-surfaces-gap: 0px;
+  }
+
+  @container workspace-surfaces (max-width: 900px) {
+    .app .workspace-surfaces.has-annotations > .annotation-panel,
+    .app
+      .workspace-surfaces.has-assistant
+      > .assistant-panel:not(.is-floating) {
+      border-width: 1px 0 0;
+    }
+  }
+}
+
+/* ===== square corners =====
+   Buttons, pills, inputs, chips, menus, dialogs and overlays all go square.
+   Radii are hardcoded in a few hundred rules (there is no radius token) and a
+   few inline styles, so one !important reset is the only override that holds
+   across lazy chunks. Plain selector lists, not :where(), so each compiles to
+   one rule for the older build targets. */
+html[data-flat] *,
+html[data-flat] ::before,
+html[data-flat] ::after {
+  border-radius: 0 !important;
+}
+
+/* Except things that only read as dots or spinners when round: status and
+   activity dots, loading spinners, colour swatches and the touch selection
+   handle. */
+html[data-flat] .status-dot,
+html[data-flat] .agent-status-icon-dot,
+html[data-flat] .connection-browser-dot,
+html[data-flat] .connection-runtime-dot,
+html[data-flat] .menu-update-dot,
+html[data-flat] .assistant-entry-running,
+html[data-flat] .assistant-panel-status::before,
+html[data-flat] .agent-history-chat-sending-mark,
+html[data-flat] .agent-chat-activity-mark,
+html[data-flat] .git-commit-row::after,
+html[data-flat] .lifecycle-operation-mark,
+html[data-flat] .terminal-loading-dot,
+html[data-flat] .row-spinner,
+html[data-flat] .file-loading-spinner,
+html[data-flat] .hook-loading-mark,
+html[data-flat] .terminal-theme-dot,
+html[data-flat] .config-accent-control button,
+html[data-flat] .terminal-selection-handle::after {
+  border-radius: 50% !important;
+}

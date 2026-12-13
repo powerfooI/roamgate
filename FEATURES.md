@@ -495,6 +495,10 @@ Drafts stay in this browser and re-anchor to changed files on refresh.
 - A black background option turns the dark theme pure black with neutral
   greys, and the default dark terminal with it; with the default accent,
   highlights are grey too.
+- A flat desktop style (**Layout Preferences > Desktop style**) runs the
+  sidebar, tab bar and panes edge to edge with 1px dividers, marks the active
+  split pane with an accent line, and squares every corner except status
+  dots and spinners. Phones keep the standard look.
 - Run as a [user service](docs/DEPLOYMENT.md#run-as-a-user-service) with
   checksum-verified updates, and probe `/health` or `/healthz`.
 - An open page reloads itself when the server serves another frontend build:

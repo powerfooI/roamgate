@@ -9,11 +9,14 @@ export const MOBILE_BREAKPOINT_MAX = 2560;
 
 export type LayoutMode = "auto" | "mobile" | "desktop";
 export type SidebarOrder = "workspaces-first" | "agents-first";
+/** Flat runs the desktop panes edge to edge with square corners. */
+export type DesktopStyle = "standard" | "flat";
 export type LayoutPreferences = {
   mode: LayoutMode;
   mobileBreakpoint: number;
   mobileSidebarOrder: SidebarOrder;
   desktopSidebarOrder: SidebarOrder;
+  desktopStyle: DesktopStyle;
 };
 
 const defaults: LayoutPreferences = {
@@ -21,6 +24,7 @@ const defaults: LayoutPreferences = {
   mobileBreakpoint: MOBILE_BREAKPOINT_DEFAULT,
   mobileSidebarOrder: "agents-first",
   desktopSidebarOrder: "workspaces-first",
+  desktopStyle: "standard",
 };
 
 export function parseLayoutPreferences(raw: string | null): LayoutPreferences {
@@ -50,6 +54,7 @@ export function parseLayoutPreferences(raw: string | null): LayoutPreferences {
       value.desktopSidebarOrder === "agents-first"
         ? "agents-first"
         : "workspaces-first",
+    desktopStyle: value.desktopStyle === "flat" ? "flat" : "standard",
   };
 }
 
@@ -113,6 +118,11 @@ function publishLayout(preferences = snapshot.preferences) {
     urlOverride === snapshot.urlOverride
   )
     return;
+  // flat.css styles only desktop pages, so phones keep the standard look.
+  document.documentElement.toggleAttribute(
+    "data-flat",
+    !mobile && preferences.desktopStyle === "flat",
+  );
   const layoutChanged = mobile !== snapshot.mobile;
   snapshot = { preferences, mobile, urlOverride };
   for (const listener of listeners) listener();

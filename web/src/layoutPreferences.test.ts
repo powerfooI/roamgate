@@ -21,6 +21,13 @@ describe("layout preferences", () => {
     }
     expect(defaults.mobileSidebarOrder).toBe("agents-first");
     expect(defaults.desktopSidebarOrder).toBe("workspaces-first");
+    expect(defaults.desktopStyle).toBe("standard");
+    expect(parseLayoutPreferences('{"desktopStyle":"flat"}').desktopStyle).toBe(
+      "flat",
+    );
+    expect(
+      parseLayoutPreferences('{"desktopStyle":"rounded"}').desktopStyle,
+    ).toBe("standard");
     expect(
       parseLayoutPreferences(
         JSON.stringify({

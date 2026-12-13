@@ -3,6 +3,7 @@ import { CloseButton } from "./CloseButton";
 import { ThemedSelect } from "./ThemedSelect";
 import { focusDialogElement } from "./dialogFocus";
 import {
+  type DesktopStyle,
   type LayoutMode,
   MOBILE_BREAKPOINT_MAX,
   MOBILE_BREAKPOINT_MIN,
@@ -80,7 +81,10 @@ export function MobileLayoutDialog({
         <div className="modal-head">
           <div>
             <h2>Layout Preferences</h2>
-            <p>Choose display mode, mobile breakpoint, and sidebar order.</p>
+            <p>
+              Choose display mode, desktop style, mobile breakpoint, and sidebar
+              order.
+            </p>
           </div>
           <CloseButton label="Close Layout Preferences" onClick={onClose} />
         </div>
@@ -104,6 +108,25 @@ export function MobileLayoutDialog({
             Using {mobile ? "mobile" : "desktop"} layout
             {urlOverride ? " (URL override)" : ""}. Bookmark with ?layout=mobile
             or ?layout=desktop to force a layout.
+          </p>
+          <label>
+            <span>Desktop style</span>
+            <ThemedSelect
+              aria-label="Desktop style"
+              value={preferences.desktopStyle}
+              options={[
+                { value: "standard", label: "Standard" },
+                { value: "flat", label: "Flat" },
+              ]}
+              onChange={(desktopStyle) =>
+                updateLayoutPreferences({
+                  desktopStyle: desktopStyle as DesktopStyle,
+                })
+              }
+            />
+          </label>
+          <p className="muted">
+            Flat runs the panes edge to edge with square corners.
           </p>
           <label>
             <span>Mobile up to (px)</span>
