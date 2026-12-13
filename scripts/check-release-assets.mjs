@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export function releaseAssetNames(version) {
-  if (!/^\d+\.\d+\.\d+$/.test(version))
+  if (!/^\d+\.\d+\.\d+(?:-alpha\.[1-9]\d*)?$/.test(version))
     throw new Error("Invalid release version");
   return [
     "darwin-arm64",

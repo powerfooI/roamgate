@@ -3,7 +3,7 @@ $ProgressPreference = 'SilentlyContinue'
 
 $pluginRoot = Split-Path -Parent $PSScriptRoot
 $manifest = [IO.File]::ReadAllText((Join-Path $pluginRoot 'herdr-plugin.toml'))
-$versionMatch = [regex]::Match($manifest, '(?m)^version = "([0-9]+\.[0-9]+\.[0-9]+)"\s*$')
+$versionMatch = [regex]::Match($manifest, '(?m)^version = "([0-9]+\.[0-9]+\.[0-9]+(?:-alpha\.[1-9][0-9]*)?)"\s*$')
 if (!$versionMatch.Success) { throw 'Roamgate plugin: invalid manifest version' }
 $version = $versionMatch.Groups[1].Value
 $architecture = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()

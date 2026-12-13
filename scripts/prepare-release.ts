@@ -6,7 +6,7 @@
 // push anything.
 //
 // Usage:
-//   bun scripts/prepare-release.ts <X.Y.Z | patch | minor | major>
+//   bun scripts/prepare-release.ts <X.Y.Z[-alpha.N] | patch | minor | major>
 //   bun scripts/prepare-release.ts 0.4.6
 //   bun scripts/prepare-release.ts patch
 
@@ -34,7 +34,7 @@ export const RELEASE_FILES = [
   CARGO_LOCK_FILE,
 ];
 
-const SEMVER_RE = /^(\d+)\.(\d+)\.(\d+)$/;
+const SEMVER_RE = /^(\d+)\.(\d+)\.(\d+)(?:-alpha\.([1-9]\d*))?$/;
 
 export function parsePackageVersion(packageJsonText: string): string {
   const match = /^(\s*)"version": "([^"]+)"/m.exec(packageJsonText);
@@ -158,7 +158,9 @@ export function replaceCargoLockVersions(
 export function resolveNextVersion(current: string, input: string): string {
   const currentMatch = SEMVER_RE.exec(current);
   if (!currentMatch) {
-    throw new Error(`Current version "${current}" is not in X.Y.Z form`);
+    throw new Error(
+      `Current version "${current}" is not in X.Y.Z[-alpha.N] form`,
+    );
   }
   const currentTuple = [
     Number(currentMatch[1]),
@@ -176,16 +178,26 @@ export function resolveNextVersion(current: string, input: string): string {
   }
   const nextMatch = SEMVER_RE.exec(input);
   if (!nextMatch) {
-    throw new Error(`Version "${input}" must be X.Y.Z or patch|minor|major`);
+    throw new Error(
+      `Version "${input}" must be X.Y.Z[-alpha.N] or patch|minor|major`,
+    );
   }
   const candidate = [
     Number(nextMatch[1]),
     Number(nextMatch[2]),
     Number(nextMatch[3]),
   ];
-  for (let index = 0; index < 3; index += 1) {
-    if (candidate[index] > currentTuple[index]) return input;
-    if (candidate[index] < currentTuple[index]) break;
+  const coreDelta = candidate.findIndex(
+    (part, index) => part !== currentTuple[index],
+  );
+  if (coreDelta >= 0 && candidate[coreDelta] > currentTuple[coreDelta])
+    return input;
+  if (
+    coreDelta < 0 &&
+    currentMatch[4] &&
+    (!nextMatch[4] || Number(nextMatch[4]) > Number(currentMatch[4]))
+  ) {
+    return input;
   }
   throw new Error(
     `Version ${input} must be greater than the current ${current}`,

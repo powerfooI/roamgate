@@ -103,6 +103,20 @@ describe("resolveNextVersion", () => {
     expect(resolveNextVersion("0.4.1", "0.5.0")).toBe("0.5.0");
   });
 
+  test("prepares a new alpha and advances an existing alpha numerically", () => {
+    expect(resolveNextVersion("0.8.17", "0.9.0-alpha.1")).toBe("0.9.0-alpha.1");
+    expect(resolveNextVersion("0.9.0-alpha.2", "0.9.0-alpha.10")).toBe(
+      "0.9.0-alpha.10",
+    );
+    expect(resolveNextVersion("0.9.0-alpha.10", "0.9.0")).toBe("0.9.0");
+    expect(() => resolveNextVersion("0.9.0-alpha.10", "0.9.0-alpha.2")).toThrow(
+      "greater",
+    );
+    expect(() => resolveNextVersion("0.9.0", "0.9.0-alpha.1")).toThrow(
+      "greater",
+    );
+  });
+
   test("rejects versions that are not greater than the current one", () => {
     expect(() => resolveNextVersion("0.4.1", "0.4.1")).toThrow("greater");
     expect(() => resolveNextVersion("0.4.1", "0.3.9")).toThrow("greater");

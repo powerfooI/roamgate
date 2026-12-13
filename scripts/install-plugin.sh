@@ -3,7 +3,7 @@ set -eu
 
 plugin_root="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 version="$(awk -F '"' '/^version = "/ { print $2; exit }' "$plugin_root/herdr-plugin.toml")"
-printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || {
+printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-alpha\.[1-9][0-9]*)?$' || {
   printf 'Roamgate plugin: invalid manifest version\n' >&2
   exit 1
 }

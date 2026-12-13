@@ -1,6 +1,7 @@
 name: Release
 
-# A run on a v* tag publishes that release, and so does a dispatch on main
+# A stable tag on main publishes a release. An alpha tag on devel publishes
+# a prerelease. A dispatch on main
 # with an existing tag as its `tag` input (a retry after fixing the
 # packaging workflow): every job then builds that tag's commit. A run on any
 # other ref (a push of a ci/*release* branch, or a dispatch on a branch
@@ -66,13 +67,13 @@ jobs:
           web_version="$(bun -e 'console.log(require("./web/package.json").version)')"
           server_version="$(bun -e 'console.log(require("./server/package.json").version)')"
 
-          [[ "$package_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$package_version" =~ ^[0-9]+[.][0-9]+[.][0-9]+(-alpha[.][1-9][0-9]*)?$ ]]
           test "$web_version" = "$package_version"
           test "$server_version" = "$package_version"
           # The binary's version is the Cargo workspace's.
           test "$(cargo xtask version)" = "$package_version"
           if [[ -n "$RELEASE_TAG" ]]; then
-            # checkout-release.sh checked the tag's commit is on main.
+            # checkout-release.sh checked the tag's commit is on its release branch.
             test "$RELEASE_TAG" = "v$package_version"
             version="$package_version"
           else
@@ -191,16 +192,22 @@ jobs:
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: >-
-          gh release create "$RELEASE_TAG"
-          dist/roamgate-*.tar.xz
-          dist/roamgate-*.tar.xz.sha256
-          dist/roamgate-*.zip
-          dist/roamgate-*.zip.sha256
-          dist/roamgate-*.update.json
-          scripts/install-roamgate.sh
-          scripts/install-roamgate.ps1
-          --verify-tag
-          --latest
-          --generate-notes
-          --title "Roamgate $RELEASE_TAG"
+        shell: bash
+        run: |
+          if [[ "$RELEASE_TAG" == *-alpha.* ]]; then
+            notes='Experimental Rust server from PR #634, built from the `devel` branch.'
+            notes+=$'\n\n'
+            notes+="Use a separate binary directory, data directory, and port. [Alpha setup instructions](https://github.com/${GITHUB_REPOSITORY}/blob/${RELEASE_TAG}/docs/DEPLOYMENT.md#experimental-alpha-releases)."
+            options=(--prerelease --latest=false --notes "$notes")
+          else
+            options=(--latest --generate-notes)
+          fi
+          gh release create "$RELEASE_TAG" \
+            dist/roamgate-*.tar.xz \
+            dist/roamgate-*.tar.xz.sha256 \
+            dist/roamgate-*.zip \
+            dist/roamgate-*.zip.sha256 \
+            dist/roamgate-*.update.json \
+            scripts/install-roamgate.sh \
+            scripts/install-roamgate.ps1 \
+            --verify-tag --title "Roamgate $RELEASE_TAG" "${options[@]}"

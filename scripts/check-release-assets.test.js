@@ -44,6 +44,19 @@ describe("Roamgate release boundary", () => {
     );
   });
 
+  test("checks alpha assets with their full tag version", () => {
+    const alpha = "0.9.0-alpha.1";
+    const alphaNames = releaseAssetNames(alpha);
+    expect(alphaNames).toContain("roamgate-v0.9.0-alpha.1-linux-arm64.tar.xz");
+    expect(() => verifyReleaseAssetNames(alphaNames, alpha)).not.toThrow();
+    expect(() => verifyReleaseAssetNames(alphaNames, "0.9.0")).toThrow(
+      "missing",
+    );
+    expect(() => releaseAssetNames("0.9.0-alpha.0")).toThrow(
+      "Invalid release version",
+    );
+  });
+
   test("the publish workflow enforces the boundary and installs only Roamgate", async () => {
     const workflow = await readFile(
       new URL("../.github/workflows/release.yml", import.meta.url),
@@ -57,6 +70,7 @@ describe("Roamgate release boundary", () => {
     expect(publish).toContain("scripts/install-roamgate.ps1");
     expect(publish).toContain("dist/roamgate-*.zip.sha256");
     expect(publish).not.toContain("herdr-gui");
-    expect(publish).toContain("--latest");
+    expect(publish).toContain("options=(--prerelease --latest=false");
+    expect(publish).toContain("options=(--latest --generate-notes)");
   });
 });
