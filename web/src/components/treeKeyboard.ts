@@ -26,6 +26,20 @@ export function treeKeyboardAction(
   return null;
 }
 
+/** Where an arrow key moves from a leaf item, which has nothing to expand. */
+export function leafTreeItemNavigation(
+  action: TreeKeyboardAction,
+): "next" | "previous" | "first" | "last" | null {
+  if (action === "expand") return "next";
+  if (action === "collapse") return "previous";
+  return action === "next" ||
+    action === "previous" ||
+    action === "first" ||
+    action === "last"
+    ? action
+    : null;
+}
+
 export function workspaceTreeItemIsTabStop({
   workspaceFocused,
   directAgentActive,

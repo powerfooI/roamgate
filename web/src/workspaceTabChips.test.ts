@@ -25,6 +25,18 @@ const pane = (
 ) => ({ pane_id, tab_id, agent_status, agent, focused });
 
 describe("workspace tab chips", () => {
+  test("number reordered tabs by position even if labels repeat a number", () => {
+    const chips = workspaceTabChips(
+      [
+        { ...tab("t3", "w2", 3), label: "1" },
+        { ...tab("t5", "w2", 5), label: "1" },
+        { ...tab("t4", "w2", 4), label: "server" },
+      ],
+      [],
+    );
+    expect(chips.get("w2")?.map((chip) => chip.number)).toEqual([1, 2, 3]);
+  });
+
   test("groups tabs per workspace with the most urgent agent state", () => {
     const chips = workspaceTabChips(
       [tab("t1", "w1", 1), tab("t2", "w1", 2), tab("t3", "w2", 1)],
@@ -40,12 +52,7 @@ describe("workspace tab chips", () => {
       [1, "working"],
       [2, "done"],
     ]);
-    expect(chips.get("w1")?.[0].paneId).toBe("p2");
-    expect(chips.get("w1")?.[1].paneId).toBe("p3");
-    expect(chips.get("w2")?.[0]).toMatchObject({
-      status: "unknown",
-      paneId: undefined,
-    });
+    expect(chips.get("w2")?.[0]?.status).toBe("unknown");
   });
 
   test("shows up to the limit and folds the rest into a +N marker", () => {

@@ -1,0 +1,8 @@
+.workspace-tab-row-icon {
+  flex: 0 0 auto;
+  color: var(--muted);
+}
+
+.workspace-tab-row.is-selected .workspace-tab-row-icon {
+  color: var(--text-strong);
+}

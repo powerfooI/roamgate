@@ -16,37 +16,30 @@ export type WorkspaceTabChip = {
   focused: boolean;
   /** Most urgent agent state in the tab, in attention order. */
   status: AgentStateKind;
-  /** Pane to open for this tab: its focused pane, else its first pane. */
-  paneId?: string;
 };
 
 export function workspaceTabChips(
   tabs: readonly Tab[],
-  panes: readonly Pick<
-    Pane,
-    "pane_id" | "tab_id" | "focused" | "agent" | "agent_status"
-  >[],
+  panes: readonly Pick<Pane, "tab_id" | "agent" | "agent_status">[],
 ): Map<string, WorkspaceTabChip[]> {
   const chips = new Map<string, WorkspaceTabChip[]>();
   const chipsByTab = new Map<string, WorkspaceTabChip>();
   for (const tab of tabs) {
+    const group = chips.get(tab.workspace_id);
     const chip: WorkspaceTabChip = {
       tabId: tab.tab_id,
-      number: tab.number,
+      number: (group?.length ?? 0) + 1,
       label: tab.label,
       focused: tab.focused,
       status: "unknown",
-      paneId: undefined,
     };
     chipsByTab.set(tab.tab_id, chip);
-    const group = chips.get(tab.workspace_id);
     if (group) group.push(chip);
     else chips.set(tab.workspace_id, [chip]);
   }
   for (const pane of panes) {
     const chip = chipsByTab.get(pane.tab_id);
     if (!chip) continue;
-    if (!chip.paneId || pane.focused) chip.paneId = pane.pane_id;
     if (!paneHasAgentHistory(pane)) continue;
     const status = agentStateKind(pane.agent_status);
     if (agentAttentionPriority(status) < agentAttentionPriority(chip.status)) {

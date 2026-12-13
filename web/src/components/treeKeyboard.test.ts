@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { treeKeyboardAction, workspaceTreeItemIsTabStop } from "./treeKeyboard";
+import {
+  leafTreeItemNavigation,
+  treeKeyboardAction,
+  workspaceTreeItemIsTabStop,
+} from "./treeKeyboard";
 
 describe("tree row keyboard actions", () => {
   test("recognizes activation, navigation, and context-menu keys", () => {
@@ -37,5 +41,17 @@ describe("tree row keyboard actions", () => {
         hiddenDescendantActive: false,
       }),
     ).toBe(true);
+  });
+});
+
+describe("leaf tree item navigation", () => {
+  test("maps expand and collapse to sibling moves and ignores the rest", () => {
+    expect(leafTreeItemNavigation("expand")).toBe("next");
+    expect(leafTreeItemNavigation("collapse")).toBe("previous");
+    for (const action of ["next", "previous", "first", "last"] as const) {
+      expect(leafTreeItemNavigation(action)).toBe(action);
+    }
+    expect(leafTreeItemNavigation("activate")).toBeNull();
+    expect(leafTreeItemNavigation("context-menu")).toBeNull();
   });
 });
