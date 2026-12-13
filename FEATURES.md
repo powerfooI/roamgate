@@ -484,7 +484,9 @@ Drafts stay in this browser and re-anchor to changed files on refresh.
   opens a notification panel with up to
   500 task events the bridge received in the last 24 hours across its Herdr
   connections, even when browser notifications are off. Each entry names its
-  server. Select an event to open its original session when available.
+  server. The Inbox badge counts unread events, and **Unread only** filters
+  the list. Opening the original session or choosing **Mark as read** clears
+  that event's unread status across browsers on the same Roamgate instance.
 - Themes, accents, interface scale (80–150%), terminal font, font size, and
   terminal color themes. Preferences sync across tabs in the same browser.
 - A black background option turns the dark theme pure black with neutral

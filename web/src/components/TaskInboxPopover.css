@@ -36,6 +36,22 @@
   font-size: 11px;
 }
 
+.task-inbox-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.task-inbox-filter {
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.task-inbox-filter[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
 .task-inbox-head .close-button {
   border: 0;
   background: transparent;
@@ -59,6 +75,27 @@
 
 .task-inbox-entry + .task-inbox-entry {
   border-top: 1px solid var(--border-soft);
+}
+
+.task-inbox-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.task-inbox-mark-read {
+  display: grid;
+  place-items: center;
+  align-self: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+
+.task-inbox-mark-read[aria-disabled="true"] {
+  cursor: wait;
 }
 
 .task-inbox-row {
@@ -149,10 +186,16 @@ button.task-inbox-row[aria-disabled="true"] {
 }
 
 .task-inbox-error {
+  grid-column: 1 / -1;
   color: var(--danger-text);
 }
 
-:where(html[data-layout="mobile"]) .task-inbox-head .close-button {
+:where(html[data-layout="mobile"])
+  :is(
+    .task-inbox-head .close-button,
+    .task-inbox-filter,
+    .task-inbox-mark-read
+  ) {
   min-width: max(44px, calc(44px / var(--ui-scale, 1)));
   min-height: max(44px, calc(44px / var(--ui-scale, 1)));
 }

@@ -14,8 +14,9 @@ type Source = {
 };
 type Metadata = Pick<TaskEvent, "terminalId" | "workspaceLabel">;
 
-type StoredEntry = Omit<TaskInboxEntry, "target"> &
+type StoredEntry = Omit<TaskInboxEntry, "read" | "target"> &
   Source & {
+    isRead: number;
     workspaceId: string | null;
     paneId: string | null;
     terminalId: string | null;
@@ -46,16 +47,27 @@ function openInbox(path: string) {
         tabLabel TEXT,
         workspaceId TEXT,
         paneId TEXT,
-        terminalId TEXT
+        terminalId TEXT,
+        isRead INTEGER NOT NULL DEFAULT 0
       );
     `);
+    db.transaction(() => {
+      const columns = db.query<{ name: string }, []>(
+        "PRAGMA table_info(events)",
+      );
+      if (!columns.all().some(({ name }) => name === "isRead")) {
+        db.exec(
+          "ALTER TABLE events ADD COLUMN isRead INTEGER NOT NULL DEFAULT 0",
+        );
+      }
+    }).immediate();
     const expire = db.query("DELETE FROM events WHERE receivedAt <= ?");
     const trim = db.query(`
       DELETE FROM events WHERE id IN (
         SELECT id FROM events ORDER BY receivedAt DESC, id DESC LIMIT -1 OFFSET ?
       )
     `);
-    const insert = db.query<void, Omit<StoredEntry, "id">>(`
+    const insert = db.query<void, NewEntry>(`
       INSERT INTO events (
         receivedAt, kind, agent, title, connectionId, fingerprint, connectionLabel,
         workspaceLabel, tabLabel, workspaceId, paneId, terminalId
@@ -65,7 +77,7 @@ function openInbox(path: string) {
       )
     `);
     return {
-      add: db.transaction((entry: Omit<StoredEntry, "id">, cutoff: number) => {
+      add: db.transaction((entry: NewEntry, cutoff: number) => {
         const { lastInsertRowid } = insert.run(entry);
         expire.run(cutoff);
         trim.run(MAX_ENTRIES);
@@ -78,6 +90,12 @@ function openInbox(path: string) {
       list: db.query<StoredEntry, [number]>(`
         SELECT * FROM events WHERE receivedAt > ? ORDER BY receivedAt DESC, id DESC
       `),
+      unreadCount: db.query<{ count: number }, [number]>(`
+        SELECT COUNT(*) AS count FROM events WHERE isRead = 0 AND receivedAt > ?
+      `),
+      markRead: db.query<void, [number, number]>(`
+        UPDATE events SET isRead = 1 WHERE id = ? AND isRead = 0 AND receivedAt > ?
+      `),
       expire,
       close: () => db.close(),
     };
@@ -86,6 +104,8 @@ function openInbox(path: string) {
     throw error;
   }
 }
+
+type NewEntry = Omit<StoredEntry, "id" | "isRead">;
 
 export function createTaskInbox(path: () => string, now = Date.now) {
   let storage: ReturnType<typeof openInbox> | undefined;
@@ -140,6 +160,7 @@ export function createTaskInbox(path: () => string, now = Date.now) {
       inbox.expire.run(cutoff);
       return inbox.list.all(cutoff).map((entry) => {
         const {
+          isRead,
           connectionId,
           fingerprint,
           workspaceId,
@@ -150,6 +171,7 @@ export function createTaskInbox(path: () => string, now = Date.now) {
         const runtimeGeneration = generationFor(connectionId, fingerprint);
         return {
           ...summary,
+          read: isRead === 1,
           target:
             runtimeGeneration !== undefined &&
             workspaceId &&
@@ -165,6 +187,12 @@ export function createTaskInbox(path: () => string, now = Date.now) {
               : null,
         };
       });
+    },
+    unreadCount() {
+      return open().unreadCount.get(now() - RETENTION_MS)!.count;
+    },
+    markRead(id: number) {
+      open().markRead.run(id, now() - RETENTION_MS);
     },
     close() {
       storage?.close();

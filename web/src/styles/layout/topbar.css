@@ -103,6 +103,28 @@
   white-space: nowrap;
 }
 
+.task-inbox-trigger {
+  position: relative;
+}
+
+.task-inbox-badge {
+  min-width: 17px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: var(--accent-soft);
+  color: var(--text-strong);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+}
+
+:where(html[data-layout="mobile"]) .task-inbox-badge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+}
+
 .topbar-activity .topbar-button > svg {
   width: 15px;
   height: 15px;
@@ -150,6 +172,13 @@
 
   .topbar-action-label {
     display: none;
+  }
+
+  .topbar-activity .task-inbox-badge {
+    position: absolute;
+    top: -3px;
+    right: -3px;
+    line-height: 13px;
   }
 
   .topbar-activity .assistant-entry-running {
