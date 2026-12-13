@@ -132,6 +132,9 @@ pub struct SessionOptions {
     pub on_process: Option<ProcessFn>,
     /// A turn was written to the process (true), or ended (false).
     pub on_turn: Option<Arc<dyn Fn(bool) + Send + Sync>>,
+    /// A turn ended: the usage limit its provider stopped it on
+    /// ([`crate::turn_error::limit_stop`]), or None.
+    pub on_limit: Option<Arc<dyn Fn(Option<Obj>) + Send + Sync>>,
     /// The process said something new (not a line read again).
     pub on_output: Option<Arc<dyn Fn() + Send + Sync>>,
     /// Stopped for being idle (true), or a new process started since.
@@ -208,6 +211,7 @@ impl SessionOptions {
             on_status: None,
             on_process: None,
             on_turn: None,
+            on_limit: None,
             on_output: None,
             on_asleep: None,
             on_peer: None,
@@ -1106,6 +1110,23 @@ impl ConversationSession {
                 }
             }
             "result" => {
+                // Why the agent's provider failed the turn, or that it said
+                // nothing: told in the chat, a usage limit to its resumer.
+                let now = self.now();
+                let turn_error = item.get("turn_error").and_then(Value::as_object);
+                if let Some(error) = turn_error {
+                    let (kind, text) = crate::turn_error::notice(&self.0.agent_name, error, now);
+                    self.log(fx, "the agent's provider failed the turn", obj(json!({"kind": kind, "text": text})));
+                    self.emit(st, fx, json!({"type": "notice", "kind": kind, "text": text}));
+                } else if item.get("silent") == Some(&Value::Bool(true)) {
+                    let text = crate::turn_error::silent_notice(&self.0.agent_name);
+                    self.log(fx, "the agent ended the turn without answering", Obj::new());
+                    self.emit(st, fx, json!({"type": "notice", "kind": "turn_failed", "text": text}));
+                }
+                if let Some(on_limit) = self.o().on_limit.clone() {
+                    let stop = turn_error.and_then(|error| crate::turn_error::limit_stop(error, now));
+                    fx.push(Box::new(move || on_limit(stop)));
+                }
                 // A message steered in while the turn ended runs as a turn
                 // of its own: still working (no handover may cut it).
                 st.turn = item.get("queued_turns").and_then(Value::as_f64).unwrap_or(0.0) > 0.0;

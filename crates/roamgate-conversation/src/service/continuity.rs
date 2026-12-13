@@ -810,7 +810,9 @@ impl Inner {
             next.insert("agent".into(), json!(target_agent));
             next.insert("session_id".into(), json!(native));
             next.insert("handoff_phase".into(), json!("starting_replacement"));
-            for key in ["asleep_at", "interrupted", "holder"] {
+            // The usage limit the outgoing agent's provider stopped it on
+            // is not the incoming one's.
+            for key in ["asleep_at", "interrupted", "holder", "limit_stop"] {
                 next.shift_remove(key);
             }
             // Each agent keeps its own terminal flags.

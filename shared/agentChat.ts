@@ -855,6 +855,13 @@ export type AgentChatEvent =
         | "permission_denied"
         | "process_exited"
         | "error"
+        /**
+         * The agent's provider stopped the turn at its subscription's usage
+         * limit ("Codex usage limit reached (via proxy)...").
+         */
+        | "usage_limit"
+        /** The agent's provider failed the turn, or it ended without a word. */
+        | "turn_failed"
         /** The account chain moved the session ("Continued on <account>"). */
         | "account"
         /**

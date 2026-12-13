@@ -38,6 +38,12 @@ impl AcpFlavor for MakiFlavor {
     const SET_MODEL_METHOD: bool = false;
     const REVIEWED_MODE: Option<&'static str> = Some(AUTO_MODE);
     const LOCAL_MODES: &'static [(&'static str, &'static str)] = &[(AUTO_MODE, "build")];
+    /// `_maki/task/send|state|stop`, when `initialize` offers
+    /// `agentCapabilities._meta.maki.taskControl`, and a failed turn's
+    /// `data.maki` (its provider's usage limit or failure).
+    const NAMESPACE: Option<&'static str> = Some("maki");
+    /// maki ends a turn its provider kept failing without a word.
+    const SILENT_TURN_NOTICE: bool = true;
 }
 
 /// Roamgate's automatic mode for maki ([`MakiFlavor::LOCAL_MODES`]).
@@ -424,5 +430,32 @@ mod tests {
         codec.on_start(UNNAMED_SESSION_ID, "/w");
         codec.line(&rpc("roamgate-acp-init", INIT));
         assert!(codec.pending_writes()[0].contains(r#""mcpServers":[{"name":"roamgate"}]"#));
+    }
+
+    #[test]
+    fn a_failed_turn_says_why_as_maki_answers_it() {
+        // `maki acp`'s answers, from live runs: a usage limit, and an
+        // error it does not explain.
+        let limited = r#"{"jsonrpc":"2.0","id":"roamgate-acp-prompt-1","error":{"code":-32603,"message":"usage limit reached (proxy/gpt-6.1-sol): The usage limit has been reached","data":{"maki":{"kind":"usage_limit","provider":"proxy","model":"gpt-6.1-sol","subscription":null,"message":"The usage limit has been reached","retryAfter":null,"resetsAt":null}}}}"#;
+        let mut codec = running();
+        let ended = codec.line(limited);
+        let result = ended.iter().find(|e| e["kind"] == "result").unwrap();
+        assert_eq!(result["subtype"], "error");
+        assert_eq!(
+            Value::Object(result["turn_error"].as_object().unwrap().clone()),
+            json!({"kind": "usage_limit", "provider": "proxy", "model": "gpt-6.1-sol",
+                "subscription": null, "window": null,
+                "message": "The usage limit has been reached",
+                "retry_after": null, "resets_at": null})
+        );
+        let plain = r#"{"jsonrpc":"2.0","id":"roamgate-acp-prompt-1","error":{"code":-32603,"message":"rate limited, try again in a moment","data":"rate limited, try again in a moment"}}"#;
+        let mut codec = running();
+        let ended = codec.line(plain);
+        let result = ended.iter().find(|e| e["kind"] == "result").unwrap();
+        assert_eq!(
+            result["turn_error"],
+            json!({"kind": "error", "message": "rate limited, try again in a moment"})
+        );
+        assert_eq!(result["text"], "rate limited, try again in a moment");
     }
 }

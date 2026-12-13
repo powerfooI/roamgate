@@ -15,7 +15,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::BoxFuture;
-use crate::usage_limit::PaneOwner;
+use crate::usage_limit::{PaneOwner, UsageLimitStop};
 
 /// A pane conversation mode holds.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -29,6 +29,11 @@ pub struct OwnedPane {
     /// restart, a reboot) and left a bare shell: kept stopped.
     #[serde(default)]
     pub holder_gone: bool,
+    /// The usage limit its agent's provider stopped the last turn on, as
+    /// conversation mode was told it (an agent whose transcript does not
+    /// say it: maki's), or None.
+    #[serde(default)]
+    pub limit_stop: Option<UsageLimitStop>,
 }
 
 /// What a pane's Claude mod says of its session.
@@ -84,6 +89,9 @@ pub struct LimitPane {
     /// A conversation whose pane holder went away with the pane's process
     /// (a Herdr restart, a reboot): kept stopped at a bare shell.
     pub holder_gone: bool,
+    /// The usage limit conversation mode was told stopped it (maki's):
+    /// read from there, not from its transcript.
+    pub stop: Option<UsageLimitStop>,
 }
 
 /// What the resumer needs of a connection (local or SSH).
@@ -215,12 +223,19 @@ pub fn limit_panes(listed: &Value, owned: &[OwnedPane], mods: &[ModPane]) -> Vec
                     .into(),
             },
             holder_gone: false,
+            stop: None,
         });
     }
     for pane in owned {
         // Being handed over: neither side may be typed into meanwhile.
-        // Claude's and Codex's transcripts say a usage limit's stop.
-        if pane.phase != "conversation" || !matches!(pane.agent.as_str(), "claude" | "codex") {
+        // Claude's and Codex's transcripts say a usage limit's stop;
+        // another agent's (maki's) only while conversation mode keeps the
+        // one its provider stopped it on.
+        let transcript_says = matches!(pane.agent.as_str(), "claude" | "codex");
+        let stop = (!transcript_says)
+            .then(|| pane.limit_stop.clone())
+            .flatten();
+        if pane.phase != "conversation" || (!transcript_says && stop.is_none()) {
             continue;
         }
         panes.push(LimitPane {
@@ -229,6 +244,7 @@ pub fn limit_panes(listed: &Value, owned: &[OwnedPane], mods: &[ModPane]) -> Vec
             owner: PaneOwner::Conversation,
             status: pane.agent_status.clone(),
             holder_gone: pane.holder_gone,
+            stop,
         });
     }
     panes
@@ -365,6 +381,7 @@ mod tests {
             agent_status: "idle".into(),
             agent: "claude".into(),
             holder_gone: false,
+            limit_stop: None,
         }
     }
 
@@ -375,6 +392,7 @@ mod tests {
             owner,
             status: status.into(),
             holder_gone: false,
+            stop: None,
         }
     }
 
@@ -419,6 +437,55 @@ mod tests {
             ["w1:p1", "w2:p1", "w3:p1"]
         );
         assert_eq!(panes[2].owner, PaneOwner::Conversation);
+    }
+
+    #[tokio::test]
+    async fn a_maki_conversation_is_listed_with_the_limit_its_provider_stopped_it_on() {
+        let stop = UsageLimitStop {
+            resets_at: 1_797_000_000_000,
+            kind: "usage".into(),
+            stopped_at: Some(1_796_999_000_000),
+            uuid: None,
+            message: "Codex usage limit reached (via proxy)".into(),
+        };
+        let mut stopped = asleep("w3:p2", "maki-session", "conversation");
+        stopped.agent = "maki".into();
+        stopped.limit_stop = Some(stop.clone());
+        let mut going = asleep("w3:p3", "maki-other", "conversation");
+        going.agent = "maki".into();
+        // A Claude conversation's stop is its transcript's.
+        let mut claude = asleep("w3:p4", "claude-session", "conversation");
+        claude.limit_stop = Some(stop.clone());
+        let host = Arc::new(Fake {
+            owned: vec![stopped, going, claude],
+            ..Fake::default()
+        });
+        let panes = HostConnection::new("desktop", host).panes().await.unwrap();
+        let listed: Vec<(&str, Option<&UsageLimitStop>)> = panes
+            .iter()
+            .map(|p| (p.pane_id.as_str(), p.stop.as_ref()))
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                ("w1:p1", None),
+                ("w2:p1", None),
+                ("w3:p2", Some(&stop)),
+                ("w3:p4", None)
+            ]
+        );
+        // As conversation.owned_panes says it.
+        let owned: OwnedPane = serde_json::from_value(json!({
+            "pane_id": "w3:p2", "session_id": "s", "phase": "conversation",
+            "agent_status": "idle", "agent": "maki", "holder_gone": false,
+            "limit_stop": {"kind": "usage", "resets_at": 1_797_000_000_000i64,
+                "stopped_at": 1_796_999_000_000i64, "message": "m"},
+        }))
+        .unwrap();
+        assert_eq!(
+            owned.limit_stop.map(|stop| stop.resets_at),
+            Some(1_797_000_000_000)
+        );
     }
 
     #[tokio::test]

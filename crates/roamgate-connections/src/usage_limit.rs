@@ -36,7 +36,8 @@ fn on() -> bool {
 pub use roamgate_base::settings::sections::{
     DEFAULT_LIMIT_RESUME_MARGIN_SECONDS, DEFAULT_LIMIT_RESUME_MESSAGE,
     DEFAULT_RESTART_RESUME_MESSAGE, MAX_LIMIT_RESUME_MARGIN_SECONDS,
-    MAX_LIMIT_RESUME_MESSAGE_LENGTH, limit_resume_settings_error, normalize_limit_resume_settings,
+    MAX_LIMIT_RESUME_MESSAGE_LENGTH, limit_kind_label, limit_resume_settings_error,
+    normalize_limit_resume_settings,
 };
 
 impl Default for LimitResumeSettings {
@@ -367,18 +368,6 @@ fn codex_limit_stop(
             .map(str::to_owned),
         message: slice_utf16(message.trim(), 400).to_owned(),
     })
-}
-
-/// A limit's kind as said to the user ("5-hour", "weekly").
-pub fn limit_kind_label(kind: &str) -> String {
-    match kind {
-        "five_hour" => "5-hour".into(),
-        "seven_day" => "weekly".into(),
-        "seven_day_opus" => "weekly Opus".into(),
-        "seven_day_sonnet" => "weekly Sonnet".into(),
-        "usage" | "" => "usage".into(),
-        other => other.replace('_', " "),
-    }
 }
 
 /// What becomes of a paused session (see shared/limitResume.ts).

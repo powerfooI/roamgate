@@ -48,6 +48,54 @@ describe("the live turn", () => {
     ).toHaveLength(0);
   });
 
+  test("a failed turn's notice is an error entry that stays until a later turn shows", () => {
+    const text = "Codex usage limit reached (via proxy) with gpt-6.1-sol";
+    const turn = play([
+      { type: "notice", kind: "usage_limit", text },
+      {
+        type: "notice",
+        kind: "turn_failed",
+        text: "Maki ended the turn without answering",
+      },
+      {
+        type: "result",
+        subtype: "error",
+        is_error: true,
+        interrupted: false,
+        text: "",
+      },
+    ]);
+    expect(liveTurnEntries(turn)).toEqual([
+      expect.objectContaining({ role: "assistant", kind: "error", text }),
+      expect.objectContaining({
+        role: "assistant",
+        kind: "error",
+        text: "Maki ended the turn without answering",
+      }),
+    ]);
+    // Past the grace: still there, no transcript having a later turn.
+    expect(
+      reconcileLiveTurn(turn, [], 1000 + LIVE_ITEM_GRACE_MS + 1).items,
+    ).toHaveLength(2);
+    // A later turn the transcript shows: gone.
+    const later = play(
+      [
+        { type: "block_start", message_id: "m2", index: 0, block: "text" },
+        { type: "delta", message_id: "m2", index: 0, text: "Back." },
+      ],
+      turn,
+      5000,
+    );
+    const shown = [
+      entry({ id: "m2", text: "Back.", message_id: "m2", block_index: 0 }),
+    ];
+    expect(
+      reconcileLiveTurn(later, shown, 6000).items.filter(
+        (item) => item.kind === "notice",
+      ),
+    ).toHaveLength(0);
+  });
+
   test("text grows token by token, keyed by message id and block index", () => {
     const turn = play([
       { type: "block_start", message_id: "m1", index: 0, block: "text" },

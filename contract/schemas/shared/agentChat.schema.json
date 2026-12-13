@@ -669,6 +669,8 @@
                 "permission_denied",
                 "process_exited",
                 "error",
+                "usage_limit",
+                "turn_failed",
                 "account",
                 "reviewer"
               ]
@@ -1411,6 +1413,8 @@
                     "permission_denied",
                     "process_exited",
                     "error",
+                    "usage_limit",
+                    "turn_failed",
                     "account",
                     "reviewer"
                   ]

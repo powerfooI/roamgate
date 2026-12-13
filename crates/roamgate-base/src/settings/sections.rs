@@ -402,6 +402,19 @@ pub const DEFAULT_LIMIT_RESUME_MARGIN_SECONDS: i64 = 60;
 pub const MAX_LIMIT_RESUME_MARGIN_SECONDS: i64 = 3600;
 pub const MAX_LIMIT_RESUME_MESSAGE_LENGTH: usize = 4000;
 
+/// A usage limit's kind (its window) as said to the user ("5-hour",
+/// "weekly").
+pub fn limit_kind_label(kind: &str) -> String {
+    match kind {
+        "five_hour" => "5-hour".into(),
+        "seven_day" => "weekly".into(),
+        "seven_day_opus" => "weekly Opus".into(),
+        "seven_day_sonnet" => "weekly Sonnet".into(),
+        "usage" | "" => "usage".into(),
+        other => other.replace('_', " "),
+    }
+}
+
 const LIMIT_RESUME_KEYS: [&str; 5] = [
     "enabled",
     "message",

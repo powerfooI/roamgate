@@ -47,6 +47,71 @@ pub trait AcpFlavor: Clone + std::fmt::Debug + Default + Send + 'static {
     /// with the agent's mode it runs in (maki's `auto`: its `build` mode,
     /// with what it asks reviewed first, [`Self::REVIEWED_MODE`]).
     const LOCAL_MODES: &'static [(&'static str, &'static str)] = &[];
+    /// The namespace of the agent's own extensions (maki's `maki`), None
+    /// when it has none: its subagent control, `_<ns>/task/send|state|stop`,
+    /// offered when `initialize` answers
+    /// `agentCapabilities._meta.<ns>.taskControl`, and why a turn failed,
+    /// in a `session/prompt` error's `data.<ns>` ([`turn_error_of`]).
+    const NAMESPACE: Option<&'static str> = None;
+    /// A turn that ends without a word or a tool call is said in the chat
+    /// (maki ends one silently when its provider keeps failing).
+    const SILENT_TURN_NOTICE: bool = false;
+}
+
+/// A JSON-RPC error's words: its `data` when that is text, else its
+/// `message`.
+fn error_text(error: &Obj) -> String {
+    error
+        .get("data")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|data| !data.is_empty())
+        .unwrap_or_else(|| js::sv(error.get("message")).trim())
+        .to_owned()
+}
+
+/// Why the agent says a turn failed (`data.<ns>` of a `session/prompt`
+/// error, [`AcpFlavor::NAMESPACE`]): `kind` (`usage_limit`, the provider
+/// subscription's limit; `provider_error`, another provider failure),
+/// and the `provider`, `model`, `subscription` (whose plan the limit is,
+/// `Codex`), `window` (the limit's, `five_hour`), `message`,
+/// `retry_after` (seconds) and
+/// `resets_at` (unix seconds or ms, or an RFC 3339 date) it knows. The
+/// one place that reads the agent's shape.
+pub fn turn_error_of(error: &Obj, ns: &str) -> Option<Obj> {
+    let data = error.get("data")?.get(ns)?.as_object()?;
+    let kind = data.get("kind").and_then(Value::as_str)?;
+    if !matches!(kind, "usage_limit" | "provider_error") {
+        return None;
+    }
+    let text = |key: &str| {
+        data.get(key)
+            .and_then(Value::as_str)
+            .filter(|text| !text.trim().is_empty())
+            .map(|text| Value::from(text.trim()))
+            .unwrap_or(Value::Null)
+    };
+    let message = match text("message") {
+        Value::Null => error
+            .get("message")
+            .and_then(Value::as_str)
+            .map_or(Value::Null, Value::from),
+        message => message,
+    };
+    Some(obj! {
+        "kind" => kind,
+        "provider" => text("provider"),
+        "model" => text("model"),
+        "subscription" => text("subscription"),
+        "window" => text("window"),
+        "message" => message,
+        "retry_after" => data.get("retryAfter").filter(|v| v.is_number()).cloned().unwrap_or(Value::Null),
+        "resets_at" => data
+            .get("resetsAt")
+            .filter(|v| v.is_number() || v.is_string())
+            .cloned()
+            .unwrap_or(Value::Null),
+    })
 }
 
 /// The agent's own mode a mode runs in ([`AcpFlavor::LOCAL_MODES`]).
@@ -1065,6 +1130,11 @@ impl<F: AcpFlavor> DriverCodec for AcpCodec<F> {
 
         if self.active_prompt_id.as_deref() == Some(req_id.as_str()) {
             let mut events = Vec::new();
+            // Whether the turn said anything: a word, a thought, a tool.
+            let said = self.text_open
+                || self.block_index > 0
+                || !self.text_buf.is_empty()
+                || !self.tools.is_empty();
             self.take_user_replay(&mut events);
             self.close_text_block(&mut events);
             self.active_prompt_id = None;
@@ -1078,8 +1148,7 @@ impl<F: AcpFlavor> DriverCodec for AcpCodec<F> {
                 });
             }
             let (subtype, is_error, interrupted, err_text) = if let Some(err) = error {
-                let message = js::sv(err.get("message")).to_owned();
-                ("error", true, false, message)
+                ("error", true, false, error_text(err))
             } else {
                 let stop_reason = result
                     .and_then(|r| r.get("stopReason"))
@@ -1098,14 +1167,26 @@ impl<F: AcpFlavor> DriverCodec for AcpCodec<F> {
             } else {
                 std::mem::take(&mut self.text_buf)
             };
-            events.push(obj! {
+            let mut ended = obj! {
                 "kind" => "result",
                 "subtype" => subtype,
                 "is_error" => is_error,
                 "text" => result_text,
                 "interrupted" => interrupted,
                 "session_id" => self.session_id.as_str(),
-            });
+            };
+            // A failed turn is said in the chat, whatever the agent says of
+            // it: its own words when it explains nothing (maki's "rate
+            // limited, try again in a moment").
+            if let Some(err) = error {
+                let turn_error = F::NAMESPACE
+                    .and_then(|ns| turn_error_of(err, ns))
+                    .unwrap_or_else(|| obj! {"kind" => "error", "message" => error_text(err)});
+                ended.insert("turn_error".into(), Value::Object(turn_error));
+            } else if F::SILENT_TURN_NOTICE && subtype == "success" && !said {
+                ended.insert("silent".into(), Value::Bool(true));
+            }
+            events.push(ended);
             self.flush_buffered_prompts();
             return events;
         }

@@ -66,12 +66,15 @@ export type LiveItem = (
   | {
       /**
        * A line Roamgate says in the turn (the permission reviewer's
-       * decision): no transcript has it, so it stays its grace.
+       * decision, or why the agent's provider failed it): no transcript
+       * has it, so it stays its grace.
        */
       kind: "notice";
       key: string;
       text: string;
       at: number;
+      /** A failed turn's (a usage limit, a provider error, no answer). */
+      failed?: boolean;
     }
 ) & {
   /**
@@ -250,7 +253,10 @@ export function applyLiveEvent(
       };
     }
     case "notice": {
-      if (event.kind !== "reviewer" || !event.text.trim()) return turn;
+      const failed =
+        event.kind === "usage_limit" || event.kind === "turn_failed";
+      if ((event.kind !== "reviewer" && !failed) || !event.text.trim())
+        return turn;
       return {
         ...turn,
         items: [
@@ -260,6 +266,7 @@ export function applyLiveEvent(
             key: `notice:${now}:${turn.items.length}`,
             text: event.text,
             at: now,
+            ...(failed ? { failed: true } : {}),
           },
         ],
       };
@@ -580,8 +587,14 @@ export function reconcileLiveTurn(
   let passed = false;
   for (let at = turn.items.length - 1; at >= 0; at -= 1) {
     const item = turn.items[at]!;
+    // A failed turn's notice is in no transcript: it stays until a later
+    // turn is.
+    const lasting = item.kind === "notice" && item.failed === true;
     if (!waits(item, at)) passed = true;
-    else if (!expired(item) && !(passed && item.ended !== undefined))
+    else if (
+      (lasting || !expired(item)) &&
+      !(passed && item.ended !== undefined)
+    )
       kept.add(item);
   }
   return withItems(
@@ -668,14 +681,24 @@ export function liveTurnEntries(turn: LiveTurn): HistoryEntry[] {
         });
         break;
       case "notice":
-        entries.push({
-          id: `live:${item.key}`,
-          role: "user",
-          kind: "message",
-          text: item.text,
-          sent_at,
-          injected: { kind: "reviewer", label: item.text },
-        });
+        entries.push(
+          item.failed
+            ? {
+                id: `live:${item.key}`,
+                role: "assistant",
+                kind: "error",
+                text: item.text,
+                sent_at,
+              }
+            : {
+                id: `live:${item.key}`,
+                role: "user",
+                kind: "message",
+                text: item.text,
+                sent_at,
+                injected: { kind: "reviewer", label: item.text },
+              },
+        );
         break;
     }
   }

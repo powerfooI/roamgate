@@ -671,6 +671,36 @@ impl Inner {
         }
     }
 
+    /// Keeps on the pane's lease the usage limit its agent's provider
+    /// stopped the last turn on (`limit_stop`, which `owned_panes` lists
+    /// for the usage limit resumer), or drops it once a turn ends without.
+    pub(crate) fn set_limit_stop(&self, pane_id: &str, stop: Option<Obj>) {
+        // Nothing kept and nothing to keep (every turn of every agent
+        // that ends well): the lease is not touched.
+        let kept = |lease: &Lease| lease.contains_key("limit_stop");
+        if self.closed() || (stop.is_none() && !self.lease(pane_id).is_some_and(|l| kept(&l))) {
+            return;
+        }
+        let _guard = self.lease_lock.lock().unwrap();
+        let Some(current) = self.lease(pane_id) else {
+            return;
+        };
+        if lease_str(&current, "phase") != Some("conversation") {
+            return;
+        }
+        let mut next = current.clone();
+        match stop {
+            Some(stop) => {
+                next.insert("limit_stop".into(), Value::Object(stop));
+            }
+            None if next.contains_key("limit_stop") => {
+                next.shift_remove("limit_stop");
+            }
+            None => return,
+        }
+        self.set_lease(next);
+    }
+
     /// Tells the pane's chat (and the log) that the session's account
     /// could not be used and it runs with the normal configuration.
     pub(crate) fn tell_profile_warning(&self, pane_id: &str, command: Option<&AgentCommand>) {
@@ -1142,6 +1172,15 @@ impl Inner {
             options.on_turn = Some(Arc::new(move |running: bool| {
                 if let Some(me) = me.upgrade() {
                     me.mark_turn(&pane, if running { "running" } else { "ended" });
+                }
+            }));
+        }
+        {
+            let me = me.clone();
+            let pane = pane.clone();
+            options.on_limit = Some(Arc::new(move |stop: Option<Obj>| {
+                if let Some(me) = me.upgrade() {
+                    me.set_limit_stop(&pane, stop);
                 }
             }));
         }
@@ -3078,6 +3117,7 @@ impl ConversationService {
                     "agent": inner.options.drivers.of(lease_str(lease, "agent")).terminal.herdr_agent(),
                     "agent_status": agent_status,
                     "holder_gone": recover::holder_gone_lease(lease),
+                    "limit_stop": lease.get("limit_stop").filter(|stop| stop.is_object()),
                 }))
             })
             .collect()
