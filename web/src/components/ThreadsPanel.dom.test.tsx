@@ -40,7 +40,13 @@ if (
 
   const { act } = await import("react");
   const { createRoot } = await import("react-dom/client");
-  const { SHOW_RESOLVED_KEY, ThreadsPanel } = await import("./ThreadsPanel");
+  const {
+    SHOW_RESOLVED_KEY,
+    PANEL_WIDTH_KEY,
+    ThreadsPanel,
+    cardSummary,
+    codePlace,
+  } = await import("./ThreadsPanel");
   type Thread = { id: string; resolved: boolean };
 
   /** Every scrollIntoView made, by the thread it was on. */
@@ -225,6 +231,163 @@ if (
     localStorage.setItem(`roamgate:${SHOW_RESOLVED_KEY}`, "1");
     const again = await mount(fifteen());
     expect(again.ids()).toHaveLength(15);
+    await again.unmount();
+  });
+
+  test("a card says its file, lines, directory, code and first lines", async () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const hovered: (string | null)[] = [];
+    const path =
+      "subprojects/gst-devtools/validate/gst/validate/gst-validate-buffer-comparison.c";
+    await act(async () =>
+      root.render(
+        <ThreadsPanel
+          threads={[
+            {
+              id: "a",
+              resolved: false,
+              where: `${path}:142-150`,
+              place: codePlace({
+                path,
+                line: 142,
+                endLine: 150,
+                text: "  if (!gst_buffer_map (buffer, &map, GST_MAP_READ))\n",
+              }),
+              comments: [
+                {
+                  id: "a1",
+                  author: "Claude",
+                  body: "What does that think about?\nIt maps the buffer\nthen compares\nand more",
+                },
+                { id: "a2", author: "you", body: "ok" },
+              ],
+              canReply: true,
+            },
+            {
+              id: "b",
+              resolved: false,
+              where: "README.md",
+              place: codePlace({ path: "README.md" }),
+              comments: [
+                {
+                  id: "b1",
+                  author: "you",
+                  body: "```suggestion:-0+1\nreturn TRUE;\n```",
+                },
+              ],
+              canReply: true,
+            },
+            {
+              id: "c",
+              resolved: false,
+              where: "The whole page",
+              place: { label: "Whole review" },
+              comments: [{ id: "c1", author: "you", body: "Looks good" }],
+              canReply: true,
+            },
+          ]}
+          onClose={() => {}}
+          onGo={() => {}}
+          onResolve={() => {}}
+          onReply={() => {}}
+          onHover={(id) => hovered.push(id)}
+          renderBody={(_, body) => body}
+        />,
+      ),
+    );
+    const card = (id: string) =>
+      host.querySelector<HTMLElement>(`[data-panel-thread="${id}"]`)!;
+    const a = card("a");
+    expect(a.querySelector(".threads-panel-file")?.textContent).toBe(
+      "gst-validate-buffer-comparison.c:142-150",
+    );
+    expect(a.querySelector(".threads-panel-dir")?.textContent).toBe(
+      "subprojects/gst-devtools/validate/gst/validate/",
+    );
+    expect(a.querySelector(".threads-panel-excerpt")?.textContent).toBe(
+      "if (!gst_buffer_map (buffer, &map, GST_MAP_READ))",
+    );
+    expect(a.querySelector(".threads-panel-first")?.textContent).toBe(
+      "What does that think about? It maps the buffer then compares",
+    );
+    expect(a.querySelector(".threads-panel-summary")?.textContent).toContain(
+      "last by you",
+    );
+    const b = card("b");
+    expect(b.querySelector(".threads-panel-file")?.textContent).toBe(
+      "README.md",
+    );
+    expect(b.querySelector(".threads-panel-scope")?.textContent).toBe(
+      "Whole file",
+    );
+    expect(b.querySelector(".threads-panel-first")?.textContent).toBe(
+      "Suggestion: return TRUE;",
+    );
+    expect(card("c").querySelector(".threads-panel-scope")?.textContent).toBe(
+      "Whole review",
+    );
+    expect(card("c").querySelector(".threads-panel-file")).toBeNull();
+
+    // Focusing a card (or pointing at it) tells which one, to show it in
+    // the diff.
+    const goTo = a.querySelector<HTMLButtonElement>(".threads-panel-where")!;
+    await act(async () => goTo.focus());
+    await act(async () => goTo.blur());
+    expect(hovered).toEqual(["a", null]);
+    await act(async () => root.unmount());
+  });
+
+  test("a suggestion that only removes lines says so", () => {
+    expect(cardSummary("```suggestion:-0+0\n```")).toBe(
+      "Suggestion: remove the line",
+    );
+    expect(cardSummary("Use this:\n```c\nint x;\n```\nthanks")).toBe(
+      "Use this: int x; thanks",
+    );
+  });
+
+  test("its left edge resizes the panel, kept on the device", async () => {
+    localStorage.removeItem(`roamgate:${PANEL_WIDTH_KEY}`);
+    const panel = await mount(fifteen());
+    const element = panel.host.querySelector<HTMLElement>(".threads-panel")!;
+    const separator = panel.host.querySelector<HTMLElement>(
+      ".threads-panel-resizer",
+    )!;
+    expect(separator.getAttribute("role")).toBe("separator");
+    expect(element.classList.contains("is-sized")).toBe(false);
+
+    const press = (key: string) =>
+      act(async () => {
+        separator.dispatchEvent(
+          new KeyboardEvent("keydown", { key, bubbles: true }),
+        );
+      });
+    // Left widens (the handle is on its left edge).
+    await press("ArrowLeft");
+    await press("ArrowLeft");
+    expect(element.classList.contains("is-sized")).toBe(true);
+    expect(element.style.getPropertyValue("--threads-panel-width")).toBe(
+      "308px",
+    );
+    expect(localStorage.getItem(`roamgate:${PANEL_WIDTH_KEY}`)).toBe("308");
+    await press("ArrowRight");
+    expect(localStorage.getItem(`roamgate:${PANEL_WIDTH_KEY}`)).toBe("284");
+    await panel.unmount();
+
+    // The next panel opens at the kept width; a double-click resets it.
+    localStorage.setItem(`roamgate:${PANEL_WIDTH_KEY}`, "600");
+    const again = await mount(fifteen());
+    const sized = again.host.querySelector<HTMLElement>(".threads-panel")!;
+    expect(sized.style.getPropertyValue("--threads-panel-width")).toBe("600px");
+    await act(async () => {
+      again.host
+        .querySelector(".threads-panel-resizer")!
+        .dispatchEvent(new window.Event("dblclick", { bubbles: true }));
+    });
+    expect(sized.classList.contains("is-sized")).toBe(false);
+    expect(localStorage.getItem(`roamgate:${PANEL_WIDTH_KEY}`)).toBeNull();
     await again.unmount();
   });
 }

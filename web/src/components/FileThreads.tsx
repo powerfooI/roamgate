@@ -54,7 +54,7 @@ import {
 import { type MessageParts, NoteBody } from "./ReviewNoteBody";
 import { ThreadCard } from "./ThreadCard";
 import { type DraftPlace, ThreadEditor } from "./ThreadEditor";
-import { ThreadsPanel, useOpenOnly } from "./ThreadsPanel";
+import { codePlace, ThreadsPanel, useOpenOnly } from "./ThreadsPanel";
 import type { ThreadKeys } from "./useThreadKeys";
 import type { NavPlace } from "../unresolvedThreads";
 import { HELD_FOR_SEND, reviewImageMarkdown } from "../workspaceFeedback";
@@ -1469,8 +1469,11 @@ export function ThreadsList({
   title = "Comments",
   editor,
   whereNote,
+  onHover,
 }: {
   threads: readonly ReviewThread[];
+  /** A thread pointed at in the list (null: none), to show where it is. */
+  onHover?: (thread: ReviewThread | null) => void;
   /** Said after where a thread is (another view's: its commit). */
   whereNote?: (thread: ReviewThread) => string | undefined;
   api: Pick<FileThreadsApi, "reply" | "resolve" | "addImage">;
@@ -1497,10 +1500,26 @@ export function ThreadsList({
             ? `Terminal: ${thread.anchor.terminal.title}`
             : renderedWhere(thread.anchor);
         const note = whereNote?.(thread);
+        const anchor = thread.anchor;
+        // On code (a diff's or a file's lines): laid out to read at a
+        // glance; a comment on nothing at all is on the whole review.
+        const onCode =
+          !anchor.render &&
+          anchor.terminal === undefined &&
+          !anchor.message &&
+          !anchor.chat &&
+          !anchor.effort &&
+          !anchor.work;
+        const place = onCode
+          ? anchor.path
+            ? codePlace(anchor)
+            : { label: "Whole review" }
+          : undefined;
         return {
           id: thread.id,
           resolved: thread.resolved,
           where: note ? `${where} (${note})` : where,
+          ...(place ? { place: note ? { ...place, note } : place } : {}),
           comments: thread.comments.map((comment) => ({
             id: comment.id,
             author: comment.author === REVIEW_USER ? "You" : comment.author,
@@ -1510,6 +1529,12 @@ export function ThreadsList({
         };
       })}
       onClose={onClose}
+      {...(onHover
+        ? {
+            onHover: (id: string | null) =>
+              onHover(id ? (byId.get(id) ?? null) : null),
+          }
+        : {})}
       onGo={(id) => {
         const thread = byId.get(id);
         if (thread) onGo(thread);

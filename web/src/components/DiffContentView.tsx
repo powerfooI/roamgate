@@ -6746,6 +6746,19 @@ function DiffContentViewInner({
             reviewEditor ? conversationOrder(panelThreads) : listedThreads
           }
           {...(reviewEditor ? { whereNote: panelWhereNote } : {})}
+          onHover={(thread) => {
+            // The thread pointed at in the list, shown where it is in the
+            // diff when it is drawn there.
+            const root = sectionRef.current;
+            for (const each of root?.querySelectorAll(".is-panel-hover") ?? [])
+              each.classList.remove("is-panel-hover");
+            if (!thread) return;
+            root
+              ?.querySelector(
+                `.chat-thread[data-thread-id="${CSS.escape(thread.id)}"]`,
+              )
+              ?.classList.add("is-panel-hover");
+          }}
           api={diffThreads?.api ?? threadWrites(connectionClient.connectionId)}
           onGo={
             reviewEditor
