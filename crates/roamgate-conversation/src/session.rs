@@ -125,6 +125,9 @@ pub struct SessionOptions {
     pub ask: AskFn,
     pub read_image: ReadImageFn,
     pub prelude: Option<Arc<dyn Fn() -> Option<Prelude> + Send + Sync>>,
+    /// The user's reactions the agent was not told yet (`reactions.rs`):
+    /// before the next message, a turn's or one that steers it.
+    pub reactions: Option<Arc<dyn Fn() -> Option<Prelude> + Send + Sync>>,
     /// /clear moved the conversation to a new session id (new, previous).
     pub on_session_id: Option<SessionIdFn>,
     pub on_status: Option<StatusFn>,
@@ -208,6 +211,7 @@ impl SessionOptions {
             ask,
             read_image,
             prelude: None,
+            reactions: None,
             on_session_id: None,
             on_status: None,
             on_process: None,
@@ -885,11 +889,14 @@ impl ConversationSession {
     async fn deliver_inner(&self, text: &str, images: &[String], uuid: &str) -> Result<(), String> {
         // The `!` lines run since the last message: the agent reads them
         // first, as in the terminal.
+        let reactions = self.reactions_prelude();
         let prelude = self.o().prelude.as_ref().and_then(|prelude| prelude());
-        let (texts, commit) = match prelude {
-            Some(prelude) => (prelude.texts, Some(prelude.commit)),
-            None => (Vec::new(), None),
-        };
+        let mut texts = Vec::new();
+        let mut commits = Vec::new();
+        for prelude in [reactions, prelude].into_iter().flatten() {
+            texts.extend(prelude.texts);
+            commits.push(prelude.commit);
+        }
         let driver_message = self
             .build_driver_message(text, images, uuid, texts, false)
             .await?;
@@ -897,9 +904,7 @@ impl ConversationSession {
         self.with(|st, fx| {
             let lines = st.codec.message(&driver_message);
             Self::write(st, &lines)?;
-            if let Some(commit) = commit {
-                fx.push(commit);
-            }
+            fx.extend(commits);
             Self::remember(st, uuid, text, images);
             Self::note_turn(st, crate::reviewer::ReviewTurn::User(text.to_owned()));
             Ok(())
@@ -3108,8 +3113,21 @@ impl ConversationSession {
         }
     }
 
+    /// The reactions to tell the agent with this message, if any.
+    fn reactions_prelude(&self) -> Option<Prelude> {
+        self.o()
+            .reactions
+            .as_ref()
+            .and_then(|reactions| reactions())
+    }
+
     async fn steer(&self, text: &str, id: &str) -> Result<(&'static str, Option<String>), String> {
-        let message = self.user_message(text, &[], id, Vec::new(), true).await?;
+        let reactions = self.reactions_prelude();
+        let (texts, commit) = match reactions {
+            Some(reactions) => (reactions.texts, Some(reactions.commit)),
+            None => (Vec::new(), None),
+        };
+        let message = self.user_message(text, &[], id, texts, true).await?;
         // The turn may have ended meanwhile: then it is a turn of its own.
         let running = self.with(|st, _| st.turn);
         if !running {
@@ -3118,8 +3136,11 @@ impl ConversationSession {
                 .await?;
             return Ok(("sent", Some(id)));
         }
-        self.with(|st, _| {
+        self.with(|st, fx| {
             Self::write(st, &message)?;
+            if let Some(commit) = commit {
+                fx.push(commit);
+            }
             Self::remember(st, id, text, &[]);
             Ok::<_, String>(())
         })?;

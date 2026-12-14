@@ -64,6 +64,7 @@ import {
   deliveryNotice,
   dismissAgentChatInterrupted,
   dismissAgentChatModelNotice,
+  reactToAgentChatMessage,
   listAgentChatMcp,
   listAgentChatSessions,
   resumeAgentChatSession,
@@ -92,6 +93,7 @@ import {
   settleAgentChatLive,
   useAgentChat,
 } from "../agentChat";
+import { reactionsByEntry } from "../chatReactions";
 import {
   conversationActivity,
   conversationAgentStatus,
@@ -3057,6 +3059,32 @@ export function AgentHistoryDrawer({
     (entry: AgentHistoryEntry, mode: RewindMode) => void rewind(entry, mode),
     [rewind],
   );
+  // The user's reactions to the conversation's messages, by message.
+  const reactionList = inConversation
+    ? conversationState?.reactions
+    : undefined;
+  const reactions = useMemo(
+    () => reactionsByEntry(reactionList),
+    [reactionList],
+  );
+  const reactToEntry = useCallback(
+    (entry: AgentHistoryEntry, emoji: string, on: boolean) => {
+      reactToAgentChatMessage(connectionClient, pane.pane_id, {
+        entryId: entry.id,
+        emoji,
+        on,
+        role: entry.role === "user" ? "user" : "assistant",
+        preview: entry.text.slice(0, 400),
+      }).catch((error: unknown) =>
+        store.notify({
+          kind: "error",
+          message: "Could not react to the message",
+          detail: error instanceof Error ? error.message : String(error),
+        }),
+      );
+    },
+    [connectionClient, pane.pane_id],
+  );
   const hasQueued = messages.some(
     (entry) => entry.queued && entry.role === "user",
   );
@@ -3704,6 +3732,8 @@ export function AgentHistoryDrawer({
                     : undefined
                 }
                 onRewindCheck={rewindCheck}
+                reactions={reactions}
+                onReact={owns && inConversation ? reactToEntry : undefined}
                 onSendAgain={paneChat ? sendFromBox : undefined}
                 onEditAgain={paneChat ? restoreDraft : undefined}
                 cutOff={cutOff}
@@ -3764,6 +3794,8 @@ export function AgentHistoryDrawer({
                   : undefined
               }
               onRewindCheck={rewindCheck}
+              reactions={reactions}
+              onReact={owns && inConversation ? reactToEntry : undefined}
               onSendAgain={paneChat ? sendFromBox : undefined}
               onEditAgain={paneChat ? restoreDraft : undefined}
               cutOff={cutOff}

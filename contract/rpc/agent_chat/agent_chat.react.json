@@ -1,0 +1,51 @@
+{
+  "method": "agent_chat.react",
+  "family": "agent_chat",
+  "scope": "connection",
+  "handler": "crates/roamgate-conversation/src/rpc.rs",
+  "params": {
+    "type": "object",
+    "required": ["pane_id", "entry_id", "emoji"],
+    "properties": {
+      "pane_id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      },
+      "entry_id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 300
+      },
+      "emoji": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 16
+      },
+      "on": {
+        "type": "boolean"
+      },
+      "role": {
+        "enum": ["user", "assistant"]
+      },
+      "preview": {
+        "type": "string"
+      }
+    },
+    "additionalProperties": false
+  },
+  "reply": {
+    "type": "object",
+    "properties": {
+      "reactions": {
+        "type": "array",
+        "items": {
+          "$ref": "../../schemas/shared/agentChat.schema.json#/$defs/AgentChatReaction"
+        }
+      }
+    },
+    "required": ["reactions"],
+    "additionalProperties": false
+  },
+  "status": "typed"
+}

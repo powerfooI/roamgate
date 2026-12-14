@@ -39,6 +39,13 @@
     var(--border)
   );
   --viewer-panel-bg: var(--panel);
+  /* The chat's bubbles, told apart at a glance: the user's filled with the
+     accent, the agent's a neutral grey. */
+  --chat-user-bg: color-mix(in srgb, var(--accent) 48%, var(--bg));
+  --chat-user-border: var(--chat-user-bg);
+  --chat-user-text: var(--text-strong);
+  --chat-agent-bg: var(--panel-2);
+  --chat-agent-border: var(--border-soft);
   --viewer-header-bg: var(--panel);
   --viewer-content-bg: var(--input-bg);
   --viewer-code-bg: var(--input-bg);
@@ -209,6 +216,10 @@
   --shadow-modal: 0 18px 48px rgba(31, 47, 102, 0.18);
   --shadow-tooltip: 0 10px 28px rgba(31, 47, 102, 0.2);
   --modal-backdrop: rgba(31, 47, 102, 0.28);
+  --chat-user-bg: color-mix(in srgb, var(--accent) 30%, #ffffff);
+  --chat-user-border: color-mix(in srgb, var(--accent) 48%, #ffffff);
+  --chat-agent-bg: var(--input-bg);
+  --chat-agent-border: var(--border);
 }
 
 /* Keep Blue available as an explicit choice. */

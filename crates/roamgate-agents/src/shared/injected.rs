@@ -39,9 +39,13 @@ pub const CONTINUATION_TAG: &str = "roamgate-continuation";
 /// message (roamgate-conversation's session).
 pub const PERMISSION_TIMEOUT_TAG: &str = "roamgate-permission-timeout";
 
+/// The block that tells an agent the reactions the user put on messages
+/// since its last message (roamgate-conversation's reactions).
+pub const REACTIONS_TAG: &str = "roamgate-reactions";
+
 fn tags() -> String {
     format!(
-        "agent-message|teammate-message|cross-session-message|{AGENT_MESSAGE_TAG}|{CONTINUATION_TAG}|{PERMISSION_TIMEOUT_TAG}|task-notification|system-reminder"
+        "agent-message|teammate-message|cross-session-message|{AGENT_MESSAGE_TAG}|{CONTINUATION_TAG}|{PERMISSION_TIMEOUT_TAG}|{REACTIONS_TAG}|task-notification|system-reminder"
     )
 }
 
@@ -161,6 +165,24 @@ fn notice(tag: &str, attrs: &[(String, String)], body: &str) -> Option<InjectedN
                 format!("Continued from {from}"),
                 js::trim(body).to_owned(),
             )
+        }
+        REACTIONS_TAG => {
+            let body = js::trim(body);
+            // The reaction lines, after the one that says what they are.
+            let lines: Vec<&str> = body
+                .split('\n')
+                .filter_map(|line| line.strip_prefix("- "))
+                .collect();
+            let emojis: Vec<&str> = lines
+                .iter()
+                .filter_map(|line| line.split(" on ").next())
+                .collect();
+            let label = if emojis.is_empty() {
+                "Reactions told to the agent".to_owned()
+            } else {
+                format!("Reactions told to the agent: {}", emojis.join(" "))
+            };
+            make("reactions", label, lines.join("\n"))
         }
         PERMISSION_TIMEOUT_TAG => {
             let tool = attr(attrs, "tool")
