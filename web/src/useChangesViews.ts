@@ -520,6 +520,7 @@ export function useChangesViews({
 
   // The code as read, checked every few seconds: a change offers a reload.
   const loadedState = useRef<string | null>(null);
+  const reloadRef = useRef<() => void>(() => {});
   useEffect(() => {
     if (!active) return;
     let cancelled = false;
@@ -532,20 +533,36 @@ export function useChangesViews({
       () => {},
     );
     let busy = false;
-    const timer = setInterval(async () => {
-      if (busy || document.hidden || loadedState.current === null) return;
+    const check = async () => {
+      if (busy || document.hidden) return;
       busy = true;
       try {
         const { state } = await call<{ state: string }>("review.state");
-        if (!cancelled && state && state !== loadedState.current)
-          setChanged(true);
+        if (cancelled || !state) return;
+        // None at first: a merge request read for the first time answers
+        // once its record is read, the one its diff was read with.
+        if (loadedState.current === null) {
+          loadedState.current = state;
+          return;
+        }
+        if (state === loadedState.current) return;
+        // A merge request opens on the head last read and is read again
+        // behind it: pushed since, its new head is read at once.
+        if (state.startsWith("mr:") && loadedState.current.startsWith("mr:")) {
+          say("The merge request was pushed: showing its new head.");
+          reloadRef.current();
+        } else setChanged(true);
       } catch {
       } finally {
         busy = false;
       }
-    }, 5000);
+    };
+    // Soon after opening too: the merge request's read behind it.
+    const soon = setTimeout(check, 3000);
+    const timer = setInterval(check, 5000);
     return () => {
       cancelled = true;
+      clearTimeout(soon);
       clearInterval(timer);
     };
   }, [active, call, generation]);
@@ -672,6 +689,7 @@ export function useChangesViews({
     setChanged(false);
     setGeneration((value) => value + 1);
   };
+  reloadRef.current = reloadViews;
   useReloadOnReconnect(active ? failure : null, connectionId, reloadViews);
 
   return {

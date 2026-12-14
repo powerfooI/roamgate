@@ -125,6 +125,14 @@ steps:
     params: { session_id: "${mr}" }
     golden: refresh
     normalize: [hex-id, run-paths]
+  # The review's state is the record last read: its base, start and head
+  # (a push moves it, and the view reads the new head).
+  - call: review.state
+    params: { session_id: "${mr}" }
+    reply:
+      {
+        state: "mr:cdbd5c26981692fde22fa6fa222c926daa22c573:cdbd5c26981692fde22fa6fa222c926daa22c573:d200e92de7043a0c719298ef08282897dbb5d8e9",
+      }
   - call: review.thread.add
     params:
       {

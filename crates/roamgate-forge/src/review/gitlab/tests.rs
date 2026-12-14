@@ -1289,3 +1289,50 @@ async fn a_reviews_loads_share_one_read_of_the_merge_request() {
     read_merge_request(&local, URL).await.unwrap();
     assert_eq!(api.lock().unwrap().len(), 2);
 }
+
+#[tokio::test]
+async fn a_review_opens_on_the_record_it_knows_and_reads_it_again_behind() {
+    let url = "https://gitlab.example/gst/gstreamer/-/merge_requests/4242";
+    let api: Processes = Arc::default();
+    let seen = api.clone();
+    let fake = Fake::sync(move |process| {
+        if let Some(probe) = host_probe(process, &[]) {
+            return probe;
+        }
+        seen.lock().unwrap().push(process.clone());
+        answer_json(&mr_json())
+    });
+    let local = context(fake.clone());
+    // Last read with another head.
+    let mut old = read_merge_request_shared(&local, url).await.unwrap();
+    old.head_sha = "0".repeat(40);
+    crate::review::known::remember_stale(url, &old);
+    let calls = api.lock().unwrap().len();
+    // Answered at once with the head it knows, read again behind.
+    let opened = read_merge_request_known(&local, url).await.unwrap();
+    assert_eq!(opened.head_sha, "0".repeat(40));
+    for _ in 0..200 {
+        if crate::review::known::state_of(url).is_some_and(|state| state.ends_with(&"h".repeat(40)))
+        {
+            break;
+        }
+        local
+            .tools
+            .clock
+            .sleep(std::time::Duration::from_millis(5))
+            .await;
+    }
+    assert_eq!(
+        crate::review::known::state_of(url),
+        Some(format!(
+            "mr:{}:{}:{}",
+            "b".repeat(40),
+            "s".repeat(40),
+            "h".repeat(40)
+        ))
+    );
+    // Read now: the next open asks nothing.
+    let again = read_merge_request_known(&local, url).await.unwrap();
+    assert_eq!(again.head_sha, "h".repeat(40));
+    assert!(api.lock().unwrap().len() <= calls + 1);
+}
