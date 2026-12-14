@@ -247,8 +247,9 @@ export async function mountChangesReview(
    * A thread as Changes' comments are: written on the unstaged entry; one
    * on the whole review with no line.
    */
+  const stored = new Set(options.stored ?? []);
   const asFeedback = (thread: ReviewThread, session: string): ReviewThread =>
-    ofRequest && session === sessionId
+    (ofRequest && session === sessionId) || stored.has(thread.id)
       ? ({ ...thread, sessionId: session } as ReviewThread)
       : asChangesComment(thread, session);
   const asChangesComment = (

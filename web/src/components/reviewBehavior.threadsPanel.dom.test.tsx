@@ -140,6 +140,39 @@ if (
         await review.unmount();
       });
 
+      test("the panel lists every open thread an agent wrote: on a file with no line, on a rendered file's words, on an unchanged file, on the whole review", async () => {
+        const onFile = {
+          ...thread("f1", "a.ts", 1, "On the file"),
+          anchor: { path: "a.ts" },
+        } as ReviewThread;
+        const onWords = {
+          ...thread("m1", "doc.md", 1, "On its words"),
+          anchor: {
+            path: "doc.md",
+            render: { quote: "Some words", section: ["Title"] },
+          },
+        } as unknown as ReviewThread;
+        const onReview = conversation("g1", null, [["you", "Overall"]]);
+        const onOther = {
+          ...thread("o1", "notes.md", 1, "On an unchanged file"),
+          anchor: { path: "notes.md" },
+        } as ReviewThread;
+        const onOtherLine = thread("o2", "notes.md", 2, "On its line");
+        const added5 = [onFile, onWords, onReview, onOther, onOtherLine];
+        const review = await mount({
+          files: [added("a.ts", 12), added("doc.md", 4)],
+          threads: [...four(), ...added5],
+          // As the review stores them: no record of Changes' own.
+          stored: added5.map((each) => each.id),
+        });
+        await review.press("T");
+        const ids = review.threadsPanel()?.ids ?? [];
+        for (const each of added5) expect(ids).toContain(each.id);
+        expect(ids).toHaveLength(8);
+        expect(review.threadsChip()).toBe("8 open · 9");
+        await review.unmount();
+      });
+
       test("the comments' one control counts the open ones and opens the panel; its arrows step through them", async () => {
         const review = await mount({
           files: [added("a.ts", 12)],

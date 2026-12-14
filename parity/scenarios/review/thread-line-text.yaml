@@ -1,0 +1,67 @@
+name: a thread written on a line with no code keeps the line it is on
+family: review
+description: >
+  A thread added on a file's line without the code it is on (an agent's
+  `review_add`, a note from another view) gets that line, read from the
+  review's file, as its anchor's `text`, so the Comments panel shows where
+  it is. Code already given is kept as it came, and a thread with no line
+  (on the whole file) gets none.
+server:
+  herdr:
+    workspaces: [{ workspace_id: w1, label: topic }]
+    panes: [{ pane_id: "w1:p1", workspace_id: w1, cwd: "${ROOT}/repo" }]
+steps:
+  - sh: |
+      export GIT_AUTHOR_DATE=2025-12-31T12:00:00Z GIT_COMMITTER_DATE=2025-12-31T12:00:00Z
+      git init -q -b main repo && cd repo
+      printf 'one\ntwo\nthree\n' > format.c
+      printf '# Title\n\nSome words\n' > doc.md
+      git add . && git commit -qm init
+      git checkout -qb topic
+      printf 'one\nTWO\nthree\n' > format.c
+      printf '# Title\n\nOther words\n' > doc.md
+      git commit -qam change
+  - login: {}
+  - connect: {}
+  - call: review.open
+    params:
+      {
+        workspace_id: w1,
+        path: "${ROOT}/repo",
+        target: { kind: range, base: main, head: HEAD },
+      }
+    save: { session: /result/session/id }
+  - call: review.thread.add
+    params:
+      {
+        session_id: "${session}",
+        kind: discussion,
+        anchor: { path: format.c, line: 2, side: new },
+        text: "Why upper case?",
+      }
+    reply: { anchor: { path: format.c, line: 2, side: new, text: TWO } }
+  - call: review.thread.add
+    params:
+      {
+        session_id: "${session}",
+        kind: discussion,
+        anchor: { path: format.c, line: 3, side: new, text: "as given" },
+        text: "Given code is kept",
+      }
+    reply: { anchor: { line: 3, text: "as given" } }
+  - call: review.thread.add
+    params:
+      {
+        session_id: "${session}",
+        kind: discussion,
+        anchor: { path: doc.md },
+        text: "On the whole file",
+      }
+    reply: { anchor: { path: doc.md, text: "{{absent}}" } }
+  - call: review.get
+    params: { session_id: "${session}" }
+    reply:
+      threads:
+        - { anchor: { path: format.c, line: 2, text: TWO } }
+        - { anchor: { path: format.c, line: 3, text: "as given" } }
+        - { anchor: { path: doc.md } }

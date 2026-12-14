@@ -646,19 +646,13 @@ const DiffDrawingContext = createContext<DiffDrawing | null>(null);
 
 /**
  * A thread of the scope's review written elsewhere than in Changes (an
- * agent, say): on a line of a file, not on a message, a chat, a
- * rendered page or a terminal.
+ * agent, say): on a file, on a line of it or not, or on a rendered
+ * file's words (drawn on the file's change, or with the Other files);
+ * not on a message, a chat or a terminal.
  */
-function scopeLineThread(thread: ReviewThread): boolean {
+function scopeFileThread(thread: ReviewThread): boolean {
   const { anchor } = thread;
-  return (
-    !!anchor.path &&
-    anchor.line !== undefined &&
-    !anchor.message &&
-    !anchor.chat &&
-    !anchor.render &&
-    !anchor.terminal
-  );
+  return !!anchor.path && !anchor.message && !anchor.chat && !anchor.terminal;
 }
 
 /**
@@ -1667,7 +1661,7 @@ function DiffContentViewInner({
         ? thread.anchor.feedback !== undefined
         : // A comment written in another workspace's views too.
           thread.anchor.feedback !== undefined ||
-          scopeLineThread(thread) ||
+          scopeFileThread(thread) ||
           scopeGeneralThread(thread);
     return [
       ...(own?.threads ?? []).filter(
@@ -1676,7 +1670,7 @@ function DiffContentViewInner({
           (thread.held !== undefined
             ? thread.anchor.feedback !== undefined
             : thread.anchor.feedback === undefined &&
-              (scopeLineThread(thread) ||
+              (scopeFileThread(thread) ||
                 // On the whole review too: a merge request's, an agent's.
                 scopeGeneralThread(thread))),
       ),
