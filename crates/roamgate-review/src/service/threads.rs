@@ -7,12 +7,48 @@ use super::{ReviewService, State, field, locate_in};
 use crate::error::{ReviewError, ReviewResult};
 use crate::model::{
     REVIEW_USER, ReviewAnchor, ReviewComment, ReviewMessagePart, ReviewSession, ReviewSnapshot,
-    ReviewThread, ReviewWorkPart, is_person, limits,
+    ReviewTarget, ReviewThread, ReviewWorkPart, is_person, limits,
 };
 use crate::parse::{
     self, author, body, body_limit, client_id, held_place, is_gitlab_target, iso_time,
     message_quote, optional_text, parse_anchor, parse_merge_request_url, parse_review_target, text,
 };
+
+/// How long a new thread waits for its line's code ([`ReviewService::with_line_text`]).
+const LINE_TEXT_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+/// The code saved with a thread, at most (the client's `anchor.text` bound).
+const LINE_TEXT_CHARS: usize = 4000;
+
+/// The revision a thread's line is read at: the checkout as it reads now
+/// (an empty rev) for the new side of a worktree's or a branch's review, a
+/// commit's sha otherwise (the thread's commit, or its parent on the old
+/// side; a step's or a fixed compare's ends). None when no sha is known (a
+/// branch name, a merge request's, a chat's): `review.file` reads commits
+/// by sha only.
+fn line_rev(target: &ReviewSession, anchor: &ReviewAnchor) -> Option<String> {
+    let old = anchor.side.as_deref() == Some("old");
+    let sha = |rev: &str| is_sha(rev).then(|| rev.to_owned());
+    if let Some(commit) = anchor.commit.as_deref().filter(|c| !c.is_empty()) {
+        return if old {
+            anchor.commit_parent.as_deref().and_then(sha)
+        } else {
+            sha(commit)
+        };
+    }
+    match &target.target {
+        ReviewTarget::Worktree | ReviewTarget::Range { compare: false, .. } if !old => {
+            Some(String::new())
+        }
+        ReviewTarget::Range { base, head, .. } => sha(if old { base } else { head }),
+        ReviewTarget::Step { before, after, .. } => sha(if old { before } else { after }),
+        _ => None,
+    }
+}
+
+/// A commit's full or abbreviated sha.
+fn is_sha(rev: &str) -> bool {
+    (7..=64).contains(&rev.len()) && rev.bytes().all(|b| b.is_ascii_hexdigit())
+}
 
 /// An agent comment's question card, `ask` and its one-tap `answers`,
 /// read as a work item's are (roamgate-work's `parse_work_ask` and
@@ -95,50 +131,53 @@ impl ReviewService {
             return self.add_gitlab_draft(&target, anchor, note_body).await;
         }
         let thread_id = client_id(field(params, "newThreadId"), "new_thread_id")?;
-        let mut state = inner.lock();
-        if let Some(id) = &thread_id
-            && let Some(before) = Self::written_before(&state, &target.id, id)?
-        {
-            return Ok(before);
-        }
-        if state.threads.get(&target.id).map_or(0, |m| m.len()) >= limits::THREADS_PER_SESSION {
-            return Err(ReviewError::new("too many comments in this review"));
-        }
-        let at = inner.now();
-        let anchor = parse_anchor(field(params, "anchor"))?;
-        let comment_body = body(field(params, "text"), body_limit(&anchor, true))?;
-        let (ask, answers) = question_of(params, &writer, kind)?;
-        let thread = ReviewThread {
-            id: thread_id.unwrap_or_else(parse::new_id),
-            session_id: target.id.clone(),
-            kind: kind.into(),
-            anchor,
-            comments: vec![ReviewComment {
-                ask,
-                answers,
-                ..ReviewComment::new(parse::new_id(), writer.clone(), comment_body, &at)
-            }],
-            resolved: false,
-            created_at: at.clone(),
-            updated_at: at,
-            held: held_place(field(params, "held")),
-            gitlab: None,
-            gitlab_reply_to: None,
-            pending_for: None,
-            handed_at: None,
-            extra: Map::new(),
-            inst: 0,
+        let (thread, follows, for_agent) = {
+            let mut state = inner.lock();
+            if let Some(id) = &thread_id
+                && let Some(before) = Self::written_before(&state, &target.id, id)?
+            {
+                return Ok(before);
+            }
+            if state.threads.get(&target.id).map_or(0, |m| m.len()) >= limits::THREADS_PER_SESSION {
+                return Err(ReviewError::new("too many comments in this review"));
+            }
+            let at = inner.now();
+            let anchor = parse_anchor(field(params, "anchor"))?;
+            let comment_body = body(field(params, "text"), body_limit(&anchor, true))?;
+            let (ask, answers) = question_of(params, &writer, kind)?;
+            let thread = ReviewThread {
+                id: thread_id.unwrap_or_else(parse::new_id),
+                session_id: target.id.clone(),
+                kind: kind.into(),
+                anchor,
+                comments: vec![ReviewComment {
+                    ask,
+                    answers,
+                    ..ReviewComment::new(parse::new_id(), writer.clone(), comment_body, &at)
+                }],
+                resolved: false,
+                created_at: at.clone(),
+                updated_at: at,
+                held: held_place(field(params, "held")),
+                gitlab: None,
+                gitlab_reply_to: None,
+                pending_for: None,
+                handed_at: None,
+                extra: Map::new(),
+                inst: 0,
+            };
+            let thread = inner.save_thread_in(&mut state, &target.id, thread)?;
+            let follows = state
+                .sessions
+                .get(&target.id)
+                .is_some_and(|session| Self::follows_file(session, &thread, None));
+            let for_agent = Self::for_agent(&thread, &target);
+            (thread, follows, for_agent)
         };
-        let thread = inner.save_thread_in(&mut state, &target.id, thread)?;
-        let follows = state
-            .sessions
-            .get(&target.id)
-            .is_some_and(|session| Self::follows_file(session, &thread, None));
-        let for_agent = Self::for_agent(&thread, &target);
-        drop(state);
         if follows {
             self.spawn_reanchor_file_asked(target.id.clone(), thread.anchor.path.clone());
         }
+        let thread = self.with_line_text(&target, thread).await;
         if kind == "draft" {
             self.note_pending_for(&target.id, &thread.id);
         }
@@ -146,6 +185,56 @@ impl ReviewService {
             self.schedule_delivery(&target.id);
         }
         Ok(thread)
+    }
+
+    /// A thread written on a file's line with no code saved (an agent's
+    /// `review_add`, a note held from another view): the line it is on, read
+    /// from the review's file at the side's revision and saved as the
+    /// anchor's `text`, so where it is reads at a glance. Left as it is when
+    /// the file cannot be read in time.
+    async fn with_line_text(&self, target: &ReviewSession, thread: ReviewThread) -> ReviewThread {
+        let anchor = &thread.anchor;
+        let (Some(path), Some(line)) = (
+            anchor.path.as_deref().filter(|path| !path.is_empty()),
+            anchor.line.filter(|line| *line > 0),
+        ) else {
+            return thread;
+        };
+        if anchor.text.as_deref().is_some_and(|text| !text.is_empty()) || anchor.render.is_some() {
+            return thread;
+        }
+        let Some(rev) = line_rev(target, anchor) else {
+            return thread;
+        };
+        let Some(load) = self.0.host.load_file(target, rev, path.to_owned()) else {
+            return thread;
+        };
+        let read = tokio::time::timeout(LINE_TEXT_WAIT, self.read_checkout(target, load)).await;
+        let Ok(Ok(file)) = read else {
+            return thread;
+        };
+        let Some(code) = file
+            .split('\n')
+            .nth((line - 1) as usize)
+            .map(|code| code.trim_end_matches('\r'))
+        else {
+            return thread;
+        };
+        let inner = &self.0;
+        let mut state = inner.lock();
+        let Some(live) = state.threads_of(&target.id).get_mut(&thread.id) else {
+            return thread;
+        };
+        if live.inst != thread.inst || live.anchor.text.is_some() {
+            return live.clone();
+        }
+        live.anchor.text = Some(code.chars().take(LINE_TEXT_CHARS).collect());
+        let live = live.clone();
+        let _ = inner.save_thread(&live);
+        if let Some(session) = state.sessions.get(&target.id).cloned() {
+            inner.publish_session(&state, &session);
+        }
+        live
     }
 
     pub(crate) fn session_of(&self, params: &Value) -> ReviewResult<ReviewSession> {

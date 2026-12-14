@@ -61,6 +61,11 @@ export type SurfaceOptions = {
   gitlabError?: string;
   /** Threads of the checkout's other reviews shown here (rendered files). */
   shared?: ReviewThread[];
+  /**
+   * The ids of `threads` kept as the review stores them, with no Changes
+   * record: written by an agent (review_add) or another client.
+   */
+  stored?: readonly string[];
   /** The other reviews the bridge holds, by their session. */
   otherReviews?: Record<string, unknown>[];
   /**
