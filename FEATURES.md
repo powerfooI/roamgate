@@ -31,7 +31,7 @@ A Web/PWA client for a running [Herdr](https://herdr.dev) server.
   agents, and opens typed file paths.
 - **Zen mode** hides app chrome so the terminal fills the window. On a phone
   it hides the top bar and keeps the bottom bar; **⋮** offers **Exit Zen mode**.
-- **Configuration > Integrations > Automatic tab renaming** names default tabs
+- **Preferences > Integrations > Automatic tab renaming** names default tabs
   from the focused agent's bound session title, or its own terminal title.
   Existing custom labels are preserved. After a bridge restart, previously named
   tabs are also preserved rather than adopted again. The setting is shared by
@@ -84,7 +84,7 @@ wherever it lives.
 - Scroll with wheel, trackpad, touch, or page shortcuts. Mouse-aware apps
   receive clicks and drags; hold Option (macOS) or Shift to select text instead.
 - On macOS, Option types characters (`@`, `[`, `~` on many layouts) by default.
-  **Menu > Configuration > Behavior > Option key as Alt in terminals** makes it
+  **Menu > Preferences > Behavior > Option key as Alt in terminals** makes it
   send Alt-modified keys instead, for shell and Herdr Alt bindings.
 - Paste images or drop files onto a pane to upload them to that pane's host and
   insert their quoted paths (without pressing Enter). Dropping explorer rows
@@ -186,7 +186,7 @@ Inspector state is scoped to each checkout; see
   lists the commands that match what follows (Claude Code's own, then the
   session's skills and custom commands, read from its transcript); a click,
   or the arrows and Tab or Enter, fill in `/name`, Enter on a whole name
-  sends it, and Esc closes the list. **Vim keys in agent chats** in Configuration >
+  sends it, and Esc closes the list. **Vim keys in agent chats** in Preferences >
   Behavior (off by default) makes chat message boxes Vim editors: insert mode
   first, `:w` sends, PageUp/PageDown scroll the conversation, and on touch
   screens an **Esc** button stands in for the missing key. Enter sends and
@@ -214,7 +214,7 @@ Inspector state is scoped to each checkout; see
   limited to one message per browser tab. Code blocks, Mermaid diagrams, oversized
   tables, and long hashes/values are omitted or announced instead of read aloud.
   Simple tables retain column labels. Raw HTML blocks are omitted. Voice and
-  speaking rate are saved for this browser under **Configuration > Behavior >
+  speaking rate are saved for this browser under **Preferences > Behavior >
   Speech**; unavailable voices fall back to the browser default. Some voices use
   online services and may send message text to their provider. No microphone or
   server-side speech software is required. Browser support and voices vary;
@@ -240,7 +240,7 @@ Inspector state is scoped to each checkout; see
   while only a choice is asked, and comes back for a "Type something." answer.
   A menu shows as a question even before the agent's hooks report it blocked
   (a new session asking to trust its folder). Each pane
-  remembers its view; **Open agents as a chat** in Configuration > Behavior
+  remembers its view; **Open agents as a chat** in Preferences > Behavior
   (off by default) opens agent panes as a chat until switched. Review
   feedback sent to a pane shown as a chat is pre-filled in its message box.
   Switched to, a chat loading its first messages fills the pane, its message
@@ -270,7 +270,7 @@ Inspector state is scoped to each checkout; see
   on the checkout's host, only while shown, and a running pipeline is
   followed until it ends. A host glab or gh is not signed in to shows "not
   signed in".
-- **Menu > Configuration > Integrations** installs, updates, or removes Herdr's
+- **Menu > Preferences > Integrations** installs, updates, or removes Herdr's
   bundled agent integrations (not the agents themselves). See
   [version lookup](docs/ARCHITECTURE.md#agent-integrations).
 
@@ -358,7 +358,8 @@ A failed teardown stops removal. See
 
 Opt in per checkout to fetch and merge `origin`'s default branch every 10
 minutes while the workspace is open. Dirty or detached checkouts are skipped,
-conflicts are aborted, and nothing is ever pushed.
+conflicts are aborted, and nothing is ever pushed. Manage saved repositories
+under **Preferences > Automatic branch updates**.
 
 ## File Explorer and Preview
 
@@ -399,9 +400,16 @@ Drafts stay in this browser and re-anchor to changed files on refresh.
 - Stage, unstage, mark resolved, discard, or delete from file/folder menus.
   Destructive actions require confirmation and are rejected if the file changed.
 
+## Preferences
+
+Open **Menu > Preferences** to edit settings. Select a category in the left
+sidebar or use the category picker at the top on narrow screens. Use **Back to
+workspace**, Esc, or browser Back to return to your session. Save any pending
+edits before switching categories.
+
 ## Mobile and PWA
 
-- **Configuration > Appearance > Layout** selects Automatic, Mobile, or Desktop
+- **Preferences > Layout** selects Automatic, Mobile, or Desktop
   (`?layout=mobile|desktop|auto` overrides it).
   Automatic also gives a touch screen at most 500px tall, a phone on its side,
   the mobile layout however wide it is.
@@ -423,7 +431,7 @@ Drafts stay in this browser and re-anchor to changed files on refresh.
 - Touch scrolls without opening the keyboard. Long-press selects text for
   **Copy**, **Add comment**, or link actions.
 - Floating terminal shortcuts (a `2×8` grid plus side buttons) are customizable
-  under **Configuration > Behavior > Mobile terminal shortcuts** and can be
+  under **Preferences > Mobile terminal shortcuts** and can be
   dragged to either edge.
 - **Message…** is the editable draft in the bottom bar, with IME,
   dictation, images, and multiline input. Tapping it raises the keyboard and
@@ -460,7 +468,7 @@ Drafts stay in this browser and re-anchor to changed files on refresh.
   executable, even when its default command is not detected on the server.
   Commands are saved in this browser per connection and agent; **Reset** restores
   the detected command. Agent status reporting uses its existing Herdr integration.
-- **Agent submit keys**: **Configuration > Integrations** sets each agent's
+- **Agent submit keys**: **Preferences > Integrations** sets each agent's
   **Submit key** (Enter, Shift+Enter, Alt+Enter, Ctrl+Enter or
   Cmd/Super+Enter), the key composer and chat messages to it end with,
   kept in this browser. Shells and other agents keep Enter. A modified key
@@ -471,7 +479,7 @@ Drafts stay in this browser and re-anchor to changed files on refresh.
 - Install as a PWA for an app-style window; see
   [installation steps](README.md#install-as-a-pwa). **A PWA is not offline
   access**: Roamgate must stay reachable.
-- **Configuration > Instance > Title suffix** names each server (for example
+- **Preferences > Instance > Title suffix** names each server (for example
   `Roamgate · Home`); see [instance naming](docs/DEPLOYMENT.md#pwa-instance-names).
 
 ## Remote, Multi-Client, and Operations
@@ -490,12 +498,13 @@ Drafts stay in this browser and re-anchor to changed files on refresh.
   server. The Inbox badge counts unread events, and **Unread only** filters
   the list. Opening the original session or choosing **Mark as read** clears
   that event's unread status across browsers on the same Roamgate instance.
-- Themes, accents, interface scale (80–150%), terminal font, font size, and
-  terminal color themes. Preferences sync across tabs in the same browser.
+- **Preferences > Appearance** controls the app theme, accent color, and
+  interface scale (80–150%). **Preferences > Terminal** controls the terminal
+  font, text size, and color themes. Preferences sync across tabs in the same browser.
 - A black background option turns the dark theme pure black with neutral
   greys, and the default dark terminal with it; with the default accent,
   highlights are grey too.
-- A flat desktop style (**Layout Preferences > Desktop style**) runs the
+- A flat desktop style (**Preferences > Layout > Desktop style**) runs the
   sidebar, tab bar and panes edge to edge with 1px dividers, marks the active
   split pane with an accent line, and squares every corner except status
   dots and spinners. Phones keep the standard look.
@@ -520,7 +529,7 @@ sharing access.
 
 On desktop, press `Cmd+Shift+K` (`Ctrl+Alt+Shift+K` on Windows/Linux) or choose
 **Menu > Shortcut cheat sheet** for a filterable overview. Edit bindings under
-**Menu > Configuration > Behavior > Keyboard shortcuts** (up to three per
+**Menu > Preferences > Keyboard shortcuts** (up to three per
 action, with JSON import/export).
 
 Presets live on the Roamgate server, so every browser you open shares them and

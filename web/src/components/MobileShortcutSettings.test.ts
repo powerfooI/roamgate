@@ -9,7 +9,7 @@ import {
   type MobileTerminalShortcutRows,
   type MobileTerminalSideShortcuts,
 } from "../mobileTerminalShortcuts";
-import { MobileTerminalShortcutsDialog } from "./MobileTerminalShortcutsDialog";
+import { MobileShortcutSettings } from "./MobileShortcutSettings";
 
 // Isolate browser globals from the other tests and React's shared module graph.
 if (process.env.ROAMGATE_SHORTCUT_PICKER_DOM_TEST !== "1") {
@@ -65,11 +65,10 @@ if (process.env.ROAMGATE_SHORTCUT_PICKER_DOM_TEST !== "1") {
     const click = async (label: string) => {
       await act(async () => button(label).click());
     };
-    try {
-      await act(async () =>
+    const render = () =>
+      act(async () =>
         root.render(
-          createElement(MobileTerminalShortcutsDialog, {
-            open: true,
+          createElement(MobileShortcutSettings, {
             rows: savedRows,
             sideShortcuts: savedSide,
             onChange: (rows) => {
@@ -78,15 +77,19 @@ if (process.env.ROAMGATE_SHORTCUT_PICKER_DOM_TEST !== "1") {
             onSideChange: (side) => {
               savedSide = side;
             },
-            onClose: () => {},
           }),
         ),
       );
+    try {
+      await render();
       expect(
         container
           .querySelector("details.mobile-shortcut-help")
           ?.hasAttribute("open"),
       ).toBe(false);
+      await click("Add button to row 1 slot 5");
+      await click("Cancel");
+      expect(container.querySelector('[role="combobox"]')).toBeNull();
       await click("Add button to row 1 slot 5");
       expect(
         container
@@ -153,6 +156,10 @@ if (process.env.ROAMGATE_SHORTCUT_PICKER_DOM_TEST !== "1") {
       await click("Key [");
       expect(button("Key [").textContent).toBe("{");
       await click("Save shortcuts");
+      expect(container.querySelector('[role="status"]')?.textContent).toBe(
+        "Shortcuts saved.",
+      );
+      expect(container.querySelector('[role="dialog"]')).toBeNull();
       expect(savedRows[0][4]?.action).toEqual({
         key: "y",
         ctrl: true,
@@ -172,6 +179,24 @@ if (process.env.ROAMGATE_SHORTCUT_PICKER_DOM_TEST !== "1") {
       expect(mobileTerminalShortcutBytes(savedSide[0]!.action)).toEqual([
         0x1b, 0x7b,
       ]);
+      await render();
+      // Another tab saves a different slot while this tab has a local draft.
+      await click("Add button to row 1 slot 7");
+      savedRows = defaultMobileTerminalShortcutRows();
+      savedRows[0][0] = null;
+      savedSide = defaultMobileTerminalSideShortcuts();
+      await render();
+      expect(button("Add button to row 1 slot 1")).toBeDefined();
+      expect(button("Add button to side slot 1")).toBeDefined();
+      expect(button("Edit row 1 slot 7, Esc, Escape")).toBeDefined();
+      await click("Save shortcuts");
+      expect(savedRows[0][0]).toBeNull();
+      expect(savedRows[0][6]?.action).toBe("escape");
+      expect(savedSide[0]).toBeNull();
+      await render();
+      await click("Restore defaults");
+      await click("Cancel");
+      expect(button("Edit row 1 slot 7, Esc, Escape")).toBeDefined();
     } finally {
       await act(async () => root.unmount());
       await browser.happyDOM.close();

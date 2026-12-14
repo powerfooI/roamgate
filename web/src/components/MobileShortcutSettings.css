@@ -1,37 +1,10 @@
-/* Keep focus scrolling inside the dialog when the page uses CSS zoom. */
-html:has(.mobile-shortcuts-modal) {
-  overflow: clip;
-}
-
-.mobile-shortcuts-modal {
-  width: min(760px, 100%);
-  max-height: min(760px, calc(100dvh / var(--ui-scale, 1) - 36px));
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  overflow-y: auto;
-  overflow-x: hidden;
-  overscroll-behavior: contain;
-}
-
-.mobile-shortcuts-modal > * {
-  flex-shrink: 0;
-}
-
-.mobile-shortcuts-modal .modal-head {
-  align-items: flex-start;
-  margin: 0;
-}
-
-.mobile-shortcuts-modal .modal-head p {
-  margin: 4px 0 0;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.45;
+.mobile-shortcut-settings {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
 }
 
 .mobile-shortcut-slot-board {
-  flex: 0 0 auto;
   min-height: 0;
   display: grid;
   gap: 8px;
@@ -66,9 +39,8 @@ html:has(.mobile-shortcuts-modal) {
 }
 
 .mobile-shortcut-slot-grid {
-  min-width: max-content;
   display: grid;
-  grid-template-columns: repeat(8, 72px);
+  grid-template-columns: repeat(8, minmax(64px, 1fr));
   gap: 3px;
 }
 
@@ -173,7 +145,6 @@ html:has(.mobile-shortcuts-modal) {
 }
 
 .mobile-shortcut-slot-editor {
-  flex: 0 0 auto;
   min-height: 96px;
   padding: 10px;
   border: 1px solid var(--border-soft);
@@ -471,6 +442,11 @@ html:has(.mobile-shortcuts-modal) {
   margin: 0;
 }
 
+.mobile-shortcuts-actions > span {
+  color: var(--success-text);
+  font-size: 13px;
+}
+
 .mobile-shortcuts-restore {
   display: inline-flex;
   align-items: center;
@@ -483,20 +459,7 @@ html:has(.mobile-shortcuts-modal) {
   flex: 0 0 auto;
 }
 
-/* Keep mobile styling in sync with the saved layout and URL override. */
-:where(html[data-layout="mobile"]) {
-  .mobile-shortcuts-modal {
-    max-height: calc(
-      100dvh /
-      var(--ui-scale, 1) -
-      24px -
-      env(safe-area-inset-top, 0px) -
-      env(safe-area-inset-bottom, 0px)
-    );
-    gap: 10px;
-    padding: 12px;
-  }
-
+@container (max-width: 680px) {
   .mobile-shortcut-slot-board {
     overflow-x: auto;
   }
@@ -533,6 +496,11 @@ html:has(.mobile-shortcuts-modal) {
   }
 
   .mobile-shortcuts-actions > span {
+    grid-column: 1 / -1;
+    text-align: center;
+  }
+
+  .mobile-shortcuts-actions > span:empty {
     display: none;
   }
 

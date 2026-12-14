@@ -1,8 +1,6 @@
 import { useCloseGlobalMenuForDialog } from "./useCloseGlobalMenuForDialog";
-import { lazyWithReload } from "../lazyWithReload";
-import type { ReactNode } from "react";
-import { createPortal } from "react-dom";
-import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import type { ReactNode, RefObject } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ChevronDown,
   ChevronRight,
@@ -27,20 +25,11 @@ import { useLayoutPreferences } from "../layoutPreferences";
 import { shortcutLabel, useShortcutPreferences } from "../shortcutPreferences";
 import { shallowEqual, store, useStoreSelector } from "../store";
 import { useConnectionClient } from "../useConnectionClient";
-import type {
-  ConfigurationProps,
-  ConfigurationTab,
-} from "./ConfigurationDialog";
-import { ConfigurationLoadingDialog } from "./ConfigurationLoadingDialog";
+import type { ConfigurationSection } from "./ConfigurationPage";
 import { HerdrSetupCard } from "./HerdrSetupCard";
 import { MobileSheetHandle } from "./MobileSheetHandle";
 import "./ConfigMenu.css";
 
-const ConfigurationDialog = lazyWithReload("configuration", () =>
-  import("./ConfigurationDialog").then((module) => ({
-    default: module.ConfigurationDialog,
-  })),
-);
 const APP_VERSION = packageJson.version;
 const RELEASES_URL = "https://github.com/powerfooI/roamgate/releases";
 export const CONFIG_MENU_ID = "roamgate-config-menu";
@@ -51,7 +40,9 @@ export function reloadApplicationPage(
   target.reload();
 }
 
-type ConfigMenuProps = ConfigurationProps & {
+type ConfigMenuProps = {
+  triggerRef: RefObject<HTMLButtonElement | null>;
+  onOpenConfiguration: (section: ConfigurationSection) => void;
   zenMode: boolean;
   onZenModeChange: (zenMode: boolean) => void;
   onShowShortcuts: () => void;
@@ -61,7 +52,8 @@ export function ConfigMenu({
   zenMode,
   onZenModeChange,
   onShowShortcuts,
-  ...configuration
+  triggerRef,
+  onOpenConfiguration,
 }: ConfigMenuProps) {
   const s = useStoreSelector(
     (state) => ({
@@ -88,8 +80,6 @@ export function ConfigMenu({
   const [open, setOpen] = useState(false);
   useCloseGlobalMenuForDialog(open, setOpen);
   const [expanded, setExpanded] = useState(false);
-  const [configurationTab, setConfigurationTab] =
-    useState<ConfigurationTab | null>(null);
   const [connectionDetailsOpen, setConnectionDetailsOpen] = useState(false);
   const [health, setHealth] = useState<{
     socket?: string;
@@ -103,15 +93,10 @@ export function ConfigMenu({
   } | null>(null);
   const [herdrUnavailable, setHerdrUnavailable] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
   const closeMenu = () => {
     setOpen(false);
     window.requestAnimationFrame(() => triggerRef.current?.focus());
   };
-  const closeConfiguration = useCallback(() => {
-    setConfigurationTab(null);
-    window.requestAnimationFrame(() => triggerRef.current?.focus());
-  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -162,291 +147,271 @@ export function ConfigMenu({
       window.removeEventListener("mousedown", onDown);
       window.removeEventListener("keydown", onKey, { capture: true });
     };
-  }, [connectionClient, open]);
+  }, [connectionClient, open, triggerRef]);
 
   return (
-    <>
-      <div className="config-menu" ref={ref}>
-        <button
-          ref={triggerRef}
-          className={`topbar-button menu-button ${open ? "is-active" : ""}`}
-          onClick={() => {
-            setExpanded(false);
-            setLogoutError("");
-            setOpen((value) => !value);
-          }}
-          aria-label={updateAvailable ? "Menu, update available" : "Menu"}
-          aria-controls={open ? CONFIG_MENU_ID : undefined}
-          aria-expanded={open}
-          aria-haspopup="dialog"
+    <div className="config-menu" ref={ref}>
+      <button
+        ref={triggerRef}
+        className={`topbar-button menu-button ${open ? "is-active" : ""}`}
+        onClick={() => {
+          setExpanded(false);
+          setLogoutError("");
+          setOpen((value) => !value);
+        }}
+        aria-label={updateAvailable ? "Menu, update available" : "Menu"}
+        aria-controls={open ? CONFIG_MENU_ID : undefined}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+      >
+        <Menu size={15} aria-hidden="true" />
+        <span>Menu</span>
+        {updateAvailable ? <span className="menu-update-dot" /> : null}
+      </button>
+      {open ? (
+        <div
+          id={CONFIG_MENU_ID}
+          className={`config-dropdown mobile-sheet${expanded ? " is-expanded" : ""}`}
+          role="dialog"
+          aria-label="Application menu"
         >
-          <Menu size={15} aria-hidden="true" />
-          <span>Menu</span>
-          {updateAvailable ? <span className="menu-update-dot" /> : null}
-        </button>
-        {open ? (
-          <div
-            id={CONFIG_MENU_ID}
-            className={`config-dropdown mobile-sheet${expanded ? " is-expanded" : ""}`}
-            role="dialog"
-            aria-label="Application menu"
-          >
-            <MobileSheetHandle
-              label={
-                expanded ? "Show fewer menu options" : "Show more menu options"
-              }
-              expanded={expanded}
-              onExpand={() => setExpanded(true)}
-              onCollapse={() => setExpanded(false)}
-              onClose={closeMenu}
-              onClick={() => setExpanded((value) => !value)}
-            />
-            <div className="config-dropdown-content">
-              <div className="config-summary">
-                <div>
-                  <strong>Roamgate</strong>
-                  <span>Version {APP_VERSION}</span>
-                </div>
-                <span
-                  className={`config-connection-summary status-${s.connectionPaused ? "paused" : s.status}`}
-                >
-                  <span className="status-dot" />
-                  {s.connectionPaused ? "Paused" : s.status}
-                  {typeof clientCount === "number"
-                    ? ` · ${clientCount} client${clientCount === 1 ? "" : "s"}`
-                    : ""}
-                </span>
+          <MobileSheetHandle
+            label={
+              expanded ? "Show fewer menu options" : "Show more menu options"
+            }
+            expanded={expanded}
+            onExpand={() => setExpanded(true)}
+            onCollapse={() => setExpanded(false)}
+            onClose={closeMenu}
+            onClick={() => setExpanded((value) => !value)}
+          />
+          <div className="config-dropdown-content">
+            <div className="config-summary">
+              <div>
+                <strong>Roamgate</strong>
+                <span>Version {APP_VERSION}</span>
               </div>
-              <div className="config-section">
+              <span
+                className={`config-connection-summary status-${s.connectionPaused ? "paused" : s.status}`}
+              >
+                <span className="status-dot" />
+                {s.connectionPaused ? "Paused" : s.status}
+                {typeof clientCount === "number"
+                  ? ` · ${clientCount} client${clientCount === 1 ? "" : "s"}`
+                  : ""}
+              </span>
+            </div>
+            <div className="config-section">
+              <ConfigMenuItem
+                icon={<Settings size={15} />}
+                label="Preferences"
+                description="Appearance, shortcuts, connections, and integrations"
+                className="config-menu-item-row"
+                onClick={() => {
+                  setOpen(false);
+                  onOpenConfiguration("Appearance");
+                }}
+              />
+              {layout.mobile ? null : (
                 <ConfigMenuItem
-                  icon={<Settings size={15} />}
-                  label="Configuration"
-                  description="Appearance, behavior, connections, and agent integrations"
+                  icon={<Keyboard size={15} />}
+                  label="Shortcut cheat sheet"
+                  description={`Read-only overview \u00b7 ${shortcutLabel("shortcuts.show")}`}
                   className="config-menu-item-row"
                   onClick={() => {
                     setOpen(false);
-                    setConfigurationTab("Appearance");
+                    onShowShortcuts();
                   }}
                 />
-                {layout.mobile ? null : (
-                  <ConfigMenuItem
-                    icon={<Keyboard size={15} />}
-                    label="Shortcut cheat sheet"
-                    description={`Read-only overview \u00b7 ${shortcutLabel("shortcuts.show")}`}
-                    className="config-menu-item-row"
-                    onClick={() => {
-                      setOpen(false);
-                      onShowShortcuts();
-                    }}
-                  />
-                )}
-                <div className="config-preference-row">
-                  <span className="config-item-icon">
-                    <Focus size={15} />
+              )}
+              <div className="config-preference-row">
+                <span className="config-item-icon">
+                  <Focus size={15} />
+                </span>
+                <div className="config-item-copy">
+                  <strong>Zen mode</strong>
+                  <span>
+                    {zenMode ? "Enabled" : "Disabled"}
+                    {layout.mobile
+                      ? " · hides the top bar"
+                      : ` · ${shortcutLabel("zen.toggle")}`}
                   </span>
-                  <div className="config-item-copy">
-                    <strong>Zen mode</strong>
-                    <span>
-                      {zenMode ? "Enabled" : "Disabled"}
-                      {layout.mobile
-                        ? " · hides the top bar"
-                        : ` · ${shortcutLabel("zen.toggle")}`}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-label="Zen mode"
-                    aria-checked={zenMode}
-                    className={"settings-switch" + (zenMode ? " is-on" : "")}
-                    onClick={() => {
-                      onZenModeChange(!zenMode);
-                      setOpen(false);
-                    }}
-                  >
-                    <span />
-                  </button>
                 </div>
-              </div>
-              <div className="config-section">
-                <div className="config-title">Help & updates</div>
-                <ConfigMenuItem
-                  icon={<ExternalLink size={15} />}
-                  label="Changelog"
-                  description="Recent changes on GitHub"
-                  onClick={() => {
-                    setOpen(false);
-                    window.open(RELEASES_URL, "_blank", "noopener,noreferrer");
-                  }}
-                />
-                <ConfigMenuItem
-                  icon={<RefreshCw size={15} />}
-                  label="Reload page"
-                  description="Refresh the application"
-                  onClick={() => {
-                    setOpen(false);
-                    reloadApplicationPage();
-                  }}
-                />
-                <ConfigMenuItem
-                  icon={<Download size={15} />}
-                  label={
-                    canInstallUpdate
-                      ? s.updateInstalling
-                        ? "Updating..."
-                        : `Update to ${updateVersion}`
-                      : updateAvailable
-                        ? `Version ${updateVersion} available`
-                        : "Check for updates"
-                  }
-                  description={
-                    canInstallUpdate
-                      ? "Install and restart"
-                      : updateAvailable
-                        ? "Automatic install unavailable"
-                        : "Check the release server"
-                  }
-                  primary={canInstallUpdate}
-                  disabled={s.updateInstalling}
-                  onClick={() => {
-                    setOpen(false);
-                    void store.updateOrCheck();
-                  }}
-                />
-              </div>
-              <div className="config-section">
-                <div className="config-title">Runtime</div>
-                <div className="config-runtime-row">
-                  <span className="config-item-icon">
-                    <Server size={15} />
-                  </span>
-                  <div className="config-item-copy">
-                    <strong>Herdr server</strong>
-                    <span>
-                      {herdrInfo?.version
-                        ? `Version ${herdrInfo.version}`
-                        : herdrUnavailable
-                          ? "Unavailable"
-                          : "Loading server information"}
-                    </span>
-                  </div>
-                  <code>
-                    {typeof herdrInfo?.protocol === "number"
-                      ? `Protocol ${herdrInfo.protocol}`
-                      : "-"}
-                  </code>
-                </div>
-                {herdrUnavailable ? (
-                  <HerdrSetupCard
-                    key={connectionClient.connectionId}
-                    enabled={
-                      !s.connectionPaused &&
-                      s.activeConnectionId === s.defaultConnectionId
-                    }
-                    compact
-                  />
-                ) : null}
                 <button
                   type="button"
-                  className="config-details-toggle"
-                  aria-expanded={connectionDetailsOpen}
-                  onClick={() => setConnectionDetailsOpen((value) => !value)}
+                  role="switch"
+                  aria-label="Zen mode"
+                  aria-checked={zenMode}
+                  className={"settings-switch" + (zenMode ? " is-on" : "")}
+                  onClick={() => {
+                    onZenModeChange(!zenMode);
+                    setOpen(false);
+                  }}
                 >
-                  <span className="config-item-icon">
-                    <Wifi size={15} />
-                  </span>
-                  <span>Connection details</span>
-                  {connectionDetailsOpen ? (
-                    <ChevronDown size={15} />
-                  ) : (
-                    <ChevronRight size={15} />
-                  )}
+                  <span />
                 </button>
-                {connectionDetailsOpen ? (
-                  <div className="config-details">
-                    <ConfigRow label="URL" value={location.origin} />
-                    <ConfigRow label="Socket" value={health?.socket ?? "-"} />
-                  </div>
-                ) : null}
               </div>
-              {health?.auth_required ? (
-                <div className="config-section">
-                  <ConfigMenuItem
-                    icon={<LogOut size={15} />}
-                    label={loggingOut ? "Logging out..." : "Log out"}
-                    description="End this browser session only"
-                    className="config-menu-item-row"
-                    disabled={loggingOut}
-                    onClick={async () => {
-                      setLoggingOut(true);
-                      setLogoutError("");
-                      try {
-                        await logoutBrowserSession();
-                      } catch {
-                        setLogoutError(
-                          "Could not log out. Check your connection and try again.",
-                        );
-                        setLoggingOut(false);
-                      }
-                    }}
-                  />
-                  {logoutError ? (
-                    <p className="config-logout-error" role="alert">
-                      {logoutError}
-                    </p>
-                  ) : null}
+            </div>
+            <div className="config-section">
+              <div className="config-title">Help & updates</div>
+              <ConfigMenuItem
+                icon={<ExternalLink size={15} />}
+                label="Changelog"
+                description="Recent changes on GitHub"
+                onClick={() => {
+                  setOpen(false);
+                  window.open(RELEASES_URL, "_blank", "noopener,noreferrer");
+                }}
+              />
+              <ConfigMenuItem
+                icon={<RefreshCw size={15} />}
+                label="Reload page"
+                description="Refresh the application"
+                onClick={() => {
+                  setOpen(false);
+                  reloadApplicationPage();
+                }}
+              />
+              <ConfigMenuItem
+                icon={<Download size={15} />}
+                label={
+                  canInstallUpdate
+                    ? s.updateInstalling
+                      ? "Updating..."
+                      : `Update to ${updateVersion}`
+                    : updateAvailable
+                      ? `Version ${updateVersion} available`
+                      : "Check for updates"
+                }
+                description={
+                  canInstallUpdate
+                    ? "Install and restart"
+                    : updateAvailable
+                      ? "Automatic install unavailable"
+                      : "Check the release server"
+                }
+                primary={canInstallUpdate}
+                disabled={s.updateInstalling}
+                onClick={() => {
+                  setOpen(false);
+                  void store.updateOrCheck();
+                }}
+              />
+            </div>
+            <div className="config-section">
+              <div className="config-title">Runtime</div>
+              <div className="config-runtime-row">
+                <span className="config-item-icon">
+                  <Server size={15} />
+                </span>
+                <div className="config-item-copy">
+                  <strong>Herdr server</strong>
+                  <span>
+                    {herdrInfo?.version
+                      ? `Version ${herdrInfo.version}`
+                      : herdrUnavailable
+                        ? "Unavailable"
+                        : "Loading server information"}
+                  </span>
                 </div>
+                <code>
+                  {typeof herdrInfo?.protocol === "number"
+                    ? `Protocol ${herdrInfo.protocol}`
+                    : "-"}
+                </code>
+              </div>
+              {herdrUnavailable ? (
+                <HerdrSetupCard
+                  key={connectionClient.connectionId}
+                  enabled={
+                    !s.connectionPaused &&
+                    s.activeConnectionId === s.defaultConnectionId
+                  }
+                  compact
+                />
               ) : null}
-              {layout.mobile ? (
-                <div className="mobile-sheet-more" aria-hidden={!expanded}>
-                  <div className="mobile-sheet-more-content">
-                    <div className="config-section">
-                      <div className="config-title">Quick settings</div>
-                      {(
-                        [
-                          ["Appearance", Palette],
-                          ["Behavior", SlidersHorizontal],
-                          ["Connection", Server],
-                          ["Integrations", Plug],
-                        ] as const
-                      ).map(([name, Icon]) => (
-                        <ConfigMenuItem
-                          key={name}
-                          icon={<Icon size={15} />}
-                          label={name}
-                          onClick={() => {
-                            setOpen(false);
-                            setConfigurationTab(name);
-                          }}
-                        />
-                      ))}
-                    </div>
-                  </div>
+              <button
+                type="button"
+                className="config-details-toggle"
+                aria-expanded={connectionDetailsOpen}
+                onClick={() => setConnectionDetailsOpen((value) => !value)}
+              >
+                <span className="config-item-icon">
+                  <Wifi size={15} />
+                </span>
+                <span>Connection details</span>
+                {connectionDetailsOpen ? (
+                  <ChevronDown size={15} />
+                ) : (
+                  <ChevronRight size={15} />
+                )}
+              </button>
+              {connectionDetailsOpen ? (
+                <div className="config-details">
+                  <ConfigRow label="URL" value={location.origin} />
+                  <ConfigRow label="Socket" value={health?.socket ?? "-"} />
                 </div>
               ) : null}
             </div>
+            {health?.auth_required ? (
+              <div className="config-section">
+                <ConfigMenuItem
+                  icon={<LogOut size={15} />}
+                  label={loggingOut ? "Logging out..." : "Log out"}
+                  description="End this browser session only"
+                  className="config-menu-item-row"
+                  disabled={loggingOut}
+                  onClick={async () => {
+                    setLoggingOut(true);
+                    setLogoutError("");
+                    try {
+                      await logoutBrowserSession();
+                    } catch {
+                      setLogoutError(
+                        "Could not log out. Check your connection and try again.",
+                      );
+                      setLoggingOut(false);
+                    }
+                  }}
+                />
+                {logoutError ? (
+                  <p className="config-logout-error" role="alert">
+                    {logoutError}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+            {layout.mobile ? (
+              <div className="mobile-sheet-more" aria-hidden={!expanded}>
+                <div className="mobile-sheet-more-content">
+                  <div className="config-section">
+                    <div className="config-title">Quick settings</div>
+                    {(
+                      [
+                        ["Appearance", Palette],
+                        ["Behavior", SlidersHorizontal],
+                        ["Connection", Server],
+                        ["Integrations", Plug],
+                      ] as const
+                    ).map(([name, Icon]) => (
+                      <ConfigMenuItem
+                        key={name}
+                        icon={<Icon size={15} />}
+                        label={name}
+                        onClick={() => {
+                          setOpen(false);
+                          onOpenConfiguration(name);
+                        }}
+                      />
+                    ))}
+                  </div>
+                </div>
+              </div>
+            ) : null}
           </div>
-        ) : null}
-      </div>
-      {/* Escape both topbar120 and the transformed phone app context. This
-          includes loading and all Configuration detail dialogs. */}
-      {configurationTab
-        ? createPortal(
-            <Suspense
-              fallback={
-                <ConfigurationLoadingDialog onClose={closeConfiguration} />
-              }
-            >
-              <ConfigurationDialog
-                {...configuration}
-                initialTab={configurationTab}
-                onClose={closeConfiguration}
-              />
-            </Suspense>,
-            document.body,
-          )
-        : null}
-    </>
+        </div>
+      ) : null}
+    </div>
   );
 }
 

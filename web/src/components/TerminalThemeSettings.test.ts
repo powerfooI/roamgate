@@ -1,11 +1,11 @@
 import { expect, spyOn, test } from "bun:test";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { TerminalThemeDialog } from "./TerminalThemeDialog";
+import { TerminalThemeSettings } from "./TerminalThemeSettings";
 import * as PopoverUI from "./ui/popover";
 
 function renderFontSearch(search: string, installedFonts: string[] | null) {
-  // Seed the dialog's draft/delete state and the picker's open/search/list state.
+  // Seed the panel's draft/delete state and the picker's open/search/list state.
   const state = spyOn(React, "useState")
     .mockImplementationOnce(() => [null, () => {}])
     .mockImplementationOnce(() => [null, () => {}])
@@ -22,8 +22,7 @@ function renderFontSearch(search: string, installedFonts: string[] | null) {
   );
   try {
     return renderToStaticMarkup(
-      React.createElement(TerminalThemeDialog, {
-        open: true,
+      React.createElement(TerminalThemeSettings, {
         selection: { dark: "herdr-dark", light: "herdr-light" },
         customThemes: [],
         fontName: "Custom Mono",
@@ -32,7 +31,6 @@ function renderFontSearch(search: string, installedFonts: string[] | null) {
         onCustomThemesChange: () => {},
         onFontNameChange: () => {},
         onFontScaleChange: () => {},
-        onClose: () => {},
       }),
     );
   } finally {

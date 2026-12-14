@@ -2,21 +2,22 @@ import { useEffect, useRef } from "react";
 import { useLayoutPreferences } from "./layoutPreferences";
 
 /**
- * Phone Back closes popups first, then nested navigation, then outer panels.
+ * Back closes popups first, then pages, nested navigation and outer panels.
  * Equal levels close newest first.
  */
-export type SystemBackLevel = "panel" | "navigation" | "popup";
+export type SystemBackLevel = "panel" | "navigation" | "page" | "popup";
 const LEVELS: Record<SystemBackLevel, number> = {
   panel: 0,
   navigation: 1,
-  popup: 2,
+  page: 2,
+  popup: 3,
 };
 
 type Layer = { level: number; order: number; close: () => void };
 
 /**
- * Lets the phone's Back gesture or button close an open mobile layer before
- * it leaves the page. Each open layer has one guard entry at the current URL,
+ * Lets Back return from an app page on any device, or close a mobile layer
+ * before leaving the app. Each open layer has one guard entry at the current URL,
  * pushed when the layer opens. Back pops one guard and closes only the top
  * layer; the remaining layers keep their own guards, so handling Back never
  * pushes an entry. Browsers skip entries a page pushes without a user gesture
@@ -33,7 +34,7 @@ export function useSystemBack(
   const { mobile } = useLayoutPreferences();
   const closeRef = useRef(close);
   closeRef.current = close;
-  const active = mobile && open;
+  const active = open && (mobile || level === "page");
 
   useEffect(() => {
     if (!active) return;

@@ -240,7 +240,7 @@ export function CodePreview({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || document.querySelector(".shortcut-modal"))
+      if (e.defaultPrevented || document.querySelector(".configuration-page"))
         return;
       const find = shortcutMatches(e, "preview.search");
       if (!find && !shortcutMatches(e, "preview.selectAll")) return;

@@ -1,25 +1,3 @@
-.auto-sync-repositories-modal {
-  width: min(680px, 100%);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-.auto-sync-repositories-modal > .modal-head {
-  flex: 0 0 auto;
-}
-
-.auto-sync-repositories-modal > .modal-head > div {
-  display: grid;
-  gap: 3px;
-}
-
-.auto-sync-repositories-modal > .modal-head p {
-  margin: 0;
-  color: var(--muted);
-  font-size: 12px;
-}
-
 .auto-sync-config-loading {
   min-height: 240px;
   display: flex;

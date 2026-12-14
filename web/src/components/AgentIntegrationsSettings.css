@@ -190,7 +190,7 @@
   }
 }
 
-@media (max-width: 350px) {
+@container (max-width: 350px) {
   .agent-integrations-list li {
     grid-template-columns: 28px minmax(0, 1fr);
     gap: 8px;

@@ -1,0 +1,371 @@
+.configuration-setting-label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.configuration-help {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 4px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+}
+
+.popover-content.configuration-help-content {
+  z-index: 6000;
+  width: 360px;
+  padding: 12px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+@media (pointer: coarse) {
+  .configuration-help {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+.configuration-scope {
+  margin: 10px 8px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.configuration-error {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px;
+  color: var(--danger-text);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.configuration-error span {
+  flex: 1;
+  min-width: 0;
+}
+
+.configuration-page {
+  outline: none;
+  font-size: 14px;
+  container-type: inline-size;
+}
+
+.configuration-layout {
+  display: grid;
+  grid-template-columns: 264px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  height: 100%;
+}
+
+.configuration-sidebar {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--shell-panel);
+  border-right: 1px solid var(--shell-border);
+  padding: env(safe-area-inset-top, 0px) 0 0 env(safe-area-inset-left, 0px);
+}
+
+.configuration-back,
+.configuration-nav button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  width: 100%;
+  padding: 8px 12px;
+  background: transparent;
+  border: none;
+  font-weight: 500;
+  text-align: left;
+}
+
+.configuration-sidebar button svg {
+  flex-shrink: 0;
+}
+
+.configuration-sidebar .configuration-back {
+  flex-shrink: 0;
+  width: auto;
+  margin: 14px;
+  color: color-mix(in srgb, var(--text) 45%, var(--muted));
+}
+
+.configuration-back kbd {
+  margin-left: auto;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 2px 5px;
+  font: inherit;
+  font-size: 11px;
+}
+
+.configuration-nav {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-top: 1px solid var(--border-soft);
+  padding: 24px 14px calc(24px + env(safe-area-inset-bottom, 0px));
+}
+
+.configuration-nav h2 {
+  margin: 0 12px;
+  font-size: 19px;
+  color: var(--text-strong);
+  letter-spacing: -0.02em;
+}
+
+.configuration-group {
+  margin: 24px 12px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: color-mix(in srgb, var(--text) 25%, var(--muted));
+}
+
+.configuration-nav button svg {
+  color: var(--muted);
+}
+
+.configuration-back:hover,
+.configuration-nav button:hover {
+  background: var(--border-soft);
+  color: var(--text-strong);
+}
+
+.configuration-nav button[aria-current] {
+  color: var(--text-strong);
+  font-weight: 600;
+  background: var(--accent-soft);
+}
+
+.configuration-nav button[aria-current] svg {
+  color: var(--accent);
+}
+
+.configuration-sidebar .configuration-picker {
+  display: none;
+}
+
+.configuration-main {
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: calc(52px + env(safe-area-inset-top, 0px))
+    calc(40px + env(safe-area-inset-right, 0px))
+    calc(64px + env(safe-area-inset-bottom, 0px)) 40px;
+}
+
+.configuration-content {
+  margin-inline: auto;
+  max-width: 800px;
+  container-type: inline-size;
+}
+
+.configuration-heading {
+  margin-bottom: 28px;
+}
+
+.configuration-heading h1 {
+  font-size: 26px;
+  line-height: 1.3;
+  letter-spacing: -0.025em;
+  color: var(--text-strong);
+  margin: 0;
+}
+
+.configuration-heading p {
+  margin: 6px 0 0;
+  line-height: 1.55;
+  font-size: 13px;
+  color: color-mix(in srgb, var(--muted) 75%, var(--text));
+  overflow-wrap: anywhere;
+}
+
+.configuration-content .config-preference-row {
+  padding: 18px 0;
+  gap: 12px;
+  min-height: 68px;
+}
+
+.configuration-content .config-preference-row + .config-preference-row {
+  border-top: 1px solid var(--border-soft);
+}
+
+.configuration-content .config-item-icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.configuration-content .config-item-copy {
+  gap: 4px;
+}
+
+.configuration-content .config-item-copy strong,
+.configuration-content .config-item-copy span {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  overflow: visible;
+}
+
+.configuration-content .config-item-copy strong {
+  font-size: 14px;
+  color: var(--text-strong);
+}
+
+.configuration-content .config-item-copy span {
+  color: color-mix(in srgb, var(--muted) 75%, var(--text));
+  font-size: 13px;
+}
+
+.config-scale-control {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+  background: var(--input-bg);
+}
+
+.config-scale-control button {
+  min-width: 32px;
+  height: 30px;
+  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-color: transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.config-scale-control button:hover:not(:disabled) {
+  color: var(--text);
+}
+
+.config-scale-control button:disabled {
+  opacity: 0.45;
+}
+
+.config-scale-control .config-scale-value {
+  min-width: 54px;
+  color: var(--text-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.configuration-content .instance-name-settings,
+.configuration-content .worktree-command-settings {
+  font-size: 13px;
+  padding: 0;
+}
+
+.configuration-content .worktree-command-settings,
+.configuration-content .agent-integrations-settings {
+  border-top: 1px solid var(--border-soft);
+  margin-top: 20px;
+  padding-top: 20px;
+}
+
+.configuration-options .command-list {
+  max-height: min(
+    440px,
+    calc(var(--radix-popover-content-available-height) / var(--ui-scale, 1))
+  );
+}
+
+.configuration-options .command-item {
+  min-height: 40px;
+}
+
+.configuration-options .command-item-title {
+  white-space: normal;
+}
+
+@container (max-width: 760px) {
+  .configuration-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .configuration-sidebar {
+    flex-direction: row;
+    align-items: center;
+    border: none;
+    border-bottom: 1px solid var(--shell-border);
+    padding: calc(10px + env(safe-area-inset-top, 0px))
+      calc(16px + env(safe-area-inset-right, 0px)) 10px
+      calc(8px + env(safe-area-inset-left, 0px));
+    gap: 8px;
+  }
+
+  .configuration-nav,
+  .configuration-back span,
+  .configuration-back kbd {
+    display: none;
+  }
+
+  .configuration-sidebar .configuration-back {
+    margin: 0;
+    min-height: 40px;
+    color: var(--text);
+  }
+
+  .configuration-sidebar .configuration-picker {
+    display: inline-flex;
+    flex: 1;
+    min-height: 38px;
+    padding-inline: 12px;
+  }
+
+  .configuration-main {
+    padding: 24px calc(20px + env(safe-area-inset-right, 0px))
+      calc(36px + env(safe-area-inset-bottom, 0px))
+      calc(20px + env(safe-area-inset-left, 0px));
+  }
+
+  .configuration-heading {
+    margin-bottom: 20px;
+  }
+
+  .configuration-heading h1 {
+    font-size: 22px;
+  }
+}
+
+@container (max-width: 480px) {
+  .configuration-content .config-preference-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .configuration-content .config-preference-row > .config-item-icon {
+    display: none;
+  }
+
+  .configuration-content .config-preference-row > .config-item-copy {
+    grid-column: 1;
+  }
+}
+
+@container (max-width: 285px) {
+  .configuration-content .config-scale-control {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+}

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Info, Wifi } from "lucide-react";
+import { Wifi } from "lucide-react";
 import { bridge } from "../api";
 import { useConnectionClient } from "../useConnectionClient";
-import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
+import { SettingsHelp } from "./SettingsHelp";
 
 const TRANSPORT_DESCRIPTION =
   "Reduces Herdr-to-Roamgate traffic when the server supports delta and reuse frames. " +
@@ -97,26 +97,11 @@ export function TerminalTransportSettings() {
             <strong id="terminal-transport-label">
               Terminal incremental transport
             </strong>
-            <Popover>
-              <PopoverTrigger asChild>
-                <button
-                  type="button"
-                  className="configuration-help"
-                  aria-label="About terminal incremental transport"
-                  title={TRANSPORT_DESCRIPTION}
-                >
-                  <Info size={14} aria-hidden="true" />
-                </button>
-              </PopoverTrigger>
-              <PopoverContent
-                className="configuration-help-content"
-                aria-label="About terminal incremental transport"
-                aria-describedby="terminal-transport-description"
-                collisionPadding={12}
-              >
-                {TRANSPORT_DESCRIPTION}
-              </PopoverContent>
-            </Popover>
+            <SettingsHelp
+              label="About terminal incremental transport"
+              description={TRANSPORT_DESCRIPTION}
+              descriptionId="terminal-transport-description"
+            />
           </div>
           <span role="status">
             {saving

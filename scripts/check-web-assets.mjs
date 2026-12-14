@@ -42,7 +42,7 @@ export function assertLazyGrammarAssets(manifest) {
       )
       .map(([, chunk]) => chunk.file),
   );
-  for (const name of ["ConfigurationDialog", "WorkspaceInspectorHost"]) {
+  for (const name of ["ConfigurationPage", "WorkspaceInspectorHost"]) {
     const entries = Object.keys(manifest).filter(
       (key) => manifest[key].name === name,
     );
@@ -63,7 +63,7 @@ export function assertLazyEditorAssets(manifest) {
   const entries = Object.keys(manifest).filter(
     (key) =>
       manifest[key].isEntry ||
-      ["ConfigurationDialog", "WorkspaceInspectorHost"].includes(
+      ["ConfigurationPage", "WorkspaceInspectorHost"].includes(
         manifest[key].name,
       ),
   );
