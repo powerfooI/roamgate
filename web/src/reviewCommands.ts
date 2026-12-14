@@ -42,7 +42,11 @@ const TABLE: [string, string, keyof ReviewActions, ...string[]][] = [
   ["diff", "side by side / unified", "split", "s", "split", "unified"],
   ["comments", "show / hide all comments", "comments", "hidecomments"],
   ["ask", "ask the agent about this line", "ask", "chat", "discuss"],
-  ["review", "agent review (:review focus)", "review"],
+  [
+    "review",
+    "the agent reviews the changes; :review [what to focus on] gives it instructions",
+    "review",
+  ],
   ["send", "send the held comments to the agent", "send", "handoff"],
   ["hold", "hold comments until :send / send as written", "hold"],
   ["overall", "write the overall comment on the review", "overall", "summary"],

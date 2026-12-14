@@ -93,9 +93,9 @@ export function ChangesAgentBar({
             {
               label: agent.reviewing ? "Reviewing..." : "Review",
               hint: ":review",
-              title: `${name} reviews the changes, line by line, reading the checkout`,
+              title: `${name} reviews the changes, line by line, reading the checkout (:review what to focus on, to give it instructions)`,
               disabled: agent.reviewing,
-              onSelect: () => agent.review(),
+              onSelect: () => void agent.review(),
             },
             {
               label: "Overall",
