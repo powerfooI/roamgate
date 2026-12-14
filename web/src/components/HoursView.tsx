@@ -73,6 +73,10 @@ import "./HoursView.css";
 
 /** How long between two polls of a day the provider is still refreshing. */
 const POLL_MS = [2_000, 4_000, 8_000, 15_000];
+/** How soon a day shown from Roamgate's copy is asked again. */
+const CHECK_MS = [300, 700, 1_500, 3_000, 6_000];
+/** How long the quiet "Updated" hint stays. */
+const UPDATED_MS = 4_000;
 
 type Targets = { targets: Target[]; task_types: TaskType[] };
 
@@ -112,6 +116,8 @@ export function HoursView({
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  /** The day shown was replaced by a newer one from a check. */
+  const [updated, setUpdated] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   /** Why the last operation on a block failed, by block id. */
   const [blockErrors, setBlockErrors] = useState<Record<string, string>>({});
@@ -134,11 +140,16 @@ export function HoursView({
   );
   const request = useRef(0);
   const poll = useRef<number | null>(null);
+  const updatedTimer = useRef<number | null>(null);
+  /** The day shown, to tell a check's newer day from the same one. */
+  const shown = useRef<Day | null>(null);
   const alive = useRef(true);
   useEffect(
     () => () => {
       alive.current = false;
       if (poll.current !== null) window.clearTimeout(poll.current);
+      if (updatedTimer.current !== null)
+        window.clearTimeout(updatedTimer.current);
     },
     [],
   );
@@ -158,6 +169,22 @@ export function HoursView({
       try {
         const next = await timeReport<Day>("day", { date });
         if (!alive.current || id !== request.current) return null;
+        const before = shown.current;
+        shown.current = next;
+        if (
+          before?.date === next.date &&
+          before.checking &&
+          !sameDay(before, next)
+        ) {
+          // A check found newer activity: say so, quietly.
+          setUpdated(true);
+          if (updatedTimer.current !== null)
+            window.clearTimeout(updatedTimer.current);
+          updatedTimer.current = window.setTimeout(
+            () => alive.current && setUpdated(false),
+            UPDATED_MS,
+          );
+        }
         setDay(next);
         setError(null);
         setRefreshing(!!next.refreshing);
@@ -167,7 +194,14 @@ export function HoursView({
             () => void load(attempt + 1),
             POLL_MS[Math.min(attempt, POLL_MS.length - 1)],
           );
-        else loadSummaries();
+        // The copy shown at once is checked behind it: ask for the result.
+        else if (next.checking)
+          poll.current = window.setTimeout(
+            () => void load(attempt + 1),
+            CHECK_MS[Math.min(attempt, CHECK_MS.length - 1)],
+          );
+        if (!next.refreshing && (!next.checking || attempt === 0))
+          loadSummaries();
         return next;
       } catch (failure) {
         if (!alive.current || id !== request.current) return null;
@@ -184,6 +218,8 @@ export function HoursView({
   useEffect(() => {
     setLoading(true);
     setDay(null);
+    shown.current = null;
+    setUpdated(false);
     setSubmit(null);
     setExpanded(new Set());
     void load();
@@ -395,6 +431,11 @@ export function HoursView({
             could not place stays a question; Refresh tries again.
           </p>
         ) : null}
+        {updated && !refreshing ? (
+          <p className="hours-muted hours-note hours-updated" role="status">
+            Updated with the latest activity.
+          </p>
+        ) : null}
         {refreshing ? (
           <p className="hours-muted hours-note" role="status">
             The provider is looking at the day again. What you see stays usable;
@@ -518,6 +559,13 @@ export function HoursView({
       ) : null}
     </div>
   );
+}
+
+/** Two answers for a day show the same thing (whatever `checking` says). */
+function sameDay(a: Day, b: Day): boolean {
+  const shape = (day: Day) =>
+    JSON.stringify([day.input_hash, day.status, day.blocks, day.gaps]);
+  return shape(a) === shape(b);
 }
 
 function today(): string {

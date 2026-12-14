@@ -47,13 +47,7 @@ async fn provider_settings() -> Option<ProviderSettings> {
 pub(crate) async fn local_day_input(now: i64, date: String) -> Result<Value, Failure> {
     let raw = settings_json().await;
     let settings = ActivitySettings::from_settings(&raw);
-    if !settings.enabled {
-        return Err(TimeReportError::new(
-            "Activity recording is off (activity.enabled).",
-            "not_configured",
-        )
-        .into());
-    }
+    recording(&settings)?;
     tokio::task::spawn_blocking(move || {
         let context = DataContext::from_env(&ProcessEnv);
         let reader = ActivityReader::open(
@@ -76,6 +70,18 @@ pub(crate) async fn local_day_input(now: i64, date: String) -> Result<Value, Fai
     .map_err(|error| Failure::Other(error.to_string()))?
 }
 
+/// Recording off is an answer, `not_configured`.
+fn recording(settings: &ActivitySettings) -> Result<(), Failure> {
+    if settings.enabled {
+        return Ok(());
+    }
+    Err(TimeReportError::new(
+        "Activity recording is off (activity.enabled).",
+        "not_configured",
+    )
+    .into())
+}
+
 /// The server, as the bridge sees it from the core.
 struct Source {
     cx: FamilyContext,
@@ -92,6 +98,10 @@ impl TimeReportSource for Source {
             super::activity::settle().await;
             local_day_input(cx.clock.now(), date).await
         })
+    }
+
+    fn recording(&self) -> BoxFuture<Result<(), Failure>> {
+        Box::pin(async { recording(&ActivitySettings::from_settings(&settings_json().await)) })
     }
 }
 
