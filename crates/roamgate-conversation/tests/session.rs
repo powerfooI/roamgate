@@ -3020,3 +3020,34 @@ async fn outside_a_reviewed_mode_the_reviewer_is_never_asked() {
     assert!(seen.lock().unwrap().is_empty());
     assert_eq!(context.prompts.lock().unwrap().len(), 1);
 }
+
+#[tokio::test(start_paused = true)]
+async fn only_background_work_counts_and_the_agent_s_list_of_it_wins() {
+    let context = setup(Setup::default());
+    let fake = running(true);
+    fake.push(input(1, "user"));
+    // A subagent the turn's call waits on: Claude Code says no end of it.
+    fake.push(json!({"type": "system", "subtype": "task_started", "task_id": "fg", "is_backgrounded": false}));
+    fake.push(json!({"type": "system", "subtype": "task_started", "task_id": "bg1", "is_backgrounded": true}));
+    fake.push(json!({"type": "system", "subtype": "task_started", "task_id": "bg2", "is_backgrounded": true}));
+    let mut proc = Proc::of(fake.clone());
+    proc.replayed = 4;
+    proc.catch_up = 4;
+    context
+        .spawner
+        .running
+        .lock()
+        .unwrap()
+        .push_back(Arc::new(proc));
+    assert!(context.session.attach().await.unwrap());
+    settle().await;
+    assert_eq!(context.session.background_tasks(), 2);
+    // A stop can send only this.
+    fake.push(json!({"type": "system", "subtype": "task_updated", "task_id": "bg1", "patch": {"status": "killed"}}));
+    settle().await;
+    assert_eq!(context.session.background_tasks(), 1);
+    // A task whose end never came is gone once the agent's list says so.
+    fake.push(json!({"type": "system", "subtype": "background_tasks_changed", "tasks": []}));
+    settle().await;
+    assert_eq!(context.session.background_tasks(), 0);
+}

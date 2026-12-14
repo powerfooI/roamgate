@@ -390,7 +390,8 @@ impl StreamParser {
                 Some(task) => vec![obj! {
                     "kind" => "task_started",
                     "task_id" => task,
-                    "backgrounded" => js::is_true(event.get("is_backgrounded")),
+                    // Absent from an older Claude Code: not known.
+                    "backgrounded" => event.get("is_backgrounded").and_then(Value::as_bool),
                 }],
                 None => Vec::new(),
             },
@@ -404,6 +405,40 @@ impl StreamParser {
                     return Vec::new();
                 }
                 vec![obj! {"kind" => "task_ended", "task_id" => task, "status" => status}]
+            }
+            // A change of a task: its end (a stop can send only this, with
+            // `killed`), or its move to the background.
+            "task_updated" => {
+                let Some(task) = filled(event.get("task_id")) else {
+                    return Vec::new();
+                };
+                let patch = event.get("patch").and_then(Value::as_object);
+                let status = str_of(patch.and_then(|patch| patch.get("status")));
+                if !status.is_empty() && status != "running" && status != "pending" {
+                    return vec![
+                        obj! {"kind" => "task_ended", "task_id" => task, "status" => status},
+                    ];
+                }
+                if patch.is_some_and(|patch| js::is_true(patch.get("is_backgrounded"))) {
+                    return vec![obj! {
+                        "kind" => "task_started",
+                        "task_id" => task,
+                        "backgrounded" => true,
+                    }];
+                }
+                Vec::new()
+            }
+            // The whole list of the tasks that run in the background now.
+            "background_tasks_changed" => {
+                let Some(tasks) = event.get("tasks").and_then(Value::as_array) else {
+                    return Vec::new();
+                };
+                let ids: Vec<Value> = tasks
+                    .iter()
+                    .filter_map(|task| filled(task.get("task_id")))
+                    .map(|id| Value::String(id.to_owned()))
+                    .collect();
+                vec![obj! {"kind" => "tasks_running", "task_ids" => ids}]
             }
             "permission_denied" => vec![obj! {
                 "kind" => "permission_denied",

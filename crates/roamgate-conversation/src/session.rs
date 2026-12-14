@@ -1218,11 +1218,27 @@ impl ConversationSession {
                 }
             }
             "subagent_state" => st.subagents.set_state(s(item.get("task_id")), &item),
+            // Background work only: a task the turn's own call waits on ends
+            // with its call, and Claude Code sends no end of it of its own.
             "task_started" => {
-                st.tasks.insert(s(item.get("task_id")).to_owned());
+                if item.get("backgrounded").and_then(Value::as_bool) != Some(false) {
+                    st.tasks.insert(s(item.get("task_id")).to_owned());
+                }
             }
             "task_ended" => {
                 st.tasks.shift_remove(s(item.get("task_id")));
+            }
+            // The agent's own list of what runs in the background now.
+            "tasks_running" => {
+                st.tasks = item
+                    .get("task_ids")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .filter(|id| !id.is_empty())
+                    .map(str::to_owned)
+                    .collect();
             }
             "prompt_suggestion" => {
                 // Only for a box with nothing on its way.
