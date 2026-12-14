@@ -580,6 +580,22 @@ Browsers change it through `bridge.workspace_tree.get` and
 collapse or delete a group, remove a workspace, refresh), which apply in one
 settings write and refuse a move into its own subtree or a result over 512 KiB.
 Every change, whoever made it, is pushed to every socket as `workspace_tree`.
+
+A group may name its coordinator's workspace (`coordinator`, a workspace
+reference, set or cleared with the `set_coordinator` operation). That
+workspace is not a node of the tree: browsers match it after the tree's own
+workspaces, by path or label (an id alone is not enough), never list it, and
+show it on its group's row with its agent's state; they send its new id,
+label or path back with `set_coordinator`, as `refresh` does for nodes. The
+browser starts a coordinator itself (`web/src/components/FolderCoordinatorDialog.tsx`):
+`workspace.create` (and `file.mkdir` plus a `cd` for a missing last
+directory), `agent_profile.launch` typed into its pane, `set_coordinator`,
+`bridge.work.project.set` on the project named after the group (its roots
+joined by the group's workspaces and the coordinator's directory,
+`coordinator` its pane), then `bridge.work.coordinator.brief`, which answers
+at once and hands the brief to the pane as an agent message is (the
+conversation's queue, the Claude mod, else typed once its agent is idle),
+trying again for three minutes while the agent starts.
 The server places workspaces itself when it knows who asked: the `worktree.create`
 RPC and Ranger's worktree and workspace actions place the new workspace under
 the source workspace, and `roamgate-review worktree|workspace|place` under the

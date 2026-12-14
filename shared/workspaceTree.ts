@@ -52,6 +52,11 @@ export type WorkspaceTreeGroupNode = {
   collapsed?: boolean;
   /** Only with no parent: "bottom" shows it below the list, else above. */
   root?: "bottom";
+  /**
+   * The workspace of the group's coordinator agent: reached from the
+   * group's row, not listed among the group's workspaces.
+   */
+  coordinator?: WorkspaceRef;
 };
 
 export type WorkspaceTreeWorkspaceNode = {
@@ -104,6 +109,8 @@ export type WorkspaceTreeOp =
     }
   | { op: "rename_group"; node: string; label: string }
   | { op: "set_collapsed"; node: string; collapsed: boolean }
+  /** The group's coordinator workspace, or null for none. */
+  | { op: "set_coordinator"; node: string; coordinator: WorkspaceRef | null }
   /** Its children take its place. */
   | { op: "delete_group"; node: string }
   /** A workspace node (one that is gone, say); its children take its place. */
@@ -224,6 +231,7 @@ export function parseWorkspaceTree(value: unknown): WorkspaceTree {
             parent,
             label,
             ...(entry.collapsed === true ? { collapsed: true } : {}),
+            ...coordinatorOf(entry.coordinator),
           },
           parent,
           root,
@@ -264,6 +272,18 @@ export function parseWorkspaceTree(value: unknown): WorkspaceTree {
     }
   }
   return prune({ version: WORKSPACE_TREE_VERSION, nodes });
+}
+
+function coordinatorOf(value: unknown): { coordinator?: WorkspaceRef } {
+  const ref = parseWorkspaceRef(value);
+  return ref ? { coordinator: ref } : {};
+}
+
+/** The group's coordinator, when it has one. */
+export function workspaceTreeCoordinator(
+  node: WorkspaceTreeNode,
+): WorkspaceRef | null {
+  return node.kind === "group" ? (node.coordinator ?? null) : null;
 }
 
 function normalizeGroupLabel(value: unknown): string {
@@ -493,6 +513,27 @@ export function applyWorkspaceTreeOp(
         ),
       };
     }
+    case "set_coordinator": {
+      const node = nodeById(tree, op.node);
+      if (node.kind !== "group") throw new WorkspaceTreeError("Not a group.");
+      const rest: WorkspaceTreeGroupNode = { ...node };
+      delete rest.coordinator;
+      const coordinator = op.coordinator
+        ? parseWorkspaceRef(op.coordinator)
+        : null;
+      if (op.coordinator && !coordinator)
+        throw new WorkspaceTreeError("That workspace cannot be named.");
+      return {
+        ...tree,
+        nodes: tree.nodes.map((each) =>
+          each.id === op.node
+            ? coordinator
+              ? { ...rest, coordinator }
+              : rest
+            : each,
+        ),
+      };
+    }
     case "delete_group": {
       if (nodeById(tree, op.node).kind !== "group")
         throw new WorkspaceTreeError("Not a group.");
@@ -598,6 +639,14 @@ export function parseWorkspaceTreeOp(value: unknown): WorkspaceTreeOp | null {
       return node && typeof raw.collapsed === "boolean"
         ? { op: "set_collapsed", node, collapsed: raw.collapsed }
         : null;
+    }
+    case "set_coordinator": {
+      const node = nodeId(raw.node);
+      if (!node) return null;
+      if (raw.coordinator === null)
+        return { op: "set_coordinator", node, coordinator: null };
+      const coordinator = parseWorkspaceRef(raw.coordinator);
+      return coordinator ? { op: "set_coordinator", node, coordinator } : null;
     }
     case "delete_group":
     case "remove": {

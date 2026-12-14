@@ -620,6 +620,22 @@ Inspector state is scoped to each checkout; see
   a group is kept with the arrangement. A placed workspace whose server is
   down, or that is no longer open, stays where it was, greyed, with a button to
   remove it.
+- Give a group a coordinator: **Add a coordinator…** in the group's menu
+  starts an agent (any of your agent profiles) in a workspace of its own on
+  the server you pick, in the directory you pick: by default the common
+  parent of the group's workspaces, or `~/devel/<group>` (made for it) when
+  they span servers. The group maps to the Work project of the same name
+  (made when missing, with the group's workspaces as its places), whose
+  coordinator the agent becomes, and its first message lists the workspaces
+  it coordinates, their sessions and machines, with how to reach them
+  (`agent_sessions`, `agent_message`) and the board. Its workspace is not
+  listed with the others: the group's row shows it, an agent icon coloured by
+  its state (working, idle, waits on you, asks you something), and clicking
+  the row or the icon opens its agent; the chevron still folds the group, and
+  the group's sum leaves it out. It stays across server restarts, Herdr
+  restarts (found again by its directory) and group renames. **Remove
+  coordinator…**, or deleting the group, asks whether to close its workspace
+  or keep it as a workspace of its own.
 - Under a Claude agent in the **Nested** layout, a collapsed line such as
   "3 subagents · 1 running" opens onto its running subagents and workflows,
   its teammates (idle ones stay: a message wakes them), and failures you have

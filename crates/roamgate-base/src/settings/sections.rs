@@ -1165,6 +1165,8 @@ struct TreeNode {
     label: Option<String>,
     collapsed: bool,
     reference: Option<Value>,
+    /// A group's coordinator workspace.
+    coordinator: Option<Value>,
     root: Option<&'static str>,
 }
 
@@ -1212,6 +1214,7 @@ pub fn parse_workspace_tree(value: Option<&Value>) -> Value {
                     label: Some(label),
                     collapsed: raw.get("collapsed") == Some(&Value::Bool(true)),
                     reference: None,
+                    coordinator: raw.get("coordinator").and_then(parse_workspace_ref),
                     root,
                 });
             }
@@ -1230,6 +1233,7 @@ pub fn parse_workspace_tree(value: Option<&Value>) -> Value {
                     label: None,
                     collapsed: false,
                     reference: Some(reference),
+                    coordinator: None,
                     root,
                 });
             }
@@ -1296,6 +1300,9 @@ pub fn parse_workspace_tree(value: Option<&Value>) -> Value {
                 out.insert("label".into(), label.into());
                 if node.collapsed {
                     out.insert("collapsed".into(), true.into());
+                }
+                if let Some(coordinator) = node.coordinator {
+                    out.insert("coordinator".into(), coordinator);
                 }
             }
             if let Some(reference) = node.reference {

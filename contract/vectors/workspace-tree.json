@@ -10382,6 +10382,152 @@
           "result": []
         }
       ]
+    },
+    {
+      "name": "gives a group a coordinator workspace, and takes it back",
+      "group": ["arranging workspaces"],
+      "calls": [
+        {
+          "fn": "workspaceTree.applyWorkspaceTreeOp",
+          "args": [
+            {
+              "version": 1,
+              "nodes": [
+                { "id": "g", "kind": "group", "parent": null, "label": "mcps" }
+              ]
+            },
+            {
+              "op": "set_coordinator",
+              "node": "g",
+              "coordinator": {
+                "connection_id": "desktop",
+                "path": "/home/me/devel/mcps",
+                "label": "mcps coordinator",
+                "workspace_id": "w9"
+              }
+            },
+            0,
+            [
+              {
+                "op": "set_coordinator",
+                "node": "g",
+                "coordinator": {
+                  "connection_id": "desktop",
+                  "path": "/home/me/devel/mcps",
+                  "label": "mcps coordinator",
+                  "workspace_id": "w9"
+                }
+              }
+            ]
+          ],
+          "result": {
+            "version": 1,
+            "nodes": [
+              {
+                "id": "g",
+                "kind": "group",
+                "parent": null,
+                "label": "mcps",
+                "coordinator": {
+                  "connection_id": "desktop",
+                  "path": "/home/me/devel/mcps",
+                  "label": "mcps coordinator",
+                  "workspace_id": "w9"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "fn": "workspaceTree.applyWorkspaceTreeOp",
+          "args": [
+            {
+              "version": 1,
+              "nodes": [
+                {
+                  "id": "g",
+                  "kind": "group",
+                  "parent": null,
+                  "label": "mcps",
+                  "coordinator": {
+                    "connection_id": "desktop",
+                    "path": "/home/me/devel/mcps",
+                    "label": "mcps coordinator",
+                    "workspace_id": "w9"
+                  }
+                }
+              ]
+            },
+            { "op": "set_coordinator", "node": "g", "coordinator": null },
+            0,
+            [{ "op": "set_coordinator", "node": "g", "coordinator": null }]
+          ],
+          "result": {
+            "version": 1,
+            "nodes": [
+              { "id": "g", "kind": "group", "parent": null, "label": "mcps" }
+            ]
+          }
+        },
+        {
+          "fn": "workspaceTree.parseWorkspaceTreeOp",
+          "args": [
+            {
+              "op": "set_coordinator",
+              "node": "g",
+              "coordinator": { "path": "/no/connection" }
+            }
+          ],
+          "result": null
+        },
+        {
+          "fn": "workspaceTree.parseWorkspaceTree",
+          "args": [
+            {
+              "version": 1,
+              "nodes": [
+                {
+                  "id": "g",
+                  "kind": "group",
+                  "parent": null,
+                  "label": "mcps",
+                  "coordinator": {
+                    "connection_id": "desktop",
+                    "path": "/home/me/devel/mcps",
+                    "label": "mcps coordinator",
+                    "workspace_id": "w9"
+                  }
+                },
+                {
+                  "id": "h",
+                  "kind": "group",
+                  "parent": null,
+                  "label": "other",
+                  "coordinator": { "path": "/no/connection" }
+                }
+              ]
+            }
+          ],
+          "result": {
+            "version": 1,
+            "nodes": [
+              {
+                "id": "g",
+                "kind": "group",
+                "parent": null,
+                "label": "mcps",
+                "coordinator": {
+                  "connection_id": "desktop",
+                  "path": "/home/me/devel/mcps",
+                  "label": "mcps coordinator",
+                  "workspace_id": "w9"
+                }
+              },
+              { "id": "h", "kind": "group", "parent": null, "label": "other" }
+            ]
+          }
+        }
+      ]
     }
   ]
 }
