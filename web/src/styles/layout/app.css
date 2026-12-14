@@ -805,7 +805,7 @@
   min-width: 0;
   min-height: 0;
   display: flex;
-  gap: 8px;
+  gap: var(--workspace-surfaces-gap, 8px);
   overflow: hidden;
   container: workspace-surfaces / size;
 }
@@ -862,13 +862,13 @@ html:not([data-layout="mobile"])
 @container workspace-surfaces (max-width: 900px) {
   .workspace-surfaces:is(.has-annotations, .has-assistant) > .workspace-stage {
     flex-basis: 100%;
-    height: calc(55% - 4px);
+    height: calc(55% - var(--workspace-surfaces-gap, 8px) / 2);
   }
 
   .workspace-surfaces.has-annotations > .annotation-panel,
   .workspace-surfaces.has-assistant > .assistant-panel {
     flex-basis: 100%;
-    height: calc(45% - 4px);
+    height: calc(45% - var(--workspace-surfaces-gap, 8px) / 2);
   }
 }
 

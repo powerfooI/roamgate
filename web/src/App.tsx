@@ -243,6 +243,7 @@ import "./styles/layout/toast.css";
 import "./styles/layout/mobile-nav.css";
 import "./components/AssistantPanel.css";
 import "./components/markdown.css";
+import "./styles/layout/flat.css";
 
 const CreateWorkspaceDialog = lazyWithReload("create-workspace", () =>
   import("./components/CreateWorkspaceDialog").then((module) => ({
