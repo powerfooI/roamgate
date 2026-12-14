@@ -33,11 +33,11 @@ jobs:
           persist-credentials: false
       # Neither language needs a build or dependency installation. Keep
       # untrusted PR code out of executable steps in this upload job.
-      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
+      - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4
         with:
           languages: ${{ matrix.language }}
           build-mode: none
       # The default query suite is used for both languages.
-      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
+      - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4
         with:
           category: "/language:${{ matrix.language }}"
