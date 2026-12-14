@@ -2990,6 +2990,7 @@ dependencies = [
  "httparse",
  "libc",
  "regex",
+ "roamgate-accounts",
  "roamgate-base",
  "roamgate-protocol",
  "rustix",

@@ -39,6 +39,7 @@ pub mod mcp_sync;
 mod oauth;
 pub mod own;
 mod prepare;
+pub mod session_dir;
 pub mod sessions;
 #[cfg(test)]
 mod test_server;

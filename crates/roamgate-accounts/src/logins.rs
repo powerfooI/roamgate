@@ -262,8 +262,23 @@ pub async fn maintain(
         ) {
             said.push(format!("MCP logins could not be shared: {error}"));
         }
+        // The sessions' own directories (crate::session_dir): a sign-in
+        // Claude Code saved over a session's link goes back to its account,
+        // and the directories nothing runs on any more go.
+        let accounts = crate::accounts_root(data_root);
+        for session in crate::session_dir::session_dirs(&accounts) {
+            if let Err(error) = crate::session_dir::reconcile(&session) {
+                said.push(format!("{}: {error}", session.display()));
+            }
+        }
+        crate::session_dir::collect(
+            &accounts,
+            &crate::live::session_in_use,
+            std::time::SystemTime::now(),
+        );
         let members: Vec<PathBuf> = std::iter::once(user.claude_json.clone())
             .chain(claude_dirs.iter().map(|dir| dir.join(".claude.json")))
+            .chain(crate::session_dir::claude_jsons(&accounts))
             .collect();
         if let Err(error) = crate::json_sync::sync_claude_json(&members) {
             said.push(format!(".claude.json could not be kept in step: {error}"));

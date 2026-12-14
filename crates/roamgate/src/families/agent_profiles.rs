@@ -814,6 +814,22 @@ async fn chain_switch(
             .map(std::path::PathBuf::from)
             .unwrap_or_default();
         let now = cx.clock.now();
+        // A limit said before the session moved onto the account it runs
+        // on now was another account's: the move already answered it.
+        // (Limit_resume's once-per-limit memory does not outlive a
+        // restart, which saw it again.)
+        let data_root = roamgate_connections::agent_profiles::store::data_root_for(&home);
+        if let Some(stopped_at) = params.get("stopped_at").and_then(Value::as_i64)
+            && let Some(run) =
+                roamgate_accounts::sessions::SessionRuns::new(&data_root).current(&session_id)
+            && run.started_at > stopped_at
+        {
+            logger.info(
+                "accounts: a usage limit from before the session's last move left alone",
+                json!({"pane": pane_id, "session": session_id, "account": run.account}).as_object(),
+            );
+            return json!({"applies": true, "ok": true});
+        }
         let members = members(&chain, &home, &USAGE);
         let session = LiveSession {
             connection_id: connection_id.clone(),

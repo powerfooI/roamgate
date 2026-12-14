@@ -133,6 +133,14 @@ impl SessionRuns {
         Ok(true)
     }
 
+    /// The session's open run: the account it runs on now, since when.
+    pub fn current(&self, session_id: &str) -> Option<SessionRun> {
+        self.read()
+            .into_iter()
+            .rev()
+            .find(|run| run.session_id == session_id && run.ended_at.is_none())
+    }
+
     /// The runs on an account that overlap `[from, to]`.
     pub fn on_account(&self, agent: &str, account: &str, from: i64, to: i64) -> Vec<SessionRun> {
         self.read()
@@ -182,6 +190,8 @@ mod tests {
         assert_eq!(runs.on_account("claude", "work", 31, 59).len(), 0);
         let perso = runs.on_account("claude", "perso", 0, 100);
         assert_eq!((perso[0].started_at, perso[0].ended_at), (30, Some(40)));
+        assert_eq!(runs.current("s1"), None, "on no account since 40");
+        assert_eq!(runs.current("s2").map(|run| run.started_at), Some(60));
     }
 }
 

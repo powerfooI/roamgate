@@ -328,6 +328,7 @@ fn resumer(cx: &FamilyContext, owned: bool) -> LimitResumer {
                         connection_id.to_owned(),
                         pause.pane_id.clone(),
                         pause.owner == PaneOwner::Conversation,
+                        pause.stopped_at,
                     ));
                 }
             }
@@ -373,6 +374,7 @@ async fn fall_back(
     connection_id: String,
     pane_id: String,
     conversation: bool,
+    stopped_at: Option<i64>,
 ) {
     // The account chain first (the agent_profiles family): when it has the
     // session, its next account is where it goes on, retried and skipped
@@ -385,7 +387,7 @@ async fn fall_back(
         let answer = match super::standalone::call(
             &cx,
             "internal.agent_profiles.chain_switch",
-            json!({"connection_id": connection_id, "pane_id": pane_id}),
+            json!({"connection_id": connection_id, "pane_id": pane_id, "stopped_at": stopped_at}),
         )
         .await
         {

@@ -188,6 +188,36 @@ fn start_env(command: &Map<String, Value>, mut env: Environ, drop: &[String]) ->
     env
 }
 
+/// A start on a Claude account (`account_session`, the session's id): the
+/// session runs on a directory of its own linked to the account
+/// (roamgate_accounts::session_dir), so Roamgate can switch its account
+/// while it runs. Where that cannot be (macOS, a directory that cannot be
+/// made) it runs on the account's directory, and a switch restarts it: the
+/// event says why.
+fn run_on_session_dir(command: &Map<String, Value>, env: &mut Environ) -> Option<Value> {
+    use roamgate_accounts::session_dir;
+    let session = command.get("account_session").and_then(Value::as_str)?;
+    let account = env.get("CLAUDE_CONFIG_DIR").map(PathBuf::from)?;
+    if !session_dir::supported() {
+        return None;
+    }
+    let dir = session_dir::session_dir_of(&account, session)?;
+    match session_dir::prepare(&dir, &account) {
+        Ok(()) => {
+            env.insert(
+                "CLAUDE_CONFIG_DIR".into(),
+                dir.to_string_lossy().into_owned(),
+            );
+            None
+        }
+        Err(error) => Some(json!({
+            "type": "roamgate_child",
+            "event": "session_dir_failed",
+            "error": error.to_string(),
+        })),
+    }
+}
+
 /// The directory a start command runs its agent in: its `cwd`, else
 /// this process's.
 fn start_cwd(command: &Map<String, Value>) -> String {
@@ -433,7 +463,10 @@ impl Child {
             }
             apply_api_key_answer(&mut drop, &answer_state);
         }
-        let env = start_env(command, env, &drop);
+        let mut env = start_env(command, env, &drop);
+        if let Some(event) = run_on_session_dir(command, &mut env) {
+            state = self.mark(state, event);
+        }
         let cwd = start_cwd(command);
         let argv = new_or_resumed(&argv, &env, &cwd);
         let err = std::fs::OpenOptions::new()

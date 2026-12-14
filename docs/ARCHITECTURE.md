@@ -3626,6 +3626,27 @@ unless it was recorded. This holds for every direction and reason
 (manual, `usage_limit` fallback, takeover), and nothing is sent without
 subagents.
 
+A Claude conversation whose profile sets `CLAUDE_CONFIG_DIR` to an
+account is started with `account_session` in its holder command; on Linux
+the holder points it at the session's own directory instead
+(roamgate-accounts `session_dir`, adapted from clauth's session swap):
+`<data>/accounts/claude-sessions/<session>`, every entry a link to the
+account's but `.claude.json`, a copy, and a `.roamgate-account` mark.
+`agent_profile.switch` between two Claude accounts whose start is the same
+otherwise (program, env, unset, model), for a local conversation whose
+process runs on that directory, repoints `.credentials.json` at the new
+account's (a temporary link renamed over it), drops `oauthAccount` from the
+copy and touches the file: Claude Code reads the credentials again when
+their mtime moves, so the process goes on with the new account, no
+restart. Anything else restarts the process. `logins::maintain` writes a
+login Claude Code refreshed into the directory (the link replaced by a
+file) back to the account when newer and links it again, keeps the copies
+in the `.claude.json` sync, and removes directories idle for a day with
+no process on them. A chain move on a usage limit is dropped when the stop
+(`stopped_at`) is older than the session's current account run
+(`accounts/sessions`), so a stop replayed after a restart does not move a
+session the chain already moved.
+
 With
 `conversation.fallback_agent` set, a conversation the limit resumer pauses
 on a usage limit is switched to that agent and its pause skipped.

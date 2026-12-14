@@ -61,6 +61,9 @@ impl UserDirs {
 /// Whether `dir` is an account's own directory,
 /// `<data>/accounts/<agent>/<id>`.
 fn is_account_dir(dir: &Path) -> bool {
+    if crate::session_dir::is_session_dir(dir) {
+        return true;
+    }
     let mut names = dir.components().rev().filter_map(|part| match part {
         std::path::Component::Normal(name) => name.to_str(),
         _ => None,

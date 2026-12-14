@@ -1300,10 +1300,17 @@ did not choose it.
   pinned to its account (**Pin to** in its profile menu, or **Move to**
   an account) stays there until the account reaches 100 %.
 - With `auto_switch`, a session a usage limit stops goes on with the next
-  account instead of only waiting for the reset. Without a chain for it,
+  account instead of only waiting for the reset; a stop from before the
+  session's last move (an earlier account's) moves nothing. Without a chain for it,
   a conversation goes on with `conversation.fallback_agent`, as before.
 - A move to an account of the same agent resumes the same session there
-  (its transcripts are shared): a conversation's process restarts on the
+  (its transcripts are shared). A Claude conversation started on an
+  account runs on a configuration directory of its own on this machine
+  (`<data>/accounts/claude-sessions/<session>`, linked to the account's),
+  so a move to another Claude account with the same command, model and
+  environment swaps the sign-in under the running process, at any time,
+  busy or not, with no restart (as clauth does; Linux only, the Mac and
+  SSH hosts restart). Any other conversation's process restarts on the
   new account once idle, a terminal's Claude exits and resumes when idle
   (a busy one is left, and tried again at the next minute). A move to
   another agent goes through conversation mode's handoff to that agent,

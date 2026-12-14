@@ -638,6 +638,7 @@ pub async fn handle_profile_rpc(
         // and `launch` change one choice each.
         let (mut account, mut launch) =
             session_choices(Some(&settings), Some(&pane.session_id), Some(store));
+        let (was_account, was_launch) = (account.clone(), launch.clone());
         let mut asked_any = false;
         if let Some(Value::String(wanted)) = params.get("profile") {
             asked_any = true;
@@ -719,7 +720,29 @@ pub async fn handle_profile_rpc(
             model.as_deref(),
         );
         store.set_launch(&pane.session_id, launch_name.as_deref());
+        // Another account through the same launch profile: the running
+        // Claude is moved onto it in place (roamgate_accounts::session_dir),
+        // no restart; anything else restarts it.
+        let was = was_account
+            .as_ref()
+            .map(|was| with_launch(was, was_launch.as_ref().unwrap_or(&default_launch)));
+        let swapped = pane.owner == Owner::Conversation
+            && !host.remote().await
+            && was.as_ref().is_some_and(|was| {
+                live_swap(was, &profile, &pane.session_id, &context.home)
+                    .inspect_err(|why| {
+                        host.log(
+                            "account switch restarts the session",
+                            json!({"pane": pane_id, "session": pane.session_id, "why": why}),
+                        );
+                    })
+                    .is_ok()
+            });
         let result = match pane.owner {
+            _ if swapped => Restart {
+                ok: true,
+                reason: None,
+            },
             Owner::Conversation => host.restart_process(&pane_id).await,
             Owner::Terminal => {
                 host.restart_terminal(&pane_id, Some(&pane.session_id))
@@ -783,6 +806,48 @@ pub async fn handle_profile_rpc(
         }));
     }
     Err(err(format!("unknown method {method}")))
+}
+
+/// Moves a running Claude session from the account profile `was` onto
+/// `next` in place, as clauth's session swap does: only between two Claude
+/// accounts started the same way (the same program and environment but for
+/// the account's directory), and only for a session that runs on its own
+/// session directory here. Err says why it restarts instead.
+fn live_swap(
+    was: &Value,
+    next: &Value,
+    session_id: &str,
+    home: &std::path::Path,
+) -> Result<(), String> {
+    use roamgate_accounts::{AccountAgent, session_dir};
+    if !session_dir::supported() {
+        return Err("this host cannot switch a running session's account".into());
+    }
+    let (Some((AccountAgent::Claude, was_dir)), Some((AccountAgent::Claude, next_dir))) =
+        (account_dir_of(was, home), account_dir_of(next, home))
+    else {
+        return Err("not between two Claude accounts".into());
+    };
+    if was_dir == next_dir {
+        return Err("the same account".into());
+    }
+    let start_of = |profile: &Value| {
+        profile_command(profile, home).map(|mut command| {
+            command.env.shift_remove("CLAUDE_CONFIG_DIR");
+            (command.program, command.env, command.unset, command.model)
+        })
+    };
+    if start_of(was)? != start_of(next)? {
+        return Err("the accounts start differently".into());
+    }
+    let session = session_dir::session_dir_of(&next_dir, session_id).ok_or("not a session id")?;
+    if session_dir::account_of(&session).as_deref() != Some(was_dir.as_path()) {
+        return Err("the session does not run on its own directory".into());
+    }
+    if !roamgate_accounts::live::session_in_use(&session) {
+        return Err("no process runs on the session's directory".into());
+    }
+    session_dir::swap(&session, &next_dir).map_err(|error| error.to_string())
 }
 
 /// `agent_profile.account.*`: an account profile's sign-in. `login.start`

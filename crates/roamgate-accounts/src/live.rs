@@ -91,10 +91,25 @@ pub fn in_use(agent: AccountAgent, dir: &Path, now_ms: i64) -> bool {
     if let Ok(real) = std::fs::canonicalize(&value) {
         values.push(real.to_string_lossy().into_owned());
     }
+    // A Claude session runs on its own directory, linked to the account
+    // (crate::session_dir).
+    if agent == AccountAgent::Claude {
+        values.extend(
+            crate::session_dir::sessions_on(dir)
+                .iter()
+                .map(|session| session.to_string_lossy().into_owned()),
+        );
+    }
     match process_on(name, &values) {
         Some(found) => found,
         None => launched_recently(dir, now_ms),
     }
+}
+
+/// Whether a process runs on the session directory `dir`
+/// (crate::session_dir); where that cannot be told, it counts as in use.
+pub fn session_in_use(dir: &Path) -> bool {
+    process_on("CLAUDE_CONFIG_DIR", &[dir.to_string_lossy().into_owned()]).unwrap_or(true)
 }
 
 /// Whether a process's command line runs `program` (its first or second
