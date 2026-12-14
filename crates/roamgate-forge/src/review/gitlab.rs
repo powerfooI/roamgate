@@ -426,22 +426,61 @@ fn truthy_text(value: Option<&Value>) -> Option<&str> {
         .filter(|text| !text.is_empty())
 }
 
+/// How long the review's loads share a merge request's (or pull
+/// request's) own record: opening a review reads it for its commits and its
+/// diff at once, and again for each commit and file looked at. Each read is
+/// a forge round trip of about two seconds; within this they are one. A
+/// push shows in the diff within this much more. The forge poll of its
+/// comments reads it afresh ([`read_merge_request`]).
+pub const MR_INFO_REUSE_MS: i64 = 30_000;
+
 /// The merge request (or pull request) a URL names.
 pub async fn read_merge_request(
     context: &ForgeContext,
     url: &str,
 ) -> Result<MergeRequestInfo, String> {
+    read_merge_request_with(context, url, None).await
+}
+
+/// [`read_merge_request`] for a review's diff, commits and files: one
+/// read in flight shared, and its answer for [`MR_INFO_REUSE_MS`].
+pub async fn read_merge_request_shared(
+    context: &ForgeContext,
+    url: &str,
+) -> Result<MergeRequestInfo, String> {
+    read_merge_request_with(context, url, Some(MR_INFO_REUSE_MS)).await
+}
+
+async fn read_merge_request_with(
+    context: &ForgeContext,
+    url: &str,
+    reuse_ms: Option<i64>,
+) -> Result<MergeRequestInfo, String> {
     if is_github_pull_url(url) {
-        return github::read_pull_request(context, url).await;
+        return github::read_pull_request(context, url, reuse_ms).await;
     }
     let reference =
         parse_merge_request_url(url).ok_or_else(|| "not a GitLab merge request URL".to_owned())?;
-    let mr = glab_get(
-        context,
-        &GlabHost::unchecked(&reference.host),
-        &mr_path(&reference.project, reference.iid),
-    )
-    .await?;
+    let host = GlabHost::unchecked(&reference.host);
+    let path = mr_path(&reference.project, reference.iid);
+    let mr = match reuse_ms {
+        None => glab_get(context, &host, &path).await?,
+        Some(reuse_ms) => {
+            glab(
+                context,
+                &host,
+                "GET",
+                &path,
+                &[],
+                Some(false),
+                GlabCall {
+                    reuse_ms: Some(reuse_ms),
+                    ..GlabCall::default()
+                },
+            )
+            .await?
+        }
+    };
     let refs = mr.get("diff_refs");
     let sha = |name: &str| truthy_text(refs.and_then(|refs| refs.get(name))).map(str::to_owned);
     let (Some(head_sha), Some(base_sha)) = (sha("head_sha"), sha("base_sha")) else {

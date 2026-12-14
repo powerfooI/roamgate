@@ -1264,3 +1264,28 @@ async fn ranges_and_old_side_lines_are_placed_as_gitlab_numbers_them() {
     let general = ReviewAnchor::default();
     assert_eq!(body_of(general, true).await, json!({"note": "n"}));
 }
+
+#[tokio::test]
+async fn a_reviews_loads_share_one_read_of_the_merge_request() {
+    let api: Processes = Arc::default();
+    let seen = api.clone();
+    let fake = Fake::sync(move |process| {
+        if let Some(probe) = host_probe(process, &[]) {
+            return probe;
+        }
+        seen.lock().unwrap().push(process.clone());
+        answer_json(&mr_json())
+    });
+    let local = context(fake.clone());
+    // Its commits and its diff, asked at once, then a file a moment later.
+    let (commits, diff) = tokio::join!(
+        read_merge_request_shared(&local, URL),
+        read_merge_request_shared(&local, URL)
+    );
+    assert_eq!(commits.unwrap().head_sha, diff.unwrap().head_sha);
+    read_merge_request_shared(&local, URL).await.unwrap();
+    assert_eq!(api.lock().unwrap().len(), 1);
+    // The comments' poll reads it afresh.
+    read_merge_request(&local, URL).await.unwrap();
+    assert_eq!(api.lock().unwrap().len(), 2);
+}

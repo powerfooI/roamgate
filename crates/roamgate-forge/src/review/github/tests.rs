@@ -308,6 +308,7 @@ async fn a_dead_master_reruns_a_read_cold_never_a_write() {
         fields: vec![("query".into(), text.into(), FieldKind::Raw)],
         kind: Some("drafts"),
         paginate: false,
+        reuse_ms: None,
     };
     let _ = gh_api(
         &context,
