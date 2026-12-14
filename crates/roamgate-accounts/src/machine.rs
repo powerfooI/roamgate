@@ -46,6 +46,29 @@ pub struct Request {
     /// they follow the home's clock.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub now_ms: Option<i64>,
+    /// Running Claude sessions to move to another account in place
+    /// ([`crate::session_dir::switch`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub swaps: Vec<SwapPush>,
+}
+
+/// A Claude session here to move from one account to another while it
+/// runs.
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub struct SwapPush {
+    pub session: String,
+    pub from: String,
+    pub to: String,
+}
+
+/// What became of a [`SwapPush`]: `swapped`, or `refused` (`error` says
+/// why; the home restarts the session instead).
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub struct SwapReply {
+    pub session: String,
+    pub state: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 /// An account the home keeps here: its sign-in's fingerprint and freshness
@@ -95,6 +118,9 @@ pub struct Reply {
     pub keychain: bool,
     pub accounts: Vec<AccountReply>,
     pub own: Vec<OwnReply>,
+    /// The swaps asked, in order (none from a node older than them).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub swaps: Vec<SwapReply>,
     /// What was done, for the home's log.
     pub said: Vec<String>,
 }
@@ -383,6 +409,9 @@ impl Machine {
         if self.keychain.is_some() && !self.clauth_runs() {
             self.adopt_own_item(&mut record, &mut said);
         }
+        // A sign-in Claude Code refreshed in a session's own directory goes
+        // to its account first, so that the accounts' pass sends it home.
+        self.reconcile_sessions(&mut said);
         let mut accounts = Vec::new();
         for push in &request.accounts {
             accounts.push(self.account(push, &mut record, &mut said));
@@ -390,6 +419,18 @@ impl Machine {
         let mut own = Vec::new();
         for push in &request.own {
             own.push(self.own(push, &mut record));
+        }
+        // And a sign-in the home just gave an account goes to its sessions.
+        self.reconcile_sessions(&mut said);
+        let swaps = request.swaps.iter().map(|swap| self.swap(swap)).collect();
+        let accounts_root = accounts_root(&self.data_root);
+        for gone in crate::session_dir::collect(
+            &accounts_root,
+            &crate::live::session_in_use,
+            std::time::SystemTime::now(),
+            self.keychain.as_ref(),
+        ) {
+            said.push(format!("{}: removed, nothing runs on it", gone.display()));
         }
         self.keep_in_step(&accounts, &mut said);
         if let Err(error) = record.save() {
@@ -403,7 +444,49 @@ impl Machine {
             keychain: self.keychain.is_some(),
             accounts,
             own,
+            swaps,
             said,
+        }
+    }
+
+    /// The sessions' own directories here kept in step with their accounts
+    /// ([`crate::session_dir::reconcile`]).
+    fn reconcile_sessions(&self, said: &mut Vec<String>) {
+        for session in crate::session_dir::session_dirs(&accounts_root(&self.data_root)) {
+            match crate::session_dir::reconcile(&session, self.keychain.as_ref()) {
+                Ok(crate::session_dir::Reconciled::Linked) => {}
+                Ok(crate::session_dir::Reconciled::Relinked { kept }) => said.push(format!(
+                    "{}: {}",
+                    session.display(),
+                    if kept {
+                        "the sign-in Claude Code refreshed there taken into its account"
+                    } else {
+                        "its account's newer sign-in given to it"
+                    }
+                )),
+                Err(error) => said.push(format!("{}: {error}", session.display())),
+            }
+        }
+    }
+
+    /// Moves a running Claude session to another account here, in place.
+    fn swap(&self, push: &SwapPush) -> SwapReply {
+        let dir = |id: &str| {
+            crate::account_id_valid(id).then(|| {
+                let dir = account_dir(&self.data_root, AccountAgent::Claude, id);
+                std::fs::canonicalize(&dir).unwrap_or(dir)
+            })
+        };
+        let result = match (dir(&push.from), dir(&push.to)) {
+            (Some(from), Some(to)) => {
+                crate::session_dir::switch(&push.session, &from, &to, self.keychain.as_ref())
+            }
+            _ => Err("not an account id".to_owned()),
+        };
+        SwapReply {
+            session: push.session.clone(),
+            state: if result.is_ok() { "swapped" } else { "refused" }.into(),
+            error: result.err(),
         }
     }
 

@@ -224,6 +224,25 @@ impl Keychain {
         }
     }
 
+    /// Removes the item at `service`; Ok when it was not there.
+    pub fn delete(&self, service: &str) -> Result<(), String> {
+        let output = run(
+            Command::new(&self.program).args([
+                "delete-generic-password",
+                "-s",
+                service,
+                "-a",
+                &self.account,
+            ]),
+            None,
+            self.deadline,
+        )?;
+        match output.code {
+            Some(0 | NOT_FOUND) => Ok(()),
+            _ => Err(refusal("delete", &output)),
+        }
+    }
+
     /// Puts `keys` (the sign-in) in the item at `service`, keeping
     /// whatever else it holds; garbled bytes found there are kept in
     /// `quarantine` first. The write is read back.
@@ -419,6 +438,11 @@ def run(args, via="argv"):
             sys.stderr.write("security: SecKeychainSearchCopyNext: The specified item could not be found in the keychain.\n")
             return 44
         sys.stdout.write(open(p).read() + "\n")
+        return 0
+    if cmd == "delete-generic-password":
+        if not os.path.exists(p):
+            return 44
+        os.remove(p)
         return 0
     if cmd == "add-generic-password":
         value = opts["-w"]

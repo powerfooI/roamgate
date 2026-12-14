@@ -191,19 +191,22 @@ fn start_env(command: &Map<String, Value>, mut env: Environ, drop: &[String]) ->
 /// A start on a Claude account (`account_session`, the session's id): the
 /// session runs on a directory of its own linked to the account
 /// (roamgate_accounts::session_dir), so Roamgate can switch its account
-/// while it runs. Where that cannot be (macOS, a directory that cannot be
-/// made) it runs on the account's directory, and a switch restarts it: the
-/// event says why.
-fn run_on_session_dir(command: &Map<String, Value>, env: &mut Environ) -> Option<Value> {
-    use roamgate_accounts::session_dir;
+/// while it runs (on macOS its own Keychain item holds the account's
+/// sign-in). Where that cannot be (no links, no Keychain item for the
+/// account, a directory that cannot be made) it runs on the account's
+/// directory, and a switch restarts it: the event says why.
+pub fn run_on_session_dir(command: &Map<String, Value>, env: &mut Environ) -> Option<Value> {
+    use roamgate_accounts::{keychain::Keychain, session_dir};
     let session = command.get("account_session").and_then(Value::as_str)?;
     let account = env.get("CLAUDE_CONFIG_DIR").map(PathBuf::from)?;
-    if !session_dir::supported() {
+    let keychain = Keychain::of_env(&|name| env.get(name).cloned());
+    if !session_dir::supported(keychain.as_ref()) {
         return None;
     }
     let dir = session_dir::session_dir_of(&account, session)?;
-    match session_dir::prepare(&dir, &account) {
+    match session_dir::prepare(&dir, &account, keychain.as_ref()) {
         Ok(()) => {
+            let _ = session_dir::mark_holder(&dir, std::process::id());
             env.insert(
                 "CLAUDE_CONFIG_DIR".into(),
                 dir.to_string_lossy().into_owned(),

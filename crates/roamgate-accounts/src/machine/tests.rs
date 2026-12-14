@@ -376,3 +376,70 @@ fn a_codex_account_goes_there_too() {
         2_000
     ));
 }
+
+#[test]
+fn a_running_session_moves_to_another_account_in_its_own_item_and_its_refresh_goes_home() {
+    let world = world(true);
+    let keychain = world.keychain.clone().unwrap();
+    let perso = world.account("perso", "p1", 5_000_000);
+    let work = world.account("work", "w1", 5_000_000);
+    let both = [perso.clone(), work.clone()];
+    world.sync(&both, &[], false, 1_000);
+    // The holder started the session on perso, on its own directory.
+    let (perso_dir, work_dir) = (world.host_dir("perso"), world.host_dir("work"));
+    let session = crate::session_dir::session_dir_of(&perso_dir, "s1").unwrap();
+    crate::session_dir::prepare(&session, &perso_dir, Some(&keychain)).unwrap();
+    crate::session_dir::mark_holder(&session, std::process::id()).unwrap();
+    let mut running = std::process::Command::new("sleep")
+        .arg("30")
+        .env("CLAUDE_CONFIG_DIR", &session)
+        .spawn()
+        .unwrap();
+    // Claude Code refreshed perso's sign-in in the session's item.
+    let service = namespaced_service(&session);
+    let Item::Object(mut item) = keychain.read(&service).unwrap() else {
+        panic!("no item");
+    };
+    item["claudeAiOauth"] =
+        json!({"accessToken": "a-p2", "refreshToken": "p2", "expiresAt": 9_000_000});
+    keychain
+        .put(&service, &item, &world.temp.path().join("kept"), 0)
+        .unwrap();
+
+    let mut asked = request(&world.home_data, "mac", &both, &[], false);
+    asked.swaps.push(SwapPush {
+        session: "s1".into(),
+        from: "perso".into(),
+        to: "work".into(),
+    });
+    let asked: Request = serde_json::from_str(&serde_json::to_string(&asked).unwrap()).unwrap();
+    let reply = world.machine(2_000).handle(&asked);
+    running.kill().unwrap();
+    running.wait().unwrap();
+    assert_eq!(reply.swaps[0].state, "swapped", "{:?}", reply.swaps);
+    let held = |dir: &Path| match keychain.read(&namespaced_service(dir)).unwrap() {
+        Item::Object(object) => refresh_of(&object),
+        _ => None,
+    };
+    assert_eq!(held(&session).as_deref(), Some("w1"));
+    assert_eq!(held(&perso_dir).as_deref(), Some("p2"));
+    assert_eq!(crate::session_dir::account_of(&session).unwrap(), work_dir);
+    // The refresh is perso's newer sign-in, sent home.
+    let perso_reply = reply
+        .accounts
+        .iter()
+        .find(|account| account.id == "perso")
+        .unwrap();
+    assert_eq!(perso_reply.state, "newer", "{perso_reply:?}");
+
+    // Not on its own directory on the account named: refused.
+    let mut asked = request(&world.home_data, "mac", &both, &[], false);
+    asked.swaps.push(SwapPush {
+        session: "s1".into(),
+        from: "perso".into(),
+        to: "work".into(),
+    });
+    let reply = world.machine(3_000).handle(&asked);
+    assert_eq!(reply.swaps[0].state, "refused");
+    assert!(reply.swaps[0].error.is_some());
+}

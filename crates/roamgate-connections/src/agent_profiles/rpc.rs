@@ -726,18 +726,19 @@ pub async fn handle_profile_rpc(
         let was = was_account
             .as_ref()
             .map(|was| with_launch(was, was_launch.as_ref().unwrap_or(&default_launch)));
-        let swapped = pane.owner == Owner::Conversation
-            && !host.remote().await
-            && was.as_ref().is_some_and(|was| {
-                live_swap(was, &profile, &pane.session_id, &context.home)
-                    .inspect_err(|why| {
-                        host.log(
-                            "account switch restarts the session",
-                            json!({"pane": pane_id, "session": pane.session_id, "why": why}),
-                        );
-                    })
-                    .is_ok()
-            });
+        let swapped = match (&pane.owner, &was) {
+            (Owner::Conversation, Some(was)) => {
+                let swap = live_swap(host, was, &profile, &pane.session_id, context).await;
+                if let Err(why) = &swap {
+                    host.log(
+                        "account switch restarts the session",
+                        json!({"pane": pane_id, "session": pane.session_id, "why": why}),
+                    );
+                }
+                swap.is_ok()
+            }
+            _ => false,
+        };
         let result = match pane.owner {
             _ if swapped => Restart {
                 ok: true,
@@ -812,17 +813,18 @@ pub async fn handle_profile_rpc(
 /// `next` in place, as clauth's session swap does: only between two Claude
 /// accounts started the same way (the same program and environment but for
 /// the account's directory), and only for a session that runs on its own
-/// session directory here. Err says why it restarts instead.
-fn live_swap(
+/// session directory on its machine: here, or another machine's node
+/// (roamgate_accounts::machine's `swaps`). Err says why it restarts
+/// instead.
+async fn live_swap(
+    host: &dyn ProfileRpcHost,
     was: &Value,
     next: &Value,
     session_id: &str,
-    home: &std::path::Path,
+    context: &ProfileRpcContext,
 ) -> Result<(), String> {
-    use roamgate_accounts::{AccountAgent, session_dir};
-    if !session_dir::supported() {
-        return Err("this host cannot switch a running session's account".into());
-    }
+    use roamgate_accounts::{AccountAgent, keychain::Keychain, session_dir};
+    let home = context.home.as_path();
     let (Some((AccountAgent::Claude, was_dir)), Some((AccountAgent::Claude, next_dir))) =
         (account_dir_of(was, home), account_dir_of(next, home))
     else {
@@ -840,14 +842,34 @@ fn live_swap(
     if start_of(was)? != start_of(next)? {
         return Err("the accounts start differently".into());
     }
-    let session = session_dir::session_dir_of(&next_dir, session_id).ok_or("not a session id")?;
-    if session_dir::account_of(&session).as_deref() != Some(was_dir.as_path()) {
-        return Err("the session does not run on its own directory".into());
+    if !host.remote().await {
+        let keychain = Keychain::of_env(&|name| std::env::var(name).ok());
+        return session_dir::switch(session_id, &was_dir, &next_dir, keychain.as_ref());
     }
-    if !roamgate_accounts::live::session_in_use(&session) {
-        return Err("no process runs on the session's directory".into());
+    let id = |dir: &std::path::Path| {
+        dir.file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    };
+    let reply = host
+        .sync_accounts(json!({
+            "now_ms": (context.now)(),
+            "swaps": [{"session": session_id, "from": id(&was_dir), "to": id(&next_dir)}],
+        }))
+        .await?;
+    let swap = reply
+        .get("swaps")
+        .and_then(Value::as_array)
+        .and_then(|swaps| swaps.first())
+        .ok_or("the machine's node does not swap accounts in place (an older node)")?;
+    match swap.get("state").and_then(Value::as_str) {
+        Some("swapped") => Ok(()),
+        _ => Err(swap
+            .get("error")
+            .and_then(Value::as_str)
+            .unwrap_or("refused")
+            .to_owned()),
     }
-    session_dir::swap(&session, &next_dir).map_err(|error| error.to_string())
 }
 
 /// `agent_profile.account.*`: an account profile's sign-in. `login.start`

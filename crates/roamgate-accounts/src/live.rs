@@ -108,8 +108,11 @@ pub fn in_use(agent: AccountAgent, dir: &Path, now_ms: i64) -> bool {
 
 /// Whether a process runs on the session directory `dir`
 /// (crate::session_dir); where that cannot be told, it counts as in use.
+/// Elsewhere than Linux, the pane holder that started it still runs.
 pub fn session_in_use(dir: &Path) -> bool {
-    process_on("CLAUDE_CONFIG_DIR", &[dir.to_string_lossy().into_owned()]).unwrap_or(true)
+    process_on("CLAUDE_CONFIG_DIR", &[dir.to_string_lossy().into_owned()])
+        .or_else(|| crate::session_dir::holder_alive(dir))
+        .unwrap_or(true)
 }
 
 /// Whether a process's command line runs `program` (its first or second

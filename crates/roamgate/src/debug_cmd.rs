@@ -26,7 +26,8 @@ use roamgate_connections::agent_profiles::store::{default_command, profile_for_s
 use roamgate_conversation::driver::{StartOptions, StartProfile};
 use serde_json::{Value, json};
 
-const USAGE: &str = "usage: roamgate debug claude-launch [--cwd <dir>] [--exec -- <args>...]";
+const USAGE: &str =
+    "usage: roamgate debug claude-launch [--cwd <dir>] [--session <id>] [--exec -- <args>...]";
 
 /// The session id the printed argv names: a start resumes its own.
 const SESSION_PLACEHOLDER: &str = "<session>";
@@ -47,12 +48,17 @@ pub fn cli(args: &[String]) -> u8 {
 
 struct LaunchArgs {
     cwd: Option<String>,
+    /// A session's id: on an account, it runs on the session's own
+    /// directory, as the pane holder starts it (its account can then be
+    /// switched in place).
+    session: Option<String>,
     exec: Option<Vec<String>>,
 }
 
 fn parse(args: &[String]) -> Result<LaunchArgs, String> {
     let mut parsed = LaunchArgs {
         cwd: None,
+        session: None,
         exec: None,
     };
     let mut index = 0;
@@ -61,6 +67,11 @@ fn parse(args: &[String]) -> Result<LaunchArgs, String> {
             "--cwd" => {
                 let dir = args.get(index + 1).ok_or("--cwd needs a directory")?;
                 parsed.cwd = Some(expand_home(dir));
+                index += 2;
+            }
+            "--session" => {
+                let session = args.get(index + 1).ok_or("--session needs an id")?;
+                parsed.session = Some(session.clone());
                 index += 2;
             }
             "--exec" => {
@@ -135,14 +146,22 @@ fn claude_launch(args: &[String]) -> u8 {
             .unwrap_or_default()
     });
     let start = holder_start_command(&StartOptions {
-        session_id: SESSION_PLACEHOLDER.into(),
+        session_id: args
+            .session
+            .clone()
+            .unwrap_or_else(|| SESSION_PLACEHOLDER.into()),
         pane_id: None,
         cwd: cwd.clone(),
         flags: None,
         api_key_answer: None,
         profile: start_profile,
     });
-    let (env, cwd, api_key) = roamgate_agent_client::hold::conversation_start_env(&start);
+    let (mut env, cwd, api_key) = roamgate_agent_client::hold::conversation_start_env(&start);
+    if args.session.is_some()
+        && let Some(event) = roamgate_agent_client::hold::run_on_session_dir(&start, &mut env)
+    {
+        eprintln!("roamgate debug claude-launch: {event}");
+    }
     let argv: Vec<String> = start
         .get("argv")
         .and_then(Value::as_array)

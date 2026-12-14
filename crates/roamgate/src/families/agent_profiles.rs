@@ -858,6 +858,10 @@ async fn own_limited(
 /// an account chain switching on its own that has the session, it goes
 /// on with the chain's next account (`applies`, then `ok`, `unchanged`
 /// when no account has headroom, or `reason`); otherwise `applies: false`
+/// How long after a move a usage limit is still the account it left
+/// (Claude Code's Keychain cache on macOS, a turn under way).
+const KEYCHAIN_CACHE_GRACE_MS: i64 = 45_000;
+
 /// and limit_resume keeps the conversation's fallback agent.
 async fn chain_switch(
     cx: &FamilyContext,
@@ -894,11 +898,13 @@ async fn chain_switch(
         // A limit said before the session moved onto the account it runs
         // on now was another account's: the move already answered it.
         // (Limit_resume's once-per-limit memory does not outlive a
-        // restart, which saw it again.)
+        // restart, which saw it again.) So is one said just after a move
+        // in place on macOS: Claude Code keeps the Keychain's sign-in it
+        // read for about 30 s (roamgate_accounts::session_dir).
         let data_root = roamgate_connections::agent_profiles::store::data_root_for(&home);
         if let Some(stopped_at) = params.get("stopped_at").and_then(Value::as_i64)
             && let Some(run) = roamgate_accounts::sessions::SessionRuns::new(&data_root)
-                .moved_since(&session_id, stopped_at)
+                .moved_since(&session_id, stopped_at - KEYCHAIN_CACHE_GRACE_MS)
         {
             logger.info(
                 "accounts: a usage limit from before the session's last move left alone",

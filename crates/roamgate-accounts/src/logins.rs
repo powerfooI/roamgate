@@ -267,7 +267,7 @@ pub async fn maintain(
         // and the directories nothing runs on any more go.
         let accounts = crate::accounts_root(data_root);
         for session in crate::session_dir::session_dirs(&accounts) {
-            if let Err(error) = crate::session_dir::reconcile(&session) {
+            if let Err(error) = crate::session_dir::reconcile(&session, None) {
                 said.push(format!("{}: {error}", session.display()));
             }
         }
@@ -275,6 +275,7 @@ pub async fn maintain(
             &accounts,
             &crate::live::session_in_use,
             std::time::SystemTime::now(),
+            None,
         );
         let members: Vec<PathBuf> = std::iter::once(user.claude_json.clone())
             .chain(claude_dirs.iter().map(|dir| dir.join(".claude.json")))
