@@ -1017,21 +1017,20 @@ const DiffFileSection = memo(function DiffFileSection({
         8) *
         20,
     );
+  // The height drawn, kept for the placeholder: as the observer gives it,
+  // never read from the layout (a view of many files mounted or unmounted
+  // at once would lay the page out again for each).
   useLayoutEffect(() => {
     const body = bodyRef.current;
     if (!body || !section.file || section.collapsed) return;
-    const measure = () => {
-      if (!body.isConnected) return;
-      const height = body.getBoundingClientRect().height;
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[entries.length - 1];
+      const height =
+        entry?.borderBoxSize?.[0]?.blockSize ?? entry?.contentRect.height ?? 0;
       if (height > 0) measuredHeightRef.current = height;
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
+    });
     observer.observe(body);
-    return () => {
-      measure();
-      observer.disconnect();
-    };
+    return () => observer.disconnect();
   }, [nearby, section.collapsed, section.file]);
   const pointerPositionRef = useRef({ x: 0, y: 0 });
   const selectLines = useMemo(

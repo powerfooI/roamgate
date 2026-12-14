@@ -29,6 +29,7 @@ use super::cli::{
     commit_from_message, run_forge_cli, run_forge_script, truthy,
 };
 use super::github;
+use super::known;
 use crate::gate::{ForgeCall, Spawn};
 use crate::pages::parse_json_pages;
 
@@ -451,7 +452,45 @@ pub async fn read_merge_request_shared(
     read_merge_request_with(context, url, Some(MR_INFO_REUSE_MS)).await
 }
 
+/// [`read_merge_request_shared`] answered at once by the record last read
+/// ([`known`]) when there is one: a review opens on the SHAs it knows. A
+/// record older than [`MR_INFO_REUSE_MS`] is read again in the background
+/// (one read at a time); the review's state ([`known::state_of`]) tells
+/// its view when the SHAs moved.
+pub async fn read_merge_request_known(
+    context: &ForgeContext,
+    url: &str,
+) -> Result<MergeRequestInfo, String> {
+    let now = context.tools.clock.monotonic();
+    let Some((info, stale)) = known::known(url, MR_INFO_REUSE_MS as f64, now) else {
+        return read_merge_request_shared(context, url).await;
+    };
+    if stale
+        && known::begin_read(url)
+        && let Ok(runtime) = tokio::runtime::Handle::try_current()
+    {
+        let (context, url) = (context.clone(), url.to_owned());
+        runtime.spawn(async move {
+            if let Err(error) = read_merge_request_shared(&context, &url).await {
+                tracing::debug!(%url, %error, "merge request read again failed");
+            }
+            known::end_read(&url);
+        });
+    }
+    Ok(info)
+}
+
 async fn read_merge_request_with(
+    context: &ForgeContext,
+    url: &str,
+    reuse_ms: Option<i64>,
+) -> Result<MergeRequestInfo, String> {
+    let info = read_merge_request_from(context, url, reuse_ms).await?;
+    known::remember(url, &info, context.tools.clock.monotonic());
+    Ok(info)
+}
+
+async fn read_merge_request_from(
     context: &ForgeContext,
     url: &str,
     reuse_ms: Option<i64>,

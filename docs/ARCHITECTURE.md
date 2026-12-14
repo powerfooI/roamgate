@@ -459,9 +459,16 @@ step's snapshots: `crates/roamgate-git/src/review_files.rs`); then
 patches, each cut at 512 KB. The files near the reader are read, a block
 ahead of them, two requests at a time; large and generated files wait to be
 asked for. Nothing caps the whole change. A merge request (or pull request)
-is read with Git too: its base and head come from the forge's record of it,
-read once for the review's loads in flight together and shared for 30 s
-(`read_merge_request_shared`; the comments' poll reads it afresh). When the
+is read with Git too: its base and head come from the forge's record of it.
+The review opens on the record last read (`read_merge_request_known`,
+`crates/roamgate-forge/src/review/known.rs`, kept in
+`reviews/merge-requests.json` of the data directory so a restarted server
+has it), with no forge call before its diff; a record older than 30 s is
+read again behind it, one read at a time, shared by the loads in flight
+(`read_merge_request_shared`; the comments' poll reads it afresh and
+updates it too). A merge request's `review.state` is that record's base,
+start and head: when a read finds them moved, the view reads the new head
+at once and says so. When the
 checkout lacks its commits, its head ref (`refs/merge-requests/<iid>/head`,
 `refs/pull/<n>/head`) is fetched from the checkout's remote for its project
 (`crates/roamgate-git/src/review_fetch.rs`: no branch, tag or FETCH_HEAD is
@@ -474,8 +481,9 @@ The view shown is kept per review (`reviewPlace.ts`, keyed by session, or
 by checkout and base for a scope with no review yet), and followed through
 a rebase on reload (`reviewFollow.ts`). A comment written in a commit's
 view names the commit (`anchor.commit`, `commitSubject`, `commitParent`) and
-shows in that view only. `review.state` is polled while shown: a change
-offers a reload (R, gr, `:e`) beside the commit bar.
+shows in that view only. `review.state` is polled while shown (and 3 s
+after opening): a change offers a reload (R, gr, `:e`) beside the commit
+bar, a merge request's is read at once.
 
 Where a review shows (`changesReviewOpen.ts`
 `changesReviewChoice`, used by the review toggle, the board's Local
