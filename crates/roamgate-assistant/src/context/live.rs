@@ -1836,18 +1836,21 @@ impl Inner {
                             json!("Agent transcript is not available"),
                         );
                     }
+                    let cut = history.get("records_truncated") == Some(&Value::Bool(true));
                     data.insert(
                         "history_window".into(),
-                        json!(
+                        json!(if cut {
+                            "The transcript's last records (including tool calls and outputs; earlier ones left out of a long transcript), plus recent conversation messages"
+                        } else {
                             "Complete available transcript records (including tool calls and outputs), plus recent conversation messages"
-                        ),
+                        }),
                     );
                     put(&mut data, "records", history.get("records"));
                     data.insert(
                         "messages".into(),
                         Value::Array(messages.into_iter().map(Value::Object).collect()),
                     );
-                    data.insert("truncated".into(), json!(false));
+                    data.insert("truncated".into(), json!(cut));
                 } else {
                     let lines = params.get("lines");
                     if let Some(lines) = lines {

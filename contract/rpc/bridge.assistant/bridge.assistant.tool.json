@@ -1,0 +1,40 @@
+{
+  "method": "bridge.assistant.tool",
+  "family": "bridge.assistant",
+  "scope": "bridge",
+  "handler": "crates/roamgate-assistant/src/service.rs",
+  "params": {
+    "type": "object",
+    "required": ["message_id", "tool_id"],
+    "properties": {
+      "message_id": {
+        "type": "string"
+      },
+      "tool_id": {
+        "type": "string"
+      }
+    }
+  },
+  "reply": {
+    "type": "object",
+    "required": ["tool"],
+    "properties": {
+      "tool": {
+        "$ref": "../../schemas/shared/assistant.schema.json#/$defs/AssistantToolActivity"
+      }
+    }
+  },
+  "status": "typed",
+  "error": {
+    "type": "object",
+    "required": ["message"],
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "code": {
+        "type": "string"
+      }
+    }
+  }
+}

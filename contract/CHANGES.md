@@ -6,6 +6,24 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.126
+
+inventory: 40d27f0453574d91d5e409793e09db5d99e91d3fff6ec8249a9e0fa2f874237b
+
+Ranger's chat loads a page at a time.
+
+- push `event:assistant` and the snapshot replies of `bridge.assistant.*`
+  (`get`, `select_session`, `send`...): a page carries the chat's last 20
+  messages, and `AssistantSnapshot.earlier_messages` counts the older ones.
+  A finished tool call whose arguments and output pass 256 bytes comes without
+  them and with `details: true` (`AssistantToolActivity.details`). The
+  saved state is unchanged. Family: bridge.assistant.
+- rpc `bridge.assistant.messages`: up to `limit` (1 to 50) messages before
+  `before` in the open chat (`session_id`), with the count of those still
+  earlier. Family: bridge.assistant.
+- rpc `bridge.assistant.tool`: a tool call's arguments and output, whole.
+  Family: bridge.assistant.
+
 ## 1.125
 
 inventory: aac052e474622ef57e85d45f4c1933ab73e091b7dec088e9365c66a88a758d54

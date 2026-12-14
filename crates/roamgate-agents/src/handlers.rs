@@ -630,12 +630,21 @@ impl AgentSessionHandlers {
         Ok(Some(self.cache.records(&resolved).await?))
     }
 
-    pub async fn read_full_records(&self, params: &Value) -> Result<Option<Vec<Obj>>> {
+    /// The pane's transcript records for a reading of its history, within
+    /// its last `max_bytes` ([`ProjectionCache::history_records`]), and
+    /// whether earlier ones were left out.
+    pub async fn read_history_records(
+        &self,
+        params: &Value,
+        max_bytes: u64,
+    ) -> Result<Option<(Vec<Obj>, bool)>> {
         let resolved = self.resolve(params).await?;
         if resolved.file.is_none() {
             return Ok(None);
         }
-        Ok(Some(self.cache.full_records(&resolved).await?))
+        Ok(Some(
+            self.cache.history_records(&resolved, max_bytes).await?,
+        ))
     }
 
     /// The pane's conversation as its whole transcript tells it, for its

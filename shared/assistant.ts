@@ -159,6 +159,9 @@ export type AssistantToolActivity = {
   status: "running" | "completed" | "failed";
   arguments?: string;
   output?: string;
+  /** A finished call whose arguments and output stay on the server, read
+   * with bridge.assistant.tool. */
+  details?: true;
 };
 
 export type AssistantActionKind =
@@ -403,6 +406,9 @@ export type AssistantSnapshot = {
     };
   }[];
   messages: AssistantMessage[];
+  /** How many older messages the chat holds before messages, read with
+   * bridge.assistant.messages. */
+  earlier_messages?: number;
   /** Messages waiting for the running turn, oldest first. */
   queue?: AssistantQueuedMessage[];
   /** After Stop, a failure or a chat switch, the queue waits for the user. */
@@ -806,6 +812,7 @@ export function isAssistantMessage(value: unknown): value is AssistantMessage {
         (tool.output === undefined ||
           (text(tool.output) &&
             tool.output.length <= ASSISTANT_MAX_TOOL_OUTPUT)) &&
+        (tool.details === undefined || tool.details === true) &&
         ["running", "completed", "failed"].includes(String(tool.status)),
     ) &&
     Array.isArray(value.sources) &&
@@ -961,7 +968,10 @@ export function isAssistantSnapshot(
     !Array.isArray(value.messages) ||
     !value.messages.every(isAssistantMessage) ||
     (value.queue !== undefined && !isAssistantQueue(value.queue)) ||
-    (value.queue_held !== undefined && value.queue_held !== true)
+    (value.queue_held !== undefined && value.queue_held !== true) ||
+    (value.earlier_messages !== undefined &&
+      (!Number.isSafeInteger(value.earlier_messages) ||
+        (value.earlier_messages as number) < 1))
   )
     return false;
   if (value.auth === null) return true;

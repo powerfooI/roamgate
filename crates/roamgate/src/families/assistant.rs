@@ -38,6 +38,7 @@ use roamgate_assistant::tree_tools::{
     TreeToolConnection, WorkspaceTreeToolBackend, create_workspace_tree_tool_handler,
     read_workspace_tree_connections,
 };
+use roamgate_assistant::view::browser_view;
 use roamgate_assistant::work_tools::work_tool_handler;
 use roamgate_base::env::ProcessEnv;
 use roamgate_base::paths::DataContext;
@@ -692,6 +693,8 @@ impl AssistantFamily {
             let publish = {
                 let (cx, gates) = (cx.clone(), gates.clone());
                 Arc::new(move |snapshot: Value| {
+                    // What a page is sent of it (roamgate_assistant::view).
+                    let snapshot = browser_view(&snapshot);
                     cx.push(Push {
                         message: json!({"assistant": snapshot}),
                         key: Some("assistant".into()),
@@ -834,9 +837,16 @@ impl CoreFamily for AssistantFamily {
                 "bridge.assistant.context" => service.workspace_catalog().await,
                 "bridge.assistant.mentions" => service.mention_catalog(params).await,
                 "bridge.assistant.task.get" => service.task_detail(params).await,
-                other if other.starts_with("bridge.assistant.") => {
-                    service.handle(other, params).await
+                // A page of earlier messages, a tool call's details: not
+                // the state.
+                "bridge.assistant.messages" | "bridge.assistant.tool" => {
+                    service.handle(&method, params).await
                 }
+                // The state, as a page gets it.
+                other if other.starts_with("bridge.assistant.") => service
+                    .handle(other, params)
+                    .await
+                    .map(|snapshot| browser_view(&snapshot)),
                 other => {
                     return Err(RpcError::with_code(
                         format!("unknown method {other}"),

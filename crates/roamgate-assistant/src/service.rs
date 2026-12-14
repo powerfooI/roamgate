@@ -2215,6 +2215,8 @@ impl Inner {
             return Ok(self.current(&mut s));
         }
         match method {
+            "messages" => return self.earlier_messages(&params),
+            "tool" => return self.tool_details(&params).await,
             "configure_chat" => self.configure_chat(&params).await?,
             "configure_approval" => {
                 let mode = params.get("approval_mode");
@@ -2362,6 +2364,55 @@ impl Inner {
             let mut s = self.lock();
             Ok(self.current(&mut s))
         }
+    }
+
+    /// `messages`: the page of earlier messages before `before` in the
+    /// current chat ([`crate::view::messages_before`]).
+    fn earlier_messages(&self, params: &Value) -> AssistantResult<Value> {
+        if !keys_within(params, &["session_id", "before", "limit"]) {
+            return Err(err("Earlier messages take session_id, before and limit."));
+        }
+        let before = string500(params.get("before"), "message identifier")?;
+        let limit = match params.get("limit") {
+            None | Some(Value::Null) => crate::view::MAX_PAGE,
+            Some(value) => value
+                .as_u64()
+                .filter(|limit| (1..=crate::view::MAX_PAGE as u64).contains(limit))
+                .ok_or_else(|| err("The page size is 1 to 50."))?
+                as usize,
+        };
+        let mut s = self.lock();
+        if let Some(session) = params.get("session_id").and_then(Value::as_str)
+            && session != s.session_id
+        {
+            return Err(err("That chat is no longer the open one."));
+        }
+        let snapshot = self.current(&mut s);
+        crate::view::messages_before(&snapshot, &before, limit)
+            .ok_or_else(|| err("That message is no longer in this chat."))
+    }
+
+    /// `tool`: a tool call's arguments and output, as the chat keeps them,
+    /// else as its transcript does.
+    async fn tool_details(self: &Arc<Self>, params: &Value) -> AssistantResult<Value> {
+        if !keys_within(params, &["message_id", "tool_id"]) {
+            return Err(err("Tool details take message_id and tool_id."));
+        }
+        let message = string500(params.get("message_id"), "message identifier")?;
+        let tool = string500(params.get("tool_id"), "tool call identifier")?;
+        let found = |snapshot: &Value| crate::view::tool_of(snapshot, &message, &tool);
+        let has_details =
+            |tool: &Value| tool.get("arguments").is_some() || tool.get("output").is_some();
+        let current = {
+            let mut s = self.lock();
+            found(&self.current(&mut s))
+        };
+        let tool = match current {
+            Some(tool) if has_details(&tool) => tool,
+            _ => found(&self.detailed_snapshot().await)
+                .ok_or_else(|| err("That tool call is no longer in this chat."))?,
+        };
+        Ok(serde_json::json!({ "tool": tool }))
     }
 
     async fn configure_chat(self: &Arc<Self>, params: &Value) -> AssistantResult<()> {

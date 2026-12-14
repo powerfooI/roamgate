@@ -526,6 +526,7 @@ fn tool_activity(value: &Value) -> bool {
                 .is_some_and(|t| js::len16(t) <= ASSISTANT_MAX_TOOL_ARGUMENTS))
         && (!has(map, "output")
             || text(map.get("output")).is_some_and(|t| js::len16(t) <= ASSISTANT_MAX_TOOL_OUTPUT))
+        && (!has(map, "details") || map.get("details") == Some(&Value::Bool(true)))
         && one_of(map.get("status"), &["running", "completed", "failed"])
 }
 
@@ -822,6 +823,11 @@ pub fn is_snapshot(value: &Value) -> bool {
             .is_some_and(|messages| messages.iter().all(is_message))
         && (!has(map, "queue") || is_queue(&map["queue"]))
         && (!has(map, "queue_held") || map.get("queue_held") == Some(&Value::Bool(true)))
+        && (!has(map, "earlier_messages")
+            || map
+                .get("earlier_messages")
+                .and_then(Value::as_u64)
+                .is_some_and(|n| n > 0))
         && map.get("auth").is_some_and(auth)
 }
 

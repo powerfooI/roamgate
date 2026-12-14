@@ -131,6 +131,7 @@ export function RangerChat({
   blocked = false,
   executing = false,
   extras,
+  earlier,
   empty,
   onSend,
   onStop,
@@ -163,6 +164,8 @@ export function RangerChat({
   /** A confirmed action runs: the conversation is busy. */
   executing?: boolean;
   extras: (message: AssistantMessage) => RangerMessageExtras;
+  /** Above the first message: the read of earlier ones the chat holds. */
+  earlier?: ReactNode;
   /** Shown when the chat has no message yet. */
   empty: ReactNode;
   onSend: RangerSend;
@@ -240,6 +243,8 @@ export function RangerChat({
       label: string;
       text: string;
     }[] = [];
+    if (earlier && !needle)
+      items.push({ type: "custom", id: "earlier", node: earlier });
     snapshot.messages.forEach((message, index) => {
       const entry = entries[index]!;
       if (needle && !message.text.toLocaleLowerCase().includes(needle)) return;
@@ -326,7 +331,7 @@ export function RangerChat({
         node: <span className="assistant-hint">Working...</span>,
       });
     return { items, minimap };
-  }, [snapshot, entries, extras, needle, agent, resend]);
+  }, [snapshot, entries, extras, earlier, needle, agent, resend]);
 
   const selectMinimap = useCallback((index: number) => {
     const sequence = index + 1;

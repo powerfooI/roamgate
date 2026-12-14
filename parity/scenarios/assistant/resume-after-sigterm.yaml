@@ -143,8 +143,8 @@ steps:
                       id: completed-status,
                       name: workspace_status,
                       status: completed,
-                      arguments: "{}",
-                      output: "{{string}}",
+                      details: true,
+                      output: "{{absent}}",
                     },
                   ],
               }
@@ -158,6 +158,17 @@ steps:
                 },
               ]
             actions: [{ status: pending }]
+  # Its long output stays on the server until the card opens.
+  - call: bridge.assistant.tool
+    params: { message_id: "${draft}", tool_id: completed-status }
+    reply:
+      tool:
+        {
+          id: completed-status,
+          status: completed,
+          arguments: "{}",
+          output: "{{string}}",
+        }
   - assert_file:
       path: "${ROOT}/ranger/state.json"
       json:

@@ -1114,3 +1114,98 @@ async fn a_catalog_failure_releases_a_coalesced_one_time_run_with_a_workspace() 
         f.finish().await;
     }
 }
+
+#[tokio::test]
+async fn earlier_messages_and_folded_tool_details_are_read_on_demand() {
+    let pointer = pointer();
+    let returned = pointer.clone();
+    let f = setup_driver(move |d| {
+        d.set_run(move |input| {
+            let pointer = returned.clone();
+            async move {
+                input.tool(
+                    "big",
+                    "workspace_history",
+                    "completed",
+                    Some(json!({"arguments": "{}", "output": "x".repeat(4000)})),
+                );
+                input.message("Done");
+                Ok(pointer)
+            }
+        });
+    });
+    f.handle("configure", json!({"config": configured()}))
+        .await
+        .unwrap();
+    for n in 0..3 {
+        f.handle(
+            "send",
+            json!({"text": format!("Read {n}"), "request_id": format!("r{n}")}),
+        )
+        .await
+        .unwrap();
+        until(|| f.peek()["running"] == false).await;
+    }
+    let state = f.peek();
+    let session_id = state["session_id"].as_str().unwrap().to_owned();
+    let messages = state["messages"].as_array().unwrap().clone();
+    let last = messages.last().unwrap();
+    let message_id = last["id"].as_str().unwrap();
+
+    let page = f
+        .handle(
+            "messages",
+            json!({"session_id": session_id, "before": message_id, "limit": 2}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(page["messages"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        page["earlier_messages"].as_u64().unwrap() as usize,
+        messages.len() - 3
+    );
+    assert_eq!(
+        page["messages"][1]["id"],
+        messages[messages.len() - 2]["id"]
+    );
+
+    assert!(
+        f.handle(
+            "messages",
+            json!({"session_id": "other", "before": message_id})
+        )
+        .await
+        .is_err()
+    );
+    assert!(
+        f.handle(
+            "messages",
+            json!({"session_id": session_id, "before": message_id, "limit": 0})
+        )
+        .await
+        .is_err()
+    );
+    assert!(
+        f.handle(
+            "messages",
+            json!({"session_id": session_id, "before": "gone"})
+        )
+        .await
+        .is_err()
+    );
+
+    let tool = f
+        .handle("tool", json!({"message_id": message_id, "tool_id": "big"}))
+        .await
+        .unwrap();
+    assert_eq!(tool["tool"]["output"].as_str().unwrap().len(), 4000);
+    assert!(
+        f.handle("tool", json!({"message_id": message_id, "tool_id": "none"}))
+            .await
+            .is_err()
+    );
+    let view = crate::view::browser_view(&f.peek());
+    assert_eq!(tools_of(&last_message(&view))[0]["details"], true);
+    assert!(tools_of(&last_message(&view))[0].get("output").is_none());
+    f.service.dispose().await;
+}

@@ -39,6 +39,7 @@ import {
   type AssistantSnapshot,
   type AssistantSource,
   type AssistantThinkingLevel,
+  type AssistantToolActivity,
   type AssistantWorkspace,
   type AssistantWorkspaceRef,
   CLAUDE_CODE_PROVIDER,
@@ -78,6 +79,10 @@ import { AssistantThinking } from "./AssistantThinking";
 import { AssistantQueue } from "./AssistantQueue";
 import { RangerClaudeSettings } from "./RangerClaudeSettings";
 import { assistantMentionKey } from "../assistantMentions";
+import {
+  getAssistantToolDetails,
+  useEarlierAssistantMessages,
+} from "../assistantPaging";
 import { rangerChatSource } from "../chatSource";
 import {
   RangerChat,
@@ -162,12 +167,94 @@ const activityLabels = new Map([
   ["send_user_notification", "Notification"],
 ]);
 
+/**
+ * A tool call's card. A long finished call comes without its arguments and
+ * output (`details`): the card reads them when it opens.
+ */
+function AssistantToolCard({
+  tool: shown,
+  messageId,
+}: {
+  tool: AssistantToolActivity;
+  messageId?: string;
+}) {
+  const [read, setRead] = useState<AssistantToolActivity | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const reading = useRef(false);
+  const tool = read && shown.details ? { ...shown, ...read } : shown;
+  const pending = Boolean(shown.details && messageId && !read);
+  return (
+    <details
+      className="assistant-activity-card assistant-tool-details"
+      onToggle={(event) => {
+        if (!event.currentTarget.open || !pending || reading.current) return;
+        if (!messageId) return;
+        reading.current = true;
+        setFailure(null);
+        getAssistantToolDetails(messageId, shown.id)
+          .then(setRead)
+          .catch((error: unknown) =>
+            setFailure(error instanceof Error ? error.message : String(error)),
+          )
+          .finally(() => {
+            reading.current = false;
+          });
+      }}
+    >
+      <summary>
+        <span>{activityLabels.get(tool.name) ?? tool.name}</span>
+        <span className={`assistant-tool-state is-${tool.status}`}>
+          {tool.status}
+        </span>
+      </summary>
+      <div className="assistant-tool-content">
+        {pending ? (
+          <p
+            className={`assistant-hint${failure ? " is-error" : ""}`}
+            role={failure ? "alert" : undefined}
+          >
+            {failure ?? "Loading call details..."}
+          </p>
+        ) : (
+          <>
+            {tool.arguments !== undefined ? (
+              <>
+                <strong>Arguments</strong>
+                <pre tabIndex={0}>{tool.arguments}</pre>
+              </>
+            ) : null}
+            {tool.output !== undefined ? (
+              <>
+                <strong>{tool.status === "failed" ? "Error" : "Result"}</strong>
+                <pre tabIndex={0}>{tool.output}</pre>
+              </>
+            ) : null}
+            {tool.arguments === undefined && tool.output === undefined ? (
+              <p className="assistant-hint">Call details are unavailable.</p>
+            ) : null}
+            {tool.arguments !== undefined && tool.output === undefined ? (
+              <p className="assistant-hint">
+                {tool.status === "running"
+                  ? "Result pending."
+                  : "Result unavailable."}
+              </p>
+            ) : null}
+            {tool.arguments === undefined && tool.output !== undefined ? (
+              <p className="assistant-hint">Arguments unavailable.</p>
+            ) : null}
+          </>
+        )}
+      </div>
+    </details>
+  );
+}
+
 export function AssistantMessageActivity({
   message,
   running,
   onOpenSource,
 }: {
-  message: Pick<AssistantMessage, "tools" | "sources">;
+  message: Pick<AssistantMessage, "tools" | "sources"> & { id?: string };
   running: boolean;
   onOpenSource: (source: AssistantSource) => void;
 }) {
@@ -187,45 +274,7 @@ export function AssistantMessageActivity({
         <ul>
           {message.tools.map((tool) => (
             <li key={tool.id}>
-              <details className="assistant-activity-card assistant-tool-details">
-                <summary>
-                  <span>{activityLabels.get(tool.name) ?? tool.name}</span>
-                  <span className={`assistant-tool-state is-${tool.status}`}>
-                    {tool.status}
-                  </span>
-                </summary>
-                <div className="assistant-tool-content">
-                  {tool.arguments !== undefined ? (
-                    <>
-                      <strong>Arguments</strong>
-                      <pre tabIndex={0}>{tool.arguments}</pre>
-                    </>
-                  ) : null}
-                  {tool.output !== undefined ? (
-                    <>
-                      <strong>
-                        {tool.status === "failed" ? "Error" : "Result"}
-                      </strong>
-                      <pre tabIndex={0}>{tool.output}</pre>
-                    </>
-                  ) : null}
-                  {tool.arguments === undefined && tool.output === undefined ? (
-                    <p className="assistant-hint">
-                      Call details are unavailable.
-                    </p>
-                  ) : null}
-                  {tool.arguments !== undefined && tool.output === undefined ? (
-                    <p className="assistant-hint">
-                      {tool.status === "running"
-                        ? "Result pending."
-                        : "Result unavailable."}
-                    </p>
-                  ) : null}
-                  {tool.arguments === undefined && tool.output !== undefined ? (
-                    <p className="assistant-hint">Arguments unavailable.</p>
-                  ) : null}
-                </div>
-              </details>
+              <AssistantToolCard tool={tool} messageId={message.id} />
             </li>
           ))}
         </ul>
@@ -920,7 +969,6 @@ export function AssistantPanel({
   onOpenSource: (source: AssistantSource) => void;
 }) {
   const state = useAssistantState();
-  const snapshot = state.snapshot;
   const currentConnectionId = useStoreSelector(
     (state) => state.activeConnectionId,
   );
@@ -944,6 +992,9 @@ export function AssistantPanel({
   const [contextLoading, setContextLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The chat's earlier messages, read a page at a time.
+  const earlier = useEarlierAssistantMessages(state.snapshot, setError);
+  const snapshot = earlier.snapshot;
   const [confirmNew, setConfirmNew] = useState(false);
   const [maximized, setMaximized] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -2686,6 +2737,20 @@ export function AssistantPanel({
             blocked={operationBusy || (snapshot.running && !queueSupported)}
             executing={executing}
             extras={messageExtras}
+            earlier={
+              snapshot.earlier_messages ? (
+                <button
+                  type="button"
+                  className="secondary-btn assistant-earlier-messages"
+                  disabled={earlier.loading || !connected}
+                  onClick={() => void earlier.loadEarlier()}
+                >
+                  {earlier.loading
+                    ? "Loading earlier messages..."
+                    : `Show earlier messages (${snapshot.earlier_messages})`}
+                </button>
+              ) : undefined
+            }
             empty={
               <div className="assistant-panel-empty">
                 <Compass size={24} aria-hidden="true" />

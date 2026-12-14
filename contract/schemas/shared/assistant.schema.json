@@ -826,6 +826,10 @@
             "$ref": "#/$defs/AssistantMessage"
           }
         },
+        "earlier_messages": {
+          "type": "number",
+          "description": "How many older messages the chat holds before messages, read with bridge.assistant.messages."
+        },
         "queue": {
           "type": "array",
           "items": {
@@ -1329,6 +1333,11 @@
         },
         "output": {
           "type": "string"
+        },
+        "details": {
+          "type": "boolean",
+          "const": true,
+          "description": "A finished call whose arguments and output stay on the server, read with bridge.assistant.tool."
         }
       },
       "required": ["id", "name", "status"],

@@ -19,6 +19,7 @@ pub mod task_storage;
 pub mod tasks;
 pub mod tools;
 pub mod tree_tools;
+pub mod view;
 pub mod wire;
 pub mod work_tools;
 

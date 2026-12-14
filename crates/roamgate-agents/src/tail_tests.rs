@@ -715,11 +715,11 @@ async fn reaches_lines_at_the_file_s_start() {
 }
 
 #[tokio::test]
-async fn full_records_preserve_large_history_tool_outputs() {
+async fn history_records_preserve_large_history_tool_outputs() {
     let records = transcript(1500, 3, 0);
     let bytes = lines(&records);
     assert!(bytes.len() as u64 > LARGE_SESSION_BYTES);
-    let session = fixture(bytes, None);
+    let session = fixture(bytes.clone(), None);
     let params = json!({ "pane_id": "p" });
     let slim = session
         .handlers
@@ -728,9 +728,9 @@ async fn full_records_preserve_large_history_tool_outputs() {
         .map_err(|e| e.message)
         .unwrap()
         .unwrap();
-    let full = session
+    let (full, cut) = session
         .handlers
-        .read_full_records(&params)
+        .read_history_records(&params, bytes.len() as u64)
         .await
         .map_err(|e| e.message)
         .unwrap()
@@ -739,8 +739,37 @@ async fn full_records_preserve_large_history_tool_outputs() {
         .into_iter()
         .map(|r| js::js_value(r).as_object().unwrap().clone())
         .collect();
+    assert!(!cut);
     assert_eq!(full, expected);
     assert_ne!(slim, full);
+    assert_eq!(session.files.whole_reads.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn a_long_transcript_s_history_reads_its_last_records_only() {
+    let records = transcript(1500, 3, 0);
+    let bytes = lines(&records);
+    let session = fixture(bytes.clone(), None);
+    let params = json!({ "pane_id": "p" });
+    // The history the read goes with loads the session first.
+    session.handlers.read_history(&params).await.unwrap();
+    session.files.take_range_bytes();
+    let budget = 256 * 1024;
+    let (tail, cut) = session
+        .handlers
+        .read_history_records(&params, budget)
+        .await
+        .map_err(|e| e.message)
+        .unwrap()
+        .unwrap();
+    assert!(cut);
+    assert!(!tail.is_empty() && tail.len() < records.len());
+    let expected: Vec<_> = records[records.len() - tail.len()..]
+        .iter()
+        .map(|r| js::js_value(r.clone()).as_object().unwrap().clone())
+        .collect();
+    assert_eq!(tail, expected);
+    assert!(session.files.take_range_bytes() <= budget * 2);
     assert_eq!(session.files.whole_reads.load(Ordering::SeqCst), 0);
 }
 

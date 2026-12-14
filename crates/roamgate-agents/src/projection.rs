@@ -1564,14 +1564,42 @@ impl ProjectionCache {
             .unwrap_or_default())
     }
 
-    pub async fn full_records(&self, resolved: &Resolved) -> io::Result<Vec<Obj>> {
+    /// The session's records for a reading of its history: the whole
+    /// transcript up to `max_bytes`, else the last whole lines within its
+    /// last `max_bytes`, and whether earlier ones were left out. A whole
+    /// read of a 140 MB transcript held some 3 GB of parsed records for a
+    /// few seconds, for a page cache that kept 16 MiB of them.
+    pub async fn history_records(
+        &self,
+        resolved: &Resolved,
+        max_bytes: u64,
+    ) -> io::Result<(Vec<Obj>, bool)> {
         let cached = self.load(resolved).await?;
-        read_records(
-            &resolved.agent,
-            &cached.projection.file,
+        let file = &cached.projection.file;
+        let agent = resolved.agent.as_str();
+        let size = file.size.unwrap_or(0.0) as u64;
+        let whole = size <= max_bytes
+            || !self.files.has_range()
+            || agent == "agy"
+            || (agent == "maki" && crate::maki::split_subagent_path(&file.path).1.is_some());
+        if whole {
+            return Ok((read_records(agent, file, self.files.as_ref()).await?, false));
+        }
+        let read = tail::read_tail_records(
             self.files.as_ref(),
+            &file.path,
+            size,
+            &|_| false,
+            Some(max_bytes),
+            Some(max_bytes),
         )
-        .await
+        .await?;
+        let records = if agent == "codex" {
+            crate::codex_tasks::subagent_records(read.records)
+        } else {
+            read.records
+        };
+        Ok((records, read.start > 0))
     }
 
     /// A page of entries before `before_id`, or the last page without it.
