@@ -1724,3 +1724,22 @@
   font-size: 12px;
   overflow-wrap: anywhere;
 }
+
+/* A reply that failed: why, and its question again in one tap. */
+.assistant-hint.assistant-reply-failed {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--danger-text);
+}
+
+.assistant-reply-resend {
+  font: inherit;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel-2);
+  color: var(--text);
+  cursor: pointer;
+}

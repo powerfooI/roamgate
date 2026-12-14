@@ -211,6 +211,8 @@ export type AssistantMessage = {
   task_proposals?: AssistantTaskProposal[];
   /** What the reply put on screen, for the browser that asked. */
   show?: AssistantShow;
+  /** Why the turn ended without the reply: the reply's, shown on it. */
+  error?: string;
 };
 
 /**
@@ -762,10 +764,16 @@ export function isAssistantShow(value: unknown): value is AssistantShow {
   );
 }
 
+/** The longest error a reply keeps (`AssistantMessage.error`). */
+export const ASSISTANT_MAX_MESSAGE_ERROR = 2_000;
+
 export function isAssistantMessage(value: unknown): value is AssistantMessage {
   return (
     record(value) &&
     (value.show === undefined || isAssistantShow(value.show)) &&
+    (value.error === undefined ||
+      (text(value.error) &&
+        value.error.length <= ASSISTANT_MAX_MESSAGE_ERROR)) &&
     text(value.id) &&
     (value.role === "user" || value.role === "assistant") &&
     text(value.text) &&

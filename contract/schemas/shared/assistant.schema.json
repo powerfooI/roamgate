@@ -502,6 +502,10 @@
         "show": {
           "$ref": "#/$defs/AssistantShow",
           "description": "What the reply put on screen, for the browser that asked."
+        },
+        "error": {
+          "type": "string",
+          "description": "Why the turn ended without the reply: the reply's, shown on it."
         }
       },
       "required": ["id", "role", "text", "sent_at", "tools", "sources"],

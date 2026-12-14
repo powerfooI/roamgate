@@ -469,3 +469,88 @@ async fn a_stopped_turn_is_interrupted_and_a_lost_reattach_starts_anew() {
     // The process stays for the next turn.
     assert!(!starts.lock().unwrap()[0].kill.is_cancelled());
 }
+
+#[tokio::test]
+async fn a_message_from_the_app_is_not_dropped_by_a_restart_between_turns() {
+    let directory = tempfile::tempdir().unwrap();
+    let (spawn, starts) = fake_spawn();
+    let live = session(directory.path(), spawn);
+    let inbound: Arc<Mutex<Vec<(String, String)>>> = Arc::default();
+    {
+        let inbound = inbound.clone();
+        live.set_hooks(LiveHooks {
+            inbound: Arc::new(move |id, text| inbound.lock().unwrap().push((id, text))),
+            changed: Arc::new(|| {}),
+        });
+    }
+    // A first turn: the process runs a saved session.
+    let running = {
+        let live = live.clone();
+        tokio::spawn(async move {
+            live.run(
+                turn("Hello", Vec::new(), None, &Events::default()),
+                &CancellationToken::new(),
+                &mut Vec::new(),
+            )
+            .await
+        })
+    };
+    started(&starts, 1).await;
+    let _remote = next_input(&starts, 0).await;
+    let asked = next_input(&starts, 0).await;
+    let uuid = asked["uuid"].as_str().unwrap().to_owned();
+    say(
+        &starts,
+        0,
+        &[replay(&uuid, "Hello"), assistant("Hi"), result()],
+    );
+    running.await.unwrap().unwrap();
+
+    // A message from the app, not yet taken, while the chat's context is
+    // cleared (a new chat wants a new session: a restart between turns).
+    say(&starts, 0, &[replay("app-2", "From the app")]);
+    while inbound.lock().unwrap().is_empty() {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    live.sync(
+        json!({ "provider": "claude-code", "model": "haiku" }),
+        Vec::new(),
+    );
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(
+        starts.lock().unwrap().len(),
+        1,
+        "restarted under the app's message"
+    );
+    assert!(!starts.lock().unwrap()[0].kill.is_cancelled());
+
+    // The agent takes it over on the process that holds it.
+    let events: Events = Arc::default();
+    let taking = {
+        let (live, events) = (live.clone(), events.clone());
+        tokio::spawn(async move {
+            live.run(
+                turn("From the app", Vec::new(), Some("app-2"), &events),
+                &CancellationToken::new(),
+                &mut Vec::new(),
+            )
+            .await
+        })
+    };
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    say(&starts, 0, &[assistant("Answered"), result()]);
+    taking.await.unwrap().unwrap();
+    assert!(
+        events
+            .lock()
+            .unwrap()
+            .contains(&TurnEvent::Message("Answered".into()))
+    );
+    // Once taken, the session catches up with the chat: a new one.
+    live.sync(
+        json!({ "provider": "claude-code", "model": "haiku" }),
+        Vec::new(),
+    );
+    started(&starts, 2).await;
+    assert!(starts.lock().unwrap()[0].kill.is_cancelled());
+}

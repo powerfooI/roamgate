@@ -1428,6 +1428,13 @@ state; sends are never replayed.
   only when they differ from what the same context was last given (`given`,
   kept with the entries the run answered with); otherwise it says they are
   unchanged. A new chat, a cleared or trimmed context gets them whole.
+  The context is cleared when a workspace leaves the authorized scope (or
+  its connection restarts); a workspace added, renamed or reordered keeps it.
+  With Remote Control on, the chat's Claude Code session stays open for the
+  Claude app; a message from the app waiting for Ranger to take it holds
+  the process, so a restart between turns (a new context, another model)
+  waits until that turn ran. A turn that fails keeps its reason on its
+  empty reply (`error`), with its question offered again.
   A chat that changes driver starts
   afresh, and input sent during a Claude Code turn waits as a follow-up.
 - **Tools** are defined in `crates/roamgate-assistant` and run through

@@ -543,6 +543,9 @@ fn source(value: &Value) -> bool {
         && text(map.get("read_at")).is_some()
 }
 
+/// The longest error a reply keeps ([`is_message`]).
+pub const MAX_MESSAGE_ERROR: usize = 2_000;
+
 pub fn is_message(value: &Value) -> bool {
     let Some(map) = value.as_object() else {
         return false;
@@ -551,6 +554,8 @@ pub fn is_message(value: &Value) -> bool {
         return false;
     };
     (!has(map, "show") || is_show(&map["show"]))
+        && (!has(map, "error")
+            || text(map.get("error")).is_some_and(|error| js::len16(error) <= MAX_MESSAGE_ERROR))
         && text(map.get("id")).is_some()
         && matches!(
             map.get("role").and_then(Value::as_str),

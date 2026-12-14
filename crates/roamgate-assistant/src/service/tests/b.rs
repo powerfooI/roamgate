@@ -2318,3 +2318,34 @@ async fn waiting_recovery_can_resume_or_be_explicitly_cancelled_cancel() {
         f.finish().await;
     }
 }
+
+#[tokio::test]
+async fn a_turn_that_failed_says_why_on_its_empty_reply() {
+    let f = setup_driver(|d| {
+        d.set_run(|_input| async move {
+            Err(user_err(
+                "This message from the Claude app is no longer there to answer.",
+            ))
+        });
+    });
+    f.handle("configure", configured()).await.unwrap();
+    f.handle("send", json!({"request_id": "lost", "text": "Hello"}))
+        .await
+        .unwrap();
+    until(|| f.peek()["running"] == false).await;
+    let state = f.peek();
+    let reply = state["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .rev()
+        .find(|message| message["role"] == "assistant")
+        .unwrap()
+        .clone();
+    assert_eq!(reply["text"], "");
+    assert_eq!(
+        reply["error"],
+        "This message from the Claude app is no longer there to answer."
+    );
+    f.finish().await;
+}

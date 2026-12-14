@@ -222,6 +222,14 @@ export function RangerChat({
     [],
   );
 
+  // A reply that failed offers its question again, as it was asked.
+  const resendRef = useRef({ onSend, running: snapshot.running });
+  resendRef.current = { onSend, running: snapshot.running };
+  const resend = useCallback((text: string) => {
+    const { onSend, running } = resendRef.current;
+    void onSend(text, [], running ? "queue" : undefined).catch(() => {});
+  }, []);
+
   // Its messages, its own cards around them, and a word while it works.
   const needle = query.trim().toLocaleLowerCase();
   const { items, minimap } = useMemo(() => {
@@ -251,6 +259,32 @@ export function RangerChat({
           text: message.text,
         });
         items.push({ type: "message", entry, sequence: minimap.length });
+      } else if (!running && message.error) {
+        const asked = snapshot.messages
+          .slice(0, index)
+          .reverse()
+          .find((earlier) => earlier.role === "user");
+        items.push({
+          type: "custom",
+          id: `failed:${message.id}`,
+          node: (
+            <span
+              className="assistant-hint is-error assistant-reply-failed"
+              role="alert"
+            >
+              {message.error}
+              {asked?.text ? (
+                <button
+                  type="button"
+                  className="assistant-reply-resend"
+                  onClick={() => resend(asked.text)}
+                >
+                  Send again
+                </button>
+              ) : null}
+            </span>
+          ),
+        });
       } else if (!running && !around.after)
         items.push({
           type: "custom",
@@ -292,7 +326,7 @@ export function RangerChat({
         node: <span className="assistant-hint">Working...</span>,
       });
     return { items, minimap };
-  }, [snapshot, entries, extras, needle, agent]);
+  }, [snapshot, entries, extras, needle, agent, resend]);
 
   const selectMinimap = useCallback((index: number) => {
     const sequence = index + 1;

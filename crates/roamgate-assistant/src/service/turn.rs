@@ -292,7 +292,7 @@ impl Inner {
                     return Err(err("Ranger unavailable"));
                 }
                 let key = js::stringify(&captured.workspaces);
-                if s.entry_scope != key {
+                if scope_narrowed(&s.entry_scope, &captured.workspaces) {
                     s.entries = Arc::new(Vec::new());
                 }
                 s.entry_scope = key;
@@ -2055,15 +2055,18 @@ impl Turn {
         }
         .await;
         let mut s = inner.lock();
+        let mut failed: Option<String> = None;
         if let Err(error) = result
             && !s.disposed
             && !self.controller.is_cancelled()
         {
-            s.set_error(if is_user_error(&error) {
+            let text = if is_user_error(&error) {
                 error.message().to_owned()
             } else {
                 "The Ranger request failed. Check the provider connection and try again.".to_owned()
-            });
+            };
+            s.set_error(text.clone());
+            failed = Some(text);
         }
         if s.disposed {
             return;
@@ -2078,6 +2081,17 @@ impl Turn {
         for id in &drafts {
             if let Some(message) = s.message_mut(id) {
                 fail_running_tools(message);
+                // A reply left empty says why on itself, not only in the
+                // chat's banner a reload clears.
+                if let Some(text) = &failed
+                    && message["text"].as_str().is_some_and(str::is_empty)
+                {
+                    message["error"] = json!(js::slice16(
+                        text,
+                        0,
+                        Some(crate::wire::MAX_MESSAGE_ERROR as i64)
+                    ));
+                }
             }
         }
         let aborted = self.controller.is_cancelled();
@@ -2159,4 +2173,63 @@ fn last_user_mentions(s: &State) -> Vec<Value> {
         })
         .map(|item| mention_targets(item["mentions"].as_array().unwrap()))
         .unwrap_or_default()
+}
+
+/// Whether the context saved on `saved` (an earlier turn's scope, as
+/// stored) may hold what `now` no longer reaches: a workspace left the
+/// scope, or its connection restarted (its ids may name another one). A
+/// workspace added, renamed or reordered keeps the context.
+pub(crate) fn scope_narrowed(saved: &str, now: &Value) -> bool {
+    if saved == js::stringify(now) {
+        return false;
+    }
+    fn ids(value: &Value) -> Option<Vec<(String, String, String)>> {
+        value
+            .as_array()?
+            .iter()
+            .map(|workspace| {
+                Some((
+                    workspace.get("connection_id")?.as_str()?.to_owned(),
+                    workspace.get("workspace_id")?.as_str()?.to_owned(),
+                    js::stringify(workspace.get("runtime_generation")?),
+                ))
+            })
+            .collect()
+    }
+    let (Some(before), Some(after)) = (js::parse(saved).as_ref().and_then(ids), ids(now)) else {
+        return true;
+    };
+    before.iter().any(|workspace| !after.contains(workspace))
+}
+
+#[cfg(test)]
+mod scope_tests {
+    use super::*;
+
+    fn workspace(id: &str, label: &str, generation: u64) -> Value {
+        json!({"connection_id": "desktop", "workspace_id": id, "connection_label": "desktop", "label": label, "runtime_generation": generation})
+    }
+
+    #[test]
+    fn the_context_stays_unless_a_workspace_left_the_scope() {
+        let before = json!([workspace("wM", "gst", 1), workspace("wJ", "proxy", 1)]);
+        let saved = js::stringify(&before);
+        assert!(!scope_narrowed(&saved, &before));
+        // Added, renamed, reordered: the context holds nothing it can't reach.
+        let wider = json!([
+            workspace("wJ", "clauth and proxy", 1),
+            workspace("wM", "gst", 1),
+            workspace("w4N", "maki upstream", 1)
+        ]);
+        assert!(!scope_narrowed(&saved, &wider));
+        // One left, or its connection restarted: cleared.
+        assert!(scope_narrowed(&saved, &json!([workspace("wM", "gst", 1)])));
+        assert!(scope_narrowed(
+            &saved,
+            &json!([workspace("wM", "gst", 2), workspace("wJ", "proxy", 1)])
+        ));
+        // Nothing saved, or unreadable: cleared, as before.
+        assert!(scope_narrowed("", &before));
+        assert!(scope_narrowed("{", &before));
+    }
 }

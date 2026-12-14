@@ -50,6 +50,10 @@ const RECONCILE_EVERY: Duration = Duration::from_secs(3);
 const RETRY_AFTER: Duration = Duration::from_secs(30);
 /// Lines kept of a turn from the app nobody took yet.
 const MAX_PENDING_LINES: usize = 20_000;
+/// How long a turn from the app nobody took yet keeps the process from a
+/// restart between turns: the agent takes it within moments, else it never
+/// will (its send failed).
+const PENDING_HOLD: Duration = Duration::from_secs(120);
 
 // ------------------------------------------------------------ the process
 
@@ -198,6 +202,7 @@ struct Pending {
     uuid: String,
     lines: Vec<RunLine>,
     done: bool,
+    since: std::time::Instant,
 }
 
 /// Who each line of the session's output is for.
@@ -250,6 +255,7 @@ impl Router {
                         uuid: uuid.clone(),
                         lines: Vec::new(),
                         done: false,
+                        since: std::time::Instant::now(),
                     });
                     self.owner = Owner::Pending;
                     return Some((uuid, text));
@@ -306,6 +312,15 @@ impl Router {
             tx,
         });
         true
+    }
+
+    /// A message from the app waits for the agent to take it over: the
+    /// process holding it must not be restarted under it (its turn would be
+    /// lost), until [`PENDING_HOLD`] passed.
+    pub(crate) fn holds_pending(&self) -> bool {
+        self.pending
+            .as_ref()
+            .is_some_and(|pending| pending.since.elapsed() < PENDING_HOLD)
     }
 
     pub(crate) fn detach(&mut self) {
@@ -685,6 +700,11 @@ impl LiveSession {
         };
         let mut process = self.0.process.lock().await;
         if self.0.running.load(Ordering::SeqCst) {
+            return;
+        }
+        // A message from the app the agent is about to take over: a restart
+        // now would drop it. The next pass, once its turn ran, catches up.
+        if self.0.router.lock().unwrap().holds_pending() {
             return;
         }
         let Some(wish) = wish else {
