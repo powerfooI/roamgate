@@ -33,7 +33,7 @@
     "@codemirror/legacy-modes": "^6.5.5",
     "@codemirror/search": "^6.7.3",
     "@codemirror/state": "^6.7.6",
-    "@codemirror/view": "^6.44.2",
+    "@codemirror/view": "^6.44.3",
     "@lezer/highlight": "^1.2.5",
     "@lobehub/icons-static-svg": "^1.102.0",
     "@pierre/diffs": "^1.6.1",
