@@ -82,7 +82,9 @@ and related tests separately; CI runs the complete validation suite. Do not also
 run the hook's checks manually immediately before committing an unchanged
 revision. See the iteration workflow
 in [local validation](CONTRIBUTING.md#validation).
-For frontend-facing work, also run `bun run build:web`. Release work must package
+For frontend-facing work, also run `bun run build:web`. For user-visible UI
+changes, use the [visual-evidence skill](.agents/skills/visual-evidence/SKILL.md)
+to capture and show the finished UI in the final reply. Release work must package
 and inspect every supported platform archive and checksum.
 
 ## Commit & Pull Request Guidelines
@@ -91,8 +93,8 @@ Git history uses concise imperative messages, for example `Use built-in CLI
 argument parser` or `Add command palette and release 0.0.3`. Keep commits
 focused and mention user-visible behavior in the message when relevant. PR
 descriptions should include a short summary and verification commands.
-Screenshots are not required for UI changes; capture or upload them only when
-explicitly requested. Do not commit screenshot files solely for PR review.
+Attach visual evidence to a PR when explicitly requested. Do not commit
+screenshot files solely for PR review.
 
 ## Release Notes
 

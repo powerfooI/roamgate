@@ -1,8 +1,8 @@
 # Capturing the screenshot
 
-Capture the real Roamgate route against a real Herdr backend. Use reproducible
-demo data, crop to the subject, and caption each panel. Keep development evidence
-separate from the full-size README/homepage assets in
+For app UI changes, capture the real Roamgate route against a real Herdr backend.
+Use reproducible demo data, crop to the subject, and caption each panel. Keep
+development evidence separate from the full-size README/homepage assets in
 [the product screenshot workflow](../../../docs/SCREENSHOTS.md).
 
 ## Prepare the capture
@@ -11,7 +11,7 @@ From the checkout being demonstrated:
 
 ```bash
 repo_root=$(git rev-parse --show-toplevel)
-capture_work=$(mktemp -d "${TMPDIR:-/tmp}/pr-evidence.XXXXXX")
+capture_work=$(mktemp -d "${TMPDIR:-/tmp}/visual-evidence.XXXXXX")
 git rev-parse HEAD > "$capture_work/revision.txt"
 git status --short > "$capture_work/worktree.txt"
 ```
@@ -25,9 +25,13 @@ alone does not isolate this OS user's personal history and credentials.
 
 ## Real app and backend
 
+For a Pages change, build and serve `.pages-dist/` as described in
+[Pages Website and Tutorial](../../../CONTRIBUTING.md#pages-website-and-tutorial).
+
 Follow [Development Setup](../../../CONTRIBUTING.md#development-setup) and
-[Manual browser checks](../../../CONTRIBUTING.md#manual-browser-checks). From the
-repository root, with dependencies installed and a local Herdr server running:
+[Manual browser checks](../../../CONTRIBUTING.md#manual-browser-checks) for app UI
+changes. From the repository root, with dependencies installed and a local Herdr
+server running:
 
 ```bash
 # Run in separate terminals:
@@ -71,7 +75,7 @@ Device emulation establishes layout only; keyboard/IME, Safari, notifications,
 and touch claims require the relevant real browser or device. Report gaps using
 the [manual checklist](../../../CONTRIBUTING.md#manual-browser-checks).
 
-Inspect each capture at full size before upload. Check for private paths,
+Inspect each capture at full size before sharing it. Check for private paths,
 hostnames, URLs, workspace names, authors, prompts, and transcripts. Remove token
 URLs and recapture; never place credentials in scenario files or PR prose.
 
@@ -83,11 +87,11 @@ states, and crop away unrelated content. Keep composition files in the run's
 temporary directory, outside production assets. Preserve enough context to make
 clear what changed. Use an element screenshot when the target bounds are enough;
 use the viewport when a dialog, backdrop, or portaled control is the subject.
-Resolve the base from the target PR. Keep its checkout separate from the working
-changes; never reset or stash the user's checkout to obtain a baseline. Record
-both revisions. Avoid simultaneous terminal capture clients: viewport resizing
-can alter the shared terminal. Reproduce the same demo state sequentially or use
-separate demo sessions. If a baseline cannot be reproduced, supply an explicitly
-labeled after-only shot instead of reconstructing the old UI in HTML.
+Use the target PR's base revision for a PR comparison and the task's starting
+revision for a local comparison. Use a separate checkout for the baseline and
+leave the user's checkout intact. Record both revisions. Reproduce the same demo
+state sequentially or use separate demo sessions to avoid resizing a shared
+terminal. If a baseline cannot be reproduced, supply an explicitly labeled
+after-only shot.
 
 See [VIDEO.md](VIDEO.md) for scripted motion capture and exact idle boundaries.

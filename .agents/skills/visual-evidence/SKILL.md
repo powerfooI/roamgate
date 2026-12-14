@@ -1,19 +1,19 @@
 ---
 
-name: pr-visual-evidence
-description: "Create requested PR visual evidence for Roamgate: a leading screenshot and scripted video for animation, transitions, or multi-step interactions. Use when the user requests PR screenshots, before/after, video evidence, or visual guidance. UI changes alone do not require capture or upload."
+name: visual-evidence
+description: Capture and show the finished Roamgate UI in the final reply for user-visible changes, even without a PR. Also use for requested PR screenshots, before/after comparisons, and scripted interaction videos.
 ---
 
-# Roamgate PR visual evidence
+# Roamgate visual evidence
 
 Adapted for this repository from
 [ghdiff's pr-visual-evidence](https://github.com/GalvinGao/ghdiff/tree/main/.agents/skills/pr-visual-evidence).
 
-Use this repository-local skill when PR visual evidence is requested, including
-an explicit invocation of this skill. Follow
-[the repository PR rules](../../../AGENTS.md#commit--pull-request-guidelines):
-ordinary UI work does not require screenshots. A local capture request does not
-itself request a PR edit or upload.
+Use this skill for user-visible UI changes and explicit requests for visual
+evidence. After implementing and verifying a visible change, capture the finished
+UI from the current checkout and show it in the final reply, even when the task
+has no PR. Follow [the repository PR rules](../../../AGENTS.md#commit--pull-request-guidelines)
+when the user also asks to publish the evidence.
 
 ## Choose the evidence
 
@@ -24,13 +24,14 @@ choose the smallest relevant case:
 | Roamgate change                                                          | Evidence                                                                                          |
 | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
 | Layout, theme, copy, file preview or diff rendering                      | Focused screenshot; labeled before/after when comparison helps.                                   |
-| Dialog, menu, inspector resize, terminal composer or multi-step workflow | Screenshot of the result plus a scripted video of the interaction.                                |
+| Dialog, menu, inspector resize, terminal composer or multi-step workflow | Screenshot of the changed control or the visible result.                                          |
 | Terminal streaming, connection recovery, agent history or Ranger state   | Real Herdr-backed state; preserve relevant loading and reconnect behavior.                        |
 | Mobile layout or keyboard behavior                                       | Narrow viewport capture; real device verification for platform keyboard, IME, and touch behavior. |
 
-Keep evidence on the PR's current revision. Record the commit, any uncommitted
-changes, route, browser, viewport, and scenario with the local artifacts. Do not
-fabricate terminal output, agent messages, task runs, or successful connections.
+Keep evidence on the revision being delivered or reviewed. Record the commit,
+any uncommitted changes, route, browser, viewport, and scenario with the local
+artifacts. Do not fabricate terminal output, agent messages, task runs, or
+successful connections.
 
 ## Capture
 
@@ -39,8 +40,8 @@ readiness checks, and revision comparisons. Capture the real UI and keep enough
 context to understand the change. Match the viewport, demo data, language, and
 theme between compared states. A before/after is one labeled image.
 
-For requested evidence involving animation, transitions, or a multi-step
-interaction, also record a video unless the user requests stills only.
+If the user explicitly requests evidence for animation, transitions, or a
+multi-step interaction, also record a video unless they request stills only.
 Show only the relevant actions, with exactly 1 second idle
 before the first action and exactly 1 second idle after the last action's
 visible result has settled. Preserve the complete motion. Run the interaction in
@@ -51,7 +52,16 @@ verification. Browser recordings supplement the
 [required validation](../../../CONTRIBUTING.md#validation); report the actual
 checks run and include `bun run build:web` for frontend changes.
 
-## Attach
+## Show in the final reply
+
+Embed at least one screenshot of the finished UI using Markdown image syntax
+with an absolute local path, for example
+`![Workspace menu on desktop](/absolute/path/to/workspace-menu.png)`.
+Briefly identify the changed state shown. Keep any embedded capture available
+for the user to open after the reply. If capture is blocked, report the specific
+blocker and any browser verification you completed.
+
+## Attach to a PR
 
 When the task includes publishing evidence, inspect the target PR's current
 body and preserve its summary, verification, issue links, and existing evidence.
@@ -74,9 +84,7 @@ gh pr create --base main --head "$head_branch" --title "$pr_title" \
   --body-file "$capture_work/pr-body.md" --attach "$capture_work/pr-shot.png"
 ```
 
-Keep capture files and PR drafts in a unique directory per run. After verifying
-the uploaded attachments, remove only that run's directory when its local
-evidence is no longer needed.
+Keep capture files and PR drafts in a unique directory per run.
 
 Set `head_branch` and `pr_title` from the actual task. For video, follow
 [VIDEO.md](VIDEO.md#attach). Do not create a PR merely to exercise this skill.
@@ -85,7 +93,7 @@ Existing PR, when replacing its previous leading evidence image (the helper
 replaces any first-line Markdown image or single-line HTML image):
 
 ```bash
-.agents/skills/pr-visual-evidence/scripts/pr-attach-image.sh \
+.agents/skills/visual-evidence/scripts/pr-attach-image.sh \
   --pr "$pr_number" --image "$capture_work/pr-shot.png" \
   --alt "Roamgate: describe the visible change"
 ```
@@ -99,11 +107,12 @@ inspect the printed PR URL and body before retrying to avoid duplicate PRs.
 
 ## Before handing back
 
-- For a published result, link the PR and verify its attachments. Otherwise,
-  return local artifact paths and state what has not been uploaded.
-- Watch the exported video and verify its one-second idle boundaries and actions.
+- For a published result, link the PR and verify its attachments.
+- If you recorded a video, watch the export and verify its one-second idle
+  boundaries and actions.
 - Report validation actually performed and any missing device/backend coverage.
 - Keep captures, raw recordings, and temporary pages outside the repository;
   do not commit evidence just for PR review or change app dependencies for it.
-- Stop only servers started for this capture. Retain local evidence until
-  reviewed or verified online, then remove only this run's temporary directory.
+- Stop only servers started for this capture. Remove this run's temporary files
+  once they are no longer needed, keeping any artifacts referenced in the final
+  reply.

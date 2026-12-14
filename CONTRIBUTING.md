@@ -132,9 +132,8 @@ navigation. Never commit generated output. **Deploy Pages** runs on pushes to
 ## Pull Requests
 
 Use focused, imperative commits. PR descriptions cover behavior, verification,
-and compatibility impact. Screenshots are not required for UI changes unless
-requested; never commit them just for review. Keep generated assets and binaries
-out of Git.
+and compatibility impact. Attach screenshots to a PR when requested. Keep
+screenshots taken for review, generated assets, and binaries out of Git.
 
 Unlabeled PRs are labeled automatically (`documentation`, `dependencies`, `bug`,
 or `enhancement`); correct the label before merging if needed. Contributions are

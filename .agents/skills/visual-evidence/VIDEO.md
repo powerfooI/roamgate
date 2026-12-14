@@ -41,7 +41,7 @@ printf '{"private":true}\n' > "$capture_work/package.json"
 # Write the scenario module to "$capture_work/scenario.mjs" before running it.
 raw_video=$(
   cd "$capture_work" || exit 1
-  node "$repo_root/.agents/skills/pr-visual-evidence/scripts/record-interaction.mjs" \
+  node "$repo_root/.agents/skills/visual-evidence/scripts/record-interaction.mjs" \
     "$capture_work/scenario.mjs" "$capture_work"
 )
 recording_dir=$(dirname "$raw_video")
@@ -87,7 +87,7 @@ inside these boundaries: the helper holds each boundary frame for exactly 30
 frames, giving exactly 1 second idle on each side at 30 fps.
 
 ```bash
-python3 "$repo_root/.agents/skills/pr-visual-evidence/scripts/finish-video.py" \
+python3 "$repo_root/.agents/skills/visual-evidence/scripts/finish-video.py" \
   "$raw_video" "$recording_dir/evidence.mp4" \
   --start-frame 90 --end-frame 210
 ```
