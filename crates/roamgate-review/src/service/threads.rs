@@ -45,6 +45,15 @@ fn line_rev(target: &ReviewSession, anchor: &ReviewAnchor) -> Option<String> {
     }
 }
 
+/// The side's sha of a merge request's review state (`mr:BASE:START:HEAD`):
+/// its base on the old side, its head on the new.
+fn mr_rev(state: &str, old: bool) -> Option<String> {
+    let mut shas = state.strip_prefix("mr:")?.split(':');
+    let (base, _start, head) = (shas.next()?, shas.next()?, shas.next()?);
+    let rev = if old { base } else { head };
+    is_sha(rev).then(|| rev.to_owned())
+}
+
 /// A commit's full or abbreviated sha.
 fn is_sha(rev: &str) -> bool {
     (7..=64).contains(&rev.len()) && rev.bytes().all(|b| b.is_ascii_hexdigit())
@@ -203,8 +212,12 @@ impl ReviewService {
         if anchor.text.as_deref().is_some_and(|text| !text.is_empty()) || anchor.render.is_some() {
             return thread;
         }
-        let Some(rev) = line_rev(target, anchor) else {
-            return thread;
+        let rev = match line_rev(target, anchor) {
+            Some(rev) => rev,
+            None => match self.mr_line_rev(target, anchor).await {
+                Some(rev) => rev,
+                None => return thread,
+            },
         };
         let Some(load) = self.0.host.load_file(target, rev, path.to_owned()) else {
             return thread;
@@ -235,6 +248,21 @@ impl ReviewService {
             inner.publish_session(&state, &session);
         }
         live
+    }
+
+    /// A merge request's line with no commit of its own: read at the
+    /// request's head (new side) or base (old side), as last read from
+    /// the forge (the host's review state, `mr:BASE:START:HEAD`).
+    async fn mr_line_rev(&self, target: &ReviewSession, anchor: &ReviewAnchor) -> Option<String> {
+        if !matches!(target.target, ReviewTarget::Mr { .. }) {
+            return None;
+        }
+        let load = self.0.host.load_state(target)?;
+        let read = tokio::time::timeout(LINE_TEXT_WAIT, self.read_checkout(target, load)).await;
+        let Ok(Ok(state)) = read else {
+            return None;
+        };
+        mr_rev(&state, anchor.side.as_deref() == Some("old"))
     }
 
     pub(crate) fn session_of(&self, params: &Value) -> ReviewResult<ReviewSession> {
@@ -1057,5 +1085,21 @@ impl ReviewService {
         target.agent.session_id = Some(session_id);
         let target = target.clone();
         inner.save_session(&target);
+    }
+}
+
+#[cfg(test)]
+mod line_text_tests {
+    use super::mr_rev;
+
+    #[test]
+    fn a_merge_requests_line_is_read_at_its_head_or_base() {
+        let (base, start, head) = ("b".repeat(40), "5".repeat(40), "a".repeat(40));
+        let state = format!("mr:{base}:{start}:{head}");
+        assert_eq!(mr_rev(&state, false), Some(head));
+        assert_eq!(mr_rev(&state, true), Some(base));
+        // Never read: no state, no line.
+        assert_eq!(mr_rev("", false), None);
+        assert_eq!(mr_rev("mr:x:y:z", false), None);
     }
 }
