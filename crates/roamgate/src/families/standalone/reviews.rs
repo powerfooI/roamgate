@@ -15,11 +15,12 @@ use roamgate_channel::protocol::RpcError;
 use roamgate_conversation::pane_child::{Form, parse_holder_status};
 use roamgate_conversation::suspended::{parse_holder_shell, parse_suspended_spec};
 use roamgate_forge::review::gitlab::{
-    read_commit_diff, read_merge_request, read_merge_request_commits, read_merge_request_diff,
-    read_raw_file,
+    read_commit_diff, read_merge_request_commits, read_merge_request_diff,
+    read_merge_request_shared, read_raw_file,
 };
 use roamgate_forge::review::{ForgeContext, MergeRequestForge};
 use roamgate_git::review::Target;
+use roamgate_git::review_fetch::{RequestRef, fetch_request_commits};
 use roamgate_git::review_files::{FileRequest, SummaryOf, read_review_files, read_review_summary};
 use roamgate_git::review_patch::{
     read_default_base, read_review_commit_patch, read_review_commits, read_review_file,
@@ -877,12 +878,94 @@ fn glab_context(layer: &Arc<Layer>, lease: &Lease, root: &str) -> ForgeContext {
 }
 
 /// A merge request's commit not in the checkout: the forge's diff, whole.
+/// How long a request whose commits could not be fetched is not tried
+/// again (no remote for its project, a failed fetch): the forge's API is
+/// read meanwhile.
+const FETCH_RETRY: Duration = Duration::from_secs(5 * 60);
+
+/// How long a read waits on the fetch of its request's commits before the
+/// forge's API answers it instead (about what that API takes).
+const FETCH_WAIT: Duration = Duration::from_secs(3);
+
+/// One fetch per checkout and request at a time; the failed ones, by when.
+static FETCHES: LazyLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+static FETCH_FAILED: LazyLock<Mutex<HashMap<String, std::time::Instant>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// Reads a merge request's (or pull request's) changes from its review's
+/// checkout. When the checkout lacks its commits, its head ref is fetched
+/// from the checkout's remote for its project (review_fetch.rs) and the
+/// read tried again: Git reads in milliseconds what the forge's API takes
+/// seconds to send. Err when they still cannot be read there, for the
+/// forge's API to answer.
+async fn read_with_request_commits<T, F, Fut>(
+    git: &GitContext,
+    root: &str,
+    url: &str,
+    shas: &[&str],
+    read: F,
+) -> Result<T, GitError>
+where
+    F: Fn() -> Fut,
+    Fut: std::future::Future<Output = Result<T, GitError>>,
+{
+    let first = read().await;
+    if first.is_ok() || shas.iter().any(|sha| sha.is_empty()) {
+        return first;
+    }
+    let Some(reference) = roamgate_review::parse::parse_merge_request_url(url) else {
+        return first;
+    };
+    let shas: Vec<String> = shas.iter().map(|sha| (*sha).to_owned()).collect();
+    let request = if roamgate_review::parse::is_github_pull_url(url) {
+        RequestRef::github(&reference.host, &reference.project, reference.iid, shas)
+    } else {
+        RequestRef::gitlab(&reference.host, &reference.project, reference.iid, shas)
+    };
+    let key = format!("{root}\n{url}\n{}", request.shas.join(" "));
+    if FETCH_FAILED
+        .lock()
+        .unwrap()
+        .get(&key)
+        .is_some_and(|at| at.elapsed() < FETCH_RETRY)
+    {
+        return first;
+    }
+    let lock = FETCHES
+        .lock()
+        .unwrap()
+        .entry(format!("{root}\n{url}"))
+        .or_default()
+        .clone();
+    // The fetch goes on by itself: one slower than the forge's own answer
+    // leaves this read to the forge, and the commits there for the next.
+    let (git_owned, root_owned, url_owned) = (git.clone(), root.to_owned(), url.to_owned());
+    let fetch = tokio::spawn(async move {
+        let fetched = {
+            let _one = lock.lock().await;
+            fetch_request_commits(&git_owned, &root_owned, &request).await
+        };
+        if let Err(error) = &fetched {
+            tracing::debug!(url = url_owned, error = %error, "review: request commits not fetched");
+            let mut failed = FETCH_FAILED.lock().unwrap();
+            failed.retain(|_, at| at.elapsed() < FETCH_RETRY);
+            failed.insert(key, std::time::Instant::now());
+        }
+        fetched.is_ok()
+    });
+    match tokio::time::timeout(FETCH_WAIT, fetch).await {
+        Ok(Ok(true)) => read().await,
+        _ => first,
+    }
+}
+
 async fn forge_commit_diff(
     context: &ForgeContext,
     url: &str,
     commit: &str,
 ) -> Result<Value, RpcError> {
-    let mr = read_merge_request(context, url)
+    let mr = read_merge_request_shared(context, url)
         .await
         .map_err(RpcError::new)?;
     let listed = read_merge_request_commits(context, &mr)
@@ -939,10 +1022,15 @@ async fn host(layer: &Arc<Layer>, cx: &FamilyContext, args: &Value) -> Result<Va
                 return Ok(json!([]));
             };
             let context = glab_context(layer, &lease, &root);
-            let mr = read_merge_request(&context, &url)
+            let mr = read_merge_request_shared(&context, &url)
                 .await
                 .map_err(RpcError::new)?;
-            match read_review_commits(&git, &root, &mr.base_sha, &mr.head_sha).await {
+            let local =
+                read_with_request_commits(&git, &root, &url, &[&mr.base_sha, &mr.head_sha], || {
+                    read_review_commits(&git, &root, &mr.base_sha, &mr.head_sha)
+                })
+                .await;
+            match local {
                 Ok(commits) => to_json(commits),
                 Err(_) => to_json(
                     read_merge_request_commits(&context, &mr)
@@ -966,9 +1054,17 @@ async fn host(layer: &Arc<Layer>, cx: &FamilyContext, args: &Value) -> Result<Va
             let lease = runtime_of(layer, &session_connection)?;
             let git = git_of(&session_connection)?;
             if let Some(commit) = commit {
-                return match read_review_summary(&git, &root, &SummaryOf::Commit(commit.clone()))
-                    .await
-                {
+                let of = SummaryOf::Commit(commit.clone());
+                let local = match mr_url(&raw) {
+                    Some(url) => {
+                        read_with_request_commits(&git, &root, &url, &[&commit], || {
+                            read_review_summary(&git, &root, &of)
+                        })
+                        .await
+                    }
+                    None => read_review_summary(&git, &root, &of).await,
+                };
+                return match local {
                     Ok(summary) => to_json(summary),
                     Err(error) => match mr_url(&raw) {
                         Some(url) => {
@@ -989,11 +1085,16 @@ async fn host(layer: &Arc<Layer>, cx: &FamilyContext, args: &Value) -> Result<Va
             // A merge request: its files from the checkout when it has its
             // commits, else the forge's whole diff.
             let context = glab_context(layer, &lease, &root);
-            let mr = read_merge_request(&context, &url)
+            let mr = read_merge_request_shared(&context, &url)
                 .await
                 .map_err(RpcError::new)?;
-            let range = Target::range(&mr.base_sha, &mr.head_sha);
-            match read_review_summary(&git, &root, &SummaryOf::Target(range)).await {
+            let of = SummaryOf::Target(Target::range(&mr.base_sha, &mr.head_sha));
+            let local =
+                read_with_request_commits(&git, &root, &url, &[&mr.base_sha, &mr.head_sha], || {
+                    read_review_summary(&git, &root, &of)
+                })
+                .await;
+            match local {
                 Ok(summary) => to_json(summary),
                 Err(_) => to_json(
                     read_merge_request_diff(&context, &mr)
@@ -1035,7 +1136,16 @@ async fn host(layer: &Arc<Layer>, cx: &FamilyContext, args: &Value) -> Result<Va
                 .filter(|paths| paths.is_array())
                 .and_then(|paths| serde_json::from_value(paths.clone()).ok());
             if let Some(commit) = commit {
-                return match read_review_commit_patch(&git, &root, &commit).await {
+                let local = match mr_url(&raw) {
+                    Some(url) => {
+                        read_with_request_commits(&git, &root, &url, &[&commit], || {
+                            read_review_commit_patch(&git, &root, &commit)
+                        })
+                        .await
+                    }
+                    None => read_review_commit_patch(&git, &root, &commit).await,
+                };
+                return match local {
                     Ok(diff) => to_json(diff),
                     Err(error) => match mr_url(&raw) {
                         Some(url) => {
@@ -1056,11 +1166,16 @@ async fn host(layer: &Arc<Layer>, cx: &FamilyContext, args: &Value) -> Result<Va
             // A merge request: its commits diffed locally when the
             // checkout has them (one host command), else the forge's diff.
             let context = glab_context(layer, &lease, &root);
-            let mr = read_merge_request(&context, &url)
+            let mr = read_merge_request_shared(&context, &url)
                 .await
                 .map_err(RpcError::new)?;
             let range = Target::range(&mr.base_sha, &mr.head_sha);
-            match read_review_patch(&git, &root, &range, paths.as_deref()).await {
+            let local =
+                read_with_request_commits(&git, &root, &url, &[&mr.base_sha, &mr.head_sha], || {
+                    read_review_patch(&git, &root, &range, paths.as_deref())
+                })
+                .await;
+            match local {
                 Ok(mut diff) => {
                     diff.base_sha = Some(mr.base_sha.clone());
                     diff.head_sha = Some(mr.head_sha.clone());
@@ -1112,7 +1227,7 @@ async fn host(layer: &Arc<Layer>, cx: &FamilyContext, args: &Value) -> Result<Va
                         return Err(git_error(error));
                     };
                     let context = glab_context(layer, &lease, &root);
-                    let mr = read_merge_request(&context, &url)
+                    let mr = read_merge_request_shared(&context, &url)
                         .await
                         .map_err(RpcError::new)?;
                     Ok(json!(

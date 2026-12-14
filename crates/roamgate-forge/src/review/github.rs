@@ -42,6 +42,8 @@ pub struct GhOptions {
     pub paginate: bool,
     pub fields: Vec<Field>,
     pub kind: Option<&'static str>,
+    /// Share an identical read's answer this long.
+    pub reuse_ms: Option<i64>,
 }
 
 /// `gh api` on the checkout's host, as JSON; lists paginated.
@@ -82,6 +84,7 @@ pub async fn gh_api(
             }
         }),
         conditional: method == "GET" && !options.paginate,
+        reuse_ms: if read { options.reuse_ms } else { None },
         ..ForgeCall::default()
     };
     let spawn_context = context.clone();
@@ -181,14 +184,19 @@ fn list(value: Option<&Value>) -> &[Value] {
 pub async fn read_pull_request(
     context: &ForgeContext,
     url: &str,
+    reuse_ms: Option<i64>,
 ) -> Result<MergeRequestInfo, String> {
     let reference =
         parse_github_pull_url(url).ok_or_else(|| "not a GitHub pull request URL".to_owned())?;
-    let pr = read(
+    let pr = gh_api(
         context,
         &reference.host,
+        "GET",
         &pull_path(&reference.project, reference.iid),
-        false,
+        GhOptions {
+            reuse_ms,
+            ..GhOptions::default()
+        },
     )
     .await?;
     let head_sha = text(at(&pr, &["head", "sha"]));
@@ -565,6 +573,7 @@ async fn graphql(
             paginate: false,
             fields,
             kind: Some(kind),
+            reuse_ms: None,
         },
     )
     .await?;
