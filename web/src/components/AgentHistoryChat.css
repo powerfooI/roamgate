@@ -70,20 +70,22 @@
 .agent-history-chat-bubble {
   min-width: 0;
   max-width: 100%;
-  padding: 8px 11px;
+  padding: 9px 13px;
   color: var(--text);
   font-size: 12px;
   line-height: 1.5;
   overflow-wrap: anywhere;
-  background: var(--input-bg);
-  border: 1px solid var(--border-soft);
-  border-radius: 12px 12px 12px 4px;
+  background: var(--chat-agent-bg);
+  border: 1px solid var(--chat-agent-border);
+  border-radius: 16px 16px 16px 6px;
 }
 
+/* The user's words: on the right, filled with the accent (tokens.css). */
 .agent-history-chat-message.is-user .agent-history-chat-bubble {
-  background: var(--accent-soft);
-  border-color: color-mix(in srgb, var(--accent) 28%, transparent);
-  border-radius: 12px 12px 4px 12px;
+  color: var(--chat-user-text);
+  background: var(--chat-user-bg);
+  border-color: var(--chat-user-border);
+  border-radius: 16px 16px 6px 16px;
 }
 
 .agent-history-chat-message.is-error .agent-history-chat-bubble {
@@ -211,7 +213,8 @@
   overflow-wrap: anywhere;
 }
 
-.agent-history-chat-meta .agent-history-chat-rewind[aria-expanded="true"] {
+.agent-history-chat-meta .agent-history-chat-rewind[aria-expanded="true"],
+.agent-history-chat-meta .agent-history-chat-react[aria-expanded="true"] {
   opacity: 1;
 }
 

@@ -1,0 +1,197 @@
+name: "a reaction on a message is kept with the session, shown to every browser, and told to claude with the next message only"
+family: agent_chat
+# Conversation mode's pane holder is typed into the pane's POSIX shell (sh,
+# bash, zsh or fish, with job control), which a Windows pane does not have.
+# The reaction store is the parity of conversation-reactions/<session>.json.
+platforms: [linux, macos]
+server:
+  env: { SHELL: /bin/sh }
+  herdr:
+    workspaces: [{ workspace_id: w1, label: work }]
+    panes: [{ pane_id: p1, workspace_id: w1, cwd: "${ROOT}/work" }]
+    agents:
+      - pane_id: p1
+        agent: claude
+        agent_status: idle
+        cwd: "${ROOT}/work"
+        agent_session:
+          {
+            source: claude,
+            agent: claude,
+            kind: id,
+            value: 11111111-2222-4333-8444-555555555555,
+          }
+    terminals:
+      p1: { args: [--model, opus] }
+  files:
+    "${ROOT}/work/.keep": ""
+    .claude/projects/-work/11111111-2222-4333-8444-555555555555.jsonl:
+      jsonl:
+        - {
+            type: user,
+            uuid: u1,
+            timestamp: "2025-12-31T23:59:00.000Z",
+            sessionId: 11111111-2222-4333-8444-555555555555,
+            cwd: /work,
+            message: { role: user, content: hello },
+          }
+        - {
+            type: assistant,
+            uuid: a1,
+            timestamp: "2025-12-31T23:59:01.000Z",
+            sessionId: 11111111-2222-4333-8444-555555555555,
+            cwd: /work,
+            message:
+              {
+                id: msg_0,
+                role: assistant,
+                model: claude-opus,
+                content: [{ type: text, text: Hi there }],
+              },
+          }
+  fakes:
+    claude:
+      default_turn:
+        - { $echo_user: true }
+        - {
+            type: system,
+            subtype: init,
+            session_id: "{{session_id}}",
+            cwd: /work,
+            model: claude-opus,
+          }
+        - {
+            type: assistant,
+            message:
+              {
+                id: msg_n,
+                role: assistant,
+                model: claude-opus,
+                content: [{ type: text, text: "Done: {{user_text}}" }],
+              },
+          }
+        - {
+            type: result,
+            subtype: success,
+            is_error: false,
+            result: "Done: {{user_text}}",
+            session_id: "{{session_id}}",
+          }
+steps:
+  - login: {}
+  - connect: {}
+  - expect_log:
+      { contains: "agent socket listening key=@local", within_ms: 10000 }
+  - call: agent_chat.handover
+    id: handover
+    no_wait: true
+    params: { pane_id: p1, to: conversation }
+  - await: handover
+    advance_every: 200
+    within_ms: 30000
+    reply: { ok: true, owner: conversation }
+  - call: agent_chat.subscribe
+    params: { pane_id: p1 }
+  # A reaction on the agent's message: every browser is told.
+  - call: agent_chat.react
+    params:
+      {
+        pane_id: p1,
+        entry_id: a1,
+        emoji: "👍",
+        on: true,
+        role: assistant,
+        preview: Hi there,
+      }
+    reply: { reactions: [{ entry_id: a1, emoji: "👍" }], $exact: true }
+  - expect_push: "event:agent_chat.reactions"
+    within_ms: 5000
+    message:
+      {
+        data:
+          {
+            session_id: 11111111-2222-4333-8444-555555555555,
+            reactions: [{ entry_id: a1, emoji: "👍" }],
+          },
+      }
+  # One on the user's own message, taken back before the next message: the
+  # agent never hears of it.
+  - call: agent_chat.react
+    params:
+      {
+        pane_id: p1,
+        entry_id: u1,
+        emoji: "❤️",
+        on: true,
+        role: user,
+        preview: hello,
+      }
+    reply:
+      {
+        reactions:
+          [{ entry_id: a1, emoji: "👍" }, { entry_id: u1, emoji: "❤️" }],
+      }
+  - call: agent_chat.react
+    params: { pane_id: p1, entry_id: u1, emoji: "❤️", on: false }
+    reply: { reactions: [{ entry_id: a1, emoji: "👍" }], $exact: true }
+  # A reload reads them with the state.
+  - call: agent_chat.state
+    params: { pane_id: p1 }
+    reply: { reactions: [{ entry_id: a1, emoji: "👍" }] }
+  - call: agent_chat.react
+    params: { pane_id: p1, entry_id: a1, emoji: not an emoji }
+    error: { message: emoji is required }
+  # The next message carries it, before the user's words; the chat reads
+  # the block as a notice (shared/injectedMessage.ts).
+  - call: agent_chat.send
+    params: { pane_id: p1, text: thanks }
+    within_ms: 20000
+  - expect_pushes:
+      - {
+          push: "event:agent_chat.user",
+          message:
+            {
+              data:
+                {
+                  text: "{{re:^<roamgate-reactions count=\"1\">[^❤]*</roamgate-reactions>\nthanks$}}",
+                },
+            },
+        }
+      - {
+          push: "event:agent_chat.block_stop",
+          message:
+            {
+              data:
+                {
+                  text: "{{re:^Done: <roamgate-reactions count=\"1\">[^❤]*- 👍 on your message: \"Hi there\"\n</roamgate-reactions>[^❤]*thanks$}}",
+                },
+            },
+        }
+      - {
+          push: "event:agent_chat.result",
+          message: { data: { subtype: success } },
+        }
+  # Told once: the message after has none.
+  - call: agent_chat.send
+    params: { pane_id: p1, text: again }
+    within_ms: 20000
+  - expect_pushes:
+      - {
+          push: "event:agent_chat.block_stop",
+          message: { data: { text: "{{re:^Done: again$}}" } },
+        }
+      - {
+          push: "event:agent_chat.result",
+          message: { data: { subtype: success } },
+        }
+  # Still shown on the message.
+  - call: agent_chat.state
+    params: { pane_id: p1 }
+    reply: { reactions: [{ entry_id: a1, emoji: "👍" }] }
+contract_exceptions:
+  - {
+      surface: rpc.request,
+      name: agent_chat.react,
+      kind: mismatch,
+      reason: "an emoji that is a word, refused on purpose",
+    }

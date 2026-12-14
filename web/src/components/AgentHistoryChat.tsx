@@ -27,6 +27,7 @@ import {
   RotateCw,
   Pencil,
   RotateCcw,
+  SmilePlus,
   Square,
   Volume2,
   Mic,
@@ -35,6 +36,12 @@ import {
 } from "lucide-react";
 import { useChatSpeech } from "../useChatSpeech";
 import { ChatMessageWorkButton } from "./ChatWork";
+import { canReactTo } from "../chatReactions";
+import {
+  MessageReactions,
+  ReactionPicker,
+  useLongPress,
+} from "./ChatReactions";
 import { copyTextWithFeedback } from "../copyText";
 import { heardAs, parseVoiceMessage } from "../voiceChat";
 import {
@@ -143,9 +150,15 @@ type BubbleProps = {
   onSendAgain?: (text: string) => Promise<unknown> | void;
   /** Puts one of them back in the message box. */
   onEditAgain?: (text: string) => void;
+  /** The user's reactions to this message, oldest first. */
+  reactions?: readonly string[];
+  /** Puts an emoji on it (`on`) or takes it back. */
+  onReact?: (entry: HistoryEntry, emoji: string, on: boolean) => void;
   imageUrl?: (path: string) => string;
   sentImageUrl?: SentImageUrl;
 };
+
+const NO_REACTIONS: readonly string[] = [];
 // Not its sequence either: a window that slides by one message renumbers
 // every bubble, so the list sets data-sequence on the bubbles itself
 // (AgentHistoryChat) and a bubble that only moved is not drawn again.
@@ -167,6 +180,9 @@ function sameBubble(a: BubbleProps, b: BubbleProps): boolean {
     a.onRewindCheck === b.onRewindCheck &&
     a.onSendAgain === b.onSendAgain &&
     a.onEditAgain === b.onEditAgain &&
+    a.onReact === b.onReact &&
+    (a.reactions ?? NO_REACTIONS).join(" ") ===
+      (b.reactions ?? NO_REACTIONS).join(" ") &&
     (x === y ||
       (x.id === y.id &&
         x.text === y.text &&
@@ -205,10 +221,17 @@ const ChatBubble = memo(function ChatBubble({
   onRewindCheck,
   onSendAgain,
   onEditAgain,
+  reactions = NO_REACTIONS,
+  onReact,
   imageUrl,
   sentImageUrl,
 }: BubbleProps) {
   useRenderTrace("ChatBubble");
+  const [reacting, setReacting] = useState(false);
+  const reactable = !!onReact && canReactTo(entry);
+  const longPress = useLongPress(
+    reactable ? () => setReacting(true) : undefined,
+  );
   // In a chat with threads, Claude's messages are in parts one comments on.
   const parts = useChatParts(entry);
   const [showHeard, setShowHeard] = useState(false);
@@ -360,7 +383,7 @@ const ChatBubble = memo(function ChatBubble({
             : "";
   return (
     <article
-      className={`agent-history-chat-message ${tone} ${highlighted ? "is-minimap-target" : ""}${entry.queued ? " is-queued" : ""}`}
+      className={`agent-history-chat-message ${tone} ${highlighted ? "is-minimap-target" : ""}${entry.queued ? " is-queued" : ""}${reacting ? " is-reacting" : ""}`}
       data-sequence={sequence}
       data-bubble-id={entry.id}
       data-entry-id={entry.id}
@@ -372,7 +395,7 @@ const ChatBubble = memo(function ChatBubble({
           : undefined
       }
     >
-      <div className="agent-history-chat-bubble">
+      <div className="agent-history-chat-bubble" {...longPress}>
         {spoken?.voice ? (
           <span
             className="agent-history-chat-voice"
@@ -469,6 +492,12 @@ const ChatBubble = memo(function ChatBubble({
           </button>
         ) : null}
       </div>
+      <MessageReactions
+        emojis={reactions}
+        onRemove={
+          reactable ? (emoji) => onReact?.(entry, emoji, false) : undefined
+        }
+      />
       <div className="agent-history-chat-meta">
         {entry.queued ? (
           <span
@@ -516,6 +545,18 @@ const ChatBubble = memo(function ChatBubble({
         >
           <Copy size={12} />
         </button>
+        {reactable ? (
+          <button
+            type="button"
+            className="agent-history-copy agent-history-chat-react"
+            aria-expanded={reacting}
+            aria-label="React to this message"
+            title="React (or keep a finger on the message)"
+            onClick={() => setReacting((open) => !open)}
+          >
+            <SmilePlus size={12} aria-hidden="true" />
+          </button>
+        ) : null}
         {entry.kind === "message" && !entry.queued ? (
           <ChatMessageWorkButton
             text={entry.text}
@@ -565,6 +606,13 @@ const ChatBubble = memo(function ChatBubble({
           </span>
         ) : null}
       </div>
+      {reacting && reactable ? (
+        <ReactionPicker
+          chosen={reactions}
+          onPick={(emoji, on) => onReact?.(entry, emoji, on)}
+          onClose={() => setReacting(false)}
+        />
+      ) : null}
       {rewinding && onRewind ? (
         <div
           className="agent-history-chat-rewind-menu"
@@ -2014,6 +2062,8 @@ export const AgentHistoryChat = memo(function AgentHistoryChat({
   onRewindCheck,
   onSendAgain,
   onEditAgain,
+  reactions,
+  onReact,
   imageUrl,
   sentImageUrl,
   cutOff = null,
@@ -2063,6 +2113,10 @@ export const AgentHistoryChat = memo(function AgentHistoryChat({
   onSendAgain?: (text: string) => Promise<unknown> | void;
   /** Puts a message of the user's a rewind cut back in the box. */
   onEditAgain?: (text: string) => void;
+  /** The user's reactions to the messages, by entry id. */
+  reactions?: ReadonlyMap<string, readonly string[]>;
+  /** Puts an emoji on a message (`on`) or takes it back; none: no reactions. */
+  onReact?: (entry: HistoryEntry, emoji: string, on: boolean) => void;
   /** Where an image the user uploaded loads from; none shows the path. */
   imageUrl?: (path: string) => string;
   /** Where an image sent inline in a message loads from. */
@@ -2110,6 +2164,7 @@ export const AgentHistoryChat = memo(function AgentHistoryChat({
     onRewindCheck,
     onSendAgain,
     onEditAgain,
+    onReact,
     onOpenTask,
     onBackground,
     speech,
@@ -2122,6 +2177,7 @@ export const AgentHistoryChat = memo(function AgentHistoryChat({
     onRewindCheck,
     onSendAgain,
     onEditAgain,
+    onReact,
     onOpenTask,
     onBackground,
     speech,
@@ -2141,6 +2197,8 @@ export const AgentHistoryChat = memo(function AgentHistoryChat({
           : Promise.reject(new Error("rewind is not available")),
       onSendAgain: (text: string) => latest.current.onSendAgain?.(text),
       onEditAgain: (text: string) => latest.current.onEditAgain?.(text),
+      onReact: (entry: HistoryEntry, emoji: string, on: boolean) =>
+        latest.current.onReact?.(entry, emoji, on),
       onOpenTask: (id: string) => latest.current.onOpenTask?.(id),
       onBackground: (id: string) => latest.current.onBackground?.(id),
       toggleSpeech: (messageId: string, markdown: string) =>
@@ -2551,6 +2609,8 @@ export const AgentHistoryChat = memo(function AgentHistoryChat({
               onRewindCheck={onRewindCheck ? stable.onRewindCheck : undefined}
               onSendAgain={onSendAgain ? stable.onSendAgain : undefined}
               onEditAgain={onEditAgain ? stable.onEditAgain : undefined}
+              reactions={reactions?.get(item.entry.id)}
+              onReact={onReact ? stable.onReact : undefined}
               imageUrl={imageUrl}
               sentImageUrl={sentImageUrl}
             />

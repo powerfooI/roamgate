@@ -320,6 +320,27 @@
           }
         }
       ]
+    },
+    {
+      "name": "the reactions told to the agent with a message read as a notice, the message as the user's",
+      "calls": [
+        {
+          "fn": "injectedMessage.parseInjectedMessage",
+          "args": [
+            "<roamgate-reactions count=\"2\">\nThe user reacted in Roamgate to messages of this conversation:\n- 👍 on your message: \"Fixed the flaky test\"\n- ❤️ on their own message: \"Thanks\"\n</roamgate-reactions>\nNow ship it"
+          ],
+          "result": {
+            "notices": [
+              {
+                "kind": "reactions",
+                "label": "Reactions told to the agent: 👍 ❤️",
+                "body": "👍 on your message: \"Fixed the flaky test\"\n❤️ on their own message: \"Thanks\""
+              }
+            ],
+            "rest": "Now ship it"
+          }
+        }
+      ]
     }
   ]
 }

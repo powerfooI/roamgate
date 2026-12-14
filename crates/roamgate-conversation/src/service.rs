@@ -231,6 +231,9 @@ pub struct ServiceOptions {
     pub suspended_file: Option<PathBuf>,
     /// Directory for durable cross-agent work session files; None keeps them in memory.
     pub continuity_dir: Option<PathBuf>,
+    /// Directory of the user's reactions to messages, per session
+    /// (`reactions.rs`); None keeps them in memory.
+    pub reactions_dir: Option<PathBuf>,
     pub data: Option<DataContext>,
     pub suspended_watch_ms: u64,
     pub recover_wait_ms: u64,
@@ -362,6 +365,7 @@ impl ServiceOptions {
             on_owned_status: None,
             suspended_file: None,
             continuity_dir: None,
+            reactions_dir: None,
             data: None,
             suspended_watch_ms: 30_000,
             recover_wait_ms: 15_000,
@@ -419,6 +423,7 @@ pub(crate) struct Inner {
     known: Mutex<HashMap<String, (String, String)>>,
     pub(crate) aux: auxiliary::AuxState,
     pub(crate) continuity: crate::continuity::WorkSessionStore,
+    pub(crate) reactions: crate::reactions::ReactionStore,
     pub(crate) continuity_rt: continuity::ContinuityRuntime,
     pub(crate) holder_side: holders::HolderSideState,
     pub(crate) recovery: recover::RecoveryState,
@@ -868,6 +873,33 @@ impl Inner {
         })
     }
 
+    /// What the browsers are shown of a session's reactions.
+    fn reactions_shown(&self, session: &str) -> Vec<Value> {
+        self.reactions
+            .list(session)
+            .iter()
+            .map(crate::reactions::Reaction::shown)
+            .collect()
+    }
+
+    /// The reactions the pane's agent was not told yet, as the block before
+    /// its next message; told once that message is written.
+    fn reactions_prelude(&self, pane_id: &str) -> Option<crate::session::Prelude> {
+        let lease = self.lease(pane_id)?;
+        let session = lease_str(&lease, "session_id")?.to_owned();
+        let pending = self.reactions.pending(&session);
+        let note = crate::reactions::note(&pending)?;
+        let me = self.me.clone();
+        Some(crate::session::Prelude {
+            texts: vec![note],
+            commit: Box::new(move || {
+                if let Some(me) = me.upgrade() {
+                    me.reactions.delivered(&session, &pending);
+                }
+            }),
+        })
+    }
+
     fn set_model_notice(&self, pane_id: &str, notice: Option<Obj>) {
         if self.closed() {
             return;
@@ -1147,6 +1179,13 @@ impl Inner {
                 me.upgrade().and_then(|me| me.take_shells(&pane))
             }));
         }
+        {
+            let me = me.clone();
+            let pane = pane.clone();
+            options.reactions = Some(Arc::new(move || {
+                me.upgrade().and_then(|me| me.reactions_prelude(&pane))
+            }));
+        }
         if let Some(read) = &self.options.read_transcript {
             let read = read.clone();
             let pane = pane.clone();
@@ -1374,6 +1413,19 @@ impl Inner {
             && let Some(notice) = self.model_notices.lock().unwrap().get(pane_id)
         {
             state.insert("model_notice".into(), Value::Object(notice.clone()));
+        }
+        if lease
+            .as_ref()
+            .is_some_and(|lease| lease_str(lease, "phase") == Some("conversation"))
+        {
+            let session = lease
+                .as_ref()
+                .and_then(|lease| lease_str(lease, "session_id"))
+                .unwrap_or("");
+            let shown = self.reactions_shown(session);
+            if !shown.is_empty() {
+                state.insert("reactions".into(), Value::Array(shown));
+            }
         }
         if !shells.is_empty() {
             state.insert(
@@ -2097,6 +2149,10 @@ impl ConversationService {
                 options.data.clone(),
                 options.clock.clone(),
             );
+            let reactions = crate::reactions::ReactionStore::new(
+                options.reactions_dir.clone(),
+                options.data.clone(),
+            );
             let unread: IndexSet<String> = options
                 .leases
                 .all()
@@ -2131,6 +2187,7 @@ impl ConversationService {
                 known: Mutex::new(HashMap::new()),
                 aux: auxiliary::AuxState::default(),
                 continuity,
+                reactions,
                 continuity_rt: continuity::ContinuityRuntime::default(),
                 holder_side: holders::HolderSideState::default(),
                 recovery: recover::RecoveryState::new(unread, options.reattach_limit),
@@ -2562,6 +2619,49 @@ impl ConversationService {
 
     pub fn dismiss_interrupted(&self, pane_id: &str) {
         self.inner.clear_interrupted(pane_id);
+    }
+
+    /// Puts an emoji on a message of the pane's conversation (`on`), or
+    /// takes it off, for every browser; the agent is told with the next
+    /// message (`reactions.rs`).
+    pub fn react(
+        &self,
+        pane_id: &str,
+        entry_id: &str,
+        emoji: &str,
+        on: bool,
+        role: &str,
+        preview: &str,
+    ) -> Result<Value, String> {
+        let inner = &self.inner;
+        let lease = inner.lease(pane_id);
+        let session = match &lease {
+            Some(lease) if lease_str(lease, "phase") == Some("conversation") && !inner.closed() => {
+                lease_str(lease, "session_id").unwrap_or("").to_owned()
+            }
+            _ => return Err(not_owned_reason(&lease)),
+        };
+        if session.is_empty() {
+            return Err("the conversation has no session yet".into());
+        }
+        let reaction = crate::reactions::Reaction {
+            entry_id: entry_id.to_owned(),
+            emoji: emoji.to_owned(),
+            role: if role == "user" { "user" } else { "assistant" }.to_owned(),
+            preview: crate::reactions::preview_of(preview),
+            at: inner.iso_now(),
+            delivered: false,
+        };
+        let changed = inner.reactions.set(&session, reaction, on)?;
+        let shown = inner.reactions_shown(&session);
+        if changed {
+            let mut event = Map::new();
+            event.insert("type".into(), json!("reactions"));
+            event.insert("session_id".into(), json!(session));
+            event.insert("reactions".into(), Value::Array(shown.clone()));
+            inner.emit(pane_id, event);
+        }
+        Ok(json!({"reactions": shown}))
     }
 
     pub fn dismiss_model_notice(&self, pane_id: &str) {

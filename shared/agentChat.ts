@@ -459,6 +459,18 @@ export type AgentChatState = {
   next_prompt?: AgentChatNextPrompt | null;
   /** What the last /model did, until the next message goes. */
   model_notice?: AgentChatModelNotice | null;
+  /** The user's reactions to the session's messages, oldest first. */
+  reactions?: AgentChatReaction[];
+};
+
+/**
+ * An emoji the user put on a message of the conversation (agent_chat.react):
+ * kept with the session, told to the agent with the next message.
+ */
+export type AgentChatReaction = {
+  /** The message's history entry id. */
+  entry_id: string;
+  emoji: string;
 };
 
 /** A model /model offers, as its picker lists it. */
@@ -806,6 +818,8 @@ export type AgentChatEvent =
   | { type: "asleep"; asleep: AgentChatAsleep | null }
   /** A /model switch's outcome (or that notice went: null). */
   | { type: "model_notice"; model_notice: AgentChatModelNotice | null }
+  /** The session's reactions changed: all of them, oldest first. */
+  | { type: "reactions"; session_id: string; reactions: AgentChatReaction[] }
   /** The API key question waits for an answer (or not any more: null). */
   | {
       type: "api_key_question";

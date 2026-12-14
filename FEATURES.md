@@ -710,6 +710,19 @@ Inspector state is scoped to each checkout; see
   reminders, task notifications, notes on images a tool read) is not shown as
   the user's, and a compaction summary shows as one **Conversation
   compacted** line that opens the summary.
+  Your messages and the agent's read apart at a glance: yours on the right
+  in an accent-filled bubble, the agent's on the left in a neutral one, in
+  the light and dark themes alike.
+  In conversation mode you can react to any message, yours or the agent's:
+  the smiley beside it on a desktop, or a long press on a touch screen,
+  opens a row of quick emoji and **More** for the rest. A reaction shows as
+  a round chip under the bubble's corner (tap it to take it back) and is
+  kept with the conversation on the server, so it is there after a reload
+  and on every device. It never starts a turn: the agent is told with your
+  next message ("the user reacted 👍 to your message: ..."), which the chat
+  shows as a **Reactions told to the agent** line, and a reaction taken
+  back before then is never told. This goes the same way for every agent
+  with a conversation mode (Claude, Codex, AGY, maki).
   **Speak** beside an assistant message reads its full text aloud; **Stop**,
   another message, or closing/switching the chat cancels it. Two engines read
   aloud, here and in voice chat. When the server has Roamgate's voice engine

@@ -26,6 +26,7 @@ pub const AGENT_CHAT_METHODS: &[&str] = &[
     "agent_chat.models",
     "agent_chat.model",
     "agent_chat.model_notice.dismiss",
+    "agent_chat.react",
     "agent_chat.mcp",
     "agent_chat.mcp.action",
     "agent_chat.background",
@@ -210,6 +211,33 @@ pub async fn handle_agent_chat_rpc(
         "agent_chat.model_notice.dismiss" => {
             service.dismiss_model_notice(pane);
             json!({"ok": true})
+        }
+        "agent_chat.react" => {
+            let entry = match params.get("entry_id") {
+                Some(Value::String(entry)) if !entry.is_empty() && js::len16(entry) <= 300 => {
+                    entry.clone()
+                }
+                _ => return Err("entry_id is required".into()),
+            };
+            let emoji = match params.get("emoji") {
+                Some(Value::String(emoji)) if crate::reactions::valid_emoji(emoji) => emoji.clone(),
+                _ => return Err("emoji is required".into()),
+            };
+            let on = match params.get("on") {
+                Some(Value::Bool(on)) => *on,
+                None => true,
+                _ => return Err("on is true or false".into()),
+            };
+            let role = match params.get("role").and_then(Value::as_str) {
+                Some(role @ ("user" | "assistant")) => role,
+                None => "assistant",
+                _ => return Err("role is user or assistant".into()),
+            };
+            let preview = match params.get("preview") {
+                Some(Value::String(text)) => text.chars().take(2000).collect(),
+                _ => String::new(),
+            };
+            service.react(pane, &entry, &emoji, on, role, &preview)?
         }
         "agent_chat.mcp" => service.mcp(pane).await?,
         "agent_chat.mcp.action" => {

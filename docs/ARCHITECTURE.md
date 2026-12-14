@@ -3766,6 +3766,24 @@ agent's sessions are listed: another agent's native session cannot be
 resumed into the pane, since a switch carries the current conversation to
 the incoming agent rather than adopting one of its sessions.
 
+### Reactions
+
+`agent_chat.react` puts an emoji on a message of the pane's conversation,
+or takes it off (`on: false`), while the pane is in conversation mode. The
+reactions are kept per native session id in
+`<data>/conversation-reactions/<session>.json`
+(`crates/roamgate-conversation/src/reactions.rs`): each with its message's
+entry id, emoji, role, its first words and whether the agent was told; the
+file goes when the last one does. `agent_chat` state carries the session's
+`reactions` and each change is pushed as an `agent_chat.reactions` event.
+A reaction never starts a turn: the session's `reactions` hook gives the
+next message sent or steered a prelude, one `<roamgate-reactions>` text
+block before the user's words in the same driver path as every other
+prelude (Claude, Codex, ACP agents), and marks those reactions told once
+the message was written. The block is an injected notice
+(`shared/injectedMessage.ts`, `roamgate_agents::shared::injected`), so the
+chat shows it as a line apart from the user's words, live and in history.
+
 ### Unanswered permissions
 
 `conversation.permission_timeout_seconds` (default 900, 0 never) is the
