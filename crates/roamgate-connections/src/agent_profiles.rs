@@ -15,6 +15,7 @@
 //! | [`clauth_import`] | importing clauth's profiles as account profiles |
 //! | [`current_account`] | the account each live session runs on (its own, the one the user's own sign-in follows, or clauth's active one) |
 //! | [`machines`] | the accounts given to other machines' connections: a session there on an account, and the home's upkeep of their sign-ins there |
+//! | [`model_step`] | the chain's model steps (`model:astra`): the newest model of a family a session's endpoint lists, switched to live, and the sessions on one |
 //! | [`own_account`] | the accounts the user's own sign-ins follow, and where the chain moves them |
 //! | [`rpc`] | `agent_profile.*` and the return after a limit's reset (profiles/rpc.ts) |
 
@@ -24,6 +25,7 @@ pub mod clauth_import;
 pub mod current_account;
 pub mod discovery;
 pub mod machines;
+pub mod model_step;
 pub mod own_account;
 pub mod rpc;
 pub mod shared;

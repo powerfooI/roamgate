@@ -841,6 +841,30 @@ fn chain_member_named(list: &[Value], name: &Value) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// What starts a model step of the chain (`model:astra`).
+pub const CHAIN_MODEL_STEP_PREFIX: &str = "model:";
+
+/// A model step of the chain, as written (`model:astra`, any case): the
+/// step's name, `model:` and its model family in lower case (1 to 40
+/// letters, digits or `-`, a letter or digit first). The session goes on
+/// with the newest model of that family its own endpoint lists (for
+/// `astra`, the highest `gpt-<version>-astra`), the same Claude process
+/// and account (roamgate-connections' agent_profiles::model_step).
+pub fn chain_model_step(name: &Value) -> Option<String> {
+    static FAMILY: std::sync::LazyLock<Regex> =
+        std::sync::LazyLock::new(|| Regex::new(r"^[a-z0-9][a-z0-9-]{0,39}$").unwrap());
+    let text = js_trim(name.as_str()?).to_lowercase();
+    let family = text.strip_prefix(CHAIN_MODEL_STEP_PREFIX)?;
+    FAMILY
+        .is_match(family)
+        .then(|| format!("{CHAIN_MODEL_STEP_PREFIX}{family}"))
+}
+
+/// A step of the chain: an account profile's name, or a model step.
+fn chain_step_named(list: &[Value], name: &Value) -> Option<String> {
+    chain_model_step(name).or_else(|| chain_member_named(list, name))
+}
+
 /// shared/agentProfiles.ts normalizeChain: the account chain, what is not
 /// valid dropped or reset.
 pub fn normalize_chain(raw: &Map<String, Value>, list: &[Value]) -> Value {
@@ -851,7 +875,7 @@ pub fn normalize_chain(raw: &Map<String, Value>, list: &[Value]) -> Value {
         .into_iter()
         .flatten()
     {
-        if let Some(name) = chain_member_named(list, each)
+        if let Some(name) = chain_step_named(list, each)
             && !accounts.contains(&name)
         {
             accounts.push(name);
@@ -879,7 +903,7 @@ pub fn normalize_chain(raw: &Map<String, Value>, list: &[Value]) -> Value {
         .flatten()
     {
         let Some(name) =
-            chain_member_named(list, &json!(name)).filter(|name| accounts.contains(name))
+            chain_step_named(list, &json!(name)).filter(|name| accounts.contains(name))
         else {
             continue;
         };
@@ -942,9 +966,9 @@ pub fn chain_error(raw: &Value, list: &[Value]) -> Option<String> {
             );
         };
         for each in accounts {
-            if chain_member_named(list, each).is_none() {
+            if chain_step_named(list, each).is_none() {
                 return Some(format!(
-                    "{} has no usage Roamgate reads (an account profile, or your own agy)",
+                    "{} has no usage Roamgate reads (an account profile, or your own agy), and is no model step (model:<family>)",
                     each.as_str().unwrap_or("?")
                 ));
             }

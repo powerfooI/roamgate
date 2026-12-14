@@ -1218,7 +1218,7 @@
               "chain": { "accounts": ["Work", "GLM"] }
             }
           ],
-          "result": "GLM has no usage Roamgate reads (an account profile, or your own agy)"
+          "result": "GLM has no usage Roamgate reads (an account profile, or your own agy), and is no model step (model:<family>)"
         },
         {
           "fn": "agentProfiles.profilesSettingsError",
@@ -1321,6 +1321,194 @@
         }
       ]
     },
+{
+  "name": "the chain takes model steps: model:<family>, in lower case, never preferred nor last resort",
+  "group": [
+    "profiles",
+    "accounts"
+  ],
+  "calls": [
+    {
+      "fn": "agentProfiles.normalizeProfilesSettings",
+      "args": [
+        {
+          "list": [
+            {
+              "name": "Work",
+              "agent": "claude",
+              "account": {
+                "id": "work"
+              }
+            },
+            {
+              "name": "Proxy",
+              "agent": "claude",
+              "env": {
+                "ANTHROPIC_BASE_URL": "http://127.0.0.1:18765"
+              }
+            },
+            {
+              "name": "Codex",
+              "agent": "codex",
+              "account": {
+                "id": "c"
+              }
+            }
+          ],
+          "chain": {
+            "accounts": [
+              "Work",
+              " Model:Astra ",
+              "model:astra",
+              "model:",
+              "model:bad family",
+              "Codex"
+            ],
+            "auto_switch": true,
+            "lines": {
+              "MODEL:ASTRA": {
+                "five_hour": 90
+              }
+            },
+            "preferred": "model:astra",
+            "last_resort": "model:astra"
+          }
+        }
+      ],
+      "result": {
+        "list": [
+          {
+            "name": "Work",
+            "agent": "claude",
+            "account": {
+              "id": "work"
+            }
+          },
+          {
+            "name": "Proxy",
+            "agent": "claude",
+            "env": {
+              "ANTHROPIC_BASE_URL": "http://127.0.0.1:18765"
+            }
+          },
+          {
+            "name": "Codex",
+            "agent": "codex",
+            "account": {
+              "id": "c"
+            }
+          }
+        ],
+        "default": "Claude",
+        "return_after_reset": false,
+        "chain": {
+          "accounts": [
+            "Work",
+            "model:astra",
+            "Codex"
+          ],
+          "auto_switch": true,
+          "five_hour_line": 95,
+          "weekly_line": 98,
+          "lines": {
+            "model:astra": {
+              "five_hour": 90
+            }
+          },
+          "walk": "chain"
+        }
+      }
+    },
+    {
+      "fn": "agentProfiles.profilesSettingsError",
+      "args": [
+        {
+          "list": [
+            {
+              "name": "Work",
+              "agent": "claude",
+              "account": {
+                "id": "work"
+              }
+            },
+            {
+              "name": "Proxy",
+              "agent": "claude",
+              "env": {
+                "ANTHROPIC_BASE_URL": "http://127.0.0.1:18765"
+              }
+            },
+            {
+              "name": "Codex",
+              "agent": "codex",
+              "account": {
+                "id": "c"
+              }
+            }
+          ],
+          "chain": {
+            "accounts": [
+              "Work",
+              "model:astra"
+            ]
+          }
+        }
+      ],
+      "result": null
+    },
+    {
+      "fn": "agentProfiles.profilesSettingsError",
+      "args": [
+        {
+          "list": [
+            {
+              "name": "Work",
+              "agent": "claude",
+              "account": {
+                "id": "work"
+              }
+            },
+            {
+              "name": "Proxy",
+              "agent": "claude",
+              "env": {
+                "ANTHROPIC_BASE_URL": "http://127.0.0.1:18765"
+              }
+            },
+            {
+              "name": "Codex",
+              "agent": "codex",
+              "account": {
+                "id": "c"
+              }
+            }
+          ],
+          "chain": {
+            "accounts": [
+              "Work",
+              "model:Bad!"
+            ]
+          }
+        }
+      ],
+      "result": "model:Bad! has no usage Roamgate reads (an account profile, or your own agy), and is no model step (model:<family>)"
+    },
+    {
+      "fn": "agentProfiles.chainModelStep",
+      "args": [
+        " Model:Astra "
+      ],
+      "result": "model:astra"
+    },
+    {
+      "fn": "agentProfiles.chainModelStep",
+      "args": [
+        "Work"
+      ],
+      "result": null
+    }
+  ]
+},
     {
       "name": "the chain takes any profile whose usage Roamgate reads: an account, or the user's own agy",
       "group": ["profiles", "accounts"],
@@ -1404,7 +1592,7 @@
               "chain": { "accounts": ["Work", "Agy env"] }
             }
           ],
-          "result": "Agy env has no usage Roamgate reads (an account profile, or your own agy)"
+          "result": "Agy env has no usage Roamgate reads (an account profile, or your own agy), and is no model step (model:<family>)"
         }
       ]
     },

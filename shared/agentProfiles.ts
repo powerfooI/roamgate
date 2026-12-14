@@ -356,6 +356,33 @@ function accountNamed(
   );
 }
 
+/** What starts a model step of the chain (`model:astra`). */
+export const CHAIN_MODEL_STEP_PREFIX = "model:";
+
+/** A model step of the chain, as written (`model:astra`, any case): the
+ * step's name, `model:` and its model family in lower case (1 to 40
+ * letters, digits or `-`, a letter or digit first). The session goes on
+ * with the newest model of that family its own endpoint lists (for
+ * `astra`, the highest `gpt-<version>-astra`), the same Claude process
+ * and account. */
+export function chainModelStep(name: unknown): string | null {
+  if (typeof name !== "string") return null;
+  const text = name.trim().toLowerCase();
+  if (!text.startsWith(CHAIN_MODEL_STEP_PREFIX)) return null;
+  const family = text.slice(CHAIN_MODEL_STEP_PREFIX.length);
+  return /^[a-z0-9][a-z0-9-]{0,39}$/.test(family)
+    ? `${CHAIN_MODEL_STEP_PREFIX}${family}`
+    : null;
+}
+
+/** A step of the chain: an account profile's name, or a model step. */
+function chainStepNamed(
+  list: readonly AgentProfile[],
+  name: unknown,
+): string | null {
+  return chainModelStep(name) ?? accountNamed(list, name);
+}
+
 /** The account chain, what is not valid dropped or reset. */
 export function normalizeChain(
   raw: Record<string, unknown>,
@@ -363,7 +390,7 @@ export function normalizeChain(
 ): AccountChain {
   const accounts: string[] = [];
   for (const each of Array.isArray(raw.accounts) ? raw.accounts : []) {
-    const name = accountNamed(list, each);
+    const name = chainStepNamed(list, each);
     if (name !== null && !accounts.includes(name)) accounts.push(name);
   }
   const line = (value: unknown, fallback: number) =>
@@ -372,7 +399,7 @@ export function normalizeChain(
   for (const [key, own] of Object.entries(
     isRecord(raw.lines) ? raw.lines : {},
   )) {
-    const name = accountNamed(list, key);
+    const name = chainStepNamed(list, key);
     if (name === null || !accounts.includes(name) || !isRecord(own)) continue;
     const kept: ChainLines = {};
     if (lineValid(own.five_hour)) kept.five_hour = own.five_hour;
@@ -418,8 +445,8 @@ export function chainError(
     if (!Array.isArray(raw.accounts))
       return "profiles.chain.accounts must be a list of profiles whose usage Roamgate reads";
     for (const each of raw.accounts)
-      if (accountNamed(list, each) === null)
-        return `${typeof each === "string" ? each : "?"} has no usage Roamgate reads (an account profile, or your own agy)`;
+      if (chainStepNamed(list, each) === null)
+        return `${typeof each === "string" ? each : "?"} has no usage Roamgate reads (an account profile, or your own agy), and is no model step (model:<family>)`;
   }
   const lines: unknown[] = ["five_hour_line", "weekly_line"]
     .filter((key) => raw[key] !== undefined)

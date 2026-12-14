@@ -17,12 +17,17 @@ use super::store::{
     AgentCommand, SessionProfiles, account_dir_of, command_for_session_on, default_launch_profile,
     profile_command, profile_for_session, profiles_list, profiles_of, with_launch,
 };
+use roamgate_base::settings::sections::chain_model_step;
 
 /// The chain of a `profiles` section: its account profiles in order, their
 /// own lines, and whether it switches on its own.
 pub struct ChainSettings {
     pub chain: Chain,
     pub accounts: Vec<Value>,
+    /// Its model steps (`model:astra`, super::model_step), by name.
+    pub steps: Vec<String>,
+    /// Every step's name in the chain's order: accounts and model steps.
+    pub order: Vec<String>,
     pub lines: HashMap<String, Lines>,
     pub auto_switch: bool,
 }
@@ -41,13 +46,22 @@ pub fn chain_settings(settings: Option<&Value>) -> Option<ChainSettings> {
     let profiles = profiles_of(settings);
     let raw = profiles.get("chain")?;
     let list = profiles_list(&profiles);
-    let accounts: Vec<Value> = raw
-        .get("accounts")?
-        .as_array()?
-        .iter()
-        .filter_map(|name| profile_named(&list, name.as_str()))
-        .filter(|profile| usage_key(profile).is_some())
-        .collect();
+    let mut accounts: Vec<Value> = Vec::new();
+    let mut steps: Vec<String> = Vec::new();
+    let mut order: Vec<String> = Vec::new();
+    for name in raw.get("accounts")?.as_array()? {
+        if let Some(step) = chain_model_step(name) {
+            if !steps.contains(&step) {
+                order.push(step.clone());
+                steps.push(step);
+            }
+        } else if let Some(profile) =
+            profile_named(&list, name.as_str()).filter(|profile| usage_key(profile).is_some())
+        {
+            order.push(profile_name(&profile).to_owned());
+            accounts.push(profile);
+        }
+    }
     if accounts.is_empty() {
         return None;
     }
@@ -100,6 +114,8 @@ pub fn chain_settings(settings: Option<&Value>) -> Option<ChainSettings> {
     Some(ChainSettings {
         chain,
         accounts,
+        steps,
+        order,
         lines,
         auto_switch: raw.get("auto_switch") == Some(&Value::Bool(true)),
     })
@@ -138,6 +154,69 @@ pub fn members(settings: &ChainSettings, home: &Path, usage: &UsagePoller) -> Ve
                 history: usage.history(&key),
                 read_at,
             })
+        })
+        .collect()
+}
+
+/// The chain's model steps as the walk sees them, each a Claude member
+/// whose usage is the user's own Codex sign-in's (what an endpoint
+/// serving Codex's models answers with): no reading, headroom.
+pub fn step_members(
+    settings: &ChainSettings,
+    profiles: Option<&Value>,
+    home: &Path,
+    usage: &UsagePoller,
+) -> Vec<Member> {
+    if settings.steps.is_empty() {
+        return Vec::new();
+    }
+    let key =
+        super::own_account::own_profile(profiles, home, roamgate_accounts::AccountAgent::Codex)
+            .and_then(|profile| usage_key(&profile));
+    let board = usage.snapshot();
+    let reading = key
+        .as_ref()
+        .and_then(|key| board.iter().find(|reading| reading.key() == *key));
+    settings
+        .steps
+        .iter()
+        .map(|step| Member {
+            name: step.clone(),
+            agent: "claude".into(),
+            signed_in: true,
+            windows: reading
+                .and_then(|reading| reading.usage.as_ref())
+                .map(|usage| usage.windows.clone())
+                .unwrap_or_default(),
+            history: key
+                .as_ref()
+                .map(|key| usage.history(key))
+                .unwrap_or_default(),
+            lines: settings.lines.get(step).copied(),
+            read_at: reading.and_then(|reading| reading.read_at),
+        })
+        .collect()
+}
+
+/// The members a session walks: the accounts, and the model steps it can
+/// take (its endpoint lists their model, [`LiveSession::steps`]) or is on,
+/// in the chain's order.
+pub fn session_members(
+    settings: &ChainSettings,
+    members: &[Member],
+    steps: &[Member],
+    session: &LiveSession,
+) -> Vec<Member> {
+    settings
+        .order
+        .iter()
+        .filter_map(|name| {
+            if let Some(step) = steps.iter().find(|step| step.name == *name) {
+                let reachable = session.step.as_deref() == Some(name.as_str())
+                    || session.steps.iter().any(|(each, _)| each == name);
+                return reachable.then(|| step.clone());
+            }
+            members.iter().find(|member| member.name == *name).cloned()
         })
         .collect()
 }
@@ -207,6 +286,23 @@ pub struct LiveSession {
     /// Its profile now.
     pub profile: String,
     pub pinned: bool,
+    /// The model step the chain put it on (`model:astra`): it runs that
+    /// step's model on `profile`'s account.
+    pub step: Option<String>,
+    /// The model steps it can take, each with the model it would run: a
+    /// conversation whose endpoint lists that step's family.
+    pub steps: Vec<(String, String)>,
+    /// It runs on the user's own sign-in (no account of its own), whose
+    /// account `profile` names: the chain moves that account for all such
+    /// sessions at once (own_account), only a model step is its own.
+    pub own: bool,
+}
+
+impl LiveSession {
+    /// Where it is in the chain: its model step, else its profile.
+    pub fn at(&self) -> &str {
+        self.step.as_deref().unwrap_or(&self.profile)
+    }
 }
 
 /// A session the chain moves, and why.
@@ -232,9 +328,11 @@ fn agent_of<'m>(members: &'m [Member], name: &str) -> Option<&'m str> {
 /// What the chain does now: where the global default goes, and which live
 /// sessions move. An unpinned session leaves an account past its lines
 /// (with the default when it moves); a pinned one only past the hard cap.
+#[allow(clippy::too_many_arguments)]
 pub fn proactive(
     settings: &ChainSettings,
     members: &[Member],
+    steps: &[Member],
     default: &str,
     sessions: &[LiveSession],
     now_ms: i64,
@@ -248,14 +346,15 @@ pub fn proactive(
         .flatten();
     let mut moves = Vec::new();
     for session in sessions {
-        let Some(member) = members.iter().find(|member| member.name == session.profile) else {
+        let members = &session_members(settings, members, steps, session);
+        let Some(member) = members.iter().find(|member| member.name == session.at()) else {
             continue;
         };
         let crossed = crossing(member, chain, now_ms, session.pinned);
         let to = match (&default_moved, &crossed) {
             // The default leaves for its preferred account: unpinned
             // sessions on it follow.
-            (Some(moved), _) if !session.pinned && moved.from == session.profile => {
+            (Some(moved), _) if !session.pinned && moved.from == session.at() => {
                 Some(moved.to.clone())
             }
             (_, Some(_)) => walk(chain, members, Some(&member.name), None, now_ms, today)
@@ -263,7 +362,7 @@ pub fn proactive(
                 .map(|next| next.name.clone()),
             _ => None,
         };
-        let Some(to) = to.filter(|to| *to != session.profile) else {
+        let Some(to) = to.filter(|to| to != session.at()) else {
             continue;
         };
         let to_agent = agent_of(members, &to).unwrap_or("claude").to_owned();
@@ -288,14 +387,14 @@ pub fn proactive(
 pub fn reactive(
     settings: &ChainSettings,
     members: &[Member],
+    steps: &[Member],
     session: &LiveSession,
     now_ms: i64,
     today: u8,
 ) -> Option<SessionMove> {
-    let member = members
-        .iter()
-        .find(|member| member.name == session.profile)?;
-    let next = limit_move(&settings.chain, members, &session.profile, now_ms, today)?;
+    let members = &session_members(settings, members, steps, session);
+    let member = members.iter().find(|member| member.name == session.at())?;
+    let next = limit_move(&settings.chain, members, session.at(), now_ms, today)?;
     Some(SessionMove {
         session: session.clone(),
         to: next.name.clone(),
@@ -316,9 +415,11 @@ pub type MovedSession = (LiveSession, Option<i64>);
 /// the earliest account of the chain before its own that is ready again
 /// (roamgate_accounts::chain::return_move). A session stays with its agent
 /// unless conversation mode runs it (a terminal cannot change agent).
+#[allow(clippy::too_many_arguments)]
 pub fn returns(
     settings: &ChainSettings,
     members: &[Member],
+    steps: &[Member],
     default: &str,
     default_since: Option<i64>,
     sessions: &[MovedSession],
@@ -334,7 +435,8 @@ pub fn returns(
         if session.pinned {
             continue;
         }
-        let Some(member) = members.iter().find(|member| member.name == session.profile) else {
+        let members = &session_members(settings, members, steps, session);
+        let Some(member) = members.iter().find(|member| member.name == session.at()) else {
             continue;
         };
         let reachable: Vec<Member> = members
@@ -342,14 +444,8 @@ pub fn returns(
             .filter(|each| session.conversation || each.agent == member.agent)
             .cloned()
             .collect();
-        let Some(back) = return_move(
-            chain,
-            &reachable,
-            &session.profile,
-            Some(*since),
-            now_ms,
-            today,
-        ) else {
+        let Some(back) = return_move(chain, &reachable, session.at(), Some(*since), now_ms, today)
+        else {
             continue;
         };
         let to_agent = agent_of(members, &back.to).unwrap_or("claude").to_owned();
@@ -464,6 +560,9 @@ mod tests {
             conversation: true,
             profile: profile.into(),
             pinned,
+            step: None,
+            steps: Vec::new(),
+            own: false,
         }
     }
 
@@ -482,7 +581,7 @@ mod tests {
             session("p3", "Agy", false),
         ];
         // Work's own line is 80.
-        let (moved, moves) = proactive(&chain, &members, "Work", &sessions, 0, 0);
+        let (moved, moves) = proactive(&chain, &members, &[], "Work", &sessions, 0, 0);
         let moved = moved.unwrap();
         assert_eq!((moved.from.as_str(), moved.to.as_str()), ("Work", "Agy 2"));
         assert_eq!(moves.len(), 1);
@@ -496,12 +595,12 @@ mod tests {
             member("Agy 2", "agy", 10.0),
             member("Agy", "agy", 10.0),
         ];
-        let (_, moves) = proactive(&chain, &capped, "Work", &sessions, 0, 0);
+        let (_, moves) = proactive(&chain, &capped, &[], "Work", &sessions, 0, 0);
         let panes: Vec<_> = moves.iter().map(|m| m.session.pane_id.as_str()).collect();
         assert_eq!(panes, ["p1", "p2"]);
         // Nothing crossed: nothing moves.
         let calm = vec![member("Work", "claude", 10.0), member("Agy 2", "agy", 10.0)];
-        let (moved, moves) = proactive(&chain, &calm, "Work", &sessions, 0, 0);
+        let (moved, moves) = proactive(&chain, &calm, &[], "Work", &sessions, 0, 0);
         assert!(moved.is_none() && moves.is_empty());
     }
 
@@ -531,7 +630,7 @@ mod tests {
                 Some(0),
             ),
         ];
-        let (default, moves) = returns(&chain, &members, "Agy", Some(0), &sessions, 0, 0);
+        let (default, moves) = returns(&chain, &members, &[], "Agy", Some(0), &sessions, 0, 0);
         assert_eq!(default.unwrap().to, "Work");
         let panes: Vec<_> = moves.iter().map(|m| m.session.pane_id.as_str()).collect();
         // Pinned stays; a terminal goes back within its agent only.
@@ -542,7 +641,7 @@ mod tests {
         assert_eq!(moves[1].to, "Agy 2");
         assert!(!moves[1].cross_agent);
         // The default the user chose stays.
-        let (default, _) = returns(&chain, &members, "Agy", None, &[], 0, 0);
+        let (default, _) = returns(&chain, &members, &[], "Agy", None, &[], 0, 0);
         assert!(default.is_none());
     }
 
@@ -554,10 +653,10 @@ mod tests {
             member("Agy 2", "agy", 99.0),
             member("Agy", "agy", 10.0),
         ];
-        let moved = reactive(&chain, &members, &session("p", "Work", true), 0, 0).unwrap();
+        let moved = reactive(&chain, &members, &[], &session("p", "Work", true), 0, 0).unwrap();
         assert_eq!(moved.to, "Agy");
         assert!(moved.cross_agent);
-        assert!(reactive(&chain, &members, &session("p", "Other", false), 0, 0).is_none());
+        assert!(reactive(&chain, &members, &[], &session("p", "Other", false), 0, 0).is_none());
     }
 
     /// A chain of an account and the user's own agy (a plain agy profile,
@@ -601,16 +700,141 @@ mod tests {
             },
         ];
         members[1].lines = chain.lines.get("Agy").copied();
-        let moved = reactive(&chain, &members, &session("p", "Work", false), 0, 0).unwrap();
+        let moved = reactive(&chain, &members, &[], &session("p", "Work", false), 0, 0).unwrap();
         assert_eq!(moved.to, "Agy");
         assert_eq!(moved.to_agent, "agy");
         assert!(moved.cross_agent);
         // Past its own line in a group window, agy has no headroom.
         members[1].windows = vec![window("5h Gemini", 75.0)];
-        assert!(reactive(&chain, &members, &session("p", "Work", false), 0, 0).is_none());
+        assert!(reactive(&chain, &members, &[], &session("p", "Work", false), 0, 0).is_none());
         // Moving to it starts plain agy: nothing to prepare.
         let command = profile_command(chain.account("Agy").unwrap(), temp.path()).unwrap();
         assert_eq!(command.program, "agy");
         assert!(command.env.is_empty());
+    }
+
+    /// A chain [Work, Perso, model:astra, Agy]: Claude accounts, the astra
+    /// model step, the user's own agy.
+    fn with_astra() -> ChainSettings {
+        chain_settings(Some(
+            &json!({"profiles": normalize_profiles_settings(Some(&json!({
+                "list": [
+                    {"name": "Work", "agent": "claude", "account": {"id": "work"}},
+                    {"name": "Perso", "agent": "claude", "account": {"id": "perso"}},
+                    {"name": "Agy", "agent": "agy"},
+                ],
+                "chain": {"accounts": ["Work", "Perso", "model:astra", "Agy"], "auto_switch": true},
+            })))}),
+        ))
+        .unwrap()
+    }
+
+    fn on_proxy(pane: &str, profile: &str) -> LiveSession {
+        LiveSession {
+            steps: vec![("model:astra".into(), "gpt-6.3-astra".into())],
+            ..session(pane, profile, false)
+        }
+    }
+
+    #[test]
+    fn a_limited_session_on_a_proxy_goes_on_with_the_model_step_before_another_agent() {
+        let chain = with_astra();
+        assert_eq!(chain.steps, ["model:astra"]);
+        assert_eq!(chain.order, ["Work", "Perso", "model:astra", "Agy"]);
+        let members = vec![
+            member("Work", "claude", 99.0),
+            member("Perso", "claude", 100.0),
+            member("Agy", "agy", 10.0),
+        ];
+        let steps = vec![member("model:astra", "claude", 10.0)];
+        // On the proxy: the step, the same agent (no handoff).
+        let moved = reactive(&chain, &members, &steps, &on_proxy("p", "Perso"), 0, 0).unwrap();
+        assert_eq!(moved.to, "model:astra");
+        assert!(!moved.cross_agent);
+        // Not on the proxy (its endpoint lists no astra): skipped.
+        let moved = reactive(
+            &chain,
+            &members,
+            &steps,
+            &session("p", "Perso", false),
+            0,
+            0,
+        )
+        .unwrap();
+        assert_eq!(moved.to, "Agy");
+        // Codex's own limit spent: skipped too.
+        let spent = vec![member("model:astra", "claude", 100.0)];
+        let moved = reactive(&chain, &members, &spent, &on_proxy("p", "Perso"), 0, 0).unwrap();
+        assert_eq!(moved.to, "Agy");
+        // An account with headroom comes first, in the chain's order.
+        let fresh = vec![
+            member("Work", "claude", 10.0),
+            member("Perso", "claude", 100.0),
+        ];
+        let moved = reactive(&chain, &fresh, &steps, &on_proxy("p", "Perso"), 0, 0).unwrap();
+        assert_eq!(moved.to, "Work");
+    }
+
+    #[test]
+    fn a_session_on_the_model_step_leaves_it_as_from_an_account() {
+        let chain = with_astra();
+        let members = vec![
+            member("Work", "claude", 99.0),
+            member("Perso", "claude", 100.0),
+            member("Agy", "agy", 10.0),
+        ];
+        let on_step = LiveSession {
+            step: Some("model:astra".into()),
+            ..on_proxy("p", "Perso")
+        };
+        assert_eq!(on_step.at(), "model:astra");
+        // Codex's limit hit on the step: the next, across agents.
+        let steps = vec![member("model:astra", "claude", 10.0)];
+        let moved = reactive(&chain, &members, &steps, &on_step, 0, 0).unwrap();
+        assert_eq!(moved.to, "Agy");
+        assert!(moved.cross_agent);
+        // Past its line on the step: the same, before any limit.
+        let crossed = vec![member("model:astra", "claude", 96.0)];
+        let (_, moves) = proactive(
+            &chain,
+            &members,
+            &crossed,
+            "Work",
+            std::slice::from_ref(&on_step),
+            0,
+            0,
+        );
+        assert_eq!(moves.len(), 1);
+        assert_eq!(moves[0].to, "Agy");
+        // Headroom on the step: it stays.
+        let (_, moves) = proactive(
+            &chain,
+            &members,
+            &steps,
+            "Work",
+            std::slice::from_ref(&on_step),
+            0,
+            0,
+        );
+        assert!(moves.is_empty());
+        // Perso reset since the chain put it on the step: back on Perso.
+        let ready = |name: &str| Member {
+            read_at: Some(0),
+            ..member(name, "claude", 10.0)
+        };
+        let members = vec![member("Work", "claude", 99.0), ready("Perso"), ready("Agy")];
+        let (_, moves) = returns(
+            &chain,
+            &members,
+            &steps,
+            "Work",
+            None,
+            &[(on_step, Some(0))],
+            0,
+            0,
+        );
+        assert_eq!(moves.len(), 1);
+        assert_eq!(moves[0].to, "Perso");
+        assert!(!moves[0].cross_agent);
     }
 }

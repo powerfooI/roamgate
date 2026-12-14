@@ -73,6 +73,7 @@ pub(crate) mod runtime;
 pub(crate) mod uploads;
 pub(crate) mod work;
 
+pub(crate) use conversation::discovery as model_discovery;
 pub(crate) use forge::shared_gate as forge_gate;
 pub(crate) use others::prime_settings;
 pub(crate) use rendered::{http as rendered_http, stray as rendered_stray};

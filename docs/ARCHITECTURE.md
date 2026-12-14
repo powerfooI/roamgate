@@ -3333,6 +3333,22 @@ profile chip refreshes); a `--model` in the lease's `terminal_args` is
 dropped. The outcome is `model_notice` in the state, said after the chat's
 last entry until the next message, a dismiss, or a profile restart.
 
+The account chain's model steps (`model:<family>` in `profiles.chain`)
+use the same switch. The agent profiles family lists a step for a live
+Claude conversation whose launch profile sets `ANTHROPIC_BASE_URL` and
+whose endpoint's model list (the model discovery's, cached an hour) has a
+`gpt-<version>-<family>`; the newest one is the step's model. The step is
+a chain member with agent `claude` read as your own Codex sign-in's usage,
+so the walk, lines, limit moves and returns treat it as an account. A move
+onto it calls `internal.conversation.set_model` with that model (the
+choice lands in `session-profiles.json` as a /model one would) and records
+the step and the replaced choice in `accounts/model-steps.json`; a move
+off it sets the replaced choice back (`default` when there was none) and,
+when it goes to an account of another sign-in, continues as a regular
+move. A session counts as on the step while its chosen model is still the
+step's; a /model of the user's drops the entry. A usage-limit move onto a
+step sends `continue` at once, and is logged and noticed as any chain move.
+
 `agent_profile.get` also answers `model`, the model the pane's session runs
 now (`runningModel`), the surest source first: the model conversation
 mode's running process last named (its `init`, a `set_model` answer, or an

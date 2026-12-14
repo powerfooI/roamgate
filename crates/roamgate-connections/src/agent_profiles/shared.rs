@@ -687,6 +687,11 @@ mod tests {
             "agentProfiles.normalizeProfilesSettings" => {
                 normalize_profiles_settings(call.args.first())
             }
+            "agentProfiles.chainModelStep" => {
+                json!(roamgate_base::settings::sections::chain_model_step(&arg(
+                    call, 0
+                )))
+            }
             "agentProfiles.profileUnset" => json!(profile_unset(&arg(call, 0))),
             "agentProfiles.profileError" => json!(profile_error(&arg(call, 0))),
             "agentProfiles.profilesSettingsError" => json!(profiles_settings_error(&arg(call, 0))),

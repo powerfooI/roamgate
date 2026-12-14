@@ -1332,6 +1332,20 @@ did not choose it.
   Usage view's own sign-in choice) and the preferred account on its day
   stay. Each return is logged in `accounts/switches.jsonl` with `why:
   "reset"` and the reading of the account it returns to.
+- A chain step can also be a model, `model:<family>` (`model:astra`):
+  a Claude conversation launched through an endpoint that serves other
+  models too (a profile whose `env` sets `ANTHROPIC_BASE_URL`, such as
+  claude-code-proxy) stays in the same process and switches its model
+  live to the newest `gpt-<version>-<family>` that endpoint lists (its
+  `-fast` variant left out), as /model does. Its usage is your own
+  Codex sign-in's: with that spent, the step is skipped. Sessions not on
+  such an endpoint (a terminal, another agent, an endpoint without the
+  model) skip it. A session a usage limit stops is told `continue` on
+  the new model; your own sign-in's sessions take the step when no other
+  Claude account has headroom. Leaving the step (a return once the
+  account resets, a move) sets back the model the session had chosen;
+  `accounts/model-steps.json` keeps what the step replaced. A step can
+  have its own `lines`, and is never `preferred` nor `last_resort`.
 - The account your own sign-in follows moves with the chain too (see
   below).
 
