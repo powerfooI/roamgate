@@ -141,6 +141,21 @@ impl SessionRuns {
             .find(|run| run.session_id == session_id && run.ended_at.is_none())
     }
 
+    /// The session's open run when it left another account after `at`:
+    /// it moved since then (a run first seen after `at` is no move).
+    pub fn moved_since(&self, session_id: &str, at: i64) -> Option<SessionRun> {
+        let runs = self.read();
+        let moved = runs.iter().any(|run| {
+            run.session_id == session_id && run.ended_at.is_some_and(|ended| ended > at)
+        });
+        if !moved {
+            return None;
+        }
+        runs.into_iter()
+            .rev()
+            .find(|run| run.session_id == session_id && run.ended_at.is_none())
+    }
+
     /// The runs on an account that overlap `[from, to]`.
     pub fn on_account(&self, agent: &str, account: &str, from: i64, to: i64) -> Vec<SessionRun> {
         self.read()
@@ -344,5 +359,22 @@ mod switch_tests {
         let day = [entry(4, "own", "perso", "preferred_day", true)];
         assert_eq!(moved_by_chain(&day, own, "perso"), None);
         assert_eq!(moved_by_chain(&[], own, "perso"), None);
+    }
+
+    #[test]
+    fn a_session_moved_since_a_time_when_it_left_an_account_after_it() {
+        let temp = tempfile::tempdir().unwrap();
+        let runs = SessionRuns::new(temp.path());
+        runs.record("s1", Some(("claude", "work", "Work")), 10)
+            .unwrap();
+        // First seen after the time: no move.
+        assert_eq!(runs.moved_since("s1", 5), None);
+        runs.record("s1", Some(("claude", "perso", "Perso")), 30)
+            .unwrap();
+        assert_eq!(
+            runs.moved_since("s1", 25).map(|run| run.account),
+            Some("perso".to_owned())
+        );
+        assert_eq!(runs.moved_since("s1", 30), None);
     }
 }

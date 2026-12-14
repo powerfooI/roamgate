@@ -897,9 +897,8 @@ async fn chain_switch(
         // restart, which saw it again.)
         let data_root = roamgate_connections::agent_profiles::store::data_root_for(&home);
         if let Some(stopped_at) = params.get("stopped_at").and_then(Value::as_i64)
-            && let Some(run) =
-                roamgate_accounts::sessions::SessionRuns::new(&data_root).current(&session_id)
-            && run.started_at > stopped_at
+            && let Some(run) = roamgate_accounts::sessions::SessionRuns::new(&data_root)
+                .moved_since(&session_id, stopped_at)
         {
             logger.info(
                 "accounts: a usage limit from before the session's last move left alone",
