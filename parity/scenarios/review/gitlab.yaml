@@ -215,3 +215,24 @@ steps:
   - call: review.adopt
     params: { session_id: "${local}", thread_id: nope }
     error: { message: this is not a merge request's review }
+  # A comment kept here on a line of the request, with no commit of its
+  # own: its line's code (the card's excerpt) is read at the request's
+  # head as last read, on the old side at its base.
+  - call: review.thread.add
+    params:
+      {
+        session_id: "${mr}",
+        kind: discussion,
+        text: On the new line,
+        anchor: { path: f.txt, line: 2, side: new },
+      }
+    reply: { anchor: { path: f.txt, line: 2, side: new, text: TWO } }
+  - call: review.thread.add
+    params:
+      {
+        session_id: "${mr}",
+        kind: discussion,
+        text: On the old line,
+        anchor: { path: f.txt, line: 2, side: old },
+      }
+    reply: { anchor: { path: f.txt, line: 2, side: old, text: two } }
