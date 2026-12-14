@@ -376,7 +376,6 @@ export interface ReviewSurface {
   /** The Local / forge switch: each choice and whether it is on. */
   modeSwitch(): { label: string; on: boolean }[] | null;
   /** The agent review's focus bar: its text, or null when closed. */
-  focusBar(): string | null;
 
   // Files.
   /** A file's lines are folded away under its header. */

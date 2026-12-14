@@ -263,8 +263,8 @@ to return to the current tab, even after switching tabs with the inspector open.
   review toggle does, back to what the inspector showed; with Changes opened
   by hand, `:q` closes the inspector and Esc does nothing. `:w` saves the
   comment being written, `:reviews` lists the reviews in progress (the Reviews tab's Local reviews), `:review`
-  alone opens the agent review's focus bar (Start asks, with or without a
-  focus), `:conversations` lists the comments even when there are none yet.
+  asks the agent for a review at once (`:review what to focus on` gives it
+  instructions) and a notice says it started, `:conversations` lists the comments even when there are none yet.
   `?` and `:help` show the review's shortcut list, then Changes' own
   rows. Each file's head has **Open** (and **Rendered** on
   Markdown, a page or an SVG), which opens it in the Files preview at the
@@ -334,7 +334,7 @@ to return to the current tab, even after switching tabs with the inspector open.
   reads as it did, in whichever entry of the file has it. Once the checkout's
   review has an agent, the diff's head gets its agent group: **Live**
   (comments go to the agent as you write them), **Hold**, **Send**,
-  **Review** and **Overall**, also `:send`, `:hold`, `:review [focus]` and
+  **Review** and **Overall**, also `:send`, `:hold`, `:review [what to focus on]` and
   `:overall`. The agent's name opens its menu: how
   comments reach it, **Ask Claude about this line** (`C`), its review, and
   **Go to Claude's pane** (the review is kept). With no agent bound to the

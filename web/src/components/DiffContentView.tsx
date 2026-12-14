@@ -2014,8 +2014,6 @@ function DiffContentViewInner({
     null,
   );
   const [overallOpen, setOverallOpen] = useState(false);
-  /** `:review` alone: the agent review's focus, asked first (Start). */
-  const [focusBar, setFocusBar] = useState<string | null>(null);
   const changesAgent = useChangesAgent(
     connectionClient.connectionId,
     reviewEditor
@@ -2084,11 +2082,6 @@ function DiffContentViewInner({
   );
   /** What the agent group said, on the review's line when it has no bar. */
   const agentSaid = changesAgent.agentName ? "" : changesAgent.status;
-  const startAgentReview = (focus: string) => {
-    setFocusBar(null);
-    changesAgent.review(focus);
-    sectionRef.current?.focus({ preventScroll: true });
-  };
   const workingAgentName = ownSnapshot
     ? reviewAgent(ownSnapshot, agentPanes).agentName
     : "Agent";
@@ -6081,10 +6074,8 @@ function DiffContentViewInner({
             `Comments are not going to ${changesAgent.agentName ?? "Agent"}.`,
           );
       },
-      review: (focus) => {
-        if (focus) changesAgent.review(focus);
-        else setFocusBar("");
-      },
+      // `:review` asks at once; the words after it are the instructions.
+      review: (instructions) => void changesAgent.review(instructions),
       open: () => openMergeRequest(ownSnapshot),
       switchMode: () => forgeMode.switchMode(),
       reviews: () => onShowReviews?.(),
@@ -6381,42 +6372,6 @@ function DiffContentViewInner({
           ) : null}
           {agentSaid || statusLine}
         </span>
-      ) : null}
-      {reviewEditor && focusBar !== null ? (
-        <div className="diff-review-focusbar" data-overflow-keep="">
-          <span className="note">
-            {changesAgent.agentName ?? "Agent"} review, focus (optional):
-          </span>
-          <input
-            // The focus bar takes the keys as soon as it opens.
-            // biome-ignore lint/a11y/noAutofocus: see above
-            autoFocus
-            aria-label="Review focus"
-            value={focusBar}
-            placeholder="locking, API, error paths... (Enter starts, Esc cancels)"
-            onChange={(event) => setFocusBar(event.target.value)}
-            onFocus={(event) => event.target.select()}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-                event.stopPropagation();
-                startAgentReview(focusBar);
-              } else if (event.key === "Escape") {
-                event.preventDefault();
-                event.stopPropagation();
-                setFocusBar(null);
-                sectionRef.current?.focus({ preventScroll: true });
-              }
-            }}
-          />
-          <button
-            type="button"
-            className="btn primary rv-sm"
-            onClick={() => startAgentReview(focusBar)}
-          >
-            Start
-          </button>
-        </div>
       ) : null}
       <div className="diff-content-actions">
         {/* The review has { } and n N for these, `/` to find; a phone's

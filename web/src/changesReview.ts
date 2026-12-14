@@ -7,6 +7,7 @@ import {
   type ReviewThread,
 } from "../../shared/review";
 import { onMetadataBase } from "./checkoutReviews";
+import { store } from "./store";
 import { trimRoot } from "./filesystemPaths";
 import type { LastStepTarget } from "./types";
 import {
@@ -221,7 +222,11 @@ export type ChangesAgent = {
    * a review that names none first, else Send.
    */
   retryDelivery: () => void;
-  review: (focus?: string) => void;
+  /**
+   * Asks the agent for a review of the changes (`:review`, the agent bar's
+   * Review), with the user's instructions when given, and says so.
+   */
+  review: (focus?: string) => Promise<void>;
   /**
    * Writes reviewed marks (`session.reviewed` changes: null drops one),
    * opening the checkout's review for the first mark as a comment does.
@@ -389,20 +394,40 @@ export function useChangesAgent(
       }
       result.send();
     },
-    review: (focus) => {
-      if (!agent?.agentPaneId) {
-        setStatus(`${name} could not review: no agent pane in this workspace`);
+    review: async (focus) => {
+      const instructions = focus?.trim() ?? "";
+      const refused = (message: string) => {
+        setStatus(message);
+        store.notify({ kind: "error", message, autoDismissMs: 6000 });
+      };
+      if (!agent?.agentPaneId)
+        return refused(
+          `${name} could not review: no agent pane in this workspace`,
+        );
+      if (session?.agent.working?.message === "reviewing") {
+        const message = `${name} is already reviewing these changes.`;
+        setStatus(message);
+        store.notify({ kind: "info", message, autoDismissMs: 4000 });
         return;
       }
-      void run(
-        "review.agent.review",
-        {
+      try {
+        // The first review of a scope opens it, as a first comment does.
+        await write(await opened(), "review.agent.review", {
           pane_id: agent.agentPaneId,
           agent: name,
-          ...(focus?.trim() ? { focus: focus.trim() } : {}),
-        },
-        `${name} could not review`,
-      );
+          ...(instructions ? { focus: instructions } : {}),
+        });
+      } catch (error) {
+        return refused(
+          `${name} could not review: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+      // Said where it shows at once: the review's line and a notice.
+      const message = instructions
+        ? `${name} is reviewing the changes, with your instructions: ${instructions}`
+        : `${name} is reviewing the changes.`;
+      setStatus(message);
+      store.notify({ kind: "info", message, autoDismissMs: 6000 });
     },
     markReviewed: async (changes) => {
       if (!Object.keys(changes).length) return;

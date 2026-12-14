@@ -206,7 +206,7 @@ if (process.env.ROAMGATE_REVIEW_BEHAVIOR_DOM_TEST !== "1") {
         await alone.unmount();
       });
 
-      test(":review asks the agent for a review, with a focus or without; :review alone opens the focus bar", async () => {
+      test(":review asks the agent for a review at once, with instructions or without, and says so", async () => {
         const review = await mount({
           files: [added("a.ts", 4)],
           agentPanes: claude,
@@ -220,12 +220,11 @@ if (process.env.ROAMGATE_REVIEW_BEHAVIOR_DOM_TEST !== "1") {
           agent: "Claude",
           focus: "locking and error paths",
         });
-        // Alone, it opens the focus bar, as the menu's entry does; Start
-        // there asks with no focus.
+        expect(review.notice()).toBe(
+          "Claude is reviewing the changes, with your instructions: locking and error paths",
+        );
+        // Alone, it asks at once too, with no instructions: no box to fill.
         await review.command(":review");
-        expect(review.calls("review.agent.review")).toHaveLength(1);
-        expect(review.focusBar()).toBe("");
-        await review.clickButton("Start");
         expect(review.calls("review.agent.review")).toHaveLength(2);
         expect(
           review.calls("review.agent.review").slice(-1)[0]?.params,
@@ -233,17 +232,18 @@ if (process.env.ROAMGATE_REVIEW_BEHAVIOR_DOM_TEST !== "1") {
           session_id: "s1",
           pane_id: "p1",
           agent: "Claude",
-          focus: undefined,
         });
-        expect(review.focusBar()).toBeNull();
+        expect(review.notice()).toBe("Claude is reviewing the changes.");
         await review.unmount();
 
-        // No agent pane in the workspace: nothing is asked.
+        // No agent pane in the workspace: nothing is asked, and it says why.
         const alone = await mount({ files: [added("a.ts", 4)] });
         await alone.command(":review");
-        await alone.clickButton("Start");
         expect(alone.calls("review.agent.review")).toEqual([]);
         expect(alone.status()).toBe(
+          "Agent could not review: no agent pane in this workspace",
+        );
+        expect(alone.notice()).toBe(
           "Agent could not review: no agent pane in this workspace",
         );
         await alone.unmount();

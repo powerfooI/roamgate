@@ -2124,12 +2124,6 @@ export async function mountChangesReview(
         ""
       );
     },
-    focusBar() {
-      return (
-        host.querySelector<HTMLInputElement>(".diff-review-focusbar input")
-          ?.value ?? null
-      );
-    },
 
     // The inspector's frame around Changes.
     filesShown() {
