@@ -6,6 +6,19 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.132
+
+inventory: b9b3ece56503cb5bdf97d2d7685791f32ce5e10f7accce6dd30105b5d4ff93ca
+
+The Hours view's day at once.
+
+- rpc `bridge.time_report` `day`: answers with the day as last shown (this
+  server's copy, else the provider's `stored DATE`) and `checking: true`,
+  and checks it in the background: the input is built again and the
+  provider asked only when it changed. A change of the day or a mapping
+  drops the copy. Process `time_report` provider: `stored DATE`, optional.
+  Family: bridge.time_report.
+
 ## 1.131
 
 inventory: b9b3ece56503cb5bdf97d2d7685791f32ce5e10f7accce6dd30105b5d4ff93ca

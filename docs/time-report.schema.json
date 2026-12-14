@@ -121,6 +121,10 @@
           "type": "boolean",
           "description": "A refresh is still running; call `day` again later."
         },
+        "checking": {
+          "type": "boolean",
+          "description": "Set by Roamgate, never by a provider: the day as last shown, answered at once while Roamgate checks it against the activity log; call `day` again shortly for the checked day."
+        },
         "timeline": {
           "type": "array",
           "description": "The cleaned and enriched timeline for the day: the input events turned into segments, with noise merged or dropped and the provider's own additions (calendar, commits). Roamgate draws this in place of its raw timeline.",

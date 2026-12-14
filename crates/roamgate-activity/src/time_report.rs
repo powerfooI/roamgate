@@ -4,6 +4,12 @@
 //! only with a token this bridge got from a `submit-preview` of the same
 //! day, once, and with `confirmed: true`, which only the Hours view's
 //! confirmation sends; nothing in Roamgate submits on its own.
+//!
+//! `day` answers at once with the day as last shown (this server's copy,
+//! else the provider's `stored` one) and `checking: true`, and checks it in
+//! the background: the day's input is built again and, only when it
+//! changed, the provider computes the day again. The Hours view asks again
+//! while `checking` is set. Changing a day forgets its copy.
 
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
@@ -91,6 +97,53 @@ pub trait TimeReportSource: Send + Sync + 'static {
     /// The activity log's `date` as the provider gets it (DayInput), or a
     /// `not_configured` report while recording is off or there is no log.
     fn day_input(&self, date: String) -> BoxFuture<Result<Value, Failure>>;
+    /// Whether a day can be shown at all: the `not_configured` report of
+    /// `day_input` when recording is off, checked before a copy is shown.
+    fn recording(&self) -> BoxFuture<Result<(), Failure>> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+/// The day as last shown, kept to answer `day` at once.
+#[derive(Debug, Clone, Default)]
+struct Shown {
+    /// The provider's answer, None until there is one.
+    result: Option<Value>,
+    /// The input it was computed from, None when unknown (the provider's
+    /// `stored` day).
+    fingerprint: Option<u64>,
+    /// A background check runs.
+    checking: bool,
+    /// When the copy was last found current (the bridge's clock), None
+    /// when it never was (the provider's `stored` day).
+    checked_at: Option<i64>,
+}
+
+/// A copy found current this recently is shown without a check: the view
+/// polls a day it is shown while checking, and must see the check end.
+pub const CHECKED_FOR_MS: i64 = 10_000;
+
+fn fingerprint(input: &Value) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    input.to_string().hash(&mut hasher);
+    hasher.finish()
+}
+
+/// A provider's day: an object with its blocks.
+fn is_day(value: &Value) -> bool {
+    value.get("blocks").is_some_and(Value::is_array)
+}
+
+fn with_checking(mut day: Value, checking: bool) -> Value {
+    if let Some(object) = day.as_object_mut() {
+        if checking {
+            object.insert("checking".into(), Value::Bool(true));
+        } else {
+            object.remove("checking");
+        }
+    }
+    day
 }
 
 #[derive(Debug, Clone)]
@@ -107,6 +160,10 @@ pub struct TimeReport {
     day_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// Tokens previews handed out: token to its day and expiry.
     previews: Mutex<HashMap<String, Preview>>,
+    /// Each day as last shown, and its changes (a copy older than the
+    /// last change of its day is never kept).
+    shown: Mutex<HashMap<String, Shown>>,
+    changes: Mutex<HashMap<String, u64>>,
 }
 
 fn invalid(message: impl Into<String>) -> Failure {
@@ -150,7 +207,135 @@ impl TimeReport {
             clock,
             day_locks: Mutex::default(),
             previews: Mutex::default(),
+            shown: Mutex::default(),
+            changes: Mutex::default(),
         }
+    }
+
+    fn change_count(&self, day: &str) -> u64 {
+        self.changes.lock().unwrap().get(day).copied().unwrap_or(0)
+    }
+
+    /// A day changed (or, with None, every day: a mapping): its copy goes.
+    fn changed(&self, day: Option<&str>) {
+        let mut changes = self.changes.lock().unwrap();
+        let mut shown = self.shown.lock().unwrap();
+        match day {
+            Some(day) => {
+                *changes.entry(day.to_owned()).or_default() += 1;
+                shown.remove(day);
+            }
+            None => {
+                for day in shown.keys() {
+                    *changes.entry(day.clone()).or_default() += 1;
+                }
+                shown.clear();
+            }
+        }
+    }
+
+    /// Keeps `result` as `day`'s copy unless the day changed since `since`.
+    fn keep(&self, day: &str, since: u64, result: &Value, fingerprint: Option<u64>) {
+        if !is_day(result) || self.change_count(day) != since {
+            return;
+        }
+        let mut shown = self.shown.lock().unwrap();
+        let entry = shown.entry(day.to_owned()).or_default();
+        entry.result = Some(with_checking(result.clone(), false));
+        entry.fingerprint = fingerprint;
+        entry.checked_at = fingerprint.map(|_| self.clock.now());
+    }
+
+    /// `day`: the copy at once while a check runs, else the provider's.
+    async fn day(
+        self: &Arc<Self>,
+        settings: &ProviderSettings,
+        day: String,
+    ) -> Result<Value, Failure> {
+        // Recording off says so, whatever was shown before.
+        self.source.recording().await?;
+        let since = self.change_count(&day);
+        let cached = self
+            .shown
+            .lock()
+            .unwrap()
+            .get(&day)
+            .and_then(|s| s.result.clone());
+        if let Some(result) = cached {
+            return Ok(with_checking(result, self.check(settings, &day)));
+        }
+        // After a restart: the provider's last computed day, if it keeps
+        // one (not under the day's lock: it only reads).
+        if let Ok(stored) = self.call(settings, args(&["stored", &day]), None).await
+            && is_day(&stored)
+        {
+            self.keep(&day, since, &stored, None);
+            if self.change_count(&day) == since {
+                return Ok(with_checking(stored, self.check(settings, &day)));
+            }
+        }
+        self.locked(&day, async {
+            let since = self.change_count(&day);
+            let input = self.source.day_input(day.clone()).await?;
+            let result = self
+                .call(settings, args(&["day", &day]), Some(&input))
+                .await?;
+            self.keep(&day, since, &result, Some(fingerprint(&input)));
+            Ok(result)
+        })
+        .await
+    }
+
+    /// Starts a background check of `day`'s copy, unless one runs: true
+    /// while one runs.
+    fn check(self: &Arc<Self>, settings: &ProviderSettings, day: &str) -> bool {
+        {
+            let mut shown = self.shown.lock().unwrap();
+            let Some(entry) = shown.get_mut(day) else {
+                return false;
+            };
+            if entry.checking {
+                return true;
+            }
+            let now = self.clock.now();
+            if entry.checked_at.is_some_and(|at| now - at < CHECKED_FOR_MS) {
+                return false;
+            }
+            entry.checking = true;
+        }
+        let (bridge, settings, day) = (self.clone(), settings.clone(), day.to_owned());
+        tokio::spawn(async move {
+            let since = bridge.change_count(&day);
+            let known = bridge
+                .shown
+                .lock()
+                .unwrap()
+                .get(&day)
+                .and_then(|s| s.fingerprint);
+            if let Ok(input) = bridge.source.day_input(day.clone()).await {
+                let print = fingerprint(&input);
+                // An unchanged input: the copy is the provider's answer.
+                if known != Some(print) {
+                    let answer = bridge
+                        .locked(
+                            &day,
+                            bridge.call(&settings, args(&["day", &day]), Some(&input)),
+                        )
+                        .await;
+                    if let Ok(result) = answer {
+                        bridge.keep(&day, since, &result, Some(print));
+                    }
+                }
+            }
+            let mut shown = bridge.shown.lock().unwrap();
+            if let Some(entry) = shown.get_mut(&day) {
+                entry.checking = false;
+                // Current, or as current as it can be now (a failed check
+                // is tried again at a later open, not at the view's polls).
+                entry.checked_at = Some(bridge.clock.now());
+            }
+        });
+        true
     }
 
     /// Runs `run` once every earlier run for `day` ended, in call order.
@@ -174,6 +359,13 @@ impl TimeReport {
         result
     }
 
+    /// Runs `run` under `day`'s lock; the day's copy goes after it.
+    async fn changing<T>(&self, day: &str, run: impl Future<Output = T>) -> T {
+        let result = self.locked(day, run).await;
+        self.changed(Some(day));
+        result
+    }
+
     async fn call(
         &self,
         settings: &ProviderSettings,
@@ -192,7 +384,7 @@ impl TimeReport {
     }
 
     /// One `bridge.time_report` call: the provider's answer, or why not.
-    pub async fn handle(&self, params: &Value) -> Result<Value, Failure> {
+    pub async fn handle(self: &Arc<Self>, params: &Value) -> Result<Value, Failure> {
         let empty = Map::new();
         let request = params.as_object().unwrap_or(&empty);
         let op = request
@@ -223,25 +415,33 @@ impl TimeReport {
                 )
                 .await
             }
-            "day" | "refresh" => {
+            "day" => {
                 let day = date(request.get("date"), "date")?;
+                self.day(settings, day).await
+            }
+            "refresh" => {
+                let day = date(request.get("date"), "date")?;
+                self.changed(Some(&day));
                 self.locked(&day, async {
+                    let since = self.change_count(&day);
                     let input = self.source.day_input(day.clone()).await?;
-                    self.call(settings, args(&[op, &day]), Some(&input)).await
+                    let result = self.call(settings, args(&[op, &day]), Some(&input)).await?;
+                    self.keep(&day, since, &result, Some(fingerprint(&input)));
+                    Ok(result)
                 })
                 .await
             }
             "block-create" => {
                 let day = date(request.get("date"), "date")?;
                 let payload = body(request.get("body"))?;
-                self.locked(&day, self.call(settings, args(&[op, &day]), Some(&payload)))
+                self.changing(&day, self.call(settings, args(&[op, &day]), Some(&payload)))
                     .await
             }
             "block-update" | "block-answer" => {
                 let day = date(request.get("date"), "date")?;
                 let block = id(request.get("block"), "block")?;
                 let payload = body(request.get("body"))?;
-                self.locked(
+                self.changing(
                     &day,
                     self.call(settings, args(&[op, &day, &block]), Some(&payload)),
                 )
@@ -250,7 +450,7 @@ impl TimeReport {
             "block-delete" | "block-accept" | "block-explain" => {
                 let day = date(request.get("date"), "date")?;
                 let block = id(request.get("block"), "block")?;
-                self.locked(&day, self.call(settings, args(&[op, &day, &block]), None))
+                self.changing(&day, self.call(settings, args(&[op, &day, &block]), None))
                     .await
             }
             "block-split" => {
@@ -261,7 +461,7 @@ impl TimeReport {
                     .and_then(Value::as_str)
                     .filter(|at| ISO_RE.is_match(at))
                     .ok_or_else(|| invalid("at must be an ISO 8601 time"))?;
-                self.locked(
+                self.changing(
                     &day,
                     self.call(settings, args(&[op, &day, &block, "--at", at]), None),
                 )
@@ -269,7 +469,9 @@ impl TimeReport {
             }
             "mapping-set" | "mapping-delete" => {
                 let payload = body(request.get("body"))?;
-                self.call(settings, args(&[op]), Some(&payload)).await
+                let answer = self.call(settings, args(&[op]), Some(&payload)).await;
+                self.changed(None);
+                answer
             }
             "submit-preview" => {
                 let day = date(request.get("date"), "date")?;
@@ -330,7 +532,7 @@ impl TimeReport {
                 }
                 // One use, whatever the outcome: a retry previews again.
                 self.previews.lock().unwrap().remove(&token);
-                self.locked(
+                self.changing(
                     &day,
                     self.call(
                         settings,
@@ -364,6 +566,17 @@ mod tests {
         calls: Mutex<Vec<(Vec<String>, String)>>,
         running: AtomicUsize,
         overlapped: AtomicUsize,
+        /// What `stored` answers; None: the provider has no such day.
+        stored: Mutex<Option<Value>>,
+        /// Days computed (`day` and `refresh`).
+        computed: AtomicUsize,
+    }
+
+    impl Fake {
+        fn ops(&self, op: &str) -> usize {
+            let calls = self.calls.lock().unwrap();
+            calls.iter().filter(|(argv, _)| argv[1] == op).count()
+        }
     }
 
     impl Spawn for Arc<Fake> {
@@ -376,14 +589,32 @@ mod tests {
         ) -> BoxFuture<Result<Spawned, SpawnFailure>> {
             let fake = self.clone();
             Box::pin(async move {
+                let op = argv[1].clone();
+                if op == "stored" {
+                    fake.calls.lock().unwrap().push((argv, stdin));
+                    return Ok(match fake.stored.lock().unwrap().clone() {
+                        Some(day) => Spawned {
+                            code: Some(0),
+                            stdout: day.to_string(),
+                            ..Spawned::default()
+                        },
+                        None => Spawned {
+                            code: Some(3),
+                            stdout: "{\"error\":\"no day\",\"code\":\"not_found\"}".into(),
+                            ..Spawned::default()
+                        },
+                    });
+                }
                 if fake.running.fetch_add(1, Ordering::SeqCst) > 0 {
                     fake.overlapped.fetch_add(1, Ordering::SeqCst);
                 }
-                let op = argv[1].clone();
-                fake.calls.lock().unwrap().push((argv, stdin));
+                fake.calls.lock().unwrap().push((argv, stdin.clone()));
                 tokio::time::sleep(Duration::from_millis(20)).await;
                 fake.running.fetch_sub(1, Ordering::SeqCst);
-                let stdout = if op == "submit-preview" {
+                let stdout = if op == "day" || op == "refresh" {
+                    let run = fake.computed.fetch_add(1, Ordering::SeqCst) + 1;
+                    json!({"blocks": [], "run": run, "input": serde_json::from_str::<Value>(&stdin).unwrap_or(Value::Null)}).to_string()
+                } else if op == "submit-preview" {
                     format!(
                         "{{\"confirm_token\":\"tok-{}\"}}",
                         fake.calls.lock().unwrap().len()
@@ -400,9 +631,13 @@ mod tests {
         }
     }
 
-    struct Source;
+    /// The activity log: its version is the day's input.
+    #[derive(Default)]
+    struct Source {
+        version: AtomicUsize,
+    }
 
-    impl TimeReportSource for Source {
+    impl TimeReportSource for Arc<Source> {
         fn settings(&self) -> BoxFuture<Option<ProviderSettings>> {
             Box::pin(async {
                 Some(ProviderSettings {
@@ -413,19 +648,26 @@ mod tests {
         }
 
         fn day_input(&self, date: String) -> BoxFuture<Result<Value, Failure>> {
-            Box::pin(async move { Ok(json!({"date": date})) })
+            let version = self.version.load(Ordering::SeqCst);
+            Box::pin(async move { Ok(json!({"date": date, "version": version})) })
         }
     }
 
     fn harness() -> (Arc<TimeReport>, Arc<Fake>, TestClock) {
+        let (report, fake, clock, _) = harness_with_source();
+        (report, fake, clock)
+    }
+
+    fn harness_with_source() -> (Arc<TimeReport>, Arc<Fake>, TestClock, Arc<Source>) {
         let fake = Arc::new(Fake::default());
+        let source = Arc::new(Source::default());
         let clock = TestClock::new(1_000_000);
         let report = TimeReport::new(
-            Arc::new(Source),
+            Arc::new(source.clone()),
             Arc::new(fake.clone()),
             Arc::new(clock.clone()),
         );
-        (Arc::new(report), fake, clock)
+        (Arc::new(report), fake, clock, source)
     }
 
     #[tokio::test]
@@ -438,14 +680,15 @@ mod tests {
         );
         let (a, b, c) = tokio::join!(report.handle(&p1), report.handle(&p2), report.handle(&p3));
         for answer in [a, b, c] {
-            assert_eq!(answer.unwrap(), json!({"ok": true}));
+            assert!(answer.is_ok());
         }
-        assert_eq!(fake.calls.lock().unwrap().len(), 3);
+        let calls = fake.calls.lock().unwrap().len();
+        assert_eq!(calls - fake.ops("stored"), 3);
         assert_eq!(fake.overlapped.load(Ordering::SeqCst), 0);
         assert!(report.day_locks.lock().unwrap().is_empty());
         // Other days are not held up.
         let (p4, p5) = (
-            json!({"op": "day", "date": DATE}),
+            json!({"op": "day", "date": "2026-11-05"}),
             json!({"op": "day", "date": "2026-11-04"}),
         );
         let (x, y) = tokio::join!(report.handle(&p4), report.handle(&p5));
@@ -581,5 +824,96 @@ mod tests {
                 "2026-11-03T10:00+01:00"
             ])
         );
+    }
+
+    /// Lets the background checks run to their end.
+    async fn settle(report: &Arc<TimeReport>) {
+        for _ in 0..200 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+            if report.shown.lock().unwrap().values().all(|s| !s.checking) {
+                return;
+            }
+        }
+        panic!("a check never ended");
+    }
+
+    #[tokio::test]
+    async fn a_day_shows_at_once_and_is_computed_again_only_when_its_input_changed() {
+        let (report, fake, clock, source) = harness_with_source();
+        let day = json!({"op": "day", "date": DATE});
+        let first = report.handle(&day).await.unwrap();
+        assert_eq!(first["run"], 1);
+        assert!(first.get("checking").is_none());
+        // Just computed: shown as it is, no check.
+        assert!(report.handle(&day).await.unwrap().get("checking").is_none());
+        // Later: the copy at once, checked behind it; the input did not
+        // change, so the provider is not asked.
+        clock.advance(CHECKED_FOR_MS as u64).await;
+        let again = report.handle(&day).await.unwrap();
+        assert_eq!(
+            (again["run"].clone(), again["checking"].clone()),
+            (json!(1), json!(true))
+        );
+        settle(&report).await;
+        assert_eq!(fake.computed.load(Ordering::SeqCst), 1);
+        // The check ended: the view's next poll sees it so.
+        assert!(report.handle(&day).await.unwrap().get("checking").is_none());
+        // New activity: the check computes the day again, shown next time.
+        source.version.store(1, Ordering::SeqCst);
+        clock.advance(CHECKED_FOR_MS as u64).await;
+        assert_eq!(report.handle(&day).await.unwrap()["run"], 1);
+        settle(&report).await;
+        let updated = report.handle(&day).await.unwrap();
+        assert_eq!(updated["run"], 2);
+        assert_eq!(updated["input"]["version"], 1);
+        assert!(updated.get("checking").is_none());
+        assert_eq!(fake.computed.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn after_a_restart_the_provider_s_stored_day_shows_at_once() {
+        let (report, fake, _) = harness();
+        *fake.stored.lock().unwrap() = Some(json!({"blocks": [], "run": 0}));
+        let day = json!({"op": "day", "date": DATE});
+        let first = report.handle(&day).await.unwrap();
+        assert_eq!(
+            (first["run"].clone(), first["checking"].clone()),
+            (json!(0), json!(true))
+        );
+        // Its input is unknown: the check asks the provider once.
+        settle(&report).await;
+        assert_eq!(fake.ops("day"), 1);
+        let checked = report.handle(&day).await.unwrap();
+        assert_eq!(checked["run"], 1);
+        assert!(checked.get("checking").is_none());
+        assert_eq!((fake.ops("day"), fake.ops("stored")), (1, 1));
+    }
+
+    #[tokio::test]
+    async fn changing_a_day_or_a_mapping_forgets_the_copy_and_refresh_keeps_its_own() {
+        let (report, fake, _) = harness();
+        let day = json!({"op": "day", "date": DATE});
+        report.handle(&day).await.unwrap();
+        report
+            .handle(&json!({"op": "block-accept", "date": DATE, "block": "b1"}))
+            .await
+            .unwrap();
+        // No copy: the day is asked again (no stored day here).
+        assert_eq!(report.handle(&day).await.unwrap()["run"], 2);
+        report
+            .handle(&json!({"op": "mapping-set", "body": {}}))
+            .await
+            .unwrap();
+        assert_eq!(report.handle(&day).await.unwrap()["run"], 3);
+        let refreshed = report
+            .handle(&json!({"op": "refresh", "date": DATE}))
+            .await
+            .unwrap();
+        assert_eq!(refreshed["run"], 4);
+        // Refresh's day is the copy, current.
+        let shown = report.handle(&day).await.unwrap();
+        assert_eq!(shown["run"], 4);
+        assert!(shown.get("checking").is_none());
+        assert_eq!(fake.computed.load(Ordering::SeqCst), 4);
     }
 }
