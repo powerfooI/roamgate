@@ -87,6 +87,66 @@
   color: var(--muted);
 }
 
+/* A group's coordinator on its row: its state, and the way to it. */
+.workspace-tree-coordinator {
+  flex: 0 0 auto;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 18px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.workspace-tree-coordinator:hover:not(:disabled) {
+  background: var(--panel-2);
+  color: var(--text);
+}
+
+.workspace-tree-coordinator:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.workspace-tree-coordinator.is-working {
+  color: var(--yellow);
+}
+
+.workspace-tree-coordinator.is-background {
+  color: var(--background-work);
+}
+
+.workspace-tree-coordinator.is-asking {
+  color: var(--red);
+}
+
+.workspace-tree-coordinator.is-waiting {
+  color: var(--blue);
+}
+
+.workspace-tree-coordinator-dot {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.folder-coordinator-intro {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
 /* Subagent rows under an agent. */
 .agent-task-line,
 .agent-task-row {

@@ -186,6 +186,10 @@
           "type": "string",
           "const": "bottom",
           "description": "Only with no parent: \"bottom\" shows it below the list, else above."
+        },
+        "coordinator": {
+          "$ref": "#/$defs/WorkspaceRef",
+          "description": "The workspace of the group's coordinator agent: reached from the group's row, not listed among the group's workspaces."
         }
       },
       "required": ["id", "kind", "parent", "label"],
@@ -293,6 +297,30 @@
             }
           },
           "required": ["op", "node", "collapsed"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "type": "string",
+              "const": "set_coordinator"
+            },
+            "node": {
+              "type": "string"
+            },
+            "coordinator": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WorkspaceRef"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": ["op", "node", "coordinator"],
           "additionalProperties": false
         },
         {

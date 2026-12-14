@@ -569,6 +569,57 @@ fn board(cx: &FamilyContext, owned: bool) -> Result<Board, WorkError> {
     })
 }
 
+/// How long a coordinator's brief waits for its agent to run.
+const BRIEF_WAIT: std::time::Duration = std::time::Duration::from_secs(180);
+/// How often it tries meanwhile.
+const BRIEF_EVERY: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// `bridge.work.coordinator.brief {connection_id, pane_id, text}`: the
+/// first message of a folder's coordinator, as an agent message reaches a
+/// session (its conversation's queue, its Claude mod, or typed once its
+/// terminal is idle). Answered at once; tried until its agent runs.
+fn coordinator_brief(cx: &FamilyContext, params: &Value) -> Result<Value, RpcError> {
+    let field = |name: &str| {
+        params
+            .get(name)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned)
+    };
+    let (Some(connection_id), Some(pane_id), Some(text)) =
+        (field("connection_id"), field("pane_id"), field("text"))
+    else {
+        return Err(RpcError::new(
+            "a coordinator's brief needs a connection_id, a pane_id and a text",
+        ));
+    };
+    if text.chars().count() > 20_000 {
+        return Err(RpcError::new(
+            "a coordinator's brief is at most 20000 characters",
+        ));
+    }
+    let cx = cx.clone();
+    tokio::spawn(async move {
+        let args = json!({"connection_id": connection_id, "pane_id": pane_id, "text": text});
+        let started = tokio::time::Instant::now();
+        loop {
+            match cx.reverse("voice.errand_prompt", args.clone()).await {
+                Ok(_) => {
+                    tracing::info!(pane = %pane_id, "folder coordinator briefed");
+                    return;
+                }
+                Err(error) if started.elapsed() >= BRIEF_WAIT => {
+                    tracing::warn!(pane = %pane_id, error = %error.message, "folder coordinator never got its brief");
+                    return;
+                }
+                Err(_) => tokio::time::sleep(BRIEF_EVERY).await,
+            }
+        }
+    });
+    Ok(json!({"ok": true}))
+}
+
 fn params_of(value: &Value) -> Params {
     value.as_object().cloned().unwrap_or_default()
 }
@@ -641,6 +692,11 @@ impl CoreFamily for WorkFamily {
                         Default::default(),
                     )
                     .await;
+            }
+            // A folder's coordinator, just started: its brief, delivered
+            // once its agent runs (it may still be starting).
+            if method == "bridge.work.coordinator.brief" {
+                return coordinator_brief(&cx, params);
             }
             // The board's GitHub mirror writes its settings and runs `gh`:
             // only where the board runs.

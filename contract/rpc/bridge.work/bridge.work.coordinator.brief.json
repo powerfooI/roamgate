@@ -1,0 +1,28 @@
+{
+  "method": "bridge.work.coordinator.brief",
+  "family": "bridge.work",
+  "scope": "bridge",
+  "handler": "crates/roamgate/src/families/work.rs",
+  "description": "gives a sidebar group's new coordinator its first message: delivered in the background once its agent takes messages (a conversation's queue, the Claude mod, else typed once idle), tried again for up to three minutes",
+  "params": {
+    "type": "object",
+    "required": ["connection_id", "pane_id", "text"],
+    "properties": {
+      "connection_id": { "type": "string" },
+      "pane_id": { "type": "string" },
+      "text": {
+        "type": "string",
+        "description": "the brief, 20000 characters at most"
+      }
+    }
+  },
+  "reply": {
+    "type": "object",
+    "required": ["ok"],
+    "properties": {
+      "ok": { "const": true }
+    },
+    "additionalProperties": false
+  },
+  "status": "typed"
+}

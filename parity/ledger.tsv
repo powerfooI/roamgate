@@ -443,6 +443,7 @@ shared/workspaceTree.test.ts	create from a base when it reaches deeper than the 
 shared/workspaceTree.test.ts	an empty path leads nowhere	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
 shared/workspaceTree.test.ts	group paths list groups and workspaces holding others	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
 shared/workspaceTree.test.ts	ancestors go from a node to the top	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
+shared/workspaceTree.test.ts	gives a group a coordinator workspace, and takes it back	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
 scripts/brand-assets.test.ts	brand icons and sharing images have the declared dimensions	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/brand-assets.test.ts	legacy public image URLs serve Roamgate artwork too	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/check-release-assets.test.js	publishes exactly the seven Roamgate targets and no legacy discovery paths	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them

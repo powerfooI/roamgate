@@ -6,6 +6,21 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.131
+
+inventory: b9b3ece56503cb5bdf97d2d7685791f32ce5e10f7accce6dd30105b5d4ff93ca
+
+A sidebar group's coordinator.
+
+- rpc `bridge.work.coordinator.brief`: gives a group's new coordinator its
+  first message (the workspaces it coordinates, their sessions, its Work
+  project), delivered in the background once its agent takes messages.
+  Family: bridge.work.
+- storage `settings.json` `workspace_tree`: a group node names its
+  coordinator's workspace (`coordinator`, a workspace ref), set or cleared
+  with the `set_coordinator` operation of `bridge.workspace_tree.apply`.
+  Family: bridge.workspace_tree.
+
 ## 1.130
 
 inventory: 4b2cfe9f27c87f8c518d5da31269cf5e49e052004fb3d6fe9f2309315482ac6c
