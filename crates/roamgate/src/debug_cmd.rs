@@ -26,8 +26,7 @@ use roamgate_connections::agent_profiles::store::{default_command, profile_for_s
 use roamgate_conversation::driver::{StartOptions, StartProfile};
 use serde_json::{Value, json};
 
-const USAGE: &str =
-    "usage: roamgate debug claude-launch [--cwd <dir>] [--session <id>] [--exec -- <args>...]";
+const USAGE: &str = "usage: roamgate debug claude-launch [--cwd <dir>] [--profile <name>] [--session <id>] [--exec -- <args>...]";
 
 /// The session id the printed argv names: a start resumes its own.
 const SESSION_PLACEHOLDER: &str = "<session>";
@@ -52,6 +51,9 @@ struct LaunchArgs {
     /// directory, as the pane holder starts it (its account can then be
     /// switched in place).
     session: Option<String>,
+    /// An account profile to start on (through the default launch
+    /// profile) instead of the default one.
+    profile: Option<String>,
     exec: Option<Vec<String>>,
 }
 
@@ -59,6 +61,7 @@ fn parse(args: &[String]) -> Result<LaunchArgs, String> {
     let mut parsed = LaunchArgs {
         cwd: None,
         session: None,
+        profile: None,
         exec: None,
     };
     let mut index = 0;
@@ -67,6 +70,11 @@ fn parse(args: &[String]) -> Result<LaunchArgs, String> {
             "--cwd" => {
                 let dir = args.get(index + 1).ok_or("--cwd needs a directory")?;
                 parsed.cwd = Some(expand_home(dir));
+                index += 2;
+            }
+            "--profile" => {
+                let profile = args.get(index + 1).ok_or("--profile needs a name")?;
+                parsed.profile = Some(profile.clone());
                 index += 2;
             }
             "--session" => {
@@ -125,8 +133,29 @@ fn claude_launch(args: &[String]) -> u8 {
         }
     };
     let settings = crate::families::conversation::read_settings();
-    let profile = profile_for_session(settings.as_ref(), None, None);
-    let command = match default_command(settings.as_ref(), &home()) {
+    let named = args.profile.as_deref().map(|name| {
+        use roamgate_connections::agent_profiles::shared::profile_named;
+        use roamgate_connections::agent_profiles::store::{
+            default_launch_profile, profiles_list, profiles_of, with_launch,
+        };
+        let list = profiles_list(&profiles_of(settings.as_ref()));
+        profile_named(&list, Some(name))
+            .map(|profile| with_launch(&profile, &default_launch_profile(settings.as_ref())))
+            .ok_or_else(|| format!("no profile is named {name}"))
+    });
+    let profile = match &named {
+        Some(Ok(profile)) => profile.clone(),
+        _ => profile_for_session(settings.as_ref(), None, None),
+    };
+    let command = match named.map(|named| {
+        named.and_then(|profile| {
+            roamgate_connections::agent_profiles::store::profile_command(&profile, &home())
+        })
+    }) {
+        Some(command) => command,
+        None => default_command(settings.as_ref(), &home()),
+    };
+    let command = match command {
         Ok(command) => command,
         Err(error) => {
             eprintln!("roamgate debug claude-launch: the default profile cannot start: {error}");
