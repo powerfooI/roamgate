@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Info, Sparkles } from "lucide-react";
+import { Sparkles } from "lucide-react";
 import {
   useConnectionClient,
   useConnectionReady,
 } from "../useConnectionClient";
-import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
+import { SettingsHelp } from "./SettingsHelp";
 
 const AUTO_RENAME_DESCRIPTION =
   "Names default tabs from the active agent session or its terminal title. " +
@@ -104,26 +104,11 @@ export function AgentAutoRenameSettings() {
         <div className="config-item-copy">
           <div className="configuration-setting-label">
             <strong id="agent-auto-rename-label">Automatic tab renaming</strong>
-            <Popover>
-              <PopoverTrigger asChild>
-                <button
-                  type="button"
-                  className="configuration-help"
-                  aria-label="About automatic tab renaming"
-                  title={AUTO_RENAME_DESCRIPTION}
-                >
-                  <Info size={14} aria-hidden="true" />
-                </button>
-              </PopoverTrigger>
-              <PopoverContent
-                className="configuration-help-content"
-                aria-label="About automatic tab renaming"
-                aria-describedby="agent-auto-rename-description"
-                collisionPadding={12}
-              >
-                {AUTO_RENAME_DESCRIPTION}
-              </PopoverContent>
-            </Popover>
+            <SettingsHelp
+              label="About automatic tab renaming"
+              description={AUTO_RENAME_DESCRIPTION}
+              descriptionId="agent-auto-rename-description"
+            />
           </div>
           <span role="status">
             {saving

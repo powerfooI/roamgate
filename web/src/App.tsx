@@ -108,6 +108,7 @@ import {
   PopoverTrigger,
 } from "./components/ui/popover";
 import { CONFIG_MENU_ID, ConfigMenu } from "./components/ConfigMenu";
+import type { ConfigurationSection } from "./components/ConfigurationPage";
 import { ConnectionSwitcher } from "./components/ConnectionSwitcher";
 import {
   type ActiveDiffSelection,
@@ -266,8 +267,14 @@ const TaskInbox = lazyWithReload("task-inbox", () =>
   })),
 );
 
+const ConfigurationPage = lazyWithReload("configuration", () =>
+  import("./components/ConfigurationPage").then((module) => ({
+    default: module.ConfigurationPage,
+  })),
+);
+
 const ShortcutCheatSheet = lazyWithReload("shortcut-cheatsheet", () =>
-  import("./components/ShortcutLookupDialog").then((module) => ({
+  import("./components/KeyboardShortcutSettings").then((module) => ({
     default: module.ShortcutCheatSheet,
   })),
 );
@@ -1378,8 +1385,21 @@ export default function App() {
       }),
     [],
   );
+  const [configuration, setConfiguration] =
+    useState<ConfigurationSection | null>(null);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const closeConfiguration = useCallback(() => {
+    setConfiguration(null);
+    window.requestAnimationFrame(() =>
+      menuButtonRef.current?.focus({ preventScroll: true }),
+    );
+  }, []);
+  useSystemBack(configuration !== null, closeConfiguration, "page");
   // Finished agents on screen are seen: no longer Done anywhere.
-  useMarkAgentsSeen(!mobile || mobileView === "session", mobile);
+  useMarkAgentsSeen(
+    !configuration && (!mobile || mobileView === "session"),
+    mobile,
+  );
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [taskInboxOpen, setTaskInboxOpen] = useState(false);
   const [unreadTaskCount, setUnreadTaskCount] = useState(0);
@@ -3048,6 +3068,7 @@ export default function App() {
   useLayoutEffect(() => {
     if (resourceRuntimeKeyRef.current === resourceUiKey) return;
     resourceRuntimeKeyRef.current = resourceUiKey;
+    setConfiguration(null);
     fileQuickOpenRequestRef.current += 1;
     pendingInspectorRequestRef.current = null;
     inspectorReturnFocusRef.current = null;
@@ -3336,6 +3357,17 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+      if (configuration) {
+        if (
+          e.key === "Escape" &&
+          document.querySelector(".configuration-loading")
+        ) {
+          e.preventDefault();
+          e.stopPropagation();
+          closeConfiguration();
+        }
+        return;
+      }
       if (
         document.querySelector(
           ".modal-backdrop, .command-popover, .context-menu, .task-inbox-popover",
@@ -3719,8 +3751,10 @@ export default function App() {
     };
   }, [
     activateTerminalSurface,
+    closeConfiguration,
     closePaneJump,
     commitPaneJump,
+    configuration,
     defaultPaneJumpIndex,
     movePaneJumpSelection,
     mobile,
@@ -4206,8 +4240,10 @@ export default function App() {
       />
     </Suspense>
   );
-  return (
+  // Preserve terminal surfaces, drafts and scroll positions while settings are open.
+  const workspace = (
     <div
+      inert={configuration !== null}
       className={`app ${sidebarHidden && !mobile ? "sidebar-hidden" : ""} ${
         zenMode && !mobile ? "zen" : ""
       } ${zenMode && mobile ? "phone-zen" : ""} ${mobile && assistantVisible ? "assistant-view" : ""}`}
@@ -4270,33 +4306,11 @@ export default function App() {
             ) : null}
             <ConfigMenu
               key={`${resourceUiKey}:config`}
-              theme={theme}
-              accentColor={accentColor}
-              mobileTerminalShortcuts={mobileTerminalShortcuts}
-              mobileTerminalSideShortcuts={mobileTerminalSideShortcuts}
-              terminalThemeSelection={terminalThemeSelection}
-              customTerminalThemes={customTerminalThemes}
-              onThemeChange={setTheme}
-              blackBackground={blackBackground}
-              onBlackBackgroundChange={setBlackBackground}
-              onAccentColorChange={setAccentColor}
-              uiScale={uiScale}
-              onUiScaleChange={setUiScale}
-              terminalFontScale={terminalFontScale}
-              onTerminalFontScaleChange={setTerminalFontScale}
-              terminalFontName={terminalFontName}
-              onTerminalFontNameChange={(name) =>
-                setTerminalFontName(normalizeTerminalFontFamily(name))
-              }
+              triggerRef={menuButtonRef}
+              onOpenConfiguration={setConfiguration}
               zenMode={zenMode}
               onZenModeChange={applyZenMode}
               onShowShortcuts={openShortcutCheatSheet}
-              onMobileTerminalShortcutsChange={setMobileTerminalShortcuts}
-              onMobileTerminalSideShortcutsChange={
-                setMobileTerminalSideShortcuts
-              }
-              onTerminalThemeSelectionChange={setTerminalThemeSelection}
-              onCustomTerminalThemesChange={setCustomTerminalThemes}
             />
           </div>
         </div>
@@ -4914,13 +4928,11 @@ export default function App() {
           {taskInboxPopover}
         </Popover>
       ) : null}
-      {/* Before the tooltip layer, which shares the modal z-index. */}
       {shortcutCheatSheetOpen && !mobile ? (
         <Suspense fallback={null}>
           <ShortcutCheatSheet onClose={closeShortcutCheatSheet} />
         </Suspense>
       ) : null}
-      <GlobalTooltip />
       {viewportDebugEnabled ? (
         <Suspense fallback={null}>
           <ViewportDebugOverlay />
@@ -4943,5 +4955,51 @@ export default function App() {
         />
       ) : null}
     </div>
+  );
+
+  return (
+    <>
+      {workspace}
+      {configuration ? (
+        <Suspense
+          fallback={
+            <main className="configuration-page configuration-loading">
+              <p role="status">Loading preferences...</p>
+              <button type="button" onClick={closeConfiguration}>
+                Back to workspace
+              </button>
+            </main>
+          }
+        >
+          <ConfigurationPage
+            initialSection={configuration}
+            onClose={closeConfiguration}
+            theme={theme}
+            accentColor={accentColor}
+            mobileTerminalShortcuts={mobileTerminalShortcuts}
+            mobileTerminalSideShortcuts={mobileTerminalSideShortcuts}
+            terminalThemeSelection={terminalThemeSelection}
+            customTerminalThemes={customTerminalThemes}
+            onThemeChange={setTheme}
+            blackBackground={blackBackground}
+            onBlackBackgroundChange={setBlackBackground}
+            onAccentColorChange={setAccentColor}
+            uiScale={uiScale}
+            onUiScaleChange={setUiScale}
+            terminalFontScale={terminalFontScale}
+            onTerminalFontScaleChange={setTerminalFontScale}
+            terminalFontName={terminalFontName}
+            onTerminalFontNameChange={(name) =>
+              setTerminalFontName(normalizeTerminalFontFamily(name))
+            }
+            onMobileTerminalShortcutsChange={setMobileTerminalShortcuts}
+            onMobileTerminalSideShortcutsChange={setMobileTerminalSideShortcuts}
+            onTerminalThemeSelectionChange={setTerminalThemeSelection}
+            onCustomTerminalThemesChange={setCustomTerminalThemes}
+          />
+        </Suspense>
+      ) : null}
+      <GlobalTooltip />
+    </>
   );
 }

@@ -57,6 +57,7 @@ async function registerDomTests() {
   ];
   let index = 0;
   const traversals: (() => void)[] = [];
+  const replaceLocation = browser.history.replaceState.bind(browser.history);
   const history = {
     get state() {
       return entries[index]!.state;
@@ -68,9 +69,11 @@ async function registerDomTests() {
       entries = entries.slice(0, index + 1);
       entries.push({ state, url: url ?? entries[index]!.url });
       index++;
+      replaceLocation(state, "", entries[index]!.url);
     },
     replaceState(state: object | null, _unused: string, url?: string) {
       entries[index] = { state, url: url ?? entries[index]!.url };
+      replaceLocation(state, "", entries[index]!.url);
     },
     back() {
       move(-1);
@@ -84,6 +87,7 @@ async function registerDomTests() {
       const next = index + delta;
       if (next < 0 || next >= entries.length) return;
       index = next;
+      replaceLocation(history.state, "", entries[index]!.url);
       browser.dispatchEvent(
         new browser.PopStateEvent("popstate", { state: history.state }),
       );
@@ -96,8 +100,9 @@ async function registerDomTests() {
   history.pushState({ roamgateBack: true }, "");
   const { useSystemBack } = await import("./systemBack");
 
-  type Name = "sheet" | "more" | "composer" | "files";
+  type Name = "configuration" | "sheet" | "more" | "composer" | "files";
   const levels = {
+    configuration: "page",
     sheet: "popup",
     more: "popup",
     composer: "panel",
@@ -134,6 +139,7 @@ async function registerDomTests() {
         ),
         createElement(Layer, { name: "files" }),
         createElement(Layer, { name: "more" }),
+        createElement(Layer, { name: "configuration" }),
       ),
     );
   }
@@ -353,6 +359,38 @@ async function registerDomTests() {
     await settle();
     expect(guarded()).toBe(false);
     root = createRoot(container);
+  });
+
+  test("leaving Preferences keeps an explicit display mode over the old URL override", async () => {
+    await start();
+    history.replaceState(null, "", "/b?layout=mobile&keep=1");
+    await set(["configuration", "more"]);
+    await act(async () => updateLayoutPreferences({ mode: "desktop" }));
+    await settle();
+    expect(browser.location.search).toBe("?keep=1");
+    expect(document.documentElement.dataset.layout).toBe("desktop");
+    await userBack();
+    expect(browser.location.search).toBe("?keep=1");
+    expect(closed).toEqual(["configuration"]);
+    await act(async () => updateLayoutPreferences({ mode: "mobile" }));
+    await set([]);
+  });
+
+  test("Back returns from Preferences on desktop and closes mobile popovers first", async () => {
+    await start();
+    await act(async () => updateLayoutPreferences({ mode: "desktop" }));
+    await set(["configuration"]);
+    await userBack();
+    expect(closed).toEqual(["configuration"]);
+    expect(at()).toBe("/b");
+    await act(async () => updateLayoutPreferences({ mode: "mobile" }));
+    await start();
+    await set(["files", "configuration", "more"]);
+    await userBack();
+    await userBack();
+    expect(closed).toEqual(["more", "configuration"]);
+    expect([...open]).toEqual(["files"]);
+    await set([]);
   });
 
   test("StrictMode unmount and layout remount remove an unused guard", async () => {

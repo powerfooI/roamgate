@@ -10,7 +10,7 @@ import {
 } from "../shortcutPreferences";
 import "./ShortcutCheatSheet.css";
 
-/** Read-only overview of the active preset; editing stays in Configuration. */
+/** Read-only overview of the active preset. Edit bindings in Preferences. */
 export function ShortcutCheatSheet({ onClose }: { onClose: () => void }) {
   const { preferences, preset, platform } = useShortcutPreferences();
   const searchRef = useRef<HTMLInputElement>(null);
@@ -134,8 +134,7 @@ export function ShortcutCheatSheet({ onClose }: { onClose: () => void }) {
           ) : null}
         </div>
         <p className="shortcut-cheatsheet-foot">
-          Read-only. Change bindings in Configuration &gt; Behavior &gt;
-          Keyboard shortcuts.
+          Read-only. Change bindings in Preferences &gt; Keyboard shortcuts.
         </p>
       </div>
     </div>

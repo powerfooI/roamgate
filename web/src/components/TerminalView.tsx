@@ -1116,7 +1116,9 @@ export function TerminalView({
     const onKey = (e: KeyboardEvent) => {
       if (
         e.defaultPrevented ||
-        document.querySelector(".modal-backdrop, .command-popover")
+        document.querySelector(
+          ".configuration-page, .modal-backdrop, .command-popover",
+        )
       )
         return;
       const isHistoryShortcut = shortcutMatches(e, "terminal.history");
@@ -1148,7 +1150,9 @@ export function TerminalView({
       if (
         e.defaultPrevented ||
         !shortcutMatches(e, "pane.chat") ||
-        document.querySelector(".modal-backdrop, .command-popover")
+        document.querySelector(
+          ".configuration-page, .modal-backdrop, .command-popover",
+        )
       )
         return;
       e.preventDefault();

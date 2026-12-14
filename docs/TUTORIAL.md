@@ -126,8 +126,9 @@ phone itself.
 1. Open Roamgate's HTTPS URL on your phone, log in, and select your pane.
 2. Use the floating shortcuts for Ctrl and arrow keys, and open Changes to review
    the diff.
-3. Adjust **Configuration > Appearance** scale or terminal font size if needed,
-   then install the PWA:
+3. Adjust the interface scale under **Preferences > Appearance** or the font
+   size under **Preferences > Terminal** if needed. Install the PWA using the
+   option for your browser.
 
 | Browser            | Install action             |
 | ------------------ | -------------------------- |

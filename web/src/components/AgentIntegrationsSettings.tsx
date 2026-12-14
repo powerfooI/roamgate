@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowRight, Info, RefreshCw, Trash2 } from "lucide-react";
+import { ArrowRight, RefreshCw, Trash2 } from "lucide-react";
 import {
   normalizeTerminalSubmitKey,
   setTerminalSubmitKey,
@@ -8,7 +8,7 @@ import {
 } from "../terminalSubmitKey";
 import { AgentIcon } from "./AgentIcon";
 import { ThemedSelect } from "./ThemedSelect";
-import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
+import { SettingsHelp } from "./SettingsHelp";
 import {
   connectionClientScopeKey,
   useConnectionClient,
@@ -344,25 +344,11 @@ export function AgentIntegrationsSettings({
           <strong>{destination}</strong>
           <span>Agent integrations</span>
         </div>
-        <Popover>
-          <PopoverTrigger asChild>
-            <button
-              type="button"
-              className="agent-integrations-icon-button"
-              aria-label="About agent integrations"
-              title="About agent integrations"
-            >
-              <Info size={16} aria-hidden="true" />
-            </button>
-          </PopoverTrigger>
-          <PopoverContent
-            className="configuration-help-content"
-            aria-label="About agent integrations"
-            collisionPadding={12}
-          >
-            {INTEGRATION_DESCRIPTION}
-          </PopoverContent>
-        </Popover>
+        <SettingsHelp
+          label="About agent integrations"
+          description={INTEGRATION_DESCRIPTION}
+          className="agent-integrations-icon-button"
+        />
         <button
           ref={refreshButton}
           type="button"

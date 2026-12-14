@@ -1,25 +1,12 @@
-/* ===== terminal theme picker ===== */
-.terminal-themes-modal {
-  width: min(760px, 100%);
-  max-height: min(760px, calc(100dvh - 36px));
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  overflow-y: auto;
-  overflow-x: hidden;
+.terminal-theme-settings {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
 }
 
-.terminal-themes-modal .modal-head {
-  flex-shrink: 0;
-  align-items: flex-start;
+.terminal-theme-settings h2 {
   margin: 0;
-}
-
-.terminal-themes-modal .modal-head p {
-  margin: 4px 0 0;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.45;
+  font-size: 16px;
 }
 
 .terminal-theme-section {
@@ -111,7 +98,6 @@
 }
 
 .terminal-font-popover {
-  /* Opens above the terminal appearance modal (z-index 5000). */
   z-index: 5010;
   width: min(300px, calc(100vw - 24px));
   overflow: hidden;
@@ -166,7 +152,7 @@
   font-size: 12px;
 }
 
-:where(html[data-layout="mobile"]) {
+@container (max-width: 520px) {
   .terminal-font-row {
     grid-template-columns: minmax(0, 1fr);
     gap: 8px;
@@ -178,19 +164,15 @@
     font-size: 16px;
   }
 
-  .terminal-font-command .command-input {
-    font-size: 16px;
+  .terminal-theme-section-head {
+    flex-wrap: wrap;
   }
 }
 
-.terminal-theme-new-button {
-  min-height: 34px;
-}
-
-.terminal-font-message {
-  margin: 0;
-  color: var(--muted);
-  font-size: 12px;
+:where(html[data-layout="mobile"]) {
+  .terminal-font-command .command-input {
+    font-size: 16px;
+  }
 }
 
 .terminal-theme-new-button {
@@ -218,7 +200,7 @@
 
 .terminal-theme-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr));
   gap: 10px;
 }
 
@@ -274,7 +256,7 @@
 
 .terminal-theme-preview-lines > span {
   display: flex;
-  gap: 10px;
+  gap: 4px;
 }
 
 .terminal-theme-preview-lines i {
@@ -300,6 +282,7 @@
   min-width: 0;
   font-size: 12px;
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 .terminal-theme-card-name > svg {
@@ -360,6 +343,39 @@
 
 .terminal-theme-name-field {
   flex: 1 1 220px;
+  min-width: 0;
+}
+
+.config-theme-control {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+  background: var(--input-bg);
+}
+
+.config-theme-control button {
+  width: 32px;
+  height: 30px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-color: transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.config-theme-control button:hover {
+  color: var(--text);
+}
+
+.config-theme-control button.is-active {
+  border-color: var(--border);
+  background: var(--panel-2);
+  color: var(--text-strong);
 }
 
 .terminal-theme-variant-field {
@@ -380,13 +396,14 @@
 
 .terminal-theme-color-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 202px), 1fr));
   gap: 6px;
 }
 
 .terminal-theme-color-field {
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  overflow-wrap: anywhere;
   align-items: center;
   gap: 8px;
   min-width: 0;

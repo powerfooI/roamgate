@@ -319,8 +319,8 @@ async function registerDomTests() {
     expect(document.title).toBe("Roamgate \u00b7 Work");
   });
 
-  test("Configuration keeps instance scope separate and discards an unsaved draft on tab dismissal", async () => {
-    const { ConfigurationDialog } = await import("./ConfigurationDialog");
+  test("Preferences keeps instance scope separate and discards an unsaved draft on section change", async () => {
+    const { ConfigurationPage } = await import("./ConfigurationPage");
     const {
       defaultMobileTerminalShortcutRows,
       defaultMobileTerminalSideShortcuts,
@@ -339,8 +339,8 @@ async function registerDomTests() {
     try {
       await act(async () =>
         root?.render(
-          h(ConfigurationDialog, {
-            initialTab: "Instance",
+          h(ConfigurationPage, {
+            initialSection: "Instance",
             onClose: () => {
               closed = true;
             },
@@ -370,25 +370,52 @@ async function registerDomTests() {
           }),
         ),
       );
-      const panel = container.querySelector<HTMLElement>(
-        "#configuration-panel-Instance",
-      )!;
-      expect(panel.hidden).toBe(false);
+      const panel = container.querySelector("main")!;
+      expect(container.querySelector("nav h2")?.textContent).toBe(
+        "Preferences",
+      );
+      expect(panel.querySelector("h1")?.textContent).toBe("Instance");
+      expect(container.querySelector('[role="dialog"]')).toBeNull();
       expect(panel.textContent).toContain("Saved on this Roamgate server");
       expect(panel.textContent).not.toContain("Saved in this browser");
-      expect(container.querySelector(".modal-actions")?.textContent).toContain(
-        "Use Save",
-      );
+      expect(panel.textContent).toContain("Use Save");
       await edit("Unsaved");
+      // Browser navigation shortcuts must not switch sections or discard edits.
+      const back = new KeyboardEvent("keydown", {
+        key: "ArrowLeft",
+        altKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      await act(async () => {
+        button("Instance").dispatchEvent(back);
+      });
+      expect(back.defaultPrevented).toBe(false);
+      expect(input().value).toBe("Unsaved");
       await click("Appearance");
       expect(container.querySelector(".instance-name-settings")).toBeNull();
-      await click("Behavior");
+      expect(container.querySelector("main h1")?.textContent).toBe(
+        "Appearance",
+      );
+      await click("Layout");
+      expect(
+        container.querySelector("main .layout-preferences"),
+      ).not.toBeNull();
+      expect(container.querySelector(".modal-backdrop")).toBeNull();
+      await click("Mobile terminal shortcuts");
       await act(async () => {
-        button("Behavior").dispatchEvent(
-          new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+        await import("./MobileShortcutSettings");
+      });
+      expect(
+        container.querySelector("main .mobile-shortcut-slot-board"),
+      ).not.toBeNull();
+      await act(async () => {
+        button("Mobile terminal shortcuts").dispatchEvent(
+          new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }),
         );
       });
-      expect(button("Instance").getAttribute("aria-selected")).toBe("true");
+      expect(button("Instance").getAttribute("aria-current")).toBe("page");
+      expect(document.activeElement).toBe(button("Instance"));
       expect(input().value).toBe("Home");
       expect(save).not.toHaveBeenCalled();
       await act(async () => {

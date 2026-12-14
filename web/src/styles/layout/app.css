@@ -922,3 +922,20 @@ html:not([data-layout="mobile"])
     }
   }
 }
+
+.app[inert] {
+  visibility: hidden;
+}
+
+.configuration-page {
+  position: fixed;
+  inset: var(--app-viewport-offset-top, 0px) 0 auto;
+  height: var(--app-viewport-height, 100%);
+  background: var(--shell-bg);
+}
+
+.configuration-loading {
+  display: grid;
+  place-content: center;
+  text-align: center;
+}

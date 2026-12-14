@@ -343,7 +343,9 @@ export function CommandCombobox({
       // shortcut. Both handlers run on window, so listener order cannot decide.
       if (
         e.defaultPrevented ||
-        document.querySelector(".modal-backdrop, .pane-jump-backdrop")
+        document.querySelector(
+          ".configuration-page, .modal-backdrop, .pane-jump-backdrop",
+        )
       )
         return;
       if (!shortcutMatches(e, "command.menu") || e.repeat) return;

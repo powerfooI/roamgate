@@ -462,7 +462,7 @@ Explicit socket flags/variables override the SSH tunnel paths. See
 
 ## PWA instance names
 
-**Configuration > Instance > Title suffix** turns `Roamgate` into, for example,
+**Preferences > Instance > Title suffix** turns `Roamgate` into, for example,
 `Roamgate · Home` in the page title and PWA name, so several servers are easy to
 tell apart. The suffix (up to 32 characters) is saved on the server and shared by
 all viewers. Set it before installing the PWA; already installed apps (especially
@@ -483,7 +483,7 @@ repository, Roamgate asks git for its common directory, the key Herdr uses.
 ## Worktree command
 
 To create worktrees with your own tool instead of Herdr, set a command in
-**Configuration > Instance** (the default) or in a repository's worktree
+**Preferences > Instance** (the default) or in a repository's worktree
 dialog (**Worktree command**, which wins). For example:
 
 ```sh

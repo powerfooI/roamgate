@@ -39,8 +39,7 @@ import {
   type TerminalThemeSelection,
   terminalColorToHex,
 } from "../terminalThemes";
-import { CloseButton } from "./CloseButton";
-import { focusDialogElement } from "./dialogFocus";
+import { useSystemBack } from "../systemBack";
 import { ConfirmDialog } from "./ModalDialogs";
 import {
   Command,
@@ -50,7 +49,7 @@ import {
   CommandList,
 } from "./ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
-import "./TerminalThemeDialog.css";
+import "./TerminalThemeSettings.css";
 
 // Editor fallback palette for colors a source theme leaves unset (xterm
 // defaults, e.g. Herdr Dark's ANSI colors).
@@ -230,6 +229,8 @@ function TerminalFontPicker({
     setOpen(next);
     if (next) setSearch("");
   };
+
+  useSystemBack(open, () => setPickerOpen(false), "popup");
 
   const choose = (name: string) => {
     if (name !== fontName) onFontNameChange(name);
@@ -458,8 +459,7 @@ function TerminalFontSection({
   );
 }
 
-export function TerminalThemeDialog({
-  open,
+export function TerminalThemeSettings({
   selection,
   customThemes,
   fontName,
@@ -468,9 +468,7 @@ export function TerminalThemeDialog({
   onCustomThemesChange,
   onFontNameChange,
   onFontScaleChange,
-  onClose,
 }: {
-  open: boolean;
   selection: TerminalThemeSelection;
   customThemes: CustomTerminalTheme[];
   fontName: string;
@@ -479,51 +477,37 @@ export function TerminalThemeDialog({
   onCustomThemesChange: (themes: CustomTerminalTheme[]) => void;
   onFontNameChange: (name: string) => void;
   onFontScaleChange: (scale: number) => void;
-  onClose: () => void;
 }) {
-  const dialogRef = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState<TerminalThemeDraft | null>(null);
   const previewFontFamily = terminalFontFamilyStack(fontName);
   const [pendingDelete, setPendingDelete] =
     useState<CustomTerminalTheme | null>(null);
 
+  const editorRef = useRef<HTMLInputElement>(null);
   const editing = draft !== null;
-  const confirmingDelete = pendingDelete !== null;
+  useSystemBack(editing, () => setDraft(null), "popup");
+  useSystemBack(pendingDelete !== null, () => setPendingDelete(null), "popup");
   const canCreate = customThemes.length < MAX_CUSTOM_TERMINAL_THEMES;
   const missingDraft =
     draft?.id != null && !customThemes.some((theme) => theme.id === draft.id);
 
   useEffect(() => {
-    if (open && !confirmingDelete) {
-      return focusDialogElement(dialogRef.current);
-    }
-  }, [open, editing, confirmingDelete]);
-
-  useEffect(() => {
-    if (!open) return;
+    if (!editing) return;
+    editorRef.current?.focus();
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      // The delete confirmation and the font picker handle their own Escape.
-      if (pendingDelete || document.querySelector(".popover-content")) return;
+      if (
+        event.key !== "Escape" ||
+        event.isComposing ||
+        document.querySelector(".popover-content")
+      )
+        return;
       event.preventDefault();
       event.stopPropagation();
-      if (draft) setDraft(null);
-      else onClose();
-    };
-    window.addEventListener("keydown", onKey, { capture: true });
-    return () => {
-      window.removeEventListener("keydown", onKey, { capture: true });
-    };
-  }, [open, draft, pendingDelete, onClose]);
-
-  useEffect(() => {
-    if (!open) {
       setDraft(null);
-      setPendingDelete(null);
-    }
-  }, [open]);
-
-  if (!open) return null;
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [editing]);
 
   const cardsFor = (variant: ResolvedTheme): ThemeCardData[] => [
     ...TERMINAL_THEME_PRESETS.filter(
@@ -751,19 +735,13 @@ export function TerminalThemeDialog({
     );
     return (
       <>
-        <div className="modal-head">
-          <div>
-            <h2>{current.id ? "Edit theme" : "New theme"}</h2>
-            <p>Pick colors; the preview updates as you go.</p>
-          </div>
-          <CloseButton onClick={onClose} />
-        </div>
-
+        <h2>{current.id ? "Edit theme" : "New theme"}</h2>
         <div className="terminal-theme-editor">
           <div className="terminal-theme-editor-top">
             <label className="form-field terminal-theme-name-field">
               <span>Theme name</span>
               <input
+                ref={editorRef}
                 value={current.name}
                 maxLength={MAX_TERMINAL_THEME_NAME_LENGTH}
                 onChange={(event) =>
@@ -858,42 +836,22 @@ export function TerminalThemeDialog({
 
   return (
     <>
-      <div
-        className="modal-backdrop"
-        onMouseDown={() => (draft ? setDraft(null) : onClose())}
-      >
-        <div
-          ref={dialogRef}
-          className="modal terminal-themes-modal"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Terminal appearance"
-          tabIndex={-1}
-          onMouseDown={(event) => event.stopPropagation()}
-        >
-          {draft ? (
-            renderEditor(draft)
-          ) : (
-            <>
-              <div className="modal-head">
-                <div>
-                  <h2>Terminal Appearance</h2>
-                  <p>Font, size, and themes for terminals in this browser.</p>
-                </div>
-                <CloseButton onClick={onClose} />
-              </div>
-              <TerminalFontSection
-                fontName={fontName}
-                fontScale={fontScale}
-                onFontNameChange={onFontNameChange}
-                onFontScaleChange={onFontScaleChange}
-              />
-              {THEME_VARIANTS.map((variant) =>
-                renderSection(variant.value, variant.label),
-              )}
-            </>
-          )}
-        </div>
+      <div className="terminal-theme-settings">
+        {draft ? (
+          renderEditor(draft)
+        ) : (
+          <>
+            <TerminalFontSection
+              fontName={fontName}
+              fontScale={fontScale}
+              onFontNameChange={onFontNameChange}
+              onFontScaleChange={onFontScaleChange}
+            />
+            {THEME_VARIANTS.map((variant) =>
+              renderSection(variant.value, variant.label),
+            )}
+          </>
+        )}
       </div>
       <ConfirmDialog
         open={pendingDelete !== null}
