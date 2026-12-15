@@ -44,19 +44,7 @@
     border-top: 1px solid var(--shell-border);
   }
 
-  /* The agent layout switch fills the footer; its group keeps the
-     accessible name, so the "Agents" label goes. */
-  .sidebar .workspace-agent-layout-control > span {
-    display: none;
-  }
-
-  .sidebar .workspace-agent-layout-control > div,
-  .sidebar .workspace-agent-layout-control button {
-    flex: 1;
-  }
-
-  /* Tree rows and the footer line run the full sidebar width (the panel
-     keeps 8px padding for the head and footer controls). The toggle chevron
+  /* Tree rows run the full sidebar width. The toggle chevron
      lines up with the "Workspaces" heading, and nested rows shift with it so
      agent icons stay under the workspace name. Row padding and nested
      margins are inline styles, so the shifts use the toggle and nested
@@ -72,11 +60,6 @@
 
   .sidebar .agent-row.is-nested {
     padding-left: 1px;
-  }
-
-  .sidebar .workspace-agent-layout-control {
-    margin-inline: -8px;
-    padding-inline: 10px;
   }
 
   /* ===== tab bar =====

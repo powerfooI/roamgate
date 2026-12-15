@@ -22,6 +22,7 @@ import {
 } from "react";
 import type { ContextMenuState } from "./ContextMenu";
 import { ThemedSelect } from "./ThemedSelect";
+import { WorkspaceViewOptions } from "./WorkspaceViewOptions";
 import { buildWorkspaceHierarchy, worktreeCreationSource } from "../worktree";
 import {
   ArrowDownWideNarrow,
@@ -163,46 +164,6 @@ function gitStatusTitle(status?: GitStatusSummary) {
     status.conflicted ? `conflicted: ${status.conflicted}` : null,
   ].filter(Boolean);
   return parts.join(" · ");
-}
-
-function AgentLayoutControl({
-  value,
-  onChange,
-}: {
-  value: WorkspaceAgentLayout;
-  onChange: (value: WorkspaceAgentLayout) => void;
-}) {
-  return (
-    <div className="workspace-agent-layout-control">
-      <span>Agents</span>
-      <div role="group" aria-label="Agent list layout">
-        <button
-          type="button"
-          className={value === "compact" ? "is-active" : ""}
-          aria-pressed={value === "compact"}
-          onClick={() => onChange("compact")}
-        >
-          Compact
-        </button>
-        <button
-          type="button"
-          className={value === "nested" ? "is-active" : ""}
-          aria-pressed={value === "nested"}
-          onClick={() => onChange("nested")}
-        >
-          Nested
-        </button>
-        <button
-          type="button"
-          className={value === "separate" ? "is-active" : ""}
-          aria-pressed={value === "separate"}
-          onClick={() => onChange("separate")}
-        >
-          Separate
-        </button>
-      </div>
-    </div>
-  );
 }
 
 function GitStatusBadges({
@@ -751,6 +712,12 @@ export function WorkspaceTree({
           >
             <Plus size={14} />
           </button>
+          <WorkspaceViewOptions
+            layout={agentLayout}
+            onLayoutChange={setAgentLayout}
+            expanded={showTabRows}
+            onExpandedChange={setShowAllTabs}
+          />
         </div>
       </div>
       <div
@@ -858,16 +825,6 @@ export function WorkspaceTree({
             />
           ))}
       </div>
-      <AgentLayoutControl value={agentLayout} onChange={setAgentLayout} />
-      <label className="workspace-show-all-tabs">
-        <input
-          type="checkbox"
-          checked={showAllTabs}
-          disabled={agentLayout === "compact"}
-          onChange={(event) => setShowAllTabs(event.target.checked)}
-        />
-        Show all tabs
-      </label>
     </div>
   );
   const agentsPanel =

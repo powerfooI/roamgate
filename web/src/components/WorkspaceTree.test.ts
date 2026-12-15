@@ -93,9 +93,9 @@ if (process.env.ROAMGATE_WORKSPACE_STORAGE_DOM_TEST !== "1") {
       browser.localStorage.setItem(`roamgate:${key}`, value);
       await emit(`roamgate:${key}`);
     };
-    const activeLayout = () =>
-      container.querySelector(".workspace-agent-layout-control .is-active")
-        ?.textContent;
+    const nestedAgents = () =>
+      container.querySelectorAll(".agent-row.is-nested");
+    const separatePanel = () => container.querySelector(".agents-panel");
     function Pins() {
       return createElement("output", null, [...useTabPins("alpha")].join(","));
     }
@@ -136,7 +136,7 @@ if (process.env.ROAMGATE_WORKSPACE_STORAGE_DOM_TEST !== "1") {
           ),
         ),
       );
-      expect(activeLayout()).toBe("Nested");
+      expect(nestedAgents()).toHaveLength(2);
       await write(pinsKey, '["workspace:w1"]');
       expect(container.querySelector(".tree-row.is-pinned")).not.toBeNull();
       await write(collapseKey, '["workspace:w1"]');
@@ -150,7 +150,7 @@ if (process.env.ROAMGATE_WORKSPACE_STORAGE_DOM_TEST !== "1") {
         '{"sort":"manual","grouping":"none"}',
       );
       await write(orderKey, '["w1:p2","w1:p1"]');
-      expect(activeLayout()).toBe("Separate");
+      expect(separatePanel()).not.toBeNull();
       expect(
         container
           .querySelector(".agents-panel .agent-row")
@@ -163,7 +163,7 @@ if (process.env.ROAMGATE_WORKSPACE_STORAGE_DOM_TEST !== "1") {
         "compact",
       );
       await emit(WORKSPACE_AGENT_LAYOUT_STORAGE_KEY);
-      expect(activeLayout()).toBe("Separate");
+      expect(separatePanel()).not.toBeNull();
       browser.sessionStorage.setItem(
         `roamgate:${WORKSPACE_AGENT_LAYOUT_STORAGE_KEY}`,
         "compact",
@@ -172,7 +172,7 @@ if (process.env.ROAMGATE_WORKSPACE_STORAGE_DOM_TEST !== "1") {
         `roamgate:${WORKSPACE_AGENT_LAYOUT_STORAGE_KEY}`,
         browser.sessionStorage,
       );
-      expect(activeLayout()).toBe("Separate");
+      expect(separatePanel()).not.toBeNull();
 
       const setItem = browser.localStorage.setItem;
       browser.localStorage.setItem = () => {
@@ -196,12 +196,12 @@ if (process.env.ROAMGATE_WORKSPACE_STORAGE_DOM_TEST !== "1") {
       expect(container.querySelector("output")?.textContent).toBe("");
       browser.localStorage.clear();
       await emit(null);
-      expect(activeLayout()).toBe("Nested");
+      expect(separatePanel()).toBeNull();
       expect(container.querySelector(".tree-row.is-pinned")).toBeNull();
       expect(
         container.querySelector(".tree-row")?.getAttribute("aria-expanded"),
       ).toBe("true");
-      expect(container.querySelectorAll(".agent-row").length).toBe(2);
+      expect(nestedAgents()).toHaveLength(2);
       expect(tabPinsFor("beta").size).toBe(0);
 
       jest.useFakeTimers();
