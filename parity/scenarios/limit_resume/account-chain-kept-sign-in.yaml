@@ -1,0 +1,170 @@
+name: a usage limit of another account than the own sign-in's moves the session itself, not the own sign-in
+family: limit_resume
+description: >
+  A terminal Claude on the user's own sign-in (no account profile), which
+  follows Work since before the limit (own.json), in an account chain
+  [Spa, Work, Perso] that switches on its own. Its limit resets at 01:00,
+  when Spa's full 5-hour window resets, not Work's (40%, resetting at
+  04:00): the session kept the sign-in it read before the own sign-in moved
+  on to Work (Claude Code on macOS keeps the token it read until it
+  expires). The chain moves the session itself on from Spa, to Work; the
+  own sign-in stays on Work and does not move on to Perso and back. The
+  usage readings are seeded; the fake HTTP server answers no poll.
+server:
+  env: { ROAMGATE_TEST_ACCOUNTS_URL: "${FAKE_HTTP}" }
+  herdr:
+    workspaces: [{ workspace_id: w1, label: work }]
+    panes: [{ pane_id: p1, workspace_id: w1, cwd: /work, agent: claude }]
+    agents:
+      - pane_id: p1
+        agent: claude
+        agent_status: idle
+        agent_session:
+          {
+            source: claude,
+            agent: claude,
+            kind: id,
+            value: 11111111-2222-4333-8444-555555555555,
+          }
+  files:
+    .claude/projects/-work/11111111-2222-4333-8444-555555555555.jsonl:
+      jsonl:
+        - {
+            type: user,
+            uuid: u1,
+            timestamp: "2025-12-31T23:59:00.000Z",
+            sessionId: 11111111-2222-4333-8444-555555555555,
+            cwd: /work,
+            message: { role: user, content: keep going },
+          }
+        - type: assistant
+          uuid: a1
+          timestamp: "2025-12-31T23:59:30.000Z"
+          sessionId: 11111111-2222-4333-8444-555555555555
+          cwd: /work
+          isApiErrorMessage: true
+          apiError: usage_limit_reached
+          apiErrorParams:
+            {
+              rate_limit_info:
+                {
+                  status: rejected,
+                  resetsAt: 1767229200,
+                  rateLimitType: five_hour,
+                },
+            }
+          message:
+            {
+              role: assistant,
+              content: [{ type: text, text: "5-hour limit reached" }],
+            }
+    .config/roamgate/accounts/claude/spa/.claude.json:
+      mode: "0600"
+      json: { oauthAccount: { accountUuid: u-spa } }
+    .config/roamgate/accounts/claude/spa/.credentials.json:
+      mode: "0600"
+      json:
+        {
+          claudeAiOauth:
+            { accessToken: a, refreshToken: r, expiresAt: 4102444800000 },
+        }
+    .config/roamgate/accounts/claude/work/.claude.json:
+      mode: "0600"
+      json: { oauthAccount: { accountUuid: u-work } }
+    .config/roamgate/accounts/claude/work/.credentials.json:
+      mode: "0600"
+      json:
+        {
+          claudeAiOauth:
+            { accessToken: b, refreshToken: s, expiresAt: 4102444800000 },
+        }
+    .config/roamgate/accounts/claude/perso/.claude.json:
+      mode: "0600"
+      json: { oauthAccount: { accountUuid: u-perso } }
+    .config/roamgate/accounts/claude/perso/.credentials.json:
+      mode: "0600"
+      json:
+        {
+          claudeAiOauth:
+            { accessToken: c, refreshToken: t, expiresAt: 4102444800000 },
+        }
+    .config/roamgate/accounts/own.json:
+      mode: "0600"
+      json:
+        claude: { profile: Work, since: 1767222000000 }
+    .config/roamgate/accounts/usage.json:
+      mode: "0600"
+      json:
+        version: 1
+        accounts:
+          claude/spa:
+            agent: claude
+            id: spa
+            status: fresh
+            read_at: 1767225540000
+            source: roamgate
+            usage:
+              windows:
+                - { label: 5h, utilization: 100, resets_at: "2026-01-01T00:59:59Z" }
+          claude/work:
+            agent: claude
+            id: work
+            status: fresh
+            read_at: 1767225540000
+            source: roamgate
+            usage:
+              windows:
+                - { label: 5h, utilization: 40, resets_at: "2026-01-01T04:00:00Z" }
+          claude/perso:
+            agent: claude
+            id: perso
+            status: fresh
+            read_at: 1767225540000
+            source: roamgate
+            usage:
+              windows:
+                - { label: 5h, utilization: 10, resets_at: "2026-01-01T03:00:00Z" }
+    .config/roamgate/settings.json:
+      mode: "0600"
+      json:
+        version: 1
+        profiles:
+          list:
+            - { name: Spa, agent: claude, account: { id: spa } }
+            - { name: Work, agent: claude, account: { id: work } }
+            - { name: Perso, agent: claude, account: { id: perso } }
+          default: Claude
+          chain: { accounts: [Spa, Work, Perso], auto_switch: true }
+steps:
+  - login: {}
+  - connect: {}
+  - advance: 5000
+  - expect_push: "event:roamgate.limit_pauses"
+    message:
+      {
+        event: roamgate.limit_pauses,
+        data: { pauses: [{ pane_id: p1, resets_at: 1767229200000 }] },
+      }
+  - expect_log:
+      {
+        contains: "a usage limit on the sign-in a session kept: the session itself moves on",
+        within_ms: 10000,
+      }
+  # The move restarts the terminal Claude on Work, which this fake Herdr
+  # cannot (its processes are not listed): logged as refused.
+  - expect_log:
+      { contains: "from=Spa to=Work why=usage_limit", within_ms: 10000 }
+  - call: agent_profile.account.switches
+    reply:
+      switches:
+        - {
+            kind: session,
+            from: Spa,
+            to: Work,
+            why: usage_limit,
+            session_id: 11111111-2222-4333-8444-555555555555,
+            ok: false,
+          }
+  # The own sign-in stays on Work.
+  - call: settings.profiles.get
+    reply: { own: { claude: Work } }

@@ -3673,6 +3673,19 @@ stop (`stopped_at`): a stop replayed after a restart, or one Claude
 Code's Keychain cache served just after a move, does not move a session
 the chain already moved.
 
+Whose a usage limit is, the readings say: the account whose window, at
+least 90% full, resets within 10 minutes of the limit's reset
+(`accounts::chain::limited_by`, given `resets_at`). A session on the
+user's own sign-in is on the account that sign-in follows only once its
+claude read it: on macOS Claude Code keeps the token it read until it
+expires, so a session started before the own sign-in moved on still runs
+on the earlier account. When the limit is another account's than the own
+sign-in's, or the session is on another machine, the session itself
+moves on from the limited account (a profile switch, as a session on an
+account); the own sign-in moves on only for its own account's limit, and
+not for a limit said before its last move (a restart replays it). A move the chain refuses (the agent busy, background tasks) is said
+on the pane and asked again each minute until the limit resets.
+
 With
 `conversation.fallback_agent` set, a conversation the limit resumer pauses
 on a usage limit is switched to that agent and its pause skipped.

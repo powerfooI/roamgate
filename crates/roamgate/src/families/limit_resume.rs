@@ -329,6 +329,7 @@ fn resumer(cx: &FamilyContext, owned: bool) -> LimitResumer {
                         pause.pane_id.clone(),
                         pause.owner == PaneOwner::Conversation,
                         pause.stopped_at,
+                        pause.resets_at,
                     ));
                 }
             }
@@ -364,6 +365,35 @@ fn resumer(cx: &FamilyContext, owned: bool) -> LimitResumer {
 /// How often, and how far apart, a refused fallback is asked again.
 const FALLBACK_ATTEMPTS: usize = 10;
 const FALLBACK_RETRY: std::time::Duration = std::time::Duration::from_secs(2);
+/// After those, how far apart a move the account chain refused is asked
+/// again, until the limit's reset.
+const CHAIN_RETRY_LATER: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// A move along the account chain refused: logged, and said on the pane
+/// (a conversation's notice), so the session is not left waiting silently.
+fn say_refused(cx: &FamilyContext, connection_id: &str, pane_id: &str, reason: &str) {
+    let mut fields = LogFields::new();
+    fields.insert("connection".into(), json!(connection_id));
+    fields.insert("pane".into(), json!(pane_id));
+    fields.insert("reason".into(), json!(reason));
+    logger(cx).log(
+        LogLevel::Warn,
+        "the session did not move along the account chain (asked again each minute)",
+        Some(&fields),
+    );
+    super::standalone::tell(
+        cx,
+        "internal.conversation.notice",
+        json!({
+            "connection_id": connection_id,
+            "pane_id": pane_id,
+            "kind": "account",
+            "text": format!(
+                "Not moved to another account yet: {reason}. Trying again each minute."
+            ),
+        }),
+    );
+}
 
 /// Moves a conversation that hit its usage limit to the fallback agent
 /// (`conversation.fallback_agent`), if one is set; once it moved, the
@@ -375,19 +405,42 @@ async fn fall_back(
     pane_id: String,
     conversation: bool,
     stopped_at: Option<i64>,
+    resets_at: i64,
 ) {
     // The account chain first (the agent_profiles family): when it has the
     // session, its next account is where it goes on, retried and skipped
-    // alike; else a conversation's fallback agent, as before.
+    // alike; else a conversation's fallback agent, as before. A move the
+    // chain refuses (the agent busy, background tasks) is said on the pane
+    // once and asked again each minute until the limit's reset.
     let mut refusal = String::new();
-    for attempt in 0..FALLBACK_ATTEMPTS {
+    let mut said = false;
+    for attempt in 0.. {
         if attempt > 0 {
-            tokio::time::sleep(FALLBACK_RETRY).await;
+            tokio::time::sleep(if attempt < FALLBACK_ATTEMPTS {
+                FALLBACK_RETRY
+            } else {
+                CHAIN_RETRY_LATER
+            })
+            .await;
+        }
+        if attempt >= FALLBACK_ATTEMPTS {
+            if !said {
+                said = true;
+                say_refused(&cx, &connection_id, &pane_id, &refusal);
+            }
+            if cx.clock.now() >= resets_at {
+                break;
+            }
         }
         let answer = match super::standalone::call(
             &cx,
             "internal.agent_profiles.chain_switch",
-            json!({"connection_id": connection_id, "pane_id": pane_id, "stopped_at": stopped_at}),
+            json!({
+                "connection_id": connection_id,
+                "pane_id": pane_id,
+                "stopped_at": stopped_at,
+                "resets_at": resets_at,
+            }),
         )
         .await
         {
@@ -418,15 +471,6 @@ async fn fall_back(
         return;
     }
     if !refusal.is_empty() {
-        let mut fields = LogFields::new();
-        fields.insert("connection".into(), json!(connection_id));
-        fields.insert("pane".into(), json!(pane_id));
-        fields.insert("reason".into(), json!(refusal));
-        logger(&cx).log(
-            LogLevel::Warn,
-            "the session did not move along the account chain",
-            Some(&fields),
-        );
         return;
     }
     if !conversation {

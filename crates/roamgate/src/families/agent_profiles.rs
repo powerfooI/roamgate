@@ -853,16 +853,17 @@ async fn own_limited(
     }
 }
 
-/// `internal.agent_profiles.chain_switch {connection_id, pane_id}`, from
-/// limit_resume's `fall_back`: a session stopped by a usage limit. With
-/// an account chain switching on its own that has the session, it goes
-/// on with the chain's next account (`applies`, then `ok`, `unchanged`
-/// when no account has headroom, or `reason`); otherwise `applies: false`
 /// How long after a move a usage limit is still the account it left
 /// (Claude Code's Keychain cache on macOS, a turn under way).
 const KEYCHAIN_CACHE_GRACE_MS: i64 = 45_000;
 
-/// and limit_resume keeps the conversation's fallback agent.
+/// `internal.agent_profiles.chain_switch {connection_id, pane_id,
+/// stopped_at, resets_at}`, from limit_resume's `fall_back`: a session
+/// stopped by a usage limit. With an account chain switching on its own
+/// that has the session, it goes on with the chain's next account
+/// (`applies`, then `ok`, `unchanged` when no account has headroom, or
+/// `reason`); otherwise `applies: false` and limit_resume keeps the
+/// conversation's fallback agent.
 async fn chain_switch(
     cx: &FamilyContext,
     store: &Arc<SessionProfiles>,
@@ -949,9 +950,71 @@ async fn chain_switch(
             };
             return limited_move(cx, store, logger, &movement).await;
         }
-        // A session on no account runs on the user's own sign-in: the
-        // account it follows moves on; with no other account left, its
-        // model step.
+        // A session on no account runs on the user's own sign-in, which
+        // follows `session.profile`. Whose the limit is, the readings say
+        // (the account whose full window resets then).
+        let limited = params
+            .get("resets_at")
+            .and_then(Value::as_i64)
+            .and_then(|resets_at| {
+                roamgate_accounts::chain::limited_by(&members, "claude", resets_at)
+            })
+            .map(|member| member.name.clone());
+        let elsewhere =
+            !roamgate_accounts::machines::kept_on(&data_root, &connection_id).is_empty();
+        if session.own && session.step.is_none() {
+            let stale = limited
+                .as_ref()
+                .is_some_and(|account| *account != session.profile);
+            // Another account's limit: the session runs on a sign-in it
+            // read before its own moved on (Claude Code on macOS keeps the
+            // token it read until it expires). Its own account is not
+            // limited: the session itself goes on, on an account of the
+            // chain past the limited one. So does a session on another
+            // machine whose own account is limited: its claude would not
+            // take the own sign-in's move either.
+            if stale || (elsewhere && limited.is_some()) {
+                let account = limited.clone().unwrap_or_default();
+                if !stale {
+                    own_limited(cx, &chain, &members, &settings, &home, logger).await;
+                }
+                let mut kept = session.clone();
+                kept.profile = account.clone();
+                kept.own = false;
+                logger.info(
+                    "accounts: a usage limit on the sign-in a session kept: the session itself moves on",
+                    json!({"pane": pane_id, "session": session_id, "limited": account, "own": session.profile}).as_object(),
+                );
+                let Some(movement) = reactive(&chain, &members, &steps, &kept, now, today(now))
+                else {
+                    logger.warn(
+                        "accounts: a usage limit, and no account of the chain has headroom",
+                        None,
+                    );
+                    return json!({"applies": true, "ok": true, "unchanged": true});
+                };
+                return limited_move(cx, store, logger, &movement).await;
+            }
+            // The own account moved on since the limit was said (a server
+            // restart saw it again): that move answered it.
+            if let Some(stopped_at) = params.get("stopped_at").and_then(Value::as_i64)
+                && roamgate_accounts::own::own_account(
+                    &data_root,
+                    roamgate_accounts::AccountAgent::Claude,
+                )
+                .is_some_and(|own| own.since > stopped_at - KEYCHAIN_CACHE_GRACE_MS)
+            {
+                logger.info(
+                    "accounts: a usage limit from before the own account's last move left alone",
+                    json!({"pane": pane_id, "session": session_id, "own": session.profile})
+                        .as_object(),
+                );
+                return json!({"applies": true, "ok": true});
+            }
+        }
+        // The own account's limit (or no reading says): the account the own
+        // sign-in follows moves on; with no other account left, its model
+        // step.
         if session.own
             && !own_limited(cx, &chain, &members, &settings, &home, logger).await
             && let Some(movement) = reactive(&chain, &members, &steps, &session, now, today(now))

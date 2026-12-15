@@ -403,6 +403,41 @@ pub fn ready_to_return(
     })
 }
 
+/// How near a window's reset is to a usage limit's for that limit to be
+/// the window's: Claude Code rounds the reset it says to the minute, the
+/// readings say it to the second.
+pub const LIMIT_RESET_SLACK_MS: i64 = 10 * 60_000;
+/// How full a window that a usage limit is said for reads at least (a
+/// reading taken a little before the limit).
+pub const LIMITED_AT: f64 = 90.0;
+
+/// Whose a usage limit that resets at `resets_at` is: the `agent`'s member
+/// with a window at least [`LIMITED_AT`] full whose reset is within
+/// [`LIMIT_RESET_SLACK_MS`] of it (the fullest when several are). None: no
+/// reading says.
+pub fn limited_by<'a>(members: &'a [Member], agent: &str, resets_at: i64) -> Option<&'a Member> {
+    members
+        .iter()
+        .filter(|member| member.agent == agent)
+        .filter_map(|member| {
+            let fullest = member
+                .windows
+                .iter()
+                .filter(|window| window.utilization >= LIMITED_AT)
+                .filter(|window| {
+                    reset_ms(window)
+                        .is_some_and(|reset| (reset - resets_at).abs() <= LIMIT_RESET_SLACK_MS)
+                })
+                .map(|window| window.utilization)
+                .fold(None, |best: Option<f64>, each| {
+                    Some(best.map_or(each, |best| best.max(each)))
+                })?;
+            Some((member, fullest))
+        })
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(member, _)| member)
+}
+
 /// A return of the chain: back to an earlier account once it is ready.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Return {
@@ -496,6 +531,38 @@ mod tests {
 
     fn names(walked: &[&Member]) -> Vec<String> {
         walked.iter().map(|member| member.name.clone()).collect()
+    }
+
+    #[test]
+    fn a_limit_is_the_account_whose_full_window_resets_then() {
+        // 2026-12-15: a Mac pane stopped by SaunierSPA's 5h limit (reset
+        // 12:50) while the own sign-in followed work (reset 15:40).
+        let limit = NOW + HOUR + 61_000;
+        let members = vec![
+            member("work", vec![window("5h", 47.0, 4 * HOUR)]),
+            member("perso", vec![window("5h", 20.0, 2 * HOUR)]),
+            member("SaunierSPA", vec![window("5h", 100.0, HOUR)]),
+        ];
+        assert_eq!(
+            limited_by(&members, "claude", limit).map(|m| m.name.as_str()),
+            Some("SaunierSPA")
+        );
+        // Another agent's member is never it.
+        assert!(limited_by(&members, "codex", limit).is_none());
+        // A full window resetting at another time is not this limit.
+        assert!(limited_by(&members, "claude", NOW + 3 * HOUR).is_none());
+        // A window resetting then but far from full is not either.
+        let low = vec![member("work", vec![window("5h", 60.0, HOUR)])];
+        assert!(limited_by(&low, "claude", limit).is_none());
+        // Two candidates: the fullest.
+        let two = vec![
+            member("a", vec![window("5h", 92.0, HOUR)]),
+            member("b", vec![window("7d", 100.0, HOUR + 120_000)]),
+        ];
+        assert_eq!(
+            limited_by(&two, "claude", limit).map(|m| m.name.as_str()),
+            Some("b")
+        );
     }
 
     #[test]
