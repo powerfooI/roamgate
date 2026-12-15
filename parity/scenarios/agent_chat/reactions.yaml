@@ -171,6 +171,11 @@ steps:
           push: "event:agent_chat.result",
           message: { data: { subtype: success } },
         }
+  # The turn is over before the next message, which would otherwise wait
+  # in the queue.
+  - expect_push: "event:agent_chat.status"
+    within_ms: 20000
+    message: { data: { status: idle } }
   # Told once: the message after has none.
   - call: agent_chat.send
     params: { pane_id: p1, text: again }
