@@ -65,6 +65,8 @@ const LATE_SHORTCUT_IDS: ShortcutId[] = [
   "subagent.next",
   "subagent.parent",
   "subagent.tree",
+  "files.split",
+  "files.splitFocus",
 ];
 /** Actions renamed since presets could be saved: old id -> new id. */
 const RENAMED_SHORTCUT_IDS: Record<string, ShortcutId> = {

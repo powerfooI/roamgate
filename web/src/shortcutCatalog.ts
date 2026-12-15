@@ -31,6 +31,16 @@ const descriptions: [ShortcutId, string, string][] = [
   ["panes.search", "Search panes in the pane switcher", "Global"],
   ["workspaces.open", "Open Workspaces", "Global"],
   ["files.toggle", "Toggle File Explorer", "Global"],
+  [
+    "files.split",
+    "Split the Files view: the file beside itself, or one side again",
+    "Preview & review",
+  ],
+  [
+    "files.splitFocus",
+    "Focus the Files view's other side, when split",
+    "Preview & review",
+  ],
   ["diff.toggle", "Toggle Diff Viewer", "Global"],
   ["tab.create", "Create a tab", "Tabs & panes"],
   ["tab.close", "Close the active pane or its single-pane tab", "Tabs & panes"],

@@ -1,3 +1,5 @@
+import { FILE_SPLIT_COMMAND_WORDS } from "./fileSplitCommands";
+
 /*
  * The `:` commands: each view lists the ones it has (name, aliases, what it
  * does, how it runs) and the one prompt completes and runs them. The
@@ -24,8 +26,11 @@ export type InspectorCommand = {
   description: string;
   /** `argument`: the words typed after the name, trimmed. */
   run: (argument: string, how: InspectorCommandRun) => void;
-  /** The words its argument can be, as [word, note], for Tab. */
-  complete?: () => readonly (readonly [string, string])[];
+  /**
+   * The words its argument can be, as [word, note], for Tab; `typed`: the
+   * argument typed so far (a path's directory to list).
+   */
+  complete?: (typed: string) => readonly (readonly [string, string])[];
   /** Run but not offered by Tab (default: offered). */
   listed?: boolean;
 };
@@ -47,7 +52,7 @@ export function inspectorCompletions(
     : undefined;
   if (typedArgument && taking?.complete)
     return taking
-      .complete()
+      .complete(typedArgument[2]!)
       .filter(([argument]) => argument.startsWith(typedArgument[2]!))
       .map(([argument, note]) => [`${typedArgument[1]} ${argument}`, note]);
   const word = typed.trim();
@@ -182,6 +187,7 @@ export const INSPECTOR_COMMAND_WORDS: readonly string[] = [
   "vim",
   "novim",
   "help",
+  ...FILE_SPLIT_COMMAND_WORDS,
 ];
 
 /** The views `:view` goes to, in the tab strip's order. */
