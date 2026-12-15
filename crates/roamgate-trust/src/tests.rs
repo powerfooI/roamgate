@@ -173,7 +173,7 @@ fn a_local_pass_shares_trust_and_keeps_links_and_modes() {
     let data = dir.path().join("data");
     let work = dir.path().join("work").join("app");
     std::fs::create_dir_all(&work).unwrap();
-    let work_real = std::fs::canonicalize(&work).unwrap();
+    let work_real = roamgate_base::paths::realpath(&work).unwrap();
     let work_text = work_real.to_string_lossy().into_owned();
     // Trusted in Codex, through an account's link to the user's config.
     let codex = format!(
