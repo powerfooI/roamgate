@@ -151,8 +151,8 @@ impl Normalizers {
                         })
                         .collect();
                     pairs.sort_by_key(|(path, _)| std::cmp::Reverse(path.len()));
-                    map_strings(&mut out, &|text| {
-                        let mut text = text.to_owned();
+                    map_strings(&mut out, &|original| {
+                        let mut text = original.to_owned();
                         for (alias, path) in &paths.aliases {
                             text = text.replace(alias.as_str(), path);
                             text = text.replace(&alias.replace('\\', "/"), path);
@@ -161,8 +161,13 @@ impl Normalizers {
                             text = text.replace(path.as_str(), token);
                         }
                         // A path the server joined with `\`: the goldens
-                        // were recorded with `/`.
-                        if cfg!(windows) {
+                        // were recorded with `/`. Only in a string that
+                        // named a run path or is one word (a relative
+                        // path): in other text a `\` is the text's own (an
+                        // escape in a tool's JSON).
+                        if cfg!(windows)
+                            && (text != original || !text.contains(char::is_whitespace))
+                        {
                             text = text.replace('\\', "/");
                         }
                         text
