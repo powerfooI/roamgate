@@ -7,6 +7,7 @@ import {
   framePageFor,
   historyKeyStep,
   keepScroll,
+  markPlace,
   pushPlace,
   settleFrame,
   startHistory,
@@ -117,4 +118,17 @@ test("Back and Forward's keys: Alt+arrows, Cmd+[ and Cmd+]", () => {
   expect(
     historyKeyStep(key("ArrowLeft", { altKey: true, shiftKey: true })),
   ).toBe(0);
+});
+
+test("a jump marks where it left from, so Back returns to that line", () => {
+  let history = startHistory("src/a.rs");
+  history = markPlace(history, "L12C5");
+  history = pushPlace(history, { path: "src/b.rs", fragment: "L3" });
+  const back = stepHistory(history, -1)!;
+  expect(back.place).toEqual({
+    path: "src/a.rs",
+    fragment: "L12C5",
+    scroll: 0,
+  });
+  expect(markPlace(history, "L3")).toBe(history);
 });

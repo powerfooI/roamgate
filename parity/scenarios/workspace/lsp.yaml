@@ -1,0 +1,121 @@
+name: the file viewer's language server answers definitions, references, hover and symbols
+family: lsp
+description: >
+  A Rust checkout with a fake rust-analyzer on ROAMGATE_LSP_PATH (a small
+  language server speaking JSON-RPC over stdio): lsp.status starts it,
+  lsp.definition, lsp.references, lsp.hover and lsp.symbols relay its
+  answers with paths relative to the checkout and each location's line;
+  a file with no language server, a path outside the checkout and a
+  missing position are refused.
+server:
+  env: { ROAMGATE_LSP_PATH: "${ROOT}/lspbin" }
+  herdr:
+    workspaces: [{ workspace_id: w1, label: repo }]
+    panes:
+      [{ pane_id: p1, workspace_id: w1, cwd: "${ROOT}/repo", focused: true }]
+steps:
+  - sh: |
+      mkdir -p repo/src lspbin && cd repo && git init -q &&
+      printf '[package]\nname = "demo"\n' > Cargo.toml &&
+      printf 'pub fn hello() {\n    println!("hi");\n}\n' > src/lib.rs &&
+      printf 'fn main() {\n    demo::hello();\n}\n' > src/main.rs &&
+      printf 'notes\n' > README.md && git add -A && git commit -qm init &&
+      cat > ../lspbin/rust-analyzer <<'PY' && chmod +x ../lspbin/rust-analyzer
+      #!/usr/bin/env python3
+      import json, sys
+      root = ""
+      def read():
+          length = 0
+          while True:
+              line = sys.stdin.buffer.readline()
+              if not line:
+                  sys.exit(0)
+              line = line.strip()
+              if not line:
+                  break
+              name, _, value = line.partition(b":")
+              if name.lower() == b"content-length":
+                  length = int(value)
+          return json.loads(sys.stdin.buffer.read(length))
+      def send(message):
+          body = json.dumps(message).encode()
+          sys.stdout.buffer.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
+          sys.stdout.buffer.flush()
+      def at(rel, line, start, end):
+          return {"uri": root + "/" + rel, "range": {"start": {"line": line, "character": start}, "end": {"line": line, "character": end}}}
+      while True:
+          message = read()
+          method, params = message.get("method"), message.get("params") or {}
+          if "id" not in message:
+              if method == "exit":
+                  sys.exit(0)
+              continue
+          result = None
+          if method == "initialize":
+              root = params.get("rootUri") or params["workspaceFolders"][0]["uri"]
+              result = {"capabilities": {"definitionProvider": True, "referencesProvider": True, "hoverProvider": True, "workspaceSymbolProvider": True, "textDocumentSync": 1}, "serverInfo": {"name": "fake"}}
+          elif method == "textDocument/definition":
+              result = [at("src/lib.rs", 0, 7, 12)]
+          elif method == "textDocument/references":
+              result = [at("src/lib.rs", 0, 7, 12), at("src/main.rs", 1, 10, 15)]
+          elif method == "textDocument/hover":
+              result = {"contents": {"kind": "markdown", "value": "```rust\npub fn hello()\n```\nSays hi."}}
+          elif method == "workspace/symbol":
+              result = [{"name": "hello", "kind": 12, "containerName": "demo", "location": at("src/lib.rs", 0, 7, 12)}]
+          send({"jsonrpc": "2.0", "id": message["id"], "result": result})
+      PY
+  - login: {}
+  - connect: {}
+  - call: lsp.status
+    params: { workspace_id: w1, path: src/main.rs }
+    reply: { state: stopped, server: rust-analyzer, root: "" }
+  - call: lsp.status
+    params: { workspace_id: w1, path: src/main.rs, start: true }
+    reply: { server: rust-analyzer, root: "", via: direct }
+  - call: lsp.definition
+    params: { workspace_id: w1, path: src/main.rs, line: 1, character: 12 }
+    reply:
+      locations:
+        - {
+            path: src/lib.rs,
+            line: 0,
+            character: 7,
+            end_line: 0,
+            end_character: 12,
+            inside: true,
+            text: "pub fn hello() {",
+          }
+  - call: lsp.references
+    params: { workspace_id: w1, path: src/lib.rs, line: 0, character: 8 }
+    reply:
+      locations:
+        - { path: src/lib.rs, line: 0, text: "pub fn hello() {" }
+        - { path: src/main.rs, line: 1, text: "demo::hello();" }
+  - call: lsp.hover
+    params: { workspace_id: w1, path: src/main.rs, line: 1, character: 12 }
+    reply:
+      hover: { kind: markdown, value: "```rust\npub fn hello()\n```\nSays hi." }
+  - call: lsp.symbols
+    params: { workspace_id: w1, path: src/main.rs, query: hel }
+    reply:
+      symbols:
+        - {
+            name: hello,
+            kind: function,
+            container: demo,
+            path: src/lib.rs,
+            line: 0,
+            inside: true,
+          }
+  - call: lsp.status
+    params: { workspace_id: w1, path: src/main.rs }
+    reply: { state: ready, server: rust-analyzer, via: direct }
+  - call: lsp.status
+    params: { workspace_id: w1, path: README.md }
+    reply: { state: unavailable }
+  - call: lsp.definition
+    params: { workspace_id: w1, path: ../../etc/passwd, line: 0, character: 0 }
+    error: "{{any}}"
+  - call: lsp.definition
+    params: { workspace_id: w1, path: src/main.rs }
+    error: { message: "{{contains:line}}" }

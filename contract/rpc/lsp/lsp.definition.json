@@ -1,0 +1,96 @@
+{
+  "method": "lsp.definition",
+  "family": "lsp",
+  "scope": "connection",
+  "handler": "crates/roamgate-workspace/src/lsp.rs",
+  "description": "Where the symbol at a position is defined (or declared, its type defined, implemented).",
+  "params": {
+    "type": "object",
+    "properties": {
+      "workspace_id": {
+        "type": "string"
+      },
+      "path": {
+        "type": "string",
+        "description": "The file, relative to the checkout (or absolute inside it): the language server is picked by its language and the project markers above it."
+      },
+      "line": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Zero-based."
+      },
+      "character": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Zero-based UTF-16 offset in the line."
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "definition",
+          "declaration",
+          "type_definition",
+          "implementation"
+        ]
+      }
+    }
+  },
+  "reply": {
+    "type": "object",
+    "properties": {
+      "locations": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "Relative to the checkout when inside it, else absolute."
+            },
+            "inside": {
+              "type": "boolean",
+              "description": "Whether the path is inside the checkout."
+            },
+            "text": {
+              "type": "string",
+              "description": "The location's line, trimmed (local checkouts only)."
+            },
+            "line": {
+              "type": "integer"
+            },
+            "character": {
+              "type": "integer"
+            },
+            "end_line": {
+              "type": "integer"
+            },
+            "end_character": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "path",
+            "inside",
+            "line",
+            "character",
+            "end_line",
+            "end_character"
+          ]
+        },
+        "maxItems": 500
+      }
+    },
+    "required": ["locations"]
+  },
+  "status": "typed",
+  "error": {
+    "type": "object",
+    "properties": {
+      "message": {
+        "type": "string"
+      }
+    },
+    "required": ["message"]
+  },
+  "x-typed-from": "parity recordings"
+}

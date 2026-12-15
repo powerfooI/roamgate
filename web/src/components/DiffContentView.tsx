@@ -253,7 +253,31 @@ export { highlightedPatch } from "./DiffSurface";
 type DiffViewMode = "split" | "unified";
 
 /** Where Files opens a file: at a line, rendered (Markdown, a page). */
-export type OpenFileAt = { line?: number; rendered?: boolean };
+export type OpenFileAt = {
+  line?: number;
+  rendered?: boolean;
+  /**
+   * The review shows another version than the working tree's: Files'
+   * language server says its answers are the working tree's.
+   */
+  lspVersionNote?: string;
+};
+
+/** What a diff of `kind` shows, when it is not the working tree's file. */
+export function reviewedVersionNote(
+  kind: GitDiffEntry["kind"],
+): string | undefined {
+  switch (kind) {
+    case "staged":
+      return "the review shows the staged version";
+    case "branch":
+      return "the review shows the branch's committed version";
+    case "last-step":
+      return "the review shows the last step's version";
+    default:
+      return undefined;
+  }
+}
 
 /** The files the Files preview renders: the review's Rendered. */
 const RENDERED_FILE = /\.(md|markdown|mdx|html?|svg)$/i;
@@ -2764,9 +2788,11 @@ function DiffContentViewInner({
         : null;
       const line =
         where?.path === target.path ? (where.new ?? where.old) : null;
+      const lspVersionNote = reviewedVersionNote(target.kind);
       openFileRef.current?.(target, {
         ...at,
         ...(line !== null && line !== undefined ? { line } : {}),
+        ...(lspVersionNote ? { lspVersionNote } : {}),
       });
     },
     [],

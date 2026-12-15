@@ -321,7 +321,13 @@ export function WorkspaceInspectorHost({
    */
   onOpenDiffFile: (
     entry: ActiveDiffSelection["entry"],
-    at?: { line?: number; rendered?: boolean; root?: string; newTab?: boolean },
+    at?: {
+      line?: number;
+      rendered?: boolean;
+      root?: string;
+      newTab?: boolean;
+      lspVersionNote?: string;
+    },
   ) => void;
   annotations: readonly ReviewAnnotation[];
   /** The threads the annotations written as comments are, by their id. */
@@ -706,7 +712,7 @@ export function WorkspaceInspectorHost({
   const openDiffFile = useCallback(
     (
       entry: ActiveDiffSelection["entry"],
-      at?: { line?: number; rendered?: boolean },
+      at?: { line?: number; rendered?: boolean; lspVersionNote?: string },
     ) =>
       onOpenDiffFile(entry, diffFileRoot ? { ...at, root: diffFileRoot } : at),
     [onOpenDiffFile, diffFileRoot],
@@ -2054,7 +2060,7 @@ export function WorkspaceInspectorHost({
                         reviewFiles,
                         onReanchorAnnotations: onReanchorFileAnnotations,
                       }}
-                      primary={(openFile) => (
+                      primary={(openFile, openBeside) => (
                         <>
                           <FilePreviewTabs
                             tabs={fileTabs}
@@ -2084,9 +2090,11 @@ export function WorkspaceInspectorHost({
                             fragment={fileSelection.fragment}
                             line={fileSelection.line}
                             rendered={fileSelection.rendered}
+                            lspVersionNote={fileSelection.lspVersionNote}
                             snippet={fileSelection.snippet}
                             placeScope={contentResourceKey}
                             onOpenFile={openFile}
+                            onOpenFileBeside={openBeside}
                             split={{
                               open: fileSplit.state.open,
                               onToggle: toggleFileSplit,
