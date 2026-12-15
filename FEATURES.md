@@ -2737,7 +2737,8 @@ collaborators can read and comment with
 their GitHub accounts; it posts with your own `gh` account. It is off
 until you turn it on, and only you change it there: agents cannot. Each
 item is an issue (its title, description, ask and links, labels for its
-state and tags, closed when done), each question on a part of its
+state and tags, closed when done; a done item tagged `reference` is mirrored
+too, as a closed issue), each question on a part of its
 description a comment, marked resolved with its answer. A collaborator's
 comment comes back as a thread on the item signed `github:<login>` (or an
 answer in the thread it quotes), which reaches the item's owner as yours

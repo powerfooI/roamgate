@@ -53,6 +53,13 @@ pub const MIRROR_SYNC_DELAY: Duration = Duration::from_secs(60);
 pub const MIRROR_POLL: Duration = Duration::from_secs(180);
 /// How long a run waits after GitHub's rate limit.
 const RATE_LIMIT_WAIT: Duration = Duration::from_secs(10 * 60);
+/// A done item kept for reference (tagged `reference`, as the RFCs a
+/// project keeps): mirrored as a closed issue even when it was done before
+/// the mirror started.
+fn is_reference(item: &WorkItem) -> bool {
+    item.tags.iter().any(|tag| tag == "reference")
+}
+
 /// The source of the For you item a stopped mirror raises.
 pub const MIRROR_SOURCE: &str = "github-mirror";
 /// The pages of new comments one run reads at most.
@@ -611,9 +618,15 @@ impl GitHubMirror {
 
         // The labels every issue needs, made when missing.
         let mirror = self.get(&project.id)?;
+        // Live items, done ones already mirrored, and done ones kept for
+        // reference (tagged `reference`): those are made as closed issues.
         let live: Vec<&Mirrored> = board
             .iter()
-            .filter(|each| each.item.state != "done" || mirror.issues.contains_key(&each.item.id))
+            .filter(|each| {
+                each.item.state != "done"
+                    || mirror.issues.contains_key(&each.item.id)
+                    || is_reference(&each.item)
+            })
             .collect();
         let mut wanted: BTreeSet<String> = BTreeSet::new();
         for each in &live {
@@ -702,7 +715,7 @@ impl GitHubMirror {
                         gh.write(
                             "PATCH",
                             &format!("{base}/issues/{number}"),
-                            &json!({"state": "closed"}),
+                            &json!({"state": "closed", "state_reason": "completed"}),
                         )
                         .await?;
                         issue.closed = true;

@@ -316,6 +316,53 @@ async fn the_settings_are_off_by_default_and_the_user_s_alone() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn done_items_kept_for_reference_become_closed_issues() {
+    let kit = kit(github(true), Duration::from_secs(60));
+    let gst2 = project(&kit, "gst2").await;
+    let rfc = add(
+        &kit,
+        "gst2",
+        "RFC-0012: the executor",
+        json!({"tags": ["rfc", "reference"], "state": "done"}),
+    )
+    .await;
+    add(&kit, "gst2", "Old work", json!({"state": "done"})).await;
+    turn_on(&kit, "gst2");
+    let report = kit.mirror.sync(&gst2).await.unwrap();
+    assert_eq!(report.created, 1);
+    let mirror = kit.mirror.get("gst2").unwrap();
+    assert_eq!(mirror.issues.len(), 1);
+    assert!(mirror.issues[&rfc.id].closed);
+    let calls = kit.gh.calls();
+    // Its labels made, the issue posted, then closed as completed.
+    let labels: Vec<Value> = calls
+        .iter()
+        .filter(|(args, _)| args[4] == "POST" && args[5].ends_with("/labels"))
+        .map(|(_, body)| body.as_ref().unwrap()["name"].clone())
+        .collect();
+    assert_eq!(labels, [json!("reference"), json!("rfc")]);
+    let close = calls
+        .iter()
+        .find(|(args, _)| args[4] == "PATCH")
+        .cloned()
+        .unwrap();
+    assert_eq!(close.0[5], "repos/thiblahute/gstreamer2/issues/1");
+    assert_eq!(close.1.as_ref().unwrap()["state"], "closed");
+    assert_eq!(close.1.as_ref().unwrap()["state_reason"], "completed");
+    // Synced again: nothing more written.
+    let before = kit.gh.calls().len();
+    assert_eq!(
+        kit.mirror.sync(&gst2).await.unwrap(),
+        MirrorReport::default()
+    );
+    assert!(
+        kit.gh.calls()[before..]
+            .iter()
+            .all(|(args, _)| args[4] == "GET")
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn items_become_issues_labelled_closed_when_done_and_written_again_when_changed() {
     let kit = kit(github(true), Duration::from_secs(60));
     let gst2 = project(&kit, "gst2").await;
