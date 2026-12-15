@@ -120,6 +120,19 @@ fn sign_in_file(agent: AccountAgent, dir: &Path) -> PathBuf {
     })
 }
 
+/// The state of the sign-in the home gives a machine of an account: the
+/// one in its sign-in file, what [`request`] sends, also on macOS (where
+/// [`crate::auth_state`] cannot tell, the Keychain holding the home's own).
+pub fn given_auth_state(agent: AccountAgent, dir: &Path) -> crate::AuthState {
+    match agent {
+        AccountAgent::Claude if crate::clauth::broken_profile(dir).is_some() => {
+            crate::AuthState::NeedsRelogin
+        }
+        AccountAgent::Claude => crate::claude_auth::auth_state(dir),
+        _ => crate::auth_state(agent, dir),
+    }
+}
+
 /// What the home asks a connection's machine: each account's fingerprint
 /// and freshness here, its sign-in when the machine may lack it (`force`:
 /// always), and the account each agent's own sign-in follows. An account
