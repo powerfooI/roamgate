@@ -2990,8 +2990,9 @@ comments come back. It posts with the user's own `gh` account.
   check the repository and turn the mirror back on. The user's turning it
   off during a run stops the run's writes too.
 - **Issues.** One per live item of the project and its subprojects (a
-  done item never mirrored stays out; items the mirror raised itself stay
-  out): its title; a body that starts "Mirrored from Roamgate: comment
+  done item never mirrored stays out unless it is tagged `reference`, then
+  made as a closed issue, closed as completed; items the mirror raised
+  itself stay out): its title; a body that starts "Mirrored from Roamgate: comment
   below, edits here are replaced.", then the ask and answers of a For you
   or Verify item, the description, and the links (a `part` link reads
   "Part of #N", an `item` link "Needs #N", naming the other item's issue). Labels: the state's (`for-you`, `doing`, `verify`, `open`;
