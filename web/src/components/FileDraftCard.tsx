@@ -18,6 +18,8 @@ export function FileDraftCard({
   onClose,
   onLeave,
   onAddImage,
+  suggestion,
+  seed,
 }: {
   title: string;
   quote: string;
@@ -30,6 +32,10 @@ export function FileDraftCard({
   /** Esc with words written: they stay, the keys go back to the file. */
   onLeave: () => void;
   onAddImage?: (file: File) => Promise<string>;
+  /** The suggestion block of its lines (Suggest, `:sugg`), when it has some. */
+  suggestion?: string;
+  /** Its first words: a suggestion asked for (`s`, `:suggest`). */
+  seed?: string;
 }) {
   return (
     <div
@@ -59,6 +65,8 @@ export function FileDraftCard({
         onLeave={onLeave}
         onClose={onClose}
         {...(onAddImage ? { onAddImage } : {})}
+        {...(suggestion !== undefined ? { suggestion } : {})}
+        {...(seed !== undefined ? { seed } : {})}
         onSave={async (text) => {
           const value = text.trim();
           if (!value) return;

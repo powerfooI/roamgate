@@ -1905,7 +1905,16 @@ draft by itself. A part of a comment takes a thread of its own (+, words
 selected, c on a part), as in Changes and a chat. **Review** in the
 preview's bar shows the file in its checkout's code review at the cursor's
 line, and **Rendered** beside a file's Open in Changes shows it
-rendered at the cursor's line. `o` or `:only` (or the expand button) hides all the
+rendered at the cursor's line.
+
+In the source view, `s` or `:suggest` comments with a suggestion of the
+cursor's line, or of the selected lines (`V`), as they read, in GitLab's
+suggestion format, as `s` does in Changes: edit them in the box. The box's
+**Suggest** (or `:sugg` in it) puts one in a comment started with `c`.
+A suggestion left as the lines read changes nothing and is not sent. In a
+thread it is drawn as the change it makes to the file's lines, here and in
+Changes, and it goes where the comment goes (the agent, the review, a merge
+request's draft). `o` or `:only` (or the expand button) hides all the
 chrome, in the rendered view and in the source alike; `o`, Esc or Show all
 brings it back.
 
@@ -1978,28 +1987,29 @@ The Files tree, its toolbar's:
 
 The Files preview, for the file shown (from the tree too):
 
-| Command                                       | Does                                                              |
-| --------------------------------------------- | ----------------------------------------------------------------- |
-| `:only` (`:o`, `:zen`)                        | Review only (`o`); `:zen` while the view is split                 |
-| `:conversations` (`:threads`, `:conv`)        | the Comments panel (`T`)                                          |
-| `:togglesource`                               | the source or the file rendered, in turn (the Source switch)      |
-| `:tree`                                       | the file tree, focused                                            |
-| `:tabnext`, `:tabprevious` (`:tabn`, `:tabp`) | the next or previous file tab                                     |
-| `:unresolved` (`:openonly`)                   | only the unresolved threads, or all again (`gH`)                  |
-| `:next`, `:previous` (`:prev`)                | the next or previous unresolved thread (`gn` / `gN`)              |
-| `:comment`                                    | a comment on the cursor's block, or an answer to its thread (`c`) |
-| `:fold`                                       | folds or unfolds the cursor's thread (`za`)                       |
-| `:N`                                          | the cursor on the block of line N                                 |
-| `:source`, `:rendered` (`:preview`)           | the Source switch                                                 |
-| `:scripts` (`on` / `off`)                     | **Scripts off** / **Scripts on**                                  |
-| `:point`                                      | **Point**                                                         |
-| `:review`                                     | **Review**: the file in its checkout's code review, at the line   |
-| `:reviewed`                                   | **Reviewed**: ticks or unticks the file in its checkout's review  |
-| `:reload` (`:refresh`, `:e`, `:edit`)         | the refresh button (`R`); `:refresh` here with the focus in it    |
-| `:copy`                                       | **Copy**                                                          |
-| `:url` (`ADDRESS`)                            | **URL**: its form, or that page opened                            |
-| `:back`, `:forward`                           | Back and Forward (Alt+Left / Alt+Right, Cmd+[ / Cmd+] on a Mac)   |
-| `:q` (`:quit`, `:close`)                      | outside the inspector: closes the preview                         |
+| Command                                       | Does                                                                      |
+| --------------------------------------------- | ------------------------------------------------------------------------- |
+| `:only` (`:o`, `:zen`)                        | Review only (`o`); `:zen` while the view is split                         |
+| `:conversations` (`:threads`, `:conv`)        | the Comments panel (`T`)                                                  |
+| `:togglesource`                               | the source or the file rendered, in turn (the Source switch)              |
+| `:tree`                                       | the file tree, focused                                                    |
+| `:tabnext`, `:tabprevious` (`:tabn`, `:tabp`) | the next or previous file tab                                             |
+| `:unresolved` (`:openonly`)                   | only the unresolved threads, or all again (`gH`)                          |
+| `:next`, `:previous` (`:prev`)                | the next or previous unresolved thread (`gn` / `gN`)                      |
+| `:comment`                                    | a comment on the cursor's block, or an answer to its thread (`c`)         |
+| `:suggest` (`:sugg`)                          | source view: a comment suggesting a change of the line or selection (`s`) |
+| `:fold`                                       | folds or unfolds the cursor's thread (`za`)                               |
+| `:N`                                          | the cursor on the block of line N                                         |
+| `:source`, `:rendered` (`:preview`)           | the Source switch                                                         |
+| `:scripts` (`on` / `off`)                     | **Scripts off** / **Scripts on**                                          |
+| `:point`                                      | **Point**                                                                 |
+| `:review`                                     | **Review**: the file in its checkout's code review, at the line           |
+| `:reviewed`                                   | **Reviewed**: ticks or unticks the file in its checkout's review          |
+| `:reload` (`:refresh`, `:e`, `:edit`)         | the refresh button (`R`); `:refresh` here with the focus in it            |
+| `:copy`                                       | **Copy**                                                                  |
+| `:url` (`ADDRESS`)                            | **URL**: its form, or that page opened                                    |
+| `:back`, `:forward`                           | Back and Forward (Alt+Left / Alt+Right, Cmd+[ / Cmd+] on a Mac)           |
+| `:q` (`:quit`, `:close`)                      | outside the inspector: closes the preview                                 |
 
 Changes, its toolbar's and its diff's (a commit's diff in Commits has the
 diff's too):

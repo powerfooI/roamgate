@@ -207,12 +207,15 @@ export function SourceThreadCards({
   view,
   undelivered,
   nested,
+  fileLines,
 }: {
   threads: readonly ReviewThread[];
   api: FileThreadsApi;
   view: FileThreadView;
   undelivered?: Undelivered;
   nested?: ReadonlyMap<string, ReviewThread[]>;
+  /** The file's lines: what the threads' suggestions replace. */
+  fileLines?: ReadonlyMap<number, string>;
 }) {
   return (
     <>
@@ -224,6 +227,7 @@ export function SourceThreadCards({
           view={view}
           undelivered={undelivered}
           nested={nested}
+          {...(fileLines ? { fileLines } : {})}
         />
       ))}
     </>
@@ -261,8 +265,15 @@ export type SourceKeys = {
   reply: (thread: ReviewThread) => void;
   resolve: (thread: ReviewThread) => void;
   remove: (thread: ReviewThread) => void;
-  /** A comment on some lines, written at `at`. */
-  comment: (range: SourceThreadRange, at: SourceThreadPoint) => void;
+  /**
+   * A comment on some lines, written at `at`; `suggest`: it starts with a
+   * suggestion of those lines (`s`).
+   */
+  comment: (
+    range: SourceThreadRange,
+    at: SourceThreadPoint,
+    suggest?: boolean,
+  ) => void;
   /** T: the panel of every thread. */
   openOverview: () => void;
   /** gn / gN. */
@@ -377,13 +388,13 @@ export function sourceKeyCommand(
       scrollIntoView: true,
     });
   };
-  const comment = (range: SourceThreadRange) => {
+  const comment = (range: SourceThreadRange, suggest = false) => {
     if (range.quote.length > MAX_QUOTE_LENGTH) {
       k.say("Select fewer lines to annotate");
       return;
     }
     vim?.exitVisual();
-    k.comment(range, pointUnder(view, range.endLine ?? range.line));
+    k.comment(range, pointUnder(view, range.endLine ?? range.line), suggest);
   };
   switch (full) {
     case "j":
@@ -440,6 +451,14 @@ export function sourceKeyCommand(
       comment({ line, quote: doc.line(line).text });
       return true;
     }
+    case "s":
+      // A new comment that suggests a change of the line, or of the
+      // selected lines, as they read.
+      comment(
+        selectedLines(view) ?? { line, quote: doc.line(line).text },
+        true,
+      );
+      return true;
     case "R":
       if (first) k.reply(first);
       else k.say("No comment on this line to answer.");
