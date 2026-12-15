@@ -1907,6 +1907,15 @@ preview's bar shows the file in its checkout's code review at the cursor's
 line, and **Rendered** beside a file's Open in Changes shows it
 rendered at the cursor's line.
 
+The source view takes the same thread keys, with Vim keys on or off: `n` /
+`N` go thread to thread (with Vim keys, while no search is highlighted: a
+search made with `/`, `?`, `*` or `#` keeps `n` / `N` for its matches until
+Esc or `:noh`), `gn` / `gN` to the unresolved ones, `g;` (or `:latest`) to
+the comment written last, `gl` to the last message of the thread on the
+line, `c` / Enter comment or answer, `r` resolves, `za` folds, `dd`
+deletes your lone comment, `gH` shows only the unresolved ones and `T`
+lists them.
+
 In the source view, `s` or `:suggest` comments with a suggestion of the
 cursor's line, or of the selected lines (`V`), as they read, in GitLab's
 suggestion format, as `s` does in Changes: edit them in the box. In the

@@ -195,6 +195,7 @@ if (
       "unresolved",
       "next",
       "previous",
+      "latest",
       "comment",
       "suggest",
       "fold",
