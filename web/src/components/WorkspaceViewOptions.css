@@ -1,0 +1,117 @@
+.workspace-view-trigger[aria-expanded="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.workspace-view-options {
+  width: 252px;
+  max-height: calc(
+    var(--radix-popover-content-available-height) /
+    var(--ui-scale, 1)
+  );
+  overflow: auto;
+  padding: 12px;
+}
+
+.workspace-view-options fieldset {
+  display: flex;
+  gap: 5px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.workspace-view-options fieldset + fieldset {
+  margin-top: 14px;
+}
+
+.workspace-view-options legend {
+  margin-bottom: 7px;
+  padding: 0;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.workspace-view-options label {
+  position: relative;
+  flex: 1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.workspace-view-options input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.workspace-view-options span {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 7px 0;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--panel-2);
+  color: color-mix(in srgb, var(--muted) 65%, var(--text));
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.workspace-view-options svg {
+  width: 28px;
+  height: 20px;
+  stroke: currentColor;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+
+.workspace-view-options fieldset + fieldset span {
+  padding-block: 5px;
+}
+
+.workspace-view-options input:enabled:not(:checked):hover + span {
+  border-color: var(--muted);
+  color: var(--text);
+}
+
+.workspace-view-options input:checked + span {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text-strong);
+}
+
+.workspace-view-options input:checked + span svg {
+  color: var(--accent);
+}
+
+.workspace-view-options input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.workspace-view-options fieldset:disabled label {
+  opacity: 0.5;
+  cursor: default;
+}
+
+@media (forced-colors: active) {
+  .workspace-view-options input:checked + span {
+    outline: 2px solid Highlight;
+    outline-offset: -3px;
+  }
+}
+
+:where(html[data-layout="mobile"]) .workspace-view-options span {
+  min-height: 36px;
+}

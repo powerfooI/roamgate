@@ -3,7 +3,6 @@ import { Window } from "happy-dom";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { __storeTesting, store } from "../store";
-import { WorkspaceTree } from "./WorkspaceTree";
 
 // Isolate browser globals and React's module graph from other Bun tests.
 if (process.env.ROAMGATE_WORKSPACE_TAB_ROWS_DOM_TEST !== "1") {
@@ -30,8 +29,17 @@ if (process.env.ROAMGATE_WORKSPACE_TAB_ROWS_DOM_TEST !== "1") {
       document: browser.document,
       navigator: browser.navigator,
       HTMLElement: browser.HTMLElement,
+      HTMLInputElement: browser.HTMLInputElement,
       Element: browser.Element,
       Node: browser.Node,
+      NodeFilter: browser.NodeFilter,
+      Event: browser.Event,
+      CustomEvent: browser.CustomEvent,
+      MutationObserver: browser.MutationObserver,
+      ResizeObserver: browser.ResizeObserver,
+      getComputedStyle: browser.getComputedStyle.bind(browser),
+      requestAnimationFrame: browser.requestAnimationFrame.bind(browser),
+      cancelAnimationFrame: browser.cancelAnimationFrame.bind(browser),
       localStorage: browser.localStorage,
       sessionStorage: browser.sessionStorage,
       IS_REACT_ACT_ENVIRONMENT: true,
@@ -43,6 +51,8 @@ if (process.env.ROAMGATE_WORKSPACE_TAB_ROWS_DOM_TEST !== "1") {
         writable: true,
       });
     }
+    // Radix checks for a document when its portal module is loaded.
+    const { WorkspaceTree } = await import("./WorkspaceTree");
     const previousState = store.get();
     const mocks: { mockRestore(): void }[] = [];
     const container = document.createElement("div");
@@ -64,9 +74,13 @@ if (process.env.ROAMGATE_WORKSPACE_TAB_ROWS_DOM_TEST !== "1") {
     };
     const rows = () => [...container.querySelectorAll(".workspace-tab-row")];
     const rowTexts = () => rows().map((row) => row.textContent);
-    const checkbox = () =>
-      container.querySelector<HTMLInputElement>(
-        ".workspace-show-all-tabs input",
+    const viewOptions = () =>
+      container.querySelector<HTMLButtonElement>(
+        '.panel-head [aria-label="Workspace view options"]',
+      )!;
+    const option = (value: string) =>
+      document.querySelector<HTMLInputElement>(
+        `[role="dialog"] input[type="radio"][value="${value}"]`,
       )!;
     try {
       __storeTesting.replaceState({
@@ -117,11 +131,13 @@ if (process.env.ROAMGATE_WORKSPACE_TAB_ROWS_DOM_TEST !== "1") {
           createElement(WorkspaceTree, { onCreateWorkspace: () => {} }),
         ),
       );
-      expect(checkbox().parentElement?.textContent).toContain("Show all tabs");
-      expect(checkbox().checked).toBe(false);
+      expect(viewOptions().getAttribute("aria-expanded")).toBe("false");
+      await act(async () => viewOptions().click());
+      expect(option("nested").checked).toBe(true);
+      expect(option("Inline").checked).toBe(true);
       expect(rows()).toHaveLength(0);
 
-      await act(async () => checkbox().click());
+      await act(async () => option("Expanded").click());
       expect(rowTexts()).toEqual(["Tab 2 · app", "logs"]);
       expect(
         browser.localStorage.getItem("roamgate:workspaceShowAllTabs"),
@@ -134,13 +150,17 @@ if (process.env.ROAMGATE_WORKSPACE_TAB_ROWS_DOM_TEST !== "1") {
       await act(async () => (rows()[0] as HTMLElement).click());
       expect(focusTab).toHaveBeenCalledWith("t2");
 
-      await write("workspaceAgentLayout", "compact");
-      expect(checkbox().disabled).toBe(true);
-      expect(checkbox().checked).toBe(true);
+      await act(async () => option("compact").click());
+      expect(option("Expanded").closest("fieldset")?.disabled).toBe(true);
+      expect(option("Inline").checked).toBe(true);
+      expect(
+        browser.localStorage.getItem("roamgate:workspaceShowAllTabs"),
+      ).toBe("true");
       expect(rows()).toHaveLength(0);
 
       await write("workspaceAgentLayout", "nested");
-      expect(checkbox().disabled).toBe(false);
+      expect(option("Expanded").closest("fieldset")?.disabled).toBe(false);
+      expect(option("Expanded").checked).toBe(true);
       expect(rowTexts()).toEqual(["Tab 2 · app", "logs"]);
       expect(rows()[0]?.getAttribute("aria-label")).toBe("Tab 2 · app");
       expect(rows()[1]?.getAttribute("aria-label")).toBe("Tab 3, logs");
@@ -183,8 +203,10 @@ if (process.env.ROAMGATE_WORKSPACE_TAB_ROWS_DOM_TEST !== "1") {
       expect(rows()).toHaveLength(2);
 
       await write("workspaceShowAllTabs", "false");
-      expect(checkbox().checked).toBe(false);
+      expect(option("Inline").checked).toBe(true);
       expect(rows()).toHaveLength(0);
+      await act(async () => viewOptions().click());
+      expect(viewOptions().getAttribute("aria-expanded")).toBe("false");
     } finally {
       await act(async () => root.unmount());
       for (const mock of mocks) mock.mockRestore();
