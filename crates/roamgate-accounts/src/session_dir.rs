@@ -849,18 +849,31 @@ mod tests {
     #[test]
     fn a_switch_needs_the_session_on_its_own_directory_on_the_account_it_leaves() {
         let temp = tempfile::tempdir().unwrap();
-        let perso = account(temp.path(), "perso", 1_000);
-        let work = account(temp.path(), "work", 2_000);
-        assert!(switch("s1", &perso, &work, None).is_err());
+        // Where sign-ins are files (Linux) a session's are links; elsewhere
+        // (macOS) they are Keychain items.
+        let keychain = (!supported(None)).then(|| {
+            Keychain::new(
+                crate::keychain::tests::fake_security(&temp.path().join("fake")),
+                "me",
+            )
+        });
+        let keychain = keychain.as_ref();
+        let new_account = |id: &str, expires: i64| match keychain {
+            Some(keychain) => item_account(temp.path(), keychain, id, expires),
+            None => account(temp.path(), id, expires),
+        };
+        let perso = new_account("perso", 1_000);
+        let work = new_account("work", 2_000);
+        assert!(switch("s1", &perso, &work, keychain).is_err());
         let session = session_dir_of(&perso, "s1").unwrap();
-        prepare(&session, &perso, None).unwrap();
+        prepare(&session, &perso, keychain).unwrap();
         // Its holder runs (this process): in use where environments cannot
         // be read.
         mark_holder(&session, std::process::id()).unwrap();
         assert_eq!(holder_alive(&session), Some(true));
-        assert!(switch("s1", &work, &perso, None).is_err());
+        assert!(switch("s1", &work, &perso, keychain).is_err());
         if cfg!(not(target_os = "linux")) {
-            switch("s1", &perso, &work, None).unwrap();
+            switch("s1", &perso, &work, keychain).unwrap();
             assert_eq!(account_of(&session).unwrap(), work);
         }
     }
