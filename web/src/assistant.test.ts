@@ -244,7 +244,7 @@ test("workspace selections are pruned only by complete connection listings", () 
   ).toEqual(refs);
 });
 
-test("permission-only snapshot updates preserve unsaved model and workspace edits", () => {
+test("Ranger snapshot updates preserve edits on the other preferences page", () => {
   const deleted = { connection_id: "local", workspace_id: "deleted" };
   const unchecked = { connection_id: "local", workspace_id: "unchecked" };
   const added = { connection_id: "local", workspace_id: "added" };
@@ -261,6 +261,11 @@ test("permission-only snapshot updates preserve unsaved model and workspace edit
   const saved = { ...previous, allowed_workspaces: [...scope, unchecked] };
   expect(reconcileAssistantConfig(draft, previous, saved)).toEqual({
     ...draft,
+    allowed_workspaces: [...scope, added],
+  });
+  const modelSaved = { ...saved, model: "new-default" };
+  expect(reconcileAssistantConfig(draft, previous, modelSaved)).toEqual({
+    ...modelSaved,
     allowed_workspaces: [...scope, added],
   });
   expect(reconcileAssistantConfig(draft, undefined, saved)).toEqual(saved);

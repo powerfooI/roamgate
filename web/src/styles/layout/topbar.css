@@ -1,49 +1,35 @@
 .topbar {
   position: relative;
   z-index: 120;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
   align-items: center;
-  gap: 16px;
-  padding: 10px 16px;
+  gap: 12px;
+  padding: 9px 16px;
   border-bottom: 1px solid var(--shell-border);
   background: var(--shell-topbar);
   box-shadow: inset 0 3px 0 var(--shell-topbar-mark);
 }
 
-.topbar-start,
-.topbar-actions {
+.topbar-start {
+  container: topbar-start / inline-size;
   min-width: 0;
+  flex: 1;
   display: flex;
   align-items: center;
   gap: 12px;
 }
 
-.topbar-start {
-  overflow: hidden;
-}
-
 .topbar-actions {
-  justify-self: end;
-  gap: 8px;
-}
-
-.topbar-command-group {
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 3px;
-  border: 1px solid var(--topbar-control-border);
-  border-radius: 8px;
-  background: var(--topbar-control-bg);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--bg) 28%, transparent);
+  justify-content: flex-end;
+  gap: 4px;
 }
 
 .brand {
-  min-width: 0;
   display: inline-flex;
   align-items: center;
-  flex: 0 1 auto;
+  flex: none;
   gap: 8px;
   font-weight: 700;
   letter-spacing: 0.2px;
@@ -77,64 +63,123 @@
   background: #faf9f6;
 }
 
-.topbar-button {
-  height: 30px;
-  padding: 0 10px;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--topbar-control-text);
+@container topbar-start (width < 400px) {
+  .brand-version {
+    display: none;
+  }
 }
 
-.topbar-button.icon-button {
-  width: 30px;
-  padding: 0;
+@container topbar-start (width < 220px) {
+  .brand-title {
+    display: none;
+  }
+}
+
+.topbar-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  flex: 0 0 auto;
-}
-
-.topbar-activity .topbar-button,
-.topbar-shortcuts,
-.topbar-button.menu-button {
-  display: inline-flex;
-  align-items: center;
+  flex: none;
   gap: 6px;
+  height: 32px;
+  min-width: 34px;
+  padding: 0 7px;
+  border-color: transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: color-mix(in srgb, var(--topbar-control-text) 55%, var(--text));
   white-space: nowrap;
 }
 
-.task-inbox-trigger {
+.topbar-button:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--topbar-control-hover-bg);
+  color: var(--text-strong);
+}
+
+.topbar-button:enabled:is([aria-pressed="true"], [aria-expanded="true"]) {
+  border-color: var(--topbar-control-active-border);
+  background: var(--topbar-control-active-bg);
+  color: var(--text-strong);
+}
+
+.command-trigger > :is(span, kbd) {
+  display: none;
+}
+
+:where(html[data-layout="desktop"]) .topbar {
+  container: topbar / inline-size;
+}
+
+/* Only expand search when both sides can have the same width. */
+@container topbar (width >= 640px) {
+  .topbar-actions {
+    flex: 1;
+  }
+
+  .command-trigger {
+    justify-content: flex-start;
+    gap: 8px;
+    width: clamp(260px, 28cqi, 360px);
+    padding: 0 7px 0 10px;
+    border-color: var(--topbar-control-border);
+    background: color-mix(
+      in srgb,
+      var(--input-bg) 48%,
+      var(--topbar-control-bg)
+    );
+    font-size: 12px;
+  }
+
+  .command-trigger:hover:not(:disabled) {
+    border-color: var(--topbar-control-active-border);
+  }
+
+  .command-trigger > :is(span, kbd) {
+    display: block;
+  }
+
+  .command-trigger kbd {
+    margin-left: auto;
+    overflow: hidden;
+    padding: 2px 5px;
+    border: 1px solid var(--topbar-control-border);
+    border-radius: 4px;
+    background: var(--topbar-control-bg);
+    font:
+      11px / 1.2 ui-monospace,
+      SFMono-Regular,
+      Menlo,
+      Consolas,
+      monospace;
+    text-overflow: ellipsis;
+  }
+}
+
+.task-inbox-trigger,
+.assistant-entry {
   position: relative;
 }
 
 .task-inbox-badge {
-  min-width: 17px;
+  position: absolute;
+  top: -4px;
+  right: -5px;
+  min-width: 16px;
   padding: 0 4px;
   border-radius: 9px;
-  background: var(--accent-soft);
+  background: color-mix(in srgb, var(--accent) 35%, var(--panel));
   color: var(--text-strong);
+  box-shadow: 0 0 0 2px var(--shell-topbar);
   font-size: 10px;
   font-weight: 700;
-  line-height: 16px;
+  line-height: 15px;
   text-align: center;
 }
 
 :where(html[data-layout="mobile"]) .task-inbox-badge {
-  position: absolute;
   top: 4px;
   right: 4px;
-}
-
-.topbar-activity .topbar-button > svg {
-  width: 15px;
-  height: 15px;
-}
-
-.assistant-entry {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  position: relative;
 }
 
 .assistant-entry-running {
@@ -144,48 +189,11 @@
   background: var(--accent);
 }
 
-.topbar-button:hover,
-.topbar-button.is-active {
-  background: var(--topbar-control-hover-bg);
-  color: var(--text-strong);
-}
-
-.topbar-command-group .topbar-button {
-  border-color: transparent;
-}
-
-.topbar-command-group .topbar-button:hover {
-  border-color: transparent;
-}
-
-.topbar-command-group .topbar-button:is(.is-active, [aria-expanded="true"]) {
-  border-color: var(--topbar-control-active-border);
-  background: var(--topbar-control-active-bg);
-}
-
-@media (max-width: 680px) {
-  .topbar-activity .topbar-button {
-    justify-content: center;
-    width: 30px;
-    padding: 0;
-  }
-
-  .topbar-action-label {
-    display: none;
-  }
-
-  .topbar-activity .task-inbox-badge {
-    position: absolute;
-    top: -3px;
-    right: -3px;
-    line-height: 13px;
-  }
-
-  .topbar-activity .assistant-entry-running {
-    position: absolute;
-    top: 4px;
-    right: 4px;
-  }
+.topbar-actions .assistant-entry-running {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  box-shadow: 0 0 0 2px var(--shell-topbar);
 }
 
 .view-switcher {
@@ -242,10 +250,23 @@
    exit tab is the pointer handle that pulls this back. Tabbing into a topbar
    control still slides it in through :focus-within below. */
 .app.zen .topbar {
+  container-name: zen-topbar;
   position: absolute;
   inset: 0 0 auto 0;
   transform: translateY(-100%);
   transition: transform 0.15s ease;
+}
+
+/* Leave the middle of the revealed header clear for the exit tab. */
+.app.zen .topbar-start {
+  max-width: calc(50% - 56px);
+  margin-right: auto;
+}
+
+@container zen-topbar (width < 420px) {
+  .topbar > * {
+    margin-top: 20px;
+  }
 }
 
 .app.zen .topbar:hover,
@@ -279,48 +300,20 @@
     /* Anchor the opaque header for iOS standalone scroll-edge handling. */
     position: sticky;
     top: 0;
-    grid-template-columns: minmax(0, 1fr) auto;
     min-height: calc(40px + env(safe-area-inset-top, 0px));
-    padding: calc(6px + env(safe-area-inset-top, 0px))
-      calc(10px + env(safe-area-inset-right, 0px)) 6px
+    padding: calc(2px + env(safe-area-inset-top, 0px))
+      calc(6px + env(safe-area-inset-right, 0px)) 2px
       calc(10px + env(safe-area-inset-left, 0px));
-    gap: 8px;
-  }
-
-  .brand {
-    min-width: 0;
-    overflow: hidden;
-    gap: 6px;
-    font-size: 13px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .brand-version {
-    display: none;
+    gap: 4px;
   }
 
   .topbar-button {
-    height: 28px;
-    padding: 0 9px;
+    height: 44px;
+    min-width: 44px;
   }
 
-  .topbar-button.icon-button {
-    width: 28px;
-    padding: 0;
-  }
-
-  .topbar-view-switcher {
-    display: none;
-  }
-
-  .topbar-start,
-  .topbar-actions {
+  .topbar-start {
     gap: 8px;
-  }
-
-  .topbar-time {
-    display: none;
   }
 
   /* Give the terminal the header's rows while the phone keyboard is up for
@@ -335,16 +328,6 @@
 
   &.keyboard-open .app:has(.xterm-helper-textarea:focus) .topbar > *,
   &.keyboard-open .app:has(.terminal-composer-input:focus) .topbar > * {
-    display: none;
-  }
-}
-
-@media (max-width: 360px) {
-  .brand {
-    flex: 0 0 auto;
-  }
-
-  .brand-title {
     display: none;
   }
 }

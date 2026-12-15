@@ -288,25 +288,28 @@ certificates; services need absolute paths.
 
 ## Ranger model connection
 
-Open **Ranger > Settings**, choose a **Provider**, and **Sign in** or **Enter API
-key**. Then pick a model, allow workspaces under **Workspace access**, and
-**Save settings**.
+Open **Preferences > Ranger > Models & credentials** from the main menu or
+the gear in Ranger. Choose a **Provider** and **Sign in** or **Enter API key**.
+Pick a default model and select **Save settings**. Then open **Workspace access**
+in the Ranger group, select the workspaces Ranger may use and save that selection.
 
 - **Claude Code** runs Ranger's turns on the bridge's `claude` command, signed
   in as it is (a Claude subscription or API key), with the Opus, Sonnet or
   Haiku model; its effort follows the thinking level. It is listed when
   `claude` is on the bridge's `PATH`. Claude Code's own tools, MCP servers,
   skills and hooks are off: it gets only Ranger's tools.
-- **Shared Pi credentials** reuses Pi's `auth.json` and `models.json` for the
-  bridge account instead of Ranger's own store.
+- Under **Credential source**, **Ranger connection** keeps a separate store.
+  **Shared Pi credentials** uses Pi's `auth.json` and `models.json` for the
+  bridge account. Switching sources takes effect immediately and clears the
+  provider and model selection. Workspace permissions stay the same.
 - **Custom models** add an OpenAI- or Anthropic-compatible endpoint; use a
   separate provider ID per endpoint.
 - On a **remote bridge**, use the provider's device-code or manual login; a
   `localhost` callback would reach the browser's machine, not the bridge.
-- **High-permission mode** grants every workspace and skips confirmations.
-  Workspace content may be sent to the model provider. High-permission settings
-  saved by older versions keep their selected workspaces until you confirm the
-  all-workspaces option once.
+- **High-permission mode** in **Workspace access** grants every workspace and
+  skips confirmations. Workspace content may be sent to the model provider.
+  High-permission settings saved by older versions keep their selected
+  workspaces until you confirm the all-workspaces option once.
 - On Windows SSH hosts, Ranger can read status and terminal output only.
 
 Ranger runs as the bridge's OS account and keeps its data (credentials,

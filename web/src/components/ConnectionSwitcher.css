@@ -55,6 +55,12 @@
   font-size: 11px;
 }
 
+@container topbar-start (width < 330px) {
+  .connection-switcher-meta {
+    display: none;
+  }
+}
+
 .connection-runtime-dot,
 .connection-browser-dot {
   width: 8px;

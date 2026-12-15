@@ -51,7 +51,6 @@ import { activeTerminalInput, blurActiveInput } from "./activeTerminalInput";
 import {
   CheckCircle2,
   CircleAlert,
-  Command,
   Compass,
   FileDiff,
   FolderTree,
@@ -1388,10 +1387,15 @@ export default function App() {
   const [configuration, setConfiguration] =
     useState<ConfigurationSection | null>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const preferencesTrigger = useRef<HTMLButtonElement | null>(null);
   const closeConfiguration = useCallback(() => {
+    const trigger = preferencesTrigger.current;
+    preferencesTrigger.current = null;
     setConfiguration(null);
     window.requestAnimationFrame(() =>
-      menuButtonRef.current?.focus({ preventScroll: true }),
+      (trigger?.isConnected ? trigger : menuButtonRef.current)?.focus({
+        preventScroll: true,
+      }),
     );
   }, []);
   useSystemBack(configuration !== null, closeConfiguration, "page");
@@ -2721,6 +2725,7 @@ export default function App() {
   const openNotificationTarget = useCallback(
     (target: NotificationTarget) => {
       if (isRangerTaskNotificationTarget(target)) {
+        setConfiguration(null);
         setAssistantTaskTarget({ ...target });
         setAnnotationsOpen(false);
         setAssistantOpen(true);
@@ -4180,7 +4185,7 @@ export default function App() {
       className={
         mobile
           ? `assistant-entry ${assistantVisible ? "active" : ""}`
-          : `topbar-button assistant-entry ${assistantVisible ? "is-active" : ""}`
+          : "topbar-button assistant-entry"
       }
       title={shortcutTitle("Ranger", "assistant.toggle")}
       aria-label={
@@ -4193,10 +4198,8 @@ export default function App() {
       onPointerDown={mobile ? blurActiveInput : undefined}
       onClick={toggleAssistant}
     >
-      <Compass size={mobile ? 16 : 15} aria-hidden="true" />
-      <span className={mobile ? "mobile-nav-label" : "topbar-action-label"}>
-        Ranger
-      </span>
+      <Compass size={mobile ? 16 : 18} aria-hidden="true" />
+      {mobile ? <span className="mobile-nav-label">Ranger</span> : null}
       {assistantSnapshot?.running ||
       assistantActionExecuting(assistantSnapshot) ? (
         <span className="assistant-entry-running" aria-hidden="true" />
@@ -4217,10 +4220,8 @@ export default function App() {
       onPointerDown={mobile ? blurActiveInput : undefined}
       onClick={mobile ? () => setTaskInboxOpen(true) : undefined}
     >
-      <Inbox size={16} aria-hidden="true" />
-      <span className={mobile ? "mobile-nav-label" : "topbar-action-label"}>
-        {mobile ? "Task inbox" : "Inbox"}
-      </span>
+      <Inbox size={mobile ? 16 : 18} aria-hidden="true" />
+      {mobile ? <span className="mobile-nav-label">Task inbox</span> : null}
       {unreadTaskCount ? (
         <span className="task-inbox-badge" aria-hidden="true">
           {unreadTaskCount}
@@ -4265,54 +4266,40 @@ export default function App() {
           </div>
           <ConnectionSwitcher />
         </div>
+        <CommandCombobox
+          key={`${resourceUiKey}:commands`}
+          onCreateWorkspace={() =>
+            setCreateWorkspaceScope(
+              roamgateLocalStorage.getItem(AGENT_LIST_SCOPE_STORAGE_KEY) ===
+                "all",
+            )
+          }
+          onOpenFileExplorer={openFileExplorer}
+          onOpenFile={openFileExplorerFile}
+          onOpenDiffViewer={openDiffViewer}
+          onShowShortcuts={mobile ? undefined : openShortcutCheatSheet}
+        />
         <div className="topbar-actions">
           {!mobile ? (
-            <div className="topbar-command-group topbar-activity">
+            <>
               {assistantEntry}
               <Popover open={taskInboxOpen} onOpenChange={setTaskInboxOpen}>
                 <PopoverTrigger asChild>{taskInboxEntry}</PopoverTrigger>
                 {taskInboxPopover}
               </Popover>
-            </div>
+            </>
           ) : null}
-          <div className="topbar-command-group">
-            <CommandCombobox
-              key={`${resourceUiKey}:commands`}
-              onCreateWorkspace={() =>
-                setCreateWorkspaceScope(
-                  roamgateLocalStorage.getItem(AGENT_LIST_SCOPE_STORAGE_KEY) ===
-                    "all",
-                )
-              }
-              onOpenFileExplorer={openFileExplorer}
-              onOpenFile={openFileExplorerFile}
-              onOpenDiffViewer={openDiffViewer}
-              onShowShortcuts={mobile ? undefined : openShortcutCheatSheet}
-            />
-            {!mobile ? (
-              <button
-                type="button"
-                className={`topbar-button topbar-shortcuts ${shortcutCheatSheetOpen ? "is-active" : ""}`}
-                aria-label="Show shortcut cheat sheet"
-                title={shortcutTitle(
-                  "Show shortcut cheat sheet",
-                  "shortcuts.show",
-                )}
-                onClick={openShortcutCheatSheet}
-              >
-                <Command size={15} aria-hidden="true" />
-                <span>Shortcuts</span>
-              </button>
-            ) : null}
-            <ConfigMenu
-              key={`${resourceUiKey}:config`}
-              triggerRef={menuButtonRef}
-              onOpenConfiguration={setConfiguration}
-              zenMode={zenMode}
-              onZenModeChange={applyZenMode}
-              onShowShortcuts={openShortcutCheatSheet}
-            />
-          </div>
+          <ConfigMenu
+            key={`${resourceUiKey}:config`}
+            triggerRef={menuButtonRef}
+            onOpenConfiguration={(section) => {
+              preferencesTrigger.current = menuButtonRef.current;
+              setConfiguration(section);
+            }}
+            zenMode={zenMode}
+            onZenModeChange={applyZenMode}
+            onShowShortcuts={openShortcutCheatSheet}
+          />
         </div>
       </header>
 
@@ -4884,6 +4871,11 @@ export default function App() {
               >
                 <AssistantPanel
                   open={assistantVisible}
+                  preferencesOpen={configuration !== null}
+                  onOpenSettings={(section, trigger) => {
+                    preferencesTrigger.current = trigger;
+                    setConfiguration(section);
+                  }}
                   floating={assistantFloating && !mobile}
                   mobile={mobile}
                   mobileInputTarget={mobileInputTarget}

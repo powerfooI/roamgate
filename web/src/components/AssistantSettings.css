@@ -1,0 +1,356 @@
+.assistant-settings,
+.assistant-model-settings,
+.assistant-settings fieldset,
+.assistant-settings-section,
+.assistant-custom-model {
+  display: grid;
+  min-width: 0;
+  gap: 20px;
+}
+.assistant-settings {
+  font-size: 14px;
+}
+.assistant-settings fieldset {
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+.assistant-settings p,
+.assistant-settings h3,
+.assistant-settings h4,
+.assistant-settings .form-field {
+  margin: 0;
+}
+.assistant-settings .form-field {
+  min-width: 0;
+  gap: 8px;
+}
+.assistant-settings .form-field > span,
+.assistant-settings .assistant-thinking-levels > legend,
+.assistant-workspaces-heading > span {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-strong);
+  text-transform: none;
+  letter-spacing: normal;
+}
+.assistant-settings .assistant-hint,
+.assistant-settings small,
+.assistant-settings-save > span {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+  font-weight: normal;
+}
+.assistant-settings .is-error,
+.assistant-field-heading > small.is-invalid {
+  color: var(--danger-text);
+}
+.assistant-settings .form-field :is(input, textarea, .themed-select-trigger) {
+  width: 100%;
+  min-height: 36px;
+}
+.assistant-settings .form-field textarea {
+  min-height: 92px;
+  resize: vertical;
+}
+.assistant-settings button:not(.settings-switch, .themed-select-trigger) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+}
+.assistant-settings-heading,
+.assistant-field-heading,
+.assistant-workspaces-heading,
+.assistant-settings-save {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.assistant-settings-heading h3 {
+  outline: none;
+}
+.assistant-field-heading {
+  justify-content: space-between;
+}
+.assistant-workspaces-heading > span,
+.assistant-settings-save > span {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.assistant-permission-upgrade {
+  justify-self: start;
+}
+.assistant-workspaces-heading small {
+  margin-left: 8px;
+  white-space: nowrap;
+}
+.assistant-settings .assistant-workspaces {
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 6px 16px;
+}
+.assistant-workspaces > [role="group"] {
+  grid-column: 1 / -1;
+}
+.assistant-settings .assistant-workspace-choice {
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-size: 14px;
+}
+.assistant-settings .assistant-workspace-choice input {
+  margin-top: 0;
+}
+.assistant-settings .assistant-workspace-choice small {
+  font-size: 12px;
+}
+.assistant-permission-toggle + .assistant-settings-section,
+.assistant-settings-section + .assistant-settings-section,
+.assistant-settings-save {
+  border-top: 1px solid var(--border-soft);
+  padding-top: 20px;
+}
+.assistant-settings-save {
+  justify-content: flex-end;
+}
+.assistant-settings-save > button {
+  padding-inline: 16px;
+  flex-shrink: 0;
+}
+.assistant-settings .assistant-settings-primary {
+  border-color: color-mix(in srgb, var(--accent) 58%, var(--border));
+  background: var(--accent-soft);
+  color: var(--text-strong);
+  font-weight: 600;
+}
+.assistant-settings-primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+/* Use the same preference rows and column edges as the rest of Preferences. */
+.assistant-model-settings:has(.assistant-model-preferences),
+.assistant-settings .assistant-model-preferences fieldset {
+  gap: 0;
+}
+
+.assistant-model-preferences {
+  --assistant-control-width: clamp(224px, 36cqi, 292px);
+  min-width: 0;
+}
+
+.assistant-model-preferences > fieldset + fieldset,
+.assistant-model-preferences > .assistant-auth-card + fieldset {
+  border-top: 1px solid var(--border-soft);
+}
+
+.assistant-model-preferences .config-preference-row > .themed-select-trigger,
+.assistant-provider-controls {
+  width: var(--assistant-control-width);
+  min-width: 0;
+}
+
+.assistant-model-preferences .themed-select-trigger {
+  min-height: 36px;
+  padding-inline: 10px;
+  font-size: 13px;
+}
+
+.assistant-model-preferences .config-item-copy,
+.assistant-permission-toggle .config-item-copy {
+  line-height: 1.45;
+}
+
+.assistant-settings .config-preference-row.assistant-permission-toggle {
+  padding-bottom: 0;
+}
+
+.assistant-provider-heading,
+.assistant-provider-actions,
+.assistant-custom-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.assistant-provider-heading > .assistant-icon-button {
+  margin-block: -7px;
+}
+
+.assistant-provider-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.assistant-provider-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.assistant-settings-select .command-list {
+  max-height: min(300px, var(--radix-popover-content-available-height));
+  overscroll-behavior: contain;
+}
+
+.assistant-settings-select .command-item-detail {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.assistant-settings .assistant-endpoint {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.assistant-endpoint > :is(h4, p) {
+  grid-column: 1 / -1;
+}
+
+.assistant-custom-model .assistant-settings-section {
+  gap: 12px 20px;
+}
+
+.assistant-custom-model .assistant-thinking-levels {
+  margin-top: 8px;
+}
+
+.assistant-thinking-levels > legend {
+  margin-bottom: 4px;
+  padding: 0;
+}
+
+.assistant-thinking-levels > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 2px 6px;
+}
+
+.assistant-thinking-levels label {
+  min-width: 0;
+  min-height: 28px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px;
+  border-radius: 5px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.assistant-thinking-levels label:hover {
+  background: var(--accent-soft);
+}
+
+.assistant-thinking-levels label:has(input:checked) {
+  color: var(--text-strong);
+}
+
+.assistant-thinking-levels input {
+  flex: 0 0 auto;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.assistant-auth-card {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 18px;
+  padding: 16px;
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+  background: var(--viewer-content-bg);
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+
+.assistant-auth-card button:not(.themed-select-trigger) {
+  justify-self: start;
+}
+
+.assistant-auth-card a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--accent);
+}
+
+.assistant-auth-card form,
+.assistant-device-code {
+  display: grid;
+  gap: 8px;
+}
+
+.assistant-device-code code {
+  width: fit-content;
+  padding: 5px 8px;
+  background: var(--viewer-code-bg);
+  color: var(--text-code);
+  font: 16px var(--mono-font);
+  user-select: all;
+}
+
+@container (max-width: 540px) {
+  .assistant-settings .assistant-model-preferences .config-preference-row {
+    gap: 8px;
+    padding-block: 12px;
+  }
+
+  .assistant-model-preferences .config-item-copy .assistant-model-hint {
+    display: none;
+  }
+
+  .assistant-settings .assistant-endpoint {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .assistant-model-preferences .config-preference-row > .themed-select-trigger,
+  .assistant-provider-controls {
+    grid-column: 2 / -1;
+    width: 100%;
+  }
+  .assistant-provider-actions {
+    justify-content: flex-start;
+  }
+  .assistant-provider-heading {
+    justify-content: space-between;
+  }
+  .assistant-custom-actions {
+    flex-direction: column;
+    align-items: flex-end;
+  }
+}
+
+@container (max-width: 480px) {
+  .assistant-model-preferences .config-preference-row > .themed-select-trigger,
+  .assistant-provider-controls {
+    grid-column: 1 / -1;
+  }
+}
+
+@container (max-width: 430px) {
+  .assistant-workspaces-heading {
+    gap: 2px;
+  }
+  .assistant-workspaces-heading small {
+    display: block;
+    margin-left: 0;
+  }
+  .assistant-workspaces-heading button {
+    flex-shrink: 0;
+  }
+}
+@media (pointer: coarse) {
+  .assistant-settings button:not(.settings-switch),
+  .assistant-settings .form-field input,
+  .assistant-settings .assistant-thinking-levels label,
+  .assistant-settings-select .command-item {
+    min-height: 44px;
+  }
+  .assistant-settings .assistant-icon-button {
+    width: 44px;
+  }
+}

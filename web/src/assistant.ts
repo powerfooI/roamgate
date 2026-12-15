@@ -274,6 +274,10 @@ export function parseAssistantContext(
   };
 }
 
+export function assistantWorkspaceKey(ref: AssistantWorkspaceRef) {
+  return JSON.stringify([ref.connection_id, ref.workspace_id]);
+}
+
 function sameWorkspace(
   left: AssistantWorkspaceRef,
   right: AssistantWorkspaceRef,
@@ -314,25 +318,21 @@ export function permittedAssistantWorkspaces<T extends AssistantWorkspaceRef>(
   );
 }
 
-// Context refreshes may prune saved permissions while settings have local edits.
-// Merge permission-only updates without resetting the model or draft selections.
+// Each Ranger page saves independently. A model update must not reset the
+// draft workspace list, and a grant change must not discard the model draft.
 export function reconcileAssistantConfig(
   draft: AssistantConfig | null,
   previous: AssistantConfig | undefined,
   saved: AssistantConfig,
 ): AssistantConfig {
-  if (
-    !draft ||
-    !previous ||
-    ["provider", "model", "thinking_level", "credential_source"].some(
-      (key) =>
-        previous[key as keyof AssistantConfig] !==
-        saved[key as keyof AssistantConfig],
-    )
-  )
-    return saved;
+  if (!draft || !previous) return saved;
+  const modelChanged =
+    previous.provider !== saved.provider ||
+    previous.model !== saved.model ||
+    previous.thinking_level !== saved.thinking_level ||
+    previous.credential_source !== saved.credential_source;
   return {
-    ...draft,
+    ...(modelChanged ? saved : draft),
     approval_mode: saved.approval_mode,
     workspace_scope: saved.workspace_scope,
     allowed_workspaces: [
