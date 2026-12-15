@@ -244,6 +244,13 @@ export type VimAccess = {
   operator: string | null;
   /** A count typed. */
   count: boolean;
+  /**
+   * A search is highlighted (`/`, `?`, `*`, `#`; Esc or `:noh` ends it):
+   * n / N are its own, else they go thread to thread, as in Changes.
+   */
+  searching: boolean;
+  /** Esc: the search highlight ends (`:noh`), n / N go thread to thread. */
+  endSearch: () => void;
   /** Drops what Vim keeps: a prefix or operator taken here. */
   clear: () => void;
   exitVisual: () => void;
@@ -278,8 +285,13 @@ export type SourceKeys = {
   openOverview: () => void;
   /** gn / gN. */
   jumpUnresolved: (direction: 1 | -1) => void;
-  /** n / N without Vim keys: thread to thread, resolved ones too. */
+  /**
+   * n / N (with Vim keys, while no search is highlighted): thread to
+   * thread, resolved ones too.
+   */
   stepThread: (direction: 1 | -1) => void;
+  /** g;: the comment written last (latestComment), shown. */
+  goToLatest: () => void;
   /** gH. */
   toggleOpenOnly: () => void;
   say: (notice: string) => void;
@@ -502,9 +514,32 @@ export function sourceKeyCommand(
       return true;
     case "n":
     case "N":
-      if (vim) return false;
+      // A search highlighted keeps n / N (Vim's next match); with none,
+      // they go thread to thread, as in Changes.
+      if (vim?.searching) return false;
       k.stepThread(full === "n" ? 1 : -1);
       return true;
+    case "g;":
+      k.goToLatest();
+      return true;
+    case "gl": {
+      // The last message of the thread j / k are on, else the line's.
+      const last = first?.comments[first.comments.length - 1];
+      if (!first || !last) {
+        k.say("No comment on this line.");
+        return true;
+      }
+      if (k.folded(first)) k.toggleFold(first);
+      const key = `m:${last.id}`;
+      k.setCursor(key);
+      requestAnimationFrame(() => {
+        const stop = k
+          .stopsAt(line)
+          .find((each) => each.dataset.chatStop === key);
+        if (stop) revealStop(stop, "nearest");
+      });
+      return true;
+    }
     case "gg":
       if (vim) return false;
       goLine(1);
@@ -526,6 +561,9 @@ export function sourceKeyCommand(
       return true;
     }
     case "Escape":
+      // Esc ends a search's highlight, as `:noh` does: n / N are the
+      // threads' again.
+      if (vim?.searching) vim.endSearch();
       if (!here) return false;
       k.setCursor(null);
       return true;

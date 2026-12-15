@@ -116,6 +116,7 @@ import {
   unresolvedPosition,
 } from "../unresolvedThreads";
 import { RenderedFrame, type RenderedPageMessage } from "./RenderedFrame";
+import { latestComment } from "../reviewNavigation";
 import { fileLinesOf, suggestionFor } from "../reviewSuggestion";
 import { withoutUnchangedSuggestions } from "../reviewSave";
 import { UnsavedFileComments } from "./UnsavedFileComments";
@@ -360,6 +361,7 @@ export const PREVIEW_COMMAND_WORDS: readonly string[] = [
   "next",
   "previous",
   "prev",
+  "latest",
   "comment",
   "suggest",
   "sugg",
@@ -2098,13 +2100,18 @@ export function FilePreviewContent({
    * A thread shown in the source: the cursor on its line, j / k on its
    * first message (unfolded to be read), the editor with the keys.
    */
-  const showSourceThread = (thread: ReviewThread) => {
+  /** A thread shown under its line, j / k on its first message (or `comment`). */
+  const showSourceThread = (thread: ReviewThread, comment?: string) => {
     const editor = editorViewRef.current;
     const at = sourceLineOf(thread);
     if (!editor || at === undefined) return;
     if (threadView.folded(thread)) threadView.unfold([thread.id]);
     const first = thread.comments[0];
-    const key = first ? `m:${first.id}` : `t:${thread.id}`;
+    const key = comment
+      ? `m:${comment}`
+      : first
+        ? `m:${first.id}`
+        : `t:${thread.id}`;
     editor.dispatch({
       selection: { anchor: editor.state.doc.line(at).from },
       scrollIntoView: true,
@@ -2249,6 +2256,19 @@ export function FilePreviewContent({
       if (index >= order.length || index < 0)
         index = direction === 1 ? 0 : order.length - 1;
       showSourceThread(order[index]!);
+    },
+    // g;: the comment written last, as in Changes and the rendered view.
+    goToLatest: () => {
+      const latest = latestComment(
+        [...threadsById.values()].filter(
+          (thread) => sourceLineOf(thread) !== undefined,
+        ),
+      );
+      if (!latest) {
+        setThreadNotice("No comment in this file.");
+        return;
+      }
+      showSourceThread(latest.thread, latest.comment.id);
     },
     toggleOpenOnly: () => threadView.setOpenOnly(!threadView.openOnly),
     say: setThreadNotice,
@@ -2525,6 +2545,12 @@ export function FilePreviewContent({
             aliases: ["prev"],
             description: "the previous unresolved thread (gN)",
             run: () => jumpUnresolved(-1),
+          },
+          {
+            name: "latest",
+            description: "the comment written last (g;)",
+            run: () =>
+              sourceShown ? pressSourceKey("g;") : pressThreadKeys("g", ";"),
           },
         ]
       : []),
@@ -3912,6 +3938,12 @@ function vimAccess(
     pending: (input?.keyBuffer ?? []).join(""),
     operator: input?.operator ?? null,
     count: !!(input?.prefixRepeat?.length || input?.motionRepeat?.length),
+    searching: !!vim.searchState_?.getOverlay?.(),
+    endSearch: () =>
+      deps.Vim.handleEx(
+        cm as Parameters<typeof deps.Vim.handleEx>[0],
+        "nohlsearch",
+      ),
     // Esc: what Vim kept is dropped, and visual mode left.
     clear: () => deps.Vim.handleKey(cm, "<Esc>", "user"),
     exitVisual: () => {

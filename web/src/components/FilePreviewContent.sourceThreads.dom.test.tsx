@@ -59,7 +59,7 @@ if (
       line,
       ...(endLine === undefined ? {} : { endLine }),
     },
-    comments: [threadComment(`${id}c`, author, `On ${id}`)],
+    comments: [threadComment(`${id}c`, author, `On ${id}`, line)],
     resolved,
     createdAt: `2026-11-10T10:00:${String(line).padStart(2, "0")}Z`,
     updatedAt: `2026-11-10T10:00:${String(line).padStart(2, "0")}Z`,
@@ -526,6 +526,48 @@ if (
     expect(page.on()).toBe("m:t3c");
     await page.unmount();
   });
+
+  test("with Vim keys, n / N go thread to thread until a search is highlighted, then walk its matches until Esc", async () => {
+    const page = await mount({ vim: true });
+    page.content.focus();
+    await page.goTo(1);
+    await page.keys("n");
+    expect(page.on()).toBe("m:t1c");
+    await page.keys("n");
+    expect(page.cursorLine()).toBe(5);
+    await page.keys("N");
+    expect(page.on()).toBe("m:t1c");
+    // A search (* on "fn"): n is Vim's next match, not the next thread.
+    await page.goTo(8);
+    await page.keys("*");
+    expect(page.cursorLine()).toBe(1);
+    // Vim highlights the matches a moment later.
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    await page.keys("n");
+    expect(page.on()).toBe("line 8");
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    // Esc ends the search: n goes thread to thread again.
+    await page.keys("Escape");
+    await page.goTo(1);
+    await page.keys("n");
+    expect(page.on()).toBe("m:t1c");
+    await page.unmount();
+  });
+
+  for (const vim of [false, true])
+    test(`g; goes to the comment written last, gl to the thread's last message (Vim keys ${vim ? "on" : "off"})`, async () => {
+      const page = await mount({ vim });
+      page.content.focus();
+      await page.goTo(1);
+      await page.keys("g", ";");
+      // t3's comment is the newest.
+      expect(page.on()).toBe("m:t3c");
+      expect(page.cursorLine()).toBe(9);
+      await page.goTo(3);
+      await page.keys("g", "l");
+      expect(page.on()).toBe("m:t1c");
+      await page.unmount();
+    });
 
   test("with Vim keys, a count or an operator pending leaves the key to Vim, and a thread's reply box keeps its own c", async () => {
     const page = await mount({ vim: true });
