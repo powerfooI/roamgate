@@ -112,6 +112,10 @@ pub struct Facts {
     pub binaries: BTreeMap<String, String>,
     /// `lspmux`'s path, when the host runs it.
     pub lspmux: Option<String>,
+    /// Why the host's lspmux, configured, cannot front a server (not
+    /// installed, not running): no server is started then, never one
+    /// without it.
+    pub lspmux_problem: Option<String>,
 }
 
 /// How to start the server for a file.
@@ -125,6 +129,10 @@ pub struct Choice {
     pub args: Vec<String>,
     /// `lspmux`'s path when it fronts the server.
     pub lspmux: Option<String>,
+    /// Why the host's lspmux, configured, cannot front it: the server is
+    /// then not started at all (never without lspmux), and this is its
+    /// failure.
+    pub lspmux_problem: Option<String>,
 }
 
 impl Choice {
@@ -266,6 +274,7 @@ pub fn choose(checkout: &str, file: &str, facts: &Facts) -> Result<Choice, Strin
         program: program.clone(),
         args,
         lspmux: facts.lspmux.clone(),
+        lspmux_problem: facts.lspmux_problem.clone(),
     })
 }
 
@@ -292,6 +301,7 @@ mod tests {
                 .map(|name| ((*name).to_owned(), format!("/usr/bin/{name}")))
                 .collect(),
             lspmux: None,
+            lspmux_problem: None,
         }
     }
 

@@ -4,8 +4,10 @@
 //! that holds the checkout (this one, or an SSH host; a node's checkouts
 //! are its own server's). The server is picked by the file's language and
 //! its project's markers ([`pick`]), started through `lspmux client` when
-//! the host runs lspmux (one server per project shared with the editors)
-//! or directly, and stopped after [`IDLE_TIMEOUT`] without a request.
+//! the host has lspmux configured (one server per project shared with the
+//! editors; never started without it there, a missing or stopped lspmux is
+//! the failure shown) or directly on a host without lspmux, and stopped
+//! after [`IDLE_TIMEOUT`] without a request.
 //!
 //! Every call is authorized as `file.read` is: the workspace's checkout,
 //! and only a file inside it; the server runs from a project root inside
@@ -16,7 +18,7 @@ pub mod pick;
 pub mod session;
 pub mod uri;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
@@ -164,8 +166,6 @@ struct Running {
 struct State {
     sessions: HashMap<String, Running>,
     choices: HashMap<String, (Instant, Result<Choice, String>)>,
-    /// Hosts whose lspmux failed to start a server: started directly since.
-    no_lspmux: HashSet<String>,
     reaping: bool,
 }
 
@@ -320,20 +320,39 @@ fn find_program(dirs: &[String], name: &str) -> Option<String> {
     })
 }
 
-/// lspmux fronts the servers when its configuration is there and, for a
-/// socket it connects to, the socket exists (its service runs).
-fn lspmux_configured(home: &str) -> bool {
-    let config = Path::new(home).join(".config/lspmux/config.toml");
-    let Ok(text) = std::fs::read_to_string(config) else {
-        return false;
-    };
-    let connect = text.lines().find_map(|line| {
+/// The socket lspmux's configuration connects to, when it names one.
+fn lspmux_socket(config: &str) -> Option<String> {
+    config.lines().find_map(|line| {
         let (key, value) = line.split_once('=')?;
-        (key.trim() == "connect").then(|| value.trim().trim_matches('"').to_owned())
-    });
-    match connect {
-        Some(socket) if socket.starts_with('/') => Path::new(&socket).exists(),
-        _ => true,
+        (key.trim() == "connect")
+            .then(|| value.trim().trim_matches('"').to_owned())
+            .filter(|socket| socket.starts_with('/'))
+    })
+}
+
+/// lspmux for a host whose configuration is there: its path, or why it
+/// cannot front a server (Err). None: lspmux is not configured.
+fn lspmux_of(
+    configured: bool,
+    binary: Option<String>,
+    missing_socket: Option<&str>,
+) -> Option<Result<String, String>> {
+    if !configured {
+        return None;
+    }
+    Some(match (binary, missing_socket) {
+        (None, _) => Err("lspmux is configured but not installed".into()),
+        (Some(_), Some(socket)) => Err(format!("lspmux is not running (no socket at {socket})")),
+        (Some(path), None) => Ok(path),
+    })
+}
+
+/// Sets `facts`' lspmux from what was found.
+fn apply_lspmux(facts: &mut Facts, found: Option<Result<String, String>>) {
+    match found {
+        Some(Ok(path)) => facts.lspmux = Some(path),
+        Some(Err(problem)) => facts.lspmux_problem = Some(problem),
+        None => {}
     }
 }
 
@@ -363,11 +382,15 @@ pub fn probe_local(target: &Target, env: &ProbeEnv) -> Facts {
             facts.binaries.insert(name.to_owned(), path);
         }
     }
-    if let Some(lspmux) = facts.binaries.remove("lspmux")
-        && lspmux_configured(&env.home)
-    {
-        facts.lspmux = Some(lspmux);
-    }
+    let binary = facts.binaries.remove("lspmux");
+    let config = std::fs::read_to_string(Path::new(&env.home).join(".config/lspmux/config.toml"));
+    let missing = config
+        .as_deref()
+        .ok()
+        .and_then(lspmux_socket)
+        .filter(|socket| !Path::new(socket).exists());
+    let found = lspmux_of(config.is_ok(), binary, missing.as_deref());
+    apply_lspmux(&mut facts, found);
     facts
 }
 
@@ -410,7 +433,11 @@ pub fn probe_script(target: &Target) -> String {
         "for b in {}; do c=$(command -v \"$b\" 2>/dev/null) && printf 'B %s %s\\n' \"$b\" \"$c\"; done; ",
         quoted(&names)
     ));
-    script.push_str("[ -f \"$HOME/.config/lspmux/config.toml\" ] && printf 'M\\n'; true");
+    script.push_str(
+        "m=\"$HOME/.config/lspmux/config.toml\"; if [ -f \"$m\" ]; then printf 'M\\n'; \
+         s=$(sed -n 's/^[[:space:]]*connect[[:space:]]*=[[:space:]]*\"\\{0,1\\}\\([^\"]*\\)\"\\{0,1\\}.*/\\1/p' \"$m\" | head -n 1); \
+         case \"$s\" in /*) [ -e \"$s\" ] || printf 'S %s\\n' \"$s\";; esac; fi; true",
+    );
     script
 }
 
@@ -418,6 +445,7 @@ pub fn probe_script(target: &Target) -> String {
 pub fn parse_probe(output: &str) -> Facts {
     let mut facts = Facts::default();
     let mut lspmux_configured = false;
+    let mut missing_socket = None;
     for line in output.lines() {
         if let Some(path) = line.strip_prefix("E ") {
             facts.existing.insert(path.to_owned());
@@ -431,13 +459,13 @@ pub fn parse_probe(output: &str) -> Facts {
             }
         } else if line == "M" {
             lspmux_configured = true;
+        } else if let Some(socket) = line.strip_prefix("S ") {
+            missing_socket = Some(socket.to_owned());
         }
     }
-    if let Some(lspmux) = facts.binaries.remove("lspmux")
-        && lspmux_configured
-    {
-        facts.lspmux = Some(lspmux);
-    }
+    let binary = facts.binaries.remove("lspmux");
+    let found = lspmux_of(lspmux_configured, binary, missing_socket.as_deref());
+    apply_lspmux(&mut facts, found);
     facts
 }
 
@@ -651,18 +679,16 @@ impl Relay {
                 parse_probe(&ran.stdout)
             }
         };
-        let mut facts = facts;
-        let host = host_key(conn.ssh_host());
-        if self.0.state.lock().unwrap().no_lspmux.contains(&host) {
-            facts.lspmux = None;
-        }
         let choice = pick::choose(&target.checkout, &target.file, &facts);
-        self.0
-            .state
-            .lock()
-            .unwrap()
-            .choices
-            .insert(key, (Instant::now(), choice.clone()));
+        // A stopped lspmux is probed again at once: started, it is used.
+        if !choice.as_ref().is_ok_and(|c| c.lspmux_problem.is_some()) {
+            self.0
+                .state
+                .lock()
+                .unwrap()
+                .choices
+                .insert(key, (Instant::now(), choice.clone()));
+        }
         choice
     }
 
@@ -670,6 +696,9 @@ impl Relay {
     /// its last one failed a while ago).
     fn session(&self, host: Option<&str>, choice: &Choice) -> Result<Arc<Session>, String> {
         let key = format!("{}\0{}", host_key(host), choice.key());
+        if let Some(problem) = &choice.lspmux_problem {
+            return Err(problem.clone());
+        }
         let mut state = self.0.state.lock().unwrap();
         if let Some(running) = state.sessions.get(&key) {
             let failed = matches!(running.session.phase(), Phase::Failed(_));
@@ -677,18 +706,11 @@ impl Relay {
                 running.session.touch();
                 return Ok(running.session.clone());
             }
-            // lspmux failed to start it: start the server directly next
-            // (a server that ran and then died is started again as it was).
-            if running.choice.lspmux.is_some() && !running.session.was_ready() {
-                state.no_lspmux.insert(host_key(host));
-                state.choices.clear();
-            }
+            // Started again as it was: through lspmux when the host has it,
+            // never without it.
             state.sessions.remove(&key);
         }
-        let mut choice = choice.clone();
-        if state.no_lspmux.contains(&host_key(host)) {
-            choice.lspmux = None;
-        }
+        let choice = choice.clone();
         let transport = self.0.spawner.spawn(host, &choice)?;
         let session = Session::start(transport, &choice.root, choice.server);
         state.sessions.insert(
@@ -871,6 +893,16 @@ impl Relay {
             Ok(choice) => choice,
             Err(reason) => return Ok(json!({ "state": "unavailable", "reason": reason })),
         };
+        if let Some(problem) = &choice.lspmux_problem {
+            return Ok(json!({
+                "state": "failed",
+                "server": choice.server,
+                "root": target.display(&choice.root),
+                "via": "lspmux",
+                "reason": problem,
+                "progress": [],
+            }));
+        }
         let start = params
             .get("start")
             .and_then(Value::as_bool)

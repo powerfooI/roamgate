@@ -1618,7 +1618,9 @@ typescript-language-server, pyright (or basedpyright, pylsp) and gopls.
   for C with a `compile_commands.json` in `build/`, `builddir/`, `_build/`
   or `out/`). When lspmux is set up there (`~/.config/lspmux/config.toml`)
   it starts through `lspmux client`, so your editors and Roamgate share one
-  server per project. It stops after 10 idle minutes.
+  server per project, and never without it: when lspmux is not installed
+  or not running, the header says so (`rust-analyzer: failed`, the reason
+  in its tooltip) until it runs. It stops after 10 idle minutes.
 - Its state shows in the file's header (`rust-analyzer: indexing 40%`,
   its progress in the tooltip) and never blocks the file: the keys answer
   as soon as the server does.

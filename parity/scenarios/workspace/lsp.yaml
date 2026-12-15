@@ -6,7 +6,8 @@ description: >
   lsp.definition, lsp.references, lsp.hover and lsp.symbols relay its
   answers with paths relative to the checkout and each location's line;
   a file with no language server, a path outside the checkout and a
-  missing position are refused.
+  missing position are refused. Once lspmux is configured and not
+  running, the server fails with that reason and is not started directly.
 server:
   env: { ROAMGATE_LSP_PATH: "${ROOT}/lspbin" }
   herdr:
@@ -119,3 +120,22 @@ steps:
   - call: lsp.definition
     params: { workspace_id: w1, path: src/main.rs }
     error: { message: "{{contains:line}}" }
+  # Where lspmux is configured the server only runs through it: a stopped
+  # lspmux is the server's failure, never a direct start.
+  - sh: |
+      mkdir -p ${HOME}/.config/lspmux &&
+      printf 'connect = "%s/lspmux.sock"\n' "${ROOT}" > ${HOME}/.config/lspmux/config.toml &&
+      printf '#!/bin/sh\nexit 1\n' > ${ROOT}/lspbin/lspmux && chmod +x ${ROOT}/lspbin/lspmux &&
+      printf 'pub fn more() {}\n' > ${ROOT}/repo/src/more.rs
+  - call: lsp.status
+    params: { workspace_id: w1, path: src/more.rs, start: true }
+    reply:
+      {
+        state: failed,
+        server: rust-analyzer,
+        via: lspmux,
+        reason: "{{contains:lspmux is not running}}",
+      }
+  - call: lsp.definition
+    params: { workspace_id: w1, path: src/more.rs, line: 0, character: 8 }
+    error: { message: "{{contains:lspmux is not running}}" }
