@@ -105,7 +105,11 @@ server:
             source: roamgate
             usage:
               windows:
-                - { label: 5h, utilization: 100, resets_at: "2026-01-01T00:59:59Z" }
+                - {
+                    label: 5h,
+                    utilization: 100,
+                    resets_at: "2026-01-01T00:59:59Z",
+                  }
           claude/work:
             agent: claude
             id: work
@@ -114,7 +118,11 @@ server:
             source: roamgate
             usage:
               windows:
-                - { label: 5h, utilization: 40, resets_at: "2026-01-01T04:00:00Z" }
+                - {
+                    label: 5h,
+                    utilization: 40,
+                    resets_at: "2026-01-01T04:00:00Z",
+                  }
           claude/perso:
             agent: claude
             id: perso
@@ -123,7 +131,11 @@ server:
             source: roamgate
             usage:
               windows:
-                - { label: 5h, utilization: 10, resets_at: "2026-01-01T03:00:00Z" }
+                - {
+                    label: 5h,
+                    utilization: 10,
+                    resets_at: "2026-01-01T03:00:00Z",
+                  }
     .config/roamgate/settings.json:
       mode: "0600"
       json:

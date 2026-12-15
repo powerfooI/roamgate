@@ -141,8 +141,7 @@ steps:
   # switch is looked for in the server's log and the chat's state, not in a
   # push the subscription may have come after.
   - advance: 5000
-  - expect_log:
-      { contains: "conversation model switched", within_ms: 30000 }
+  - expect_log: { contains: "conversation model switched", within_ms: 30000 }
   - expect_log:
       { contains: '\"model\":\"gpt-6.3-astra\",\"resolved\"', within_ms: 1000 }
   - expect_log:
