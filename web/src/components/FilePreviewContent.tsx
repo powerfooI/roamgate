@@ -3099,6 +3099,7 @@ export function FilePreviewContent({
       view={threadView}
       undelivered={undelivered}
       nested={fileThreads.nested}
+      wasOn={fileThreads.wasOn}
     />
   );
 

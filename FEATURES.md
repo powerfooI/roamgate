@@ -2089,9 +2089,13 @@ draws each under what it is on and lists it in its Comments panel, the focus
 stays where you wrote it, and the workspace's agent gets it as that review's
 settings say (as you write, or held until Send), answering in the thread. A
 click on a block, a list item or a table cell, or words selected in it, puts
-the Files preview's cursor there. A comment on terminal text is a thread of
-the chat of the agent in that pane, held in [Workspace threads](#workspace-threads)
-until you send it with the others (**Send**, **Pre-fill**, **Copy**).
+the Files preview's cursor there. A comment whose lines are gone from the
+file (outdated), or written on the whole file, is listed above it under its
+count, saying the line it was on and its words: as tall as its comments up
+to part of the view, scrolling on its own, the count kept in view. A
+comment on terminal text is a thread of the chat of the agent in that pane,
+held in [Workspace threads](#workspace-threads) until you send it with the
+others (**Send**, **Pre-fill**, **Copy**).
 
 ### Agents messaging each other
 

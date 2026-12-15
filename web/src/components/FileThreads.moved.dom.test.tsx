@@ -188,6 +188,7 @@ if (
                   threads={api.threads}
                   api={api}
                   view={view}
+                  wasOn={api.wasOn}
                 />
               }
               threadsFor={(stops, stopOf, where) => (
@@ -260,9 +261,15 @@ if (
       expect(
         listed.parentElement?.closest("[data-for-stop]") ?? null,
       ).toBeNull();
+      // Outdated: the line it was on and its words, and the count says so.
       expect(listed.textContent).toContain(
-        'todo.md · "Call 1 on 2026-11-19 stopped listening at 23:31 after an',
+        'Outdated: was on line 10 · "Call 1 on 2026-11-19 stopped listening at 23:31 after an',
       );
+      expect(listed.querySelector("summary")?.textContent).toContain(
+        "1 outdated: its lines changed",
+      );
+      // Its comment reads in full, not only its head.
+      expect(listed.textContent).toContain("About call");
       // Nothing under the old lines' new content but their own threads.
       const under = (stop: string) =>
         [
