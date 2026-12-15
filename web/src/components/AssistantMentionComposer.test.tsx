@@ -341,6 +341,7 @@ if (process.env.ROAMGATE_MENTION_DOM_TEST !== "1") {
       await React.act(async () =>
         root.render(
           <AssistantPanel
+            onOpenSettings={() => {}}
             open
             floating
             mobile={false}

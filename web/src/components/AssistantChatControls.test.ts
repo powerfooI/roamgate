@@ -527,7 +527,7 @@ async function registerDomTests() {
     expect(fixture.button("Chat model").disabled).toBe(true);
     expect(fixture.button("Thinking effort").disabled).toBe(true);
     expect(fixture.button("Chat model").title).toBe(
-      "Connect a provider in Ranger settings",
+      "Connect a provider in Ranger preferences",
     );
     await fixture.render({
       ...initial,

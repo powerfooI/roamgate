@@ -27,8 +27,9 @@ A Web/PWA client for a running [Herdr](https://herdr.dev) server.
 - Drag a pane's handle onto another tab to move the pane there, or onto **+**
   to give it a tab of its own. Hold it over a tab to open that tab, then drop
   it on a pane's edge to place it on that side. Running programs keep going.
-- The command menu searches workspaces, worktrees, files, tabs, panes, and
-  agents, and opens typed file paths.
+- Select the magnifying glass in the top bar to open the command menu.
+  Search workspaces, worktrees, files, tabs, panes, and agents, or type a file
+  path to open it.
 - **Zen mode** hides app chrome so the terminal fills the window. On a phone
   it hides the top bar and keeps the bottom bar; **⋮** offers **Exit Zen mode**.
 - **Preferences > Integrations > Automatic tab renaming** names default tabs
@@ -298,12 +299,15 @@ Inspector state is scoped to each checkout; see
 ## Ranger
 
 Ranger is an **experimental** assistant that answers questions about your
-workspaces and can manage them. Open it from the topbar, the mobile **⋮** menu,
-or its shortcut.
+workspaces and can manage them. Open it with the compass icon in the topbar,
+**Ranger** in the mobile **⋮** menu, or its shortcut.
 
-- **Setup:** connect a model provider in **Settings** (or pick Claude Code,
-  which uses the bridge's `claude` sign-in) and choose which
-  workspaces Ranger may access (none by default). See
+- **Setup:** in **Preferences > Ranger**, open **Models & credentials** to
+  connect a provider or use Claude Code with the bridge's `claude` sign-in.
+  Save your default model, then open **Workspace access** to
+  allow workspaces (none by default) and manage high-permission mode.
+  The gear in Ranger opens model preferences. The permission indicator next to
+  Send opens workspace access. See
   [model setup](docs/DEPLOYMENT.md#ranger-model-connection). Interrupted Claude
   Code turns stop without automatic retry: review action receipts before
   sending a new question.
@@ -456,7 +460,7 @@ edits before switching categories.
   Drafts stay in the field when collapsed. Sends, scrolling, and shortcut
   actions leave a dismissed keyboard closed.
   Files and Workspaces keep only the bottom input/navigation row. Ranger Chat
-  uses that input for Ranger; its History, Tasks, and Settings keep navigation
+  uses that input for Ranger. History and Tasks keep navigation
   without terminal input. Returning to Terminal restores the tools and
   shortcuts as left, without changing the draft/caret or reopening the keyboard.
   Ordinary Tabs and **⋮** popups keep the underlying page's input-tool visibility.
@@ -494,11 +498,11 @@ edits before switching categories.
 - Task notifications for input-required and completed agents, delivered by
   [Web Push](docs/DEPLOYMENT.md#web-push-notifications) even with the page
   closed. Delivery is best-effort.
-- **Inbox** in the desktop top bar or **Task inbox** in mobile **More options**
-  opens a notification panel with up to
-  500 task events the bridge received in the last 24 hours across its Herdr
-  connections, even when browser notifications are off. Each entry names its
-  server. The Inbox badge counts unread events, and **Unread only** filters
+- Select the inbox icon next to the Ranger compass on desktop or choose
+  **More options > Task inbox** on mobile. The inbox shows up to 500 task
+  events received in the last 24 hours across the bridge's Herdr connections,
+  even when browser notifications are off. Each entry names its server.
+  The Inbox badge counts unread events, and **Unread only** filters
   the list. Opening the original session or choosing **Mark as read** clears
   that event's unread status across browsers on the same Roamgate instance.
 - **Preferences > Appearance** controls the app theme, accent color, and

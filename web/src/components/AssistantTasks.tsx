@@ -13,19 +13,20 @@ import {
   type AssistantWorkspaceRef,
   isAssistantTaskInput,
 } from "../../../shared/assistant";
-import { callAssistant, getAssistantTask } from "../assistant";
+import {
+  assistantWorkspaceKey as workspaceKey,
+  callAssistant,
+  getAssistantTask,
+} from "../assistant";
 import type { RangerTaskNotificationTarget } from "../taskNotifications";
 import { formatUiDateTime } from "../uiLocale";
 import { ActionCard, AssistantMessageActivity } from "./AssistantPanel";
+import type { OpenAssistantSettings } from "./AssistantSettings";
 import { MarkdownPreview } from "./markdown";
 import { AssistantThinking } from "./AssistantThinking";
 import { ConfirmDialog } from "./ModalDialogs";
 import { ThemedSelect } from "./ThemedSelect";
 import "./AssistantTasks.css";
-
-function workspaceKey(ref: AssistantWorkspaceRef) {
-  return JSON.stringify([ref.connection_id, ref.workspace_id]);
-}
 
 export function taskScheduleLabel(schedule: AssistantTaskSchedule) {
   if (schedule.type === "once") return `Once: ${formatUiDateTime(schedule.at)}`;
@@ -181,7 +182,7 @@ function TaskForm({
   allWorkspacesAllowed?: boolean;
   onSave: (input: AssistantTaskInput) => Promise<void>;
   onCancel: () => void;
-  onOpenSettings: () => void;
+  onOpenSettings: OpenAssistantSettings;
 }) {
   const [title, setTitle] = useState(task?.title ?? "");
   const [prompt, setPrompt] = useState(task?.prompt ?? "");
@@ -303,7 +304,13 @@ function TaskForm({
           <span>
             Connect a provider and choose a model before saving a task.
           </span>
-          <button type="button" className="ghost" onClick={onOpenSettings}>
+          <button
+            type="button"
+            className="ghost"
+            onClick={(event) =>
+              onOpenSettings("Models & credentials", event.currentTarget)
+            }
+          >
             Model settings
           </button>
         </div>
@@ -546,8 +553,17 @@ function TaskForm({
             {!choices.length ? (
               <span className="assistant-hint">
                 {allWorkspacesAllowed
-                  ? "No connected workspaces available. Reconnect or refresh in Ranger settings."
-                  : "Allow connected workspaces in Ranger settings first."}
+                  ? "No connected workspaces available. Reconnect or refresh Workspace access."
+                  : "Allow at least one workspace for this task."}{" "}
+                <button
+                  type="button"
+                  className="ghost"
+                  onClick={(event) =>
+                    onOpenSettings("Workspace access", event.currentTarget)
+                  }
+                >
+                  Workspace access
+                </button>
               </span>
             ) : null}
           </div>
@@ -606,7 +622,7 @@ export function AssistantTasks({
   snapshot: AssistantSnapshot;
   connected: boolean;
   workspaces: AssistantWorkspace[];
-  onOpenSettings: () => void;
+  onOpenSettings: OpenAssistantSettings;
   onOpenSource: (source: AssistantSource) => void;
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);

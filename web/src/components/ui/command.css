@@ -1,10 +1,3 @@
-.command-trigger {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-}
-
 .command-popover {
   /* The scaled trigger can sit less than sideOffset above the topbar edge. */
   z-index: 130;
@@ -176,10 +169,6 @@
   .command .command-item,
   .themed-select-content .command-item {
     min-height: 44px;
-  }
-
-  .command-trigger span {
-    display: none;
   }
 
   .command-popover {

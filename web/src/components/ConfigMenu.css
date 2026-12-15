@@ -1,7 +1,6 @@
 .config-menu {
   position: relative;
   flex: 0 0 auto;
-  margin-left: auto;
 }
 
 .config-dropdown {
@@ -9,8 +8,8 @@
   z-index: 140;
   top: calc(100% + 8px);
   right: 0;
-  width: min(380px, calc(100vw - 24px));
-  max-height: calc(100vh - 72px);
+  width: min(380px, calc(100vw / var(--ui-scale, 1) - 32px));
+  max-height: calc(100dvh / var(--ui-scale, 1) - 72px);
   display: flex;
   flex-direction: column;
   overflow: hidden;

@@ -409,13 +409,27 @@ async function registerDomTests() {
       expect(
         container.querySelector("main .mobile-shortcut-slot-board"),
       ).not.toBeNull();
-      await act(async () => {
-        button("Mobile terminal shortcuts").dispatchEvent(
-          new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }),
-        );
-      });
-      expect(button("Instance").getAttribute("aria-current")).toBe("page");
-      expect(document.activeElement).toBe(button("Instance"));
+      expect(
+        button("Models & credentials").parentElement?.querySelector(
+          ".configuration-group",
+        )?.textContent,
+      ).toBe("Ranger");
+      let current = "Mobile terminal shortcuts";
+      for (const next of [
+        "Models & credentials",
+        "Workspace access",
+        "Instance",
+      ]) {
+        await act(async () => {
+          button(current).dispatchEvent(
+            new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }),
+          );
+        });
+        expect(button(next).getAttribute("aria-current")).toBe("page");
+        expect(document.activeElement).toBe(button(next));
+        expect(container.querySelector("main h1")?.textContent).toBe(next);
+        current = next;
+      }
       expect(input().value).toBe("Home");
       expect(save).not.toHaveBeenCalled();
       await act(async () => {

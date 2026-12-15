@@ -50,7 +50,7 @@ export function AssistantChatControls({
   const unavailable = !supported
     ? "Update Roamgate to use quick model settings"
     : !models.length
-      ? "Connect a provider in Ranger settings"
+      ? "Connect a provider in Ranger preferences"
       : "Choose a model";
   return (
     <div className="assistant-chat-controls" aria-label="Ranger model settings">

@@ -126,7 +126,7 @@ async function registerDomTests() {
   const { createRoot } = await import("react-dom/client");
   const assistant = await import("../assistant");
   const { bridge } = await import("../api");
-  const { AssistantPanel } = await import("./AssistantPanel");
+  const { AssistantSettings } = await import("./AssistantSettings");
   const cleanups: (() => Promise<void>)[] = [];
   afterEach(async () => {
     for (const cleanup of cleanups.splice(0)) await cleanup();
@@ -199,14 +199,7 @@ async function registerDomTests() {
     const render = async () => {
       await act(async () =>
         root.render(
-          createElement(AssistantPanel, {
-            open: true,
-            floating: true,
-            mobile: false,
-            onClose() {},
-            onToggleFloating() {},
-            onOpenSource() {},
-          }),
+          createElement(AssistantSettings, { section: "Models & credentials" }),
         ),
       );
     };
@@ -286,8 +279,6 @@ async function registerDomTests() {
       );
     };
     await render();
-    if (!container.querySelector(".assistant-panel-settings"))
-      await act(async () => button("Ranger settings").click());
     if (openCustom) await custom();
     return {
       container,
@@ -496,12 +487,80 @@ async function registerDomTests() {
     expect(fixture.selectedLevels()).toEqual(["off"]);
     await fixture.toggle("high");
     await fixture.overview();
-    await act(async () => fixture.button("Shared Pi credentials").click());
+    await fixture.select("Credential source", "pi");
     await act(async () => fixture.button("Add custom models").click());
     expect(fixture.selectedLevels()).toEqual(["off"]);
   });
 
-  test("settings keep model and workspace access on one page with a single save", async () => {
+  test("model preferences reveal only controls supported by the selection", async () => {
+    const initial = snapshot("");
+    initial.chat_selection = true;
+    initial.providers.push({
+      id: "new",
+      label: "New",
+      methods: ["api_key"],
+      configured: false,
+    });
+    const fixture = await mount(initial, false);
+    const model = () =>
+      fixture.container.querySelector('[aria-label="Ranger model"]');
+    const effort = () =>
+      fixture.container.querySelector('[aria-label="Default thinking effort"]');
+    expect(fixture.button("Credential source").textContent).toContain(
+      "Ranger connection",
+    );
+    expect(model()).toBeNull();
+    expect(effort()).toBeNull();
+    expect(
+      fixture.container.querySelector(".assistant-settings-save"),
+    ).toBeNull();
+    await fixture.select("Model provider", "new");
+    expect(fixture.button("Enter API key for New")).toBeDefined();
+    expect(model()).toBeNull();
+    await fixture.select("Model provider", "custom");
+    expect(model()).not.toBeNull();
+    expect(effort()).toBeNull();
+    await fixture.select("Ranger model", "reasoner");
+    expect(effort()).not.toBeNull();
+    expect(fixture.button("Save settings").disabled).toBe(false);
+    await fixture.select("Ranger model", "undeclared");
+    expect(effort()).toBeNull();
+    expect(fixture.call).not.toHaveBeenCalled();
+  });
+
+  test("the credential picker keeps the current selection on failure and preserves access on change", async () => {
+    const initial = snapshot();
+    initial.config.allowed_workspaces = [
+      { connection_id: "local", workspace_id: "project" },
+    ];
+    const fixture = await mount(initial, false);
+    await fixture.select("Credential source", "assistant");
+    expect(fixture.call).not.toHaveBeenCalled();
+    fixture.call.mockRejectedValueOnce(new Error("Could not switch"));
+    await fixture.select("Credential source", "pi");
+    expect(fixture.button("Credential source").textContent).toContain(
+      "Ranger connection",
+    );
+    expect(
+      fixture.container.querySelector('[role="alert"]')?.textContent,
+    ).toContain("Could not switch");
+    await fixture.select("Credential source", "pi");
+    expect(fixture.button("Credential source").textContent).toContain(
+      "Shared Pi credentials",
+    );
+    expect(fixture.clientState.snapshot!.config).toEqual({
+      ...initial.config,
+      credential_source: "pi",
+      provider: "",
+      model: "",
+      thinking_level: undefined,
+    });
+    expect(
+      fixture.container.querySelector('[aria-label="Ranger model"]'),
+    ).toBeNull();
+  });
+
+  test("model preferences have a dedicated save and no workspace controls", async () => {
     const fixture = await mount(snapshot(), false);
     expect(fixture.container.querySelector("details")).toBeNull();
     expect(
@@ -513,14 +572,11 @@ async function registerDomTests() {
       "Ranger model",
       "Edit custom models",
       "Add custom models",
-      "Refresh Ranger workspaces",
     ])
       expect(
         fixture.container.querySelector(`[aria-label="${label}"]`),
       ).not.toBeNull();
-    expect(fixture.container.querySelector(".assistant-workspaces")).not.toBe(
-      null,
-    );
+    expect(fixture.container.querySelector(".assistant-workspaces")).toBeNull();
     expect(
       fixture.container.querySelectorAll(".assistant-settings-primary"),
     ).toHaveLength(1);
@@ -652,7 +708,7 @@ async function registerDomTests() {
       false,
     );
     expect(fixture.button("Cancel login").disabled).toBe(false);
-    for (const label of ["Ranger connection", "Model provider", "Ranger model"])
+    for (const label of ["Credential source", "Model provider", "Ranger model"])
       expect(
         fixture.button(label).closest<HTMLFieldSetElement>("fieldset")
           ?.disabled,
@@ -662,8 +718,7 @@ async function registerDomTests() {
     expect(fixture.button("Save settings").disabled).toBe(true);
     expect(fixture.clientState.snapshot!.auth?.id).toBe("pending-login");
     expect(fixture.call).not.toHaveBeenCalled();
-    await act(async () => fixture.button("Ranger settings").click());
-    await act(async () => fixture.button("Ranger settings").click());
+    await fixture.render();
     expect(
       fixture.container.querySelector('[aria-label="Model login"]'),
     ).not.toBeNull();
