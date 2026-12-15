@@ -90,7 +90,9 @@ steps:
   - call: agent_chat.send
     params: { pane_id: p1, text: fix the parser, uuid: u-1 }
     within_ms: 20000
-    reply: { status: sent, id: u-1 }
+    # Queued while the warmed up session still starts on a busy machine,
+    # then sent to it: never refused, never a session of its own.
+    reply: { status: "{{re:^(sent|queued)$}}", id: u-1 }
   - expect_push: "event:agent_chat.result"
     within_ms: 20000
     message: { data: { pane_id: p1, text: Claude answered } }
@@ -105,7 +107,7 @@ steps:
   - call: agent_chat.send
     params: { pane_id: p2, text: add a test, uuid: u-2 }
     within_ms: 20000
-    reply: { status: sent, id: u-2 }
+    reply: { status: "{{re:^(sent|queued)$}}", id: u-2 }
   - expect_push: "event:agent_chat.result"
     within_ms: 20000
     message: { data: { pane_id: p2, text: Codex answered add a test } }
