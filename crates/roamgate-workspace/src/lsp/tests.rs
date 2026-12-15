@@ -199,11 +199,14 @@ async fn status_starts_the_server_only_when_asked_and_reports_indexing() {
 async fn files_outside_the_checkout_or_without_a_server_are_refused() {
     let dir = checkout();
     let (files, conn, spawner) = setup(&dir);
+    // A file that is there, out of the checkout (/etc/hostname is not on
+    // every system).
+    let elsewhere = tempfile::NamedTempFile::new().unwrap();
     let outside = call(
         &files,
         &conn,
         "lsp.definition",
-        json!({ "workspace_id": "w1", "path": "/etc/hostname", "line": 0, "character": 0 }),
+        json!({ "workspace_id": "w1", "path": elsewhere.path(), "line": 0, "character": 0 }),
     )
     .await
     .unwrap_err();
