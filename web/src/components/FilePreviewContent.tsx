@@ -116,11 +116,7 @@ import {
   unresolvedPosition,
 } from "../unresolvedThreads";
 import { RenderedFrame, type RenderedPageMessage } from "./RenderedFrame";
-import {
-  fileLinesOf,
-  suggestedLines,
-  suggestionBlock,
-} from "../reviewSuggestion";
+import { fileLinesOf, suggestionFor } from "../reviewSuggestion";
 import { withoutUnchangedSuggestions } from "../reviewSave";
 import { UnsavedFileComments } from "./UnsavedFileComments";
 import { useGraphicPointing } from "./useGraphicPointing";
@@ -271,6 +267,13 @@ type PendingFileAnnotation =
       /** A picture of a graphic's region, while the comment is written. */
       snapshot?: Blob;
       preview?: string;
+      /**
+       * The lines of the part (block, item, cell) the words are in: what a
+       * suggestion of it replaces.
+       */
+      block?: { line: number; endLine?: number };
+      /** It starts with a suggestion of the part's lines (`s`, `:suggest`). */
+      suggest?: true;
     };
 
 type CodeMirrorPreviewDeps = Awaited<
@@ -875,20 +878,35 @@ export function FilePreviewContent({
    * The suggestion block of the lines being commented on (Suggest,
    * `:sugg`), and the comment's first words when it was asked for (`s`).
    */
-  const draftLines =
-    pendingAnnotation?.line !== undefined && fileLines
-      ? suggestedLines(
+  // A part of a rendered file suggests its whole block's lines, words
+  // selected in it too; a graphic's region suggests nothing.
+  const draftSuggestion =
+    pendingAnnotation?.line !== undefined &&
+    fileLines &&
+    // A site's page (its URL) has no source lines.
+    !/^https?:\/\//i.test(pendingAnnotation.path) &&
+    !(
+      pendingAnnotation.kind === "quote" &&
+      (pendingAnnotation.render?.graphic || pendingAnnotation.snapshot)
+    )
+      ? suggestionFor(
           fileLines,
-          pendingAnnotation.line,
-          pendingAnnotation.endLine ?? pendingAnnotation.line,
+          {
+            line: pendingAnnotation.line,
+            ...(pendingAnnotation.endLine !== undefined
+              ? { endLine: pendingAnnotation.endLine }
+              : {}),
+          },
+          pendingAnnotation.kind === "quote"
+            ? pendingAnnotation.block
+            : undefined,
         )
       : undefined;
-  const draftSuggestion =
-    draftLines === undefined ? undefined : suggestionBlock(draftLines);
-  const draftSeed =
-    pendingAnnotation?.kind === "line" && pendingAnnotation.suggest
-      ? draftSuggestion
-      : undefined;
+  /** The lines the suggestion replaces, as they read. */
+  const draftLines = draftSuggestion
+    ?.replace(/^```suggestion[^\n]*\n/, "")
+    .replace(/\n```\n$/, "");
+  const draftSeed = pendingAnnotation?.suggest ? draftSuggestion : undefined;
   const annotationComposerDraft: AnnotationComposerDraft | null =
     pendingAnnotation && !draftInline
       ? {
@@ -1996,7 +2014,7 @@ export function FilePreviewContent({
    * c / Enter on a block, a list item or a table cell: a comment on its
    * own words and lines, or on those selected in it.
    */
-  const commentBlock = (block: HTMLElement): boolean => {
+  const commentBlock = (block: HTMLElement, suggest = false): boolean => {
     const own = fileStopAnchor(block, MAX_QUOTE_LENGTH);
     if (!own) return false;
     const box = block.getBoundingClientRect();
@@ -2023,9 +2041,27 @@ export function FilePreviewContent({
       y: selected?.y ?? box.bottom + 6,
       line,
       ...(end !== undefined && end !== line ? { endLine: end } : {}),
+      block: {
+        line: own.line,
+        ...(own.endLine !== undefined ? { endLine: own.endLine } : {}),
+      },
+      ...(suggest ? { suggest: true as const } : {}),
     });
     setMarkdownSelection(null);
     return true;
+  };
+  /** The lines of the rendered part (block, item, cell) line `at` is in. */
+  const partLinesAt = (
+    at: number,
+  ): { line: number; endLine?: number } | undefined => {
+    const stop = contentElement ? fileStopForLine(contentElement, at) : null;
+    const own = stop ? fileStopAnchor(stop, MAX_QUOTE_LENGTH) : null;
+    if (!own || own.line > at || (own.endLine ?? own.line) < at)
+      return undefined;
+    return {
+      line: own.line,
+      ...(own.endLine !== undefined ? { endLine: own.endLine } : {}),
+    };
   };
   /*
    * The source view's threads: drawn under their lines, with the keys of
@@ -2262,6 +2298,7 @@ export function FilePreviewContent({
       openOverview: () => setThreadsOpen(true),
       jumpUnresolved,
       comment: commentBlock,
+      suggest: (block) => commentBlock(block, true),
     }),
   );
   useMarkedBlocks(contentElement, threadCursor);
@@ -2501,14 +2538,17 @@ export function FilePreviewContent({
             run: () =>
               sourceShown ? pressSourceKey("c") : pressThreadKeys("c"),
           },
-          ...(sourceShown
+          // A site's page has no source lines to suggest a change of.
+          ...(sourceShown || !siteUrl
             ? [
                 {
                   name: "suggest",
                   aliases: ["sugg"],
-                  description:
-                    "comment with a suggestion of the cursor's line or selection (s)",
-                  run: () => pressSourceKey("s"),
+                  description: sourceShown
+                    ? "comment with a suggestion of the cursor's line or selection (s)"
+                    : "comment with a suggestion of the cursor's block source lines (s)",
+                  run: () =>
+                    sourceShown ? pressSourceKey("s") : pressThreadKeys("s"),
                 },
               ]
             : []),
@@ -3574,6 +3614,10 @@ export function FilePreviewContent({
               }}
               onPointerDown={(event) => event.preventDefault()}
               onClick={() => {
+                const selectionPart =
+                  markdownSelection.line !== undefined && !siteUrl
+                    ? partLinesAt(markdownSelection.line)
+                    : undefined;
                 setPendingAnnotation({
                   kind: "quote",
                   // A site's page has no file: its URL is what it is on.
@@ -3591,6 +3635,9 @@ export function FilePreviewContent({
                   ...(markdownSelection.render
                     ? { render: markdownSelection.render }
                     : {}),
+                  // A suggestion takes the whole source lines of the part
+                  // the selection is in.
+                  ...(selectionPart ? { block: selectionPart } : {}),
                 });
                 setMarkdownSelection(null);
               }}
