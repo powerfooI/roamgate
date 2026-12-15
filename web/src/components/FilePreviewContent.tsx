@@ -1,4 +1,15 @@
-import { shortcutMatches } from "../shortcutPreferences";
+import {
+  shortcutLabel,
+  shortcutMatches,
+  useShortcutPreferences,
+} from "../shortcutPreferences";
+import {
+  FILE_VIEWER_VIM_KEYS,
+  fileViewerShortcutRows,
+  pressedFileViewerCommand,
+  sourcePromptKey,
+} from "../fileViewerShortcuts";
+import type { ShortcutId } from "../shortcutBindings";
 import { vimKeys } from "../vimKeys";
 import {
   audioMimeForPath,
@@ -28,6 +39,7 @@ import {
   Download,
   FolderPlus,
   Globe,
+  Keyboard,
   RefreshCw,
   X,
 } from "lucide-react";
@@ -161,14 +173,12 @@ import {
 } from "../filesystemPaths";
 import { CreateWorkspaceDialog } from "./CreateWorkspaceDialog";
 import { CommandLine } from "./CommandLine";
-import { detectShortcutPlatform } from "../shortcutBindings";
 import {
   canStep,
   currentPlace,
   dropFramePage,
   dropRepeat,
   framePageFor,
-  historyKeyStep,
   keepScroll,
   type PreviewHistory,
   type PreviewPlace,
@@ -185,9 +195,15 @@ import {
   INSPECTOR_COMMAND_WORDS,
   isTypingTarget,
   opensCommandLine,
+  findInspectorCommand,
+  notACommand,
   runInspectorCommand,
 } from "../inspectorCommands";
-import { useInspectorCommands } from "../useInspectorCommands";
+import {
+  useInspectorCommands,
+  useInspectorPrompt,
+} from "../useInspectorCommands";
+import { ShortcutHelp, type ShortcutGroup } from "./ShortcutHelp";
 import {
   InspectorHeaderControls,
   useInInspectorHeader,
@@ -341,6 +357,7 @@ export const PREVIEW_COMMAND_WORDS: readonly string[] = [
   "source",
   "rendered",
   "preview",
+  "togglesource",
   "scripts",
   "point",
   "review",
@@ -360,7 +377,46 @@ export const PREVIEW_COMMAND_WORDS: readonly string[] = [
   "sym",
   "hover",
   "vdef",
+  "help",
+  "map",
+  "keys",
 ];
+/**
+ * The source view's Vim `:` words that stay its Vim's own (no command of
+ * the viewer has them): its options, the search's highlight, marks and
+ * registers. The viewer's prompt hands them to the editor.
+ */
+const VIM_EX_WORDS = new Set([
+  "set",
+  "se",
+  "setlocal",
+  "setl",
+  "setglobal",
+  "setg",
+  "nohlsearch",
+  "noh",
+  "nohl",
+  "marks",
+  "delmarks",
+  "delm",
+  "registers",
+  "reg",
+  "yank",
+  "y",
+]);
+
+/**
+ * The viewer's shortcuts' commands the inspector's frame has (its tabs, its
+ * tree), not the preview: listed in the preview's `?` all the same.
+ */
+const FRAME_COMMANDS = new Set([
+  "tabnext",
+  "tabprevious",
+  "tree",
+  "search",
+  "q",
+]);
+
 /**
  * The preview's words for its Vim keys' `:`, defined through vimEx.ts's one
  * registry: Vim's ex commands are global, and a `:q` of its own would take
@@ -1465,13 +1521,12 @@ export function FilePreviewContent({
   const onFrameMissingRef = useRef(onFrameMissing);
   onFrameMissingRef.current = onFrameMissing;
   const reportFrameMissing = useCallback(() => onFrameMissingRef.current(), []);
-  const mac = detectShortcutPlatform() === "mac";
   const historyButtons = (
     <>
       <button
         type="button"
         className="file-preview-refresh"
-        title={`Back (${mac ? "Cmd+[" : "Alt+Left"}, :back)`}
+        title={shortcutHint("Back", "files.back", ":back")}
         aria-label="Back"
         data-overflow-priority="3"
         disabled={!canStep(history, -1)}
@@ -1482,7 +1537,7 @@ export function FilePreviewContent({
       <button
         type="button"
         className="file-preview-refresh"
-        title={`Forward (${mac ? "Cmd+]" : "Alt+Right"}, :forward)`}
+        title={shortcutHint("Forward", "files.forward", ":forward")}
         aria-label="Forward"
         data-overflow-priority="3"
         disabled={!canStep(history, 1)}
@@ -1810,7 +1865,16 @@ export function FilePreviewContent({
   /** The `:` prompt, open, and where the focus was when it opened. */
   const [commandLine, setCommandLine] = useState<{
     from: HTMLElement | null;
+    /** Typed already. */
+    text?: string;
   } | null>(null);
+  /** The shortcut list (`?`, `:help`, `:map`), outside the inspector. */
+  const [localHelp, setLocalHelp] = useState<{
+    filter: string;
+    changing?: boolean;
+  } | null>(null);
+  // The tooltips and the list name the keys as they are now.
+  const shortcutPreferences = useShortcutPreferences();
   useEffect(() => {
     if (!threadNotice) return;
     const timer = window.setTimeout(() => setThreadNotice(""), 1800);
@@ -2108,6 +2172,15 @@ export function FilePreviewContent({
     view: CodeMirrorEditorView,
     vim: VimAccess | null,
   ) => {
+    // `:` and `?` in the source: the viewer's prompt, listing its commands,
+    // and its shortcut list, as everywhere in the view (not Vim's own
+    // prompt, which lists nothing; `/` stays Vim's search).
+    const prompt = sourcePromptKey(event, vim);
+    if (prompt && fileShown) {
+      if (prompt === ":") openCommandLine(view.contentDOM);
+      else openShortcutHelp();
+      return true;
+    }
     if (!canComment || isTypingTarget(event.target)) return false;
     return sourceViewKey(event, view, vim, sourceKeys);
   };
@@ -2308,7 +2381,6 @@ export function FilePreviewContent({
         );
     },
     canOpenBeside: !!onOpenFileBeside,
-    step: stepPlace,
     versionNote: lspVersionNote,
   });
   const previewCommands: InspectorCommand[] = [
@@ -2391,6 +2463,12 @@ export function FilePreviewContent({
             description: "the file rendered (the Source switch)",
             run: () => setPreviewMode("rendered"),
           },
+          {
+            name: "togglesource",
+            description: `the source or the file rendered, in turn (${shortcutLabel("files.source")})`,
+            run: () =>
+              setPreviewMode((mode) => (mode === "raw" ? "rendered" : "raw")),
+          },
         ]
       : []),
     ...(canScript && !scripts.listed
@@ -2420,7 +2498,7 @@ export function FilePreviewContent({
       ? [
           {
             name: "review",
-            description: "this file in its checkout's code review, at the line",
+            description: `this file in its checkout's code review, at the line (${shortcutLabel("files.review")})`,
             run: () => onShowInReview(absolutePath, cursorLine()),
           },
         ]
@@ -2429,8 +2507,7 @@ export function FilePreviewContent({
       ? [
           {
             name: "reviewed",
-            description:
-              "this file reviewed in the checkout's review, or not (its tick)",
+            description: `this file reviewed in the checkout's review, or not (its tick, ${shortcutLabel("files.reviewed")})`,
             run: toggleReviewed,
           },
         ]
@@ -2459,6 +2536,7 @@ export function FilePreviewContent({
       ? [
           {
             name: "url",
+            usage: "[address]",
             description: "open a site's page here (:url ADDRESS)",
             run: (argument: string) => {
               if (!argument) {
@@ -2481,12 +2559,12 @@ export function FilePreviewContent({
       ? [
           {
             name: "back",
-            description: `the place before (${mac ? "Cmd+[" : "Alt+Left"})`,
+            description: `the place before (${shortcutLabel("files.back")})`,
             run: () => stepPlace(-1),
           },
           {
             name: "forward",
-            description: `the place after (${mac ? "Cmd+]" : "Alt+Right"})`,
+            description: `the place after (${shortcutLabel("files.forward")})`,
             run: () => stepPlace(1),
           },
         ]
@@ -2512,6 +2590,48 @@ export function FilePreviewContent({
           stop.scrollIntoView?.({ block: "center" });
         }
       : undefined;
+  /**
+   * The source view's own Vim `:` line, for what no command takes (`:set`
+   * options of the editor, `:noh`): run by its Vim, as its prompt did.
+   */
+  const editorEx = (input: string): boolean => {
+    const view = editorViewRef.current;
+    if (!view || renderRichPreview || showingChanges) return false;
+    const text = input.trim().replace(/^:/, "").trim();
+    if (!VIM_EX_WORDS.has(text.split(/\s+/)[0] ?? "")) return false;
+    void loadCodeMirrorPreviewDeps().then((deps) => {
+      const cm = deps.getCM(view);
+      // Its Vim state is there: Vim drew the editor's cursor.
+      if (cm?.state.vim)
+        deps.Vim.handleEx(cm as Parameters<typeof deps.Vim.handleEx>[0], text);
+    });
+    return true;
+  };
+  const inspectorPrompt = useInspectorPrompt();
+  /** The shortcut list: the inspector's, else the preview's own. */
+  const openShortcutHelp = (filter = "", changing = false) => {
+    if (inspectorPrompt) inspectorPrompt.help(filter, changing);
+    else setLocalHelp({ filter, changing });
+  };
+  /**
+   * The viewer's own shortcuts, first in its list (`?`): the rebindable
+   * ones with their keys now, then its Vim keys.
+   */
+  const viewerKeys: ShortcutGroup[] = fileShown
+    ? [
+        {
+          heading: "Files viewer",
+          rows: fileViewerShortcutRows(
+            shortcutPreferences.preset.bindings,
+            shortcutPreferences.platform,
+            (command) =>
+              FRAME_COMMANDS.has(command) ||
+              !!findInspectorCommand(previewCommands, command),
+          ),
+        },
+        { heading: "Files viewer: Vim keys", rows: FILE_VIEWER_VIM_KEYS },
+      ]
+    : [];
   /*
    * In the inspector, its prompt has these commands with the rest of the
    * Files view's and its own, and `:` is the inspector's.
@@ -2522,25 +2642,52 @@ export function FilePreviewContent({
           commands: previewCommands,
           line: goToLine,
           root: () => previewSectionRef.current,
+          keys: viewerKeys,
+          editor: editorEx,
         }
       : null,
   );
+  /** Outside the inspector: the preview's commands, its list's too. */
+  const ownCommands: InspectorCommand[] = [
+    ...previewCommands,
+    {
+      name: "help",
+      usage: "[word]",
+      description: "the shortcuts and commands here (:help WORD, filtered)",
+      run: (argument) => openShortcutHelp(argument),
+    },
+    {
+      name: "map",
+      aliases: ["keys"],
+      usage: "[word]",
+      description: "change the keys of a shortcut, from the shortcut list",
+      run: (argument) => openShortcutHelp(argument, true),
+    },
+  ];
   const runPreviewCommand = (input: string) => {
     if (inspectorRun) {
       inspectorRun(input);
       return;
     }
-    const problem = runInspectorCommand(previewCommands, input, goToLine);
+    const problem = runInspectorCommand(
+      ownCommands,
+      input,
+      goToLine,
+      (text, all) => (editorEx(text) ? "" : notACommand(text, all)),
+    );
     if (problem)
       store.notify({ kind: "info", message: problem, autoDismissMs: 2500 });
   };
-  const openCommandLine = () =>
-    setCommandLine({
-      from:
-        document.activeElement instanceof HTMLElement
-          ? document.activeElement
-          : null,
-    });
+  /** `:` (with `text` typed), from `from`: the inspector's prompt or ours. */
+  const openCommandLine = (
+    from: HTMLElement | null = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null,
+    text?: string,
+  ) => {
+    if (inspectorPrompt) inspectorPrompt.prompt(from, text);
+    else setCommandLine({ from, text });
+  };
   /** Esc, Enter: the focus back where it was when `:` was pressed. */
   const leaveCommandLine = () => {
     const from = commandLine?.from;
@@ -2681,6 +2828,11 @@ export function FilePreviewContent({
           role="switch"
           aria-label="Source mode"
           aria-checked={previewMode === "raw"}
+          title={shortcutHint(
+            "Source or rendered",
+            "files.source",
+            ":togglesource",
+          )}
           data-overflow-priority="5"
           onClick={() =>
             setPreviewMode((mode) => (mode === "rendered" ? "raw" : "rendered"))
@@ -2704,7 +2856,11 @@ export function FilePreviewContent({
         <button
           type="button"
           className="file-preview-copy"
-          title="Show in code review: this file in the review of its checkout, at the cursor's line (:review)"
+          title={shortcutHint(
+            "Show in code review: this file in the review of its checkout, at the cursor's line",
+            "files.review",
+            ":review",
+          )}
           onClick={() => onShowInReview(absolutePath, cursorLine())}
         >
           Review
@@ -2716,11 +2872,13 @@ export function FilePreviewContent({
           className={`file-preview-copy file-preview-reviewed ${reviewTick?.reviewed ? "is-reviewed" : ""}`}
           aria-pressed={reviewTick?.reviewed ?? false}
           data-overflow-priority="3"
-          title={
+          title={shortcutHint(
             reviewTick?.reviewed
-              ? "Reviewed in the checkout's review: unmark it (:reviewed)"
-              : "Mark this file reviewed in the checkout's review (:reviewed)"
-          }
+              ? "Reviewed in the checkout's review: unmark it"
+              : "Mark this file reviewed in the checkout's review",
+            "files.reviewed",
+            ":reviewed",
+          )}
           onClick={toggleReviewed}
         >
           {reviewTick?.reviewed ? "\u2713 Reviewed" : "Reviewed"}
@@ -2736,6 +2894,18 @@ export function FilePreviewContent({
           onClick={() => setDetailTab(showingChanges ? "file" : "changes")}
         >
           Changes
+        </button>
+      ) : null}
+      {fileShown ? (
+        <button
+          type="button"
+          className="file-preview-refresh"
+          title="Keyboard shortcuts: see and change them (?, :help, :map)"
+          aria-label="Keyboard shortcuts"
+          data-overflow-priority="1"
+          onClick={() => openShortcutHelp()}
+        >
+          <Keyboard size={13} aria-hidden="true" />
         </button>
       ) : null}
       {downloadable ? (
@@ -2843,17 +3013,21 @@ export function FilePreviewContent({
           openCommandLine();
           return;
         }
-        // Back and Forward, but where Alt+arrows move in typed text.
-        const historyStep = historyKeyStep(e);
+        // `?`: the shortcut list, outside the inspector (its frame's there).
         if (
-          historyStep &&
+          e.key === "?" &&
           !e.defaultPrevented &&
+          !inspectorRun &&
           fileShown &&
+          !localHelp &&
+          !e.ctrlKey &&
+          !e.metaKey &&
+          !e.altKey &&
           !isTypingTarget(e.target)
         ) {
           e.preventDefault();
           e.stopPropagation();
-          stepPlace(historyStep);
+          openShortcutHelp();
           return;
         }
         // R: the file read again (the refresh button), but where R is
@@ -2904,6 +3078,25 @@ export function FilePreviewContent({
           e.stopPropagation();
           toggleZen();
           return;
+        }
+        // The viewer's shortcuts (registry), outside the inspector: in it,
+        // the inspector's Files view runs them, its tabs' and tree's too.
+        if (
+          !inspectorRun &&
+          fileShown &&
+          !e.defaultPrevented &&
+          !isTypingTarget(e.target)
+        ) {
+          const command = pressedFileViewerCommand(
+            (id) => shortcutMatches(e.nativeEvent, id),
+            (word) => !!findInspectorCommand(ownCommands, word),
+          );
+          if (command) {
+            e.preventDefault();
+            e.stopPropagation();
+            runPreviewCommand(command);
+            return;
+          }
         }
         if (shortcutMatches(e.nativeEvent, "preview.search")) {
           if (showingChanges || renderRichPreview) return;
@@ -3234,10 +3427,38 @@ export function FilePreviewContent({
           ) : null}
         </div>
       )}
+      {localHelp && fileShown ? (
+        <ShortcutHelp
+          className="inspector-keys"
+          title="Files viewer shortcuts"
+          groups={[
+            ...viewerKeys,
+            {
+              heading: "Commands",
+              rows: ownCommands
+                .filter((command) => command.listed !== false)
+                .map((command) => [
+                  `:${command.name}`,
+                  command.description,
+                  `:${command.name}`,
+                ]),
+            },
+          ]}
+          filter={localHelp.filter}
+          changing={localHelp.changing}
+          placeholder="Search shortcuts and commands"
+          command={(text) => runPreviewCommand(text)}
+          onClose={() => {
+            setLocalHelp(null);
+            previewSectionRef.current?.focus({ preventScroll: true });
+          }}
+        />
+      ) : null}
       {commandLine && fileShown ? (
         <CommandLine
           kind=":"
-          completions={(typed) => inspectorCompletions(previewCommands, typed)}
+          initial={commandLine.text}
+          completions={(typed) => inspectorCompletions(ownCommands, typed)}
           onBlur={() => setCommandLine(null)}
           onSubmit={(text) => {
             leaveCommandLine();
@@ -3539,6 +3760,19 @@ function codeMirrorAnnotationExtensions(
     ),
     deps.EditorView.decorations.of(threadWidgets),
   ];
+}
+
+/**
+ * A control's tooltip naming its keys as they are now, and its command:
+ * "Back (Ctrl+O / Alt+Left, :back)".
+ */
+function shortcutHint(label: string, id: ShortcutId, command?: string) {
+  const keys = shortcutLabel(id);
+  const parts = [
+    ...(keys === "Unassigned" ? [] : [keys]),
+    ...(command ? [command] : []),
+  ];
+  return parts.length ? `${label} (${parts.join(", ")})` : label;
 }
 
 /** Vim's state for the editor as a key is pressed; null without Vim keys. */

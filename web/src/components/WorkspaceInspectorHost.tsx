@@ -50,6 +50,7 @@ import {
 } from "../useInspectorCommands";
 import { inspectorSettingCommands } from "../inspectorSettings";
 import {
+  shortcutLabel,
   shortcutMatches,
   shortcutTitle,
   useShortcutPreferences,
@@ -107,6 +108,7 @@ import { workspaceInspectorLayout } from "./workspaceInspectorLayout";
 import { PullRequestCard } from "./PullRequestCard";
 import { InspectorSplitResizer } from "./InspectorSplitResizer";
 import { useInspectorCommandFrame } from "./useInspectorCommandFrame";
+import { pressedFileViewerCommand } from "../fileViewerShortcuts";
 import {
   ChangesFrameButtons,
   changesFrameCommands,
@@ -1438,6 +1440,7 @@ export function WorkspaceInspectorHost({
       {
         name: "view",
         aliases: ["v"],
+        usage: "NAME",
         description: `go to a view: ${viewNames.join(", ")} (the tabs)`,
         complete: () => viewNames.map((view) => [view, VIEW_NOTES[view]]),
         run: (argument) => {
@@ -1520,8 +1523,48 @@ export function WorkspaceInspectorHost({
             completeSplitPath,
           )
         : []),
+      ...(state.view === "files"
+        ? [
+            {
+              name: "tree",
+              description: `the file tree, focused (${shortcutLabel("files.tree")})`,
+              run: () => {
+                if (filesTreeHidden) toggleFilesTree();
+                requestAnimationFrame(() =>
+                  hostRef.current
+                    ?.querySelector<HTMLElement>(
+                      ".inspector-files-resource .file-row[role='treeitem'][tabindex='0']",
+                    )
+                    ?.focus({ preventScroll: true }),
+                );
+              },
+            },
+            ...(fileTabs.paths.length > 1
+              ? (["tabnext", "tabprevious"] as const).map((name) => ({
+                  name,
+                  aliases:
+                    name === "tabnext" ? ["tabn"] : ["tabp", "tabNext", "tabN"],
+                  description: `the ${name === "tabnext" ? "next" : "previous"} file tab (${shortcutLabel(name === "tabnext" ? "files.nextTab" : "files.previousTab")})`,
+                  run: () => {
+                    const { paths, activePath } = fileTabs;
+                    const at = activePath ? paths.indexOf(activePath) : -1;
+                    const step = name === "tabnext" ? 1 : -1;
+                    const next =
+                      paths[(at + step + paths.length) % paths.length];
+                    if (!next) return;
+                    setDrillInByView((current) => ({
+                      ...current,
+                      files: true,
+                    }));
+                    onSelectFileTab(next);
+                  },
+                }))
+              : []),
+          ]
+        : []),
       {
         name: "dock",
+        usage: "[right | bottom]",
         description: "dock at right or at bottom (the dock button)",
         complete: () => [
           ["right", "dock at right"],
@@ -1589,12 +1632,27 @@ export function WorkspaceInspectorHost({
     if (!filesKeysLive) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
-      const toggle = shortcutMatches(event, "files.split");
-      const other = !toggle && shortcutMatches(event, "files.splitFocus");
-      if (!toggle && !other) return;
       const host = hostRef.current;
       if (!host || !(event.target instanceof Node)) return;
       if (!host.contains(event.target)) return;
+      // The viewer's shortcuts: each runs its command, where the view has
+      // it now; not while typing (a comment, a search box, the prompt).
+      if (!isTypingTarget(event.target)) {
+        const registry = commandFrame.registry;
+        const command = pressedFileViewerCommand(
+          (id) => shortcutMatches(event, id),
+          registry.has,
+        );
+        if (command) {
+          event.preventDefault();
+          event.stopPropagation();
+          registry.run(command);
+          return;
+        }
+      }
+      const toggle = shortcutMatches(event, "files.split");
+      const other = !toggle && shortcutMatches(event, "files.splitFocus");
+      if (!toggle && !other) return;
       const split = fileSplitRef.current;
       if (other && !split.state.open) return;
       event.preventDefault();
@@ -1610,7 +1668,7 @@ export function WorkspaceInspectorHost({
     window.addEventListener("keydown", onKey, { capture: true });
     return () =>
       window.removeEventListener("keydown", onKey, { capture: true });
-  }, [filesKeysLive]);
+  }, [filesKeysLive, commandFrame.registry]);
 
   useEffect(() => {
     const refresh = () =>

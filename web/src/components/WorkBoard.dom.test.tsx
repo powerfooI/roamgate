@@ -481,6 +481,9 @@ if (
                 else commands.delete(id);
               },
               run: () => {},
+              has: () => false,
+              prompt: () => {},
+              help: () => {},
             }}
           >
             {panel}

@@ -53,7 +53,7 @@ export function runReviewSetting(words: string): boolean {
 
 /** The settings commands; `:help WORD` opens the list filtered. */
 export function inspectorSettingCommands(
-  openShortcuts: (filter: string) => void,
+  openShortcuts: (filter: string, changing?: boolean) => void,
 ): InspectorCommand[] {
   return [
     {
@@ -69,6 +69,7 @@ export function inspectorSettingCommands(
     },
     {
       name: "set",
+      usage: "OPTION",
       description: "set vim, novim, wide, nowide",
       complete: () => [
         ["vim", "Vim keys on"],
@@ -82,8 +83,16 @@ export function inspectorSettingCommands(
     },
     {
       name: "help",
+      usage: "[word]",
       description: "the shortcuts and commands here (:help WORD, filtered)",
       run: (argument) => openShortcuts(argument),
+    },
+    {
+      name: "map",
+      aliases: ["keys"],
+      usage: "[word]",
+      description: "change the keys of a shortcut, from the shortcut list",
+      run: (argument) => openShortcuts(argument, true),
     },
   ];
 }

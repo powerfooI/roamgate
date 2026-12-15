@@ -199,6 +199,7 @@ if (
       "fold",
       "source",
       "rendered",
+      "togglesource",
       "scripts",
       "point",
       "review",
@@ -208,7 +209,15 @@ if (
       "back",
       "forward",
       "q",
+      "help",
+      "map",
     ]);
+    // Each with what it does, and its argument when it takes one.
+    const url = [...line!.querySelectorAll(".wild-item")].find(
+      (item) => item.firstChild?.textContent === "url",
+    );
+    expect(url?.querySelector(".wild-usage")?.textContent).toBe("[address]");
+    expect(url?.querySelector(".note")?.textContent).toContain("site");
     // Tab completes.
     await view.type("sc");
     await view.press(input!, "Tab");

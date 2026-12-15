@@ -241,4 +241,69 @@ if (
     expect(pathLikeEntry("src/b.rs", "src/a.rs", "src/a.rs")).toBe("src/b.rs");
     expect(pathLikeEntry("/usr/x.h", "/repo/a.c", "a.c")).toBe("/usr/x.h");
   });
+
+  test("the shortcuts are data: a key rebound runs the command, `:` and `?` in the source list them", async () => {
+    const prefs = await import("../shortcutPreferences");
+    const view = await mount();
+    await until(
+      () => !!view.host.querySelector(".file-preview-lsp-status"),
+      "the state",
+    );
+    // `:` in the source with Vim keys: the viewer's prompt, every command
+    // listed at once, with what it does and its argument.
+    view.content.focus();
+    await view.key(":");
+    const prompt = view.host.querySelector<HTMLInputElement>(".review-cmd");
+    expect(prompt).not.toBeNull();
+    expect(document.activeElement).toBe(prompt);
+    const listed = [...view.host.querySelectorAll(".wild-item")];
+    const names = listed.map((item) => item.firstChild?.textContent);
+    for (const name of ["def", "refs", "symbol", "hover", "help", "map"])
+      expect(names).toContain(name);
+    const symbol = listed.find(
+      (item) => item.firstChild?.textContent === "symbol",
+    );
+    expect(symbol?.querySelector(".wild-usage")?.textContent).toBe("[name]");
+    expect(view.host.querySelector(".cm-vim-panel")).toBeNull();
+    await act(async () => {
+      prompt!.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Escape",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    expect(view.host.querySelector(".review-cmd")).toBeNull();
+    // `?`: the viewer's list, its shortcuts with their keys first.
+    view.content.focus();
+    await view.key("?");
+    const list = document.querySelector(".shortcut-help");
+    expect(list?.textContent).toContain("Files viewer");
+    expect(list?.textContent).toContain("Go to the definition");
+    await act(async () => {
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Escape",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    expect(document.querySelector(".shortcut-help")).toBeNull();
+    // Rebound: Alt+D goes to the definition, F12 no longer does.
+    prefs.rebindShortcut("files.definition", ["Alt+D"]);
+    try {
+      asked.length = 0;
+      view.content.focus();
+      await view.key("F12");
+      await view.key("d", { code: "KeyD", altKey: true });
+      await until(() => view.calls.length > 0, "the definition");
+      expect(asked.map((call) => call.method)).toEqual(["lsp.definition"]);
+      expect(view.calls).toEqual(["open src/b.rs L3C5"]);
+    } finally {
+      prefs.resetAllShortcuts();
+      await view.unmount();
+    }
+  });
 }

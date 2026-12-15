@@ -24,6 +24,8 @@ export type InspectorCommand = {
   aliases?: readonly string[];
   /** What it does, shown beside the completion. */
   description: string;
+  /** Its argument, as the prompt's list shows it after the name ("[file]"). */
+  usage?: string;
   /** `argument`: the words typed after the name, trimmed. */
   run: (argument: string, how: InspectorCommandRun) => void;
   /**
@@ -35,11 +37,20 @@ export type InspectorCommand = {
   listed?: boolean;
 };
 
-/** The commands Tab completes for what is typed, as [name, description]. */
+/**
+ * What the prompt lists for what is typed: the commands whose name starts
+ * with it, every one on a bare `:` (or a command's arguments once its name
+ * and a space are typed), as [text, description, usage when it takes an
+ * argument]. Tab completes them in this order.
+ */
+export type InspectorCompletion =
+  | [text: string, description: string]
+  | [text: string, description: string, usage: string];
+
 export function inspectorCompletions(
   commands: readonly InspectorCommand[],
   typed: string,
-): [string, string][] {
+): InspectorCompletion[] {
   // A name and the start of its argument: the arguments it can take.
   const typedArgument = /^\s*:?(\S+)\s+(\S*)\s*$/.exec(typed);
   const taking = typedArgument
@@ -68,7 +79,12 @@ export function inspectorCompletions(
       seen.add(command.name);
       return true;
     })
-    .map((command) => [command.name, command.description]);
+    .map(
+      (command): InspectorCompletion =>
+        command.usage
+          ? [command.name, command.description, command.usage]
+          : [command.name, command.description],
+    );
 }
 
 /** The command `input` names (with or without its `:`), and its argument. */
@@ -187,6 +203,15 @@ export const INSPECTOR_COMMAND_WORDS: readonly string[] = [
   "vim",
   "novim",
   "help",
+  "map",
+  "keys",
+  "tree",
+  "tabnext",
+  "tabn",
+  "tabprevious",
+  "tabp",
+  "tabNext",
+  "tabN",
   ...FILE_SPLIT_COMMAND_WORDS,
 ];
 

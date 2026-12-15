@@ -47,6 +47,9 @@ if (
         else parts.delete(id);
       },
       run: (input) => void runInspectorCommand(commands(), input),
+      has: () => false,
+      prompt: () => {},
+      help: () => {},
     };
     const calls: { method: string; params: Record<string, unknown> }[] = [];
     const client = {

@@ -1,3 +1,4 @@
+import { shortcutLabel } from "../shortcutPreferences";
 import { roamgateLocalStorage } from "../browserStorage";
 import {
   type DragEvent,
@@ -2153,6 +2154,7 @@ function FileExplorerContent({
             },
             {
               name: "hidden",
+              usage: "[on | off]",
               description: showHidden
                 ? "hide the hidden files (the eye button)"
                 : "show the hidden files (the eye button)",
@@ -2185,8 +2187,8 @@ function FileExplorerContent({
             {
               name: "search",
               aliases: ["find"],
-              description:
-                "search the checkout (:search WORDS, the search box)",
+              usage: "[words]",
+              description: `search the checkout: find a file (the search box, ${shortcutLabel("files.find")})`,
               run: (argument) => {
                 if (argument) updateCache({ search: argument });
                 searchInputRef.current?.focus({ preventScroll: true });
