@@ -93,6 +93,7 @@ export function fileSplitCommands(
     name: row.name,
     ...(row.aliases.length ? { aliases: row.aliases } : {}),
     description: row.description,
+    ...(row.open ? {} : { usage: "[file]" }),
     ...(complete && !row.open ? { complete } : {}),
     run: (argument) => row.run(act, argument),
   }));

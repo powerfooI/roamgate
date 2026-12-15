@@ -19,6 +19,16 @@ export type InspectorCommandSet = {
   shortcuts?: { title: string; rows: readonly ShortcutRow[] };
   /** What the prompt says of a word that is no command (the review's). */
   unknown?: (text: string) => string;
+  /**
+   * The part's own keys, listed by `?` before the commands (the Files
+   * viewer's: its shortcuts, changeable there, and its Vim keys).
+   */
+  keys?: readonly ShortcutGroup[];
+  /**
+   * An editor's own `:` line (the source view's Vim: `:set`, `:noh`), for
+   * what no command takes: true when it took it.
+   */
+  editor?: (input: string) => boolean;
 };
 
 /** The inspector's own keys, in its shortcut list (`?`, `:help`). */
@@ -53,6 +63,7 @@ export function inspectorShortcutList(set: InspectorCommandSet): {
   return {
     title: "Inspector shortcuts",
     groups: [
+      ...(set.keys ?? []),
       { heading: "Keys", rows: INSPECTOR_KEYS },
       {
         heading: "Commands",
@@ -90,6 +101,15 @@ export type InspectorCommandRegistry = {
   ) => void;
   /** Runs what is typed, as the prompt does (the source view's Vim `:`). */
   run: (input: string) => void;
+  /** Whether the view shown has this command now (a shortcut's). */
+  has: (word: string) => boolean;
+  /**
+   * Opens the prompt, as `:` does (the source view's Vim `:`), with
+   * `text` typed; the focus goes back to `from` after.
+   */
+  prompt: (from: HTMLElement | null, text?: string) => void;
+  /** Opens the shortcut list, as `?` does; `changing`: to change keys. */
+  help: (filter?: string, changing?: boolean) => void;
 };
 
 export const InspectorCommandsContext =
@@ -118,4 +138,18 @@ export function useInspectorCommands(
     return () => registry.set(id, view, null);
   }, [registry, view, id]);
   return registry && view ? registry.run : null;
+}
+
+/**
+ * The inspector's prompt and shortcut list, for a part that opens them
+ * from its own keys (the source view's Vim `:` and `?`); null outside the
+ * inspector.
+ */
+export function useInspectorPrompt(): Pick<
+  InspectorCommandRegistry,
+  "prompt" | "help" | "has"
+> | null {
+  const registry = useContext(InspectorCommandsContext);
+  const view = useContext(InspectorViewContext);
+  return registry && view ? registry : null;
 }

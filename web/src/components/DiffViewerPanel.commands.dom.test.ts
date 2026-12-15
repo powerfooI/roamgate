@@ -34,6 +34,9 @@ if (
         else parts.delete(id);
       },
       run: (input) => void runInspectorCommand(commands(), input),
+      has: () => false,
+      prompt: () => {},
+      help: () => {},
     };
     return {
       registry,

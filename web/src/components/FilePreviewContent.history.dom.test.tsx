@@ -146,8 +146,11 @@ if (
     const view = await mount();
     expect(view.button("Back").disabled).toBe(true);
     expect(view.button("Forward").disabled).toBe(true);
-    expect(view.button("Back").title).toBe("Back (Alt+Left, :back)");
-    expect(view.button("Forward").title).toBe("Forward (Alt+Right, :forward)");
+    // The keys as the shortcuts have them now (the platform's defaults).
+    expect(view.button("Back").title).toBe("Back (Ctrl+O / Alt+Left, :back)");
+    expect(view.button("Forward").title).toBe(
+      "Forward (Ctrl+I / Alt+Right, :forward)",
+    );
     view.scroller().scrollTop = 300;
     await view.click(
       view.host.querySelector<HTMLElement>('a[data-document-path="b.md"]')!,
@@ -180,7 +183,7 @@ if (
     await view.unmount();
   });
 
-  test("Alt+Left / Alt+Right, Cmd+[ / Cmd+] and :back / :forward step too, never in a field", async () => {
+  test("Alt+Left / Alt+Right, Ctrl+O / Ctrl+I and :back / :forward step too, never in a field", async () => {
     const view = await mount();
     await view.click(
       view.host.querySelector<HTMLElement>('a[data-document-path="b.md"]')!,
@@ -190,9 +193,9 @@ if (
     expect(view.title()).toBe("a.md");
     await view.press(view.content(), "ArrowRight", { altKey: true });
     expect(view.title()).toBe("b.md");
-    await view.press(view.content(), "[", { metaKey: true });
+    await view.press(view.content(), "o", { ctrlKey: true });
     expect(view.title()).toBe("a.md");
-    await view.press(view.content(), "]", { metaKey: true });
+    await view.press(view.content(), "i", { ctrlKey: true });
     expect(view.title()).toBe("b.md");
     await view.command("back");
     expect(view.title()).toBe("a.md");

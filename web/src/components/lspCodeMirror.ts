@@ -1,10 +1,11 @@
 /*
- * The file viewer's language server keys and hover, as CodeMirror
+ * The file viewer's language server hover and Vim keys, as CodeMirror
  * extensions (loaded with the source view): hover tooltips, Ctrl/Cmd-click
- * and F12 to the definition (Alt with it: the other pane), Shift-F12 for
- * references, and in Vim keys gd, gD, gy, gr and K; Ctrl-o and Ctrl-i step
- * the viewer's history. Each editor's handlers are its own: nothing here
- * is a global Vim mapping, so other Vim editors keep their keys.
+ * to the definition (Alt with it: the other pane), and in Vim keys gd, gD,
+ * gy, gr and K. The rebindable keys (F12, Shift+F12, Back and Forward...)
+ * are the viewer's shortcuts (fileViewerShortcuts.ts), run as its
+ * commands. Each editor's handlers are its own: nothing here is a global
+ * Vim mapping, so other Vim editors keep their keys.
  */
 
 import {
@@ -36,8 +37,6 @@ export type LspEditorHandlers = {
     how: { split: boolean; kind?: DefinitionKind },
   ) => void;
   references: (at: LspPosition) => void;
-  /** The viewer's Back (-1) and Forward (1). */
-  step: (step: -1 | 1) => void;
 };
 
 /** A document offset as an LSP position (UTF-16 columns, as JS counts). */
@@ -205,20 +204,6 @@ export function lspExtensions(
             return true;
           };
           const at = () => cursorPosition(view);
-          if (event.key === "F12" && !event.ctrlKey && !event.metaKey)
-            return take(() =>
-              event.shiftKey
-                ? current.references(at())
-                : current.definition(at(), { split: event.altKey }),
-            );
-          if (
-            event.ctrlKey &&
-            !event.metaKey &&
-            !event.altKey &&
-            !event.shiftKey &&
-            (event.key === "o" || event.key === "i")
-          )
-            return take(() => current.step(event.key === "o" ? -1 : 1));
           const vim = vimState(view);
           if (!vim?.normal || !plain(event)) return false;
           if (vim.pending === "" && event.key === "K")

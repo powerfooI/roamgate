@@ -1,4 +1,6 @@
 import { SHORTCUT_NUMBERS, type ShortcutId } from "./shortcutBindings";
+/** The cheat sheet's group of the Files viewer's shortcuts. */
+export const FILES_VIEWER_GROUP = "Files viewer";
 export type ShortcutDescription = {
   id: ShortcutId;
   label: string;
@@ -34,12 +36,59 @@ const descriptions: [ShortcutId, string, string][] = [
   [
     "files.split",
     "Split the Files view: the file beside itself, or one side again",
-    "Preview & review",
+    FILES_VIEWER_GROUP,
   ],
   [
     "files.splitFocus",
     "Focus the Files view's other side, when split",
-    "Preview & review",
+    FILES_VIEWER_GROUP,
+  ],
+  [
+    "files.definition",
+    "Go to the definition of the name at the cursor",
+    FILES_VIEWER_GROUP,
+  ],
+  [
+    "files.definitionBeside",
+    "Open the definition on the split's other side",
+    FILES_VIEWER_GROUP,
+  ],
+  [
+    "files.references",
+    "List the references to the name at the cursor",
+    FILES_VIEWER_GROUP,
+  ],
+  [
+    "files.hover",
+    "Show the type and docs of the name at the cursor",
+    FILES_VIEWER_GROUP,
+  ],
+  ["files.symbols", "Search the project's symbols", FILES_VIEWER_GROUP],
+  ["files.back", "Back to the place you jumped from", FILES_VIEWER_GROUP],
+  ["files.forward", "Forward to the place you jumped to", FILES_VIEWER_GROUP],
+  ["files.find", "Find a file: the file tree's search", FILES_VIEWER_GROUP],
+  ["files.tree", "Focus the file tree", FILES_VIEWER_GROUP],
+  ["files.previousTab", "Previous file tab", FILES_VIEWER_GROUP],
+  ["files.nextTab", "Next file tab", FILES_VIEWER_GROUP],
+  [
+    "files.closeTab",
+    "Close the file's tab (split: the focused side)",
+    FILES_VIEWER_GROUP,
+  ],
+  [
+    "files.source",
+    "Show the file's source or rendered (the Source switch)",
+    FILES_VIEWER_GROUP,
+  ],
+  [
+    "files.review",
+    "Show the file in its checkout's code review, at the line",
+    FILES_VIEWER_GROUP,
+  ],
+  [
+    "files.reviewed",
+    "Mark the file reviewed, or not (the Reviewed tick)",
+    FILES_VIEWER_GROUP,
   ],
   ["diff.toggle", "Toggle Diff Viewer", "Global"],
   ["tab.create", "Create a tab", "Tabs & panes"],

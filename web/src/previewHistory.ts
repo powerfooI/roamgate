@@ -167,23 +167,3 @@ export function stepHistory(
   const at = history.at + step;
   return { history: { ...history, at }, place: history.places[at]! };
 }
-
-/** Back or Forward's keys: Alt+Left / Alt+Right, Cmd+[ / Cmd+] on a Mac. */
-export function historyKeyStep(event: {
-  key: string;
-  altKey: boolean;
-  ctrlKey: boolean;
-  metaKey: boolean;
-  shiftKey: boolean;
-}): -1 | 1 | 0 {
-  if (event.shiftKey || event.ctrlKey) return 0;
-  if (event.altKey && !event.metaKey) {
-    if (event.key === "ArrowLeft") return -1;
-    if (event.key === "ArrowRight") return 1;
-  }
-  if (event.metaKey && !event.altKey) {
-    if (event.key === "[") return -1;
-    if (event.key === "]") return 1;
-  }
-  return 0;
-}

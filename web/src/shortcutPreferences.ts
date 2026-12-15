@@ -67,6 +67,21 @@ const LATE_SHORTCUT_IDS: ShortcutId[] = [
   "subagent.tree",
   "files.split",
   "files.splitFocus",
+  "files.definition",
+  "files.definitionBeside",
+  "files.references",
+  "files.hover",
+  "files.symbols",
+  "files.back",
+  "files.forward",
+  "files.find",
+  "files.tree",
+  "files.previousTab",
+  "files.nextTab",
+  "files.closeTab",
+  "files.source",
+  "files.review",
+  "files.reviewed",
 ];
 /** Actions renamed since presets could be saved: old id -> new id. */
 const RENAMED_SHORTCUT_IDS: Record<string, ShortcutId> = {
@@ -505,6 +520,57 @@ export function updateShortcut(id: ShortcutId, keys: string[]) {
     ),
   });
 }
+/**
+ * Gives `id` these keys. `take`: the actions already holding one of them
+ * (shortcutConflicts) lose it, in the same save; else such a conflict is
+ * refused, as updateShortcut does.
+ */
+export function rebindShortcut(
+  id: ShortcutId,
+  keys: string[],
+  take = false,
+): void {
+  const { preset } = getShortcutSnapshot();
+  const normalized = validateShortcutKeys(id, keys);
+  const bindings = { ...preset.bindings, [id]: normalized };
+  if (take)
+    for (const other of shortcutConflicts(id, normalized, bindings))
+      bindings[other] = bindings[other].filter(
+        (key) => !normalized.includes(key),
+      );
+  replaceShortcutBindings(bindings);
+}
+
+/** The action's keys back to its platform's default ones. */
+export function resetShortcut(id: ShortcutId): void {
+  const { preset } = getShortcutSnapshot();
+  rebindShortcut(id, defaultShortcutBindings(preset.base)[id]);
+}
+
+/**
+ * Every action back to the platform's defaults: the automatic preset
+ * again. A custom preset stays saved (Preferences), to go back to.
+ */
+export function resetAllShortcuts(): void {
+  selectShortcutPreset("auto");
+}
+
+/** The active preset with these bindings (a custom one made if needed). */
+function replaceShortcutBindings(bindings: ShortcutBindings) {
+  const { preferences, preset } = getShortcutSnapshot();
+  const updated = validateShortcutPreset({ ...preset, bindings });
+  if (!preferences.presets.some((item) => item.id === preset.id)) {
+    saveShortcutPreset(`${preset.name} custom`, updated);
+    return;
+  }
+  save({
+    ...preferences,
+    presets: preferences.presets.map((item) =>
+      item.id === preset.id ? updated : item,
+    ),
+  });
+}
+
 export function deleteShortcutPreset(id: string) {
   const { preferences } = getShortcutSnapshot();
   save({

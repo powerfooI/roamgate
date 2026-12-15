@@ -6,6 +6,7 @@
  * definitions or symbols beside the file.
  */
 
+import { shortcutLabel } from "../shortcutPreferences";
 import {
   type MutableRefObject,
   type ReactNode,
@@ -89,7 +90,6 @@ export function useFileLsp({
   editorViewRef,
   openAt,
   canOpenBeside = false,
-  step,
   versionNote,
 }: {
   client: Caller;
@@ -110,7 +110,6 @@ export function useFileLsp({
   ) => void;
   /** The view is split: a definition can open on the other side. */
   canOpenBeside?: boolean;
-  step: (step: -1 | 1) => void;
   /**
    * The version shown is not the working tree's (a review's): what the
    * server answers is the working tree's, said so.
@@ -230,7 +229,6 @@ export function useFileLsp({
           lspHover(client, workspaceId!, path, at).catch(() => null),
         definition,
         references,
-        step,
       }
     : null;
 
@@ -255,16 +253,14 @@ export function useFileLsp({
         {
           name: "def",
           aliases: ["definition"],
-          description:
-            "go to the definition under the cursor (gd, F12, Ctrl/Cmd-click)",
+          description: `go to the definition under the cursor (gd, ${shortcutLabel("files.definition")}, Ctrl/Cmd-click)`,
           run: atCursor((at) => definition(at, { split: false })),
         },
         ...(canOpenBeside
           ? [
               {
                 name: "vdef",
-                description:
-                  "the definition under the cursor on the split's other side (Ctrl/Cmd+Alt-click, Alt+F12)",
+                description: `the definition under the cursor on the split's other side (Ctrl/Cmd+Alt-click, ${shortcutLabel("files.definitionBeside")})`,
                 run: atCursor((at) => definition(at, { split: true })),
               },
             ]
@@ -272,14 +268,14 @@ export function useFileLsp({
         {
           name: "refs",
           aliases: ["references"],
-          description:
-            "list the references to the name under the cursor (gr, Shift-F12)",
+          description: `list the references to the name under the cursor (gr, ${shortcutLabel("files.references")})`,
           run: atCursor(references),
         },
         {
           name: "symbol",
           aliases: ["sym"],
-          description: "search the project's symbols (:symbol QUERY)",
+          usage: "[name]",
+          description: `search the project's symbols (${shortcutLabel("files.symbols")})`,
           run: (argument) => {
             searchSymbols(argument);
             requestAnimationFrame(() => symbolInput.current?.focus());
@@ -287,7 +283,7 @@ export function useFileLsp({
         },
         {
           name: "hover",
-          description: "the type and docs of the name under the cursor (K)",
+          description: `the type and docs of the name under the cursor (K, ${shortcutLabel("files.hover")})`,
           run: () => {
             const view = editorViewRef.current;
             const handlers = handlersRef.current;
