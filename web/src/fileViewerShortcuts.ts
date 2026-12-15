@@ -111,6 +111,7 @@ export const FILE_VIEWER_VIM_KEYS: readonly ShortcutRow[] = [
   ["o", "Review only: the file alone, no chrome (o or Esc brings it back)"],
   ["R", "read the file again (Changed on disk)"],
   ["c", "comment on the line or block, or answer its thread"],
+  ["s", "comment with a suggestion of the line or selected lines (:suggest)"],
   ["T", "the Comments panel"],
   ["gn", "next unresolved thread (gN previous)"],
   ["gH", "only the unresolved threads, or all again"],

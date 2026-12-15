@@ -450,6 +450,7 @@ export function FileThread({
   top = false,
   placeNote,
   onMessage = false,
+  fileLines,
 }: {
   thread: ReviewThread;
   api: ThreadWrites;
@@ -464,6 +465,11 @@ export function FileThread({
   placeNote?: string;
   /** Drawn under the message it is on (a thread on the whole of it): its head says so. */
   onMessage?: boolean;
+  /**
+   * The lines of the file it is drawn on (Files), when no review look
+   * gives them: what its suggestions replace.
+   */
+  fileLines?: ReadonlyMap<number, string>;
 }) {
   const { summaries: sessions } = useReviewState();
   const close = () => {
@@ -552,6 +558,7 @@ export function FileThread({
       nested={nested}
       onMessage={onWhole}
       {...(review ? { review } : {})}
+      {...(fileLines ? { fileLines } : {})}
     />
   );
   const shownOf = (notes: readonly ReviewThread[]) =>
@@ -710,7 +717,12 @@ export function FileThread({
                     newLines: review.newLines(thread.anchor.path),
                     line: thread.anchor.endLine ?? thread.anchor.line,
                   }
-                : {})}
+                : fileLines && thread.anchor.line !== undefined
+                  ? {
+                      newLines: fileLines,
+                      line: thread.anchor.endLine ?? thread.anchor.line,
+                    }
+                  : {})}
             />
             {notesOn(message.id)}
             {view.partSelection?.comment === message.id &&
@@ -825,6 +837,7 @@ export function SlotThreads({
   where,
   nested,
   draft,
+  fileLines,
 }: {
   stops: readonly string[];
   stopOf: (line: number, quote?: string) => string | undefined;
@@ -840,6 +853,8 @@ export function SlotThreads({
    * their stop after its threads, as wide as they are.
    */
   draft?: { line: number; quote?: string; node: ReactNode };
+  /** The file's lines: what its threads' suggestions replace. */
+  fileLines?: ReadonlyMap<number, string>;
 }) {
   if (!stops.length) return null;
   const groups = new Map<string, ReviewThread[]>();
@@ -896,6 +911,7 @@ export function SlotThreads({
             view={view}
             undelivered={undelivered}
             nested={nested}
+            {...(fileLines ? { fileLines } : {})}
           />
         ))}
         {draft && stop === draftStop ? draft.node : null}

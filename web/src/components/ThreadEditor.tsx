@@ -105,6 +105,8 @@ export function ThreadEditor({
   sendLabel = "Send",
   onAddImage,
   draft,
+  suggestion,
+  seed,
 }: {
   placeholder: string;
   /** Sends the text with its id; settles once it is saved or failed. */
@@ -133,13 +135,31 @@ export function ThreadEditor({
    * again, it has them; Send or Cancel forgets them.
    */
   draft?: DraftPlace;
+  /**
+   * The suggestion block of the lines commented on (reviewSuggestion):
+   * Suggest and `:sugg` put it in. Without it, the box suggests nothing.
+   */
+  suggestion?: string;
+  /** Its first words when it has none kept (a suggestion asked for). */
+  seed?: string;
 }) {
   const [initial] = useState(() => {
     if (kept?.text) return kept.text;
     const stored = draft ? peekReviewDraft(draft.session, draft.key) : "";
     if (stored && kept) kept.text = stored;
+    if (!stored && seed) {
+      if (kept) kept.text = seed;
+      return seed;
+    }
     return stored ?? "";
   });
+  // Seeded words are its words: its owner hears of them once drawn.
+  const seeded = useRef(!!seed && initial === seed);
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+  useEffect(() => {
+    if (seeded.current) onChangeRef.current?.(initial);
+  }, [initial]);
   const text = useRef(initial);
   const drafted = useBoxDraft(draft, text);
   const mounted = useRef(true);
@@ -188,6 +208,10 @@ export function ThreadEditor({
       setAnswered((count) => count + 1);
     });
   };
+  const suggest = () => {
+    if (suggestion === undefined) return;
+    if (handle.current) handle.current.append(suggestion, 5);
+  };
   return (
     <div className="chat-thread-editor">
       <Suspense fallback={null}>
@@ -211,7 +235,7 @@ export function ThreadEditor({
             else if (!explicit) onLeave();
           }}
           onCancel={close}
-          onSuggest={() => {}}
+          onSuggest={() => suggest()}
         />
       </Suspense>
       <div className="chat-thread-bar">
@@ -221,6 +245,16 @@ export function ThreadEditor({
         >
           {waiting || "Cmd+Enter sends"}
         </span>
+        {suggestion !== undefined ? (
+          <button
+            type="button"
+            className="chat-thread-suggest"
+            title="Insert a suggestion for these lines (:suggest)"
+            onClick={suggest}
+          >
+            Suggest
+          </button>
+        ) : null}
         {onAddImage ? (
           <ImagePickButton
             className="chat-thread-image"

@@ -575,4 +575,79 @@ if (
     expect(page.cursorLine()).toBe(2);
     await page.unmount();
   });
+
+  for (const vim of [false, true]) {
+    test(`${vim ? "Vim keys on" : "Vim keys off"}: s starts a suggestion of the line, or of the selected lines, as they read; left unchanged it is not sent, edited it is`, async () => {
+      const page = await mount({ vim });
+      page.content.focus();
+      await page.goTo(2);
+      await page.keys("s");
+      const text = async () =>
+        EditorView.findFromDOM(await page.draftEditor())!.state.doc.toString();
+      expect(page.draft()?.querySelector("strong")?.textContent).toBe(
+        `${PATH} · line 2`,
+      );
+      expect(await text()).toBe("```suggestion:-0+0\n    let a = 1;\n```\n");
+      // The box has its Suggest button, as the diff's has.
+      expect(
+        [...page.draft()!.querySelectorAll("button")].some(
+          (button) => button.textContent === "Suggest",
+        ),
+      ).toBe(true);
+      const send = async () => {
+        await act(async () => {
+          [...page.draft()!.querySelectorAll("button")]
+            .find((button) => button.textContent === "Add comment")!
+            .click();
+          await settle();
+        });
+        await act(settle);
+      };
+      // Unchanged, it changes nothing: not sent, the box stays.
+      await send();
+      expect(page.created).toHaveLength(0);
+      expect(page.draft()).not.toBeNull();
+      await page.closeDraft();
+      // On a selection: its whole lines, counted back from the last one.
+      await page.goTo(9, 10);
+      await page.keys("s");
+      expect(page.draft()?.querySelector("strong")?.textContent).toBe(
+        `${PATH} · lines 9-10`,
+      );
+      expect(await text()).toBe("```suggestion:-1+0\n    x * 2\n}\n```\n");
+      const editor = EditorView.findFromDOM(await page.draftEditor())!;
+      await act(async () => {
+        const at = editor.state.doc.toString().indexOf("x * 2");
+        editor.dispatch({
+          changes: { from: at, to: at + "x * 2".length, insert: "x << 1" },
+        });
+        await settle();
+      });
+      await send();
+      expect(page.created).toHaveLength(1);
+      expect(page.created[0]).toMatchObject({
+        annotation: {
+          anchor: "line",
+          line: 9,
+          endLine: 10,
+          comment: "```suggestion:-1+0\n    x << 1\n}\n```",
+        },
+      });
+      await page.unmount();
+    });
+  }
+
+  test("`:suggest` is listed in the source view's prompt", async () => {
+    const page = await mount({ vim: false });
+    page.content.focus();
+    await page.goTo(4);
+    await page.keys(":");
+    const names = [
+      ...page.host.querySelectorAll(
+        ".file-preview > .review-cmdline .wild-item",
+      ),
+    ].map((item) => item.firstChild?.textContent);
+    expect(names).toContain("suggest");
+    await page.unmount();
+  });
 }

@@ -15,6 +15,7 @@ import {
 import type { CommentEditorHandle } from "./ReviewCommentEditor";
 import { imageUploadPending, IMAGE_UPLOADING } from "./reviewImageUpload";
 import { ImagePickButton } from "./ImagePickButton";
+import { suggestionBlock } from "../reviewSuggestion";
 import "./ChatThreads.css";
 
 /*
@@ -29,14 +30,6 @@ import "./ChatThreads.css";
 /** Where a Changes editor's unsent text is kept: beside no review session. */
 export function changesDraftSession(resourceKey: string): string {
   return `changes:${resourceKey}`;
-}
-
-/**
- * What a suggestion on a line says: the line as it reads, to change, as
- * a GitLab suggestion of that one line.
- */
-export function suggestionBlock(lineText: string): string {
-  return `\`\`\`suggestion:-0+0\n${lineText}\n\`\`\`\n`;
 }
 
 /** How the comments of the review reach someone (reviewDelivery). */

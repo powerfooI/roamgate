@@ -21,6 +21,8 @@ export function AnnotationComposerPopover({
   onCommentChange,
   suspendOnFileTabNavigation = false,
   onAddImage,
+  suggestion,
+  seed,
 }: {
   draft: AnnotationComposerDraft | null;
   onSave: (comment: string) => void | Promise<void>;
@@ -30,6 +32,10 @@ export function AnnotationComposerPopover({
   suspendOnFileTabNavigation?: boolean;
   /** Stores an image put in the comment; the Markdown for it. */
   onAddImage?: (file: File) => Promise<string>;
+  /** The suggestion block of its lines (Suggest, `:sugg`), when it has some. */
+  suggestion?: string;
+  /** Its first words: a suggestion asked for (`s`, `:suggest`). */
+  seed?: string;
 }) {
   useShortcutPreferences();
   const onCloseRef = useRef(onClose);
@@ -175,6 +181,8 @@ export function AnnotationComposerPopover({
         placeholder="Add a review comment"
         sendLabel="Add comment"
         {...(onAddImage ? { onAddImage } : {})}
+        {...(suggestion !== undefined ? { suggestion } : {})}
+        {...(seed !== undefined ? { seed } : {})}
         kept={keptBox.current}
         onChange={setComment}
         onLeave={() => {}}

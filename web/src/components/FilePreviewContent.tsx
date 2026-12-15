@@ -116,6 +116,12 @@ import {
   unresolvedPosition,
 } from "../unresolvedThreads";
 import { RenderedFrame, type RenderedPageMessage } from "./RenderedFrame";
+import {
+  fileLinesOf,
+  suggestedLines,
+  suggestionBlock,
+} from "../reviewSuggestion";
+import { withoutUnchangedSuggestions } from "../reviewSave";
 import { UnsavedFileComments } from "./UnsavedFileComments";
 import { useGraphicPointing } from "./useGraphicPointing";
 import { useRenderedScripts } from "../useRenderedScripts";
@@ -249,6 +255,8 @@ type PendingFileAnnotation =
       line: number;
       endLine?: number;
       quote: string;
+      /** It starts with a suggestion of its lines (`s`, `:suggest`). */
+      suggest?: true;
     }
   | {
       kind: "quote";
@@ -350,6 +358,8 @@ export const PREVIEW_COMMAND_WORDS: readonly string[] = [
   "previous",
   "prev",
   "comment",
+  "suggest",
+  "sugg",
   "fold",
   "e",
   "edit",
@@ -740,6 +750,11 @@ export function FilePreviewContent({
   }, []);
   const theme = useDocumentTheme();
   const previewText = preview?.text ?? null;
+  /** The file's lines by number: what a suggestion on them replaces. */
+  const fileLines = useMemo(
+    () => (previewText === null ? undefined : fileLinesOf(previewText)),
+    [previewText],
+  );
   const lineBeyondPreview =
     line !== undefined &&
     previewText !== null &&
@@ -856,6 +871,24 @@ export function FilePreviewContent({
         ? `${pendingAnnotation.path} · ${pendingAnnotation.section.join(" › ")}`
         : `${pendingAnnotation.path} · selected passage`
     : "";
+  /**
+   * The suggestion block of the lines being commented on (Suggest,
+   * `:sugg`), and the comment's first words when it was asked for (`s`).
+   */
+  const draftLines =
+    pendingAnnotation?.line !== undefined && fileLines
+      ? suggestedLines(
+          fileLines,
+          pendingAnnotation.line,
+          pendingAnnotation.endLine ?? pendingAnnotation.line,
+        )
+      : undefined;
+  const draftSuggestion =
+    draftLines === undefined ? undefined : suggestionBlock(draftLines);
+  const draftSeed =
+    pendingAnnotation?.kind === "line" && pendingAnnotation.suggest
+      ? draftSuggestion
+      : undefined;
   const annotationComposerDraft: AnnotationComposerDraft | null =
     pendingAnnotation && !draftInline
       ? {
@@ -984,6 +1017,15 @@ export function FilePreviewContent({
     (comment: string) => {
       const pending = pendingAnnotation;
       if (!pending || !onCreateAnnotation) return;
+      // A suggestion left as the lines read changes nothing: not sent.
+      if (!withoutUnchangedSuggestions(comment, draftLines)) {
+        store.notify({
+          kind: "info",
+          message: "Not sent: the suggestion leaves the lines as they read.",
+          autoDismissMs: 3000,
+        });
+        return;
+      }
       // The source of its last line, as a diff's comment keeps it.
       const last = pending.endLine ?? pending.line;
       const lineText =
@@ -1037,6 +1079,7 @@ export function FilePreviewContent({
       returnKeys();
     },
     [
+      draftLines,
       letGraphicGo,
       onCreateAnnotation,
       pendingAnnotation,
@@ -1063,12 +1106,18 @@ export function FilePreviewContent({
           onClose={closeAnnotationComposer}
           onLeave={returnKeys}
           {...(onAddReviewImage ? { onAddImage: onAddReviewImage } : {})}
+          {...(draftSuggestion !== undefined
+            ? { suggestion: draftSuggestion }
+            : {})}
+          {...(draftSeed !== undefined ? { seed: draftSeed } : {})}
         />
       ) : null,
     [
       closeAnnotationComposer,
       draftInline,
       draftQuote,
+      draftSeed,
+      draftSuggestion,
       draftTitle,
       onAddReviewImage,
       returnKeys,
@@ -2100,6 +2149,7 @@ export function FilePreviewContent({
         view={threadView}
         undelivered={undelivered}
         nested={fileThreads.nested}
+        {...(fileLines ? { fileLines } : {})}
       />
       {at === draftLine ? draftCard : null}
     </>
@@ -2116,7 +2166,7 @@ export function FilePreviewContent({
     reply: replySourceThread,
     resolve: fileThreads.resolve,
     remove: fileThreads.remove,
-    comment: (range, at) =>
+    comment: (range, at, suggest) =>
       setPendingAnnotation({
         kind: "line",
         path: previewPath,
@@ -2125,6 +2175,7 @@ export function FilePreviewContent({
         quote: range.quote,
         x: at.x,
         y: at.y,
+        ...(suggest ? { suggest: true as const } : {}),
       }),
     openOverview: () => setThreadsOpen(true),
     jumpUnresolved,
@@ -2243,6 +2294,7 @@ export function FilePreviewContent({
         view={threadView}
         undelivered={undelivered}
         nested={fileThreads.nested}
+        {...(fileLines ? { fileLines } : {})}
         {...(draftCard &&
         pendingAnnotation?.kind === "quote" &&
         pendingAnnotation.line !== undefined
@@ -2256,7 +2308,14 @@ export function FilePreviewContent({
           : {})}
       />
     ),
-    [draftCard, fileThreads, pendingAnnotation, threadView, undelivered],
+    [
+      draftCard,
+      fileLines,
+      fileThreads,
+      pendingAnnotation,
+      threadView,
+      undelivered,
+    ],
   );
   const fileShown = !showingChanges;
   /** A page, a rendered file: what has the threads' blocks and keys. */
@@ -2442,6 +2501,17 @@ export function FilePreviewContent({
             run: () =>
               sourceShown ? pressSourceKey("c") : pressThreadKeys("c"),
           },
+          ...(sourceShown
+            ? [
+                {
+                  name: "suggest",
+                  aliases: ["sugg"],
+                  description:
+                    "comment with a suggestion of the cursor's line or selection (s)",
+                  run: () => pressSourceKey("s"),
+                },
+              ]
+            : []),
           {
             name: "fold",
             description: "fold / unfold the cursor's thread (za)",
@@ -3536,6 +3606,10 @@ export function FilePreviewContent({
         onCommentChange={setDraftComment}
         suspendOnFileTabNavigation
         {...(onAddReviewImage ? { onAddImage: onAddReviewImage } : {})}
+        {...(draftSuggestion !== undefined
+          ? { suggestion: draftSuggestion }
+          : {})}
+        {...(draftSeed !== undefined ? { seed: draftSeed } : {})}
         onSave={saveAnnotation}
         onClose={closeAnnotationComposer}
       />

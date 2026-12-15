@@ -146,8 +146,8 @@ import {
   type ComposerDelivery,
   ReviewDiffComposer,
   saveOpenComposer,
-  suggestionBlock,
 } from "./ReviewDiffComposer";
+import { suggestionBlock } from "../reviewSuggestion";
 import {
   markThreadLines,
   cursorThreadPlace,
