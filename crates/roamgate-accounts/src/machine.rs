@@ -423,9 +423,8 @@ impl Machine {
         // And a sign-in the home just gave an account goes to its sessions.
         self.reconcile_sessions(&mut said);
         let swaps = request.swaps.iter().map(|swap| self.swap(swap)).collect();
-        let accounts_root = accounts_root(&self.data_root);
         for gone in crate::session_dir::collect(
-            &accounts_root,
+            &self.sessions_root(),
             &crate::live::session_in_use,
             std::time::SystemTime::now(),
             self.keychain.as_ref(),
@@ -452,7 +451,7 @@ impl Machine {
     /// The sessions' own directories here kept in step with their accounts
     /// ([`crate::session_dir::reconcile`]).
     fn reconcile_sessions(&self, said: &mut Vec<String>) {
-        for session in crate::session_dir::session_dirs(&accounts_root(&self.data_root)) {
+        for session in crate::session_dir::session_dirs(&self.sessions_root()) {
             match crate::session_dir::reconcile(&session, self.keychain.as_ref()) {
                 Ok(crate::session_dir::Reconciled::Linked) => {}
                 Ok(crate::session_dir::Reconciled::Relinked { kept }) => said.push(format!(
@@ -466,6 +465,20 @@ impl Machine {
                 )),
                 Err(error) => said.push(format!("{}: {error}", session.display())),
             }
+        }
+    }
+
+    /// Where the sessions' own directories are. Claude Code names a
+    /// directory's Keychain item after the real path it is given (the
+    /// accounts' are canonical, see [`Self::account`]), so with a Keychain
+    /// the sessions' are read by their real paths too (macOS's temporary
+    /// and /var directories are links to /private).
+    fn sessions_root(&self) -> PathBuf {
+        let root = accounts_root(&self.data_root);
+        if self.keychain.is_some() {
+            std::fs::canonicalize(&root).unwrap_or(root)
+        } else {
+            root
         }
     }
 
