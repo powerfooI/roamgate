@@ -306,6 +306,13 @@
   color: var(--red);
 }
 
+/* A resolve, reopen or delete that failed, under the thread's buttons. */
+.chat-thread-failure {
+  margin-top: 4px;
+  color: var(--red);
+  text-align: right;
+}
+
 /* Sends again the comments the agent did not get. */
 .chat-thread-retry {
   margin-left: 6px;
