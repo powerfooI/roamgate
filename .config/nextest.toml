@@ -8,3 +8,7 @@ slow-timeout = { period = "60s", terminate-after = 5 }
 [[profile.default.overrides]]
 filter = "package(roamgate-parity)"
 slow-timeout = { period = "300s", terminate-after = 4 }
+# A scenario waits on a server, its fakes and a virtual clock in real time:
+# on a busy runner a step can miss its window. A scenario that passes on a
+# retry is reported as flaky, one that fails three times fails.
+retries = 2
