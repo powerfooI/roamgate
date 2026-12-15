@@ -244,9 +244,9 @@ steps:
       { contains: "agent socket listening key=@local", within_ms: 10000 }
   # The subagents' transcripts were last written when their turns were,
   # not now (a transcript written after its end reads as a resumed one).
-  - sh: touch -d '2025-12-31 23:58:39 UTC' "${HOME}"/.claude/projects/-work/11111111-2222-4333-8444-555555555555/subagents/agent-a1111111111111.jsonl
+  - sh: TZ=UTC touch -t 202512312358.39 "${HOME}"/.claude/projects/-work/11111111-2222-4333-8444-555555555555/subagents/agent-a1111111111111.jsonl
     expect: { exit: 0 }
-  - sh: touch -d '2025-12-31 23:58:58 UTC' "${HOME}"/.claude/projects/-work/11111111-2222-4333-8444-555555555555/subagents/agent-a2222222222222.jsonl
+  - sh: TZ=UTC touch -t 202512312358.58 "${HOME}"/.claude/projects/-work/11111111-2222-4333-8444-555555555555/subagents/agent-a2222222222222.jsonl
     expect: { exit: 0 }
   - call: agent_chat.handover
     id: handover
