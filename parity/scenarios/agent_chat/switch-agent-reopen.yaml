@@ -56,7 +56,10 @@ server:
                 model: claude-opus,
                 content:
                   [
-                    { type: text, text: "Three commits, staged then committed" },
+                    {
+                      type: text,
+                      text: "Three commits, staged then committed",
+                    },
                     {
                       type: tool_use,
                       id: toolu_01,
@@ -136,7 +139,8 @@ server:
                   update:
                     {
                       sessionUpdate: agent_message_chunk,
-                      content: { type: text, text: "AGY saw: {{session_history}}" },
+                      content:
+                        { type: text, text: "AGY saw: {{session_history}}" },
                     },
                 },
             }
@@ -196,7 +200,10 @@ steps:
     within_ms: 20000
     message:
       {
-        data: { text: "{{re:^AGY saw: user: Plan the transactions feature \\| assistant: Three commits, staged then committed \\| assistant: call Bash \\| user: result commit 80105a24fe \\| assistant: Done at 80105a24fe \\| user: the secret word is PELICAN-42 \\| assistant: Claude answered$}}" },
+        data:
+          {
+            text: "{{re:^AGY saw: user: Plan the transactions feature \\| assistant: Three commits, staged then committed \\| assistant: call Bash \\| user: result commit 80105a24fe \\| assistant: Done at 80105a24fe \\| user: the secret word is PELICAN-42 \\| assistant: Claude answered$}}",
+          },
       }
   - expect_push: "event:agent_chat.status"
     message: { data: { status: idle } }
@@ -224,11 +231,7 @@ steps:
         session_id: 11111111-2222-4333-8444-555555555555,
         reused_session: true,
       }
-  - expect_log:
-      {
-        contains: 'reopened\":true,',
-        within_ms: 5000,
-      }
+  - expect_log: { contains: 'reopened\":true,', within_ms: 5000 }
   - expect_push: "event:agent_chat.user"
     within_ms: 20000
     message:

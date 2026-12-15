@@ -41,11 +41,7 @@ server:
         args: [--no-daemon]
         screen: "  Update available · 0.174.0 → 0.177.3\n› 1. Update now (runs `npm install -g @openai/codex`)\n  2. Skip\n  3. Skip until next version\n\n  enter continue · esc skip\n"
         on_keys:
-          {
-            key: Escape,
-            screen: "› Ask Codex to do anything\n",
-            status: idle,
-          }
+          { key: Escape, screen: "› Ask Codex to do anything\n", status: idle }
       p2:
         program: codex
         args: [--no-daemon]

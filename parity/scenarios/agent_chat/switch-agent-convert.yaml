@@ -58,7 +58,10 @@ server:
                 model: claude-opus,
                 content:
                   [
-                    { type: text, text: "Three commits, staged then committed" },
+                    {
+                      type: text,
+                      text: "Three commits, staged then committed",
+                    },
                     {
                       type: tool_use,
                       id: toolu_01,
@@ -138,7 +141,8 @@ server:
                   update:
                     {
                       sessionUpdate: agent_message_chunk,
-                      content: { type: text, text: "AGY saw: {{session_history}}" },
+                      content:
+                        { type: text, text: "AGY saw: {{session_history}}" },
                     },
                 },
             }
@@ -168,7 +172,8 @@ server:
                   update:
                     {
                       sessionUpdate: agent_message_chunk,
-                      content: { type: text, text: "Maki saw: {{session_history}}" },
+                      content:
+                        { type: text, text: "Maki saw: {{session_history}}" },
                     },
                 },
             }
@@ -195,7 +200,12 @@ server:
                 {
                   threadId: "{{thread_id}}",
                   turnId: "{{turn_id}}",
-                  item: { type: agentMessage, id: m1, text: "Codex saw: {{session_history}}" },
+                  item:
+                    {
+                      type: agentMessage,
+                      id: m1,
+                      text: "Codex saw: {{session_history}}",
+                    },
                 },
             }
       default_turn:
@@ -248,10 +258,7 @@ steps:
         reused_session: false,
       }
   - expect_log:
-      {
-        contains: "conversation moved to another agent",
-        within_ms: 5000,
-      }
+      { contains: "conversation moved to another agent", within_ms: 5000 }
   - expect_push: "event:agent_chat.user"
     within_ms: 20000
     message:

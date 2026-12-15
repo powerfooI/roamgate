@@ -6,9 +6,7 @@
   "cases": [
     {
       "name": "a conversation becomes a claude session",
-      "group": [
-        "convert"
-      ],
+      "group": ["convert"],
       "calls": [
         {
           "fn": "sessionConvert.convert",
@@ -268,9 +266,7 @@
     },
     {
       "name": "a conversation becomes a maki session",
-      "group": [
-        "convert"
-      ],
+      "group": ["convert"],
       "calls": [
         {
           "fn": "sessionConvert.convert",
@@ -485,9 +481,7 @@
     },
     {
       "name": "a conversation becomes a agy session",
-      "group": [
-        "convert"
-      ],
+      "group": ["convert"],
       "calls": [
         {
           "fn": "sessionConvert.convert",
@@ -675,9 +669,7 @@
     },
     {
       "name": "a conversation becomes a codex session",
-      "group": [
-        "convert"
-      ],
+      "group": ["convert"],
       "calls": [
         {
           "fn": "sessionConvert.convert",
@@ -986,9 +978,7 @@
     },
     {
       "name": "past the most a session may weigh it keeps the latest exchanges, and nothing is cut",
-      "group": [
-        "convert"
-      ],
+      "group": ["convert"],
       "calls": [
         {
           "fn": "sessionConvert.convert",
@@ -1213,9 +1203,7 @@
     },
     {
       "name": "what was said since appends to an earlier claude session after its last message",
-      "group": [
-        "append"
-      ],
+      "group": ["append"],
       "calls": [
         {
           "fn": "sessionConvert.append",
@@ -1674,9 +1662,7 @@
     },
     {
       "name": "what was said since appends to an earlier maki session after its last message",
-      "group": [
-        "append"
-      ],
+      "group": ["append"],
       "calls": [
         {
           "fn": "sessionConvert.append",
@@ -2019,9 +2005,7 @@
     },
     {
       "name": "what was said since appends to an earlier agy session after its last message",
-      "group": [
-        "append"
-      ],
+      "group": ["append"],
       "calls": [
         {
           "fn": "sessionConvert.append",
@@ -2329,9 +2313,7 @@
     },
     {
       "name": "what was said since appends to an earlier codex session after its last message",
-      "group": [
-        "append"
-      ],
+      "group": ["append"],
       "calls": [
         {
           "fn": "sessionConvert.append",
@@ -2874,9 +2856,7 @@
     },
     {
       "name": "where the conversation left an agent is the note that opened the next agent's session, the switches since counted from the end",
-      "group": [
-        "append"
-      ],
+      "group": ["append"],
       "calls": [
         {
           "fn": "sessionConvert.leftAt",
@@ -2925,9 +2905,7 @@
                 }
               ]
             },
-            [
-              "claude"
-            ],
+            ["claude"],
             1
           ],
           "result": 8
@@ -2979,9 +2957,7 @@
                 }
               ]
             },
-            [
-              "agy"
-            ],
+            ["agy"],
             3
           ],
           "result": 4
@@ -3033,9 +3009,7 @@
                 }
               ]
             },
-            [
-              "claude"
-            ],
+            ["claude"],
             4
           ],
           "result": 2
@@ -3087,9 +3061,7 @@
                 }
               ]
             },
-            [
-              "maki"
-            ],
+            ["maki"],
             1
           ],
           "result": 6
@@ -3141,9 +3113,7 @@
                 }
               ]
             },
-            [
-              "claude"
-            ],
+            ["claude"],
             5
           ],
           "result": null
@@ -3195,9 +3165,7 @@
                 }
               ]
             },
-            [
-              "claude"
-            ],
+            ["claude"],
             0
           ],
           "result": null
@@ -3233,10 +3201,7 @@
                 }
               ]
             },
-            [
-              "claude",
-              "Claude"
-            ],
+            ["claude", "Claude"],
             2
           ],
           "result": 2
@@ -3272,10 +3237,7 @@
                 }
               ]
             },
-            [
-              "agy",
-              "AGY"
-            ],
+            ["agy", "AGY"],
             1
           ],
           "result": 4
@@ -3311,10 +3273,7 @@
                 }
               ]
             },
-            [
-              "agy",
-              "AGY"
-            ],
+            ["agy", "AGY"],
             2
           ],
           "result": null
@@ -3350,10 +3309,7 @@
                 }
               ]
             },
-            [
-              "claude",
-              "Claude"
-            ],
+            ["claude", "Claude"],
             2
           ],
           "result": 2
@@ -3389,10 +3345,7 @@
                 }
               ]
             },
-            [
-              "agy",
-              "AGY"
-            ],
+            ["agy", "AGY"],
             1
           ],
           "result": 4
@@ -3401,9 +3354,7 @@
     },
     {
       "name": "an agent without a writer gets none",
-      "group": [
-        "convert"
-      ],
+      "group": ["convert"],
       "calls": [
         {
           "fn": "sessionConvert.convert",
@@ -3477,9 +3428,7 @@
     },
     {
       "name": "a trajectory reads as a conversation every agent takes",
-      "group": [
-        "fromTrajectory"
-      ],
+      "group": ["fromTrajectory"],
       "calls": [
         {
           "fn": "sessionConvert.fromTrajectory",
@@ -3640,9 +3589,7 @@
     },
     {
       "name": "a switch's note read from a transcript stays a note, its agent named",
-      "group": [
-        "trajectory"
-      ],
+      "group": ["trajectory"],
       "calls": [
         {
           "fn": "sessionConvert.fromTrajectory",
@@ -3708,43 +3655,31 @@
     },
     {
       "name": "each agent's sessions root as a shell word",
-      "group": [
-        "shellRoot"
-      ],
+      "group": ["shellRoot"],
       "calls": [
         {
           "fn": "sessionConvert.shellRoot",
-          "args": [
-            "claude"
-          ],
+          "args": ["claude"],
           "result": "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"
         },
         {
           "fn": "sessionConvert.shellRoot",
-          "args": [
-            "maki"
-          ],
+          "args": ["maki"],
           "result": "${XDG_STATE_HOME:-$HOME/.local/state}/maki/sessions"
         },
         {
           "fn": "sessionConvert.shellRoot",
-          "args": [
-            "agy"
-          ],
+          "args": ["agy"],
           "result": "${ANTIGRAVITY_CONVERSATIONS_DIR:-${ANTIGRAVITY_HOME:-${GEMINI_HOME:-$HOME/.gemini/antigravity-cli}}/conversations}"
         },
         {
           "fn": "sessionConvert.shellRoot",
-          "args": [
-            "codex"
-          ],
+          "args": ["codex"],
           "result": "${CODEX_HOME:-$HOME/.codex}/sessions"
         },
         {
           "fn": "sessionConvert.shellRoot",
-          "args": [
-            "pi"
-          ],
+          "args": ["pi"],
           "result": null
         }
       ]

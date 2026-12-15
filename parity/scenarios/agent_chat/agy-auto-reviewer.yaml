@@ -42,7 +42,8 @@ server:
       # (thinking) lets the push run, then blocks the deletion.
       rules:
         - args_match: "^-p --model claude-sonnet-5 --output-format json "
-          env: { MAX_THINKING_TOKENS: "0", CLAUDE_CODE_MAX_OUTPUT_TOKENS: "512" }
+          env:
+            { MAX_THINKING_TOKENS: "0", CLAUDE_CODE_MAX_OUTPUT_TOKENS: "512" }
           times: 1
           stdout_json:
             {
@@ -52,7 +53,8 @@ server:
               result: "<block>no</block>",
             }
         - args_match: "^-p --model claude-sonnet-5 --output-format json "
-          env: { MAX_THINKING_TOKENS: "0", CLAUDE_CODE_MAX_OUTPUT_TOKENS: "512" }
+          env:
+            { MAX_THINKING_TOKENS: "0", CLAUDE_CODE_MAX_OUTPUT_TOKENS: "512" }
           times: 2
           stdout_json:
             {
@@ -62,7 +64,8 @@ server:
               result: "<block>yes</block>",
             }
         - args_match: "^-p --model claude-sonnet-5 --output-format json "
-          env: { MAX_THINKING_TOKENS: "0", CLAUDE_CODE_MAX_OUTPUT_TOKENS: "512" }
+          env:
+            { MAX_THINKING_TOKENS: "0", CLAUDE_CODE_MAX_OUTPUT_TOKENS: "512" }
           exit: 1
           stdout_json:
             {

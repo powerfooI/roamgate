@@ -67,7 +67,12 @@ server:
               {
                 threadId: "{{thread_id}}",
                 turnId: "{{turn_id}}",
-                item: { type: agentMessage, id: m1, text: "Codex answered {{user_text}}" },
+                item:
+                  {
+                    type: agentMessage,
+                    id: m1,
+                    text: "Codex answered {{user_text}}",
+                  },
               },
           }
 steps:
@@ -112,5 +117,4 @@ steps:
     within_ms: 20000
     message: { data: { pane_id: p2, text: Codex answered add a test } }
   - fake_calls: { program: codex, argv_match: "^app-server$", count: 1 }
-  - expect_log:
-      { lacks: "The pane holder still runs a conversation process" }
+  - expect_log: { lacks: "The pane holder still runs a conversation process" }

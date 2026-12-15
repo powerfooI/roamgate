@@ -227,7 +227,8 @@ steps:
     params: { pane_id: codex-sub }
     golden: codex-sub-tasks
   - call: agent_task.get
-    params: { pane_id: codex-sub, task_id: call_6af9aedb5c914abc96fb82eabe30c5c2 }
+    params:
+      { pane_id: codex-sub, task_id: call_6af9aedb5c914abc96fb82eabe30c5c2 }
     normalize: [run-paths, session-file-stat]
     golden: codex-sub-task
   - http: GET /api/agent-session/download?pane_id=codex

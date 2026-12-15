@@ -58,7 +58,13 @@ server:
                       command: "/bin/bash -lc 'cat Cargo.toml'",
                       status: inProgress,
                       commandActions:
-                        [{ type: read, command: cat Cargo.toml, name: Cargo.toml }],
+                        [
+                          {
+                            type: read,
+                            command: cat Cargo.toml,
+                            name: Cargo.toml,
+                          },
+                        ],
                     },
                 },
             }
@@ -244,8 +250,7 @@ steps:
     message: { data: { tool_use_id: exec-1, text: tests accept } }
   - expect_push: "event:agent_chat.result"
     within_ms: 20000
-    message:
-      { data: { subtype: success, text: "Done, approvals on-request." } }
+    message: { data: { subtype: success, text: "Done, approvals on-request." } }
   - call: review.prompts
     reply: { prompts: [] }
   - herdr_calls:

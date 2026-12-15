@@ -17,8 +17,7 @@ server:
     endpoint: true
     workspaces: [{ workspace_id: w1, label: work }]
     tabs: [{ tab_id: t1, workspace_id: w1, label: build }]
-    panes:
-      [{ pane_id: p1, workspace_id: w1, tab_id: t1, cwd: "${ROOT}/work" }]
+    panes: [{ pane_id: p1, workspace_id: w1, tab_id: t1, cwd: "${ROOT}/work" }]
     agents:
       - pane_id: p1
         agent: maki

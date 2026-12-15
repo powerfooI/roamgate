@@ -140,7 +140,11 @@ server:
                   ],
               },
             toolUseResult:
-              { isAsync: true, status: async_launched, agentId: a2222222222222 },
+              {
+                isAsync: true,
+                status: async_launched,
+                agentId: a2222222222222,
+              },
           }
         - {
             type: assistant,
@@ -154,7 +158,8 @@ server:
                 id: msg_2,
                 role: assistant,
                 model: claude-opus,
-                content: [{ type: text, text: The parser runs in the background }],
+                content:
+                  [{ type: text, text: The parser runs in the background }],
               },
           }
     .claude/projects/-work/11111111-2222-4333-8444-555555555555/subagents/agent-a1111111111111.jsonl:
@@ -176,7 +181,8 @@ server:
                 id: lm1,
                 role: assistant,
                 model: claude-sonnet,
-                content: [{ type: text, text: "Lexer ported; its tests pass." }],
+                content:
+                  [{ type: text, text: "Lexer ported; its tests pass." }],
               },
           }
     .claude/projects/-work/11111111-2222-4333-8444-555555555555/subagents/agent-a2222222222222.jsonl:
@@ -205,7 +211,11 @@ server:
                       type: tool_use,
                       id: toolu_write,
                       name: Write,
-                      input: { file_path: /work/src/parser.rs, content: "fn parse() {}" },
+                      input:
+                        {
+                          file_path: /work/src/parser.rs,
+                          content: "fn parse() {}",
+                        },
                     },
                   ],
               },
