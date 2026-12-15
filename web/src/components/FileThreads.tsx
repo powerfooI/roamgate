@@ -57,6 +57,7 @@ import { type DraftPlace, ThreadEditor } from "./ThreadEditor";
 import { codePlace, ThreadsPanel, useOpenOnly } from "./ThreadsPanel";
 import type { ThreadKeys } from "./useThreadKeys";
 import type { NavPlace } from "../unresolvedThreads";
+import { trackThreadWrite } from "../threadWriteFailures";
 import { HELD_FOR_SEND, reviewImageMarkdown } from "../workspaceFeedback";
 
 /*
@@ -364,17 +365,30 @@ export function threadWrites(connectionId: string): Required<ThreadWrites> {
         new_comment_id: id,
         text,
       }),
+    // A failure is said on the thread's card (trackThreadWrite).
     resolve: (thread) =>
-      void write(thread, "review.resolve", {
-        comment_id: thread.id,
-        resolved: !thread.resolved,
-      }),
+      void trackThreadWrite(
+        thread.id,
+        thread.resolved ? "reopen" : "resolve",
+        write(thread, "review.resolve", {
+          comment_id: thread.id,
+          resolved: !thread.resolved,
+        }),
+      ),
     remove: (thread) =>
-      void write(thread, "review.delete", { comment_id: thread.id }),
+      void trackThreadWrite(
+        thread.id,
+        "delete",
+        write(thread, "review.delete", { comment_id: thread.id }),
+      ),
     edit: (thread, comment, text) =>
       write(thread, "review.edit", { comment_id: comment.id, text }),
     removeComment: (thread, comment) =>
-      void write(thread, "review.delete", { comment_id: comment.id }),
+      void trackThreadWrite(
+        thread.id,
+        "delete the comment",
+        write(thread, "review.delete", { comment_id: comment.id }),
+      ),
     restore: (thread) =>
       thread.gitlab
         ? write(thread, "review.thread.add", {

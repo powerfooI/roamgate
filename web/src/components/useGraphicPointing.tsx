@@ -8,6 +8,8 @@ export function graphicAt(
   root: HTMLElement,
 ): Element | null {
   if (!(target instanceof Element) || !root.contains(target)) return null;
+  // The threads drawn in the file (their pictures too) keep their clicks.
+  if (target.closest(".md-thread-slot, .chat-thread")) return null;
   // A diagram's picture, not the icons of its toolbar.
   if (target.closest(".diagram-block-bar")) return null;
   const canvas = target.closest(".diagram-block-canvas");
@@ -72,9 +74,15 @@ export function useGraphicPointing(
       setDrag(null);
       if (region) onPoint(graphic, region, under);
     },
-    // Pointing at a diagram does not open it full size.
+    // Pointing at a diagram does not open it full size; a click anywhere
+    // else (a thread's Resolve) is its own.
     onClickCapture: (event: React.MouseEvent) => {
-      if (pointMode || event.altKey) {
+      const root = rootRef.current;
+      if (
+        (pointMode || event.altKey) &&
+        root &&
+        graphicAt(event.target, root)
+      ) {
         event.preventDefault();
         event.stopPropagation();
       }
