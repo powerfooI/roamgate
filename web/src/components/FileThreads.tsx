@@ -1253,6 +1253,7 @@ export function fileThreadKeys({
   openOverview,
   jumpUnresolved,
   comment,
+  suggest,
 }: {
   view: FileThreadView;
   api: Pick<FileThreadsApi, "resolve" | "remove">;
@@ -1262,6 +1263,8 @@ export function fileThreadKeys({
   jumpUnresolved: (direction: 1 | -1) => void;
   /** c / Enter on a block. */
   comment: (block: HTMLElement) => boolean;
+  /** s on a block: a comment suggesting a change of its source lines. */
+  suggest?: (block: HTMLElement) => boolean;
 }): ThreadKeys {
   return {
     stops: fileStops,
@@ -1318,6 +1321,20 @@ export function fileThreadKeys({
       return true;
     },
     comment,
+    ...(suggest
+      ? {
+          otherKey: (
+            key: string,
+            { here }: { here: HTMLElement | undefined },
+          ) =>
+            key === "s" &&
+            here !== undefined &&
+            // A block of the file, not a thread or a part of its message.
+            !here.closest(".chat-thread") &&
+            here.dataset.chatStop === undefined &&
+            suggest(here),
+        }
+      : {}),
   };
 }
 

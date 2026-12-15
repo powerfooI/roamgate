@@ -217,6 +217,8 @@ export function ThreadEditor({
       <Suspense fallback={null}>
         <ReviewCommentEditorLazy
           value={initial}
+          // A suggestion asked for: typing at the end of its lines.
+          {...(seeded.current ? { caretFromEnd: 5 } : {})}
           vimMode={vim}
           autoFocus={autoFocus}
           placeholder={placeholder}

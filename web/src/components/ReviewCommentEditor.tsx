@@ -217,8 +217,11 @@ export function ReviewCommentEditor({
   onBlocked,
   label,
   maxLength,
+  caretFromEnd = 0,
 }: {
   value: string;
+  /** Where the caret starts: this many characters before the end. */
+  caretFromEnd?: number;
   vimMode: boolean;
   /**
    * Takes the focus (Vim keys typing at the end) when opened. Without it
@@ -275,6 +278,7 @@ export function ReviewCommentEditor({
     handleRef,
     label,
     maxLength,
+    caretFromEnd,
   });
 
   // In the commit that draws it: the focus is the editor's before the
@@ -290,6 +294,7 @@ export function ReviewCommentEditor({
       handleRef,
       label,
       maxLength,
+      caretFromEnd,
     } = initial.current;
     if (vimMode) defineExCommands();
     const save = () => {
@@ -305,7 +310,9 @@ export function ReviewCommentEditor({
       root: editorRoot(host),
       state: EditorState.create({
         doc: value,
-        selection: { anchor: value.length },
+        selection: {
+          anchor: Math.max(0, value.length - caretFromEnd),
+        },
         extensions: [
           ...(vimMode ? [vim({ status: true })] : []),
           drawSelection(),

@@ -196,6 +196,7 @@ if (
       "next",
       "previous",
       "comment",
+      "suggest",
       "fold",
       "source",
       "rendered",
