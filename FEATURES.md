@@ -1609,6 +1609,39 @@ each side with its own file, scroll, cursor, selection and comments.
 - On a phone one side shows at a time, with a switch between them above
   it and a close button for the side shown.
 
+### Language servers
+
+A source file in the Files view knows its definitions, references and
+symbols, from the language server of its language: rust-analyzer, clangd,
+typescript-language-server, pyright (or basedpyright, pylsp) and gopls.
+
+- The server runs on the machine that holds the checkout (this one, an SSH
+  host or a node), on the project the file belongs to (the Cargo workspace,
+  the `package.json` / `go.mod` / `pyproject.toml` directory, the checkout
+  for C with a `compile_commands.json` in `build/`, `builddir/`, `_build/`
+  or `out/`). When lspmux is set up there (`~/.config/lspmux/config.toml`)
+  it starts through `lspmux client`, so your editors and Roamgate share one
+  server per project. It stops after 10 idle minutes.
+- Its state shows in the file's header (`rust-analyzer: indexing 40%`,
+  its progress in the tooltip) and never blocks the file: the keys answer
+  as soon as the server does.
+- Go to a definition with Ctrl/Cmd-click, `F12`, Vim's `gd` (`gD`
+  declaration, `gy` type, `gi` implementation) or `:def`; in another file it
+  opens in the viewer at the definition. Ctrl/Cmd+Alt-click, `Alt+F12` or
+  `:vdef` open it on the other side of the [split view](#split-view).
+- `Shift+F12`, `gr` or `:refs` list the references beside the file, each
+  with its line; a click opens it (Ctrl/Cmd or Alt-click: on the other
+  side).
+- Hover a name, or `K` / `:hover` at the cursor, for its signature and
+  documentation.
+- `:symbol NAME` (`:sym`) searches the project's symbols as you type; Enter
+  opens the first.
+- `Ctrl+O` and `Ctrl+I` (or the Back and Forward buttons) step back and
+  forward through the places you jumped from and to.
+- A file opened from a review of a commit, a branch or the staged changes
+  says "definitions from the working tree": the server knows the checkout's
+  files as they are on disk.
+
 ## Workspace threads
 
 **Threads** (in the tab bar, `Cmd+Option+A`, or **⋮** on a phone) lists the
@@ -1914,6 +1947,16 @@ The Files view's split ([Split view](#split-view)):
 | `:close` (`:clo`)         | split: closes the focused side                                              |
 | `:swap`                   | split: exchanges the two sides' files                                       |
 | `:wincmd` (`:winc`)       | split: focuses the other side                                               |
+
+A source file's [language server](#language-servers):
+
+| Command                    | Does                                                         |
+| -------------------------- | ------------------------------------------------------------ |
+| `:def` (`:definition`)     | goes to the definition of the name at the cursor (`F12`)     |
+| `:vdef`                    | the same on the other side of the split (`Alt+F12`)          |
+| `:refs` (`:references`)    | lists the references to the name at the cursor (`Shift+F12`) |
+| `:symbol` (`:sym`, `NAME`) | searches the project's symbols                               |
+| `:hover`                   | the hover of the name at the cursor (`K`)                    |
 
 The Files tree, its toolbar's:
 

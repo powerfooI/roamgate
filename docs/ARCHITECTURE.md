@@ -700,6 +700,41 @@ forms, frames, and external images/fonts are blocked. Limits: 512 KiB per HTML
 or stylesheet, 5 MiB per image/font, 64 resources and 10 MiB per preview
 (HTTP 413 beyond that).
 
+### Language servers
+
+`lsp.status`, `lsp.definition`, `lsp.references`, `lsp.hover` and
+`lsp.symbols` are routed by the workspace family
+(`crates/roamgate-workspace/src/lsp.rs`). Each names a file and authorizes
+it as `file.read` does; the file must also be inside the checkout (realpath
+locally, lexically over SSH), and a location the server answers outside it
+comes back as an absolute path with `inside: false`, without its line text.
+A node's methods go to the node's own server like its other file calls, so
+the language server always runs on the machine holding the checkout.
+
+The relay picks the server from the file's extension and the project
+markers above it, up to the checkout (`lsp/pick.rs`): the outermost Cargo
+`[workspace]`, `package.json` / `tsconfig.json`, `pyproject.toml`,
+`go.mod`, and for C and C++ a `compile_commands.json` (the checkout's
+`build`, `builddir`, `_build` or `out` directory is passed to clangd). One
+probe per host and checkout (a local `PATH` search, or one `sh` script over
+SSH) finds the programs, `ROAMGATE_LSP_PATH` first, then `PATH`,
+`~/.local/bin` and `~/.cargo/bin`, and whether lspmux is configured
+(`~/.config/lspmux/config.toml`); the answer is kept two minutes.
+
+A server is one session per host, program and root, spawned in its root
+(over SSH as `cd ROOT && exec ARGV`), wrapped in `lspmux client
+--server-path PROGRAM -- ARGS` when lspmux is configured; a session that
+fails before `initialize` through lspmux is retried directly. The session
+speaks JSON-RPC with Content-Length framing over the process's stdio
+(`lsp/session.rs`): it answers the server's own requests (configuration,
+progress tokens, registrations) with nulls, keeps `$/progress` reports as
+the indexing state, and sends `didOpen` / `didChange` with the file as it
+is on disk before each request, so the server sees the working tree.
+Requests time out after 20 seconds and are retried while the server says it
+is still loading. A session unused for 10 minutes is shut down
+(`shutdown`, `exit`, then killed), and every session stops with the
+workspace runtime. Results are capped at 500 locations.
+
 ## Agent activity
 
 `agent.list` adds `last_activity_at` from the session file's mtime, with a

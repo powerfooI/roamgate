@@ -1,0 +1,83 @@
+{
+  "method": "lsp.hover",
+  "family": "lsp",
+  "scope": "connection",
+  "handler": "crates/roamgate-workspace/src/lsp.rs",
+  "description": "The server's hover at a position: its Markdown or plain text, or null.",
+  "params": {
+    "type": "object",
+    "properties": {
+      "workspace_id": {
+        "type": "string"
+      },
+      "path": {
+        "type": "string",
+        "description": "The file, relative to the checkout (or absolute inside it): the language server is picked by its language and the project markers above it."
+      },
+      "line": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Zero-based."
+      },
+      "character": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Zero-based UTF-16 offset in the line."
+      }
+    }
+  },
+  "reply": {
+    "type": "object",
+    "properties": {
+      "hover": {
+        "oneOf": [
+          {
+            "type": "null"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["markdown", "plaintext"]
+              },
+              "value": {
+                "type": "string"
+              },
+              "range": {
+                "type": "object",
+                "properties": {
+                  "line": {
+                    "type": "integer"
+                  },
+                  "character": {
+                    "type": "integer"
+                  },
+                  "end_line": {
+                    "type": "integer"
+                  },
+                  "end_character": {
+                    "type": "integer"
+                  }
+                }
+              }
+            },
+            "required": ["kind", "value"]
+          }
+        ]
+      }
+    },
+    "required": ["hover"]
+  },
+  "status": "typed",
+  "error": {
+    "type": "object",
+    "properties": {
+      "message": {
+        "type": "string"
+      }
+    },
+    "required": ["message"]
+  },
+  "x-typed-from": "parity recordings"
+}

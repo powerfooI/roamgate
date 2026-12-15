@@ -416,8 +416,14 @@ export function FileSplitView({
   workspaceId: string;
   connectionClient: ConnectionClient;
   placeScope?: string;
-  /** The primary side, given how a link on it opens a file. */
-  primary: (onOpenFile: (path: string, fragment?: string) => void) => ReactNode;
+  /**
+   * The primary side, given how a link on it opens a file, and how it
+   * opens one on the other side (a definition's Ctrl/Cmd+Alt-click).
+   */
+  primary: (
+    onOpenFile: (path: string, fragment?: string) => void,
+    onOpenBeside: (path: string, fragment?: string) => void,
+  ) => ReactNode;
   primaryPath: string | null;
   onOpenPrimary: (path: string, fragment?: string) => void;
   previewProps: SharedPreviewProps;
@@ -562,7 +568,9 @@ export function FileSplitView({
         {...paneEvents("primary")}
       >
         <InspectorHeaderSlotContext.Provider value={open ? null : slot}>
-          {primary(openFrom("primary"))}
+          {primary(openFrom("primary"), (path, fragment) =>
+            split.openOther(path, fragment, "primary"),
+          )}
         </InspectorHeaderSlotContext.Provider>
         {!open && dropSide === "secondary" ? (
           <div className="file-split-drop-hint" aria-hidden="true">
@@ -674,6 +682,9 @@ export function FileSplitView({
                 line={state.line}
                 placeScope={placeScope ? `${placeScope}:split` : undefined}
                 onOpenFile={openFrom("secondary")}
+                onOpenFileBeside={(path, fragment) =>
+                  split.openOther(path, fragment, "secondary")
+                }
                 onRefresh={secondary.refresh}
                 split={{ open: true }}
                 {...previewProps}

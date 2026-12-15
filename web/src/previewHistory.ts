@@ -67,6 +67,21 @@ export function pushPlace(
   return { places, at: places.length - 1 };
 }
 
+/**
+ * The place shown now is at `fragment` (the cursor a definition was asked
+ * at): Back comes to it there.
+ */
+export function markPlace(
+  history: PreviewHistory,
+  fragment: string,
+): PreviewHistory {
+  const place = currentPlace(history);
+  if ((place.fragment ?? "") === fragment || place.framePage) return history;
+  const places = history.places.slice();
+  places[history.at] = { ...place, fragment };
+  return { ...history, places };
+}
+
 /** The place shown now was scrolled to `scroll`. */
 export function keepScroll(
   history: PreviewHistory,

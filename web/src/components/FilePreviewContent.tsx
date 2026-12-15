@@ -173,6 +173,7 @@ import {
   type PreviewHistory,
   type PreviewPlace,
   pushPlace,
+  markPlace,
   settleFrame,
   startHistory,
   stepHistory,
@@ -192,6 +193,9 @@ import {
   useInInspectorHeader,
 } from "./inspectorHeaderSlot";
 import "./FilePreviewContent.css";
+import { useFileLsp } from "./useFileLsp";
+import type { LspEditorHandlers } from "./lspCodeMirror";
+import { fragmentPosition, locationFragment } from "../lsp";
 
 export type ActiveFilePreviewSelection = {
   entry: FileExplorerEntry | null;
@@ -203,6 +207,8 @@ export type ActiveFilePreviewSelection = {
   /** The line shown as rendered (Show rendered), not in the source. */
   rendered?: boolean;
   snippet?: string;
+  /** Opened from a review of another version (FilePreviewContent's prop). */
+  lspVersionNote?: string;
 };
 
 export type FilePreviewSelectionMeta = {
@@ -292,6 +298,24 @@ async function importCodeMirrorPreviewDeps() {
 }
 
 /**
+ * A checkout-relative path the language server answered, in the form the
+ * file shown was opened by: absolute when its entry is (the inspector's
+ * tabs), so going there is a place of the same tab's history.
+ */
+export function pathLikeEntry(
+  path: string,
+  entryPath: string | undefined,
+  previewPath: string,
+  root?: string,
+): string {
+  if (path.startsWith("/") || !entryPath?.startsWith("/")) return path;
+  const suffix = `/${previewPath}`;
+  if (previewPath && !previewPath.startsWith("/") && entryPath.endsWith(suffix))
+    return `${entryPath.slice(0, -suffix.length)}/${path}`;
+  return root ? `${root.replace(/\/+$/, "")}/${path}` : path;
+}
+
+/**
  * The Files preview's `:` commands, every name and alias: its source view's
  * Vim keys have them too, run by the preview's own command line.
  */
@@ -328,6 +352,14 @@ export const PREVIEW_COMMAND_WORDS: readonly string[] = [
   "close",
   "back",
   "forward",
+  "def",
+  "definition",
+  "refs",
+  "references",
+  "symbol",
+  "sym",
+  "hover",
+  "vdef",
 ];
 /**
  * The preview's words for its Vim keys' `:`, defined through vimEx.ts's one
@@ -445,6 +477,8 @@ export function FilePreviewContent({
   rendered: renderedAtLine = false,
   placeScope,
   split,
+  lspVersionNote,
+  onOpenFileBeside,
 }: {
   entry: FileExplorerEntry | null;
   preview: FilePreview | null;
@@ -498,6 +532,16 @@ export function FilePreviewContent({
    * split's while there are two sides (Review only is then `:zen`).
    */
   split?: { open: boolean; onToggle?: () => void; keys?: string };
+  /**
+   * The file was opened from a review of another version than the working
+   * tree's: the language server's answers are the working tree's, said so.
+   */
+  lspVersionNote?: string;
+  /**
+   * Opens a file on the split's other side (a definition asked with Alt:
+   * Ctrl/Cmd+Alt-click, Alt+F12, `:vdef`); none without a split view.
+   */
+  onOpenFileBeside?: (path: string, fragment?: string) => void;
 }) {
   const connectionClient = useLiveConnectionClient();
   const workspaces = useStoreSelector((state) => state.workspaces);
@@ -645,6 +689,8 @@ export function FilePreviewContent({
     previewText !== null &&
     line > previewText.split(/\r?\n/).length;
   const previewPath = preview?.path ?? "";
+  /** A code location's fragment (`L12C5`, a definition opened here). */
+  const fragmentAt = fragmentPosition(fragment);
   const markdownDocumentPath = preview
     ? workspaceMarkdownDocumentPath(previewPath, preview.root)
     : previewPath;
@@ -1201,8 +1247,8 @@ export function FilePreviewContent({
     isPageFrame ? live() : keepScroll(live(), fileScroller()?.scrollTop ?? 0);
   /** A link here (or :url) opens `path`: a place after this one. */
   const openFromView = onOpenFile
-    ? (path: string, fragment?: string) => {
-        const here = historyNow();
+    ? (path: string, fragment?: string, from?: string) => {
+        const here = from ? markPlace(historyNow(), from) : historyNow();
         const next = pushPlace(here, {
           path,
           ...(fragment ? { fragment } : {}),
@@ -2237,7 +2283,36 @@ export function FilePreviewContent({
    * The `:` commands, each what a key, a button or the source view's Vim
    * keys already do here, there only where that is.
    */
+  // The language server of a source file shown: its keys, hover, lists
+  // and state (useFileLsp); a definition opens here, after this place.
+  const lsp = useFileLsp({
+    client: connectionClient,
+    workspaceId: preview?.workspace_id,
+    path: previewPath,
+    enabled: sourceShown && !loading && !error && !siteUrl,
+    editorViewRef,
+    openAt: (location, from, beside) => {
+      const path = pathLikeEntry(
+        location.path,
+        entry?.path,
+        previewPath,
+        preview?.root,
+      );
+      if (beside && onOpenFileBeside)
+        onOpenFileBeside(path, locationFragment(location));
+      else
+        openFromView?.(
+          path,
+          locationFragment(location),
+          from ? locationFragment(from) : undefined,
+        );
+    },
+    canOpenBeside: !!onOpenFileBeside,
+    step: stepPlace,
+    versionNote: lspVersionNote,
+  });
   const previewCommands: InspectorCommand[] = [
+    ...lsp.commands,
     ...(onToggleTree
       ? [
           {
@@ -2587,6 +2662,7 @@ export function FilePreviewContent({
       {scriptsControl}
       {pointControl}
       {canComment ? threadsStatus("file-preview-threads-status") : null}
+      {lsp.chip}
       {!showingChanges && hasPreviewText && !preview?.truncated ? (
         <button
           type="button"
@@ -3117,7 +3193,9 @@ export function FilePreviewContent({
               <CodeMirrorPreview
                 text={previewText}
                 path={previewPath}
-                line={line}
+                line={line ?? fragmentAt?.line}
+                column={line === undefined ? fragmentAt?.column : undefined}
+                lsp={lsp.handlers}
                 theme={theme}
                 annotations={lineAnnotations}
                 threads={sourceDrawing}
@@ -3144,6 +3222,7 @@ export function FilePreviewContent({
               />
             ) : null}
           </div>
+          {lsp.panel}
           {threadsOpen && canComment ? (
             <ThreadsList
               className="file-preview-threads"
@@ -3489,6 +3568,8 @@ function CodeMirrorPreview({
   text,
   path,
   line,
+  column,
+  lsp,
   theme,
   annotations,
   threads,
@@ -3503,6 +3584,10 @@ function CodeMirrorPreview({
   text: string;
   path: string;
   line?: number;
+  /** The column at `line`, one-based. */
+  column?: number;
+  /** The file's language server, when it has one (useFileLsp). */
+  lsp?: LspEditorHandlers | null;
   theme: AppTheme;
   annotations: readonly FileLineReviewAnnotation[];
   /** The threads drawn under their lines. */
@@ -3539,10 +3624,34 @@ function CodeMirrorPreview({
   const threadsRef = useRef(threads);
   const requestAnnotationRef = useRef(onRequestAnnotation);
   const lineRef = useRef(line);
+  const columnRef = useRef(column);
+  columnRef.current = column;
+  const lspRef = useRef(lsp);
+  lspRef.current = lsp;
+  const hasLsp = !!lsp;
+  const lspRuntimeRef = useRef<{
+    compartment: InstanceType<CodeMirrorPreviewDeps["Compartment"]>;
+    view: CodeMirrorEditorView;
+  } | null>(null);
   annotationsRef.current = annotations;
   threadsRef.current = threads;
   requestAnnotationRef.current = onRequestAnnotation;
   lineRef.current = line;
+
+  /** The language server's extensions, loaded with their first use. */
+  const attachLsp = (
+    compartment: InstanceType<CodeMirrorPreviewDeps["Compartment"]>,
+    view: CodeMirrorEditorView,
+  ) => {
+    void import("./lspCodeMirror").then(({ lspExtensions }) => {
+      if (lspRuntimeRef.current?.view !== view || !lspRef.current) return;
+      view.dispatch({
+        effects: compartment.reconfigure(
+          lspExtensions(() => lspRef.current ?? null),
+        ),
+      });
+    });
+  };
 
   const scrollToLine = (
     deps: CodeMirrorPreviewDeps,
@@ -3550,9 +3659,13 @@ function CodeMirrorPreview({
     target: number,
   ) => {
     if (target > view.state.doc.lines) return;
-    const position = view.state.doc.line(
+    const at = view.state.doc.line(
       Math.min(view.state.doc.lines, Math.max(1, target)),
-    ).from;
+    );
+    const column = columnRef.current;
+    const position = column
+      ? Math.min(at.to, at.from + Math.max(0, column - 1))
+      : at.from;
     view.dispatch({
       selection: { anchor: position },
       effects: deps.EditorView.scrollIntoView(position, { y: "center" }),
@@ -3571,6 +3684,7 @@ function CodeMirrorPreview({
       parent.textContent = "";
       const syntaxCompartment = new deps.Compartment();
       const annotationCompartment = new deps.Compartment();
+      const lspCompartment = new deps.Compartment();
       view = new deps.EditorView({
         parent,
         state: deps.EditorState.create({
@@ -3608,6 +3722,7 @@ function CodeMirrorPreview({
                 measureCardWidth(update.view);
             }),
             syntaxCompartment.of([]),
+            lspCompartment.of([]),
             annotationCompartment.of(
               codeMirrorAnnotationExtensions(
                 deps,
@@ -3785,6 +3900,8 @@ function CodeMirrorPreview({
         compartment: annotationCompartment,
         view,
       };
+      lspRuntimeRef.current = { compartment: lspCompartment, view };
+      if (lspRef.current) attachLsp(lspCompartment, view);
       if (lineRef.current) {
         scrollToLine(deps, view, lineRef.current);
         // Opened at a line (gf, a search hit): its keys go to the file.
@@ -3818,6 +3935,7 @@ function CodeMirrorPreview({
       if (annotationRuntimeRef.current?.view === view) {
         annotationRuntimeRef.current = null;
       }
+      if (lspRuntimeRef.current?.view === view) lspRuntimeRef.current = null;
       view?.destroy();
     };
   }, [editorViewRef, path, text, theme]);
@@ -3825,7 +3943,16 @@ function CodeMirrorPreview({
   useEffect(() => {
     const runtime = annotationRuntimeRef.current;
     if (runtime && line) scrollToLine(runtime.deps, runtime.view, line);
-  }, [line]);
+  }, [line, column]);
+
+  // The language server's keys and hover, once the file has one.
+  useEffect(() => {
+    const runtime = lspRuntimeRef.current;
+    if (!runtime) return;
+    if (hasLsp) attachLsp(runtime.compartment, runtime.view);
+    else
+      runtime.view.dispatch({ effects: runtime.compartment.reconfigure([]) });
+  }, [hasLsp]);
 
   useEffect(() => {
     const runtime = annotationRuntimeRef.current;

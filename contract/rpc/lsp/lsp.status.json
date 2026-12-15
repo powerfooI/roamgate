@@ -1,0 +1,83 @@
+{
+  "method": "lsp.status",
+  "family": "lsp",
+  "scope": "connection",
+  "handler": "crates/roamgate-workspace/src/lsp.rs",
+  "description": "The language server of a file: which one, on which project root, and its state; start: true starts it (in the background) when it is not running.",
+  "params": {
+    "type": "object",
+    "properties": {
+      "workspace_id": {
+        "type": "string"
+      },
+      "path": {
+        "type": "string",
+        "description": "The file, relative to the checkout (or absolute inside it): the language server is picked by its language and the project markers above it."
+      },
+      "start": {
+        "type": "boolean"
+      }
+    }
+  },
+  "reply": {
+    "type": "object",
+    "properties": {
+      "state": {
+        "type": "string",
+        "enum": [
+          "stopped",
+          "starting",
+          "indexing",
+          "ready",
+          "failed",
+          "unavailable"
+        ]
+      },
+      "server": {
+        "type": "string"
+      },
+      "root": {
+        "type": "string",
+        "description": "The project root, relative to the checkout (\"\" for the checkout itself)."
+      },
+      "via": {
+        "type": "string",
+        "enum": ["lspmux", "direct"]
+      },
+      "progress": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            },
+            "percentage": {
+              "type": "number"
+            }
+          },
+          "required": ["title"]
+        }
+      },
+      "reason": {
+        "type": "string",
+        "description": "Why there is no server (unavailable) or why it failed."
+      }
+    },
+    "required": ["state"]
+  },
+  "status": "typed",
+  "error": {
+    "type": "object",
+    "properties": {
+      "message": {
+        "type": "string"
+      }
+    },
+    "required": ["message"]
+  },
+  "x-typed-from": "parity recordings"
+}

@@ -90,6 +90,7 @@ pub struct Files {
     env: Arc<dyn Env>,
     remote_homes: Mutex<HashMap<String, Home>>,
     ignored: NotARepoCache,
+    lsp: crate::lsp::Relay,
 }
 
 impl Default for Files {
@@ -109,7 +110,18 @@ impl Files {
             env: Arc::new(ProcessEnv),
             remote_homes: Mutex::new(HashMap::new()),
             ignored: NotARepoCache::default(),
+            lsp: crate::lsp::Relay::default(),
         }
+    }
+
+    /// The language servers' relay (tests give a fake spawner).
+    pub fn with_lsp(mut self, relay: crate::lsp::Relay) -> Self {
+        self.lsp = relay;
+        self
+    }
+
+    pub fn lsp_relay(&self) -> &crate::lsp::Relay {
+        &self.lsp
     }
 
     /// The connection's last steps (Changes' Last step scope).
@@ -654,6 +666,12 @@ pub async fn rpc(
     params: &Value,
     client_ip: Option<&str>,
 ) -> Option<RpcResult> {
+    if crate::lsp::RPC_METHODS.contains(&method) {
+        if let Err(error) = unix_only(conn) {
+            return Some(Err(error));
+        }
+        return Some(files.lsp(conn, method, params).await);
+    }
     if !RPC_METHODS.contains(&method) {
         return None;
     }
@@ -779,6 +797,22 @@ impl Files {
             return Err(no_directory());
         }
         Ok((workspace_id, workspace, checkout, path))
+    }
+
+    /// An `lsp.*` call: the file authorized as file.read authorizes it,
+    /// and inside the checkout.
+    async fn lsp(&self, conn: &WorkspaceConnection, method: &str, params: &Value) -> RpcResult {
+        let (_, _, checkout, path) = self.file_target(conn, params, method).await?;
+        let target = match conn.ssh_host() {
+            Some(_) => crate::lsp::remote_target(&checkout, &path)?,
+            None => blocking(move || crate::lsp::local_target(&checkout, &path)).await?,
+        };
+        let env = crate::lsp::ProbeEnv {
+            extra_path: self.env.var(crate::lsp::LSP_PATH_ENV),
+            path: self.env.var("PATH"),
+            home: (self.local_home)(),
+        };
+        self.lsp.rpc(conn, method, params, target, &env).await
     }
 
     async fn read(&self, conn: &WorkspaceConnection, params: &Value) -> RpcResult {
