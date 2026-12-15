@@ -723,8 +723,12 @@ SSH) finds the programs, `ROAMGATE_LSP_PATH` first, then `PATH`,
 
 A server is one session per host, program and root, spawned in its root
 (over SSH as `cd ROOT && exec ARGV`), wrapped in `lspmux client
---server-path PROGRAM -- ARGS` when lspmux is configured; a session that
-fails before `initialize` through lspmux is retried directly. The session
+--server-path PROGRAM -- ARGS` when lspmux is configured, and then only
+through it: a session that fails is started again through lspmux after 20
+seconds, and an lspmux not installed or whose `connect` socket is missing
+fails the server with that reason (probed again on the next request, not
+kept two minutes) rather than starting it directly. A host without lspmux
+configured starts the server directly. The session
 speaks JSON-RPC with Content-Length framing over the process's stdio
 (`lsp/session.rs`): it answers the server's own requests (configuration,
 progress tokens, registrations) with nulls, keeps `$/progress` reports as

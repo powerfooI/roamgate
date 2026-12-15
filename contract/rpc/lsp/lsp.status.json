@@ -3,7 +3,7 @@
   "family": "lsp",
   "scope": "connection",
   "handler": "crates/roamgate-workspace/src/lsp.rs",
-  "description": "The language server of a file: which one, on which project root, and its state; start: true starts it (in the background) when it is not running.",
+  "description": "The language server of a file: which one, on which project root, and its state; start: true starts it (in the background) when it is not running. Where lspmux is configured the server only ever runs through it: an lspmux not installed or not running is the server's failure (state failed, via lspmux, reason saying so), never a direct start.",
   "params": {
     "type": "object",
     "properties": {

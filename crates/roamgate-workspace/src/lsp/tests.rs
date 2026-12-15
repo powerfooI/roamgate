@@ -293,7 +293,169 @@ fn the_ssh_probe_lists_markers_and_programs_and_parses_back() {
     );
     assert!(remote_target("/srv/g", "/srv/gx/a.c").is_err());
     // lspmux without its configuration is not used.
-    assert_eq!(parse_probe("B lspmux /x/lspmux\n").lspmux, None);
+    let unconfigured = parse_probe("B lspmux /x/lspmux\n");
+    assert_eq!(unconfigured.lspmux, None);
+    assert_eq!(unconfigured.lspmux_problem, None);
+}
+
+#[test]
+fn a_configured_lspmux_that_is_missing_or_stopped_is_the_failure_never_bypassed() {
+    let target = remote_target("/srv/g", "/srv/g/a.c").unwrap();
+    let base = "E /srv/g/meson.build\nB clangd /usr/bin/clangd\n";
+    // Configured, installed, its socket missing: not running.
+    let stopped = parse_probe(&format!(
+        "{base}B lspmux /x/lspmux\nM\nS /run/lspmux.sock\n"
+    ));
+    assert_eq!(stopped.lspmux, None);
+    let choice = pick::choose(&target.checkout, &target.file, &stopped).unwrap();
+    assert_eq!(choice.lspmux, None);
+    assert_eq!(
+        choice.lspmux_problem.as_deref(),
+        Some("lspmux is not running (no socket at /run/lspmux.sock)")
+    );
+    // Configured but not installed.
+    let missing = parse_probe(&format!("{base}M\n"));
+    assert_eq!(
+        pick::choose(&target.checkout, &target.file, &missing)
+            .unwrap()
+            .lspmux_problem
+            .as_deref(),
+        Some("lspmux is configured but not installed")
+    );
+    // A file no server reads still says so first.
+    assert_eq!(
+        pick::choose("/srv/g", "/srv/g/notes.unknownext", &missing).unwrap_err(),
+        "no language server for this file type"
+    );
+    // No lspmux configuration: the server is started directly.
+    let direct = pick::choose(&target.checkout, &target.file, &parse_probe(base)).unwrap();
+    assert_eq!(direct.lspmux, None);
+    assert_eq!(direct.lspmux_problem, None);
+    assert_eq!(direct.argv()[0], "/usr/bin/clangd");
+}
+
+#[tokio::test]
+async fn a_stopped_lspmux_fails_the_server_and_starts_nothing_without_it() {
+    let dir = checkout();
+    let (files, conn, spawner) = setup(&dir);
+    let home = dir.path().join("home");
+    fs::create_dir_all(home.join(".config/lspmux")).unwrap();
+    let socket = home.join("lspmux.sock");
+    fs::write(
+        home.join(".config/lspmux/config.toml"),
+        format!("connect = \"{}\"\n", socket.display()),
+    )
+    .unwrap();
+    let lspmux = dir.path().join("bin/lspmux");
+    fs::write(&lspmux, "#!/bin/sh\n").unwrap();
+    use std::os::unix::fs::PermissionsExt as _;
+    fs::set_permissions(&lspmux, fs::Permissions::from_mode(0o755)).unwrap();
+    let file = json!({ "workspace_id": "w1", "path": "src/lib.rs", "start": true });
+    let status = call(&files, &conn, "lsp.status", file.clone())
+        .await
+        .unwrap();
+    assert_eq!(status["state"], "failed");
+    assert_eq!(status["server"], "rust-analyzer");
+    assert_eq!(status["via"], "lspmux");
+    let reason = status["reason"].as_str().unwrap();
+    assert!(reason.starts_with("lspmux is not running"), "{reason}");
+    let at = json!({ "workspace_id": "w1", "path": "src/main.rs", "line": 1, "character": 12 });
+    let refused = call(&files, &conn, "lsp.definition", at).await.unwrap_err();
+    assert!(
+        refused.to_string().contains("lspmux is not running"),
+        "{refused:?}"
+    );
+    assert!(
+        spawner.spawned.lock().unwrap().is_empty(),
+        "never started directly"
+    );
+    // lspmux started: used at once, not after the probe's two minutes.
+    fs::write(&socket, "").unwrap();
+    let status = call(&files, &conn, "lsp.status", file).await.unwrap();
+    assert_eq!(status["via"], "lspmux");
+    assert_ne!(status["state"], "failed");
+    let spawned = spawner.spawned.lock().unwrap().clone();
+    assert_eq!(spawned.len(), 1);
+    assert_eq!(spawned[0].lspmux.as_deref(), lspmux.to_str());
+}
+
+#[test]
+fn the_ssh_probe_reports_a_missing_lspmux_socket() {
+    let script = probe_script(&remote_target("/srv/g", "/srv/g/a.c").unwrap());
+    let home = tempfile::tempdir().unwrap();
+    let config = home.path().join(".config/lspmux");
+    fs::create_dir_all(&config).unwrap();
+    let socket = home.path().join("lspmux.sock");
+    fs::write(
+        config.join("config.toml"),
+        format!("listen = \"{0}\"\nconnect = \"{0}\"\n", socket.display()),
+    )
+    .unwrap();
+    let run = || {
+        let out = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(&script)
+            .env("HOME", home.path())
+            .output()
+            .unwrap();
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let output = run();
+    assert!(output.contains("M\n"), "{output}");
+    assert!(
+        output.contains(&format!("S {}\n", socket.display())),
+        "{output}"
+    );
+    fs::write(&socket, "").unwrap();
+    assert!(!run().contains("S "));
+}
+
+#[test]
+fn a_local_lspmux_is_used_only_while_its_socket_is_there() {
+    let dir = checkout();
+    let root = dir.path().to_str().unwrap().to_owned();
+    let home = dir.path().join("home");
+    fs::create_dir_all(home.join(".config/lspmux")).unwrap();
+    let socket = home.join("lspmux.sock");
+    fs::write(
+        home.join(".config/lspmux/config.toml"),
+        format!("connect = \"{}\"\n", socket.display()),
+    )
+    .unwrap();
+    let env = ProbeEnv {
+        extra_path: Some(format!("{root}/bin")),
+        path: Some(String::new()),
+        home: home.to_str().unwrap().to_owned(),
+    };
+    let target = Target {
+        checkout: root.clone(),
+        file: format!("{root}/src/lib.rs"),
+    };
+    // Not installed.
+    let facts = probe_local(&target, &env);
+    assert_eq!(
+        facts.lspmux_problem.as_deref(),
+        Some("lspmux is configured but not installed")
+    );
+    let lspmux = dir.path().join("bin/lspmux");
+    fs::write(&lspmux, "#!/bin/sh\n").unwrap();
+    use std::os::unix::fs::PermissionsExt as _;
+    fs::set_permissions(&lspmux, fs::Permissions::from_mode(0o755)).unwrap();
+    // Installed, not running.
+    let facts = probe_local(&target, &env);
+    assert_eq!(facts.lspmux, None);
+    assert!(
+        facts
+            .lspmux_problem
+            .as_deref()
+            .is_some_and(|p| p.starts_with("lspmux is not running")),
+        "{facts:?}"
+    );
+    // Running.
+    fs::write(&socket, "").unwrap();
+    let facts = probe_local(&target, &env);
+    assert_eq!(facts.lspmux.as_deref(), lspmux.to_str());
+    assert_eq!(facts.lspmux_problem, None);
 }
 
 #[test]
