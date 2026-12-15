@@ -198,17 +198,30 @@
   padding-inline: 0;
 }
 
-/* Above a page in a frame or the source, which scroll on their own: at
-   most part of the height once opened, so the page under it keeps the
-   rest. Unbounded, a long list took the whole column (it does not shrink,
-   the page's frame does) and was clipped with no way to scroll: on a
-   phone the page was gone. */
+/* Above a page in a frame or the source, which scroll on their own: as
+   tall as its threads up to part of the height, scrolling inside past
+   that, so the page under it keeps the rest. It does not shrink: shrinking
+   goes by each item's own height, and the source's is the whole file's,
+   so a long file squeezed the section to a strip, its threads cut to their
+   head (unbounded, a long list took the whole column instead). Its count
+   stays at its top while its threads scroll. */
 .file-preview-file-content > .file-preview-detached {
-  flex: 0 1 auto;
+  flex: 0 0 auto;
   min-height: 0;
   max-height: 40%;
   overflow: auto;
   overscroll-behavior: contain;
+  padding: 0 12px 8px;
+}
+
+.file-preview-file-content
+  > .file-preview-detached
+  > .file-preview-detached-summary {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding-block: 8px 4px;
+  background: var(--viewer-content-bg);
 }
 
 .file-preview-pdf {
