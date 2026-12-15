@@ -825,11 +825,13 @@ async fn finds_a_codex_session_in_an_account_home() {
 }
 
 /// Herdr's `agent.get` and `pane.process_info`, by method.
+#[cfg(target_os = "linux")]
 struct MakiHerdr {
     agent: Value,
     process_info: Value,
 }
 
+#[cfg(target_os = "linux")]
 impl HerdrCall for MakiHerdr {
     fn call(
         &self,
