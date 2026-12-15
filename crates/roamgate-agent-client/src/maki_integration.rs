@@ -471,12 +471,12 @@ mod tests {
     #[test]
     fn the_directory_is_maki_s_xdg_one() {
         let home = Path::new(HOME);
-        assert_eq!(config_dir(home, None), Path::new("/home/me/.config/maki"));
-        assert_eq!(config_dir(home, Some("/xdg")), Path::new("/xdg/maki"));
-        assert_eq!(
-            config_dir(home, Some("relative")),
-            Path::new("/home/me/.config/maki")
-        );
+        let own = home.join(".config").join("maki");
+        // An absolute directory of this platform's.
+        let xdg = if cfg!(windows) { "C:\\xdg" } else { "/xdg" };
+        assert_eq!(config_dir(home, None), own);
+        assert_eq!(config_dir(home, Some(xdg)), Path::new(xdg).join("maki"));
+        assert_eq!(config_dir(home, Some("relative")), own);
     }
 
     #[test]
@@ -486,9 +486,12 @@ mod tests {
         assert!(!has_server(Some(mine)));
         let added = with_server(Some(mine), home).unwrap().unwrap();
         assert!(added.starts_with(mine.trim_end_matches('\n')));
-        assert!(added.contains(
-            "[mcp.roamgate]\ncommand = [\"/home/me/.cache/roamgate/bin/roamgate-review\", \"mcp\", \"--agent\", \"maki\"]\nenvironment = { ROAMGATE_MCP_RULES = \"1\" }\nalways_load = true\n"
-        ));
+        // The client's path as TOML quotes it (a literal string where it
+        // has a Windows backslash).
+        let client = toml_edit::Value::from(server_command(home)[0].as_str()).to_string();
+        assert!(added.contains(&format!(
+            "[mcp.roamgate]\ncommand = [{client}, \"mcp\", \"--agent\", \"maki\"]\nenvironment = {{ ROAMGATE_MCP_RULES = \"1\" }}\nalways_load = true\n"
+        )));
         assert!(has_server(Some(&added)) && server_current(Some(&added), home));
         assert!(!server_current(Some(&added), Path::new("/home/you")));
         assert_eq!(with_server(Some(&added), home).unwrap(), None);

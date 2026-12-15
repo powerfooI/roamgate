@@ -688,9 +688,11 @@ mod tests {
                 PathBuf::from("/home/u/.local/state/maki/sessions")
             );
         }
+        // An absolute directory of this platform's.
+        let state = Path::new(if cfg!(windows) { "C:\\state" } else { "/state" });
         assert_eq!(
-            maki_sessions_root(&env(home, Some(Path::new("/state")))),
-            PathBuf::from("/state/maki/sessions")
+            maki_sessions_root(&env(home, Some(state))),
+            state.join("maki").join("sessions")
         );
         // A relative XDG directory is ignored, as XDG says.
         let relative = env(home, Some(Path::new("state")));

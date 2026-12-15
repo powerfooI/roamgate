@@ -971,7 +971,9 @@ async fn a_switch_reads_each_subagent_whole_from_its_own_transcript() {
     assert_eq!(lead.id, "toolu_lead");
     assert_eq!(lead.agent_id, agent_id);
     assert_eq!(lead.title, "Lead");
-    assert_eq!(lead.source_path.as_deref(), Some(&*path.to_string_lossy()));
+    // Named as Claude Code names it, with `/` after the session's folder.
+    let named = format!("{}/agent-{agent_id}.jsonl", subagents.to_string_lossy());
+    assert_eq!(lead.source_path.as_deref(), Some(named.as_str()));
     assert_eq!(lead.prompt().as_deref(), Some("Prompt 0"));
     // Whole: every one of its 160 messages, not a page of them.
     let md = lead.transcript_markdown("Claude");
