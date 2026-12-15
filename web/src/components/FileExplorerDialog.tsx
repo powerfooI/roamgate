@@ -47,7 +47,10 @@ import { store, useStoreSelector } from "../store";
 import { copyTextFromUserGesture } from "../terminalClipboard";
 import { useLiveConnectionClient } from "../useReloadOnReconnect";
 import { useInspectorCommands } from "../useInspectorCommands";
-import { setWorkspacePathDragData } from "../workspacePathDrag";
+import {
+  setWorkspaceFileDragData,
+  setWorkspacePathDragData,
+} from "../workspacePathDrag";
 import { checkoutKeyForWorkspace } from "../workspaceResource";
 import {
   revealInFileManager,
@@ -162,6 +165,7 @@ export function FileExplorerPanel({
   onPinFileTab,
   onActiveDiffEntriesChange,
   reviewMarks,
+  onOpenBeside,
 }: {
   open: boolean;
   workspaceId?: string;
@@ -170,6 +174,11 @@ export function FileExplorerPanel({
   activePath?: string;
   previewRequestRef?: React.MutableRefObject<number>;
   keyboardActive?: boolean;
+  /**
+   * Opens a file on the Files view's other side (its split): the entry
+   * menu's Open beside and a middle click.
+   */
+  onOpenBeside?: (entry: FileExplorerEntry) => void;
   onClose: () => void;
   onPreviewChange?: (
     selection: ActiveFilePreviewSelection,
@@ -199,6 +208,7 @@ export function FileExplorerPanel({
         onPinFileTab={onPinFileTab}
         onActiveDiffEntriesChange={onActiveDiffEntriesChange}
         reviewMarks={reviewMarks}
+        onOpenBeside={onOpenBeside}
       />
     </aside>
   );
@@ -211,7 +221,7 @@ type FileExplorerEntryMenuState = {
 };
 
 // Maximum number of directory actions, used to position the actions popup.
-const ENTRY_MENU_ITEM_COUNT = 5;
+const ENTRY_MENU_ITEM_COUNT = 6;
 const ENTRY_MENU_WIDTH = 220;
 const ENTRY_MENU_HEIGHT = ENTRY_MENU_ITEM_COUNT * 34 + 8;
 
@@ -224,9 +234,11 @@ function FileExplorerEntryMenu({
   onDelete,
   onCreateDirectory,
   onRefresh,
+  onOpenBeside,
 }: {
   state: FileExplorerEntryMenuState | null;
   onClose: () => void;
+  onOpenBeside?: (entry: FileExplorerEntry) => void;
   onDownload: (entry: FileExplorerEntry) => void;
   onCopy: (entry: FileExplorerEntry) => void;
   onReveal?: (entry: FileExplorerEntry) => void;
@@ -293,6 +305,9 @@ function FileExplorerEntryMenu({
   const isDirectory = entry?.type === "directory";
   const items: { label: string; action: () => void; danger?: boolean }[] = entry
     ? [
+        ...(!isDirectory && onOpenBeside
+          ? [{ label: "Open beside", action: () => onOpenBeside(entry) }]
+          : []),
         ...(isDirectory && onCreateDirectory
           ? [
               {
@@ -386,12 +401,14 @@ function FileExplorerContent({
   onPinFileTab,
   onActiveDiffEntriesChange,
   reviewMarks,
+  onOpenBeside,
 }: {
   open: boolean;
   workspaceId?: string;
   resourceKey?: string;
   initialDirectory?: string;
   onClose: () => void;
+  onOpenBeside?: (entry: FileExplorerEntry) => void;
   showCloseButton: boolean;
   previewPlacement?: "inline" | "external";
   previewRequestRef?: React.MutableRefObject<number>;
@@ -1681,6 +1698,8 @@ function FileExplorerContent({
       return;
     }
     setWorkspacePathDragData(event.dataTransfer, entryAbsolutePath(entry));
+    if (entry.type !== "directory")
+      setWorkspaceFileDragData(event.dataTransfer, entry.path);
     if (entry.type === "directory" || movingRef.current) return;
     const entries = selectedPaths.has(entry.path)
       ? Object.values(children)
@@ -1927,6 +1946,12 @@ function FileExplorerContent({
             );
             if (!event.shiftKey && !event.metaKey && !event.ctrlKey)
               activateEntry(entry);
+          }}
+          onAuxClick={(event) => {
+            // A middle click: the file on the split's other side.
+            if (event.button !== 1 || isDirectory || !onOpenBeside) return;
+            event.preventDefault();
+            onOpenBeside(entry);
           }}
           onDoubleClick={(event) => {
             if (
@@ -2513,6 +2538,7 @@ function FileExplorerContent({
         onDelete={filesystem ? undefined : setPendingDeleteEntry}
         onCreateDirectory={filesystem ? undefined : setNewFolderDirectory}
         onRefresh={refreshFiles}
+        onOpenBeside={onOpenBeside}
       />
       <TextInputDialog
         open={newFolderDirectory !== null}

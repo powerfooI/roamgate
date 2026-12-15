@@ -23,6 +23,7 @@ import {
   ChevronLeft,
   CodeXml,
   Copy,
+  Columns2,
   Crosshair,
   Download,
   FolderPlus,
@@ -334,7 +335,9 @@ export const PREVIEW_COMMAND_WORDS: readonly string[] = [
  * the comment editors' and the chat's.
  */
 function definePreviewExCommands(deps: CodeMirrorPreviewDeps) {
-  deps.defineExCommands([...PREVIEW_COMMAND_WORDS, ...INSPECTOR_COMMAND_WORDS]);
+  deps.defineExCommands([
+    ...new Set([...PREVIEW_COMMAND_WORDS, ...INSPECTOR_COMMAND_WORDS]),
+  ]);
 }
 
 function loadCodeMirrorPreviewDeps() {
@@ -441,6 +444,7 @@ export function FilePreviewContent({
   onReanchorAnnotations,
   rendered: renderedAtLine = false,
   placeScope,
+  split,
 }: {
   entry: FileExplorerEntry | null;
   preview: FilePreview | null;
@@ -489,6 +493,11 @@ export function FilePreviewContent({
    * (previewPlaces), after another view or workspace and a page reload.
    */
   placeScope?: string;
+  /**
+   * The Files view's split (FileSplitView): its button, and `:only` is the
+   * split's while there are two sides (Review only is then `:zen`).
+   */
+  split?: { open: boolean; onToggle?: () => void; keys?: string };
 }) {
   const connectionClient = useLiveConnectionClient();
   const workspaces = useStoreSelector((state) => state.workspaces);
@@ -804,6 +813,12 @@ export function FilePreviewContent({
       const section = previewSectionRef.current;
       if (!section || section.offsetParent === null) return;
       if (isEditablePreviewTarget(e.target)) return;
+      // Split in two: the side the keys are typed on has them.
+      const side =
+        e.target instanceof Element
+          ? e.target.closest("[data-split-side]")
+          : null;
+      if (side && !side.contains(section)) return;
       if (find) {
         if (renderRichPreview) return;
         e.preventDefault();
@@ -2235,8 +2250,9 @@ export function FilePreviewContent({
     ...(fileShown && onCreateAnnotation
       ? [
           {
-            name: "only",
-            aliases: ["o", "diffonly", "zen"],
+            ...(split?.open
+              ? { name: "zen", aliases: ["o", "diffonly"] }
+              : { name: "only", aliases: ["o", "diffonly", "zen"] }),
             description: "Review only: no chrome, just the file (o)",
             run: () => toggleZen(),
           },
@@ -2499,6 +2515,21 @@ export function FilePreviewContent({
           onClick={() => setWorkspaceDialogOpen(true)}
         >
           <FolderPlus size={13} aria-hidden="true" />
+        </button>
+      ) : null}
+      {split?.onToggle && !zen ? (
+        <button
+          type="button"
+          className="file-preview-refresh"
+          title={`${split.open ? "Close the split" : "Split: this file beside it"} (${
+            split.open ? ":only" : ":vsplit, :split"
+          }${split.keys ? `, ${split.keys}` : ""})`}
+          aria-label={split.open ? "Close the split" : "Split the file view"}
+          aria-pressed={split.open}
+          data-overflow-priority="2"
+          onClick={split.onToggle}
+        >
+          <Columns2 size={13} aria-hidden="true" />
         </button>
       ) : null}
       {onToggleTree ? (

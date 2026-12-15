@@ -60,7 +60,12 @@ export function CommandLine({
             if (!shown.length) return;
             const step = event.shiftKey ? -1 : 1;
             const wild = (line.wild + step + shown.length) % shown.length;
-            setLine({ ...line, wild, text: shown[wild]![0] });
+            const chosen = shown[wild]![0];
+            // The one directory a path can go on in: into it, for the next
+            // Tab to list what it has.
+            if (shown.length === 1 && chosen.endsWith("/"))
+              setLine({ text: chosen, typed: chosen, wild: -1 });
+            else setLine({ ...line, wild, text: chosen });
           }
         }}
       />

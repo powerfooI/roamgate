@@ -1582,6 +1582,33 @@ under **Preferences > Automatic branch updates**.
   loopback clients can open files in the host's Finder/File Explorer.
 - Drag a file into a terminal or the composer to insert its path.
 
+### Split view
+
+The Files view splits in two: two files, or the same file at two places,
+each side with its own file, scroll, cursor, selection and comments.
+
+- Split with the preview's split button, `Ctrl+Alt+\` (`Option+Cmd+\` on a
+  Mac), `:vsplit` (`:vs`, side by side) or `:split` (`:sp`, one above the
+  other); each takes a file (`:vs src/main.rs`, Tab completes its path) and
+  shows the file shown when none is named. The new side takes the focus.
+- Open a file on the other side with **Open beside** in the tree's entry
+  menu, a middle click on it in the tree, or by dragging it onto a side
+  (with one side, onto its far half). A link Ctrl/Cmd-clicked in a file
+  opens on the other side; a plain click opens on its own.
+- The focused side has a line in the accent along its top; `Alt+\`
+  (`Ctrl+\` on a Mac) or `:wincmd` focuses the other side. `:only` (`:on`)
+  keeps the focused side, `:close` (`:clo`) or `:q` closes it, `:swap`
+  exchanges the two files, and the second side's bar has swap, rows /
+  columns and close buttons. While split, Review only is `:zen` (`o`).
+- Drag the divider (or step it with the arrow keys, Home and End;
+  double-click resets it) to share the room; its size, the split's
+  direction and the second side's file are kept for the workspace across
+  reloads.
+- A file with working changes can show them on the first side (its
+  Changes switch) while the second side shows the whole file.
+- On a phone one side shows at a time, with a switch between them above
+  it and a close button for the side shown.
+
 ## Workspace threads
 
 **Threads** (in the tab bar, `Cmd+Option+A`, or **⋮** on a phone) lists the
@@ -1875,7 +1902,18 @@ keys, filtered as you type; `:help WORD` opens the list filtered:
 | `:set vim` / `novim`           | the same                                                                                                                    |
 | `:set wide` / `nowide`         | full width diffs (the review's view menu's **Full width diffs**), or diffs in a centred column of code width (the default)  |
 | `:help` (`WORD`)               | the shortcut list (`?`), filtered by the word                                                                               |
-| `:q` (`:quit`, `:close`)       | Files: closes the file's tab; elsewhere closes the inspector                                                                |
+| `:q` (`:quit`, `:close`)       | Files: closes the file's tab (split: the focused side); elsewhere closes the inspector                                      |
+
+The Files view's split ([Split view](#split-view)):
+
+| Command                   | Does                                                                        |
+| ------------------------- | --------------------------------------------------------------------------- |
+| `:vsplit` (`:vs`, `FILE`) | the file shown, or FILE, on a second side beside it; Tab completes the path |
+| `:split` (`:sp`, `FILE`)  | the same, one side above the other                                          |
+| `:only` (`:on`)           | split: keeps the focused side only                                          |
+| `:close` (`:clo`)         | split: closes the focused side                                              |
+| `:swap`                   | split: exchanges the two sides' files                                       |
+| `:wincmd` (`:winc`)       | split: focuses the other side                                               |
 
 The Files tree, its toolbar's:
 
@@ -1891,7 +1929,7 @@ The Files preview, for the file shown (from the tree too):
 
 | Command                                | Does                                                              |
 | -------------------------------------- | ----------------------------------------------------------------- |
-| `:only` (`:o`, `:zen`)                 | Review only (`o`)                                                 |
+| `:only` (`:o`, `:zen`)                 | Review only (`o`); `:zen` while the view is split                 |
 | `:conversations` (`:threads`, `:conv`) | the Comments panel (`T`)                                          |
 | `:unresolved` (`:openonly`)            | only the unresolved threads, or all again (`gH`)                  |
 | `:next`, `:previous` (`:prev`)         | the next or previous unresolved thread (`gn` / `gN`)              |
@@ -3126,6 +3164,8 @@ and is skipped, with a note, on a browser that does not match.
 | Numbered command menu action                                          | `Option+1…9`              | `Alt+1…9`                               |
 | Workspaces                                                            | `Ctrl+Shift+W`            | `Ctrl+Alt+O`                            |
 | File Explorer (Files panel)                                           | `Option+F`, `Cmd+Shift+E` | `Alt+F`, `Ctrl+Alt+E`                   |
+| Split the Files view / one side again                                 | `Option+Cmd+\`            | `Ctrl+Alt+\`                            |
+| Focus the Files view's other side                                     | `Ctrl+\`                  | `Alt+\`                                 |
 | Diff Viewer                                                           | `Ctrl+Shift+G`            | `Ctrl+Alt+G`                            |
 | Review of this branch (open / close)                                  | `Option+R`                | `Ctrl+Alt+R`                            |
 | Local reviews (the Reviews tab)                                       | `Option+Shift+R`          | `Ctrl+Alt+Shift+R`                      |
