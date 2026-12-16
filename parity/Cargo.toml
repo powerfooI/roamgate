@@ -52,7 +52,7 @@ serde_yaml = "0.9"
 sha2 = "0.10"
 tempfile = "3"
 tokio = { version = "1", features = ["full"] }
-tokio-tungstenite = "0.28"
+tokio-tungstenite = "0.30"
 walkdir = "2"
 zstd = "0.13"
 

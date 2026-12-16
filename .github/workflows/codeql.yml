@@ -3,6 +3,15 @@ name: CodeQL
 on:
   pull_request:
     branches: [main]
+    paths:
+      - "**/*.[jt]s"
+      - "**/*.[jt]sx"
+      - "**/*.[cm][jt]s"
+      - "**/*.html"
+      - "**/package.json"
+      - "bun.lock"
+      - ".github/workflows/**"
+      - ".github/actions/**"
   push:
     branches: [main]
   schedule:
@@ -26,7 +35,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        language: [javascript-typescript, actions, rust]
+        # Rust analysis takes longer than the rest of PR validation combined.
+        # Scan merged changes on main and keep the weekly and manual full scans.
+        language: ${{ fromJSON(github.event_name == 'pull_request' && '["javascript-typescript","actions"]' || '["javascript-typescript","actions","rust"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

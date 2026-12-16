@@ -539,6 +539,9 @@ scripts/prepare-release.test.ts	reads and replaces only [workspace.package]'s ve
 scripts/prepare-release.test.ts	bumps the workspace crate in Cargo.lock, not a registry namesake	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/prepare-release.test.ts	the repository's Cargo files carry the release version	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/prepare-release.test.ts	the Prepare Release workflow commits every file it bumps	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/rust-ci.test.ts	Rust PRs cover transitive users, cycles, nested crates and strict gates	internal:repository tooling	Covers CI test selection and workflow triggers.
+scripts/rust-ci.test.ts	shared inputs and removed crates fall back to the workspace	internal:repository tooling	Covers CI test selection and workflow triggers.
+scripts/rust-ci.test.ts	Linux checks skip unrelated files and full checks still cover all platforms	internal:repository tooling	Covers CI test selection and workflow triggers.
 scripts/security-workflows.test.ts	CodeQL scans source and Actions with only analysis-scoped upload permission	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/security-workflows.test.ts	dependency audit checks the lockfile without installing or suppressing findings	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
 scripts/security-workflows.test.ts	security workflows pin actions and do not retain credentials or ignore failures	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
