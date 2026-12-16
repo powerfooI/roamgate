@@ -41,7 +41,7 @@ export function describeMakiIntegration(state: MakiIntegrationState): string {
   return `Not installed (maki ${state.maki_version ?? "?"})`;
 }
 
-/** Configuration > Integrations: Roamgate's maki integration on this host. */
+/** Preferences > Integrations: Roamgate's maki integration on this host. */
 export function MakiIntegrationSettings() {
   return (
     <HostIntegrationRow

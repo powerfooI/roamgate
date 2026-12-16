@@ -17,7 +17,7 @@ export type HostIntegrationState = {
 };
 
 /**
- * Configuration > Integrations: one integration Roamgate installs on the
+ * Preferences > Integrations: one integration Roamgate installs on the
  * connection's host through `<prefix>.status|install|uninstall` (the AGY
  * plugin, the maki integration).
  */

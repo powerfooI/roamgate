@@ -46,7 +46,7 @@ export function describeAgyPlugin(state: AgyPluginState): string {
   return `Not installed (AGY ${state.agy_version ?? "?"})`;
 }
 
-/** Configuration > Integrations: Roamgate's AGY plugin on this host. */
+/** Preferences > Integrations: Roamgate's AGY plugin on this host. */
 export function AgyPluginSettings() {
   return (
     <HostIntegrationRow
