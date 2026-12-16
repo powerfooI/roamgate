@@ -103,6 +103,8 @@ export function ConfigurationPage({
   const nodeHome = useNodeHome();
   const openAppSettings = appSettingsOpener();
   const [section, setSection] = useState(initialSection);
+  // Asked again on another section while open.
+  useEffect(() => setSection(initialSection), [initialSection]);
   const pageRef = useRef<HTMLDivElement>(null);
   const connection = useStoreSelector((state) =>
     state.connections.find((c) => c.id === state.activeConnectionId),
