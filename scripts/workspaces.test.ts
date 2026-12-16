@@ -57,8 +57,14 @@ test("CI keeps the complete non-browser validation gate", () => {
   const workflow = Bun.YAML.parse(
     readFileSync(new URL(".github/workflows/ci.yml", root), "utf8"),
   ) as {
+    on: { pull_request: { "paths-ignore": string[] } };
     jobs: Record<string, { if?: string; steps: { run?: string }[] }>;
   };
+  expect(workflow.on.pull_request["paths-ignore"]).toEqual([
+    "crates/**/*.rs",
+    "parity/**/*.rs",
+    "xtask/**/*.rs",
+  ]);
   const requireRoot = createRequire(new URL("package.json", root));
   const { scripts } = requireRoot("./package.json");
   expect(scripts.test).toBe("bun test");
@@ -67,16 +73,7 @@ test("CI keeps the complete non-browser validation gate", () => {
     "bun check -p tsconfig.json && bun check -p web/tsconfig.json && bun check -p server/tsconfig.json",
   );
   expect(scripts["test:browser"]).toBeUndefined();
-  expect(Object.keys(workflow.jobs)).toEqual(["validate", "windows-scripts"]);
-  // The Windows job runs the installer tests the Linux gate skips.
-  expect(
-    workflow.jobs["windows-scripts"].steps.flatMap((step) =>
-      step.run ? [step.run] : [],
-    ),
-  ).toEqual([
-    "bun install --frozen-lockfile",
-    "bun test scripts/install-plugin.windows.test.ts scripts/install-roamgate.windows.test.ts",
-  ]);
+  expect(Object.keys(workflow.jobs)).toEqual(["validate"]);
   expect(workflow.jobs.validate.if).toBeUndefined();
   expect(
     workflow.jobs.validate.steps.flatMap((step) =>

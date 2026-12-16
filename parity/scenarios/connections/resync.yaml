@@ -6,18 +6,30 @@ description: >
   pushes session.resync_required with the connection and its generation;
   the page reads the session again, and its calls go to that generation.
 server:
-  herdr:
-    workspaces: [{ workspace_id: w1, label: work }]
+  herdrs:
+    work:
+      workspaces: [{ workspace_id: w1, label: work }]
 steps:
   - login: {}
   - connect: {}
+  # The default connection may have subscribed before the browser joined.
+  # Start a fresh connection only after the browser has received its hello.
+  - call: connections.create
+    params:
+      profile:
+        id: work
+        label: Work
+        type: local
+        control_socket_path: "${HERDR_work_CONTROL}"
+        client_socket_path: "${HERDR_work_CLIENT}"
+        auto_connect: true
+    reply: { id: work, state: ready, generation: 1 }
   - expect_push: "event:session.resync_required"
-    message: { connection_id: legacy-default, connection_generation: 1 }
+    message: { connection_id: work, connection_generation: 1 }
   - call: connections.list
     reply:
-      connections:
-        { $contains: [{ id: legacy-default, state: ready, generation: 1 }] }
+      connections: { $contains: [{ id: work, state: ready, generation: 1 }] }
   - call: workspace.list
-    connection_id: legacy-default
+    connection_id: work
     connection_generation: 1
     reply: { workspaces: [{ workspace_id: w1 }] }
