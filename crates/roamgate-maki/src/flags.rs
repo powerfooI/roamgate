@@ -98,9 +98,9 @@ mod tests {
     fn a_tui_keeps_its_model_permissions_and_loading_flags_only() {
         assert_eq!(
             kept_flags(&words(
-                "-m igalia/kimi-k3 -s abc --yolo --no-jit -c --allowed-tools read,grep fix it"
+                "-m team/kimi-k3 -s abc --yolo --no-jit -c --allowed-tools read,grep fix it"
             )),
-            words("-m igalia/kimi-k3 --yolo --no-jit --allowed-tools read,grep")
+            words("-m team/kimi-k3 --yolo --no-jit --allowed-tools read,grep")
         );
         assert_eq!(
             kept_flags(&words("--model=a/b --print --verbose")),
@@ -114,9 +114,9 @@ mod tests {
     fn the_headless_run_puts_global_flags_before_acp_and_the_rest_after() {
         assert_eq!(
             headless_args(&words(
-                "-m igalia/kimi-k3 --dangerously-skip-permissions --no-jit --allowedTools read"
+                "-m team/kimi-k3 --dangerously-skip-permissions --no-jit --allowedTools read"
             )),
-            words("--no-jit --allowedTools read acp -m igalia/kimi-k3 --yolo")
+            words("--no-jit --allowedTools read acp -m team/kimi-k3 --yolo")
         );
         assert_eq!(headless_args(&[]), words("acp"));
     }

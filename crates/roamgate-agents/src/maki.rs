@@ -666,7 +666,7 @@ mod tests {
         std::fs::write(
             &path,
             format!(
-                "{{\"t\":\"header\",\"v\":2,\"id\":\"{id}\",\"model\":\"igalia/kimi-k3\",\"cwd\":\"{cwd}\",\"created_at\":1797009301}}\n"
+                "{{\"t\":\"header\",\"v\":2,\"id\":\"{id}\",\"model\":\"team/kimi-k3\",\"cwd\":\"{cwd}\",\"created_at\":1797009301}}\n"
             ),
         )
         .unwrap();
@@ -709,7 +709,7 @@ mod tests {
         let found = find_maki_session_by_id("ChvKEvuSHHGgTLWM5Ku7w", dir.path()).unwrap();
         assert_eq!(found.cwd, "/work");
         assert_eq!(found.file.created_at_ms, Some(1_797_009_301_000.0));
-        assert_eq!(found.file.model_name.as_deref(), Some("igalia/kimi-k3"));
+        assert_eq!(found.file.model_name.as_deref(), Some("team/kimi-k3"));
         assert!(find_maki_session_by_id("../x", dir.path()).is_none());
         assert!(find_maki_session_by_id("missing", dir.path()).is_none());
     }

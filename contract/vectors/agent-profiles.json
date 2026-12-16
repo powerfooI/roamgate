@@ -1641,7 +1641,7 @@
             {
               "name": "Kimi",
               "agent": "maki",
-              "model": "igalia/kimi-k3"
+              "model": "team/kimi-k3"
             }
           ],
           "result": null
@@ -1652,7 +1652,7 @@
             {
               "name": "Kimi",
               "agent": "maki",
-              "model": "igalia/kimi k3"
+              "model": "team/kimi k3"
             }
           ],
           "result": "Kimi: the model is one word, provider/model"
@@ -1689,7 +1689,7 @@
                 {
                   "name": " Kimi ",
                   "agent": "maki",
-                  "model": " igalia/kimi-k3 "
+                  "model": " team/kimi-k3 "
                 }
               ],
               "default": "Claude"
@@ -1700,7 +1700,7 @@
               {
                 "name": "Kimi",
                 "agent": "maki",
-                "model": "igalia/kimi-k3"
+                "model": "team/kimi-k3"
               }
             ],
             "default": "Claude",
@@ -1713,7 +1713,7 @@
             {
               "name": "Kimi",
               "agent": "maki",
-              "model": "igalia/kimi-k3"
+              "model": "team/kimi-k3"
             }
           ],
           "result": false
@@ -1724,7 +1724,7 @@
             {
               "name": "Kimi",
               "agent": "maki",
-              "model": "igalia/kimi-k3"
+              "model": "team/kimi-k3"
             }
           ],
           "result": {
@@ -1733,7 +1733,7 @@
             "builtin": false,
             "env": [],
             "unset": [],
-            "model": "igalia/kimi-k3"
+            "model": "team/kimi-k3"
           }
         }
       ]

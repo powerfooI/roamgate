@@ -808,7 +808,7 @@ async fn a_maki_launch_profile_types_maki_on_its_model() {
     {
         let mut settings = host.settings.lock().unwrap();
         let list = settings["profiles"]["list"].as_array_mut().unwrap();
-        list.push(json!({"name": "Kimi", "agent": "maki", "model": "igalia/kimi-k3"}));
+        list.push(json!({"name": "Kimi", "agent": "maki", "model": "team/kimi-k3"}));
     }
     let store = store_with(None);
     let reply = call(
@@ -821,9 +821,6 @@ async fn a_maki_launch_profile_types_maki_on_its_model() {
     .unwrap();
     assert_eq!(reply["profile"], "Kimi");
     let launches = host.launches.lock().unwrap();
-    assert_eq!(
-        launches[0].1.argv,
-        vec!["maki", "--model", "igalia/kimi-k3"]
-    );
+    assert_eq!(launches[0].1.argv, vec!["maki", "--model", "team/kimi-k3"]);
     assert_eq!(launches[0].1.agent, "maki");
 }

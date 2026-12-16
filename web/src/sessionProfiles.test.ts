@@ -123,7 +123,7 @@ describe("session profiles", () => {
             builtin: false,
             env: [],
             unset: [],
-            model: "igalia/kimi-k3",
+            model: "team/kimi-k3",
           },
         ],
         default: "Claude",
@@ -134,7 +134,7 @@ describe("session profiles", () => {
       {
         name: "Kimi",
         agent: "maki",
-        model: "igalia/kimi-k3",
+        model: "team/kimi-k3",
         env: [],
         unset: [],
       },

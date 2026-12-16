@@ -20,12 +20,12 @@
     "file": {
       "path": "$ROOT/state/maki/sessions/ChvKEvuSHHGgTLWM5Ku7w.jsonl",
       "mtimeMs": "{{file-stat}}",
-      "size": 943,
+      "size": 941,
       "identity": "{{file-stat}}",
       "changeToken": "{{file-stat}}",
       "sessionId": "ChvKEvuSHHGgTLWM5Ku7w",
       "createdAtMs": 1767225600000,
-      "modelName": "igalia/kimi-k3"
+      "modelName": "team/kimi-k3"
     },
     "messages": [
       {

@@ -106,7 +106,7 @@ async fn a_maki_profile_s_models_are_what_its_program_lists() {
     let run: ModelRun = Arc::new(move |program, args, env, _unset, _| {
         record.lock().unwrap().push((program, args, env));
         Box::pin(async {
-            Ok("igalia/kimi-k3\nigalia/glm-5p3\nigalia/qwen3-embedding-8b\n\u{1b}[31mnoise\nigalia/kimi-k3\n".to_owned())
+            Ok("team/kimi-k3\nteam/glm-5p3\nteam/qwen3-embedding-8b\n\u{1b}[31mnoise\nteam/kimi-k3\n".to_owned())
         })
     });
     let discover = ModelDiscovery::new(ModelDiscoveryOptions {
@@ -117,11 +117,11 @@ async fn a_maki_profile_s_models_are_what_its_program_lists() {
         home: PathBuf::from("/nonexistent-home"),
     });
     let profile = json!({"name": "Kimi", "agent": "maki", "command": "/opt/maki",
-                         "env": {"MAKI_X": "1"}, "model": "igalia/old"});
+                         "env": {"MAKI_X": "1"}, "model": "team/old"});
     assert_eq!(
         discover.models(&profile, false).await,
-        json!({"models": ["igalia/kimi-k3", "igalia/glm-5p3"], "source": "maki",
-               "fetched_at": 7, "missing": [{"slot": "model", "model": "igalia/old"}]})
+        json!({"models": ["team/kimi-k3", "team/glm-5p3"], "source": "maki",
+               "fetched_at": 7, "missing": [{"slot": "model", "model": "team/old"}]})
     );
     let ran = seen.lock().unwrap().clone();
     assert_eq!(ran[0].0, "/opt/maki");

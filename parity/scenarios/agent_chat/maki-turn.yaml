@@ -26,16 +26,16 @@ server:
       p1:
         {
           program: maki,
-          args: [-m, igalia/kimi-k3, --no-jit],
-          screen: " [BUILD] igalia/kimi-k3\n",
+          args: [-m, team/kimi-k3, --no-jit],
+          screen: " [BUILD] team/kimi-k3\n",
         }
   files:
     "${ROOT}/work/.keep": ""
   fakes:
     maki:
       tui_session: ChvTuiSession000000001
-      model: igalia/kimi-k3
-      models: [igalia/kimi-k3, igalia/glm-5p2]
+      model: team/kimi-k3
+      models: [team/kimi-k3, team/glm-5p2]
       modes: [build, plan]
       turns:
         - - {
@@ -230,7 +230,7 @@ steps:
             subtype: success,
             is_error: false,
             interrupted: false,
-            text: "Checking. Build green on igalia/kimi-k3.",
+            text: "Checking. Build green on team/kimi-k3.",
           },
       }
   - expect_push: "event:agent_chat.status"
@@ -243,16 +243,16 @@ steps:
       {
         models:
           [
-            { value: igalia/kimi-k3, label: igalia/kimi-k3 },
-            { value: igalia/glm-5p2, label: igalia/glm-5p2 },
+            { value: team/kimi-k3, label: team/kimi-k3 },
+            { value: team/glm-5p2, label: team/glm-5p2 },
           ],
-        current: igalia/kimi-k3,
+        current: team/kimi-k3,
         source: agent,
       }
   - call: agent_chat.model
-    params: { pane_id: p1, model: igalia/glm-5p2 }
+    params: { pane_id: p1, model: team/glm-5p2 }
     within_ms: 20000
-    reply: { ok: true, model: igalia/glm-5p2 }
+    reply: { ok: true, model: team/glm-5p2 }
   # Stop cancels the turn.
   - call: agent_chat.send
     params: { pane_id: p1, text: keep going, uuid: u-2 }
@@ -279,15 +279,11 @@ steps:
     within_ms: 30000
     reply: { ok: true, owner: terminal, session_id: ChvTuiSession000000001 }
   - fake_calls:
-      {
-        program: maki,
-        argv_match: "^--no-jit acp -m igalia/kimi-k3$",
-        count: 1,
-      }
+      { program: maki, argv_match: "^--no-jit acp -m team/kimi-k3$", count: 1 }
   - fake_calls:
       {
         program: maki,
-        argv_match: "^-m igalia/kimi-k3 --no-jit -s ChvTuiSession000000001$",
+        argv_match: "^-m team/kimi-k3 --no-jit -s ChvTuiSession000000001$",
         count: 1,
         within_ms: 10000,
       }

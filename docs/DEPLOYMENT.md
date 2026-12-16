@@ -1002,7 +1002,7 @@ or under `profiles` in `settings.json`:
   names another program (default: the agent's own, `claude`, `codex`,
   `agy` or `maki`); `unset` lists variables to remove.
 - A `maki` profile names its `model`, `provider/model` as maki's
-  `--model` takes it (`"model": "igalia/kimi-k3"`): maki runs on its
+  `--model` takes it (`"model": "team/kimi-k3"`): maki runs on its
   providers' keys (`providers.toml`, `maki auth`), so its profile is the
   model it starts on, and it has no accounts. The settings list what
   `maki --no-plugins models` lists as its choices.

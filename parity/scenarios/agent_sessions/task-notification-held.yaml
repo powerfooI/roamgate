@@ -27,15 +27,15 @@ server:
       p1:
         {
           program: maki,
-          args: [-m, igalia/kimi-k3],
-          screen: " [BUILD] igalia/kimi-k3\n",
+          args: [-m, team/kimi-k3],
+          screen: " [BUILD] team/kimi-k3\n",
         }
   files:
     "${ROOT}/work/.keep": ""
   fakes:
     maki:
       tui_session: ChvTuiSession000000003
-      model: igalia/kimi-k3
+      model: team/kimi-k3
       modes: [build, plan]
       turns: []
 steps:

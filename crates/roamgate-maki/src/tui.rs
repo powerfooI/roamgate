@@ -192,7 +192,7 @@ mod tests {
         let tui = process(&[
             "/usr/local/bin/maki",
             "-m",
-            "igalia/kimi-k3",
+            "team/kimi-k3",
             "-s",
             "abc",
             "--yolo",
@@ -200,7 +200,7 @@ mod tests {
         assert!(MakiTerminalDriver.is_agent_process(&tui));
         assert_eq!(
             MakiTerminalDriver.kept_flags(&tui),
-            ["-m", "igalia/kimi-k3", "--yolo"]
+            ["-m", "team/kimi-k3", "--yolo"]
         );
         for headless in [
             &["maki", "acp"][..],
@@ -271,7 +271,7 @@ mod tests {
         );
         assert!(
             MakiTerminalDriver
-                .readiness(" ⠋ [BUILD] igalia/kimi-k3")
+                .readiness(" ⠋ [BUILD] team/kimi-k3")
                 .refusal
                 .is_none()
         );

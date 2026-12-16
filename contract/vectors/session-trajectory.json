@@ -2533,14 +2533,14 @@
               "size": 100,
               "sessionId": "ChvKEvuSHHGgTLWM5Ku7w",
               "createdAtMs": 1783382400000,
-              "modelName": "igalia/kimi-k3"
+              "modelName": "team/kimi-k3"
             },
             [
               {
                 "t": "header",
                 "v": 2,
                 "id": "ChvKEvuSHHGgTLWM5Ku7w",
-                "model": "igalia/kimi-k3",
+                "model": "team/kimi-k3",
                 "cwd": "/work",
                 "created_at": 1783382400
               },
@@ -2674,7 +2674,7 @@
             "agent": {
               "name": "maki",
               "version": "unknown",
-              "model_name": "igalia/kimi-k3"
+              "model_name": "team/kimi-k3"
             },
             "steps": [
               {
@@ -2702,7 +2702,7 @@
                 ],
                 "extra": {
                   "record_type": "assistant",
-                  "model": "igalia/kimi-k3"
+                  "model": "team/kimi-k3"
                 },
                 "step_id": 2
               },
@@ -2738,7 +2738,7 @@
                 ],
                 "extra": {
                   "record_type": "assistant",
-                  "model": "igalia/kimi-k3"
+                  "model": "team/kimi-k3"
                 },
                 "step_id": 4
               },
@@ -2760,7 +2760,7 @@
                 "message": "Done.",
                 "extra": {
                   "record_type": "assistant",
-                  "model": "igalia/kimi-k3"
+                  "model": "team/kimi-k3"
                 },
                 "step_id": 6
               }
