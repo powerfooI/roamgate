@@ -23,6 +23,19 @@ type ScannedRepo = WorkspaceRepo & {
 const LAST_KEY = "roamgate.review.last";
 
 /**
+ * A review Option+R no longer goes back to (its folder gone): forgotten as
+ * the last one shown in any workspace.
+ */
+export function forgetLastReview(sessionId: string): void {
+  const last = readReviewMemory(LAST_KEY);
+  const kept = Object.fromEntries(
+    Object.entries(last).filter(([, id]) => id !== sessionId),
+  );
+  if (Object.keys(kept).length !== Object.keys(last).length)
+    writeReviewMemory(LAST_KEY, kept);
+}
+
+/**
  * Option+R, or a repository picked in the review: the workspace's review of
  * that repository, or a new one, with the workspace's agent attached: your
  * comments are typed into its pane as you write them. Without a repository it is the one of

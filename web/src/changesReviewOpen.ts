@@ -42,6 +42,11 @@ export type ChangesReviewChoice =
       sessionId: string;
       home: "chat" | "files" | "reviews";
       reason: string;
+      /**
+       * Its folder is no longer a repository (a worktree removed): not
+       * shown, nor picked again by the toggle.
+       */
+      gone?: true;
     };
 
 /** Where a picked review shows: Changes' scope, or its own home. */
@@ -142,6 +147,22 @@ export async function changesReviewChoice({
         : changed(mode, root),
     );
   }
+  // Its folder is scanned too: a review whose folder is no longer a
+  // repository (a worktree removed since) is not drawn over Changes, which
+  // could only say its folder is not a repository. Its threads stay in
+  // Reviews. (An empty scan says nothing: none was possible.)
+  if (
+    target.kind !== "mr" &&
+    scanned.length > 0 &&
+    !scanned.some((repo) => sameRoot(repo.root, session.root))
+  )
+    return {
+      kind: "home",
+      sessionId: session.id,
+      home: "reviews",
+      reason: `${session.title}: its folder is gone (${session.root}). Its threads stay in Reviews.`,
+      gone: true,
+    };
   const repos = workspaceRepos(scanned, sessions, session);
   // Found in the workspace, not only listed for being this review's: the
   // review's root is scanned too, so a repository is the workspace's when
@@ -169,9 +190,12 @@ export async function changesReviewChoice({
           root: session.root,
           elsewhere: true,
         };
-  // Several repositories: the one shown last, as it was left.
+  // Several repositories: the one shown last, as it was left. Not for a
+  // review that is its own scope (a compare, a range of other ends, a
+  // step's): left as it was, Changes would show the checkout's branch, not
+  // the review asked for.
   if (
-    target.kind !== "mr" &&
+    !ownsScope(target) &&
     repos.length > 1 &&
     lastRoot !== undefined &&
     (lastRoot === "" || held(lastRoot))
@@ -204,6 +228,19 @@ export async function changesReviewChoice({
  */
 export const SCAN_WAIT_MS = 300;
 
+/**
+ * A review shown as the review itself, never as one of Changes' own
+ * scopes: a merge request's, a step's, a range of other ends than the
+ * checkout's head, two versions compared (a tree against a tree, with no
+ * commit between them).
+ */
+function ownsScope(target: ReviewHead["session"]["target"]): boolean {
+  if (target.kind === "worktree") return false;
+  if (target.kind === "range")
+    return !!target.compare || target.head !== "HEAD";
+  return true;
+}
+
 /** A range's review in its own checkout's Changes: the scope that shows it. */
 async function ownScope(
   sessionId: string,
@@ -219,9 +256,7 @@ async function ownScope(
     review: sessionId,
     root,
   };
-  if (target.kind === "mr") return review;
-  if (target.kind !== "range" || target.compare || target.head !== "HEAD")
-    return review;
+  if (ownsScope(target)) return review;
   // Nothing beyond the base (the default branch itself, say): the
   // uncommitted work, else the review with the branch's history.
   if ((await changed("branch-main")) !== false)
