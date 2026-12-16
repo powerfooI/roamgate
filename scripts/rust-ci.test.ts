@@ -79,15 +79,13 @@ test("Linux checks skip unrelated files and full checks still cover all platform
         "utf8",
       ),
     );
-  const rust = read("rust") as {
+  const rust = read("rust-linux") as {
     on: {
       pull_request: { paths: string[] };
       push: { paths: string[] };
-      schedule: { cron: string }[];
     };
     jobs: {
       linux: { steps: { uses?: string; with?: Record<string, string> }[] };
-      checks: { uses: string };
     };
   };
   const paths = rust.on.pull_request.paths.map((glob) => new Bun.Glob(glob));
@@ -104,7 +102,12 @@ test("Linux checks skip unrelated files and full checks still cover all platform
     expect(triggers(path)).toBe(true);
   }
   expect(rust.on.push.paths).toEqual(rust.on.pull_request.paths);
-  expect(rust.on.schedule).toHaveLength(1);
+  const full = read("rust") as {
+    on: { schedule: { cron: string }[] };
+    jobs: { checks: { uses: string } };
+  };
+  expect(full.on.schedule).toHaveLength(1);
+  expect(full.on).not.toHaveProperty("pull_request");
   const cache = rust.jobs.linux.steps.find((step) =>
     step.uses?.startsWith("Swatinem/rust-cache@"),
   );
@@ -112,7 +115,7 @@ test("Linux checks skip unrelated files and full checks still cover all platform
     "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}",
   );
   expect(read("release")).toMatchObject({
-    jobs: { checks: { uses: rust.jobs.checks.uses } },
+    jobs: { checks: { uses: full.jobs.checks.uses } },
   });
   expect(read("rust-checks")).toMatchObject({
     jobs: {

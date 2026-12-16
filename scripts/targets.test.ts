@@ -104,7 +104,12 @@ test("the installers name targets.toml's platforms", () => {
 });
 
 test("the Rust workflows take their matrix from targets.toml and pin their actions", () => {
-  for (const file of ["rust.yml", "rust-checks.yml", "rust-target.yml"]) {
+  for (const file of [
+    "rust.yml",
+    "rust-linux.yml",
+    "rust-checks.yml",
+    "rust-target.yml",
+  ]) {
     checkRustWorkflow(file);
   }
 });
@@ -146,7 +151,8 @@ function checkRustWorkflow(file: string) {
       if (step.uses.startsWith("actions/checkout@")) {
         // Always start from the workflow commit. Only the release helper
         // may select a different commit after it verifies the tag and SHA.
-        const reusable = file !== "rust.yml";
+        const reusable =
+          file === "rust-checks.yml" || file === "rust-target.yml";
         expect(step.with).toEqual({
           "persist-credentials": false,
           ...(reusable
