@@ -1630,8 +1630,8 @@ export function MrReviewsPanel({
   onKeyFirst?: (event: KeyboardEvent) => boolean;
   /** The Work board: an item to open on (a notification's link). */
   initialWorkItem?: string;
-  /** The Work board: a session's items, or its add form started. */
-  initialWork?: Pick<WorkOpen, "owner" | "add">;
+  /** The Work board: a session's items, its add form started, or a project. */
+  initialWork?: Pick<WorkOpen, "owner" | "add" | "project">;
   /** A request to open at once (the command menu). */
   initialOpen?: string;
   /** The request to show selected (from a review: the one shown). */
@@ -1917,6 +1917,7 @@ export function MrReviewsPanel({
     ...(initialWorkItem ? { initialItem: initialWorkItem } : {}),
     ...(initialWork?.owner ? { initialOwner: initialWork.owner } : {}),
     ...(initialWork?.add ? { initialAdd: initialWork.add } : {}),
+    ...(initialWork?.project ? { initialProject: initialWork.project } : {}),
     efforts: inbox?.efforts,
     requests: inbox?.entries,
     // An item's effort link: the inbox mode's view of that effort.

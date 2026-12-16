@@ -133,6 +133,10 @@ if (
   let addUnread = false;
   /** While set, the next add fails with these words. */
   let addFails: string | null = null;
+  /** Where the sessions run, as `session_target` answers, by address. */
+  let sessionTargets: Record<string, unknown> = {};
+  /** The page's connections, when a test says (the real store's else). */
+  let pageConnections: { id: string; generation: number }[] | null = null;
   const workModule = await import("../work");
   mock.module("../work", () => ({
     ...workModule,
@@ -198,6 +202,8 @@ if (
           },
         };
       }
+      if (method === "session_target")
+        return { target: sessionTargets[String(params.session)] ?? null };
       if (method === "place") return placeAnswer;
       if (method !== "add") return {};
       if (addFails) {
@@ -250,6 +256,7 @@ if (
               ...target.get(),
               activeConnectionId: workspace?.connectionId ?? "desktop",
               workspaces: pageWorkspaces(),
+              ...(pageConnections ? { connections: pageConnections } : {}),
             })
           : Reflect.get(target, key),
     }),
@@ -1500,6 +1507,130 @@ if (
     } finally {
       await view.unmount();
       workspace = before;
+    }
+  });
+
+  test("a project picked shows its coordinator's pane behind the board, which stays on the project; none, gone or offline: the board alone", async () => {
+    localStorage.clear();
+    sessionStorage.clear();
+    const { TASK_NOTIFICATION_ACTIVATE_EVENT } = await import(
+      "../taskNotifications"
+    );
+    const { WORK_FOLLOW_EVENT } = await import("../workOpen");
+    const activated: unknown[] = [];
+    const followed: unknown[] = [];
+    const onActivate = (event: Event) =>
+      activated.push((event as CustomEvent).detail);
+    const onFollow = (event: Event) =>
+      followed.push((event as CustomEvent).detail);
+    window.addEventListener(TASK_NOTIFICATION_ACTIVATE_EVENT, onActivate);
+    window.addEventListener(WORK_FOLLOW_EVENT, onFollow);
+    const coordinator = {
+      connectionId: "desktop",
+      runtimeGeneration: 1,
+      workspaceId: "w1",
+      paneId: "w32:p1",
+    };
+    const before = workspace;
+    // A roamgate workspace: gst2's coordinator is elsewhere.
+    workspace = {
+      connectionId: "desktop",
+      workspaceId: "w5",
+      label: "roamgate",
+      checkoutPath: "/home/me/misc/roamgate",
+      repoRoot: null,
+      panes: [{ pane_id: "w5:p1" }],
+    };
+    pageConnections = [{ id: "desktop", generation: 1 }];
+    sessionTargets = { "desktop/w32:p1": coordinator };
+    const targetCalls = () =>
+      calls.filter(([method]) => method === "session_target").length;
+    const view = await mount();
+    try {
+      await pastOpening();
+      expect(view.text(".work-scope-name")).toBe("roamgate");
+      // Enter on gst2: its coordinator's workspace and pane are shown,
+      // the board staying open on gst2 there.
+      await pickProject(view.panel, "gst2");
+      await settle();
+      expect(view.text(".work-scope-name")).toBe("gst2");
+      expect(followed).toEqual([
+        { connectionId: "desktop", workspaceId: "w1", project: "gst2" },
+      ]);
+      expect(activated).toEqual([coordinator]);
+      expect(view.closed()).toBe(0);
+      // This workspace keeps its own project; gst2 is the last chosen.
+      const memory = JSON.parse(
+        localStorage.getItem("roamgate.work.scope") ?? "{}",
+      );
+      expect(memory.last).toBe("gst2");
+      expect(Object.values(memory.byWorkspace ?? {})).not.toContain("gst2");
+      // Every project, or one with no coordinator: the board alone.
+      const asked = targetCalls();
+      await pickProject(view.panel, "All projects");
+      expect(view.text(".work-scope-name")).toBe("All projects");
+      await openProjects(view.panel);
+      const row = [
+        ...document.querySelectorAll<HTMLElement>(
+          ".work-project-picker [cmdk-item]",
+        ),
+      ].find(
+        (each) =>
+          each.querySelector(".command-item-title")?.textContent === "roamgate",
+      );
+      await view.click(row ?? null);
+      expect(projectInput()).toBeNull();
+      expect(view.text(".work-scope-name")).toBe("roamgate");
+      expect(targetCalls()).toBe(asked);
+      expect(activated).toHaveLength(1);
+      // Its coordinator gone: the board, and a quiet note.
+      sessionTargets = {};
+      await pickProject(view.panel, "gst2");
+      await settle();
+      expect(view.text(".work-scope-name")).toBe("gst2");
+      expect(view.text(".work-notice")).toContain("not reachable");
+      expect(activated).toHaveLength(1);
+      // Its server offline (not among the page's connections): the same.
+      sessionTargets = {
+        "desktop/w32:p1": { ...coordinator, connectionId: "mac" },
+      };
+      await pickProject(view.panel, "roamgate");
+      expect(view.text(".work-notice")).toBeNull();
+      await pickProject(view.panel, "gst2");
+      await settle();
+      expect(view.text(".work-notice")).toContain("not reachable");
+      expect(activated).toHaveLength(1);
+      expect(followed).toHaveLength(1);
+    } finally {
+      await view.unmount();
+    }
+    // In the coordinator's own workspace: its pane shown, no workspace to
+    // follow to.
+    workspace = gst2Workspace;
+    sessionTargets = { "desktop/w32:p1": coordinator };
+    const own = await mount();
+    try {
+      await pastOpening();
+      await pickProject(own.panel, "roamgate");
+      await pickProject(own.panel, "gst2");
+      await settle();
+      expect(activated).toEqual([coordinator, coordinator]);
+      expect(followed).toHaveLength(1);
+    } finally {
+      await own.unmount();
+    }
+    // Arrived in the coordinator's workspace: the project picked shows,
+    // whatever that workspace's own.
+    const arrived = await mount({ initialWork: { project: "roamgate" } });
+    try {
+      expect(arrived.text(".work-scope-name")).toBe("roamgate");
+    } finally {
+      await arrived.unmount();
+      window.removeEventListener(TASK_NOTIFICATION_ACTIVATE_EVENT, onActivate);
+      window.removeEventListener(WORK_FOLLOW_EVENT, onFollow);
+      workspace = before;
+      pageConnections = null;
+      sessionTargets = {};
     }
   });
 

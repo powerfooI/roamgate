@@ -26,7 +26,7 @@ if (
   );
   spyOn(bridge, "onWork").mockImplementation(() => () => {});
   spyOn(bridge, "onStatus").mockImplementation(() => () => {});
-  const { openWork } = await import("./workOpen");
+  const { followWorkBoard, openWork } = await import("./workOpen");
   const { pendingBoardOpen } = await import("./mrReviewsOpen");
 
   test("collapsing Views keeps the inspector open and the workspace list available", async () => {
@@ -131,6 +131,43 @@ if (
       await React.act(async () => app.inspectorProps().onStepAside?.());
       await app.settle(50);
       expect(app.inspector()?.open).toBe(false);
+    } finally {
+      await app.unmount();
+    }
+  });
+
+  test("a project picked on the Work board keeps its Work tab, on that project, in its coordinator's workspace, which a plain switch would put away", async () => {
+    const app = await mountAppWithReviews({ reviews: [] });
+    try {
+      await app.settle(50);
+      const showWork = async () => {
+        if (app.inspector()?.open && app.inspector()?.view === "work") return;
+        await app.key({ key: "w", code: "KeyW", altKey: true });
+        await app.settle(50);
+      };
+      await showWork();
+      expect(app.inspector()).toMatchObject({ open: true, view: "work" });
+      // A plain switch to a workspace that never showed it: put away.
+      await app.focusWorkspace("w2");
+      await app.settle(50);
+      expect(app.inspector()?.open).toBe(false);
+      await app.focusWorkspace("w1");
+      await app.settle(50);
+      await showWork();
+      expect(app.inspector()?.scope.workspaceId).toBe("w1");
+      // The board asks to follow to w2 (gim's coordinator's) and shows it.
+      await React.act(async () =>
+        followWorkBoard({
+          connectionId: "local",
+          workspaceId: "w2",
+          project: "gim",
+        }),
+      );
+      await app.focusWorkspace("w2");
+      await app.settle(50);
+      expect(app.inspector()).toMatchObject({ open: true, view: "work" });
+      expect(app.inspector()?.scope.workspaceId).toBe("w2");
+      expect(pendingBoardOpen()?.project).toBe("gim");
     } finally {
       await app.unmount();
     }
