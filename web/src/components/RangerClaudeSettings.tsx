@@ -68,12 +68,10 @@ export function remoteControlStatus(
   }
 }
 
-/** Ranger's Claude Code account and the Claude app, in Ranger's settings. */
+/** Ranger's Claude Code account and the Claude app, in Ranger's preferences. */
 export function RangerClaudeSettings({
-  mobile,
   remote,
 }: {
-  mobile: boolean;
   remote?: AssistantRemoteControl;
 }) {
   const [settings, setSettings] = useState<RangerSettings | null>(null);
@@ -140,7 +138,7 @@ export function RangerClaudeSettings({
           placeholder={settings ? "Your own sign-in" : "Loading..."}
           searchPlaceholder="Search accounts"
           emptyText="No accounts found"
-          contentClassName={`assistant-settings-select${mobile ? " is-mobile" : ""}`}
+          contentClassName="assistant-settings-select"
           disabled={!settings || saving}
           onChange={(value) => {
             if (!settings || value === (settings.account ?? OWN_SIGN_IN))

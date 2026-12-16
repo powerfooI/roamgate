@@ -605,10 +605,7 @@ export function AssistantModelSettings({
             </fieldset>
           </section>
           {config.provider === CLAUDE_CODE_PROVIDER ? (
-            <RangerClaudeSettings
-              mobile={false}
-              remote={snapshot.remote_control}
-            />
+            <RangerClaudeSettings remote={snapshot.remote_control} />
           ) : null}
           {provider?.configured ? children : null}
         </>
