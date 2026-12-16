@@ -1,7 +1,6 @@
 name: Rust checks
 
-# rustfmt, then clippy, nextest and the parity suite (strict gate) on each
-# OS the server ships for; called by the Rust and Release workflows.
+# Full checks for scheduled, manual, ci/** and release runs.
 
 on:
   workflow_call:

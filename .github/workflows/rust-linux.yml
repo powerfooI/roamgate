@@ -1,0 +1,94 @@
+name: Rust Linux
+
+on:
+  pull_request:
+    paths: &rust-paths
+      - "crates/**"
+      - "parity/**"
+      - "contract/**"
+      - "server/claude-mod/**"
+      - "web/public/manifest.json"
+      - "xtask/**"
+      - "Cargo.*"
+      - ".cargo/**"
+      - "rust-toolchain*"
+      - "rustfmt.toml"
+      - ".config/nextest.toml"
+      - "targets.toml"
+      - "scripts/check-temp-clean.sh"
+      - "scripts/rust-ci*.ts"
+      - "scripts/install-*.sh"
+      - "scripts/install-*.ps1"
+      - ".github/actions/**"
+      - ".github/workflows/rust*.yml"
+  push:
+    branches: [main]
+    paths: *rust-paths
+
+permissions:
+  contents: read
+
+# A newer push of the same branch replaces a run still going.
+concurrency:
+  group: rust-linux-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    name: Linux ${{ matrix.task }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [lint, tests]
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # The first parent of a PR merge is its base.
+          fetch-depth: 2
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --component clippy --component rustfmt
+      - run: rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.task }}
+          cache-bin: false
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      - name: Format and lint the workspace
+        if: matrix.task == 'lint'
+        run: |
+          cargo fmt --all --check
+          cargo clippy --locked --all-targets -- -D warnings
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        if: matrix.task == 'tests'
+        with:
+          bun-version: "1.4.4"
+          no-cache: true
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        if: matrix.task == 'tests'
+        with:
+          tool: cargo-nextest
+      - name: Prepare tests
+        if: matrix.task == 'tests'
+        id: prepare
+        run: |
+          bun install --frozen-lockfile
+          bun run build:web
+          mkdir /tmp/tests-tmp
+          echo "TMPDIR=/tmp/tests-tmp" >> "$GITHUB_ENV"
+      - name: Test changed crates and dependents on PRs, all crates on main
+        if: matrix.task == 'tests'
+        env:
+          PARITY_GATE_STRICT: "1"
+        run: bun scripts/rust-ci.ts
+      - name: Nothing left in the temporary directory
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: bash scripts/check-temp-clean.sh "$TMPDIR"

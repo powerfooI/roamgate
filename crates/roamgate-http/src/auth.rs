@@ -555,13 +555,12 @@ impl Auth {
     where
         S: Stream<Item = Result<Bytes, E>> + Unpin,
     {
-        if use_pin && self.config.pin.is_none() {
-            return response::text(404, &[], "not found");
-        }
-        if !self.config.auth_required {
+        let id = if use_pin && self.config.pin.is_none() {
+            // Read the bounded body before replying, without reserving an attempt.
+            Err(response::text(404, &[], "not found"))
+        } else if !self.config.auth_required {
             return response::json(200, &[], &json!({"ok": true}));
-        }
-        let id = {
+        } else {
             let now = self.now();
             let mut state = self.state.lock().unwrap();
             let cooldown = if use_pin {

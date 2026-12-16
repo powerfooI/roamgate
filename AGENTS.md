@@ -100,10 +100,11 @@ Use Bun's fake timers for timer deadlines and events for socket readiness rather
 than waiting out production timeouts; restore real timers in `finally`.
 The local pre-commit hook runs lint and native Bun type checks. Without the hook,
 run `bun run lint` and `bun run typecheck:bun` before committing. Run formatting
-and related tests separately; CI runs the complete validation suite. Do not also
-run the hook's checks manually immediately before committing an unchanged
-revision. See the iteration workflow
-in [local validation](CONTRIBUTING.md#validation).
+and related tests separately. PRs use the focused Rust checks described in
+[CONTRIBUTING.md](CONTRIBUTING.md#validation). Full cross-platform Rust tests
+run nightly, on demand and before release. Do not also run the hook's
+checks manually immediately before committing an unchanged revision. See the iteration
+workflow in [local validation](CONTRIBUTING.md#validation).
 For frontend-facing work, also run `bun run build:web`. For user-visible UI
 changes, use the [visual-evidence skill](.agents/skills/visual-evidence/SKILL.md)
 to capture and show the finished UI in the final reply. Release work must package
