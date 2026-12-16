@@ -1212,19 +1212,30 @@ export async function mountChangesReview(
       if (section && farFile(section)) return undefined;
       return linePosition.apply(this, args);
     };
+  const elementProto = HTMLElement.prototype;
+  const clientHeight = Object.getOwnPropertyDescriptor(
+    Element.prototype,
+    "clientHeight",
+  );
+  Object.defineProperty(elementProto, "clientHeight", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return this.classList.contains("pierre-diff-scroll")
+        ? options.viewport === undefined
+          ? 100_000
+          : height
+        : (clientHeight?.get?.call(this) ?? 0);
+    },
+  });
   const restoreLayout = () => {
+    Reflect.deleteProperty(elementProto, "clientHeight");
     proto.getBoundingClientRect = rect;
     virtualized.getLinePosition = linePosition;
   };
   /** The scroller as tall as the screen, scrolled by the fake layout. */
   const layOutScroller = () => {
     const element = scroller();
-    if (!element) return;
-    Object.defineProperty(element, "clientHeight", {
-      configurable: true,
-      get: () => (options.viewport === undefined ? 100_000 : height),
-    });
-    if (options.viewport === undefined) return;
+    if (options.viewport === undefined || !element) return;
     Object.defineProperty(element, "scrollTop", {
       configurable: true,
       get: () => layout.scroll,
