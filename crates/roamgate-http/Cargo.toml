@@ -13,7 +13,7 @@ workspace = true
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 base64 = "0.22"
 bytes = "1"
-fancy-regex = "0.17"
+fancy-regex = "0.21"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 hex = "0.4"
 hmac = "0.12"

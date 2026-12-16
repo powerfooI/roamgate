@@ -12,7 +12,7 @@ workspace = true
 [dependencies]
 base64 = "0.22"
 bytes = "1"
-fancy-regex = "0.17"
+fancy-regex = "0.21"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 hex = "0.4"
 http-body-util = "0.1"

@@ -189,7 +189,7 @@ pub fn shell_words(command: &str) -> (Vec<String>, Option<String>) {
         if c == '<' && chars.get(i + 1) == Some(&'<') {
             push(&mut words, &mut word, &mut in_word);
             let rest = rest_of(i);
-            if let Ok(Some(tag)) = TAG.captures(&rest) {
+            if let Ok(Some(tag)) = TAG.captures(rest.as_str()) {
                 heredoc_tag = Some(tag[2].to_owned());
                 i += tag[0].chars().count();
                 continue;
