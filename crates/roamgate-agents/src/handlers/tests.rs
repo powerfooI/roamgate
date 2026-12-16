@@ -980,3 +980,43 @@ async fn a_switch_reads_each_subagent_whole_from_its_own_transcript() {
     assert!(md.contains("Prompt 0") && md.contains("Answer 79"));
     assert_eq!(md.matches("Answer ").count(), 80);
 }
+
+#[tokio::test]
+async fn a_fork_s_tasks_leave_out_the_call_that_started_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let session = dir.path().join("s.jsonl").to_string_lossy().into_owned();
+    let subagents = dir.path().join("s/subagents");
+    std::fs::create_dir_all(&subagents).unwrap();
+    // The fork's transcript opens with its parent's call; the result's
+    // words may change, the meta's toolUseId names it all the same.
+    let spawn = json!({ "type": "assistant", "isSidechain": true, "agentId": "a1b2c3d4e5f60718a",
+        "timestamp": "2026-11-04T17:50:29.024Z",
+        "message": { "role": "assistant", "content": [{ "type": "tool_use", "id": "toolu_01Spawn",
+            "name": "Agent", "input": { "description": "Fix the sample bug", "name": "sample-worker",
+                "subagent_type": "fork", "prompt": "Fix it." } }] } });
+    let started = json!({ "type": "user", "isSidechain": true, "agentId": "a1b2c3d4e5f60718a",
+        "timestamp": "2026-11-04T17:50:29.125Z",
+        "message": { "role": "user", "content": [{ "type": "tool_result", "tool_use_id": "toolu_01Spawn",
+            "content": [{ "type": "text", "text": "Forked: this is you." }] }] } });
+    std::fs::write(
+        subagents.join("agent-a1b2c3d4e5f60718a.jsonl"),
+        jsonl(&[spawn, started]),
+    )
+    .unwrap();
+    std::fs::write(
+        subagents.join("agent-a1b2c3d4e5f60718a.meta.json"),
+        js::stringify(
+            &json!({ "agentType": "fork", "isFork": true, "name": "sample-worker",
+            "toolUseId": "toolu_01Spawn" }),
+        ),
+    )
+    .unwrap();
+    let parent = vec![
+        json!({ "id": "toolu_01Spawn", "kind": "teammate", "title": "Fix the sample bug",
+        "name": "sample-worker", "status": "running", "agentId": "a1b2c3d4e5f60718a" }),
+    ];
+    let watcher = TaskWatcher::new(local(), Arc::new(|| 1_793_823_553_000.0));
+    let tasks = watcher.with_nested("claude", &session, parent).await;
+    let all = js::stringify(&Value::Array(tasks.clone()));
+    assert_eq!(all.matches("toolu_01Spawn").count(), 1, "{all}");
+}

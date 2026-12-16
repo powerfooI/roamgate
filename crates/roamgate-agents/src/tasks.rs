@@ -106,6 +106,9 @@ pub fn parse_session_tasks(records: &[Obj], rewound: Option<&HashSet<String>>) -
     let mut stops: HashMap<String, String> = HashMap::new();
     // SendMessage calls, by tool call id: whom they were sent to.
     let mut sends: HashMap<String, String> = HashMap::new();
+    // A fork's transcript opens with the call that started it, copied from
+    // its parent: that fork itself, not a task of its own.
+    let mut itself: HashSet<usize> = HashSet::new();
 
     fn lookup(list: &[(String, usize)], key: &str) -> Option<usize> {
         list.iter().find(|(k, _)| k == key).map(|(_, i)| *i)
@@ -504,6 +507,12 @@ pub fn parse_session_tasks(records: &[Obj], rewound: Option<&HashSet<String>>) -
                     task = Some(moved);
                 }
                 let Some(task) = task else { continue };
+                if text.starts_with("Fork started")
+                    && matches!(kind_of(&arena.tasks[task]), "agent" | "teammate")
+                {
+                    itself.insert(task);
+                    continue;
+                }
                 let agent_id = js::truthy(sv(result.get("agentId")))
                     .map(str::to_owned)
                     .or_else(|| AGENT_ID.captures(&text).map(|c| c[1].to_owned()))
@@ -576,6 +585,9 @@ pub fn parse_session_tasks(records: &[Obj], rewound: Option<&HashSet<String>>) -
     let mut done: Vec<usize> = Vec::new();
     let mut lost_at: HashMap<usize, f64> = HashMap::new();
     for &(_, task) in &tasks {
+        if itself.contains(&task) {
+            continue;
+        }
         let t = &arena.tasks[task];
         let since = t
             .get("resumedAt")
@@ -644,6 +656,10 @@ pub fn parse_session_tasks(records: &[Obj], rewound: Option<&HashSet<String>>) -
         out.push(Value::Object(arena.tasks[task].clone()));
     }
     out
+}
+
+fn kind_of(task: &Obj) -> &str {
+    sv(task.get("kind"))
 }
 
 fn push_task(arena: &mut Arena, tasks: &mut Vec<(String, usize)>, id: &str, task: Obj) -> usize {

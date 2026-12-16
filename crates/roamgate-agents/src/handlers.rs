@@ -314,7 +314,14 @@ impl TaskWatcher {
             }))
             .await;
             level = Vec::new();
-            for (id, list, meta) in read {
+            for (id, mut list, meta) in read {
+                // The call that started it is its parent's task, not its own.
+                if let Some(own) = meta
+                    .as_ref()
+                    .and_then(|m| js::truthy(sv(m.get("toolUseId"))))
+                {
+                    list.retain(|task| sv(task.get("id")) != own);
+                }
                 level.extend(agent_ids(&list));
                 if !list.is_empty() {
                     children.insert(id.clone(), list);
