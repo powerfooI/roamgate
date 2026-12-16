@@ -61,9 +61,10 @@ function installPierreGlobals(): () => void {
     MessageEvent: typeof MessageEvent;
   };
   class TestWorker extends browser.EventTarget {
-    // It answers its start-up only: lines are drawn as plain text (what
-    // Pierre makes of the other answers is dropped, as a page would log it).
+    // Do not send an incomplete highlight response. Pierre draws plain text
+    // while the mock worker leaves highlighting pending.
     postMessage(request: { id: string; type: string }) {
+      if (request.type === "diff" || request.type === "file") return;
       try {
         this.dispatchEvent(
           new browser.MessageEvent("message", {
@@ -1211,7 +1212,25 @@ export async function mountChangesReview(
       if (section && farFile(section)) return undefined;
       return linePosition.apply(this, args);
     };
+  const elementProto = HTMLElement.prototype;
+  const clientHeight = Object.getOwnPropertyDescriptor(
+    elementProto,
+    "clientHeight",
+  );
+  Object.defineProperty(elementProto, "clientHeight", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return this.classList.contains("pierre-diff-scroll")
+        ? options.viewport === undefined
+          ? 100_000
+          : height
+        : (clientHeight?.get?.call(this) ?? 0);
+    },
+  });
   const restoreLayout = () => {
+    if (clientHeight)
+      Object.defineProperty(elementProto, "clientHeight", clientHeight);
+    else Reflect.deleteProperty(elementProto, "clientHeight");
     proto.getBoundingClientRect = rect;
     virtualized.getLinePosition = linePosition;
   };
@@ -1219,10 +1238,6 @@ export async function mountChangesReview(
   const layOutScroller = () => {
     const element = scroller();
     if (options.viewport === undefined || !element) return;
-    Object.defineProperty(element, "clientHeight", {
-      configurable: true,
-      get: () => height,
-    });
     Object.defineProperty(element, "scrollTop", {
       configurable: true,
       get: () => layout.scroll,
