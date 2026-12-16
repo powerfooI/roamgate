@@ -17,6 +17,8 @@ const workspace = {
     member("crates/review", "review", ["base"]),
     member("crates/base", "base", ["review"]),
     member("crates/base-extra", "extra"),
+    member("crates/roamgate-http", "roamgate-http"),
+    member("crates/roamgate-claude", "roamgate-claude"),
     member("parity", "roamgate-parity", ["herdr-api"]),
     member("parity/herdr-api", "herdr-api"),
   ],
@@ -33,8 +35,19 @@ test("Rust PRs cover transitive users, cycles, nested crates and strict gates", 
     affectedCrates(workspace, [
       "crates/base-extra/tests/a.rs",
       "parity/herdr-api/src/lib.rs",
+      "web/src/App.tsx",
+      "README.md",
+      "docs/DEPLOYMENT.md",
+      "scripts/workspaces.test.ts",
+      ".github/workflows/ci.yml",
     ]),
   ).toEqual(["extra", "herdr-api", "roamgate-parity"]);
+  expect(
+    affectedCrates(workspace, [
+      "web/public/manifest.json",
+      "server/claude-mod/hooks/client.ts",
+    ]),
+  ).toEqual(["roamgate-claude", "roamgate-http", "roamgate-parity"]);
   expect(nextestArgs(["review"], true)).toEqual([
     "nextest",
     "run",
@@ -49,6 +62,7 @@ test("Rust PRs cover transitive users, cycles, nested crates and strict gates", 
 test("shared inputs and removed crates fall back to the workspace", () => {
   for (const path of [
     "Cargo.lock",
+    "unknown/build-input",
     "crates/review/Cargo.toml",
     "contract/env.md",
     "crates/gone/src/lib.rs",
@@ -96,6 +110,8 @@ test("Linux checks skip unrelated files and full checks still cover all platform
     "Cargo.lock",
     "crates/roamgate/src/main.rs",
     "parity/tests/gate.rs",
+    "server/claude-mod/hooks/client.ts",
+    "web/public/manifest.json",
     "contract/env.md",
     "xtask/src/main.rs",
   ]) {

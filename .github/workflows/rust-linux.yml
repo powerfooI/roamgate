@@ -6,6 +6,8 @@ on:
       - "crates/**"
       - "parity/**"
       - "contract/**"
+      - "server/claude-mod/**"
+      - "web/public/manifest.json"
       - "xtask/**"
       - "Cargo.*"
       - ".cargo/**"

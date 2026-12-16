@@ -63,13 +63,17 @@ directory; the run directories named by their process (`scripts/stale-temp.ts`
 for the Bun test home, `roamgate_base::stale_temp` for parity runs) are
 removed by the next run once that process is gone.
 
-PR CI runs format, lint, types, the site build and the full `test:quick` suite.
+Bun CI runs format, lint, types, the site build and the full `test:quick` suite.
+PRs changing only Rust source in `crates/`, `parity/` or `xtask/` skip this job.
+Mixed PRs and pushes to `main` keep it.
 PowerShell installer changes also run on Windows x64, with ARM64 on pushes to
 `main` and manual runs of **Windows installers**.
 
 For Rust changes, Linux CI runs rustfmt and Clippy in parallel with tests for
-changed crates, their transitive dependents and the strict parity gates. Shared
-inputs such as `Cargo.lock` select the workspace. On `main` Linux runs all
+changed crates, their transitive dependents and the strict parity gates.
+Companion documentation and UI edits keep this selection. The web manifest
+and Claude plugin also select the Rust crates that embed them. Shared inputs
+such as `Cargo.lock` select the workspace. On `main` Linux runs all
 workspace tests plus three PIN and connection scenarios, and updates dependency
 caches. Packaging and installer changes on `main` also verify all seven packages.
 

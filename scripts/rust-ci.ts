@@ -20,6 +20,23 @@ export function affectedCrates(workspace: Workspace, files: string[]) {
   roots.sort((a, b) => b.dir.length - a.dir.length);
   const selected = new Set<string>();
   for (const file of files) {
+    // A documentation, UI or tooling edit alongside a crate doesn't change
+    // the Cargo graph. Unknown paths still select the whole workspace.
+    if (
+      /^(docs|site|web\/src|\.github\/workflows)\//.test(file) ||
+      /^[^/]+\.md$/.test(file) ||
+      /^scripts\/[^/]+\.ts$/.test(file)
+    )
+      continue;
+    // These assets are included by Rust source outside their own directory.
+    if (file === "web/public/manifest.json") {
+      selected.add("roamgate-http");
+      continue;
+    }
+    if (file.startsWith("server/claude-mod/")) {
+      selected.add("roamgate-claude");
+      continue;
+    }
     const owner = roots.find(({ dir }) => file.startsWith(dir));
     // Shared inputs, deleted crates and changes to the graph need all tests.
     if (!owner || file.endsWith("/Cargo.toml")) return null;

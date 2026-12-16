@@ -2,6 +2,12 @@ name: CI
 
 on:
   pull_request:
+    # Rust Linux already checks these sources. Keep Bun for mixed changes,
+    # manifests, embedded assets and the checks after merge.
+    paths-ignore:
+      - "crates/**/*.rs"
+      - "parity/**/*.rs"
+      - "xtask/**/*.rs"
   # ci/** branches run it on a fork, where workflow_dispatch reaches only
   # the workflows of the default branch; a ci/*release* branch runs the
   # release dry run instead, which checks the same and more.

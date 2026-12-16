@@ -57,8 +57,14 @@ test("CI keeps the complete non-browser validation gate", () => {
   const workflow = Bun.YAML.parse(
     readFileSync(new URL(".github/workflows/ci.yml", root), "utf8"),
   ) as {
+    on: { pull_request: { "paths-ignore": string[] } };
     jobs: Record<string, { if?: string; steps: { run?: string }[] }>;
   };
+  expect(workflow.on.pull_request["paths-ignore"]).toEqual([
+    "crates/**/*.rs",
+    "parity/**/*.rs",
+    "xtask/**/*.rs",
+  ]);
   const requireRoot = createRequire(new URL("package.json", root));
   const { scripts } = requireRoot("./package.json");
   expect(scripts.test).toBe("bun test");
