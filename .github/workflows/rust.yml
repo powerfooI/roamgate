@@ -1,41 +1,32 @@
 name: Rust
 
-# The Cargo workspace: format, lints and tests (with the parity suite against
-# this checkout's server), then every release target of targets.toml built,
-# packaged and verified (cargo xtask), run on a runner of its own platform,
-# and installed through the last published release's `roamgate update`
-# where the updater serves that platform. The packages are CI artifacts
-# here; the Release workflow builds the published ones the same way.
-
+# Rust Linux handles ordinary changes without the package and release jobs.
 on:
-  pull_request:
-  # ci/** branches run it on a fork, where workflow_dispatch reaches only
-  # the workflows of the default branch; a ci/*release* branch runs the
-  # release dry run instead, which checks the same and more.
   push:
     branches: [main, "ci/**", "!ci/*release*"]
+  schedule:
+    - cron: "19 19 * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# A newer push of the same branch replaces a run still going.
 concurrency:
-  group: rust-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
+  group: rust-full-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ startsWith(github.ref, 'refs/heads/ci/') }}
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # rustfmt, then clippy, nextest and the parity suite on Linux, macOS and
-  # Windows (the Release workflow runs the same before it publishes).
   checks:
-    name: Checks
+    name: Full checks
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/ci/')
     uses: ./.github/workflows/rust-checks.yml
 
   targets:
     name: Targets
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -45,24 +36,35 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          fetch-depth: 2
           persist-credentials: false
       - id: targets
-        # The packages carry a version above the last release's, so that
-        # the update proof has something to update to.
+        env:
+          BEFORE: ${{ github.event.before }}
         run: |
-          echo "targets=$(cargo xtask targets --json)" >> "$GITHUB_OUTPUT"
-          echo "version=$(cargo xtask version --next)" >> "$GITHUB_OUTPUT"
-          # A ci/** push runs the checks only, unless its branch is about
-          # the packages (the fork's runners are few): ci/*package*,
-          # ci/*smoke*, ci/*full*, ci/ci-runners-*.
-          packages=true
+          # A manual run always packages. On main only package when the
+          # packaging or installation inputs changed. Fail open to packaging
+          # when a multi-commit push put the previous tip outside the checkout.
           if [ "$GITHUB_EVENT_NAME" = push ]; then
             case "$GITHUB_REF_NAME" in
               ci/*package* | ci/*smoke* | ci/*full* | ci/ci-runners-*) ;;
-              ci/*) packages=false ;;
+              ci/*) exit 0 ;;
+              main)
+                if git cat-file -e "$BEFORE" 2>/dev/null &&
+                   git diff --quiet "$BEFORE" HEAD -- xtask targets.toml \
+                     .github/actions .github/workflows/rust-target.yml \
+                     'scripts/install-*.sh' 'scripts/install-*.ps1'; then
+                  exit 0
+                fi ;;
             esac
           fi
-          echo "packages=$packages" >> "$GITHUB_OUTPUT"
+          targets=$(cargo xtask targets --json)
+          version=$(cargo xtask version --next)
+          {
+            echo "targets=$targets"
+            echo "version=$version"
+            echo "packages=true"
+          } >> "$GITHUB_OUTPUT"
 
   web:
     name: Web app

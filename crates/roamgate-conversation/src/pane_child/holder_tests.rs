@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use futures_util::FutureExt;
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixListener;
@@ -50,6 +51,7 @@ const SESSION: &str = "11111111-aaaa-bbbb-cccc-000000000000";
 struct Server {
     channel: Mutex<HolderChannel>,
     down: Mutex<bool>,
+    refused: Notify,
     wake: Arc<Notify>,
 }
 
@@ -67,6 +69,13 @@ fn channel(saved: Option<HolderSaved>, wake: Arc<Notify>) -> HolderChannel {
 }
 
 impl Server {
+    async fn drop_link(&self) {
+        *self.down.lock().unwrap() = true;
+        tokio::time::timeout(Duration::from_secs(20), self.refused.notified())
+            .await
+            .expect("the holder tried to reach the offline server");
+    }
+
     fn channel(&self) -> HolderChannel {
         self.channel.lock().unwrap().clone()
     }
@@ -85,6 +94,7 @@ impl Server {
 
     async fn answer(&self, command: &str, body: &str) -> (u16, Value) {
         if *self.down.lock().unwrap() {
+            self.refused.notify_one();
             return (503, json!({"error": "not ready"}));
         }
         let Some(form) = Form::from_json(body) else {
@@ -206,6 +216,7 @@ fn roamgate(dir: &Path) -> (Arc<Server>, PathBuf) {
     let server = Arc::new(Server {
         channel: Mutex::new(channel(None, wake.clone())),
         down: Mutex::new(false),
+        refused: Notify::new(),
         wake,
     });
     let listener = UnixListener::bind(&socket).unwrap();
@@ -322,8 +333,7 @@ async fn a_reader_that_goes_mid_turn_loses_nothing_the_next_reads_each_line_once
     let mut read = Vec::new();
     read_until(&first, &mut read, |line| line.contains("\"n\": 2")).await;
     // The link drops, and the runtime goes: the turn runs on.
-    *rg.down.lock().unwrap() = true;
-    tokio::time::sleep(Duration::from_millis(400)).await;
+    rg.drop_link().await;
     let saved = rg.swap(None);
     assert!(saved.unwrap().offset > 0);
     *rg.down.lock().unwrap() = false;
@@ -370,21 +380,19 @@ async fn a_reader_with_a_saved_state_takes_the_lines_after_it_only_each_once() {
     first.write(&user_line("long turn")).unwrap();
     let mut read = Vec::new();
     read_until(&first, &mut read, |line| line.contains("\"n\": 2")).await;
-    // Asking for the next line marks the last one handled.
-    let reader = first.clone();
-    let pending = tokio::spawn(async move { reader.next_line().await });
-    tokio::time::sleep(Duration::from_millis(10)).await;
+    // The first poll marks step 2 handled. Even if step 3 is buffered,
+    // leave it unhandled for the next reader.
+    let before = first.position().unwrap().unwrap();
+    let _ = first.next_line().now_or_never();
     let position = first.position().unwrap().unwrap();
-    assert!(position.offset > position.epoch_offset);
-    *rg.down.lock().unwrap() = true;
-    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert!(position.offset > before.offset);
+    rg.drop_link().await;
     rg.swap(Some(HolderResume {
         child: position.child,
         epoch_offset: position.epoch_offset,
         offset: position.offset,
         state: json!({"handled": read.len()}),
     }));
-    pending.abort();
     *rg.down.lock().unwrap() = false;
     let second = rg.channel().spawn(attach()).await.unwrap().unwrap();
     assert_eq!(second.replayed(), 0);
