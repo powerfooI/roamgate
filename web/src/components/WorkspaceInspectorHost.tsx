@@ -34,7 +34,7 @@ import {
   type ReviewAnnotation,
   reviewAgentPanes,
 } from "../annotations";
-import { lazyWithReload } from "../lazyWithReload";
+import { lazyWithReload, preloadableLazy } from "../lazyWithReload";
 import { useSystemBack } from "../systemBack";
 import {
   INSPECTOR_VIEW_NAMES,
@@ -162,12 +162,20 @@ const DiffContentView = lazyWithReload("diff-content-view", () =>
     default: module.DiffContentView,
   })),
 );
-/** The Work and Reviews tabs' board, loaded when first shown. */
-const InspectorBoard = lazyWithReload("mr-reviews", () =>
+/**
+ * The Work and Reviews tabs' board, loaded when first shown, or ahead when
+ * the page is asked for it as it starts (preloadInspectorBoard).
+ */
+const InspectorBoard = preloadableLazy("mr-reviews", () =>
   import("./InspectorBoard").then((module) => ({
     default: module.InspectorBoard,
   })),
 );
+
+/** Loads the board ahead: it then shows without waiting for its code. */
+export function preloadInspectorBoard(): Promise<void> {
+  return InspectorBoard.preload();
+}
 const GitCommitHistory = lazyWithReload("git-commit-history", () =>
   import("./GitCommitHistory").then((module) => ({
     default: module.GitCommitHistory,

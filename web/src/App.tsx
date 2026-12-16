@@ -61,7 +61,7 @@ import {
 import { handleUsageShortcut } from "./usageViewOpen";
 import { UsageChip } from "./components/UsageChip";
 import {
-  BOARD_INSPECTOR_EVENT,
+  listenForBoardRequests,
   type BoardInspectorRequest,
   handleMrReviewsShortcut,
   onMrFileOpen,
@@ -279,7 +279,7 @@ import { CreateWorkspaceDialog } from "./components/CreateWorkspaceDialog";
 import { inspectorWasShown, rememberInspectorShown } from "./inspectorShown";
 import { AGENT_LIST_SCOPE_STORAGE_KEY } from "./workspaceAgentLayout";
 import { isIosDevice } from "./downloadFile";
-import { lazyWithReload } from "./lazyWithReload";
+import { lazyWithReload, preloadableLazy } from "./lazyWithReload";
 import {
   LEGACY_MOBILE_TERMINAL_SHORTCUTS_STORAGE_KEY,
   MOBILE_TERMINAL_SHORTCUTS_STORAGE_KEY,
@@ -469,11 +469,24 @@ const ShortcutCheatSheet = lazyWithReload("shortcut-cheatsheet", () =>
   })),
 );
 
-const WorkspaceInspectorHost = lazyWithReload("workspace-inspector", () =>
+const WorkspaceInspectorHost = preloadableLazy("workspace-inspector", () =>
   import("./components/WorkspaceInspectorHost").then((module) => ({
     default: module.WorkspaceInspectorHost,
   })),
 );
+
+/**
+ * The inspector and its board loaded ahead, while the page starts (a
+ * notification's item): the board shows once the workspaces are read,
+ * without waiting for its code then.
+ */
+let inspectorBoardLoading: Promise<void> | null = null;
+function preloadInspectorBoard() {
+  inspectorBoardLoading ??= WorkspaceInspectorHost.preload()
+    .then(() => import("./components/WorkspaceInspectorHost"))
+    .then((module) => module.preloadInspectorBoard())
+    .catch(() => {});
+}
 
 /** The review toggle's request: where Changes goes, or `close` to leave. */
 type ReviewToggleGoTo = Pick<
@@ -4697,9 +4710,7 @@ export default function App() {
   const mobileViewRef = useRef(mobileView);
   mobileViewRef.current = mobileView;
   useEffect(() => {
-    const handleBoardRequest = (event: Event) => {
-      const detail = (event as CustomEvent<BoardInspectorRequest>).detail;
-      if (!detail || !connectionClient.isCurrent()) return;
+    const answer = (detail: BoardInspectorRequest) => {
       const workspace = store.get().workspaces.find((each) => each.focused);
       if (!workspace) {
         takeBoardOpen();
@@ -4724,9 +4735,21 @@ export default function App() {
       }
       openInspector(detail.view, workspace.workspace_id);
     };
-    window.addEventListener(BOARD_INSPECTOR_EVENT, handleBoardRequest);
-    return () =>
-      window.removeEventListener(BOARD_INSPECTOR_EVENT, handleBoardRequest);
+    // Asked for while the page starts (a notification's link): kept until
+    // the workspaces are read, the board's code loaded meanwhile.
+    return listenForBoardRequests({
+      ready: () => {
+        const snapshot = store.get();
+        return (
+          connectionClient.isCurrent() &&
+          snapshot.status === "connected" &&
+          snapshot.lastRefresh > 0
+        );
+      },
+      answer,
+      changes: (look) => store.subscribe(look),
+      waiting: preloadInspectorBoard,
+    });
   }, [closeInspector, connectionClient, mobile, openInspector]);
   /**
    * The board opened a session, a workspace or a review over the inspector
