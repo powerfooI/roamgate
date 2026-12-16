@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use base64::Engine;
+use futures_util::StreamExt;
 use hmac::{Hmac, Mac};
 use sha2::Sha256;
 
@@ -110,6 +111,22 @@ async fn pin_is_disabled_by_default_and_does_not_consume_the_recovery_budget() {
         assert!(get(&response, "set-cookie").is_none());
     }
     assert_eq!(password_login(&auth, "192.0.2.1").await.status(), 200);
+}
+
+#[tokio::test]
+async fn disabled_pin_reads_the_request_body_before_returning_not_found() {
+    let auth = make(
+        AuthConfig::new(test_password(), &session_secret()),
+        &ManualClock::at(NOW),
+    );
+    let head = parts("POST", "https://example.test/api/login/pin", &[]);
+    let mut input = chunks(vec![b"{\"pin\":".to_vec(), b"\"012345\"}".to_vec()]).unwrap();
+    let response = auth
+        .handle_pin_login(&head, Some(&mut input), "192.0.2.1")
+        .await;
+    assert!(input.next().await.is_none());
+    assert_eq!(response.status(), 404);
+    assert!(get(&response, "set-cookie").is_none());
 }
 
 #[tokio::test]

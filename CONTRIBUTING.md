@@ -63,9 +63,13 @@ directory; the run directories named by their process (`scripts/stale-temp.ts`
 for the Bun test home, `roamgate_base::stale_temp` for parity runs) are
 removed by the next run once that process is gone.
 
-PR CI runs format, lint, types, the site build, and the full `test:quick` suite,
-and the Rust workflow the Rust checks, the parity suite and every release
-target's package. Releases run `bun run precommit` and must package and
+PR CI runs format, lint, types, the site build, and the full `test:quick` suite.
+The Rust workflow runs rustfmt, Clippy, Linux tests, strict contract checks
+and three server scenarios covering PIN login and connection resync.
+Pushes to `main` run the full suite on Linux, macOS and Windows and verify
+every release package. To run those checks before merging, choose the PR
+branch under **Actions > Rust > Run workflow**.
+Releases run `bun run precommit` and must package and
 inspect every platform archive and checksum; see [builds](docs/DEPLOYMENT.md#build-a-standalone-executable)
 and the [release policy](AGENTS.md#release-notes).
 
