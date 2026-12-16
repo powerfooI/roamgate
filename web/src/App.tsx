@@ -4761,12 +4761,14 @@ export default function App() {
     // Asked for while the page starts (a notification's link): kept until
     // the workspaces are read, the board's code loaded meanwhile.
     const stopListeningForBoardRequests = listenForBoardRequests({
+      // A page with a focused workspace answers at once, as before; one
+      // still starting waits until its workspaces are read.
       ready: () => {
+        if (!connectionClient.isCurrent()) return false;
         const snapshot = store.get();
         return (
-          connectionClient.isCurrent() &&
-          snapshot.status === "connected" &&
-          snapshot.lastRefresh > 0
+          snapshot.workspaces.some((each) => each.focused) ||
+          (snapshot.status === "connected" && snapshot.lastRefresh > 0)
         );
       },
       answer: (detail: BoardInspectorRequest) =>
