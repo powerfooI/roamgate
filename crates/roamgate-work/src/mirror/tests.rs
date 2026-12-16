@@ -346,7 +346,7 @@ async fn done_items_kept_for_reference_become_closed_issues() {
         .find(|(args, _)| args[4] == "PATCH")
         .cloned()
         .unwrap();
-    assert_eq!(close.0[5], "repos/thiblahute/gstreamer2/issues/1");
+    assert_eq!(close.0[5], "repos/owner/project/issues/1");
     assert_eq!(close.1.as_ref().unwrap()["state"], "closed");
     assert_eq!(close.1.as_ref().unwrap()["state_reason"], "completed");
     // Synced again: nothing more written.
