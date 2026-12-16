@@ -37,7 +37,7 @@
     "@codemirror/view": "^6.44.3",
     "@lezer/highlight": "^1.2.5",
     "@lobehub/icons-static-svg": "^1.102.0",
-    "@pierre/diffs": "^1.6.1",
+    "@pierre/diffs": "^1.7.3",
     "@pierre/highlights": "0.3.0",
     "@pierre/theme": "2.0.0",
     "@radix-ui/react-popover": "^1.3.4",
