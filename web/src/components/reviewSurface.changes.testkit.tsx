@@ -61,9 +61,10 @@ function installPierreGlobals(): () => void {
     MessageEvent: typeof MessageEvent;
   };
   class TestWorker extends browser.EventTarget {
-    // It answers its start-up only: lines are drawn as plain text (what
-    // Pierre makes of the other answers is dropped, as a page would log it).
+    // Do not send an incomplete highlight response. Pierre draws plain text
+    // while the mock worker leaves highlighting pending.
     postMessage(request: { id: string; type: string }) {
+      if (request.type === "diff" || request.type === "file") return;
       try {
         this.dispatchEvent(
           new browser.MessageEvent("message", {
@@ -1218,11 +1219,12 @@ export async function mountChangesReview(
   /** The scroller as tall as the screen, scrolled by the fake layout. */
   const layOutScroller = () => {
     const element = scroller();
-    if (options.viewport === undefined || !element) return;
+    if (!element) return;
     Object.defineProperty(element, "clientHeight", {
       configurable: true,
-      get: () => height,
+      get: () => (options.viewport === undefined ? 100_000 : height),
     });
+    if (options.viewport === undefined) return;
     Object.defineProperty(element, "scrollTop", {
       configurable: true,
       get: () => layout.scroll,
