@@ -157,6 +157,22 @@ export function stripMarkdownCode(text: string): string {
   return lines.join("\n").replace(/(`+)[^`]*?\1/g, blank);
 }
 
+/**
+ * The requests a message names outside its code. The chat asks for the
+ * whole conversation's again with each update of a long one, whose
+ * messages mostly stay: each text is scanned once.
+ */
+const mentionsByText = new Map<string, ReturnType<typeof findForgeMentions>>();
+const MENTIONS_KEPT = 4000;
+function messageMentions(text: string): ReturnType<typeof findForgeMentions> {
+  let found = mentionsByText.get(text);
+  if (found) return found;
+  found = findForgeMentions(stripMarkdownCode(text));
+  if (mentionsByText.size >= MENTIONS_KEPT) mentionsByText.clear();
+  mentionsByText.set(text, found);
+  return found;
+}
+
 export type ConversationRequestSource = "branch" | "created" | "mentioned";
 
 export type ConversationRequest = {
@@ -250,7 +266,7 @@ export function conversationRequests(
     }
     if (entry.role === "tool" || (entry.kind && entry.kind !== "message"))
       continue;
-    for (const match of findForgeMentions(stripMarkdownCode(entry.text))) {
+    for (const match of messageMentions(entry.text)) {
       const ref = resolveForgeMention(match.mention, defaultProject);
       if (ref) add(ref, "mentioned", { lastAt: entry.sent_at });
     }

@@ -24,20 +24,30 @@ upstream licensing terms documented in
 Agent brand icons imported from `@lobehub/icons-static-svg` are provided by
 [Lobe Icons](https://github.com/lobehub/lobe-icons), Copyright (c) 2023
 LobeHub, under the MIT License. See
-[`LICENSES/LOBE-ICONS.txt`](./LICENSES/LOBE-ICONS.txt). The static website
-vendors the same Codex and Kimi SVGs as `site/assets/codex.svg` and
-`site/assets/kimi.svg` so it does not need a package install or icon CDN.
+[`LICENSES/LOBE-ICONS.txt`](./LICENSES/LOBE-ICONS.txt).
 
 ## Pi
 
+The static Ranger model catalog in
+`crates/roamgate-assistant/src/native/catalog.json` includes model metadata
+from [pi-ai 1.5.2](https://github.com/earendil-works/pi/tree/v1.5.2/packages/ai)
+under the [MIT License](./LICENSES/PI.txt). Model requests run in Rust.
+
 `web/src/assets/pi-logo.svg` is adapted from the
 [Pi press kit](https://pi.dev/press-kit), which publishes its assets under the
-MIT License. See [`LICENSES/PI.txt`](./LICENSES/PI.txt). The static website
-uses a copy at `site/assets/pi.svg`.
+MIT License. See [`LICENSES/PI.txt`](./LICENSES/PI.txt).
 
-When updating these website icons, copy them from the application sources
-used by `web/src/components/AgentIcon.tsx`. The deployed site includes their
-notices in `site/assets/agent-icons-LICENSE.txt`.
+The website's screenshots show these icons as the application draws them; the
+deployed site includes their notices in `site/assets/agent-icons-LICENSE.txt`.
+
+## clauth
+
+Parts of `crates/roamgate-accounts` (how an account directory shares the
+user's Claude Code configuration, and which `.claude.json` keys belong to
+one account) are adapted from [clauth](https://github.com/uwuclxdy/clauth),
+Copyright (c) 2026 cloudy, under the MIT License. See
+[`LICENSES/CLAUTH.txt`](./LICENSES/CLAUTH.txt); the adapted source files
+name their origin.
 
 ## Trademarks
 

@@ -1,0 +1,72 @@
+{
+  "method": "settings.conversation.get",
+  "family": "settings",
+  "scope": "connection",
+  "handler": "server/src/bridge/settings-rpc.ts",
+  "params": {
+    "type": "object"
+  },
+  "reply": {
+    "type": "object",
+    "properties": {
+      "idle_stop_minutes": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "permission_timeout_seconds": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 86400
+      },
+      "fallback_agent": {
+        "enum": ["claude", "agy"]
+      },
+      "permission_reviewer": {
+        "type": "boolean"
+      },
+      "share_trust": {
+        "type": "boolean"
+      },
+      "reviewer_rules": {
+        "type": "object",
+        "properties": {
+          "environment": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "allow": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "soft_deny": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "hard_deny": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": ["environment", "allow", "soft_deny", "hard_deny"]
+      }
+    },
+    "additionalProperties": false,
+    "required": [
+      "idle_stop_minutes",
+      "permission_timeout_seconds",
+      "permission_reviewer",
+      "share_trust",
+      "reviewer_rules"
+    ]
+  },
+  "status": "typed"
+}

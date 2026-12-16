@@ -1,0 +1,27 @@
+{
+  "method": "agent_chat.model",
+  "family": "agent_chat",
+  "scope": "connection",
+  "handler": "server/src/conversation/rpc.ts",
+  "params": {
+    "type": "object",
+    "required": ["pane_id", "model"],
+    "properties": {
+      "pane_id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      },
+      "model": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 256
+      }
+    },
+    "additionalProperties": false
+  },
+  "reply": {
+    "$ref": "../../schemas/shared/agentChat.schema.json#/$defs/AgentChatModelResult"
+  },
+  "status": "typed"
+}

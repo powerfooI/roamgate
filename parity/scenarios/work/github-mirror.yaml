@@ -1,0 +1,300 @@
+name: a project's board is mirrored to issues of the one private GitHub repository the user set, and collaborators' comments come back as threads
+family: work
+description: >
+  The mirror is off until the user sets its repository and turns it on (an
+  agent's call is refused). A run checks the repository is private, makes
+  the labels missing, an issue per live item (nothing private in it) and a
+  comment per question thread; a done item's issue is closed, reopened with
+  the item. A collaborator's comment becomes a thread on the item signed
+  github:<login>, or an answer in the thread it quotes; the owner's answer
+  goes back as a comment marked "(agent)". Every gh call names that
+  repository and nothing else.
+platforms: [linux, macos]
+covers:
+  - rpc:bridge.work.mirror.get
+  - rpc:bridge.work.mirror.set
+  - rpc:bridge.work.mirror.sync
+server:
+  fakes:
+    gh:
+      rules:
+        - args_match: "^api --hostname github.com --method GET repos/thiblahute/gstreamer2$"
+          stdout_json: { full_name: thiblahute/gstreamer2, private: true }
+        - args_match: "--method GET repos/thiblahute/gstreamer2/labels\\?"
+          stdout_json: [{ name: rfc }]
+        - args_match: "--method GET repos/thiblahute/gstreamer2/issues/comments\\?"
+          stdout_json: []
+        - args_match: "--method POST repos/thiblahute/gstreamer2/labels --input -$"
+          stdin_match: "."
+          stdout_json: {}
+        - args_match: "--method POST repos/thiblahute/gstreamer2/issues --input -$"
+          stdin_match: "Video elements"
+          stdout_json:
+            {
+              number: 1,
+              html_url: "https://github.com/thiblahute/gstreamer2/issues/1",
+            }
+        - args_match: "--method POST repos/thiblahute/gstreamer2/issues --input -$"
+          stdin_match: "RFC-0054"
+          stdout_json:
+            {
+              number: 2,
+              html_url: "https://github.com/thiblahute/gstreamer2/issues/2",
+            }
+        - args_match: "--method POST repos/thiblahute/gstreamer2/issues/2/comments --input -$"
+          stdin_match: "Question"
+          stdout_json: { id: 501 }
+        - args_match: "--method POST repos/thiblahute/gstreamer2/issues/[0-9]+/comments --input -$"
+          stdin_match: "."
+          stdout_json: { id: 777 }
+        - args_match: "--method PATCH "
+          stdin_match: "."
+          stdout_json: {}
+  files:
+    "${ROOT}/design/rfcs/0054-demux.md":
+      {
+        text: "# RFC-0054: A real demuxer\n\n- **Status:** draft; not built.\n\n- [ ] **D1. First codec.** Which one?\n  - a) H.264\n  - b) AV1\n",
+      }
+steps:
+  - login: {}
+  - connect: {}
+  - call: bridge.work.project.set
+    params: { name: gst2, roots: ["${ROOT}/design"] }
+    reply: { project: { id: gst2 } }
+  - call: bridge.work.add
+    params:
+      project: gst2
+      title: Video elements, asked by desktop/w32:p1
+      state: doing
+      tags: [video]
+    save: { video: /result/item/id }
+  - call: bridge.work.import_docs
+    params: { dir: "${ROOT}/design", project: gst2 }
+    reply: { rfcs: [{ action: add, threads: 1 }] }
+    save: { rfc: /result/rfcs/0/item }
+
+  # Off until the user sets the repository and turns it on.
+  - call: bridge.work.mirror.get
+    params: { project: gst2 }
+    reply: { mirror: { project: gst2, enabled: false, repo: null, issues: {} } }
+  - call: bridge.work.mirror.sync
+    params: { project: gst2 }
+    error: { message: "{{contains:off for gst2}}" }
+  - call: bridge.work.mirror.set
+    params: { project: gst2, repo: someone/public, enabled: true, by: agent }
+    error: { message: "{{contains:the user's}}" }
+  - call: bridge.work.mirror.set
+    params: { project: gst2, enabled: true }
+    error: { message: "{{contains:repository}}" }
+  - call: bridge.work.mirror.set
+    params: { project: gst2, repo: thiblahute/gstreamer2, enabled: true }
+    reply: { mirror: { enabled: true, repo: thiblahute/gstreamer2 } }
+
+  # A run: the labels missing, an issue per item, the question's comment.
+  - call: bridge.work.mirror.sync
+    params: { project: gst2 }
+    reply:
+      report: { created: 2, comments: 1 }
+      mirror:
+        lastSyncAt: "{{any}}"
+        error: null
+  - assert_file:
+      path: "${DATA}/work/mirror.json"
+      text_contains:
+        [
+          '"${video}": {',
+          '"url": "https://github.com/thiblahute/gstreamer2/issues/1"',
+          '"${rfc}": {',
+          '"number": 2',
+          "thiblahute/gstreamer2",
+        ]
+  - fake_calls:
+      program: gh
+      argv_match: "--method POST repos/thiblahute/gstreamer2/labels "
+      where: { stdin: '{{re:"name":"(doing|video|for-you|rfc-0054)"}}' }
+      count: 4
+  - fake_calls:
+      program: gh
+      argv_match: "--method POST repos/thiblahute/gstreamer2/issues "
+      index: 0
+      text_contains:
+        [
+          "Mirrored from Roamgate: comment below, edits here are replaced.",
+          "Video elements, asked by an agent session",
+          '\"labels\":[\"doing\",\"video\"]',
+        ]
+      text_lacks: ["w32:p1"]
+  - fake_calls:
+      program: gh
+      argv_match: "--method POST repos/thiblahute/gstreamer2/issues/2/comments "
+      index: 0
+      text_contains:
+        ["**Question** `thread-", "> D1. First codec.", "quote this comment"]
+  # Every write checked the repository is private just before.
+  - sh: |
+      python3 - "${ROOT}/fakes/calls.jsonl" <<'EOF'
+      import json, sys
+      calls = [json.loads(l) for l in open(sys.argv[1]) if '"program":"gh"' in l]
+      argv = [" ".join(c["argv"]) for c in calls]
+      assert calls, "no gh call"
+      for i, line in enumerate(argv):
+          assert " repos/thiblahute/gstreamer2" in line and line.startswith("api --hostname github.com "), line
+          if " --method GET " not in line:
+              assert argv[i - 1].endswith("--method GET repos/thiblahute/gstreamer2"), (argv[i - 1], line)
+      EOF
+  - sh: "! grep -q '${ROOT}' '${ROOT}/fakes/calls.jsonl'"
+
+  # Done: its issue closed; reopened: open again.
+  - call: bridge.work.done
+    params: { item: "${video}" }
+  - call: bridge.work.mirror.sync
+    params: { project: gst2 }
+    reply: { report: { created: 0, updated: 1 } }
+  - fake_calls:
+      program: gh
+      argv_match: "--method PATCH repos/thiblahute/gstreamer2/issues/1 "
+      index: 0
+      text_contains: ['\"state\":\"closed\"']
+  - call: bridge.work.reopen
+    params: { item: "${video}" }
+  - call: bridge.work.mirror.sync
+    params: { project: gst2 }
+    reply: { report: { updated: 1 } }
+  - fake_calls:
+      program: gh
+      argv_match: "--method PATCH repos/thiblahute/gstreamer2/issues/1 "
+      index: 1
+      text_contains: ['\"state\":\"open\"']
+
+  # Two collaborators' comments on the RFC's issue: one new, one quoting
+  # the question.
+  - call: bridge.work.threads
+    params: { item: "${rfc}" }
+    save: { review: /result/snapshot/session/id }
+  - call: bridge.work.list
+    params: { project: gst2 }
+  - sh: |
+      python3 - "${ROOT}/fakes/gh.json" "${ROOT}/fakes/calls.jsonl" <<'EOF'
+      import json, re, sys
+      script = json.load(open(sys.argv[1]))
+      posted = [json.loads(l) for l in open(sys.argv[2]) if "issues/2/comments" in l]
+      tag = re.search(r"thread-[0-9a-f]{8}", posted[0]["stdin"]).group(0)
+      comments = [
+          {"id": 9001, "body": "Why H.264 first?", "user": {"login": "octo"},
+           "issue_url": "https://api.github.com/repos/thiblahute/gstreamer2/issues/2",
+           "html_url": "https://github.com/thiblahute/gstreamer2/issues/2#issuecomment-9001",
+           "updated_at": "2026-12-10T12:00:00Z"},
+          {"id": 9002, "body": "> **Question** `%s`\n> D1\n\nAV1 please" % tag, "user": {"login": "octo"},
+           "issue_url": "https://api.github.com/repos/thiblahute/gstreamer2/issues/2",
+           "updated_at": "2026-12-10T12:01:00Z"},
+          {"id": 501, "body": "the mirror's own", "user": {"login": "thiblahute"},
+           "issue_url": "https://api.github.com/repos/thiblahute/gstreamer2/issues/2",
+           "updated_at": "2026-12-10T12:02:00Z"},
+      ]
+      for rule in script["rules"]:
+          if "issues/comments" in rule.get("args_match", ""):
+              rule["stdout_json"] = comments
+      json.dump(script, open(sys.argv[1], "w"))
+      EOF
+  - call: bridge.work.mirror.sync
+    params: { project: gst2 }
+    reply: { report: { incoming: 2 } }
+  - call: bridge.work.threads
+    params: { item: "${rfc}" }
+    reply:
+      snapshot:
+        threads:
+          {
+            $contains:
+              [
+                {
+                  anchor: { message: { quote: D1. First codec. } },
+                  comments:
+                    {
+                      $contains:
+                        [
+                          {
+                            author: github:octo,
+                            body: "{{contains:AV1 please}}",
+                          },
+                        ],
+                    },
+                },
+                {
+                  anchor: { work: { item: "${rfc}" } },
+                  comments:
+                    [
+                      {
+                        author: github:octo,
+                        body: "{{contains:Why H.264 first?}}",
+                      },
+                    ],
+                },
+              ],
+          }
+    save:
+      { d1: /result/snapshot/threads/1/id, octo: /result/snapshot/threads/2/id }
+  # The same comments again: nothing new.
+  - call: bridge.work.mirror.sync
+    params: { project: gst2 }
+    reply: { report: { incoming: 0, comments: 0 } }
+  # They wait for the item's owner, as the user's comments do.
+  - advance: 1000
+    repeat: 5
+  - call: bridge.work.review
+    params: { method: review.get, params: { session_id: "${review}" } }
+    reply: { session: { deliveryError: "{{contains:the comments wait}}" } }
+    retry: 10000
+
+  # The owner (an agent) answers the collaborator; the user answers the
+  # question and resolves it: both go back, the agent's marked.
+  - client:
+      [
+        --agent,
+        Codex,
+        reply,
+        --comment,
+        "${octo}",
+        --,
+        "H.264 decodes everywhere; see ${ROOT}/design/rfcs/0054-demux.md",
+      ]
+    expect: { exit: 0 }
+  - call: bridge.work.review
+    params:
+      method: review.reply
+      params: { session_id: "${review}", commentId: "${d1}", text: AV1 then. }
+  - call: bridge.work.review
+    params:
+      method: review.resolve
+      params: { session_id: "${review}", commentId: "${d1}" }
+  - call: bridge.work.mirror.sync
+    params: { project: gst2 }
+    reply: { report: { comments: 2, incoming: 0 } }
+  - fake_calls:
+      program: gh
+      argv_match: "--method POST repos/thiblahute/gstreamer2/issues/2/comments "
+      where:
+        {
+          stdin: "{{contains:(agent) H.264 decodes everywhere; see rfcs/0054-demux.md}}",
+        }
+      calls: [{ stdin: "{{contains:to octo:*}}" }]
+  - fake_calls:
+      program: gh
+      argv_match: "--method POST repos/thiblahute/gstreamer2/issues/2/comments "
+      where: { stdin: "{{contains:AV1 then.}}" }
+      calls:
+        [
+          {
+            stdin: "{{re:^\\{\"body\":\"\\*Re `thread-[0-9a-f]{8}`:\\*\\\\n\\\\nAV1 then.}}",
+          },
+        ]
+  - fake_calls:
+      program: gh
+      argv_match: "--method PATCH repos/thiblahute/gstreamer2/issues/comments/501 "
+      calls:
+        [
+          {
+            stdin: "{{re:\\(resolved\\)(?s).*Resolved.\\*\\* The answer:.*> AV1 then.}}",
+          },
+        ]
+  - sh: "! grep -q '${ROOT}' '${ROOT}/fakes/calls.jsonl'"

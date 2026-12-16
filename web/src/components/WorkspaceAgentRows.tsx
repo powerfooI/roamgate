@@ -10,7 +10,21 @@ import type { Pane, Tab } from "../types";
 import { agentClass, basename, shortId } from "../utils";
 import { shouldShowAgentStatusLabel } from "./agentSession";
 import { AgentStatusIcon } from "./AgentStatusIcon";
+import {
+  type BackgroundWork,
+  agentPresence,
+  backgroundCountLabel,
+  backgroundTooltip,
+  showsBackground,
+  statusWord,
+} from "../agentBackground";
 import { hasAgentIcon } from "./AgentIcon";
+import {
+  accountTag,
+  accountTitle,
+  sessionAccountOf,
+  useSessionAccounts,
+} from "../sessionAccounts";
 import { observeClampedContextMenu } from "./contextMenuPosition";
 import { TREE_DEPTH_INDENT } from "./treeIndent";
 import { paneFolderName, meaningfulTabLabel } from "../workspaceTabRows";
@@ -19,6 +33,10 @@ import {
   type ServerSessionSource,
 } from "../useAllServerAgentSessions";
 import "./WorkspaceAgentRows.css";
+import "./LimitPauseChip.css";
+import { bridge } from "../api";
+import { limitPauseOf, limitPauseWords, useLimitPause } from "../limitPauses";
+import { limitPauseGroup, runLimitPauseAction } from "./LimitPauseChip";
 import "./ContextMenu.css";
 
 const LONG_PRESS_MS = 550;
@@ -96,6 +114,8 @@ export function AgentRow({
   onSelect,
   onOpenMenu,
   drag,
+  background,
+  connectionId,
 }: {
   pane: Pane;
   selected: boolean;
@@ -116,7 +136,27 @@ export function AgentRow({
     onDrop: (event: React.DragEvent<HTMLDivElement>) => void;
     onDragEnd: () => void;
   };
+  /** What it still runs once its turn is over, from the list's task reads. */
+  background?: BackgroundWork;
+  /** The pane's connection (absent: the active one), for its usage limit. */
+  connectionId?: string;
 }) {
+  const activeConnectionId = useStoreSelector(
+    (state) => state.activeConnectionId,
+  );
+  const limitPause = useLimitPause(
+    connectionId ?? activeConnectionId,
+    pane.pane_id,
+  );
+  const limitWords = limitPause ? limitPauseWords(limitPause) : null;
+  // The account it runs on (its own, or clauth's for the normal
+  // configuration), as the server says it.
+  const account = sessionAccountOf(
+    useSessionAccounts(),
+    connectionId ?? activeConnectionId,
+    pane.pane_id,
+  );
+  const accountWords = accountTag(account);
   const rawTabLabel = useStoreSelector(
     (state) =>
       sourceTabLabel ??
@@ -152,7 +192,12 @@ export function AgentRow({
       onSelect?.(pane);
     }
   };
-  const showStatus = shouldShowAgentStatusLabel(pane.agent_status);
+  const inBackground =
+    !!background && showsBackground(pane.agent_status, background);
+  const backgroundLabel =
+    inBackground && background ? backgroundCountLabel(background) : "";
+  const showStatus =
+    inBackground || shouldShowAgentStatusLabel(pane.agent_status);
   const nested = variant === "nested";
   const [primaryTitle, ...secondaryTitles] = nestedAgentTitle(
     pane,
@@ -161,7 +206,8 @@ export function AgentRow({
   const details = [
     `${pane.agent?.trim() || "Agent"} pane ${pane.pane_id}`,
     rawTabLabel ? `tab ${rawTabLabel}` : `tab ${pane.tab_id}`,
-    `status ${pane.agent_status}`,
+    `status ${pane.agent_status}${backgroundLabel ? `, ${backgroundLabel}` : ""}`,
+    ...(limitWords ? [limitWords.text] : []),
     ...new Set([pane.foreground_cwd, pane.cwd].filter(Boolean)),
   ].join(", ");
 
@@ -258,19 +304,27 @@ export function AgentRow({
           : undefined
       }
       title={
-        nested
+        (nested
           ? details
           : [serverLabel, pane.pane_id, tabLabel, pane.cwd]
               .filter(Boolean)
-              .join(" · ")
+              .join(" · ")) +
+        (inBackground && background
+          ? `\n${backgroundTooltip(pane.agent_status, background)}`
+          : "") +
+        (limitWords && !nested ? `\n${limitWords.text}` : "")
       }
       aria-label={
         nested
           ? details
-          : `${serverLabel ? `${serverLabel}, ` : ""}${pane.agent ?? "Agent"} pane${tabLabel ? `, tab ${tabLabel}` : ""}, status ${pane.agent_status}`
+          : `${serverLabel ? `${serverLabel}, ` : ""}${pane.agent ?? "Agent"} pane${tabLabel ? `, tab ${tabLabel}` : ""}, status ${pane.agent_status}${limitWords ? `, ${limitWords.text}` : ""}`
       }
     >
-      <AgentStatusIcon agent={pane.agent} status={pane.agent_status} />
+      <AgentStatusIcon
+        agent={pane.agent}
+        status={pane.agent_status}
+        background={inBackground}
+      />
       <div className="agent-info">
         <div className="agent-title">
           <span className="agent-title-label">
@@ -289,11 +343,34 @@ export function AgentRow({
               <span className="muted"> · {shortId(pane.pane_id)}</span>
             ) : null}
           </span>
+          {accountWords ? (
+            <span
+              className="badge agent-account-tag"
+              title={accountTitle(account)}
+            >
+              {accountWords}
+            </span>
+          ) : null}
           {showStatus ? (
             <span
-              className={`${agentClass(pane.agent_status)} agent-row-status`}
+              className={`${
+                inBackground &&
+                agentPresence(pane.agent_status, background!) === "background"
+                  ? "badge badge-background"
+                  : agentClass(pane.agent_status)
+              } agent-row-status`}
             >
-              {pane.agent_status}
+              {inBackground
+                ? `${statusWord(pane.agent_status)} · ${background!.running} running`
+                : pane.agent_status}
+            </span>
+          ) : null}
+          {limitWords ? (
+            <span
+              className="badge agent-row-status limit-pause-badge"
+              title={`${limitWords.text}.\n${limitWords.detail}`}
+            >
+              {limitWords.short}
             </span>
           ) : null}
         </div>
@@ -307,6 +384,47 @@ export function AgentRow({
       </div>
     </div>
   );
+}
+
+/**
+ * "Resume now" and "Don't resume" for an agent a usage limit paused, run
+ * against its connection; nothing when it is not paused.
+ */
+function limitPauseMenuGroups(
+  state: AgentMenuState,
+  onClose: () => void,
+): AgentContextMenuGroup[] {
+  const snapshot = store.get();
+  const connectionId =
+    state.source?.connectionId ?? snapshot.activeConnectionId;
+  const pause = limitPauseOf(connectionId, state.pane.pane_id);
+  if (!pause) return [];
+  const generation =
+    snapshot.connections.find((each) => each.id === connectionId)?.generation ??
+    null;
+  const group = limitPauseGroup(pause, (what) => {
+    onClose();
+    void runLimitPauseAction(
+      bridge.connection(connectionId, generation),
+      state.pane.pane_id,
+      what,
+    ).then((result) => {
+      if (!result.ok && result.reason)
+        store.notify({
+          kind: "error",
+          message: "Could not resume the session",
+          detail: result.reason,
+        });
+    });
+  });
+  return [
+    {
+      label: limitPauseWords(pause).text,
+      items: group.items
+        .filter((item) => !item.disabled)
+        .map((item) => ({ label: item.label, action: item.action })),
+    },
+  ];
 }
 
 export function AgentContextMenu({
@@ -370,9 +488,11 @@ export function AgentContextMenu({
   const remote =
     !!state.source &&
     state.source.connectionId !== store.get().activeConnectionId;
+  const pauseGroups = limitPauseMenuGroups(state, onClose);
 
   const groups: AgentContextMenuGroup[] = remote
     ? [
+        ...pauseGroups,
         {
           label: state.source!.serverLabel,
           items: [
@@ -381,6 +501,7 @@ export function AgentContextMenu({
         },
       ]
     : [
+        ...pauseGroups,
         {
           label: "Open",
           items: [

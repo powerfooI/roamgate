@@ -1,0 +1,37 @@
+{
+  "method": "agent_profile.launch",
+  "family": "agent_profile",
+  "scope": "connection",
+  "handler": "server/src/index.ts",
+  "params": {
+    "type": "object",
+    "properties": {
+      "pane_id": {
+        "type": "string"
+      },
+      "profile": {
+        "type": "string"
+      },
+      "launch": {
+        "type": "string",
+        "description": "the launch profile an account starts through (else the default one)"
+      }
+    },
+    "required": ["pane_id", "profile"]
+  },
+  "reply": {
+    "type": "object",
+    "properties": {
+      "profile": {
+        "type": "string"
+      },
+      "text": {
+        "type": ["string", "null"],
+        "description": "what to type into the pane; null for the plain Claude (the pane types it as before profiles)"
+      }
+    },
+    "required": ["profile", "text"]
+  },
+  "status": "typed",
+  "x-typed-from": "parity recordings"
+}

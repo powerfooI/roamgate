@@ -1,0 +1,21 @@
+{
+  "method": "bridge.ui_settings.get",
+  "family": "bridge.ui_settings",
+  "scope": "bridge",
+  "handler": "server/src/index.ts",
+  "params": {
+    "type": "object"
+  },
+  "reply": {
+    "type": "object",
+    "properties": {
+      "ui": {
+        "type": "object",
+        "description": "the UI settings by key, any JSON value"
+      }
+    },
+    "additionalProperties": false,
+    "required": ["ui"]
+  },
+  "status": "typed"
+}

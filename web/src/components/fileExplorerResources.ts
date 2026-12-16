@@ -1,10 +1,12 @@
 import { roamgateLocalStorage } from "../browserStorage";
 import type { ConnectionClient } from "../api";
 import { connectionHttpPath } from "../connectionHttp";
+import { isPageHttpOrigin } from "../httpRoute";
 import { connectionStorageKey } from "../connectionStorage";
 import { gitDiffCode, type GitDiffCode } from "../gitDiffStatus";
 import { retireGitDiffSummaryResource } from "../gitDiffSummaryStore";
 import { connectionClientScopeKey } from "../useConnectionClient";
+import { relativePathWithinCheckout } from "../workspaceResource";
 import type {
   FileExplorerEntry,
   FileExplorerList,
@@ -324,7 +326,21 @@ export function directoryPaths(path: string) {
 }
 
 export function isWorkspaceRelativePath(path: string) {
-  return Boolean(path) && !/^(?:\/|[a-z]:[\\/])/i.test(path);
+  // `~` and `~/...` are the host's home (the server expands them), not a
+  // `~` directory of the checkout.
+  return Boolean(path) && !/^(?:\/|~(?:\/|$)|[a-z]:[\\/])/i.test(path);
+}
+
+/**
+ * A file's path as the tree under `root` names it: relative when the file
+ * is under that root, as given otherwise (a path outside it, or a site).
+ */
+export function treeRelativePath(
+  path: string | undefined,
+  root: string | undefined,
+) {
+  if (!path || !root || isWorkspaceRelativePath(path)) return path;
+  return relativePathWithinCheckout(root, path) || path;
 }
 
 function normalizeDisplayPath(path: string) {
@@ -339,7 +355,7 @@ function relativeDisplayPath(from: string, to: string) {
   return target.startsWith(`${base}/`) ? target.slice(base.length + 1) : null;
 }
 
-function mapGitPathToExplorerPath(
+export function mapGitPathToExplorerPath(
   gitRoot: string,
   explorerRoot: string,
   gitPath: string,
@@ -578,8 +594,7 @@ export async function uploadExplorerFile(
     ),
     window.location.origin,
   );
-  if (url.origin !== window.location.origin)
-    throw new Error("invalid upload origin");
+  if (!isPageHttpOrigin(url.origin)) throw new Error("invalid upload origin");
   url.searchParams.set("workspace_id", workspaceId);
   url.searchParams.set("directory", directory);
   url.searchParams.set("filename", file.name);
@@ -621,8 +636,7 @@ export async function deleteExplorerEntry(
     ),
     window.location.origin,
   );
-  if (url.origin !== window.location.origin)
-    throw new Error("invalid delete origin");
+  if (!isPageHttpOrigin(url.origin)) throw new Error("invalid delete origin");
   url.searchParams.set("workspace_id", workspaceId);
   url.searchParams.set("path", path);
   const response = await fetch(url, { method: "POST" });

@@ -1,0 +1,30 @@
+{
+  "method": "bridge.assistant.task.resume",
+  "family": "bridge.assistant",
+  "scope": "bridge",
+  "handler": "server/src/assistant/service.ts",
+  "params": {
+    "type": "object",
+    "properties": {
+      "task_id": {
+        "type": "string"
+      }
+    }
+  },
+  "reply": {
+    "$ref": "../../schemas/shared/assistant.schema.json#/$defs/AssistantSnapshot"
+  },
+  "status": "typed",
+  "error": {
+    "type": "object",
+    "required": ["message"],
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "code": {
+        "type": "string"
+      }
+    }
+  }
+}

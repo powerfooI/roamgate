@@ -1,5 +1,6 @@
 import { trackSshProcess } from "../bridge/ssh-metrics";
 import { runSshCommand } from "../bridge/ssh-sessions";
+import { spawnOffLoop, threadText } from "./spawn-thread";
 
 export async function runProcess(
   argv: string[],
@@ -22,38 +23,33 @@ export async function runProcessWithCode(
   argv: string[],
   input?: string,
 ): Promise<{ code: number; stdout: string; stderr: string }> {
-  return runSshCommand(argv, (argv) => spawnWithCode(argv, input));
+  return runSshCommand(
+    argv,
+    (argv) => spawnWithCode(argv, input),
+    {},
+    input === undefined ? {} : { input },
+  );
 }
 
 async function spawnWithCode(
   argv: string[],
   input?: string,
 ): Promise<{ code: number; stdout: string; stderr: string }> {
-  const proc = Bun.spawn(argv, {
-    stdin: input === undefined ? "ignore" : Buffer.from(input),
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  const stderrText = new Response(proc.stderr).text();
+  const proc = spawnOffLoop(argv, input === undefined ? {} : { stdin: input });
+  const stderrText = threadText(proc.stderr);
   trackSshProcess(argv, proc.exited, stderrText);
   const [code, stdout, stderr] = await Promise.all([
     proc.exited,
-    new Response(proc.stdout).text(),
+    threadText(proc.stdout),
     stderrText,
   ]);
   return { code, stdout, stderr };
 }
 
-type ProcessTimeoutOptions = {
-  cwd?: string;
-  env?: NodeJS.ProcessEnv;
-  timeoutSignal?: NodeJS.Signals;
-};
-
 export async function runProcessWithCodeTimeout(
   argv: string[],
   timeoutMs: number,
-  options: ProcessTimeoutOptions = {},
+  options: { cwd?: string; env?: NodeJS.ProcessEnv } = {},
 ): Promise<{ code: number; stdout: string; stderr: string }> {
   return runSshCommand(
     argv,
@@ -66,20 +62,15 @@ export async function runProcessWithCodeTimeout(
 async function spawnWithCodeTimeout(
   argv: string[],
   timeoutMs: number,
-  { timeoutSignal, ...options }: ProcessTimeoutOptions,
+  options: { cwd?: string; env?: NodeJS.ProcessEnv },
 ): Promise<{ code: number; stdout: string; stderr: string }> {
-  const proc = Bun.spawn(argv, {
-    ...options,
-    stdin: "ignore",
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  const stderrText = new Response(proc.stderr).text();
+  const proc = spawnOffLoop(argv, options);
+  const stderrText = threadText(proc.stderr);
   trackSshProcess(argv, proc.exited, stderrText);
   let timer: ReturnType<typeof setTimeout> | null = null;
   const output = Promise.all([
     proc.exited,
-    new Response(proc.stdout).text(),
+    threadText(proc.stdout),
     stderrText,
   ]).then(([code, stdout, stderr]) => {
     if (timer) clearTimeout(timer);
@@ -88,7 +79,7 @@ async function spawnWithCodeTimeout(
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
       try {
-        proc.kill(timeoutSignal);
+        proc.kill();
       } catch {}
       reject(new Error(`${argv[0]} timed out after ${timeoutMs}ms`));
     }, timeoutMs);

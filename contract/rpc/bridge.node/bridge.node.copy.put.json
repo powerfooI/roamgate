@@ -1,0 +1,64 @@
+{
+  "method": "bridge.node.copy.put",
+  "family": "bridge.node",
+  "scope": "bridge",
+  "handler": "crates/roamgate/src/node/offline.rs",
+  "params": {
+    "type": "object",
+    "properties": {
+      "key": {
+        "type": "string",
+        "description": "the read: its method, connection and parameters; 1 to 4096 characters, else invalid"
+      },
+      "value": {},
+      "at": {
+        "type": "integer"
+      }
+    },
+    "required": ["key", "value"],
+    "additionalProperties": false
+  },
+  "reply": {
+    "oneOf": [
+      {
+        "type": "object",
+        "properties": {
+          "kept": {
+            "const": true
+          },
+          "at": {
+            "type": "integer"
+          }
+        },
+        "required": ["kept", "at"],
+        "additionalProperties": false
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kept": {
+            "const": false
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": ["kept", "reason"],
+        "additionalProperties": false
+      }
+    ]
+  },
+  "error": {
+    "type": "object",
+    "required": ["message"],
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "code": {
+        "type": "string"
+      }
+    }
+  },
+  "status": "typed"
+}

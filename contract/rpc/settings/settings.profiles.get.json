@@ -1,0 +1,96 @@
+{
+  "method": "settings.profiles.get",
+  "family": "settings",
+  "scope": "connection",
+  "handler": "server/src/bridge/settings-rpc.ts",
+  "params": {
+    "type": "object",
+    "properties": {}
+  },
+  "reply": {
+    "type": "object",
+    "properties": {
+      "default": {
+        "type": "string"
+      },
+      "profiles": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "account": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "dir": {
+                  "type": "string"
+                },
+                "auth": {
+                  "enum": [
+                    "unknown",
+                    "signed_in",
+                    "signed_out",
+                    "needs_relogin"
+                  ]
+                },
+                "clauth": {
+                  "type": "string",
+                  "description": "the clauth profile whose sign-in it reads, while clauth manages it"
+                }
+              },
+              "required": ["id", "dir", "auth"]
+            },
+            "agent": {
+              "type": "string"
+            },
+            "builtin": {
+              "type": "boolean"
+            },
+            "env": {
+              "type": "array"
+            },
+            "label": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "unset": {
+              "type": "array"
+            }
+          },
+          "required": ["agent", "builtin", "env", "label", "name", "unset"]
+        }
+      },
+      "return_after_reset": {
+        "type": "boolean"
+      },
+      "chain": {
+        "type": "object",
+        "description": "the account chain (shared/agentProfiles.ts AccountChain)"
+      },
+      "own": {
+        "type": "object",
+        "description": "the account profile each agent's own sign-in (~/.claude/.credentials.json, ~/.codex/auth.json) follows: a link to that account's sign-in (null: none, left as it is)",
+        "properties": {
+          "claude": {
+            "type": ["string", "null"]
+          },
+          "codex": {
+            "type": ["string", "null"]
+          }
+        },
+        "required": ["claude", "codex"]
+      },
+      "launch": {
+        "type": "string",
+        "description": "the default launch profile"
+      }
+    },
+    "required": ["default", "profiles", "return_after_reset"]
+  },
+  "status": "typed",
+  "x-typed-from": "parity recordings"
+}

@@ -10,10 +10,16 @@ import {
 import type { ConnectionClient } from "../api";
 import type { FilePreview, GitDiffEntry, GitDiffFile } from "../types";
 import { gitDiffCode } from "../gitDiffStatus";
+import { roamgateLocalStorage } from "../browserStorage";
 import { useSystemBack } from "../systemBack";
+import { store } from "../store";
+import { useInspectorCommands } from "../useInspectorCommands";
+import { failedForConnection } from "../useReloadOnReconnect";
 import { InspectorSplitResizer } from "./InspectorSplitResizer";
 import { DiffContentView } from "./DiffContentView";
 import "./GitCommitHistory.css";
+
+const COMMITS_LIST_HIDDEN_KEY = "inspectorCommitsListHidden";
 
 type CommitItem = {
   sha: string;
@@ -54,14 +60,37 @@ export function GitCommitHistory({
   resourceKey,
   compact,
   active,
+  onReviewCommit,
 }: {
   client: ConnectionClient;
   workspaceId: string;
   resourceKey: string;
   compact: boolean;
   active: boolean;
+  /** Review this commit: in Changes. */
+  onReviewCommit?: (sha: string) => void;
 }) {
   const [page, setPage] = useState<CommitPage | null>(null);
+  /** The commit list hidden beside the commit (`:files`), remembered. */
+  const [listHidden, setListHidden] = useState(() => {
+    try {
+      return roamgateLocalStorage.getItem(COMMITS_LIST_HIDDEN_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const toggleList = () =>
+    setListHidden((hidden) => {
+      try {
+        roamgateLocalStorage.setItem(
+          COMMITS_LIST_HIDDEN_KEY,
+          hidden ? "0" : "1",
+        );
+      } catch {
+        /* Kept for this page only. */
+      }
+      return !hidden;
+    });
   const [selectedSha, setSelectedSha] = useState<string | null>(null);
   const [detail, setDetail] = useState<CommitDetail | null>(null);
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
@@ -78,6 +107,9 @@ export function GitCommitHistory({
   const [detailError, setDetailError] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
+  // Bumped by Retry: the commit, or its file at the commit, read again.
+  const [detailRetry, setDetailRetry] = useState(0);
+  const [previewRetry, setPreviewRetry] = useState(0);
   const [compactPage, setCompactPage] = useState<"commits" | "files" | "diff">(
     "commits",
   );
@@ -207,7 +239,7 @@ export function GitCommitHistory({
     return () => {
       current = false;
     };
-  }, [active, client, selectedSha, workspaceId]);
+  }, [active, client, selectedSha, workspaceId, detailRetry]);
 
   const entry =
     detail?.entries.find((item) => item.path === selectedPath) ?? null;
@@ -283,7 +315,20 @@ export function GitCommitHistory({
     return () => {
       current = false;
     };
-  }, [active, client, detail, previewPath, workspaceId]);
+  }, [active, client, detail, previewPath, workspaceId, previewRetry]);
+
+  // A client comes once the connection is back: the files it failed to
+  // read meanwhile are read again (the others keep their error).
+  useEffect(() => {
+    setFileErrors((current) => {
+      const kept = Object.entries(current).filter(
+        ([, message]) => !failedForConnection(message),
+      );
+      return kept.length === Object.keys(current).length
+        ? current
+        : Object.fromEntries(kept);
+    });
+  }, [client]);
 
   const loadImagePreview = useCallback(
     async (path: string) => {
@@ -302,11 +347,120 @@ export function GitCommitHistory({
     setSelectedSha(sha);
     setCompactPage("files");
   };
+  const refreshCommits = () => {
+    setPage(null);
+    setRefresh((value) => value + 1);
+  };
+  /** The commits read again: more of them when it was those that failed. */
+  const retryCommits = () => {
+    if (page) void loadMore();
+    else refreshCommits();
+  };
+  /*
+   * The commits' `:` commands in the inspector's prompt, each what a click
+   * does here: the list's Refresh and Load more, a commit's row, a file's
+   * preview at the commit and Back to diff.
+   */
+  useInspectorCommands(
+    active
+      ? {
+          commands: [
+            {
+              name: "reload",
+              aliases: ["e", "edit", "refresh"],
+              description: "refresh the commits (the Refresh button)",
+              run: refreshCommits,
+            },
+            ...(!compact
+              ? [
+                  {
+                    name: "files",
+                    description: listHidden
+                      ? "show the commit list again"
+                      : "hide the commit list beside the commit",
+                    run: toggleList,
+                  },
+                ]
+              : []),
+            ...(page?.commits.length
+              ? [
+                  {
+                    name: "commit",
+                    description:
+                      "a commit: :commit N (its row) or :commit WORDS (its subject or sha)",
+                    run: (argument: string) => {
+                      const commits = page.commits;
+                      const words = argument.toLowerCase();
+                      const target = /^\d+$/.test(words)
+                        ? commits[Number(words) - 1]
+                        : words
+                          ? commits.find(
+                              (item) =>
+                                item.sha.startsWith(words) ||
+                                item.subject.toLowerCase().includes(words),
+                            )
+                          : undefined;
+                      if (target) selectCommit(target.sha);
+                      else
+                        store.notify({
+                          kind: "info",
+                          message: argument
+                            ? `No commit here for ${argument}`
+                            : ":commit N or :commit WORDS",
+                          autoDismissMs: 2500,
+                        });
+                    },
+                  },
+                ]
+              : []),
+            ...(onReviewCommit && selectedSha
+              ? [
+                  {
+                    name: "reviewcommit",
+                    description:
+                      "review the commit shown (the Review this commit button)",
+                    run: () => onReviewCommit(selectedSha),
+                  },
+                ]
+              : []),
+            ...(page?.has_more && !loadingMore
+              ? [
+                  {
+                    name: "more",
+                    description: "load more commits (Load more commits)",
+                    run: () => void loadMore(),
+                  },
+                ]
+              : []),
+            ...(entry && !previewPath
+              ? [
+                  {
+                    name: "preview",
+                    description: "the file at this commit (Preview at commit)",
+                    run: () => openPreview(entry),
+                  },
+                ]
+              : []),
+            ...(previewPath
+              ? [
+                  {
+                    name: "diff",
+                    description: "back to the file's diff (Back to diff)",
+                    run: () => setPreviewPath(null),
+                  },
+                ]
+              : []),
+          ],
+        }
+      : null,
+  );
 
   return (
     <div
       ref={rootRef}
-      className={`git-commit-history ${compact ? "is-compact" : ""}`}
+      className={`git-commit-history ${compact ? "is-compact" : ""} ${
+        !compact && listHidden ? "is-list-hidden" : ""
+      }`}
       data-page={compactPage}
       style={
         {
@@ -321,10 +475,7 @@ export function GitCommitHistory({
             type="button"
             title="Refresh commits"
             aria-label="Refresh commits"
-            onClick={() => {
-              setPage(null);
-              setRefresh((value) => value + 1);
-            }}
+            onClick={refreshCommits}
           >
             <RefreshCw size={14} />
           </button>
@@ -337,6 +488,9 @@ export function GitCommitHistory({
         {error ? (
           <div className="git-commit-state is-error" role="alert">
             {error}
+            <button type="button" onClick={retryCommits}>
+              Retry
+            </button>
           </div>
         ) : null}
         {page?.shallow ? (
@@ -413,6 +567,12 @@ export function GitCommitHistory({
           {detailError ? (
             <div className="git-commit-state is-error" role="alert">
               {detailError}
+              <button
+                type="button"
+                onClick={() => setDetailRetry((value) => value + 1)}
+              >
+                Retry
+              </button>
             </div>
           ) : null}
           {!selectedSha && !loading ? (
@@ -430,6 +590,16 @@ export function GitCommitHistory({
                 <div className="git-commit-meta-summary">
                   <code>{detail.sha.slice(0, 8)}</code>
                   <span>{detail.author.name}</span>
+                  {onReviewCommit ? (
+                    <button
+                      type="button"
+                      className="git-commit-review"
+                      title="Review this commit: its changes in a review, to comment on (:reviewcommit)"
+                      onClick={() => onReviewCommit(detail.sha)}
+                    >
+                      Review this commit
+                    </button>
+                  ) : null}
                 </div>
                 <details className="git-commit-metadata">
                   <summary>Commit details</summary>
@@ -585,6 +755,12 @@ export function GitCommitHistory({
                   {previewError ? (
                     <div className="git-commit-state is-error" role="alert">
                       {previewError}
+                      <button
+                        type="button"
+                        onClick={() => setPreviewRetry((value) => value + 1)}
+                      >
+                        Retry
+                      </button>
                     </div>
                   ) : null}
                   {preview?.truncated ? (

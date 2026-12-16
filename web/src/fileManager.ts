@@ -55,7 +55,7 @@ export async function revealInFileManager(
       path,
       ...(source === "changes"
         ? { source }
-        : /^(?:[\\/]|[a-z]:[\\/])/i.test(path)
+        : /^(?:[\\/]|~(?:\/|$)|[a-z]:[\\/])/i.test(path)
           ? { scope: "filesystem" }
           : {}),
     });

@@ -1,0 +1,50 @@
+{
+  "method": "file.resolve",
+  "family": "file",
+  "scope": "connection",
+  "handler": "server/src/index.ts",
+  "params": {
+    "type": "object",
+    "properties": {
+      "paths": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "workspace_id": {
+        "type": "string"
+      }
+    },
+    "required": ["paths", "workspace_id"]
+  },
+  "reply": {
+    "type": "object",
+    "properties": {
+      "checkout_path": {
+        "type": "string"
+      },
+      "files": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "candidate": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": ["candidate", "path"]
+        }
+      },
+      "workspace_id": {
+        "type": "string"
+      }
+    },
+    "required": ["checkout_path", "files", "workspace_id"]
+  },
+  "status": "typed",
+  "x-typed-from": "parity recordings"
+}

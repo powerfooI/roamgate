@@ -1,0 +1,40 @@
+name: a node finds no session for a pane its Herdr knows no session of, and leaves the chat state to the home
+family: standalone
+tier: T2
+description: >
+  A pane conversation mode holds runs a headless Claude its Herdr knows no
+  session of: the session is the home's (its conversation leases). On the
+  node (`roamgate node --listen`), the pane's agent session reads say so
+  (`status: missing_session`, and an empty history with it) and its chat
+  state is `served_by_home`. A node page takes that answer as its cue to
+  read the pane's session from the home, and from the home's chat state
+  (`owner: conversation`) which panes are the home's (web/src/nodeRouting.ts,
+  docs/ARCHITECTURE.md "Node pages").
+platforms: [linux, macos]
+server:
+  command: node
+  args: [--listen, "127.0.0.1:0", --home, "https://home.example/"]
+  clock: false
+  herdr:
+    workspaces: [{ workspace_id: w1, label: repo }]
+    panes: [{ pane_id: p1, workspace_id: w1, cwd: /work, agent: claude }]
+    agents:
+      - { pane_id: p1, agent: claude, agent_status: idle, cwd: /work }
+steps:
+  - login: {}
+  - connect: {}
+  - call: agent_session.get
+    params: { pane_id: p1 }
+    reply:
+      {
+        agent: claude,
+        pane_id: p1,
+        status: missing_session,
+        detail: "{{contains:has not received an agent session id}}",
+      }
+  - call: agent_history.get
+    params: { history_version: 2, pane_id: p1 }
+    reply: { pane_id: p1, status: missing_session, entries: [] }
+  - call: agent_chat.state
+    params: { pane_id: p1 }
+    error: { code: served_by_home }

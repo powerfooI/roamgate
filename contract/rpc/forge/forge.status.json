@@ -1,0 +1,29 @@
+{
+  "method": "forge.status",
+  "family": "forge",
+  "scope": "connection",
+  "handler": "server/src/index.ts",
+  "params": {
+    "type": "object",
+    "properties": {
+      "ref": {
+        "$ref": "../../schemas/shared/forge.schema.json#/$defs/ForgeRef"
+      },
+      "path": {
+        "type": "string"
+      },
+      "workspace_id": {
+        "type": "string"
+      },
+      "fresh": {
+        "type": "boolean"
+      }
+    },
+    "required": ["ref"],
+    "additionalProperties": false
+  },
+  "reply": {
+    "$ref": "../../schemas/shared/forge.schema.json#/$defs/ForgeStatus"
+  },
+  "status": "typed"
+}

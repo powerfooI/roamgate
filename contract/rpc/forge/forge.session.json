@@ -1,0 +1,39 @@
+{
+  "method": "forge.session",
+  "family": "forge",
+  "scope": "connection",
+  "handler": "server/src/index.ts",
+  "params": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string"
+      },
+      "workspace_id": {
+        "type": "string"
+      },
+      "agent_path": {
+        "type": "string"
+      },
+      "fresh": {
+        "type": "boolean"
+      }
+    }
+  },
+  "reply": {
+    "$ref": "../../schemas/shared/forge.schema.json#/$defs/ForgeSession"
+  },
+  "status": "typed",
+  "error": {
+    "type": "object",
+    "required": ["message"],
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "code": {
+        "type": "string"
+      }
+    }
+  }
+}

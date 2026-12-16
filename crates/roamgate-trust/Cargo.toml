@@ -1,0 +1,20 @@
+[package]
+name = "roamgate-trust"
+version = "0.0.0"
+description = "Folders the user trusted, shared between the agents: each agent's own trust store (Claude Code, Codex, AGY, Pi) read and written in place, and Roamgate's list of them per machine"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+roamgate-base = { path = "../roamgate-base" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+toml_edit = "0.25"
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "process", "io-util", "rt"] }

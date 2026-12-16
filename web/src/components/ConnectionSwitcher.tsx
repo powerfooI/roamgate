@@ -38,6 +38,7 @@ import { browserTransportPresentation } from "./browserTransport";
 import { CloseButton } from "./CloseButton";
 import { focusDialogElement } from "./dialogFocus";
 import { ConfirmDialog } from "./ModalDialogs";
+import { NodePagePanel } from "./NodePagePanel";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import "./ConnectionSwitcher.css";
 
@@ -59,6 +60,7 @@ type SshDraft = {
   remotePlatform?: "windows";
   remoteHerdrPath: string;
   remoteSession: string;
+  node: boolean;
 };
 
 type Feedback = { kind: "success" | "error"; message: string } | null;
@@ -84,6 +86,7 @@ function sshDraftFor(connection?: ConnectionSummary): SshDraft {
     remoteHerdrPath: connection?.remote_herdr_path ?? "",
     remoteSession: connection?.remote_session ?? "",
     autoConnect: connection?.auto_connect ?? true,
+    node: connection?.node ?? false,
   };
 }
 
@@ -508,6 +511,7 @@ function SshProfileForm({
               remoteClientSocketPath: "",
               remoteHerdrPath: "",
               remoteSession: "",
+              node: false,
             }))
           }
         >
@@ -578,6 +582,24 @@ function SshProfileForm({
         />
         Connect automatically when Roamgate starts
       </label>
+      {draft.remotePlatform === "windows" ? null : (
+        <>
+          <label className="connection-profile-checkbox">
+            <input
+              type="checkbox"
+              role="switch"
+              aria-checked={draft.node}
+              checked={draft.node}
+              onChange={(event) => update("node", event.target.checked)}
+            />
+            Node link: reach Herdr and run host commands through the host&apos;s
+            Roamgate node, the SSH tunnel as fallback
+          </label>
+          {isEditing && connection ? (
+            <NodePagePanel connectionId={connection.id} disabled={!!pending} />
+          ) : null}
+        </>
+      )}
       <p className="connection-profile-security-note">
         {draft.remotePlatform === "windows"
           ? "Windows requires a running Herdr 0.9.1+ session and Windows PowerShell. The default session is used unless specified. Terminal and Herdr workspace actions are supported; remote file and Git tools require a Unix host. "

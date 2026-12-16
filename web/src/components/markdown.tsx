@@ -1,274 +1,35 @@
-import { resolveWorkspaceMarkdownLink } from "../workspaceFileUrl";
-import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
-import { marked } from "marked";
-import { lazyWithReload } from "../lazyWithReload";
+import { diagramMarkdown, endsInOpenFence } from "../diagramSource";
+import { useCommentIdLinks } from "../commentIdLinks";
 import { useForgeSlots } from "../forgeSlots";
+import { useDiagramSlots } from "./DiagramSlots";
+import {
+  markdownBlocks,
+  quoteOffset,
+  type SlotColumn,
+  type SourceStop,
+  sourceStopOf,
+} from "../renderedSource";
+import {
+  type MarkdownSelectionTarget,
+  markdownSelectionTarget,
+  renderMarkdown,
+  type SlotWhere,
+  slotColumns,
+  sourceStopElements,
+} from "../markdownRender";
 import "./markdown.css";
-const MermaidDiagram = lazyWithReload("mermaid-preview", () =>
-  import("./MermaidDiagram").then((module) => ({
-    default: module.MermaidDiagram,
-  })),
-);
 
-const MARKDOWN_ALLOWED_TAGS = new Set([
-  "a",
-  "blockquote",
-  "br",
-  "code",
-  "del",
-  "em",
-  "h1",
-  "h2",
-  "h3",
-  "h4",
-  "h5",
-  "h6",
-  "hr",
-  "input",
-  "img",
-  "li",
-  "ol",
-  "p",
-  "pre",
-  "strong",
-  "table",
-  "tbody",
-  "td",
-  "th",
-  "thead",
-  "tr",
-  "ul",
-]);
-const MARKDOWN_ALLOWED_ATTRS = new Set([
-  "alt",
-  "checked",
-  "colspan",
-  "disabled",
-  "href",
-  "rowspan",
-  "src",
-  "title",
-  "type",
-]);
-const MARKDOWN_DROP_CONTENT_TAGS = new Set([
-  "iframe",
-  "object",
-  "script",
-  "style",
-]);
-
-export function isSafeMarkdownUrl(value: string) {
-  // Browsers drop tabs and line breaks anywhere in a URL, and spaces and
-  // control characters around it: "java\tscript:" is "javascript:". They
-  // also read a backslash as a slash, so "/\host" is another origin.
-  const trimmed = [...value]
-    .filter((char) => char > " " && char !== "\u007f")
-    .join("")
-    .replace(/\\/g, "/")
-    .toLowerCase();
-  if (!trimmed || trimmed.startsWith("//")) return false;
-  if (trimmed.startsWith("#") || trimmed.startsWith("/")) return true;
-  const protocolMatch = trimmed.match(/^([a-z][a-z0-9+.-]*):/);
-  if (!protocolMatch) return true;
-  return ["http:", "https:", "mailto:"].includes(protocolMatch[0]);
-}
-
-type MarkdownRenderOptions = {
-  breaks?: boolean;
-  imageUrlResolver?: (source: string) => string | null;
-  documentPath?: string;
-  linkUrlResolver?: (path: string) => string;
-};
-
-export type MarkdownSelectionTarget = {
-  quote: string;
-  section: string[];
-  x: number;
-  y: number;
-};
-
-function selectionElement(node: Node): Element | null {
-  return node instanceof Element ? node : node.parentElement;
-}
-
-export function markdownHeadingPath(root: Element, node: Node): string[] {
-  const target = selectionElement(node);
-  if (!target || !root.contains(target)) return [];
-  const path: string[] = [];
-  for (const heading of root.querySelectorAll<HTMLElement>(
-    "h1, h2, h3, h4, h5, h6",
-  )) {
-    const beforeTarget =
-      heading === target ||
-      heading.contains(target) ||
-      Boolean(
-        heading.compareDocumentPosition(target) &
-          Node.DOCUMENT_POSITION_FOLLOWING,
-      );
-    if (!beforeTarget) break;
-    const level = Number(heading.tagName.slice(1));
-    path.length = Math.min(path.length, level - 1);
-    path[level - 1] = heading.textContent?.trim() ?? "";
-  }
-  return path.filter(Boolean);
-}
-
-export function markdownSelectionTarget(
-  root: HTMLElement,
-  selection: Selection | null = window.getSelection(),
-): MarkdownSelectionTarget | null {
-  if (!selection || selection.rangeCount !== 1 || selection.isCollapsed) {
-    return null;
-  }
-  const range = selection.getRangeAt(0);
-  const start = selectionElement(range.startContainer);
-  const end = selectionElement(range.endContainer);
-  if (!start || !end || !root.contains(start) || !root.contains(end)) {
-    return null;
-  }
-  if (start.closest(".mermaid-diagram") || end.closest(".mermaid-diagram")) {
-    return null;
-  }
-  const quote = selection
-    .toString()
-    .replace(/[ \t]+\n/g, "\n")
-    .trim();
-  if (!quote || quote.length > 20_000) return null;
-  const rect = range.getBoundingClientRect();
-  if (!rect.width && !rect.height) return null;
-  return {
-    quote,
-    section: markdownHeadingPath(root, range.startContainer),
-    x: rect.left,
-    y: rect.bottom + 6,
-  };
-}
-
-export function sanitizeMarkdownHtml(
-  html: string,
-  options: MarkdownRenderOptions = {},
-) {
-  const doc = new DOMParser().parseFromString(html, "text/html");
-  const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_ELEMENT);
-  const elements: Element[] = [];
-  while (walker.nextNode()) elements.push(walker.currentNode as Element);
-
-  for (const element of elements) {
-    const tag = element.tagName.toLowerCase();
-    if (MARKDOWN_DROP_CONTENT_TAGS.has(tag)) {
-      element.remove();
-      continue;
-    }
-    if (!MARKDOWN_ALLOWED_TAGS.has(tag)) {
-      element.replaceWith(...Array.from(element.childNodes));
-      continue;
-    }
-
-    if (tag === "input") {
-      const isCheckbox = element.getAttribute("type") === "checkbox";
-      if (!isCheckbox) {
-        element.remove();
-        continue;
-      }
-      element.setAttribute("disabled", "");
-    }
-
-    for (const attr of Array.from(element.attributes)) {
-      const name = attr.name.toLowerCase();
-      if (
-        name === "class" &&
-        tag === "code" &&
-        /^language-[a-z0-9#+.-]{1,40}$/i.test(attr.value.trim())
-      ) {
-        // Keep the fenced-code language hint so mermaid blocks can be found
-        // and replaced with rendered diagrams after sanitization.
-        continue;
-      }
-      if (
-        name === "start" &&
-        tag === "ol" &&
-        /^\d{1,9}$/.test(attr.value.trim())
-      ) {
-        // A list marked splits in parts (an item, then a code block not
-        // indented under it, then the next item) keeps its numbers.
-        continue;
-      }
-      if (
-        name.startsWith("on") ||
-        name === "style" ||
-        !MARKDOWN_ALLOWED_ATTRS.has(name)
-      ) {
-        element.removeAttribute(attr.name);
-        continue;
-      }
-      if (name === "href" || name === "src") {
-        if (!isSafeMarkdownUrl(attr.value)) {
-          element.removeAttribute(attr.name);
-          continue;
-        }
-        if (name === "src" && tag === "img" && options.imageUrlResolver) {
-          const resolved = options.imageUrlResolver(attr.value);
-          if (!resolved || !isSafeMarkdownUrl(resolved)) {
-            element.removeAttribute(attr.name);
-          } else {
-            element.setAttribute(attr.name, resolved);
-          }
-        }
-      }
-    }
-
-    if (tag === "a" && element.hasAttribute("href")) {
-      const href = element.getAttribute("href")!;
-      const destination = options.documentPath
-        ? resolveWorkspaceMarkdownLink(href, options.documentPath)
-        : undefined;
-      if (destination === null) {
-        element.removeAttribute("href");
-      } else if (destination) {
-        element.setAttribute("data-document-path", destination.path);
-        element.setAttribute("data-document-fragment", destination.fragment);
-        element.setAttribute(
-          "href",
-          options.linkUrlResolver?.(destination.path) ?? "#",
-        );
-      } else if (!href.startsWith("#")) {
-        element.setAttribute("target", "_blank");
-        element.setAttribute("rel", "noreferrer noopener");
-      }
-    }
-  }
-
-  const headingIds = new Set<string>();
-  for (const heading of doc.body.querySelectorAll("h1, h2, h3, h4, h5, h6")) {
-    const base = (heading.textContent ?? "")
-      .trim()
-      .toLowerCase()
-      .replace(/[^\p{L}\p{N}\p{M}_\-\s]/gu, "")
-      .replace(/\s/g, "-");
-    let id = base;
-    let suffix = 0;
-    while (headingIds.has(id)) id = `${base}-${++suffix}`;
-    headingIds.add(id);
-    heading.setAttribute("id", id);
-  }
-  return doc.body.innerHTML;
-}
-
-export function renderMarkdown(
-  text: string,
-  options: MarkdownRenderOptions = {},
-) {
-  const html = marked.parse(text, {
-    async: false,
-    // Chat messages are not authored as strict markdown documents, so callers
-    // rendering conversation text should opt into breaks to keep intentional
-    // single newlines instead of collapsing them into one paragraph.
-    breaks: options.breaks ?? false,
-    gfm: true,
-  });
-  return sanitizeMarkdownHtml(String(html), options);
-}
+export * from "../markdownRender";
 
 export function MarkdownPreview({
   text,
@@ -280,6 +41,10 @@ export function MarkdownPreview({
   onOpenDocument,
   fragment,
   onSelectionChange,
+  threadsFor,
+  htmlBlock,
+  htmlDocument = false,
+  lead,
 }: {
   text: string;
   className?: string;
@@ -290,21 +55,166 @@ export function MarkdownPreview({
   onOpenDocument?: (path: string, fragment: string) => void;
   fragment?: string;
   onSelectionChange?: (target: MarkdownSelectionTarget | null) => void;
+  /**
+   * Draws each block with its lines, and each list item and table cell
+   * with its own; under each, this, given the stops a slot holds and
+   * which stop a thread on a line and quote goes to (the file's threads),
+   * with where quotes are in them and a table row's columns.
+   */
+  threadsFor?: (
+    stops: readonly string[],
+    stopOf: (line: number, quote?: string) => string | undefined,
+    where: SlotWhere,
+  ) => ReactNode;
+  /** With scripts on: draws a raw HTML block itself. */
+  htmlBlock?: (html: string) => ReactNode;
+  /** A project's markdown file: its raw HTML is meant as HTML. */
+  htmlDocument?: boolean;
+  /**
+   * Drawn first in the document, in its scroll (the Files preview's
+   * threads on no line): out of the way once read, as a thread under a
+   * block is, rather than a box of its own above it.
+   */
+  lead?: ReactNode;
 }) {
+  // SVG markup alone is drawn as an ```svg block.
+  const source = useMemo(() => diagramMarkdown(text), [text]);
+  const sourceBlocks = threadsFor !== undefined;
+  const htmlFrames = htmlBlock !== undefined;
   const html = useMemo(
     () =>
-      renderMarkdown(text, {
+      renderMarkdown(source, {
         breaks,
         imageUrlResolver,
         documentPath,
         linkUrlResolver,
+        sourceBlocks,
+        htmlFrames,
+        htmlDocument,
       }),
-    [text, breaks, imageUrlResolver, documentPath, linkUrlResolver],
+    [
+      htmlDocument,
+      htmlFrames,
+      source,
+      breaks,
+      imageUrlResolver,
+      documentPath,
+      linkUrlResolver,
+      sourceBlocks,
+    ],
   );
+  const sourceLines = useMemo(
+    () =>
+      sourceBlocks ? source.replace(/\r\n?/g, "\n").split("\n") : undefined,
+    [source, sourceBlocks],
+  );
+  const [slots, setSlots] = useState<{
+    list: { element: HTMLElement; stops: string[] }[];
+    stops: SourceStop[];
+  }>({ list: [], stops: [] });
   const articleRef = useRef<HTMLElement | null>(null);
+  // One element for the lead, kept across renders (its state, a fold, with
+  // it) and put back first whenever the document's HTML replaces it. A
+  // thread slot to the document's rules (none of them), not to threadsFor.
+  const [leadHost] = useState(() => {
+    if (typeof document === "undefined") return null;
+    const host = document.createElement("div");
+    host.className = "md-thread-slot md-lead-slot";
+    return host;
+  });
+  const hasLead = lead !== undefined && lead !== null && lead !== false;
+  useLayoutEffect(() => {
+    const root = articleRef.current;
+    if (!hasLead || !root || !leadHost) return;
+    if (root.firstChild !== leadHost) root.prepend(leadHost);
+    return () => leadHost.remove();
+  }, [html, hasLead, leadHost]);
   useEffect(() => {
     if (fragment) scrollToMarkdownHeading(articleRef.current, fragment);
   }, [html, fragment]);
+  useLayoutEffect(() => {
+    const root = articleRef.current;
+    setSlots(
+      sourceBlocks && root
+        ? {
+            list: [
+              ...root.querySelectorAll<HTMLElement>(
+                ".md-thread-slot:not(.md-lead-slot)",
+              ),
+            ].map((element) => ({
+              element,
+              stops: (element.dataset.stops ?? "").split(" ").filter(Boolean),
+            })),
+            stops: sourceStopElements(root).map((stop) => ({
+              key: stop.dataset.stop ?? `b:${stop.dataset.line}`,
+              line: Number(stop.dataset.line),
+              end: Number(stop.dataset.end),
+              text: stop.textContent ?? "",
+            })),
+          }
+        : { list: [], stops: [] },
+    );
+  }, [html, sourceBlocks]);
+  const stopOf = useCallback(
+    (line: number, quote?: string) => sourceStopOf(slots.stops, line, quote),
+    [slots.stops],
+  );
+  const quoteAt = useCallback(
+    (stop: string, quote: string) => {
+      const text = slots.stops.find((each) => each.key === stop)?.text;
+      return text === undefined ? -1 : quoteOffset(text, quote);
+    },
+    [slots.stops],
+  );
+  // A table's rows as drawn, for their threads to sit in their cells'
+  // columns: measured again as the preview or a table changes size.
+  const [columns, setColumns] = useState<
+    readonly (readonly SlotColumn[] | undefined)[]
+  >([]);
+  useLayoutEffect(() => {
+    const root = articleRef.current;
+    if (!root) return;
+    let frame = 0;
+    const measure = () => {
+      const next = slots.list.map(({ element }) => slotColumns(element));
+      setColumns((current) =>
+        JSON.stringify(current) === JSON.stringify(next) ? current : next,
+      );
+    };
+    measure();
+    const tables = root.querySelectorAll("table");
+    if (!tables.length || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    });
+    observer.observe(root);
+    for (const table of tables) observer.observe(table);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, [slots.list]);
+  const [htmlSlots, setHtmlSlots] = useState<
+    { element: HTMLElement; html: string }[]
+  >([]);
+  useLayoutEffect(() => {
+    if (!htmlFrames) {
+      setHtmlSlots([]);
+      return;
+    }
+    const blocks = markdownBlocks(source);
+    setHtmlSlots(
+      [
+        ...(articleRef.current?.querySelectorAll<HTMLElement>(
+          ".md-html-slot",
+        ) ?? []),
+      ].map((element) => ({
+        element,
+        html: blocks[Number(element.dataset.htmlIndex)]?.tokens[0]?.raw ?? "",
+      })),
+    );
+  }, [html, htmlFrames, source]);
 
   const openLink = (event: React.MouseEvent<HTMLElement>) => {
     const target =
@@ -331,35 +241,15 @@ export function MarkdownPreview({
     }
   };
 
-  const [diagrams, setDiagrams] = useState<
-    Array<{ target: HTMLElement; code: string }>
-  >([]);
-  useEffect(() => {
-    const root = articleRef.current;
-    if (!root) return;
-    const diagrams: Array<{ target: HTMLElement; code: string }> = [];
-    const originals: Array<{ target: HTMLElement; pre: HTMLElement }> = [];
-    for (const code of root.querySelectorAll("pre > code.language-mermaid")) {
-      const pre = code.parentElement;
-      if (!pre) continue;
-      const target = document.createElement("div");
-      target.className = "markdown-mermaid-slot";
-      pre.replaceWith(target);
-      originals.push({ target, pre });
-      diagrams.push({ target, code: code.textContent ?? "" });
-    }
-    setDiagrams(diagrams);
-    return () => {
-      // Restore the sanitized code blocks for StrictMode's effect replay.
-      // On navigation the article's new HTML already owns different nodes.
-      for (const { target, pre } of originals) {
-        if (root.contains(target)) target.replaceWith(pre);
-      }
-    };
-  }, [html]);
+  // Its ```mermaid and ```svg blocks, as diagrams; a block still being
+  // streamed stays code until it is closed.
+  const openAtEnd = useMemo(() => endsInOpenFence(source), [source]);
+  const diagrams = useDiagramSlots(articleRef, html, openAtEnd);
 
   // A chat's merge and pull request references, as chips.
   const forgeChips = useForgeSlots(articleRef, html);
+  // Thread and comment ids written in it, linked (not in a file preview).
+  useCommentIdLinks(articleRef, html, documentPath === undefined);
 
   useEffect(() => {
     if (!onSelectionChange) return;
@@ -368,7 +258,9 @@ export function MarkdownPreview({
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         const root = articleRef.current;
-        onSelectionChange(root ? markdownSelectionTarget(root) : null);
+        onSelectionChange(
+          root ? markdownSelectionTarget(root, undefined, sourceLines) : null,
+        );
       });
     };
     document.addEventListener("selectionchange", updateSelection);
@@ -376,7 +268,7 @@ export function MarkdownPreview({
       cancelAnimationFrame(frame);
       document.removeEventListener("selectionchange", updateSelection);
     };
-  }, [onSelectionChange]);
+  }, [onSelectionChange, sourceLines]);
 
   return (
     <>
@@ -392,31 +284,42 @@ export function MarkdownPreview({
         onPointerUp={() => {
           requestAnimationFrame(() => {
             const root = articleRef.current;
-            onSelectionChange?.(root ? markdownSelectionTarget(root) : null);
+            onSelectionChange?.(
+              root
+                ? markdownSelectionTarget(root, undefined, sourceLines)
+                : null,
+            );
           });
         }}
         onKeyUp={() => {
           const root = articleRef.current;
-          onSelectionChange?.(root ? markdownSelectionTarget(root) : null);
+          onSelectionChange?.(
+            root ? markdownSelectionTarget(root, undefined, sourceLines) : null,
+          );
         }}
         dangerouslySetInnerHTML={{ __html: html }}
       />
-      {diagrams.map(({ target, code }, index) =>
-        createPortal(
-          <Suspense
-            fallback={
-              <div className="file-preview-state" role="status">
-                Rendering diagram
-              </div>
-            }
-          >
-            <MermaidDiagram code={code} fitToWidth />
-          </Suspense>,
-          target,
-          String(index),
-        ),
-      )}
+      {hasLead && leadHost ? createPortal(lead, leadHost, "lead") : null}
+      {diagrams}
       {forgeChips}
+      {htmlBlock
+        ? htmlSlots.map(({ element, html: raw }, index) =>
+            createPortal(htmlBlock(raw), element, `html-${index}`),
+          )
+        : null}
+      {threadsFor
+        ? slots.list.map(({ element, stops }, index) =>
+            createPortal(
+              threadsFor(stops, stopOf, {
+                stopOf,
+                quoteAt,
+                ...(columns[index] ? { columns: columns[index] } : {}),
+              }),
+              element,
+              `slot-${index}`,
+            ),
+          )
+        : null}
     </>
   );
 }

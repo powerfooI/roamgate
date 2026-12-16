@@ -1,0 +1,116 @@
+name: Rust checks
+
+# rustfmt, then clippy, nextest and the parity suite (strict gate) on each
+# OS the server ships for; called by the Rust and Release workflows.
+
+on:
+  workflow_call:
+    inputs:
+      expected_sha:
+        description: The commit verified by the release validation job
+        required: false
+        type: string
+        default: ""
+      release_tag:
+        description: The annotated release tag to verify on main when rebuilding a release
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  fmt:
+    name: rustfmt
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: ${{ inputs.release_tag && '0' || '1' }}
+          persist-credentials: false
+      - name: Check out the validated release commit
+        if: inputs.expected_sha != ''
+        shell: bash
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: bash .github/scripts/checkout-release.sh
+      - run: rustup component add rustfmt
+      - run: cargo fmt --all --check
+
+  checks:
+    name: clippy, nextest, parity (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: ${{ inputs.release_tag && '0' || '1' }}
+          persist-credentials: false
+      - name: Check out the validated release commit
+        if: inputs.expected_sha != ''
+        shell: bash
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: bash .github/scripts/checkout-release.sh
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.4"
+          no-cache: true
+      - run: bun install --frozen-lockfile
+      # The server embeds the web app.
+      - run: bun run build:web
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        id: tools
+        with:
+          tool: cargo-nextest
+      # Each check runs even when the one before failed, so one failure
+      # does not hide the others; none runs without the tools.
+      - name: clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+      # The tests in an empty temporary directory of their own (TMP and
+      # TEMP on Windows), which they must leave empty
+      # (scripts/check-temp-clean.sh). A short one on Linux and macOS: SSH
+      # refuses long socket paths (parity runs on macOS use /tmp anyway).
+      - name: Temporary directory
+        run: |
+          if command -v cygpath >/dev/null; then
+            # D:/a/...: a path Windows programs and Git Bash both take.
+            tests_tmp=$(cygpath -m "$RUNNER_TEMP/tests-tmp")
+          else
+            tests_tmp=/tmp/tests-tmp
+          fi
+          mkdir -p "$tests_tmp"
+          {
+            echo "TMPDIR=$tests_tmp"
+            echo "TMP=$tests_tmp"
+            echo "TEMP=$tests_tmp"
+          } >> "$GITHUB_ENV"
+      - name: nextest
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        run: cargo nextest run --locked --no-fail-fast -E 'not package(roamgate-parity)'
+      - name: parity
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        env:
+          PARITY_GATE_STRICT: "1"
+        run: cargo nextest run --locked --no-fail-fast -p roamgate-parity
+      - name: Nothing left in the temporary directory
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        run: bash scripts/check-temp-clean.sh "$TMPDIR"

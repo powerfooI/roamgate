@@ -1,0 +1,777 @@
+{
+  "description": "The internal channel between the front and the core (contract/wire/core-channel.md): its frames, the family of a method or path, and the outbound queue's coalescing. Read by roamgate-channel's tests.",
+  "modules": {
+    "coreChannel": "crates/roamgate-channel/src/protocol.rs"
+  },
+  "cases": [
+    {
+      "name": "a JSON message is one JSON frame, compact",
+      "group": ["frames"],
+      "calls": [
+        {
+          "fn": "coreChannel.encodeMessage",
+          "args": [
+            {
+              "t": "ping",
+              "n": 1
+            }
+          ],
+          "result": {
+            "$bytes": "13000000007b2274223a2270696e67222c226e223a317d"
+          }
+        },
+        {
+          "fn": "coreChannel.encodeMessage",
+          "args": [
+            {
+              "t": "reply",
+              "id": 7,
+              "result": {
+                "text": "été"
+              }
+            }
+          ],
+          "result": {
+            "$bytes": "2f000000007b2274223a227265706c79222c226964223a372c22726573756c74223a7b2274657874223a22c3a974c3a9227d7d"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a body chunk is its stream id, its flags, then its bytes",
+      "group": ["frames"],
+      "calls": [
+        {
+          "fn": "coreChannel.encodeBody",
+          "args": [
+            7,
+            0,
+            {
+              "$bytes": "68656c6c6f"
+            }
+          ],
+          "result": {
+            "$bytes": "0b00000002070000000068656c6c6f"
+          }
+        },
+        {
+          "fn": "coreChannel.encodeBody",
+          "args": [
+            4294967295,
+            3,
+            {
+              "$bytes": ""
+            }
+          ],
+          "result": {
+            "$bytes": "0600000002ffffffff03"
+          }
+        },
+        {
+          "fn": "coreChannel.decodeBody",
+          "args": [
+            {
+              "$bytes": "0900000001656e64"
+            }
+          ],
+          "result": {
+            "stream": 9,
+            "flags": 1,
+            "bytes": {
+              "$bytes": "656e64"
+            }
+          }
+        },
+        {
+          "fn": "coreChannel.decodeBody",
+          "args": [
+            {
+              "$bytes": "0900"
+            }
+          ],
+          "result": null
+        }
+      ]
+    },
+    {
+      "name": "a method's family: an exact name first, then the longest prefix",
+      "group": ["families"],
+      "calls": [
+        {
+          "fn": "coreChannel.familyOf",
+          "args": [
+            "limit_resume.list",
+            {
+              "limit_resume": {
+                "rpc": ["limit_resume."],
+                "http": [],
+                "files": ["data:limit-resume.json"],
+                "shadow": ["limit_resume.list"]
+              },
+              "workspace": {
+                "rpc": ["file.", "git.", "worktree."],
+                "http": ["/api/file/"],
+                "files": [],
+                "shadow": ["file.list", "git.refs"]
+              },
+              "workspace_tree": {
+                "rpc": ["bridge.workspace_tree.get"],
+                "http": [],
+                "files": [],
+                "shadow": []
+              },
+              "bridge": {
+                "rpc": ["bridge."],
+                "http": ["/api/history"],
+                "files": [],
+                "shadow": []
+              },
+              "test.echo": {
+                "test": true,
+                "rpc": ["test.echo."],
+                "http": ["/api/test-echo/"],
+                "files": [],
+                "shadow": ["test.echo.read"]
+              }
+            }
+          ],
+          "result": "limit_resume"
+        },
+        {
+          "fn": "coreChannel.familyOf",
+          "args": [
+            "bridge.workspace_tree.get",
+            {
+              "limit_resume": {
+                "rpc": ["limit_resume."],
+                "http": [],
+                "files": ["data:limit-resume.json"],
+                "shadow": ["limit_resume.list"]
+              },
+              "workspace": {
+                "rpc": ["file.", "git.", "worktree."],
+                "http": ["/api/file/"],
+                "files": [],
+                "shadow": ["file.list", "git.refs"]
+              },
+              "workspace_tree": {
+                "rpc": ["bridge.workspace_tree.get"],
+                "http": [],
+                "files": [],
+                "shadow": []
+              },
+              "bridge": {
+                "rpc": ["bridge."],
+                "http": ["/api/history"],
+                "files": [],
+                "shadow": []
+              },
+              "test.echo": {
+                "test": true,
+                "rpc": ["test.echo."],
+                "http": ["/api/test-echo/"],
+                "files": [],
+                "shadow": ["test.echo.read"]
+              }
+            }
+          ],
+          "result": "workspace_tree"
+        },
+        {
+          "fn": "coreChannel.familyOf",
+          "args": [
+            "bridge.workspace_tree.apply",
+            {
+              "limit_resume": {
+                "rpc": ["limit_resume."],
+                "http": [],
+                "files": ["data:limit-resume.json"],
+                "shadow": ["limit_resume.list"]
+              },
+              "workspace": {
+                "rpc": ["file.", "git.", "worktree."],
+                "http": ["/api/file/"],
+                "files": [],
+                "shadow": ["file.list", "git.refs"]
+              },
+              "workspace_tree": {
+                "rpc": ["bridge.workspace_tree.get"],
+                "http": [],
+                "files": [],
+                "shadow": []
+              },
+              "bridge": {
+                "rpc": ["bridge."],
+                "http": ["/api/history"],
+                "files": [],
+                "shadow": []
+              },
+              "test.echo": {
+                "test": true,
+                "rpc": ["test.echo."],
+                "http": ["/api/test-echo/"],
+                "files": [],
+                "shadow": ["test.echo.read"]
+              }
+            }
+          ],
+          "result": "bridge"
+        },
+        {
+          "fn": "coreChannel.familyOf",
+          "args": [
+            "bridge.ping",
+            {
+              "limit_resume": {
+                "rpc": ["limit_resume."],
+                "http": [],
+                "files": ["data:limit-resume.json"],
+                "shadow": ["limit_resume.list"]
+              },
+              "workspace": {
+                "rpc": ["file.", "git.", "worktree."],
+                "http": ["/api/file/"],
+                "files": [],
+                "shadow": ["file.list", "git.refs"]
+              },
+              "workspace_tree": {
+                "rpc": ["bridge.workspace_tree.get"],
+                "http": [],
+                "files": [],
+                "shadow": []
+              },
+              "bridge": {
+                "rpc": ["bridge."],
+                "http": ["/api/history"],
+                "files": [],
+                "shadow": []
+              },
+              "test.echo": {
+                "test": true,
+                "rpc": ["test.echo."],
+                "http": ["/api/test-echo/"],
+                "files": [],
+                "shadow": ["test.echo.read"]
+              }
+            }
+          ],
+          "result": "bridge"
+        },
+        {
+          "fn": "coreChannel.familyOf",
+          "args": [
+            "git.refs",
+            {
+              "limit_resume": {
+                "rpc": ["limit_resume."],
+                "http": [],
+                "files": ["data:limit-resume.json"],
+                "shadow": ["limit_resume.list"]
+              },
+              "workspace": {
+                "rpc": ["file.", "git.", "worktree."],
+                "http": ["/api/file/"],
+                "files": [],
+                "shadow": ["file.list", "git.refs"]
+              },
+              "workspace_tree": {
+                "rpc": ["bridge.workspace_tree.get"],
+                "http": [],
+                "files": [],
+                "shadow": []
+              },
+              "bridge": {
+                "rpc": ["bridge."],
+                "http": ["/api/history"],
+                "files": [],
+                "shadow": []
+              },
+              "test.echo": {
+                "test": true,
+                "rpc": ["test.echo."],
+                "http": ["/api/test-echo/"],
+                "files": [],
+                "shadow": ["test.echo.read"]
+              }
+            }
+          ],
+          "result": "workspace"
+        },
+        {
+          "fn": "coreChannel.familyOf",
+          "args": [
+            "gitx.refs",
+            {
+              "limit_resume": {
+                "rpc": ["limit_resume."],
+                "http": [],
+                "files": ["data:limit-resume.json"],
+                "shadow": ["limit_resume.list"]
+              },
+              "workspace": {
+                "rpc": ["file.", "git.", "worktree."],
+                "http": ["/api/file/"],
+                "files": [],
+                "shadow": ["file.list", "git.refs"]
+              },
+              "workspace_tree": {
+                "rpc": ["bridge.workspace_tree.get"],
+                "http": [],
+                "files": [],
+                "shadow": []
+              },
+              "bridge": {
+                "rpc": ["bridge."],
+                "http": ["/api/history"],
+                "files": [],
+                "shadow": []
+              },
+              "test.echo": {
+                "test": true,
+                "rpc": ["test.echo."],
+                "http": ["/api/test-echo/"],
+                "files": [],
+                "shadow": ["test.echo.read"]
+              }
+            }
+          ],
+          "result": null
+        },
+        {
+          "fn": "coreChannel.familyOf",
+          "args": [
+            "pane.list",
+            {
+              "limit_resume": {
+                "rpc": ["limit_resume."],
+                "http": [],
+                "files": ["data:limit-resume.json"],
+                "shadow": ["limit_resume.list"]
+              },
+              "workspace": {
+                "rpc": ["file.", "git.", "worktree."],
+                "http": ["/api/file/"],
+                "files": [],
+                "shadow": ["file.list", "git.refs"]
+              },
+              "workspace_tree": {
+                "rpc": ["bridge.workspace_tree.get"],
+                "http": [],
+                "files": [],
+                "shadow": []
+              },
+              "bridge": {
+                "rpc": ["bridge."],
+                "http": ["/api/history"],
+                "files": [],
+                "shadow": []
+              },
+              "test.echo": {
+                "test": true,
+                "rpc": ["test.echo."],
+                "http": ["/api/test-echo/"],
+                "files": [],
+                "shadow": ["test.echo.read"]
+              }
+            }
+          ],
+          "result": null
+        },
+        {
+          "fn": "coreChannel.familyOf",
+          "args": [
+            "limit_resume",
+            {
+              "limit_resume": {
+                "rpc": ["limit_resume."],
+                "http": [],
+                "files": ["data:limit-resume.json"],
+                "shadow": ["limit_resume.list"]
+              },
+              "workspace": {
+                "rpc": ["file.", "git.", "worktree."],
+                "http": ["/api/file/"],
+                "files": [],
+                "shadow": ["file.list", "git.refs"]
+              },
+              "workspace_tree": {
+                "rpc": ["bridge.workspace_tree.get"],
+                "http": [],
+                "files": [],
+                "shadow": []
+              },
+              "bridge": {
+                "rpc": ["bridge."],
+                "http": ["/api/history"],
+                "files": [],
+                "shadow": []
+              },
+              "test.echo": {
+                "test": true,
+                "rpc": ["test.echo."],
+                "http": ["/api/test-echo/"],
+                "files": [],
+                "shadow": ["test.echo.read"]
+              }
+            }
+          ],
+          "result": null
+        }
+      ]
+    },
+    {
+      "name": "a path's family: an exact path first, then the longest prefix",
+      "group": ["families"],
+      "calls": [
+        {
+          "fn": "coreChannel.httpFamilyOf",
+          "args": [
+            "/api/file/download",
+            {
+              "limit_resume": {
+                "rpc": ["limit_resume."],
+                "http": [],
+                "files": ["data:limit-resume.json"],
+                "shadow": ["limit_resume.list"]
+              },
+              "workspace": {
+                "rpc": ["file.", "git.", "worktree."],
+                "http": ["/api/file/"],
+                "files": [],
+                "shadow": ["file.list", "git.refs"]
+              },
+              "workspace_tree": {
+                "rpc": ["bridge.workspace_tree.get"],
+                "http": [],
+                "files": [],
+                "shadow": []
+              },
+              "bridge": {
+                "rpc": ["bridge."],
+                "http": ["/api/history"],
+                "files": [],
+                "shadow": []
+              },
+              "test.echo": {
+                "test": true,
+                "rpc": ["test.echo."],
+                "http": ["/api/test-echo/"],
+                "files": [],
+                "shadow": ["test.echo.read"]
+              }
+            }
+          ],
+          "result": "workspace"
+        },
+        {
+          "fn": "coreChannel.httpFamilyOf",
+          "args": [
+            "/api/history",
+            {
+              "limit_resume": {
+                "rpc": ["limit_resume."],
+                "http": [],
+                "files": ["data:limit-resume.json"],
+                "shadow": ["limit_resume.list"]
+              },
+              "workspace": {
+                "rpc": ["file.", "git.", "worktree."],
+                "http": ["/api/file/"],
+                "files": [],
+                "shadow": ["file.list", "git.refs"]
+              },
+              "workspace_tree": {
+                "rpc": ["bridge.workspace_tree.get"],
+                "http": [],
+                "files": [],
+                "shadow": []
+              },
+              "bridge": {
+                "rpc": ["bridge."],
+                "http": ["/api/history"],
+                "files": [],
+                "shadow": []
+              },
+              "test.echo": {
+                "test": true,
+                "rpc": ["test.echo."],
+                "http": ["/api/test-echo/"],
+                "files": [],
+                "shadow": ["test.echo.read"]
+              }
+            }
+          ],
+          "result": "bridge"
+        },
+        {
+          "fn": "coreChannel.httpFamilyOf",
+          "args": [
+            "/api/history/commit",
+            {
+              "limit_resume": {
+                "rpc": ["limit_resume."],
+                "http": [],
+                "files": ["data:limit-resume.json"],
+                "shadow": ["limit_resume.list"]
+              },
+              "workspace": {
+                "rpc": ["file.", "git.", "worktree."],
+                "http": ["/api/file/"],
+                "files": [],
+                "shadow": ["file.list", "git.refs"]
+              },
+              "workspace_tree": {
+                "rpc": ["bridge.workspace_tree.get"],
+                "http": [],
+                "files": [],
+                "shadow": []
+              },
+              "bridge": {
+                "rpc": ["bridge."],
+                "http": ["/api/history"],
+                "files": [],
+                "shadow": []
+              },
+              "test.echo": {
+                "test": true,
+                "rpc": ["test.echo."],
+                "http": ["/api/test-echo/"],
+                "files": [],
+                "shadow": ["test.echo.read"]
+              }
+            }
+          ],
+          "result": null
+        },
+        {
+          "fn": "coreChannel.httpFamilyOf",
+          "args": [
+            "/api/file",
+            {
+              "limit_resume": {
+                "rpc": ["limit_resume."],
+                "http": [],
+                "files": ["data:limit-resume.json"],
+                "shadow": ["limit_resume.list"]
+              },
+              "workspace": {
+                "rpc": ["file.", "git.", "worktree."],
+                "http": ["/api/file/"],
+                "files": [],
+                "shadow": ["file.list", "git.refs"]
+              },
+              "workspace_tree": {
+                "rpc": ["bridge.workspace_tree.get"],
+                "http": [],
+                "files": [],
+                "shadow": []
+              },
+              "bridge": {
+                "rpc": ["bridge."],
+                "http": ["/api/history"],
+                "files": [],
+                "shadow": []
+              },
+              "test.echo": {
+                "test": true,
+                "rpc": ["test.echo."],
+                "http": ["/api/test-echo/"],
+                "files": [],
+                "shadow": ["test.echo.read"]
+              }
+            }
+          ],
+          "result": null
+        },
+        {
+          "fn": "coreChannel.httpFamilyOf",
+          "args": [
+            "/api/test-echo/stream",
+            {
+              "limit_resume": {
+                "rpc": ["limit_resume."],
+                "http": [],
+                "files": ["data:limit-resume.json"],
+                "shadow": ["limit_resume.list"]
+              },
+              "workspace": {
+                "rpc": ["file.", "git.", "worktree."],
+                "http": ["/api/file/"],
+                "files": [],
+                "shadow": ["file.list", "git.refs"]
+              },
+              "workspace_tree": {
+                "rpc": ["bridge.workspace_tree.get"],
+                "http": [],
+                "files": [],
+                "shadow": []
+              },
+              "bridge": {
+                "rpc": ["bridge."],
+                "http": ["/api/history"],
+                "files": [],
+                "shadow": []
+              },
+              "test.echo": {
+                "test": true,
+                "rpc": ["test.echo."],
+                "http": ["/api/test-echo/"],
+                "files": [],
+                "shadow": ["test.echo.read"]
+              }
+            }
+          ],
+          "result": "test.echo"
+        }
+      ]
+    },
+    {
+      "name": "a queued push is replaced by a newer one with its key, which goes last",
+      "group": ["outbound queue"],
+      "calls": [
+        {
+          "fn": "coreChannel.OutboundQueue",
+          "new": true,
+          "args": [],
+          "result": {
+            "$handle": 1
+          }
+        },
+        {
+          "on": 1,
+          "method": "enqueue",
+          "args": ["p1", "review"],
+          "result": 1
+        },
+        {
+          "on": 1,
+          "method": "enqueue",
+          "args": ["r1", null],
+          "result": 2
+        },
+        {
+          "on": 1,
+          "method": "enqueue",
+          "args": ["w1", "work"],
+          "result": 3
+        },
+        {
+          "on": 1,
+          "method": "enqueue",
+          "args": ["p2", "review"],
+          "result": 3
+        },
+        {
+          "on": 1,
+          "method": "size",
+          "args": [],
+          "result": 3
+        },
+        {
+          "on": 1,
+          "method": "take",
+          "args": [],
+          "result": "r1"
+        },
+        {
+          "on": 1,
+          "method": "take",
+          "args": [],
+          "result": "w1"
+        },
+        {
+          "on": 1,
+          "method": "enqueue",
+          "args": ["w2", "work"],
+          "result": 2
+        },
+        {
+          "on": 1,
+          "method": "take",
+          "args": [],
+          "result": "p2"
+        },
+        {
+          "on": 1,
+          "method": "take",
+          "args": [],
+          "result": "w2"
+        },
+        {
+          "on": 1,
+          "method": "take",
+          "args": [],
+          "result": null
+        },
+        {
+          "on": 1,
+          "method": "size",
+          "args": [],
+          "result": 0
+        }
+      ]
+    },
+    {
+      "name": "a push already taken is never replaced",
+      "group": ["outbound queue"],
+      "calls": [
+        {
+          "fn": "coreChannel.OutboundQueue",
+          "new": true,
+          "args": [],
+          "result": {
+            "$handle": 1
+          }
+        },
+        {
+          "on": 1,
+          "method": "enqueue",
+          "args": ["p1", "review"],
+          "result": 1
+        },
+        {
+          "on": 1,
+          "method": "take",
+          "args": [],
+          "result": "p1"
+        },
+        {
+          "on": 1,
+          "method": "enqueue",
+          "args": ["p2", "review"],
+          "result": 1
+        },
+        {
+          "on": 1,
+          "method": "enqueue",
+          "args": ["m1", null],
+          "result": 2
+        },
+        {
+          "on": 1,
+          "method": "enqueue",
+          "args": ["m2", null],
+          "result": 3
+        },
+        {
+          "on": 1,
+          "method": "take",
+          "args": [],
+          "result": "p2"
+        },
+        {
+          "on": 1,
+          "method": "take",
+          "args": [],
+          "result": "m1"
+        },
+        {
+          "on": 1,
+          "method": "take",
+          "args": [],
+          "result": "m2"
+        }
+      ]
+    }
+  ]
+}

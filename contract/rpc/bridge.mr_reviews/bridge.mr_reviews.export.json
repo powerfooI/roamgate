@@ -1,0 +1,33 @@
+{
+  "method": "bridge.mr_reviews.export",
+  "family": "bridge.mr_reviews",
+  "scope": "bridge",
+  "handler": "server/src/mr-reviews/module.ts",
+  "params": {
+    "type": "object",
+    "properties": {}
+  },
+  "reply": {
+    "type": "object",
+    "required": ["text"],
+    "properties": {
+      "text": {
+        "type": "string"
+      }
+    },
+    "additionalProperties": false
+  },
+  "status": "typed",
+  "error": {
+    "type": "object",
+    "required": ["message"],
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "code": {
+        "type": "string"
+      }
+    }
+  }
+}

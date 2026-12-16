@@ -1,0 +1,195 @@
+{
+  "description": "Whether a session's last turn was cut: the end of its transcript as the restart resume reads it (roamgate-connections' limit_resume::restart::turn_end). Read by roamgate-connections' tests.",
+  "modules": {
+    "restartResume": "crates/roamgate-connections/src/limit_resume/restart.rs"
+  },
+  "cases": [
+    {
+      "name": "a prompt not answered yet is under way",
+      "group": ["turnEnd"],
+      "calls": [
+        {
+          "fn": "restartResume.turnEnd",
+          "args": [
+            {
+              "$text": [
+                "{\"type\":\"user\",\"isSidechain\":false,\"message\":{\"role\":\"user\",\"content\":\"Fix the tests\"}}\n"
+              ]
+            }
+          ],
+          "result": "in_flight"
+        }
+      ]
+    },
+    {
+      "name": "a tool call not run yet is under way",
+      "group": ["turnEnd"],
+      "calls": [
+        {
+          "fn": "restartResume.turnEnd",
+          "args": [
+            {
+              "$text": [
+                "{\"type\":\"user\",\"isSidechain\":false,\"message\":{\"role\":\"user\",\"content\":\"Fix the tests\"}}\n{\"type\":\"assistant\",\"isSidechain\":false,\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"x\"}],\"stop_reason\":\"tool_use\"}}\n{\"type\":\"assistant\",\"isSidechain\":false,\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\",\"id\":\"toolu_1\",\"name\":\"Bash\",\"input\":{\"command\":\"cargo test\"}}],\"stop_reason\":\"tool_use\"}}\n"
+              ]
+            }
+          ],
+          "result": "in_flight"
+        }
+      ]
+    },
+    {
+      "name": "a tool's result not answered yet is under way, bookkeeping and subagents skipped",
+      "group": ["turnEnd"],
+      "calls": [
+        {
+          "fn": "restartResume.turnEnd",
+          "args": [
+            {
+              "$text": [
+                "{\"type\":\"user\",\"isSidechain\":false,\"message\":{\"role\":\"user\",\"content\":\"Fix the tests\"}}\n{\"type\":\"assistant\",\"isSidechain\":false,\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\",\"id\":\"toolu_1\",\"name\":\"Bash\",\"input\":{\"command\":\"cargo test\"}}],\"stop_reason\":\"tool_use\"}}\n{\"type\":\"user\",\"isSidechain\":false,\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"toolu_1\",\"content\":\"ok\"}]}}\n{\"type\":\"assistant\",\"isSidechain\":true,\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"sub done\"}],\"stop_reason\":\"end_turn\"}}\n{\"type\":\"system\",\"subtype\":\"stop_hook_summary\"}\n{\"type\":\"last-prompt\",\"lastPrompt\":\"Fix the tests\"}\n{\"type\":\"cost-state\",\"totalCostUSD\":1}\n"
+              ]
+            }
+          ],
+          "result": "in_flight"
+        }
+      ]
+    },
+    {
+      "name": "a turn that ended is finished",
+      "group": ["turnEnd"],
+      "calls": [
+        {
+          "fn": "restartResume.turnEnd",
+          "args": [
+            {
+              "$text": [
+                "{\"type\":\"user\",\"isSidechain\":false,\"message\":{\"role\":\"user\",\"content\":\"Fix the tests\"}}\n{\"type\":\"assistant\",\"isSidechain\":false,\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Done.\"}],\"stop_reason\":\"end_turn\"}}\n{\"type\":\"system\",\"subtype\":\"stop_hook_summary\"}\n{\"type\":\"last-prompt\",\"lastPrompt\":\"Fix the tests\"}\n{\"type\":\"cost-state\",\"totalCostUSD\":1}\n"
+              ]
+            }
+          ],
+          "result": "finished"
+        }
+      ]
+    },
+    {
+      "name": "an answer with no stop reason (older Claude Code) is finished",
+      "group": ["turnEnd"],
+      "calls": [
+        {
+          "fn": "restartResume.turnEnd",
+          "args": [
+            {
+              "$text": [
+                "{\"type\":\"user\",\"isSidechain\":false,\"message\":{\"role\":\"user\",\"content\":\"Fix the tests\"}}\n{\"type\":\"assistant\",\"isSidechain\":false,\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Done.\"}],\"stop_reason\":null}}\n"
+              ]
+            }
+          ],
+          "result": "finished"
+        }
+      ]
+    },
+    {
+      "name": "a turn the user interrupted",
+      "group": ["turnEnd"],
+      "calls": [
+        {
+          "fn": "restartResume.turnEnd",
+          "args": [
+            {
+              "$text": [
+                "{\"type\":\"user\",\"isSidechain\":false,\"message\":{\"role\":\"user\",\"content\":\"Fix the tests\"}}\n{\"type\":\"assistant\",\"isSidechain\":false,\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\",\"id\":\"toolu_1\",\"name\":\"Bash\",\"input\":{\"command\":\"cargo test\"}}],\"stop_reason\":\"tool_use\"}}\n{\"type\":\"user\",\"isSidechain\":false,\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"toolu_1\",\"content\":\"ok\"}]}}\n{\"type\":\"user\",\"isSidechain\":false,\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"[Request interrupted by user for tool use]\"}]}}\n"
+              ]
+            }
+          ],
+          "result": "interrupted"
+        }
+      ]
+    },
+    {
+      "name": "an interrupted answer",
+      "group": ["turnEnd"],
+      "calls": [
+        {
+          "fn": "restartResume.turnEnd",
+          "args": [
+            {
+              "$text": [
+                "{\"type\":\"user\",\"isSidechain\":false,\"message\":{\"role\":\"user\",\"content\":\"Fix the tests\"}}\n{\"type\":\"user\",\"isSidechain\":false,\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"[Request interrupted by user]\"}]}}\n"
+              ]
+            }
+          ],
+          "result": "interrupted"
+        }
+      ]
+    },
+    {
+      "name": "a usage-limit stop is the limit resume's",
+      "group": ["turnEnd"],
+      "calls": [
+        {
+          "fn": "restartResume.turnEnd",
+          "args": [
+            {
+              "$text": [
+                "{\"type\":\"user\",\"isSidechain\":false,\"message\":{\"role\":\"user\",\"content\":\"Fix the tests\"}}\n{\"isSidechain\":false,\"type\":\"assistant\",\"uuid\":\"u\",\"timestamp\":\"2026-11-07T04:33:24.450Z\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"You've hit your limit\"}]},\"apiError\":\"usage_limit_reached\",\"apiErrorParams\":{\"rate_limit_info\":{\"status\":\"rejected\",\"resetsAt\":1794026400,\"rateLimitType\":\"five_hour\"}},\"error\":\"rate_limit\",\"isApiErrorMessage\":true}\n{\"type\":\"system\",\"subtype\":\"stop_hook_summary\"}\n{\"type\":\"last-prompt\",\"lastPrompt\":\"Fix the tests\"}\n{\"type\":\"cost-state\",\"totalCostUSD\":1}\n"
+              ]
+            }
+          ],
+          "result": "usage_limit"
+        }
+      ]
+    },
+    {
+      "name": "an API error ends the turn",
+      "group": ["turnEnd"],
+      "calls": [
+        {
+          "fn": "restartResume.turnEnd",
+          "args": [
+            {
+              "$text": [
+                "{\"type\":\"user\",\"isSidechain\":false,\"message\":{\"role\":\"user\",\"content\":\"Fix the tests\"}}\n{\"isSidechain\":false,\"type\":\"assistant\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"API Error: 529 overloaded\"}]},\"isApiErrorMessage\":true}\n"
+              ]
+            }
+          ],
+          "result": "finished"
+        }
+      ]
+    },
+    {
+      "name": "a local command is not a turn",
+      "group": ["turnEnd"],
+      "calls": [
+        {
+          "fn": "restartResume.turnEnd",
+          "args": [
+            {
+              "$text": [
+                "{\"type\":\"user\",\"isSidechain\":false,\"message\":{\"role\":\"user\",\"content\":\"Fix the tests\"}}\n{\"type\":\"assistant\",\"isSidechain\":false,\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"Done.\"}],\"stop_reason\":\"end_turn\"}}\n{\"type\":\"user\",\"isSidechain\":false,\"message\":{\"role\":\"user\",\"content\":\"<local-command-stdout>ok</local-command-stdout>\"}}\n{\"type\":\"user\",\"isSidechain\":false,\"message\":{\"role\":\"user\",\"content\":\"<command-name>/usage</command-name>\"}}\n"
+              ]
+            }
+          ],
+          "result": "finished"
+        }
+      ]
+    },
+    {
+      "name": "no turn at all",
+      "group": ["turnEnd"],
+      "calls": [
+        {
+          "fn": "restartResume.turnEnd",
+          "args": [
+            {
+              "$text": [
+                "{\"type\":\"system\",\"subtype\":\"stop_hook_summary\"}\n{\"type\":\"last-prompt\",\"lastPrompt\":\"Fix the tests\"}\n{\"type\":\"cost-state\",\"totalCostUSD\":1}\n"
+              ]
+            }
+          ],
+          "result": "unknown"
+        }
+      ]
+    }
+  ]
+}

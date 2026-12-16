@@ -1,0 +1,44 @@
+{
+  "method": "review.activity",
+  "family": "review",
+  "scope": "connection",
+  "handler": "server/src/review/rpc.ts",
+  "params": {
+    "type": "object",
+    "properties": {
+      "session_ids": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "additionalProperties": false
+  },
+  "reply": {
+    "type": "object",
+    "properties": {
+      "activity": {
+        "type": "array",
+        "items": {
+          "$ref": "../../schemas/shared/review.schema.json#/$defs/ReviewActivity"
+        }
+      }
+    },
+    "required": ["activity"],
+    "additionalProperties": false
+  },
+  "status": "typed",
+  "error": {
+    "type": "object",
+    "required": ["message"],
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "code": {
+        "type": "string"
+      }
+    }
+  }
+}

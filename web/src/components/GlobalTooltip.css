@@ -1,6 +1,8 @@
 .global-tooltip {
   position: fixed;
-  z-index: 5000;
+  /* Over every overlay that has titles (the Reviews pane at 5700, dialogs
+     at 6000, toasts at 6001): under one, it hid the title it took over. */
+  z-index: 7000;
   width: max-content;
   max-width: min(360px, calc((100vw - 24px) / var(--ui-scale, 1)));
   padding: 7px 9px;
@@ -64,4 +66,25 @@
     opacity: 1;
     filter: blur(0);
   }
+}
+
+/* A hover card (data-tooltip-card): a title, then one fact a line. */
+.global-tooltip-card {
+  font-weight: 500;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.global-tooltip-card > strong {
+  display: block;
+  margin-bottom: 2px;
+  font-weight: 700;
+}
+
+.global-tooltip-right {
+  transform: none;
+}
+
+.global-tooltip-right::after {
+  display: none;
 }

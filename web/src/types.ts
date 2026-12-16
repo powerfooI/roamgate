@@ -83,12 +83,25 @@ export interface Pane {
   foreground_cwd?: string;
   agent?: string;
   agent_status: string;
+  /** The terminal's title as the program set it: Claude Code names its session there. */
+  terminal_title_stripped?: string;
   /** Herdr agent.list state-change sequence, scoped to this server lifetime. */
   state_change_seq?: number;
   /** When the user last had the agent on screen in Roamgate (ms). */
   seen_at?: number;
+  /** What the agent said the user needs to do, until they looked at it. */
+  attention_note?: string;
   /** Session file modification time in epoch milliseconds, from the bridge. */
   last_activity_at?: number;
+  /**
+   * An agent conversation stopped as a job of the pane's shell (the chat's
+   * Ctrl+Z): `fg` there brings it back.
+   */
+  suspended_conversation?: {
+    session_id: string;
+    title?: string;
+    suspended_at: string;
+  };
   revision: number;
 }
 
@@ -185,7 +198,15 @@ export type GitDiffKind =
   | "untracked"
   | "conflicted"
   | "branch"
-  | "last-step";
+  | "last-step"
+  /**
+   * A file's staged and unstaged changes as one diff against HEAD, the
+   * review's reading of the working changes in Changes.
+   */
+  | "combined";
+
+/** Line ranges, first and last, both included. */
+export type GitLineRanges = [number, number][];
 
 export interface GitDiffEntry {
   path: string;
@@ -199,7 +220,22 @@ export interface GitDiffEntry {
   file_size?: number;
   mtime_ms?: number;
   size?: number;
+  /**
+   * A combined entry's status entries (staged, unstaged, untracked): the
+   * tree lists the file under each one's group, its menus act on them.
+   */
+  parts?: GitDiffEntry[];
 }
+
+/** A last step as a review target. */
+export type LastStepTarget = {
+  kind?: "step";
+  step: string;
+  before: string;
+  after: string;
+  at?: string;
+  skipped?: string[];
+};
 
 export interface GitDiffSummary {
   workspace_id: string;
@@ -208,10 +244,21 @@ export interface GitDiffSummary {
   mode?: "working" | "branch-main" | "last-step";
   base?: string;
   base_branches?: string[];
+  /** The checkout's branch (absent when detached). */
+  branch?: string;
+  /** On the Branch scope: the commits beyond the base. */
+  commits?: number;
   baseline_available?: boolean;
   snapshot_id?: string;
+  /** On the Last step scope: the step as a review target. */
+  step?: LastStepTarget;
   entries: GitDiffEntry[];
-  counts: Record<GitDiffKind, number>;
+  counts: Record<Exclude<GitDiffKind, "combined">, number>;
+  /**
+   * The entries left out past the server's limit (untracked files first;
+   * `counts` still counts them): absent when every change is listed.
+   */
+  omitted?: number;
 }
 
 export interface GitDiffFile {
@@ -223,6 +270,16 @@ export interface GitDiffFile {
   patch_size?: number;
   deferred?: boolean;
   truncated: boolean;
+  /** A combined diff's file that git does not track yet. */
+  untracked?: boolean;
+  /** A combined diff's file in conflict: no staged lines to tell. */
+  unmerged?: boolean;
+  /**
+   * A combined diff's changed lines the index holds: HEAD's lines removed
+   * (old) and the working tree's lines added (new). Every other changed
+   * line is unstaged; absent when it cannot be told.
+   */
+  staged?: { old: GitLineRanges; new: GitLineRanges };
 }
 
 // Raw list responses

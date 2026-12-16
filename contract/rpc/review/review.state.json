@@ -1,0 +1,47 @@
+{
+  "method": "review.state",
+  "family": "review",
+  "scope": "connection",
+  "handler": "server/src/review/rpc.ts",
+  "params": {
+    "type": "object",
+    "properties": {
+      "session_id": {
+        "type": "string"
+      },
+      "workspace_id": {
+        "type": "string"
+      },
+      "checkout": {
+        "type": "string"
+      },
+      "target": {
+        "type": "object"
+      }
+    },
+    "additionalProperties": false
+  },
+  "reply": {
+    "type": "object",
+    "properties": {
+      "state": {
+        "type": "string"
+      }
+    },
+    "required": ["state"],
+    "additionalProperties": false
+  },
+  "status": "typed",
+  "error": {
+    "type": "object",
+    "required": ["message"],
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "code": {
+        "type": "string"
+      }
+    }
+  }
+}

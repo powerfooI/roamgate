@@ -1,0 +1,47 @@
+[package]
+name = "roamgate-voice-server"
+version = "0.0.0"
+description = "Roamgate's voice server (Rust migration plan, section 6.2): the helper supervisor, voice.json, speakers and profiles, the HTTP and socket surface, call signalling and handoff, setup, hardware, downloads, low-GPU and the voice library, then the companion layer"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+base64 = "0.22"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+hex = "0.4"
+jiff = "0.2"
+indexmap = { version = "2", features = ["serde"] }
+rand = "0.9"
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+roamgate-agents = { path = "../roamgate-agents" }
+roamgate-base = { path = "../roamgate-base" }
+roamgate-claude = { path = "../roamgate-claude" }
+roamgate-conversation = { path = "../roamgate-conversation" }
+roamgate-protocol = { path = "../roamgate-protocol" }
+roamgate-review = { path = "../roamgate-review" }
+roamgate-work = { path = "../roamgate-work" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+unicode-normalization = "0.1"
+tokio = { version = "1", features = ["rt", "sync", "macros", "process", "io-util", "time", "fs"] }
+tokio-tungstenite = "0.28"
+tokio-util = "0.7"
+tempfile = { version = "3", optional = true }
+
+[features]
+# The setup's test kit (`testing`), for other crates' tests.
+testing = ["dep:tempfile", "tokio/net"]
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs", "process"] }
+
+[dev-dependencies]
+roamgate-protocol = { path = "../roamgate-protocol", features = ["vectors"] }
+tempfile = "3"
+tokio = { version = "1", features = ["full", "test-util"] }

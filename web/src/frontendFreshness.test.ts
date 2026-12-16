@@ -4,7 +4,7 @@ import {
   checkFrontendFreshness,
   editableText,
   entryScript,
-  frontendFreshnessNotice,
+  frontendFreshnessState,
   IDLE_RELOAD_MS,
   NOTICE_AFTER_MS,
   POLL_MS,
@@ -39,7 +39,6 @@ import {
 const globalsUsed = [
   "document",
   "HTMLElement",
-  "Element",
   "HTMLInputElement",
   "HTMLTextAreaElement",
 ] as const;
@@ -58,7 +57,15 @@ afterEach(() => {
   });
 });
 
-function page(entry: string | null, options: { now?: () => number } = {}) {
+function page(
+  entry: string | null,
+  options: {
+    voiceCall?: () => "none" | "safe" | "busy";
+    trace?: (line: string) => void;
+    resumeCompanion?: () => void;
+    now?: () => number;
+  } = {},
+) {
   const browser = new BrowserWindow({ url: "http://localhost:8787/" });
   for (const key of globalsUsed)
     Object.defineProperty(globalThis, key, {
@@ -88,6 +95,7 @@ function page(entry: string | null, options: { now?: () => number } = {}) {
       reload: () => {
         reloads += 1;
       },
+      trace: () => {},
       ...options,
     }),
   );
@@ -169,6 +177,27 @@ test("an unfocused API key survives a stale build until its dialog closes", asyn
   }
 });
 
+test("a dialog kept mounted but hidden does not hold back a reload", async () => {
+  const tab = page("/assets/index-old.js");
+  const review = document.createElement("div");
+  // A dialog only while shown.
+  const show = (hidden: boolean) => {
+    review.hidden = hidden;
+    if (hidden) review.removeAttribute("role");
+    else review.setAttribute("role", "dialog");
+  };
+  show(false);
+  document.body.append(review);
+  tab.serve("/assets/index-new.js");
+  await tab.reconnect();
+  // Shown: the dialog may hold unsaved work.
+  expect(tab.reloads()).toBe(0);
+  show(true);
+  tab.box.dispatchEvent(new BrowserEvent("input", { bubbles: true }));
+  await tab.settle();
+  expect(tab.reloads()).toBe(1);
+});
+
 test("pending uploads delay a reload even with an empty composer", async () => {
   const tab = page("/assets/index-old.js");
   activateTerminalComposerDraftScope("freshness", 1);
@@ -194,15 +223,18 @@ test("pending uploads delay a reload even with an empty composer", async () => {
   }
 });
 
-test("a memory-only draft holds the reload even with its composer closed", async () => {
+test("a draft the browser did not keep holds the reload, its box shown or not", async () => {
   const tab = page("/assets/index-old.js");
   activateTerminalComposerDraftScope("freshness", 1);
   const key = terminalComposerDraftKey("freshness", 1, "unmounted");
+  // No storage in this test: the draft is in memory only.
   writeTerminalComposerDraft(key, "still in memory");
   try {
     tab.serve("/assets/index-new.js");
     await tab.reconnect();
-    expect(frontendFreshnessNotice()).toBe("unsaved text");
+    expect(frontendFreshnessState().notice).toBe(
+      "unsaved text to be sent or cleared",
+    );
     expect(tab.reloads()).toBe(0);
     writeTerminalComposerDraft(key, "");
     tab.box.dispatchEvent(new BrowserEvent("focusout", { bubbles: true }));
@@ -239,11 +271,84 @@ test("cleanup prevents an in-flight check from reloading", async () => {
   expect(reloads).toBe(0);
 });
 
+test("a page in a voice call reloads between turns only, and says why it waits", async () => {
+  jest.useFakeTimers();
+  try {
+    let phase: "none" | "safe" | "busy" = "busy";
+    const trace: string[] = [];
+    const tab = page("/assets/index-old.js", {
+      voiceCall: () => phase,
+      trace: (line) => trace.push(line),
+    });
+    tab.serve("/assets/index-new.js");
+    connectedNow(tab);
+    await flushAll();
+    expect(tab.reloads()).toBe(0);
+    expect(trace).toEqual([
+      "a newer build is served: /assets/index-new.js; this page runs /assets/index-old.js",
+      "a newer build is available: the reload waits for a pause in the voice call",
+    ]);
+    jest.advanceTimersByTime(5000);
+    expect(tab.reloads()).toBe(0);
+    phase = "safe";
+    jest.advanceTimersByTime(1000);
+    expect(tab.reloads()).toBe(1);
+    expect(trace[trace.length - 1]).toBe(
+      "a newer build is available: reloading between turns",
+    );
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test("a call with the companion goes on after a newer build's reload", () => {
+  const kept = new Map<string, string>([
+    [
+      "roamgate.voiceCallReload",
+      JSON.stringify({
+        connectionId: "@companion",
+        paneId: "@companion",
+        at: Date.now(),
+      }),
+    ],
+  ]);
+  const saved = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
+  Object.defineProperty(globalThis, "sessionStorage", {
+    configurable: true,
+    value: {
+      getItem: (key: string) => kept.get(key) ?? null,
+      setItem: (key: string, value: string) => kept.set(key, value),
+      removeItem: (key: string) => kept.delete(key),
+    },
+  });
+  try {
+    const trace: string[] = [];
+    let resumed = 0;
+    page("/assets/index-new.js", {
+      trace: (line) => trace.push(line),
+      resumeCompanion: () => {
+        resumed += 1;
+      },
+    });
+    expect(resumed).toBe(1);
+    expect(trace).toEqual([
+      "a newer build: the call with the companion goes on",
+    ]);
+  } finally {
+    if (saved) Object.defineProperty(globalThis, "sessionStorage", saved);
+    else Reflect.deleteProperty(globalThis, "sessionStorage");
+  }
+});
+
 /** A DOM event on an element of the page's (happy-dom's) document. */
 function fire(target: EventTarget, type: string) {
   target.dispatchEvent(
     new BrowserEvent(type, { bubbles: true }) as unknown as Event,
   );
+}
+
+function connectedNow(tab: ReturnType<typeof page>) {
+  void tab.reconnect();
 }
 
 async function flushAll() {
@@ -252,21 +357,24 @@ async function flushAll() {
 
 test("what holds a reload back, and until when", () => {
   const free: ReloadSituation = {
+    call: "none",
     sending: false,
     unsaved: false,
     typing: false,
     dialog: false,
   };
   expect(reloadHold(free)).toBeNull();
+  expect(reloadHold({ ...free, call: "safe" })).toBeNull();
+  expect(reloadHold({ ...free, call: "busy" })?.until).toBe("wait");
   expect(reloadHold({ ...free, sending: true })?.until).toBe("wait");
   expect(reloadHold({ ...free, typing: true })?.until).toBe("wait");
   expect(reloadHold({ ...free, dialog: true })?.until).toBe("idle");
   expect(reloadHold({ ...free, unsaved: true, dialog: true })?.until).toBe(
     "ask",
   );
-  // Sending comes first: it ends by itself, whatever else waits.
-  expect(reloadHold({ ...free, sending: true, unsaved: true })?.reason).toBe(
-    "sending to finish",
+  // A call speaking comes first: its pause is close, whatever else waits.
+  expect(reloadHold({ ...free, call: "busy", unsaved: true })?.reason).toBe(
+    "a pause in the voice call",
   );
 });
 
@@ -310,7 +418,7 @@ test("an empty chat box shown with its placeholder does not hold the reload", as
 test("a composer's draft is kept by the browser and does not hold the reload", async () => {
   const tab = page("/assets/index-old.js");
   const composer = document.createElement("div");
-  composer.setAttribute("data-composer-draft", "true");
+  composer.setAttribute("data-composer-draft", "");
   const box = codeMirror("[Image #1] what is this?");
   composer.append(box);
   document.body.append(composer);
@@ -360,7 +468,10 @@ test("an open dialog is closed by the reload once the page is left alone", async
     await flushAll();
     expect(tab.reloads()).toBe(0);
     // Said at once: this waits for the user.
-    expect(frontendFreshnessNotice()).toBe("the dialog to close");
+    expect(frontendFreshnessState()).toEqual({
+      stale: true,
+      notice: "the dialog to close",
+    });
     clock += IDLE_RELOAD_MS / 2;
     fire(document.body, "pointerdown");
     clock += IDLE_RELOAD_MS / 2;
@@ -384,7 +495,10 @@ test("typed text never reloads by itself, but the notice's button does", async (
     tab.serve("/assets/index-new.js");
     void tab.reconnect();
     await flushAll();
-    expect(frontendFreshnessNotice()).toBe("unsaved text");
+    expect(frontendFreshnessState()).toEqual({
+      stale: true,
+      notice: "unsaved text to be sent or cleared",
+    });
     clock += 10 * IDLE_RELOAD_MS;
     jest.advanceTimersByTime(5000);
     expect(tab.reloads()).toBe(0);
@@ -397,24 +511,24 @@ test("typed text never reloads by itself, but the notice's button does", async (
 
 test("a short wait shows no notice, a long one does", async () => {
   let clock = 1_000_000;
-  const tab = page("/assets/index-old.js", { now: () => clock });
-  activateTerminalComposerDraftScope("freshness", 1);
-  const key = terminalComposerDraftKey("freshness", 1, "notice-pane");
-  expect(beginTerminalComposerUpload(key)).toBe(true);
+  let phase: "none" | "safe" | "busy" = "busy";
+  const tab = page("/assets/index-old.js", {
+    now: () => clock,
+    voiceCall: () => phase,
+  });
   jest.useFakeTimers();
   try {
     tab.serve("/assets/index-new.js");
     void tab.reconnect();
     await flushAll();
-    expect(frontendFreshnessNotice()).toBe(null);
+    expect(frontendFreshnessState()).toEqual({ stale: true, notice: null });
     clock += NOTICE_AFTER_MS;
     jest.advanceTimersByTime(1000);
-    expect(frontendFreshnessNotice()).toBe("sending to finish");
-    finishTerminalComposerUpload(key);
+    expect(frontendFreshnessState().notice).toBe("a pause in the voice call");
+    phase = "safe";
     jest.advanceTimersByTime(1000);
     expect(tab.reloads()).toBe(1);
   } finally {
-    finishTerminalComposerUpload(key);
     jest.useRealTimers();
   }
 });

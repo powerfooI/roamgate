@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "vite --config vite.config.ts",
     "build": "tsc -b && vite --config vite.config.ts build",
+    "build:helper": "vite --config vite.helper.config.ts build",
     "postbuild": "bun ../scripts/check-web-assets.mjs",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit"
@@ -52,9 +53,11 @@
     "codemirror": "^6.0.2",
     "diff2html": "^3.8.14",
     "dompurify": "^3.5.0",
+    "gstwebrtc-api": "3.0.0",
     "highlight.js": "11.12.0",
     "lucide-react": "^1.65.0",
     "marked": "^18.0.14",
+    "mermaid": "12.3.0",
     "minimatch": "11.0.10",
     "pdfjs-dist": "6.4.299",
     "react": "^19.3.1",

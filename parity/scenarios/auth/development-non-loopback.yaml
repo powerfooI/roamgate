@@ -1,0 +1,7 @@
+name: development non-loopback binding still requires login
+family: auth
+server:
+  env: { NODE_ENV: development, HOST: 0.0.0.0 }
+steps:
+  - http: GET /api/health
+    expect: { status: 401 }

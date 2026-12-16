@@ -1,0 +1,132 @@
+name: the comments on an item whose owner's folder was removed wait saying so, with no agent started there, then go to the coordinator, which takes the item
+family: work
+description: >
+  The item's owner runs in a pane whose folder was removed (Herdr reads
+  its cwd as `... (deleted)`): its agent cannot start there again. With no
+  coordinator, the user's comment waits, saying the owner's session's
+  folder was removed, and nothing is typed into the owner's pane. Once the
+  project has a coordinator running in a pane, the comment goes to it by
+  itself, saying whose item it was and why it came, and the coordinator
+  becomes the item's owner.
+# On Windows the server leaves comments to the review client (typed in
+# the pane there), never its agent socket.
+platforms: [linux, macos]
+server:
+  herdr:
+    workspaces: [{ workspace_id: w1, label: Roamgate work }]
+    panes:
+      - { pane_id: p1, workspace_id: w1, cwd: /work, agent: claude }
+      - {
+          pane_id: p2,
+          workspace_id: w1,
+          cwd: /work/control-task (deleted),
+          agent: claude,
+        }
+    agents:
+      - {
+          pane_id: p1,
+          agent: claude,
+          agent_status: idle,
+          agent_session:
+            {
+              source: claude,
+              agent: claude,
+              kind: id,
+              value: 11111111-2222-4333-8444-555555555555,
+            },
+        }
+      - {
+          pane_id: p2,
+          agent: claude,
+          agent_status: idle,
+          agent_session:
+            {
+              source: claude,
+              agent: claude,
+              kind: id,
+              value: 22222222-2222-4333-8444-555555555555,
+            },
+        }
+steps:
+  - expect_log:
+      { contains: "the Claude mod hub runs in the Rust core", within_ms: 10000 }
+  - login: {}
+  - connect: {}
+  - call: bridge.work.add
+    params:
+      {
+        title: Control task,
+        state: doing,
+        owner: { session: legacy-default/p2 },
+      }
+    save: { item: /result/item/id }
+  - call: bridge.work.threads
+    params: { item: "${item}", open: true }
+    save: { review: /result/snapshot/session/id }
+  - call: review.thread.add
+    params:
+      {
+        session_id: "${review}",
+        text: Where is the plan,
+        anchor: { work: { item: "${item}" } },
+        kind: discussion,
+      }
+  # Comments go out 2.5 s after the last one, on the server's clock.
+  - advance: 1000
+    repeat: 5
+  - call: review.get
+    params: { session_id: "${review}" }
+    reply:
+      {
+        session:
+          {
+            deliveryError: "the comments wait: the owner's session (legacy-default/p2) cannot start: its session's folder was removed (/work/control-task) and the project has no coordinator; give the item an owner that runs (or the project a coordinator)",
+          },
+      }
+    retry: 10000
+  - herdr_calls:
+      {
+        method: agent.prompt,
+        where: { params: { text: "{{contains:Where is the plan}}" } },
+        count: 0,
+      }
+  # A coordinator now runs: the waiting comment goes to it by itself.
+  - call: bridge.work.project.set
+    params: { name: roamgate, coordinator: { session: legacy-default/p1 } }
+    reply: { project: { coordinator: { session: legacy-default/p1 } } }
+  - advance: 5000
+    repeat: 6
+  - herdr_calls:
+      method: agent.prompt
+      where:
+        {
+          valid: true,
+          params:
+            {
+              target: p1,
+              text: "{{re:^\\[Roamgate work item [0-9a-f]{8} \"Control task\"(?s).*This item was legacy-default/p2's, whose folder was removed \\(/work/control-task\\): as the project's coordinator, it came to you with its comments and is yours now(?s).*Where is the plan}}",
+            },
+        }
+      count: 1
+    retry: 10000
+  - herdr_calls:
+      { method: agent.prompt, where: { params: { target: p2 } }, count: 0 }
+  # The coordinator now owns the item.
+  - call: bridge.work.list
+    params: {}
+    reply:
+      {
+        items:
+          [
+            {
+              id: "${item}",
+              state: doing,
+              owner: { session: legacy-default/p1 },
+            },
+          ],
+      }
+    retry: 10000
+  - call: review.get
+    params: { session_id: "${review}" }
+    reply: { session: { deliveryError: "{{absent}}" } }
+    retry: 10000

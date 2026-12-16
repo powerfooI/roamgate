@@ -1,0 +1,37 @@
+{
+  "method": "bridge.mr_reviews.agent.unqueue",
+  "family": "bridge.mr_reviews",
+  "scope": "bridge",
+  "handler": "server/src/mr-reviews/module.ts",
+  "params": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      }
+    }
+  },
+  "reply": {
+    "type": "object",
+    "required": ["removed"],
+    "properties": {
+      "removed": {
+        "type": "boolean"
+      }
+    },
+    "additionalProperties": false
+  },
+  "status": "typed",
+  "error": {
+    "type": "object",
+    "required": ["message"],
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "code": {
+        "type": "string"
+      }
+    }
+  }
+}

@@ -1,0 +1,101 @@
+{
+  "x-inventory": "node_outbox",
+  "x-kind": "keyed",
+  "x-sent-by": ["crates/roamgate/src/node/offline.rs"],
+  "x-status": "typed",
+  "type": "object",
+  "required": ["node_outbox"],
+  "properties": {
+    "node_outbox": {
+      "type": "object",
+      "properties": {
+        "entries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "seq": {
+                "type": "integer"
+              },
+              "method": {
+                "type": "string"
+              },
+              "connection_id": {
+                "type": "string"
+              },
+              "params": {
+                "type": "object"
+              },
+              "base": {},
+              "target": {
+                "type": "string"
+              },
+              "work_item": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "state": {
+                "enum": ["queued", "conflict", "failed"]
+              },
+              "error": {
+                "type": "string"
+              },
+              "force": {
+                "type": "boolean"
+              },
+              "attempts": {
+                "type": "integer"
+              },
+              "created_at": {
+                "type": "integer"
+              },
+              "updated_at": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "seq",
+              "method",
+              "params",
+              "base",
+              "label",
+              "state",
+              "attempts",
+              "created_at",
+              "updated_at"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "lease": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "owner": {
+                  "type": "string"
+                },
+                "until": {
+                  "type": "integer"
+                }
+              },
+              "required": ["owner", "until"],
+              "additionalProperties": false
+            }
+          ]
+        }
+      },
+      "required": ["entries", "lease"],
+      "additionalProperties": false
+    }
+  }
+}

@@ -44,12 +44,15 @@ jobs:
             && [ "$status" = 200 ] \
             || { echo 'Publish a Roamgate release as Latest before deploying Pages.' >&2; exit 1; }
       - name: Configure Pages
+        id: pages
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
         with:
           enablement: true
       - name: Test tutorial rendering and site references
         run: bun test scripts/pages-content.test.ts scripts/pages-workflow.test.ts
       - name: Build landing page and tutorial
+        env:
+          ROAMGATE_SITE_URL: ${{ steps.pages.outputs.base_url }}
         run: bun run build:site
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0

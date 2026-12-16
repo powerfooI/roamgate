@@ -1,0 +1,29 @@
+{
+  "method": "terminal.focus",
+  "family": "terminal",
+  "scope": "connection",
+  "handler": "server/src/bridge/terminal-bridge.ts",
+  "params": {
+    "type": "object",
+    "properties": {
+      "pane_id": {
+        "type": "string"
+      },
+      "terminal_id": {
+        "type": "string"
+      }
+    },
+    "required": ["pane_id", "terminal_id"]
+  },
+  "reply": {
+    "type": "object",
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      }
+    },
+    "required": ["ok"]
+  },
+  "status": "typed",
+  "x-typed-from": "parity recordings"
+}

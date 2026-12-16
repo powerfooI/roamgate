@@ -1,0 +1,138 @@
+/* A question and its one-tap answers (AskCard): what the user has to do
+   on a For you or Verify item, under its title, the whole width of the
+   card; an agent comment's question card, under the comment. A highlighted
+   line wrapping (never cut short on the phone), its answers as small
+   buttons below it. */
+.ask-card {
+  display: flex;
+  flex: 1 1 100%;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  border-left: 3px solid var(--accent);
+  border-radius: 4px;
+  padding: 4px 8px;
+  background: var(--accent-soft);
+}
+
+.ask-card.is-verify {
+  border-left-color: var(--warning-text, #d29922);
+  background: var(--warning-soft);
+}
+
+.ask-card.is-detail {
+  margin: 4px 0 8px;
+  padding: 6px 10px;
+}
+
+.ask-card-text {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  margin: 0;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.ask-card-text > svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: var(--accent);
+}
+
+.ask-card.is-verify .ask-card-text > svg {
+  color: var(--warning-text, #d29922);
+}
+
+.ask-card.is-detail .ask-card-text {
+  font-size: 13px;
+}
+
+.ask-card-answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ask-card-answer {
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  padding: 1px 8px;
+  background: var(--viewer-code-bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: normal;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ask-card-answer:hover:not(:disabled) {
+  background: var(--accent-soft);
+}
+
+.ask-card-answer:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.ask-card-answer.is-sent:disabled {
+  opacity: 1;
+  background: var(--accent-soft);
+}
+
+.ask-card-answer.is-reply {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  border-style: dashed;
+}
+
+.ask-card-reply {
+  min-width: 0;
+  cursor: auto;
+}
+
+.is-mobile .ask-card-answer {
+  min-height: 32px;
+  padding: 4px 12px;
+  font-size: 12px;
+}
+
+.is-mobile .ask-card-text {
+  font-size: 13px;
+}
+
+.ask-card-status {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.ask-card-status.is-error {
+  color: var(--danger-text);
+}
+
+/* An agent comment's question card: under the comment's words. */
+.ask-card.is-comment {
+  margin-top: 6px;
+}
+
+.ask-card.is-comment .ask-card-text {
+  font-size: 13px;
+}
+
+/* The digit that taps an answer, from the keys. */
+.ask-card-key {
+  margin-right: 5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.is-mobile .ask-card-key {
+  display: none;
+}

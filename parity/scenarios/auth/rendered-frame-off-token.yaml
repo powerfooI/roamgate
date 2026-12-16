@@ -1,0 +1,44 @@
+name: a rendered page's frame off its token gets an error page, never the login page or a route
+family: auth
+steps:
+  - http: GET /documentation/installing/index.html
+    headers:
+      &frame {
+        accept: text/html,
+        sec-fetch-site: cross-site,
+        sec-fetch-dest: iframe,
+        sec-fetch-mode: navigate,
+      }
+    expect: &refused
+      status: 404
+      headers: { content-security-policy: "{{contains:sandbox allow-scripts}}" }
+      text_contains: not part of this site
+  - http: GET /login
+    headers: *frame
+    expect: *refused
+  - http: GET /
+    headers: *frame
+    expect: *refused
+  - http: GET /api/health
+    headers:
+      { sec-fetch-site: cross-site, sec-fetch-dest: empty, origin: "null" }
+    expect: { status: 404 }
+  # Sec-Fetch-Site is only a header: a cross-site request that is no
+  # frame's (no frame destination, a real origin) meets the login.
+  - http: GET /api/instance-settings
+    headers: { sec-fetch-site: cross-site, sec-fetch-dest: empty }
+    expect: { status: 401 }
+  - http: GET /api/file/download?workspace_id=w1&scope=filesystem&path=/etc/hostname
+    headers: { sec-fetch-site: cross-site, origin: "https://attacker.example" }
+    expect: { status: 401 }
+  - http: GET /
+    headers: { accept: text/html, sec-fetch-site: none }
+    expect: { status: 302, headers: { location: /login } }
+  - restart:
+      { env: { NODE_ENV: development, ROAMGATE_PASSWORD: "" }, password: null }
+  - http: GET /documentation/installing/index.html
+    headers: *frame
+    expect: *refused
+  - http: GET /
+    headers: *frame
+    expect: *refused

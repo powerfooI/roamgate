@@ -116,6 +116,11 @@
   text-transform: capitalize;
 }
 
+/* "Idle · 2 running": only its first word is capitalised. */
+.agent-row-status.badge-background {
+  text-transform: none;
+}
+
 .agent-row.is-nested .agent-row-status {
   padding: 0;
   border: 0;
@@ -194,4 +199,19 @@
   .agent-group-toggle {
     min-height: 36px;
   }
+}
+
+/* The account the agent runs on ("work", "work (clauth)"): small, cut
+ * before the status. */
+.agent-account-tag {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 9em;
+  overflow: hidden;
+  color: var(--muted);
+  background: var(--panel-2);
+  font-size: 10px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

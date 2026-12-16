@@ -16,7 +16,13 @@ import {
   type RpcCallOptions,
   type RpcLane,
 } from "./rpcLanes";
+import { RoutedBridge } from "./routedBridge";
 import { clearSavedTerminalComposerDrafts } from "./terminalComposer";
+import type { MrCachePush } from "../../shared/forge";
+import { MR_PUSH_KINDS, type MrReviewsPush } from "../../shared/mrReviews";
+import type { WorkPush } from "../../shared/work";
+import type { ReviewPush } from "../../shared/review";
+import { isReviewSnapshot } from "./reviewValidate";
 
 export type ConnectionStatus = "connecting" | "connected" | "disconnected";
 
@@ -48,6 +54,8 @@ export interface ConnectionSummary {
   remote_platform?: "windows";
   remote_herdr_path?: string;
   remote_session?: string;
+  /** An SSH profile served through its host's `roamgate node --stdio`. */
+  node?: boolean;
 }
 
 const CONNECTION_LIFECYCLE_STATES = new Set<ConnectionLifecycleState>([
@@ -150,6 +158,7 @@ export function parseConnectionSummary(
     ...(typeof item.read_only === "boolean"
       ? { read_only: item.read_only }
       : {}),
+    ...(item.type === "ssh" && item.node === true ? { node: true } : {}),
     ...(typeof item.auto_connect === "boolean"
       ? { auto_connect: item.auto_connect }
       : {}),
@@ -180,6 +189,13 @@ export function parseConnectionSummary(
   };
 }
 
+/** A change to the Ranger state, from the state stamped `base`. */
+export type AssistantDeltaPush = {
+  state_delta: unknown;
+  base: unknown;
+  stamp: unknown;
+};
+
 export interface BridgeHello {
   hello: true;
   socket?: string;
@@ -193,6 +209,10 @@ export interface BridgeHello {
     /** Task notifications follow Herdr's semantic notifications, not pane status. */
     herdr_task_notifications?: boolean;
     embedded_assistant?: boolean;
+    /** The bridge paces its sends by the acknowledgements this page sends. */
+    flow_control?: boolean;
+    /** The bridge answers topology list reads as changes (see takeList). */
+    list_delta?: boolean;
     [key: string]: unknown;
   };
 }
@@ -298,6 +318,13 @@ export interface BridgeControlMsg {
   reason?: string;
 }
 
+/**
+ * The client generation of a call pinned to its connection
+ * (`callConnection`): the page's active connection changing does not
+ * reject it.
+ */
+const PINNED_CALL = -1;
+
 type Pending = {
   resolve: (v: any) => void;
   reject: (e: Error) => void;
@@ -307,10 +334,37 @@ type Pending = {
   serverRuntimeGeneration: number | null;
 };
 
+export function isReviewPush(value: unknown): boolean {
+  if (!value || typeof value !== "object") return false;
+  const push = value as Record<string, unknown>;
+  if (push.type === "prompts")
+    return typeof push.connectionId === "string" && Array.isArray(push.prompts);
+  if (push.type === "session") {
+    // Down to what the review pane reads unguarded: a malformed one is
+    // dropped rather than break the page.
+    return isReviewSnapshot(push.snapshot);
+  }
+  const ids =
+    typeof push.sessionId === "string" && typeof push.connectionId === "string";
+  if (push.type === "removed") return ids;
+  if (push.type === "open")
+    return (
+      ids &&
+      (push.paneId === undefined || typeof push.paneId === "string") &&
+      (push.message === undefined || typeof push.message === "string")
+    );
+  return false;
+}
+
 export interface ConnectionClient {
   readonly connectionId: string;
   readonly generation: number;
   readonly serverRuntimeGeneration: number | null;
+  /**
+   * Advances when the browser switches connection, not when its socket
+   * reconnects: what the page shows for a connection outlives a reconnect.
+   */
+  readonly viewEpoch?: number;
   /** `options.lane` "background" keeps the call out of the user's way. */
   call(
     method: string,
@@ -324,9 +378,33 @@ export interface ConnectionClient {
 
 const LEGACY_DEFAULT_CONNECTION_ID = "legacy-default";
 const RPC_TIMEOUT_MS = 30000;
+/** Topology lists the bridge can answer as changes (`list_delta`). */
+const LIST_DELTA_METHODS = new Set([
+  "workspace.list",
+  "tab.list",
+  "pane.list",
+  "agent.list",
+]);
+/** A call times out only after this long with nothing at all arriving... */
+const RPC_PROGRESS_GRACE_MS = 5000;
+/** ...or once it waited this many times its timeout. */
+const RPC_TIMEOUT_STRETCH = 6;
 const CONNECT_TIMEOUT_MS = 8000;
 const HEARTBEAT_INTERVAL_MS = 10000;
-const HEARTBEAT_TIMEOUT_MS = 6000;
+/**
+ * The shortest silence that may end a connection. A mobile link stalls for
+ * tens of seconds and then delivers again over the same socket, which a new
+ * one would not do sooner; the window also stretches to several measured
+ * round trips (see heartbeatWindowMs).
+ */
+const HEARTBEAT_TIMEOUT_MS = 20000;
+const HEARTBEAT_RTT_FACTOR = 4;
+/** Acknowledge received data at least this often while it arrives... */
+const FLOW_ACK_DELAY_MS = 100;
+/** ...or as soon as this many characters arrived since the last one. */
+const FLOW_ACK_CHARS = 32 * 1024;
+/** First character of a chunk of a large message (see websocket-send). */
+const CHUNK_MARKER = 1;
 /**
  * How late a heartbeat deadline may fire before it says more about the page
  * than about the socket: a timer that ran this much past its deadline was
@@ -353,6 +431,71 @@ export async function logoutBrowserSession(): Promise<void> {
 function wsUrl(): string {
   const proto = location.protocol === "https:" ? "wss" : "ws";
   return `${proto}://${location.host}/ws`;
+}
+
+function parseWorkPush(value: unknown): WorkPush | null {
+  if (!value || typeof value !== "object") return null;
+  const push = value as Record<string, unknown>;
+  const kinds: readonly string[] = ["items", "projects", "item"];
+  if (
+    !Array.isArray(push.changed) ||
+    push.changed.some((kind) => !kinds.includes(kind as string)) ||
+    (push.by !== "user" && push.by !== "agent")
+  )
+    return null;
+  return {
+    changed: push.changed as WorkPush["changed"],
+    by: push.by,
+    ...(typeof push.item === "string" ? { item: push.item } : {}),
+    ...(typeof push.summary === "string" ? { summary: push.summary } : {}),
+  };
+}
+
+function parseForgeCachePush(value: unknown): MrCachePush | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const push = value as Record<string, any>;
+  if (push.kind === "status" && push.status && typeof push.status === "object")
+    return push as MrCachePush;
+  if (push.kind === "card" && push.status && typeof push.status === "object")
+    return push as MrCachePush;
+  if (push.kind === "session" && push.session) return push as MrCachePush;
+  return null;
+}
+
+function parseMrReviewsPush(value: unknown): MrReviewsPush | null {
+  if (!value || typeof value !== "object") return null;
+  const push = value as Record<string, unknown>;
+  const kinds: readonly string[] = MR_PUSH_KINDS;
+  if (
+    typeof push.version !== "number" ||
+    !Array.isArray(push.order) ||
+    push.order.some((key) => typeof key !== "string") ||
+    !Array.isArray(push.changed) ||
+    push.changed.some((kind) => !kinds.includes(kind as string)) ||
+    (push.by !== "user" && push.by !== "agent")
+  )
+    return null;
+  return {
+    version: push.version,
+    order: push.order as string[],
+    changed: push.changed as MrReviewsPush["changed"],
+    by: push.by,
+    ...(typeof push.summary === "string" ? { summary: push.summary } : {}),
+    ...(typeof push.undo === "number" ? { undo: push.undo } : {}),
+    ...(push.effort &&
+    typeof push.effort === "object" &&
+    typeof (push.effort as { id?: unknown }).id === "string"
+      ? {
+          effort: {
+            id: (push.effort as { id: string }).id,
+            ...(typeof (push.effort as { journal?: unknown }).journal ===
+            "number"
+              ? { journal: (push.effort as { journal: number }).journal }
+              : {}),
+          },
+        }
+      : {}),
+  };
 }
 
 function parseUiSettingPush(value: unknown): UiSettingPush | null {
@@ -410,6 +553,7 @@ function isBridgeHello(value: unknown): value is BridgeHello {
     "terminal_clipboard",
     "assistant",
     "assistant_notification",
+    "review",
   ]) {
     if (Object.prototype.hasOwnProperty.call(message, field)) return false;
   }
@@ -421,11 +565,24 @@ function isBridgeHello(value: unknown): value is BridgeHello {
     "herdr_task_notifications",
     "file_reveal",
     "embedded_assistant",
+    "flow_control",
+    "list_delta",
   ]) {
     const value = capabilities[capability];
     if (value !== undefined && typeof value !== "boolean") return false;
   }
   return true;
+}
+
+/** Where a bridge's socket goes, for a socket other than the page's own. */
+export interface BridgeSocketOptions {
+  /** The socket's URL; the page's own `/ws` without it. */
+  url?: () => string;
+  /**
+   * The server closed the socket for a logout (4001). Without it the page
+   * signs out and goes to its login page.
+   */
+  onLoggedOut?: () => void;
 }
 
 /**
@@ -435,6 +592,16 @@ function isBridgeHello(value: unknown): value is BridgeHello {
  * Global RPC:     { id, method, params }
  * Scoped replies and pushes carry a top-level connection_id.
  */
+/** A failed call; `code` tells the failures the caller handles apart. */
+export class RpcError extends Error {
+  constructor(
+    message: string,
+    readonly code?: string,
+  ) {
+    super(message);
+  }
+}
+
 export class Bridge {
   private ws: WebSocket | null = null;
   private seq = 0;
@@ -443,6 +610,9 @@ export class Bridge {
   private backgroundLanes = new Map<string, BackgroundLane>();
   private eventHandlers = new Set<(e: HerdrEventMsg) => void>();
   private assistantHandlers = new Set<(snapshot: AssistantSnapshot) => void>();
+  private assistantDeltaHandlers = new Set<
+    (push: AssistantDeltaPush) => void
+  >();
   private assistantNotificationHandlers = new Set<
     (notification: AssistantTaskNotification) => void
   >();
@@ -455,21 +625,46 @@ export class Bridge {
   >();
   private popupHandlers = new Set<(popup: PopupStatePush) => void>();
   private uiSettingsHandlers = new Set<(push: UiSettingPush) => void>();
+  private workspaceTreeHandlers = new Set<(tree: unknown) => void>();
+  private accountUsageHandlers = new Set<(push: unknown) => void>();
+  private sessionAccountsHandlers = new Set<(push: unknown) => void>();
+  private mrReviewsHandlers = new Set<(push: MrReviewsPush) => void>();
+  private forgeCacheHandlers = new Set<(push: MrCachePush) => void>();
+  private workHandlers = new Set<(push: WorkPush) => void>();
+  private nodeOutboxHandlers = new Set<(push: unknown) => void>();
   private forwardsHandlers = new Set<(forwards: ForwardRecord[]) => void>();
+  private reviewHandlers = new Set<(push: ReviewPush) => void>();
   private statusHandlers = new Set<(s: ConnectionStatus) => void>();
   private controlHandlers = new Set<(c: BridgeControlMsg) => void>();
   private helloHandlers = new Set<(hello: BridgeHello) => void>();
+  private runtimeMovedHandlers = new Set<(connectionId: string) => void>();
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private connectTimer: ReturnType<typeof setTimeout> | null = null;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private heartbeatInFlight = false;
   private heartbeatDeadline: ReturnType<typeof setTimeout> | null = null;
-  /** Messages handled so far; a heartbeat window compares two readings. */
+  /** Frames received so far; a heartbeat window compares two readings. */
   private inboundCount = 0;
+  /** When the last frame arrived (Date.now()). */
+  private lastInboundAt = 0;
+  /** Smoothed heartbeat round trip, 0 until the first pong. */
+  private heartbeatRttMs = 0;
+  private flowControl = false;
+  private flowReceived = 0;
+  private flowReported = 0;
+  private flowAckTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Chunks of large messages still arriving, by message. */
+  private chunkParts = new Map<string, string[]>();
+  /** The topology lists read on this socket, by connection and method. */
+  private lists = new Map<
+    string,
+    { stamp: string; result: Record<string, unknown> }
+  >();
   private reconnectEnabled = true;
   private _status: ConnectionStatus = "disconnected";
   private _activeConnectionId = LEGACY_DEFAULT_CONNECTION_ID;
   private _clientGeneration = 0;
+  private _viewEpoch = 0;
   private _hello: BridgeHello | null = null;
   private helloAcceptedForSocket = false;
   private readonly runtimeGenerations = new Map<string, number>();
@@ -477,6 +672,7 @@ export class Bridge {
   constructor(
     private readonly connectTimeoutMs = CONNECT_TIMEOUT_MS,
     private readonly reconnectDelayMs = 1500,
+    private readonly options: BridgeSocketOptions = {},
   ) {}
 
   get status() {
@@ -512,10 +708,30 @@ export class Bridge {
     if (this._hello?.capabilities?.connection_runtime_generation !== true) {
       return true;
     }
-    return (
-      typeof connectionId === "string" &&
-      this.runtimeGenerations.get(connectionId) === connectionGeneration
-    );
+    if (typeof connectionId !== "string") return false;
+    const held = this.runtimeGenerations.get(connectionId);
+    if (held === connectionGeneration) return true;
+    // A push of a runtime newer than the one this page holds (the server
+    // reconnected it, or handed its connections between Bun and the Rust
+    // core): dropped, but the page reads the catalog again to follow it.
+    if (
+      held !== undefined &&
+      typeof connectionGeneration === "number" &&
+      connectionGeneration > held
+    )
+      this.runtimeMoved(connectionId);
+    return false;
+  }
+
+  /** A connection's runtime moved on past the generation this page holds. */
+  private runtimeMoved(connectionId: string): void {
+    for (const handler of this.runtimeMovedHandlers) {
+      try {
+        handler(connectionId);
+      } catch {
+        // One listener's failure never blocks the others.
+      }
+    }
   }
 
   /**
@@ -527,6 +743,7 @@ export class Bridge {
     if (connectionId === this._activeConnectionId)
       return this._clientGeneration;
     this._activeConnectionId = connectionId;
+    this._viewEpoch += 1;
     return this.advanceActiveConnectionGeneration();
   }
 
@@ -535,7 +752,9 @@ export class Bridge {
     this._clientGeneration += 1;
     this.rejectPending(
       "connection changed during request",
-      (pending) => pending.connectionId !== null,
+      (pending) =>
+        pending.connectionId !== null &&
+        pending.clientGeneration !== PINNED_CALL,
     );
     return this._clientGeneration;
   }
@@ -545,6 +764,7 @@ export class Bridge {
     serverRuntimeGeneration: number | null = null,
   ): ConnectionClient {
     const generation = this._clientGeneration;
+    const viewEpoch = this._viewEpoch;
     const requiresRuntimeGeneration = () =>
       this._hello?.capabilities?.connection_runtime_generation === true;
     const acceptsServerGeneration = (value: unknown) =>
@@ -588,6 +808,7 @@ export class Bridge {
       connectionId,
       generation,
       serverRuntimeGeneration,
+      viewEpoch,
       call: (method, params = {}, timeoutMs = RPC_TIMEOUT_MS, options = {}) => {
         if (options.lane !== "background")
           return send(method, params, timeoutMs, "interactive");
@@ -647,6 +868,62 @@ export class Bridge {
     );
   }
 
+  /**
+   * A call on the connection it names, whichever connection the page has
+   * active, and kept when the page switches during it: for what lives on
+   * its own connection (a review and its comments, images and replies, a
+   * Work item's review), so its writes are not refused because the page
+   * shows another connection. It fails when that connection's runtime is
+   * unknown or changes during the call (its reply's generation is checked).
+   */
+  callConnection(
+    connectionId: string,
+    method: string,
+    params: Record<string, unknown> = {},
+    timeoutMs: number | null = RPC_TIMEOUT_MS,
+    options: RpcCallOptions = {},
+  ): Promise<any> {
+    const send = (lane: RpcLane): Promise<any> => {
+      if (!this.helloAcceptedForSocket) {
+        return Promise.reject(new Error("bridge hello is unavailable"));
+      }
+      if (isBridgeGlobalMethod(method)) {
+        return Promise.reject(
+          new Error(`global RPC cannot use a connection client: ${method}`),
+        );
+      }
+      const serverRuntimeGeneration =
+        this.runtimeGenerations.get(connectionId) ?? null;
+      if (
+        this._hello?.capabilities?.connection_runtime_generation === true &&
+        serverRuntimeGeneration === null
+      ) {
+        return Promise.reject(
+          new Error("connection runtime generation is unavailable"),
+        );
+      }
+      return this.sendCall(
+        connectionId,
+        PINNED_CALL,
+        serverRuntimeGeneration,
+        method,
+        params,
+        timeoutMs,
+        lane,
+        options.idempotencyKey,
+      );
+    };
+    if (options.lane !== "background") return send("interactive");
+    return this.backgroundLane(connectionId).run(
+      backgroundCallKey(
+        `pinned:${this.runtimeGenerations.get(connectionId) ?? null}`,
+        method,
+        params,
+      ),
+      () => send("background"),
+    );
+  }
+
   private setStatus(s: ConnectionStatus) {
     if (this._status === s) return;
     this._status = s;
@@ -665,13 +942,14 @@ export class Bridge {
     this.setStatus("connecting");
     let ws: WebSocket;
     try {
-      ws = new WebSocket(wsUrl());
+      ws = new WebSocket(this.options.url?.() ?? wsUrl());
     } catch {
       this.handleDisconnect(null, "bridge connection could not be opened");
       return;
     }
     this.ws = ws;
     this.helloAcceptedForSocket = false;
+    this.resetFlow();
     this.connectTimer = setTimeout(() => {
       if (this.ws !== ws || this.helloAcceptedForSocket) return;
       this.forceReconnect(
@@ -688,14 +966,24 @@ export class Bridge {
     };
     ws.onmessage = (ev) => {
       if (this.ws !== ws) return;
+      // Every frame counts, a chunk of a large message included: data still
+      // arriving keeps the heartbeat from calling the socket dead.
       this.inboundCount++;
-      this.onMessage(ev.data);
+      this.lastInboundAt = Date.now();
+      const message =
+        typeof ev.data === "string" ? this.receiveFrame(ev.data) : ev.data;
+      if (message !== null) this.onMessage(message);
     };
     ws.onerror = () => {
       // onclose will handle reconnect.
     };
     ws.onclose = (event) => {
       if (this.ws !== ws) return;
+      if (event?.code === 4001 && this.options.onLoggedOut) {
+        this.disconnect("logged out");
+        this.options.onLoggedOut();
+        return;
+      }
       if (event?.code === 4001) {
         clearSavedTerminalComposerDrafts();
         this.disconnect("logged out");
@@ -743,11 +1031,16 @@ export class Bridge {
   private runHeartbeatProbe() {
     if (this.heartbeatInFlight) return;
     this.heartbeatInFlight = true;
+    const sentAt = performance.now();
     // The ping has no RPC timeout of its own: the deadline below decides
     // when silence means a dead socket, and only a real teardown (which
     // rejects every pending call) or the pong ends the probe.
     this.call("bridge.ping", {}, null).then(
       () => {
+        const rtt = performance.now() - sentAt;
+        this.heartbeatRttMs = this.heartbeatRttMs
+          ? this.heartbeatRttMs * 0.75 + rtt * 0.25
+          : rtt;
         this.endHeartbeatProbe();
       },
       () => {
@@ -770,12 +1063,12 @@ export class Bridge {
     if (this.heartbeatDeadline) clearTimeout(this.heartbeatDeadline);
     const windowStart = performance.now();
     const inboundAtStart = this.inboundCount;
+    const windowMs = this.heartbeatWindowMs();
     this.heartbeatDeadline = setTimeout(() => {
       this.heartbeatDeadline = null;
       if (!this.heartbeatInFlight) return;
       const firedLate =
-        performance.now() - windowStart >
-        HEARTBEAT_TIMEOUT_MS + HEARTBEAT_TIMER_SLACK_MS;
+        performance.now() - windowStart > windowMs + HEARTBEAT_TIMER_SLACK_MS;
       if (firedLate || this.inboundCount !== inboundAtStart) {
         this.armHeartbeatDeadline();
         return;
@@ -789,7 +1082,135 @@ export class Bridge {
       if (this._status === "connected") {
         this.forceReconnect("bridge heartbeat timed out");
       }
-    }, HEARTBEAT_TIMEOUT_MS);
+    }, windowMs);
+  }
+
+  /** A silence window several round trips long, never under the minimum. */
+  heartbeatWindowMs(): number {
+    return Math.max(
+      HEARTBEAT_TIMEOUT_MS,
+      Math.round(HEARTBEAT_RTT_FACTOR * this.heartbeatRttMs),
+    );
+  }
+
+  /**
+   * A topology list as the bridge answered it: whole and stamped, kept for
+   * the next read, or as the changes since the kept one, applied to it.
+   */
+  private takeList(key: string, value: unknown): unknown {
+    if (!value || typeof value !== "object") return value;
+    const answer = value as Record<string, unknown>;
+    const delta = answer.list_delta as
+      | {
+          base?: unknown;
+          stamp?: unknown;
+          array?: unknown;
+          id?: unknown;
+          rest?: unknown;
+          order?: unknown;
+          upsert?: unknown;
+        }
+      | undefined;
+    if (!delta) {
+      if (typeof answer.list_stamp === "string")
+        this.lists.set(key, { stamp: answer.list_stamp, result: answer });
+      return value;
+    }
+    const held = this.lists.get(key);
+    const array = typeof delta.array === "string" ? delta.array : "";
+    const idField = typeof delta.id === "string" ? delta.id : "";
+    const before = held?.result[array];
+    if (
+      !held ||
+      held.stamp !== delta.base ||
+      typeof delta.stamp !== "string" ||
+      !Array.isArray(before) ||
+      !Array.isArray(delta.order) ||
+      !Array.isArray(delta.upsert)
+    ) {
+      this.lists.delete(key);
+      throw new Error("list changes arrived without the list they change");
+    }
+    const byId = new Map<unknown, unknown>();
+    for (const item of before)
+      byId.set((item as Record<string, unknown>)[idField], item);
+    for (const item of delta.upsert)
+      byId.set((item as Record<string, unknown>)?.[idField], item);
+    const items = delta.order.map((id) => byId.get(id));
+    if (items.some((item) => item === undefined)) {
+      this.lists.delete(key);
+      throw new Error("list changes name an item the list lacks");
+    }
+    const result = {
+      ...(delta.rest && typeof delta.rest === "object" ? delta.rest : {}),
+      [array]: items,
+    } as Record<string, unknown>;
+    this.lists.set(key, { stamp: delta.stamp, result });
+    return result;
+  }
+
+  private resetFlow() {
+    this.flowControl = false;
+    this.flowReceived = 0;
+    this.flowReported = 0;
+    this.chunkParts.clear();
+    // The bridge keeps the versions it gave per socket.
+    this.lists.clear();
+    if (this.flowAckTimer) clearTimeout(this.flowAckTimer);
+    this.flowAckTimer = null;
+  }
+
+  /**
+   * Counts a frame for flow control and reassembles chunked messages.
+   * Returns the message to handle, or null while a message is incomplete.
+   */
+  private receiveFrame(data: string): string | null {
+    this.flowReceived += data.length;
+    this.scheduleFlowAck();
+    if (data.charCodeAt(0) !== CHUNK_MARKER) return data;
+    // "\u0001<id>:<last>:<text>"
+    const idEnd = data.indexOf(":", 1);
+    if (idEnd < 0 || data[idEnd + 2] !== ":") return null;
+    const id = data.slice(1, idEnd);
+    const last = data[idEnd + 1] === "1";
+    const text = data.slice(idEnd + 3);
+    const parts = this.chunkParts.get(id);
+    if (!last) {
+      if (parts) parts.push(text);
+      else this.chunkParts.set(id, [text]);
+      return null;
+    }
+    this.chunkParts.delete(id);
+    return parts ? parts.join("") + text : text;
+  }
+
+  private scheduleFlowAck() {
+    if (!this.flowControl) return;
+    if (this.flowReceived - this.flowReported >= FLOW_ACK_CHARS) {
+      this.sendFlowAck();
+      return;
+    }
+    if (this.flowAckTimer) return;
+    this.flowAckTimer = setTimeout(() => {
+      this.flowAckTimer = null;
+      this.sendFlowAck();
+    }, FLOW_ACK_DELAY_MS);
+  }
+
+  private sendFlowAck() {
+    if (this.flowAckTimer) {
+      clearTimeout(this.flowAckTimer);
+      this.flowAckTimer = null;
+    }
+    const ws = this.ws;
+    if (!this.flowControl || !ws || ws.readyState !== WebSocket.OPEN) return;
+    if (this.flowReported === this.flowReceived) return;
+    this.flowReported = this.flowReceived;
+    try {
+      ws.send(`{"ack":${this.flowReceived}}`);
+    } catch {
+      // The close event reconnects.
+    }
   }
 
   private endHeartbeatProbe() {
@@ -898,7 +1319,15 @@ export class Bridge {
     const hasTerminalClosed = owns("terminal_closed");
     const hasPopup = owns("popup");
     const hasUiSettings = owns("ui_settings");
+    const hasWorkspaceTree = owns("workspace_tree");
+    const hasAccountUsage = owns("account_usage");
+    const hasSessionAccounts = owns("session_accounts");
+    const hasMrReviews = owns("mr_reviews");
+    const hasWork = owns("work");
+    const hasNodeOutbox = owns("node_outbox");
+    const hasForgeCache = owns("forge_cache");
     const hasForwards = owns("forwards");
+    const hasReview = owns("review");
     const hasControl = owns("control");
     const hasAssistant = owns("assistant");
     const hasAssistantNotification = owns("assistant_notification");
@@ -911,7 +1340,15 @@ export class Bridge {
       hasTerminalClosed,
       hasPopup,
       hasUiSettings,
+      hasWorkspaceTree,
+      hasAccountUsage,
+      hasSessionAccounts,
+      hasMrReviews,
+      hasWork,
+      hasNodeOutbox,
+      hasForgeCache,
       hasForwards,
+      hasReview,
       hasControl,
       hasAssistant,
       hasAssistantNotification,
@@ -923,6 +1360,10 @@ export class Bridge {
       this.helloAcceptedForSocket = true;
       this._hello = msg;
       this.clearConnectTimer();
+      // The first acknowledgement turns pacing on: send it before anything
+      // the hello handlers request.
+      this.flowControl = msg.capabilities.flow_control === true;
+      this.sendFlowAck();
       if (this._activeConnectionId === LEGACY_DEFAULT_CONNECTION_ID) {
         this.setActiveConnection(msg.default_connection_id);
       }
@@ -942,10 +1383,21 @@ export class Bridge {
       if (
         this._hello?.capabilities.embedded_assistant !== true ||
         owns("connection_id") ||
-        owns("connection_generation") ||
-        !isAssistantSnapshot(msg.assistant)
+        owns("connection_generation")
       )
         return;
+      // A change to the state this socket was given (see assistant.ts).
+      if (
+        msg.assistant &&
+        typeof msg.assistant === "object" &&
+        "state_delta" in msg.assistant
+      ) {
+        this.assistantDeltaHandlers.forEach((handler) =>
+          handler(msg.assistant as AssistantDeltaPush),
+        );
+        return;
+      }
+      if (!isAssistantSnapshot(msg.assistant)) return;
       this.assistantHandlers.forEach((handler) => handler(msg.assistant));
       return;
     }
@@ -999,6 +1451,7 @@ export class Bridge {
         pending.reject(new Error("response connection_generation mismatch"));
       } else if (
         pending.connectionId !== null &&
+        pending.clientGeneration !== PINNED_CALL &&
         pending.clientGeneration !== this._clientGeneration
       ) {
         pending.reject(new Error("connection changed during request"));
@@ -1010,7 +1463,22 @@ export class Bridge {
       ) {
         pending.reject(new Error("invalid error response"));
       } else if (hasError) {
-        pending.reject(new Error(msg.error.message));
+        // The server has another runtime for that connection than the one
+        // this call held (a push of it may have been missed): read the
+        // catalog again, as a newer generation's push does.
+        if (
+          pending.connectionId !== null &&
+          msg.error.message.startsWith("connection generation changed:") &&
+          this.runtimeGenerations.get(pending.connectionId) ===
+            pending.serverRuntimeGeneration
+        )
+          this.runtimeMoved(pending.connectionId);
+        pending.reject(
+          new RpcError(
+            msg.error.message,
+            typeof msg.error.code === "string" ? msg.error.code : undefined,
+          ),
+        );
       } else {
         pending.resolve(msg.result);
       }
@@ -1144,6 +1612,16 @@ export class Bridge {
       return;
     }
 
+    if (hasReview) {
+      // Machine-wide like forwards: the review store filters by connection,
+      // and an agent may raise a review on a connection this tab is not on.
+      if (isReviewPush(msg.review)) {
+        const push = msg.review as ReviewPush;
+        this.reviewHandlers.forEach((handler) => handler(push));
+      }
+      return;
+    }
+
     if (hasForwards) {
       // Machine-wide, like the preferences push: a forward opened in one tab
       // is listed in every tab, whichever connection is active there.
@@ -1151,6 +1629,58 @@ export class Bridge {
         const forwards = msg.forwards as ForwardRecord[];
         this.forwardsHandlers.forEach((handler) => handler(forwards));
       }
+      return;
+    }
+
+    if (hasMrReviews) {
+      // Server-wide: the user's order of the reviews inbox, whichever
+      // connection this page shows.
+      const push = parseMrReviewsPush(msg.mr_reviews);
+      if (push) this.mrReviewsHandlers.forEach((handler) => handler(push));
+      return;
+    }
+
+    if (hasForgeCache) {
+      // Server-wide: what one device refreshed, every device shows.
+      const push = parseForgeCachePush(msg.forge_cache);
+      if (push) this.forgeCacheHandlers.forEach((handler) => handler(push));
+      return;
+    }
+
+    if (hasWork) {
+      // Server-wide: the Work board, whichever connection this page shows.
+      const push = parseWorkPush(msg.work);
+      if (push) this.workHandlers.forEach((handler) => handler(push));
+      return;
+    }
+
+    if (hasNodeOutbox) {
+      // A node's own: its queue of writes for its home changed.
+      this.nodeOutboxHandlers.forEach((handler) => handler(msg.node_outbox));
+      return;
+    }
+
+    if (hasSessionAccounts) {
+      // Server-wide: the account each live session runs on.
+      this.sessionAccountsHandlers.forEach((handler) =>
+        handler(msg.session_accounts),
+      );
+      return;
+    }
+
+    if (hasAccountUsage) {
+      // Server-wide: every account's usage, whichever connection shows.
+      this.accountUsageHandlers.forEach((handler) =>
+        handler(msg.account_usage),
+      );
+      return;
+    }
+
+    if (hasWorkspaceTree) {
+      // Server-wide, like interface preferences: whichever connection shows.
+      this.workspaceTreeHandlers.forEach((handler) =>
+        handler(msg.workspace_tree),
+      );
       return;
     }
 
@@ -1181,6 +1711,7 @@ export class Bridge {
     params: Record<string, unknown>,
     timeoutMs: number | null,
     lane: RpcLane = "interactive",
+    idempotencyKey?: string,
   ): Promise<any> {
     const ws = this.ws;
     if (!ws || ws.readyState !== WebSocket.OPEN) {
@@ -1191,15 +1722,44 @@ export class Bridge {
       return Promise.reject(new Error("bridge send buffer is full"));
     }
     const id = `c${++this.seq}_${Date.now().toString(36)}`;
-    return new Promise((resolve, reject) => {
-      const timer =
-        timeoutMs === null
-          ? null
-          : setTimeout(() => {
-              if (this.pending.delete(id)) {
-                reject(new Error(`timeout: ${method}`));
-              }
-            }, timeoutMs);
+    const listKey =
+      connectionId !== null &&
+      LIST_DELTA_METHODS.has(method) &&
+      this._hello?.capabilities?.list_delta === true
+        ? `${connectionId}\0${method}`
+        : null;
+    if (listKey)
+      params = { ...params, since: this.lists.get(listKey)?.stamp ?? null };
+    return new Promise((resolveCall, reject) => {
+      const resolve = listKey
+        ? (value: unknown) => {
+            try {
+              resolveCall(this.takeList(listKey, value));
+            } catch (error) {
+              reject(error as Error);
+            }
+          }
+        : resolveCall;
+      const startedAt = Date.now();
+      // A reply on a slow link arrives behind whatever was sent before it:
+      // while frames keep arriving the call waits on, up to a few times its
+      // timeout, instead of failing and being asked (and sent) again.
+      const arm = (delayMs: number): ReturnType<typeof setTimeout> =>
+        setTimeout(() => {
+          const entry = this.pending.get(id);
+          if (!entry || timeoutMs === null) return;
+          const now = Date.now();
+          if (
+            now - this.lastInboundAt < RPC_PROGRESS_GRACE_MS &&
+            now - startedAt < timeoutMs * RPC_TIMEOUT_STRETCH
+          ) {
+            entry.timer = arm(RPC_PROGRESS_GRACE_MS);
+            return;
+          }
+          this.pending.delete(id);
+          reject(new Error(`timeout: ${method}`));
+        }, delayMs);
+      const timer = timeoutMs === null ? null : arm(timeoutMs);
       this.pending.set(id, {
         resolve,
         reject,
@@ -1215,6 +1775,7 @@ export class Bridge {
             method,
             params,
             ...(lane === "background" ? { lane } : {}),
+            ...(idempotencyKey ? { idempotency_key: idempotencyKey } : {}),
             ...(connectionId === null
               ? {}
               : {
@@ -1279,7 +1840,13 @@ export class Bridge {
     options: RpcCallOptions = {},
   ): Promise<any> {
     if (options.lane !== "background")
-      return this.callNow(method, params, timeoutMs, "interactive");
+      return this.callNow(
+        method,
+        params,
+        timeoutMs,
+        "interactive",
+        options.idempotencyKey,
+      );
     if (!isBridgeGlobalMethod(method))
       return this.connection(
         this._activeConnectionId,
@@ -1296,6 +1863,7 @@ export class Bridge {
     params: Record<string, unknown>,
     timeoutMs: number | null,
     lane: RpcLane,
+    idempotencyKey?: string,
   ): Promise<any> {
     if (isBridgeGlobalMethod(method)) {
       return this.sendCall(
@@ -1306,6 +1874,7 @@ export class Bridge {
         params,
         timeoutMs,
         lane,
+        idempotencyKey,
       );
     }
     if (!this.helloAcceptedForSocket) {
@@ -1340,6 +1909,15 @@ export class Bridge {
     return () => this.helloHandlers.delete(cb);
   }
 
+  /**
+   * The server runs a newer runtime of a connection than the one this page
+   * holds: told by a push of it, or a call refused for the old one.
+   */
+  onRuntimeMoved(cb: (connectionId: string) => void): () => void {
+    this.runtimeMovedHandlers.add(cb);
+    return () => this.runtimeMovedHandlers.delete(cb);
+  }
+
   onEvent(cb: (event: HerdrEventMsg) => void): () => void {
     this.eventHandlers.add(cb);
     return () => this.eventHandlers.delete(cb);
@@ -1348,6 +1926,11 @@ export class Bridge {
   onAssistant(cb: (snapshot: AssistantSnapshot) => void): () => void {
     this.assistantHandlers.add(cb);
     return () => this.assistantHandlers.delete(cb);
+  }
+
+  onAssistantDelta(cb: (push: AssistantDeltaPush) => void): () => void {
+    this.assistantDeltaHandlers.add(cb);
+    return () => this.assistantDeltaHandlers.delete(cb);
   }
 
   onAssistantNotification(
@@ -1374,9 +1957,56 @@ export class Bridge {
     return () => this.popupHandlers.delete(cb);
   }
 
+  onReview(cb: (push: ReviewPush) => void): () => void {
+    this.reviewHandlers.add(cb);
+    return () => this.reviewHandlers.delete(cb);
+  }
+
   onForwards(cb: (forwards: ForwardRecord[]) => void): () => void {
     this.forwardsHandlers.add(cb);
     return () => this.forwardsHandlers.delete(cb);
+  }
+
+  /** The server's MR cache learned a new answer (a chip, card or session). */
+  onForgeCache(cb: (push: MrCachePush) => void): () => void {
+    this.forgeCacheHandlers.add(cb);
+    return () => this.forgeCacheHandlers.delete(cb);
+  }
+
+  /** The user's order, pins or removals of the reviews inbox changed. */
+  onMrReviews(cb: (push: MrReviewsPush) => void): () => void {
+    this.mrReviewsHandlers.add(cb);
+    return () => this.mrReviewsHandlers.delete(cb);
+  }
+
+  /** The Work board changed (an item, the items, the projects). */
+  onWork(cb: (push: WorkPush) => void): () => void {
+    this.workHandlers.add(cb);
+    return () => this.workHandlers.delete(cb);
+  }
+
+  /** On a node's socket: its outbox of writes for its home changed. */
+  onNodeOutbox(cb: (push: unknown) => void): () => void {
+    this.nodeOutboxHandlers.add(cb);
+    return () => this.nodeOutboxHandlers.delete(cb);
+  }
+
+  /** The Workspaces arrangement changed (unvalidated: the reader parses it). */
+  onWorkspaceTree(cb: (tree: unknown) => void): () => void {
+    this.workspaceTreeHandlers.add(cb);
+    return () => this.workspaceTreeHandlers.delete(cb);
+  }
+
+  /** The account each live session runs on (`session_accounts` pushes). */
+  onSessionAccounts(cb: (push: unknown) => void): () => void {
+    this.sessionAccountsHandlers.add(cb);
+    return () => this.sessionAccountsHandlers.delete(cb);
+  }
+
+  /** What changed of the accounts' usage (`account_usage` pushes). */
+  onAccountUsage(cb: (push: unknown) => void): () => void {
+    this.accountUsageHandlers.add(cb);
+    return () => this.accountUsageHandlers.delete(cb);
   }
 
   onUiSetting(cb: (push: UiSettingPush) => void): () => void {
@@ -1401,4 +2031,10 @@ export class Bridge {
   }
 }
 
-export const bridge = new Bridge();
+/**
+ * The page's bridge: one socket to the server that served the page, and on
+ * a page a Roamgate node served, a second one to its home (routedBridge.ts).
+ */
+export const bridge = new RoutedBridge(
+  (options) => new Bridge(CONNECT_TIMEOUT_MS, 1500, options),
+);

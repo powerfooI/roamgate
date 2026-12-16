@@ -1,0 +1,568 @@
+file	test	mapping	note
+server/src/agent/claude-mod-client.test.ts	messages are submitted one at a time, in order, each once	scenario:parity/scenarios/agent_socket/mod-delivery.yaml	
+server/src/agent/claude-mod-client.test.ts	a stop holds the queue until the session's next turn ends	internal:runs inside Claude Code	unit tests of the Claude mod's client module (claude-mod/hooks/client.ts) with an injected engine and timers: it runs inside Claude Code, not the server, and ships unchanged as a plugin asset; its protocol with the server (mod_poll, mod_ack, mod_event, supersede) is covered by agent_socket/mod.yaml and mod-delivery.yaml
+server/src/agent/claude-mod-client.test.ts	a prompt removed from the queue by a stop is retried too	internal:runs inside Claude Code	unit tests of the Claude mod's client module (claude-mod/hooks/client.ts) with an injected engine and timers: it runs inside Claude Code, not the server, and ships unchanged as a plugin asset; its protocol with the server (mod_poll, mod_ack, mod_event, supersede) is covered by agent_socket/mod.yaml and mod-delivery.yaml
+server/src/agent/claude-mod-client.test.ts	another refusal drops that message and goes on	internal:runs inside Claude Code	unit tests of the Claude mod's client module (claude-mod/hooks/client.ts) with an injected engine and timers: it runs inside Claude Code, not the server, and ships unchanged as a plugin asset; its protocol with the server (mod_poll, mod_ack, mod_event, supersede) is covered by agent_socket/mod.yaml and mod-delivery.yaml
+server/src/agent/claude-mod-client.test.ts	without Roamgate's socket it only looks again later	internal:runs inside Claude Code	unit tests of the Claude mod's client module (claude-mod/hooks/client.ts) with an injected engine and timers: it runs inside Claude Code, not the server, and ships unchanged as a plugin asset; its protocol with the server (mod_poll, mod_ack, mod_event, supersede) is covered by agent_socket/mod.yaml and mod-delivery.yaml
+server/src/agent/claude-mod-client.test.ts	a failed poll backs off	internal:runs inside Claude Code	unit tests of the Claude mod's client module (claude-mod/hooks/client.ts) with an injected engine and timers: it runs inside Claude Code, not the server, and ships unchanged as a plugin asset; its protocol with the server (mod_poll, mod_ack, mod_event, supersede) is covered by agent_socket/mod.yaml and mod-delivery.yaml
+server/src/agent/claude-mod-client.test.ts	superseded by a newer session in the pane, it stops	internal:runs inside Claude Code	unit tests of the Claude mod's client module (claude-mod/hooks/client.ts) with an injected engine and timers: it runs inside Claude Code, not the server, and ships unchanged as a plugin asset; its protocol with the server (mod_poll, mod_ack, mod_event, supersede) is covered by agent_socket/mod.yaml and mod-delivery.yaml
+server/src/agent/claude-mod-client.test.ts	another inbox (its file lost) is read from the start	internal:runs inside Claude Code	unit tests of the Claude mod's client module (claude-mod/hooks/client.ts) with an injected engine and timers: it runs inside Claude Code, not the server, and ships unchanged as a plugin asset; its protocol with the server (mod_poll, mod_ack, mod_event, supersede) is covered by agent_socket/mod.yaml and mod-delivery.yaml
+server/src/agent/claude-mod-client.test.ts	events and the goodbye carry the session	scenario:parity/scenarios/agent_socket/mod-delivery.yaml	
+server/src/agent/claude-mod-client.test.ts	a socket gone right after a working poll (a restart) is looked for often	internal:runs inside Claude Code	unit tests of the Claude mod's client module (claude-mod/hooks/client.ts) with an injected engine and timers: it runs inside Claude Code, not the server, and ships unchanged as a plugin asset; its protocol with the server (mod_poll, mod_ack, mod_event, supersede) is covered by agent_socket/mod.yaml and mod-delivery.yaml
+server/src/agent/session-utils.test.ts	normalizes agent names and integration commands	rust-unit:roamgate-agents:utils::ported::normalizes_agent_names_and_integration_commands	agent registry, transcript readers and session resolution
+server/src/agent/session-utils.test.ts	extracts text while ignoring tool and thinking payloads	rust-unit:roamgate-agents:utils::ported::extracts_text_while_ignoring_tool_and_thinking_payloads	agent registry, transcript readers and session resolution
+server/src/agent/session-utils.test.ts	cleans command wrapper noise from user messages	rust-unit:roamgate-agents:utils::ported::cleans_command_wrapper_noise_from_user_messages	agent registry, transcript readers and session resolution
+server/src/agent/session-utils.test.ts	parses common timestamp formats with deterministic fallback	rust-unit:roamgate-agents:utils::ported::parses_common_timestamp_formats_with_deterministic_fallback	agent registry, transcript readers and session resolution
+server/src/archive/hosts.test.ts	a pull compresses every rsync transfer	rust-unit:roamgate-archive:hosts::tests::a_pull_compresses_every_rsync_transfer	mirroring, zstd frames, index and search internals
+server/src/archive/hosts.test.ts	a push compresses every rsync transfer	rust-unit:roamgate-archive:hosts::tests::a_push_compresses_every_rsync_transfer	mirroring, zstd frames, index and search internals
+server/src/archive/store.test.ts	an old index.sqlite is read as is, then migrated by a writer and deleted	rust-unit:roamgate-archive:store::tests::an_old_index_sqlite_is_read_as_is_then_migrated_by_a_writer_and_deleted	mirroring, zstd frames, index and search internals
+server/src/archive/store.test.ts	a fresh archive gets a database of the current version	rust-unit:roamgate-archive:store::tests::a_fresh_archive_gets_a_database_of_the_current_version	mirroring, zstd frames, index and search internals
+server/src/archive/text-render.test.ts	one line per message, tool calls cut, tool output left out	rust-unit:roamgate-archive:text_render::tests::one_line_per_message_tool_calls_cut_tool_output_left_out	mirroring, zstd frames, index and search internals
+server/src/archive/text-render.test.ts	resumes from a saved state: titles and timestamps carry over	rust-unit:roamgate-archive:text_render::tests::resumes_from_a_saved_state_titles_and_timestamps_carry_over	mirroring, zstd frames, index and search internals
+server/src/archive/text-render.test.ts	the day is fixed at the first line: undated when no time came first	rust-unit:roamgate-archive:text_render::tests::the_day_is_fixed_at_the_first_line_undated_when_no_time_came_first	mirroring, zstd frames, index and search internals
+server/src/archive/text-render.test.ts	prompt history lines carry the project as a token	rust-unit:roamgate-archive:text_render::tests::prompt_history_lines_carry_the_project_as_a_token	mirroring, zstd frames, index and search internals
+server/src/archive/text-render.test.ts	secrets are redacted and counted	rust-unit:roamgate-archive:text_render::tests::secrets_are_redacted_and_counted	mirroring, zstd frames, index and search internals
+server/src/archive/text-render.test.ts	host/agent/project/day/session.md, dated by the first message	rust-unit:roamgate-archive:text_render::tests::host_agent_project_day_session_md_dated_by_the_first_message	mirroring, zstd frames, index and search internals
+server/src/archive/text-render.test.ts	the collision suffix is the raw path's sha256	rust-unit:roamgate-archive:text_render::tests::the_collision_suffix_is_the_raw_path_s_sha256	mirroring, zstd frames, index and search internals
+server/src/archive/text-render.test.ts	lines parse back, colons in the text included	rust-unit:roamgate-archive:text_render::tests::lines_parse_back_colons_in_the_text_included	mirroring, zstd frames, index and search internals
+server/src/archive/text-search.test.ts	words and phrases must all appear; operators as the index read them	rust-unit:roamgate-archive:text_search::tests::words_and_phrases_must_all_appear_operators_as_the_index_read_them	mirroring, zstd frames, index and search internals
+server/src/archive/text-search.test.ts	the same query tests a text for the raw/ search	rust-unit:roamgate-archive:text_search::tests::the_same_query_tests_a_text_for_the_raw_search	mirroring, zstd frames, index and search internals
+server/src/archive/text-search.test.ts	host, agent and project are pathspecs; state and history excluded	rust-unit:roamgate-archive:text_search::tests::host_agent_and_project_are_pathspecs_state_and_history_excluded	mirroring, zstd frames, index and search internals
+server/src/archive/text-search.test.ts	role, kind and the time range are checked on each line	rust-unit:roamgate-archive:text_search::tests::role_kind_and_the_time_range_are_checked_on_each_line	mirroring, zstd frames, index and search internals
+server/src/archive/text-search.test.ts	ranked by matches, then recency; or recency first	rust-unit:roamgate-archive:text_search::tests::ranked_by_matches_then_recency_or_recency_first	mirroring, zstd frames, index and search internals
+server/src/assets/assets.test.ts	fills values and keeps everything else byte for byte	rust-unit:roamgate-base:assets::tests::fills_values_and_keeps_everything_else	the template filler and the embedded contract/assets files; the files themselves are the contract
+server/src/assets/assets.test.ts	keeps a section when its flag is true, its inverse when false	rust-unit:roamgate-base:assets::tests::sections_keep_on_true_and_inverses_on_false	the template filler and the embedded contract/assets files; the files themselves are the contract
+server/src/assets/assets.test.ts	nests sections	rust-unit:roamgate-base:assets::tests::sections_nest	the template filler and the embedded contract/assets files; the files themselves are the contract
+server/src/assets/assets.test.ts	refuses a missing or an unused value, and a wrong kind	rust-unit:roamgate-base:assets::tests::missing_unused_and_wrong_kinds_are_refused	the template filler and the embedded contract/assets files; the files themselves are the contract
+server/src/assets/assets.test.ts	lists a template's tags	rust-unit:roamgate-base:assets::tests::lists_a_templates_tags	the template filler and the embedded contract/assets files; the files themselves are the contract
+server/src/assets/assets.test.ts	every file is embedded, and every embedded text is a file	rust-unit:roamgate-base:assets::tests::every_file_is_embedded_and_every_embedded_text_is_a_file	the template filler and the embedded contract/assets files; the files themselves are the contract
+server/src/assets/assets.test.ts	every template parses	rust-unit:roamgate-base:assets::tests::every_template_parses	the template filler and the embedded contract/assets files; the files themselves are the contract
+server/src/assets/assets.test.ts	index.json says what each file is, its tags and its users	rust-unit:roamgate-base:assets::tests::the_index_gives_each_files_kind_and_tags	the template filler and the embedded contract/assets files; the files themselves are the contract
+server/src/assets/assets.test.ts	the installed clients carry the server's constants	rust-unit:roamgate-base:assets::tests::the_installed_clients_carry_the_servers_constants	the template filler and the embedded contract/assets files; the files themselves are the contract
+server/src/assets/assets.test.ts	the rendered helper is web/src/renderedHelper.ts as the web toolchain builds it	rust-unit:roamgate-base:assets::tests::the_rendered_helper_is_the_built_file_and_safe_in_a_script_tag	the template filler and the embedded contract/assets files; the files themselves are the contract
+server/src/assistant/errors.test.ts	user-facing and platform errors surface while others stay masked	rust-unit:roamgate-assistant:errors::tests::user_facing_and_platform_errors_surface_while_others_stay_masked	Ranger service, tasks, tools and context
+server/src/assistant/tools.test.ts	task tools validate the published schedule and reject effects outside the schema	rust-unit:roamgate-assistant:tools::tests::task_tools_validate_the_published_schedule_and_reject_effects_outside_the_schema	Ranger service, tasks, tools and context
+server/src/assistant/tools.test.ts	task tool surfaces user-facing errors and masks unexpected failures	rust-unit:roamgate-assistant:tools::tests::task_tool_surfaces_user_facing_errors_and_masks_unexpected_failures	Ranger service, tasks, tools and context
+server/src/assistant/tools.test.ts	task management tools expose explicit proposals and preserve callback results and signals	rust-unit:roamgate-assistant:tools::tests::task_management_tools_expose_explicit_proposals_and_preserve_callback_results_and_signals	Ranger service, tasks, tools and context
+server/src/assistant/tools.test.ts	task management schemas reject missing targets, authority changes, and direct execution	rust-unit:roamgate-assistant:tools::tests::task_management_schemas_reject_missing_targets_authority_changes_and_direct_execution	Ranger service, tasks, tools and context
+server/src/assistant/tools.test.ts	task update accepts only bounded editable fields and requires an actual edit	rust-unit:roamgate-assistant:tools::tests::task_update_accepts_only_bounded_editable_fields_and_requires_an_actual_edit	Ranger service, tasks, tools and context
+server/src/assistant/tools.test.ts	task management cancellations suppress callbacks and late receipts while failures stay private	rust-unit:roamgate-assistant:tools::tests::task_management_cancellations_suppress_callbacks_and_late_receipts_while_failures_stay_private	Ranger service, tasks, tools and context
+server/src/assistant/tools.test.ts	notification tool accepts bounded custom content without model-controlled destinations	rust-unit:roamgate-assistant:tools::tests::notification_tool_accepts_bounded_custom_content_without_model_controlled_destinations	Ranger service, tasks, tools and context
+server/src/assistant/tools.test.ts	notification cancellation blocks sending and late results while errors stay private	rust-unit:roamgate-assistant:tools::tests::notification_cancellation_blocks_sending_and_late_results_while_errors_stay_private	Ranger service, tasks, tools and context
+server/src/assistant/tools.test.ts	the tool directory is JSON Schema and named calls preserve structured results	rust-unit:roamgate-assistant:tools::tests::the_tool_directory_is_json_schema_and_named_calls_preserve_structured_results	Ranger service, tasks, tools and context
+server/src/assistant/tools.test.ts	named calls reject unknown tools and parameters beyond their published capability	rust-unit:roamgate-assistant:tools::tests::named_calls_reject_unknown_tools_and_parameters_beyond_their_published_capability	Ranger service, tasks, tools and context
+server/src/assistant/tools.test.ts	terminal tools let the model choose a bounded recent line window	rust-unit:roamgate-assistant:tools::tests::terminal_tools_let_the_model_choose_a_bounded_recent_line_window	Ranger service, tasks, tools and context
+server/src/assistant/tools.test.ts	canceled calls do not read or return a late result and preserve the reader signal	rust-unit:roamgate-assistant:tools::tests::canceled_calls_do_not_read_or_return_a_late_result_and_preserve_the_reader_signal	Ranger service, tasks, tools and context
+server/src/assistant/tools.test.ts	reader errors expose only a fixed safe error	rust-unit:roamgate-assistant:tools::tests::reader_errors_expose_only_a_fixed_safe_error	Ranger service, tasks, tools and context
+server/src/assistant/tools.test.ts	action tools only return proposals through the supplied callback	rust-unit:roamgate-assistant:tools::tests::action_tools_only_return_proposals_through_the_supplied_callback	Ranger service, tasks, tools and context
+server/src/assistant/tools.test.ts	action schemas require explicit targets and reject commands, environment and unknown parameters	rust-unit:roamgate-assistant:tools::tests::action_schemas_require_explicit_targets_and_reject_commands_environment_and_unknown_parameters	Ranger service, tasks, tools and context
+server/src/assistant/tools.test.ts	close proposals reject caller-selected occupant identities, forced effects, and unrelated targets	rust-unit:roamgate-assistant:tools::tests::close_proposals_reject_caller_selected_occupant_identities_forced_effects_and_unrelated_targets	Ranger service, tasks, tools and context
+server/src/assistant/tools.test.ts	layout proposals use native defaults and only explicit right or down splits	rust-unit:roamgate-assistant:tools::tests::layout_proposals_use_native_defaults_and_only_explicit_right_or_down_splits	Ranger service, tasks, tools and context
+server/src/assistant/tools.test.ts	action cancellation and callback failures expose only a fixed safe error	rust-unit:roamgate-assistant:tools::tests::action_cancellation_and_callback_failures_expose_only_a_fixed_safe_error	Ranger service, tasks, tools and context
+server/src/assistant/tools.test.ts	task tool scope schema shares the bounded workspace limit	rust-unit:roamgate-assistant:tools::tests::task_tool_scope_schema_shares_the_bounded_workspace_limit	Ranger service, tasks, tools and context
+server/src/assistant/tools.test.ts	Windows platform refusals reach the model instead of the generic mask	rust-unit:roamgate-assistant:tools::tests::windows_platform_refusals_reach_the_model_instead_of_the_generic_mask	Ranger service, tasks, tools and context
+server/src/assistant/tools.test.ts	Ranger answers a chat thread with its own tool, only when the turn has one	rust-unit:roamgate-assistant:tools::tests::ranger_answers_a_chat_thread_with_its_own_tool_only_when_the_turn_has_one	Ranger service, tasks, tools and context
+server/src/assistant/work-tools.test.ts	Ranger's work tools are the catalog's, offered only with a handler	rust-unit:roamgate-assistant:tools::tests::the_catalog_tables_are_the_turn_tools	Ranger service, tasks, tools and context
+server/src/assistant/work-tools.test.ts	a work tool runs its kind with checked parameters, its failures masked	rust-unit:roamgate-assistant:work_tools::tests::each_tool_is_a_work_list_call	Ranger service, tasks, tools and context
+server/src/bridge/frame-to-ansi.test.ts	emits a full repaint and hides a missing cursor	vector:contract/vectors/frame-to-ansi.json	S5 vectors, read by bun test and the Rust crate
+server/src/bridge/frame-to-ansi.test.ts	encodes named, indexed, and RGB colors	vector:contract/vectors/frame-to-ansi.json	S5 vectors, read by bun test and the Rust crate
+server/src/bridge/frame-to-ansi.test.ts	encodes modifiers including styled underlines	vector:contract/vectors/frame-to-ansi.json	S5 vectors, read by bun test and the Rust crate
+server/src/bridge/frame-to-ansi.test.ts	skips spacer cells after wide graphemes	vector:contract/vectors/frame-to-ansi.json	S5 vectors, read by bun test and the Rust crate
+server/src/bridge/frame-to-ansi.test.ts	skips unmarked padding after %s without removing a real space	vector:contract/vectors/frame-to-ansi.json	S5 vectors, read by bun test and the Rust crate
+server/src/bridge/frame-to-ansi.test.ts	does not skip the cell after a narrow combining grapheme	vector:contract/vectors/frame-to-ansi.json	S5 vectors, read by bun test and the Rust crate
+server/src/bridge/frame-to-ansi.test.ts	trims trailing default blanks but keeps styled blanks	vector:contract/vectors/frame-to-ansi.json	S5 vectors, read by bun test and the Rust crate
+server/src/bridge/frame-to-ansi.test.ts	opens and closes OSC 8 hyperlinks	vector:contract/vectors/frame-to-ansi.json	S5 vectors, read by bun test and the Rust crate
+server/src/bridge/frame-to-ansi.test.ts	positions the cursor when visible=%s	vector:contract/vectors/frame-to-ansi.json	S5 vectors, read by bun test and the Rust crate
+server/src/bridge/frame-to-ansi.test.ts	positions rows without wrapping the cell grid	vector:contract/vectors/frame-to-ansi.json	S5 vectors, read by bun test and the Rust crate
+server/src/bridge/terminal-key-roundtrip.test.ts	preserves ambiguous keys and modifiers all the way to pane input	pending:post-cutover	browser keys to Herdr's semantic input (roamgate-herdr endpoint::input) write no user data; terminal/terminals.yaml holds the path (decided 2026-11-24, WP4)
+server/src/bridge/terminal-key-roundtrip.test.ts	leaves working navigation, ordinary text and traditional aliases to xterm	pending:post-cutover	browser keys to Herdr's semantic input (roamgate-herdr endpoint::input) write no user data; terminal/terminals.yaml holds the path (decided 2026-11-24, WP4)
+server/src/bridge/thin-client.tagged-contract.test.ts	protocol ${protocol} tagged Hello/Welcome -> attach -> render/resize/input/paste/shutdown	rust-unit:roamgate-herdr:thin::tests::protocol_tagged_hello_welcome_attach_render_resize_input_paste_shutdown	Herdr legacy client socket
+server/src/bridge/thin-client.test.ts	supports verified legacy codecs and exact tagged protocol 22, not 21	rust-unit:roamgate-herdr:thin::tests::supports_verified_legacy_codecs_and_exact_tagged_protocol_22_not_21	Herdr legacy client socket
+server/src/bridge/thin-client.test.ts	waits for a successful protocol ${protocol} welcome	rust-unit:roamgate-herdr:thin::tests::waits_for_a_successful_protocol_welcome	Herdr legacy client socket
+server/src/bridge/thin-client.test.ts	maps the terminal-attach launch mode onto the negotiated protocol	rust-unit:roamgate-herdr:thin::tests::maps_the_terminal_attach_launch_mode_onto_the_negotiated_protocol	Herdr legacy client socket
+server/src/bridge/thin-client.test.ts	keeps the app launch mode at wire value 0 on newer protocols	rust-unit:roamgate-herdr:thin::tests::keeps_the_app_launch_mode_at_wire_value_0_on_newer_protocols	Herdr legacy client socket
+server/src/bridge/thin-client.test.ts	uses the TerminalHello layout on protocol 22	rust-unit:roamgate-herdr:thin::tests::uses_the_terminal_hello_layout_on_protocol_22	Herdr legacy client socket
+server/src/bridge/thin-client.test.ts	decodes terminal frames at the protocol 22 variant index	rust-unit:roamgate-herdr:thin::tests::decodes_terminal_frames_at_the_protocol_22_variant_index	Herdr legacy client socket
+server/src/bridge/thin-client.test.ts	appends pixel_mouse to resize only on protocol 22	rust-unit:roamgate-herdr:thin::tests::appends_pixel_mouse_to_resize_only_on_protocol_22	Herdr legacy client socket
+server/src/bridge/thin-client.test.ts	rejects a welcome error instead of treating the socket as attached	rust-unit:roamgate-herdr:thin::tests::rejects_a_welcome_error_instead_of_treating_the_socket_as_attached	Herdr legacy client socket
+server/src/bridge/thin-client.test.ts	rejects protocol ${protocol} before opening a thin socket	rust-unit:roamgate-herdr:thin::tests::rejects_protocol_before_opening_a_thin_socket	Herdr legacy client socket
+server/src/bridge/thin-client.test.ts	rejects unsupported Welcome protocol ${protocol}	rust-unit:roamgate-herdr:thin::tests::rejects_unsupported_welcome_protocol	Herdr legacy client socket
+server/src/bridge/thin-client.test.ts	rejects a supported but mismatched Welcome protocol	rust-unit:roamgate-herdr:thin::tests::rejects_a_supported_but_mismatched_welcome_protocol	Herdr legacy client socket
+server/src/bridge/thin-client.test.ts	requires TerminalAnsi encoding in protocol 22 Welcome	rust-unit:roamgate-herdr:thin::tests::requires_terminal_ansi_encoding_in_protocol_22_welcome	Herdr legacy client socket
+server/src/bridge/thin-client.test.ts	rejects an oversized frame before accepting a coalesced Welcome	rust-unit:roamgate-herdr:thin::tests::rejects_an_oversized_frame_before_accepting_a_coalesced_welcome	Herdr legacy client socket
+server/src/bridge/thin-client.test.ts	does not open a socket when closed during protocol resolution	rust-unit:roamgate-herdr:thin::tests::does_not_open_a_socket_when_closed_during_protocol_resolution	Herdr legacy client socket
+server/src/bridge/thin-client.test.ts	sends the one-time terminal attach transition only once	rust-unit:roamgate-herdr:thin::tests::sends_the_one_time_terminal_attach_transition_only_once	Herdr legacy client socket
+server/src/bridge/thin-client.test.ts	encodes both physical page keys with the PageKey source	rust-unit:roamgate-herdr:thin::tests::encodes_both_physical_page_keys_with_the_page_key_source	Herdr legacy client socket
+server/src/bridge/thin-client.test.ts	decodes Herdr clipboard messages separately from terminal frames	rust-unit:roamgate-herdr:thin::tests::decodes_herdr_clipboard_messages_separately_from_terminal_frames	Herdr legacy client socket
+server/src/bridge/vt-input-classifier.test.ts	printable text becomes one TextCommit	vector:contract/vectors/vt-input-classifier.json	S5 vectors, read by bun test and the Rust crate
+server/src/bridge/vt-input-classifier.test.ts	enter, backspace, tab, escape keys	vector:contract/vectors/vt-input-classifier.json	S5 vectors, read by bun test and the Rust crate
+server/src/bridge/vt-input-classifier.test.ts	preserves Ctrl+J and modified Enter variants	vector:contract/vectors/vt-input-classifier.json	S5 vectors, read by bun test and the Rust crate
+server/src/bridge/vt-input-classifier.test.ts	preserves Ctrl+/ separately from the ambiguous legacy Ctrl+_ byte	vector:contract/vectors/vt-input-classifier.json	S5 vectors, read by bun test and the Rust crate
+server/src/bridge/vt-input-classifier.test.ts	does not interpret unsupported or malformed CSI-u sequences	vector:contract/vectors/vt-input-classifier.json	S5 vectors, read by bun test and the Rust crate
+server/src/bridge/vt-input-classifier.test.ts	ctrl+letter maps to Char with CONTROL	vector:contract/vectors/vt-input-classifier.json	S5 vectors, read by bun test and the Rust crate
+server/src/bridge/vt-input-classifier.test.ts	arrows and modified arrows	vector:contract/vectors/vt-input-classifier.json	S5 vectors, read by bun test and the Rust crate
+server/src/bridge/vt-input-classifier.test.ts	preserves every modified CSI key family emitted by xterm	vector:contract/vectors/vt-input-classifier.json	S5 vectors, read by bun test and the Rust crate
+server/src/bridge/vt-input-classifier.test.ts	tilde keys: delete, home, end, page up/down	vector:contract/vectors/vt-input-classifier.json	S5 vectors, read by bun test and the Rust crate
+server/src/bridge/vt-input-classifier.test.ts	function keys via SS3 and tilde	vector:contract/vectors/vt-input-classifier.json	S5 vectors, read by bun test and the Rust crate
+server/src/bridge/vt-input-classifier.test.ts	alt+char	vector:contract/vectors/vt-input-classifier.json	S5 vectors, read by bun test and the Rust crate
+server/src/bridge/vt-input-classifier.test.ts	alt-prefixed control bytes remain one modified key	vector:contract/vectors/vt-input-classifier.json	S5 vectors, read by bun test and the Rust crate
+server/src/bridge/vt-input-classifier.test.ts	bracketed paste becomes one Paste event	vector:contract/vectors/vt-input-classifier.json	S5 vectors, read by bun test and the Rust crate
+server/src/bridge/vt-input-classifier.test.ts	mixed text and keys keep order	vector:contract/vectors/vt-input-classifier.json	S5 vectors, read by bun test and the Rust crate
+server/src/bridge/vt-input-classifier.test.ts	split sequences wait for completion	vector:contract/vectors/vt-input-classifier.json	S5 vectors, read by bun test and the Rust crate
+server/src/bridge/vt-input-classifier.test.ts	split UTF-8 chars wait for completion	vector:contract/vectors/vt-input-classifier.json	S5 vectors, read by bun test and the Rust crate
+server/src/bridge/vt-input-classifier.test.ts	double ESC yields Esc then reprocesses	vector:contract/vectors/vt-input-classifier.json	S5 vectors, read by bun test and the Rust crate
+server/src/bridge/vt-input-classifier.test.ts	click, release, drag, motion and all wheel directions use pane-local cells	vector:contract/vectors/vt-input-classifier.json	S5 vectors, read by bun test and the Rust crate
+server/src/bridge/vt-input-classifier.test.ts	every split point buffers the report without leaking text; paste stays paste	vector:contract/vectors/vt-input-classifier.json	S5 vectors, read by bun test and the Rust crate
+server/src/bridge/vt-input-classifier.test.ts	rejects malformed fields, unsupported buttons, impossible kinds and out-of-range cells	vector:contract/vectors/vt-input-classifier.json	S5 vectors, read by bun test and the Rust crate
+server/src/bridge/vt-input-classifier.test.ts	encodes the frozen generation-1 mouse fields including absent geometry	vector:contract/vectors/vt-input-classifier.json	S5 vectors, read by bun test and the Rust crate
+server/src/bridge/vt-input-classifier.test.ts	encodes Ctrl+/ as a semantic slash press, not Ctrl+_	vector:contract/vectors/vt-input-classifier.json	S5 vectors, read by bun test and the Rust crate
+server/src/bridge/vt-input-classifier.test.ts	encodes the ClientShellPaneInput frame	vector:contract/vectors/vt-input-classifier.json	S5 vectors, read by bun test and the Rust crate
+server/src/contract-record/check.test.ts	reports mismatches, unknown fields and unlisted messages	pending:S25	the record checker is tooling the parity suite runs under Bun; ported into parity/ when Bun goes (decided 2026-11-23)
+server/src/contract-record/check.test.ts	builds a shape census without a contract and diffs it	pending:S25	the record checker is tooling the parity suite runs under Bun; ported into parity/ when Bun goes (decided 2026-11-23)
+server/src/contract-record/check.test.ts	uses the contract's own check first	pending:S25	the record checker is tooling the parity suite runs under Bun; ported into parity/ when Bun goes (decided 2026-11-23)
+server/src/contract-record/check.test.ts	finds unknown fields through refs and branches	pending:S25	the record checker is tooling the parity suite runs under Bun; ported into parity/ when Bun goes (decided 2026-11-23)
+server/src/contract-record/check.test.ts	lists the recorded sockets	pending:S25	the record checker is tooling the parity suite runs under Bun; ported into parity/ when Bun goes (decided 2026-11-23)
+server/src/contract-record/check.test.ts	turns a socket's calls, replies and pushes into scenario steps	pending:S25	the record checker is tooling the parity suite runs under Bun; ported into parity/ when Bun goes (decided 2026-11-23)
+server/src/contract-record/check.test.ts	a key several anyOf branches describe is unknown only if every one lacks it	pending:S25	the record checker is tooling the parity suite runs under Bun; ported into parity/ when Bun goes (decided 2026-11-23)
+server/src/contract-record/check.test.ts	a redacted string matches any string schema	pending:S25	the record checker is tooling the parity suite runs under Bun; ported into parity/ when Bun goes (decided 2026-11-23)
+server/src/contract-record/recorder.test.ts	is off unless ROAMGATE_CONTRACT_RECORD asks	rust-unit:roamgate-base:record::tests::is_off_unless_roamgate_contract_record_asks	record mode, which the Rust server keeps for soak diffs (plan 5.6)
+server/src/contract-record/recorder.test.ts	writes redacted JSONL in private files, in batches, written off the event loop	rust-unit:roamgate-base:record::tests::writes_redacted_jsonl_in_private_files_in_batches	record mode, which the Rust server keeps for soak diffs (plan 5.6)
+server/src/contract-record/recorder.test.ts	rotates segments and prunes the oldest files past its budget	scenario:parity/scenarios/env/contract-record.yaml	
+server/src/contract-record/recorder.test.ts	drops and counts events past its queue	rust-unit:roamgate-base:record::tests::drops_and_counts_events_past_its_queue	record mode, which the Rust server keeps for soak diffs (plan 5.6)
+server/src/contract-record/recorder.test.ts	ignores events after close	rust-unit:roamgate-base:record::tests::ignores_events_after_close	record mode, which the Rust server keeps for soak diffs (plan 5.6)
+server/src/contract-record/redact.test.ts	knows credential keys without catching counts and ids	rust-unit:roamgate-base:record::tests::knows_credential_keys_without_catching_counts_and_ids	record mode, which the Rust server keeps for soak diffs (plan 5.6)
+server/src/contract-record/redact.test.ts	redacts values under credential keys, keeping their types	rust-unit:roamgate-base:record::tests::redacts_values_under_credential_keys_keeping_their_types	record mode, which the Rust server keeps for soak diffs (plan 5.6)
+server/src/contract-record/redact.test.ts	gives equal secrets equal tags within a process only	rust-unit:roamgate-base:record::tests::gives_equal_secrets_equal_tags_within_a_redactor_only	record mode, which the Rust server keeps for soak diffs (plan 5.6)
+server/src/contract-record/redact.test.ts	finds credentials inside free text	rust-unit:roamgate-base:record::tests::finds_credentials_inside_free_text	record mode, which the Rust server keeps for soak diffs (plan 5.6)
+server/src/contract-record/redact.test.ts	leaves ordinary prose alone	rust-unit:roamgate-base:record::tests::leaves_ordinary_prose_alone	record mode, which the Rust server keeps for soak diffs (plan 5.6)
+server/src/contract-record/redact.test.ts	redacts the exact secrets it is given	rust-unit:roamgate-base:record::tests::redacts_the_exact_secrets_it_is_given	record mode, which the Rust server keeps for soak diffs (plan 5.6)
+server/src/contract-record/redact.test.ts	keeps only the length of terminal bytes and keystrokes	rust-unit:roamgate-base:record::tests::keeps_only_the_length_of_terminal_bytes_and_keystrokes	record mode, which the Rust server keeps for soak diffs (plan 5.6)
+server/src/contract-record/redact.test.ts	cuts long strings and long base64	rust-unit:roamgate-base:record::tests::cuts_long_strings_and_long_base64	record mode, which the Rust server keeps for soak diffs (plan 5.6)
+server/src/contract-record/redact.test.ts	redacts headers, query parameters and forms	rust-unit:roamgate-base:record::tests::redacts_headers_query_parameters_and_forms	record mode, which the Rust server keeps for soak diffs (plan 5.6)
+server/src/utils/logger.test.ts	rejects unstringifiable values without masking the error	rust-unit:roamgate-base:log::tests::rejects_values_that_are_not_level_names_with_their_text	a value no JSON can carry (a circular object, a bigint): the Rust logger takes typed input
+server/src/utils/logger.test.ts	filters below the configured level and routes warnings to stderr	vector:contract/vectors/logger.json	S5 vectors, read by bun test and the Rust crate
+server/src/utils/logger.test.ts	formats child scopes and sanitizes bounded context	vector:contract/vectors/logger.json	S5 vectors, read by bun test and the Rust crate
+server/src/utils/logger.test.ts	formats arbitrary lines without control-character injection	vector:contract/vectors/logger.json	S5 vectors, read by bun test and the Rust crate
+server/src/utils/logger.test.ts	accepts supported levels case-insensitively	vector:contract/vectors/logger.json	S5 vectors, read by bun test and the Rust crate
+server/src/utils/logger.test.ts	rejects unsupported levels with the accepted values	vector:contract/vectors/logger.json	S5 vectors, read by bun test and the Rust crate
+server/src/utils/logger.test.ts	deduplicates equivalent failures and summarizes recovery	vector:contract/vectors/logger.json	S5 vectors, read by bun test and the Rust crate
+server/src/utils/logger.test.ts	redacts PINs and session signing material from log fields and messages	vector:contract/vectors/logger.json	S5 vectors, read by bun test and the Rust crate
+server/src/utils/process-utils.test.ts	native spawning preserves cwd, environment and literal arguments without a shell on PATH	rust-unit:roamgate-exec:process::tests::native_spawning_keeps_cwd_environment_and_literal_arguments_without_a_shell	process runner
+server/src/utils/secrets.test.ts	withoutSecrets drops secret keys and replaces secret values	rust-unit:roamgate-base:secrets::tests::without_secrets_drops_secret_keys_and_replaces_secret_values	shared utilities
+server/src/utils/secrets.test.ts	scanDiff names the file and line of each secret a diff adds	rust-unit:roamgate-base:secrets::tests::scan_diff_names_the_file_and_line_of_each_secret_a_diff_adds	shared utilities
+server/src/utils/secrets.test.ts	a removed secret or a clean diff is no hit	rust-unit:roamgate-base:secrets::tests::a_removed_secret_or_a_clean_diff_is_no_hit	shared utilities
+server/src/utils/secrets.test.ts	redactSecrets replaces tokens, keys, credentials and secret pairs	rust-unit:roamgate-base:secrets::tests::redact_secrets_replaces_tokens_keys_credentials_and_pairs	shared utilities
+server/src/utils/secrets.test.ts	redactSecrets leaves ordinary text and code alone	rust-unit:roamgate-base:secrets::tests::redact_secrets_leaves_ordinary_text_and_code_alone	shared utilities
+server/src/utils/spawn-thread.test.ts	spawns from its own thread, never through the event loop's Bun.spawn	internal:Bun event loop	Bun's own event loop kept free of spawns and disk syncs; the Rust server spawns and writes on tokio's blocking pool
+server/src/utils/spawn-thread.test.ts	gives the command its directory, environment and input	internal:Bun event loop	Bun's own event loop kept free of spawns and disk syncs; the Rust server spawns and writes on tokio's blocking pool
+server/src/utils/spawn-thread.test.ts	kills a command, and fails one that cannot start	internal:Bun event loop	Bun's own event loop kept free of spawns and disk syncs; the Rust server spawns and writes on tokio's blocking pool
+server/src/utils/spawn-thread.test.ts	tells its observers of each command, as the recorder hears Bun.spawn's	internal:Bun event loop	Bun's own event loop kept free of spawns and disk syncs; the Rust server spawns and writes on tokio's blocking pool
+server/src/workspace/file-paths.test.ts	sanitizes explorer paths relative to the checkout	rust-unit:roamgate-workspace:file_paths::tests::sanitizes_explorer_paths_relative_to_the_checkout	files, previews, uploads, last steps
+server/src/workspace/file-paths.test.ts	rejects traversal and NUL bytes in explorer paths	rust-unit:roamgate-workspace:file_paths::tests::rejects_traversal_and_nul_bytes_in_explorer_paths	files, previews, uploads, last steps
+server/src/workspace/file-paths.test.ts	allows preview paths inside and outside the checkout	rust-unit:roamgate-workspace:file_paths::tests::allows_preview_paths_inside_and_outside_the_checkout	files, previews, uploads, last steps
+server/src/workspace/file-paths.test.ts	rejects unsafe preview and upload paths	rust-unit:roamgate-workspace:file_paths::tests::rejects_unsafe_preview_and_upload_paths	files, previews, uploads, last steps
+server/src/workspace/file-paths.test.ts	builds relative explorer paths and safe download headers	rust-unit:roamgate-workspace:file_paths::tests::builds_relative_explorer_paths_and_safe_download_headers	files, previews, uploads, last steps
+server/src/workspace/local-files.test.ts	lists files with hidden filtering and directory-first sorting	rust-unit:roamgate-workspace:local_files::tests::lists_files_with_hidden_filtering_and_directory_first_sorting	files, previews, uploads, last steps
+server/src/workspace/local-files.test.ts	reads relative and absolute file previews	rust-unit:roamgate-workspace:local_files::tests::reads_relative_and_absolute_file_previews	files, previews, uploads, last steps
+server/src/workspace/local-files.test.ts	a file that is not there is said plainly, not as the system's ENOENT	rust-unit:roamgate-workspace:local_files::tests::a_file_that_is_not_there_is_said_plainly_not_as_the_system_s_enoent	files, previews, uploads, last steps
+server/src/workspace/local-files.test.ts	reads directory previews instead of rejecting them	rust-unit:roamgate-workspace:local_files::tests::reads_directory_previews_instead_of_rejecting_them	files, previews, uploads, last steps
+server/src/workspace/local-files.test.ts	resolves files and directories without allowing relative or symlink escapes	rust-unit:roamgate-workspace:local_files::tests::resolves_files_and_directories_without_allowing_relative_or_symlink_escapes	files, previews, uploads, last steps
+server/src/workspace/local-files.test.ts	uploads, overwrites, downloads, and deletes files	rust-unit:roamgate-workspace:local_files::tests::uploads_overwrites_downloads_and_deletes_files	files, previews, uploads, last steps
+server/src/workspace/local-files.test.ts	rejects traversal for local relative operations	rust-unit:roamgate-workspace:local_files::tests::rejects_traversal_for_local_relative_operations	files, previews, uploads, last steps
+server/src/workspace/local-files.test.ts	a file's stat gives what its read gave, and stays in the checkout	rust-unit:roamgate-workspace:local_files::tests::a_file_s_stat_gives_what_its_read_gave_and_stays_in_the_checkout	files, previews, uploads, last steps
+server/src/workspace/preview.test.ts	detects supported image MIME types	rust-unit:roamgate-workspace:preview::tests::detects_supported_image_mime_types	files, previews, uploads, last steps
+server/src/workspace/preview.test.ts	detects MIME types allowed for inline previews	rust-unit:roamgate-workspace:preview::tests::detects_mime_types_allowed_for_inline_previews	files, previews, uploads, last steps
+server/src/workspace/preview.test.ts	chooses larger limits only for previewable images	rust-unit:roamgate-workspace:preview::tests::chooses_larger_limits_only_for_previewable_images	files, previews, uploads, last steps
+server/src/workspace/preview.test.ts	decodes text previews and flags binary data	rust-unit:roamgate-workspace:preview::tests::decodes_text_previews_and_flags_binary_data	files, previews, uploads, last steps
+server/src/workspace/preview.test.ts	returns data URLs for complete image previews	rust-unit:roamgate-workspace:preview::tests::returns_data_urls_for_complete_image_previews	files, previews, uploads, last steps
+server/src/workspace/preview.test.ts	previews SVG and additional browser image formats as image data	rust-unit:roamgate-workspace:preview::tests::previews_svg_and_additional_browser_image_formats_as_image_data	files, previews, uploads, last steps
+server/src/workspace/preview.test.ts	trims incomplete UTF-8 tails for truncated text	rust-unit:roamgate-workspace:preview::tests::trims_incomplete_utf_8_tails_for_truncated_text	files, previews, uploads, last steps
+server/src/workspace/process.test.ts	does not leak EPIPE when the child exits before reading stdin	rust-unit:roamgate-workspace:process::tests::does_not_leak_epipe_when_the_child_exits_before_reading_stdin	files, previews, uploads, last steps
+shared/agentMessage.test.ts	addresses are CONNECTION/PANE	vector:contract/vectors/agent-message.json	S5 vectors, read by bun test and the Rust crate
+shared/agentMessage.test.ts	the sender's message is read back from its Bash call, however quoted	vector:contract/vectors/agent-message.json	S5 vectors, read by bun test and the Rust crate
+shared/agentMessage.test.ts	a framed message reads as another session's in the chat, never the user's	vector:contract/vectors/agent-message.json	S5 vectors, read by bun test and the Rust crate
+shared/agentMessage.test.ts	the sender's message is read back from its Roamgate tool call	vector:contract/vectors/agent-message.json	S5 vectors, read by bun test and the Rust crate
+shared/agentMessage.test.ts	the note keeps the safety clause in every message, short, and names the receiver's way to reply	vector:contract/vectors/agent-message.json	S5 vectors, read by bun test and the Rust crate
+shared/agentMessage.test.ts	the chat leaves out today's note and the older, longer one	vector:contract/vectors/agent-message.json	S5 vectors, read by bun test and the Rust crate
+shared/agentMessage.test.ts	the history given to the agent a conversation moved to reads as a notice, never the user's	vector:contract/vectors/agent-message.json	S5 vectors, read by bun test and the Rust crate
+shared/agentModels.test.ts	alone opens the picker, with a name switches	vector:contract/vectors/agent-models.json	S5 vectors, read by bun test and the Rust crate
+shared/agentModels.test.ts	anything else is not the command	vector:contract/vectors/agent-models.json	S5 vectors, read by bun test and the Rust crate
+shared/agentModels.test.ts	a model name is what Claude Code takes, nothing a flag or a shell would read	vector:contract/vectors/agent-models.json	S5 vectors, read by bun test and the Rust crate
+shared/agentModels.test.ts	one model whatever the case, a context tag or a release date	vector:contract/vectors/agent-models.json	S5 vectors, read by bun test and the Rust crate
+shared/agentModels.test.ts	another version is another model	vector:contract/vectors/agent-models.json	S5 vectors, read by bun test and the Rust crate
+shared/agentModels.test.ts	the agent's rows first, then the profile's models no row covers	vector:contract/vectors/agent-models.json	S5 vectors, read by bun test and the Rust crate
+shared/agentModels.test.ts	without the agent's rows: a default, then the profile's	vector:contract/vectors/agent-models.json	S5 vectors, read by bun test and the Rust crate
+shared/agentModels.test.ts	the row it runs: the one picked, else its model's first row	vector:contract/vectors/agent-models.json	S5 vectors, read by bun test and the Rust crate
+shared/agentModels.test.ts	the name asked, with the model it is when another	vector:contract/vectors/agent-models.json	S5 vectors, read by bun test and the Rust crate
+shared/agentModels.test.ts	a refusal, a long one cut	vector:contract/vectors/agent-models.json	S5 vectors, read by bun test and the Rust crate
+shared/agentModels.test.ts	Claude's models by family and version, however spelled	vector:contract/vectors/agent-models.json	S5 vectors, read by bun test and the Rust crate
+shared/agentModels.test.ts	aliases, and other backends' models as their words	vector:contract/vectors/agent-models.json	S5 vectors, read by bun test and the Rust crate
+shared/agentModels.test.ts	a gateway's provider stays in front, the segment before the model	vector:contract/vectors/agent-models.json	S5 vectors, read by bun test and the Rust crate
+shared/agentModels.test.ts	no prefix without a slash, nor around a lone one	vector:contract/vectors/agent-models.json	S5 vectors, read by bun test and the Rust crate
+shared/agentProfiles.test.ts	the built-in Claude is offered first and is plain	vector:contract/vectors/agent-profiles.json	S5 vectors, read by bun test and the Rust crate
+shared/agentProfiles.test.ts	a user profile named Claude replaces the built-in	vector:contract/vectors/agent-profiles.json	S5 vectors, read by bun test and the Rust crate
+shared/agentProfiles.test.ts	invalid profiles are refused with a reason	vector:contract/vectors/agent-profiles.json	S5 vectors, read by bun test and the Rust crate
+shared/agentProfiles.test.ts	normalizing drops what is invalid and resets an unknown default	vector:contract/vectors/agent-profiles.json	S5 vectors, read by bun test and the Rust crate
+shared/agentProfiles.test.ts	a profile with its own token removes the pane's key and providers	vector:contract/vectors/agent-profiles.json	S5 vectors, read by bun test and the Rust crate
+shared/agentProfiles.test.ts	a browser sees a secret file's path, never a value	vector:contract/vectors/agent-profiles.json	S5 vectors, read by bun test and the Rust crate
+shared/agentProfiles.test.ts	the chip names the model	vector:contract/vectors/agent-profiles.json	S5 vectors, read by bun test and the Rust crate
+shared/agentProfiles.test.ts	Claude Code's limit message, with its reset time in its zone	vector:contract/vectors/agent-profiles.json	S5 vectors, read by bun test and the Rust crate
+shared/agentProfiles.test.ts	a reset time already past today is tomorrow's	vector:contract/vectors/agent-profiles.json	S5 vectors, read by bun test and the Rust crate
+shared/agentProfiles.test.ts	a weekly limit names its day	vector:contract/vectors/agent-profiles.json	S5 vectors, read by bun test and the Rust crate
+shared/agentProfiles.test.ts	older and API forms	vector:contract/vectors/agent-profiles.json	S5 vectors, read by bun test and the Rust crate
+shared/agentProfiles.test.ts	a limit is over once its reset time has passed, read from when it was hit	vector:contract/vectors/agent-profiles.json	S5 vectors, read by bun test and the Rust crate
+shared/agentProfiles.test.ts	a transcript's newest assistant record decides	vector:contract/vectors/agent-profiles.json	S5 vectors, read by bun test and the Rust crate
+shared/agentProfiles.test.ts	the last answer's model; notices and API errors are no answers	vector:contract/vectors/agent-profiles.json	S5 vectors, read by bun test and the Rust crate
+shared/agentProfiles.test.ts	Anthropic's endpoint has Claude models, a gateway its slots'	vector:contract/vectors/agent-profiles.json	S5 vectors, read by bun test and the Rust crate
+shared/agentProfiles.test.ts	back on Claude after Kimi: the Claude model it had	vector:contract/vectors/agent-profiles.json	S5 vectors, read by bun test and the Rust crate
+shared/agentProfiles.test.ts	onto a gateway: its own model; nothing known: nothing	vector:contract/vectors/agent-profiles.json	S5 vectors, read by bun test and the Rust crate
+shared/agentProfiles.test.ts	the last answer, with when it came	vector:contract/vectors/agent-profiles.json	S5 vectors, read by bun test and the Rust crate
+shared/agentProfiles.test.ts	an answer from before the choice, on another model, is not one	vector:contract/vectors/agent-profiles.json	S5 vectors, read by bun test and the Rust crate
+shared/agentProfiles.test.ts	answered with it: by its name, or the model the agent said it is	vector:contract/vectors/agent-profiles.json	S5 vectors, read by bun test and the Rust crate
+shared/agentProfiles.test.ts	a later answer on another model the profile serves: the session moved on	vector:contract/vectors/agent-profiles.json	S5 vectors, read by bun test and the Rust crate
+shared/agentProfiles.test.ts	Claude, Pi and Codex transcripts, the newest record first	vector:contract/vectors/agent-profiles.json	S5 vectors, read by bun test and the Rust crate
+shared/agentProfiles.test.ts	an account profile names its agent's sign-in, and is never plain	vector:contract/vectors/agent-profiles.json	S5 vectors, read by bun test and the Rust crate
+shared/agentProfiles.test.ts	the settings keep an account once; an older default launch profile becomes the default launch profile	vector:contract/vectors/agent-profiles.json	S5 vectors, read by bun test and the Rust crate
+shared/agentProfiles.test.ts	an older default that is a launch profile splits into the default launch profile and the user's own sign-in	vector:contract/vectors/agent-profiles.json	S5 vectors, read by bun test and the Rust crate
+shared/agentProfiles.test.ts	the account chain keeps account profiles in order, its lines and choices	vector:contract/vectors/agent-profiles.json	S5 vectors, read by bun test and the Rust crate
+shared/agentProfiles.test.ts	an invalid chain is refused with a reason	vector:contract/vectors/agent-profiles.json	S5 vectors, read by bun test and the Rust crate
+shared/agentProfiles.test.ts	the chain takes any profile whose usage Roamgate reads: an account, or the user's own agy	vector:contract/vectors/agent-profiles.json	S5 vectors, read by bun test and the Rust crate
+shared/assistant.test.ts	tool activities accept bounded details and retain legacy summaries	vector:contract/vectors/assistant.json	S5 vectors, read by bun test and the Rust crate
+shared/assistant.test.ts	assistant messages accept bounded reasoning steps	vector:contract/vectors/assistant.json	S5 vectors, read by bun test and the Rust crate
+shared/assistant.test.ts	Ranger notification envelopes require a string status and bounded task targets	vector:contract/vectors/assistant.json	S5 vectors, read by bun test and the Rust crate
+shared/assistant.test.ts	task details bind run records to the selected task and validate stored outputs	vector:contract/vectors/assistant.json	S5 vectors, read by bun test and the Rust crate
+shared/assistant.test.ts	task management previews validate exact operations and targets while retaining legacy creation previews	vector:contract/vectors/assistant.json	S5 vectors, read by bun test and the Rust crate
+shared/assistant.test.ts	close action snapshots accept exact close kinds and reject malformed action metadata	vector:contract/vectors/assistant.json	S5 vectors, read by bun test and the Rust crate
+shared/assistant.test.ts	thinking metadata validates exact SDK levels and remains optional for old snapshots	vector:contract/vectors/assistant.json	S5 vectors, read by bun test and the Rust crate
+shared/assistant.test.ts	custom model reasoning declarations validate booleans and accept legacy metadata	vector:contract/vectors/assistant.json	S5 vectors, read by bun test and the Rust crate
+shared/assistant.test.ts	task scope uses the shared 512-workspace inventory boundary	vector:contract/vectors/assistant.json	S5 vectors, read by bun test and the Rust crate
+shared/assistant.test.ts	all-workspace consent is explicit metadata and legacy auto snapshots remain valid	vector:contract/vectors/assistant.json	S5 vectors, read by bun test and the Rust crate
+shared/assistant.test.ts	mentions validate bounded typed targets without extra private metadata	vector:contract/vectors/assistant.json	S5 vectors, read by bun test and the Rust crate
+shared/assistant.test.ts	mention ranges use exact UTF-16 markers, ordered nonoverlapping ranges and legacy messages	vector:contract/vectors/assistant.json	S5 vectors, read by bun test and the Rust crate
+shared/assistant.test.ts	task mention targets remain inside the saved workspace scope	vector:contract/vectors/assistant.json	S5 vectors, read by bun test and the Rust crate
+shared/bashMode.test.ts	a `!` first, past any spaces, makes a shell line, as in the terminal	vector:contract/vectors/bash-mode.json	S5 vectors, read by bun test and the Rust crate
+shared/bashMode.test.ts	Claude reads a run in Claude Code's own format: the output escaped, the command not	vector:contract/vectors/bash-mode.json	S5 vectors, read by bun test and the Rust crate
+shared/bashMode.test.ts	output past the cap is cut as Claude Code cuts it	vector:contract/vectors/bash-mode.json	S5 vectors, read by bun test and the Rust crate
+shared/bashMode.test.ts	runs read back from a transcript: the terminal's two records, and one message	vector:contract/vectors/bash-mode.json	S5 vectors, read by bun test and the Rust crate
+shared/fileAnchors.test.ts	a thread stays on its lines while they read as written	vector:contract/vectors/file-anchors.json	S5 vectors, read by bun test and the Rust crate
+shared/fileAnchors.test.ts	an item moved as it was is found by its last line's text, its lines with it	vector:contract/vectors/file-anchors.json	S5 vectors, read by bun test and the Rust crate
+shared/fileAnchors.test.ts	an item reworded and moved is found by its first words, its quote now as it reads	vector:contract/vectors/file-anchors.json	S5 vectors, read by bun test and the Rust crate
+shared/fileAnchors.test.ts	a deleted item is found nowhere: never on what its lines hold now	vector:contract/vectors/file-anchors.json	S5 vectors, read by bun test and the Rust crate
+shared/fileAnchors.test.ts	an item too changed is not found: most of its first words must read on	vector:contract/vectors/file-anchors.json	S5 vectors, read by bun test and the Rust crate
+shared/fileAnchors.test.ts	a short quote must read whole, a reworded first line keeps the lines after it	vector:contract/vectors/file-anchors.json	S5 vectors, read by bun test and the Rust crate
+shared/fileAnchors.test.ts	a thread on a heading follows the heading, never a sentence saying its word	vector:contract/vectors/file-anchors.json	S5 vectors, read by bun test and the Rust crate
+shared/fileAnchors.test.ts	a last line read on another item does not keep the thread there	vector:contract/vectors/file-anchors.json	S5 vectors, read by bun test and the Rust crate
+shared/fileAnchors.test.ts	a thread with no line text (an agent's) is kept where its words are, and given it	vector:contract/vectors/file-anchors.json	S5 vectors, read by bun test and the Rust crate
+shared/fileAnchors.test.ts	a thread off its lines is placed again once its words are back	vector:contract/vectors/file-anchors.json	S5 vectors, read by bun test and the Rust crate
+shared/fileAnchors.test.ts	a graphic's region, a removed line and a message part are not looked for	vector:contract/vectors/file-anchors.json	S5 vectors, read by bun test and the Rust crate
+shared/fileAnchors.test.ts	a moved anchor says its lines, text and words, its note too	vector:contract/vectors/file-anchors.json	S5 vectors, read by bun test and the Rust crate
+shared/fileAnchors.test.ts	a detached anchor keeps its words and text, off any line, its note too	vector:contract/vectors/file-anchors.json	S5 vectors, read by bun test and the Rust crate
+shared/fileAnchors.test.ts	anchorInFile changes nothing kept, moves or detaches the rest	vector:contract/vectors/file-anchors.json	S5 vectors, read by bun test and the Rust crate
+shared/fileAnchors.test.ts	renderedWords reads source lines as the preview shows them, near enough	vector:contract/vectors/file-anchors.json	S5 vectors, read by bun test and the Rust crate
+shared/fileEdits.test.ts	common lines stay as context, the rest removed then added	vector:contract/vectors/file-edits.json	S5 vectors, read by bun test and the Rust crate
+shared/fileEdits.test.ts	a kept line in the middle of a change stays context	vector:contract/vectors/file-edits.json	S5 vectors, read by bun test and the Rust crate
+shared/fileEdits.test.ts	too long to work out: all out, then all in	vector:contract/vectors/file-edits.json	S5 vectors, read by bun test and the Rust crate
+shared/fileEdits.test.ts	its patch, numbered, the 'no newline' marker left out	vector:contract/vectors/file-edits.json	S5 vectors, read by bun test and the Rust crate
+shared/fileEdits.test.ts	a new file: its content, created	vector:contract/vectors/file-edits.json	S5 vectors, read by bun test and the Rust crate
+shared/fileEdits.test.ts	nothing it can say: none	vector:contract/vectors/file-edits.json	S5 vectors, read by bun test and the Rust crate
+shared/fileEdits.test.ts	a long change is cut, its counts whole	vector:contract/vectors/file-edits.json	S5 vectors, read by bun test and the Rust crate
+shared/fileEdits.test.ts	Edit, MultiEdit, Write and NotebookEdit	vector:contract/vectors/file-edits.json	S5 vectors, read by bun test and the Rust crate
+shared/fileEdits.test.ts	another tool, or no file: none	vector:contract/vectors/file-edits.json	S5 vectors, read by bun test and the Rust crate
+shared/fileEdits.test.ts	arguments as the chat has them, half written or whole	vector:contract/vectors/file-edits.json	S5 vectors, read by bun test and the Rust crate
+shared/instanceName.test.ts	names default cleanly and normalize a short instance suffix	vector:contract/vectors/instance-name.json	S5 vectors, read by bun test and the Rust crate
+shared/instanceName.test.ts	validates types, invisible controls and Unicode character length	vector:contract/vectors/instance-name.json	S5 vectors, read by bun test and the Rust crate
+shared/limitResume.test.ts	reads the 5-hour stop from its structured fields	vector:contract/vectors/limit-resume.json	S5 vectors, read by bun test and the Rust crate
+shared/limitResume.test.ts	reads a weekly stop the same way	vector:contract/vectors/limit-resume.json	S5 vectors, read by bun test and the Rust crate
+shared/limitResume.test.ts	uses the fields, not the words	vector:contract/vectors/limit-resume.json	S5 vectors, read by bun test and the Rust crate
+shared/limitResume.test.ts	falls back on quotaLimits when the error params lack the info	vector:contract/vectors/limit-resume.json	S5 vectors, read by bun test and the Rust crate
+shared/limitResume.test.ts	another API error, or an allowed rate limit, is no stop	vector:contract/vectors/limit-resume.json	S5 vectors, read by bun test and the Rust crate
+shared/limitResume.test.ts	the user typing after the stop resumed it	vector:contract/vectors/limit-resume.json	S5 vectors, read by bun test and the Rust crate
+shared/limitResume.test.ts	a resume the limit stopped again is paused by the newest stop	vector:contract/vectors/limit-resume.json	S5 vectors, read by bun test and the Rust crate
+shared/limitResume.test.ts	meta records, subagents and local commands do not count as turns	vector:contract/vectors/limit-resume.json	S5 vectors, read by bun test and the Rust crate
+shared/limitResume.test.ts	a background task's notification after the stop does not end the pause	vector:contract/vectors/limit-resume.json	S5 vectors, read by bun test and the Rust crate
+shared/limitResume.test.ts	a tail cut inside a record skips the broken line	vector:contract/vectors/limit-resume.json	S5 vectors, read by bun test and the Rust crate
+shared/limitResume.test.ts	reads conversation mode's stream-json spelling too	vector:contract/vectors/limit-resume.json	S5 vectors, read by bun test and the Rust crate
+shared/limitResume.test.ts	defaults: on, a minute after the reset, the message	vector:contract/vectors/limit-resume.json	S5 vectors, read by bun test and the Rust crate
+shared/limitResume.test.ts	validates each key	vector:contract/vectors/limit-resume.json	S5 vectors, read by bun test and the Rust crate
+shared/limitResume.test.ts	keeps the valid stored keys only	vector:contract/vectors/limit-resume.json	S5 vectors, read by bun test and the Rust crate
+shared/limitResume.test.ts	limit kinds read as the user knows them	vector:contract/vectors/limit-resume.json	S5 vectors, read by bun test and the Rust crate
+shared/limitResume.test.ts	parseLimitPauses keeps well-formed pauses	vector:contract/vectors/limit-resume.json	S5 vectors, read by bun test and the Rust crate
+shared/mrReviewsFilter.test.ts	tokens and words, negation, several values of one key	vector:contract/vectors/mr-reviews-filter.json	S5 vectors, read by bun test and the Rust crate
+shared/mrReviewsFilter.test.ts	waiting: an override's whose-move, unless outdated	vector:contract/vectors/mr-reviews-filter.json	S5 vectors, read by bun test and the Rust crate
+shared/mrReviewsFilter.test.ts	own-work filters and completions	vector:contract/vectors/mr-reviews-filter.json	S5 vectors, read by bun test and the Rust crate
+shared/mrReviewsFilter.test.ts	merge keys: completions, and they keep one's own work	vector:contract/vectors/mr-reviews-filter.json	S5 vectors, read by bun test and the Rust crate
+shared/mrReviewsMerge.test.ts	reads the usual ways labels write a delay	vector:contract/vectors/mr-reviews-merge.json	S5 vectors, read by bun test and the Rust crate
+shared/mrReviewsMerge.test.ts	refuses what is not a delay	vector:contract/vectors/mr-reviews-merge.json	S5 vectors, read by bun test and the Rust crate
+shared/mrReviewsMerge.test.ts	says a delay as a row does	vector:contract/vectors/mr-reviews-merge.json	S5 vectors, read by bun test and the Rust crate
+shared/mrReviewsMerge.test.ts	the default patterns recognize the common spellings	vector:contract/vectors/mr-reviews-merge.json	S5 vectors, read by bun test and the Rust crate
+shared/mrReviewsMerge.test.ts	a project's own pattern: the delay group, else the first group	vector:contract/vectors/mr-reviews-merge.json	S5 vectors, read by bun test and the Rust crate
+shared/mrReviewsMerge.test.ts	queue labels	vector:contract/vectors/mr-reviews-merge.json	S5 vectors, read by bun test and the Rust crate
+shared/mrReviewsMerge.test.ts	the most specific scope wins, list by list	vector:contract/vectors/mr-reviews-merge.json	S5 vectors, read by bun test and the Rust crate
+shared/mrReviewsMerge.test.ts	scope keys and patterns are checked	vector:contract/vectors/mr-reviews-merge.json	S5 vectors, read by bun test and the Rust crate
+shared/mrReviewsMerge.test.ts	bot names compare without @ and [bot]	vector:contract/vectors/mr-reviews-merge.json	S5 vectors, read by bun test and the Rust crate
+shared/mrReviewsMerge.test.ts	Marge-bot's family of messages	vector:contract/vectors/mr-reviews-merge.json	S5 vectors, read by bun test and the Rust crate
+shared/mrReviewsMerge.test.ts	counts from the label's add time, else the approval, else the update	vector:contract/vectors/mr-reviews-merge.json	S5 vectors, read by bun test and the Rust crate
+shared/mrReviewsMerge.test.ts	nothing for a closed request or one without either	vector:contract/vectors/mr-reviews-merge.json	S5 vectors, read by bun test and the Rust crate
+shared/mrReviewsMerge.test.ts	a bot assigned, or a reviewer, is merging it	vector:contract/vectors/mr-reviews-merge.json	S5 vectors, read by bun test and the Rust crate
+shared/mrReviewsMerge.test.ts	the forge's merge queue, auto-merge, or a queue label	vector:contract/vectors/mr-reviews-merge.json	S5 vectors, read by bun test and the Rust crate
+shared/mrReviewsMerge.test.ts	a failure note after the bot was assigned, and the bot leaving	vector:contract/vectors/mr-reviews-merge.json	S5 vectors, read by bun test and the Rust crate
+shared/mrReviewsMerge.test.ts	the bot unassigning itself without a note still says so	vector:contract/vectors/mr-reviews-merge.json	S5 vectors, read by bun test and the Rust crate
+shared/mrReviewsMerge.test.ts	assigned again after a failure: a new attempt	vector:contract/vectors/mr-reviews-merge.json	S5 vectors, read by bun test and the Rust crate
+shared/mrReviewsMerge.test.ts	a note of someone else that looks like a failure is not one	vector:contract/vectors/mr-reviews-merge.json	S5 vectors, read by bun test and the Rust crate
+shared/mrReviewsMerge.test.ts	GitHub: removed from the queue, auto-merge turned off by someone else	vector:contract/vectors/mr-reviews-merge.json	S5 vectors, read by bun test and the Rust crate
+shared/mrReviewsMerge.test.ts	a scheduled merge with a bot: both said	vector:contract/vectors/mr-reviews-merge.json	S5 vectors, read by bun test and the Rust crate
+shared/mrReviewsOrder.test.ts	top and bottom act within each request's own section	vector:contract/vectors/mr-reviews-order.json	S5 vectors, read by bun test and the Rust crate
+shared/mrReviewsOrder.test.ts	before and after place beside the target; other sections are reported, not moved	vector:contract/vectors/mr-reviews-order.json	S5 vectors, read by bun test and the Rust crate
+shared/mrReviewsOrder.test.ts	an explicit list comes first in its order; the rest follow unchanged	vector:contract/vectors/mr-reviews-order.json	S5 vectors, read by bun test and the Rust crate
+shared/mrReviewsOrder.test.ts	unknown keys are reported, never silently dropped	vector:contract/vectors/mr-reviews-order.json	S5 vectors, read by bun test and the Rust crate
+shared/mrReviewsOrder.test.ts	moving what is already there changes nothing	vector:contract/vectors/mr-reviews-order.json	S5 vectors, read by bun test and the Rust crate
+shared/mrReviewsOrder.test.ts	the stored order keeps the keys of removed requests after the shown ones	vector:contract/vectors/mr-reviews-order.json	S5 vectors, read by bun test and the Rust crate
+shared/mrReviewsOrder.test.ts	entries not in the order come first, then the order	vector:contract/vectors/mr-reviews-order.json	S5 vectors, read by bun test and the Rust crate
+shared/mrReviewsOrder.test.ts	a move made since stays, and so does the stale list's own move	vector:contract/vectors/mr-reviews-order.json	S5 vectors, read by bun test and the Rust crate
+shared/mrReviewsOrder.test.ts	keys the stale list never knew are left where they are	vector:contract/vectors/mr-reviews-order.json	S5 vectors, read by bun test and the Rust crate
+shared/mrReviewsOrder.test.ts	a list with no change on the base changes nothing	vector:contract/vectors/mr-reviews-order.json	S5 vectors, read by bun test and the Rust crate
+shared/renderedPage.test.ts	accepts the frame's messages	vector:contract/vectors/rendered-page.json	S5 vectors, read by bun test and the Rust crate
+shared/renderedPage.test.ts	refuses anything else	vector:contract/vectors/rendered-page.json	S5 vectors, read by bun test and the Rust crate
+shared/renderedPage.test.ts	a page's root map comes with its ready, checked	vector:contract/vectors/rendered-page.json	S5 vectors, read by bun test and the Rust crate
+shared/renderedPage.test.ts	goes back under the token, never anywhere else	vector:contract/vectors/rendered-page.json	S5 vectors, read by bun test and the Rust crate
+shared/renderedPage.test.ts	is exactly a set, remove or clear within the bounds	vector:contract/vectors/rendered-page.json	S5 vectors, read by bun test and the Rust crate
+shared/renderedPage.test.ts	are kept as http(s) prefixes or absolute directories	vector:contract/vectors/rendered-page.json	S5 vectors, read by bun test and the Rust crate
+shared/renderedPage.test.ts	match URLs and paths under them only	vector:contract/vectors/rendered-page.json	S5 vectors, read by bun test and the Rust crate
+shared/renderedPage.test.ts	site URLs drop their fragment and refuse credentials	vector:contract/vectors/rendered-page.json	S5 vectors, read by bun test and the Rust crate
+shared/renderedPage.test.ts	is kept from the frame's home and found again under any token	vector:contract/vectors/rendered-page.json	S5 vectors, read by bun test and the Rust crate
+shared/renderedPage.test.ts	a ready message keeps a valid home only	vector:contract/vectors/rendered-page.json	S5 vectors, read by bun test and the Rust crate
+shared/speechRate.test.ts	accepts finite rates from 0.5 to 2 only	vector:contract/vectors/speech-rate.json	S5 vectors, read by bun test and the Rust crate
+shared/speechRate.test.ts	steps up through the presets, then back to 1	vector:contract/vectors/speech-rate.json	S5 vectors, read by bun test and the Rust crate
+shared/speechRate.test.ts	plays what was made at its own pace faster, the rest as made	vector:contract/vectors/speech-rate.json	S5 vectors, read by bun test and the Rust crate
+shared/speechRate.test.ts	shows as a multiplier	vector:contract/vectors/speech-rate.json	S5 vectors, read by bun test and the Rust crate
+shared/stateDelta.test.ts	a state's changes carry only the changed fields and list items	vector:contract/vectors/state-delta.json	S5 vectors, read by bun test and the Rust crate
+shared/stateDelta.test.ts	changes to a list the base lacks an item of do not apply	vector:contract/vectors/state-delta.json	S5 vectors, read by bun test and the Rust crate
+shared/stateDelta.test.ts	nested lists keyed by another id field change item by item	vector:contract/vectors/state-delta.json	S5 vectors, read by bun test and the Rust crate
+shared/toolSummary.test.ts	the description comes first, then the main argument's first line	vector:contract/vectors/tool-summary.json	S5 vectors, read by bun test and the Rust crate
+shared/toolSummary.test.ts	a summary is clipped	vector:contract/vectors/tool-summary.json	S5 vectors, read by bun test and the Rust crate
+shared/toolSummary.test.ts	MCP tools read as their server and tool	vector:contract/vectors/tool-summary.json	S5 vectors, read by bun test and the Rust crate
+shared/toolSummary.test.ts	SendMessage says its summary and who it went to, never an agent id	vector:contract/vectors/tool-summary.json	S5 vectors, read by bun test and the Rust crate
+shared/toolSummary.test.ts	review_reply says the thread it answered, from its quote	vector:contract/vectors/tool-summary.json	S5 vectors, read by bun test and the Rust crate
+shared/toolSummary.test.ts	the other Roamgate tools say what they did	vector:contract/vectors/tool-summary.json	S5 vectors, read by bun test and the Rust crate
+shared/toolSummary.test.ts	a session's name comes from a message it sent	vector:contract/vectors/tool-summary.json	S5 vectors, read by bun test and the Rust crate
+shared/toolSummary.test.ts	built-in tools say what they did in plain words	vector:contract/vectors/tool-summary.json	S5 vectors, read by bun test and the Rust crate
+shared/toolSummary.test.ts	Codex's tools say what they do, out of its code-mode JavaScript too	vector:contract/vectors/tool-summary.json	S5 vectors, read by bun test and the Rust crate
+shared/toolSummary.test.ts	a Codex wait says the command it waits for, once a call started it	vector:contract/vectors/tool-summary.json	S5 vectors, read by bun test and the Rust crate
+shared/toolSummary.test.ts	a Roamgate tool's description is its summary	vector:contract/vectors/tool-summary.json	S5 vectors, read by bun test and the Rust crate
+shared/toolSummary.test.ts	a reply says where it went and its first words	vector:contract/vectors/tool-summary.json	S5 vectors, read by bun test and the Rust crate
+shared/toolSummary.test.ts	the review client's commands read as the tools they do	vector:contract/vectors/tool-summary.json	S5 vectors, read by bun test and the Rust crate
+shared/toolSummary.test.ts	a write says what it wrote, where, and the ids to open it at	vector:contract/vectors/tool-summary.json	S5 vectors, read by bun test and the Rust crate
+shared/toolSummary.test.ts	a Work board call says what it changed and links to the item	vector:contract/vectors/tool-summary.json	S5 vectors, read by bun test and the Rust crate
+shared/voiceLibrary.test.ts	every language has a text to read and a sample	vector:contract/vectors/voice-library.json	S5 vectors, read by bun test and the Rust crate
+shared/voiceLibrary.test.ts	names are trimmed and bounded	vector:contract/vectors/voice-library.json	S5 vectors, read by bun test and the Rust crate
+shared/voiceLibrary.test.ts	slugs are plain file names	vector:contract/vectors/voice-library.json	S5 vectors, read by bun test and the Rust crate
+shared/voiceLibrary.test.ts	words compare without case, accents or punctuation	vector:contract/vectors/voice-library.json	S5 vectors, read by bun test and the Rust crate
+shared/voiceLibrary.test.ts	the text shown is kept only when read to its end	vector:contract/vectors/voice-library.json	S5 vectors, read by bun test and the Rust crate
+shared/voiceLibrary.test.ts	a reading stopped early keeps the start of the text, as far as read	vector:contract/vectors/voice-library.json	S5 vectors, read by bun test and the Rust crate
+shared/voiceLibrary.test.ts	a recording cut mid-speech never gets the whole text	vector:contract/vectors/voice-library.json	S5 vectors, read by bun test and the Rust crate
+shared/voiceLibrary.test.ts	something else said, or a different ending: what was heard	vector:contract/vectors/voice-library.json	S5 vectors, read by bun test and the Rust crate
+shared/voiceLibrary.test.ts	Chinese and Japanese are compared by character	vector:contract/vectors/voice-library.json	S5 vectors, read by bun test and the Rust crate
+shared/voiceLibrary.test.ts	the texts take a child 8 to 12 seconds	vector:contract/vectors/voice-library.json	S5 vectors, read by bun test and the Rust crate
+shared/voiceLibrary.test.ts	comes at the pause after the text is read	vector:contract/vectors/voice-library.json	S5 vectors, read by bun test and the Rust crate
+shared/voiceLibrary.test.ts	not at a pause in the middle of it	vector:contract/vectors/voice-library.json	S5 vectors, read by bun test and the Rust crate
+shared/voiceLibrary.test.ts	a slow reader goes on to the limit, and the recording is cut	vector:contract/vectors/voice-library.json	S5 vectors, read by bun test and the Rust crate
+shared/voiceLibrary.test.ts	silence alone never ends before the limit	vector:contract/vectors/voice-library.json	S5 vectors, read by bun test and the Rust crate
+shared/voiceLibrary.test.ts	a reading takes about two words a second	vector:contract/vectors/voice-library.json	S5 vectors, read by bun test and the Rust crate
+shared/work.test.ts	a provisional title: the first line with words, 80 characters at most	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
+shared/work.test.ts	the search names tags as #tag or tag:tag, all of them kept; the rest are words	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
+shared/work.test.ts	owner:ADDRESS keeps the items that session owns, its subagents' too	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
+shared/work.test.ts	a chat link: a message chip, and the message it came from	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
+shared/work.test.ts	a file link: a chip with the file's name, the detail its whole path	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
+shared/work.test.ts	the search's last #word completes to the tags, those it begins first	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
+shared/work.test.ts	a card's tag adds #tag to the search once	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
+shared/work.test.ts	a card's links: a chip per kind with its count, no raw ids	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
+shared/work.test.ts	a request's number as its forge writes it	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
+shared/work.test.ts	the detail's links: labels one reads, named from what the page knows	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
+shared/work.test.ts	a card says what the user has to do only in For you and Verify	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
+shared/work.test.ts	answers: one line each, short, no empty nor repeated ones, 6 at most	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
+shared/work.test.ts	a project's family: itself and its subprojects at any depth	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
+shared/work.test.ts	a path's project: the closest root	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
+shared/work.test.ts	a workspace's tag: its name as a slug	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
+shared/work.test.ts	a workspace's folder: a declared root holds what is inside it, a workspace's own root only that folder	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
+shared/work.test.ts	a workspace's place: coordinator, project, the tag its items get	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
+shared/work.test.ts	a filter by a project's tree	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
+shared/work.test.ts	a link's checkouts, in order: its own root (on the connection of the project's root holding it), the project's roots, the branch rule's	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
+shared/work.test.ts	done when: doing and open items go done when their commit lands; verify and for you only record it	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
+shared/work.test.ts	an item's open questions: the agent's unresolved threads on parts of its description	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
+shared/work.test.ts	a description with a heading reads as a document	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
+shared/work.test.ts	relations: a feature's steps and progress, what an item needs and what needs it; links to itself or off the board count for nothing	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
+shared/work.test.ts	part and needs links in words	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
+shared/work.test.ts	a rank: digits and letters, 64 at most, never ending in 0	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
+shared/work.test.ts	a rank between two: before the first, after the last, between neighbours, a digit deeper when they touch	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
+shared/work.test.ts	ranks between two, spread evenly and in order	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
+shared/work.test.ts	the user's order: ranked items first by rank, never-moved ones after, the last changed first	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
+shared/work.test.ts	a feature's steps in the user's order, the never-moved ones after in the board's order	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
+shared/workspaceTree.test.ts	moves a workspace into another, across connections	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
+shared/workspaceTree.test.ts	groups nest at any depth and order their children	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
+shared/workspaceTree.test.ts	moving out returns a workspace to its usual place	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
+shared/workspaceTree.test.ts	refuses to move something into itself or below itself	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
+shared/workspaceTree.test.ts	deleting a group hands its children to its parent, in its place	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
+shared/workspaceTree.test.ts	deleting a top-level group sends its workspaces back to their usual place	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
+shared/workspaceTree.test.ts	removing a gone workspace keeps its children	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
+shared/workspaceTree.test.ts	renames and collapses groups, and refuses empty names	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
+shared/workspaceTree.test.ts	parsing drops what does not hold together	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
+shared/workspaceTree.test.ts	validates operations sent over RPC	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
+shared/workspaceTree.test.ts	a workspace moved to the top level stays placed there, unlike an unplaced one	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
+shared/workspaceTree.test.ts	moves out of a group to the top, in order, and back to the usual place	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
+shared/workspaceTree.test.ts	groups go above the list, or below it	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
+shared/workspaceTree.test.ts	survives a round trip through storage and RPC	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
+shared/workspaceTree.test.ts	set_collapsed keeps a group's place	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
+shared/workspaceTree.test.ts	matches by path after a Herdr restart renumbers the workspaces	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
+shared/workspaceTree.test.ts	a workspace whose id now belongs to another is not mistaken for it	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
+shared/workspaceTree.test.ts	finds a renamed workspace without a checkout by its last id	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
+shared/workspaceTree.test.ts	a connection that is down leaves its workspaces offline, in place	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
+shared/workspaceTree.test.ts	are the ones a ready connection no longer lists	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
+shared/workspaceTree.test.ts	leave their group, the rest in order	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
+shared/workspaceTree.test.ts	an empty list confirms nothing: Herdr may still be restoring	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
+shared/workspaceTree.test.ts	one whose name is still listed is not gone, only moved	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
+shared/workspaceTree.test.ts	a closed workspace takes only its own node	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
+shared/workspaceTree.test.ts	puts a new workspace under the one that asked, across repositories	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
+shared/workspaceTree.test.ts	puts a worktree made from another worktree under that worktree	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
+shared/workspaceTree.test.ts	leaves alone what the usual list already nests there	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
+shared/workspaceTree.test.ts	never overrides where the user put a workspace	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
+shared/workspaceTree.test.ts	never re-nests a worktree the user put at the top level	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
+shared/workspaceTree.test.ts	builds references from what workspace.list gives	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
+shared/workspaceTree.test.ts	a path splits on / or >, and empty names drop	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
+shared/workspaceTree.test.ts	names match case-insensitively from the top, through workspaces	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
+shared/workspaceTree.test.ts	a path not found from the top is tried from each base	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
+shared/workspaceTree.test.ts	a workspace on the preferred connection wins a level, then groups	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
+shared/workspaceTree.test.ts	a level with several matches takes the one the rest of the path goes on from	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
+shared/workspaceTree.test.ts	create makes the missing groups under the deepest match	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
+shared/workspaceTree.test.ts	create from a base when it reaches deeper than the top	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
+shared/workspaceTree.test.ts	an empty path leads nowhere	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
+shared/workspaceTree.test.ts	group paths list groups and workspaces holding others	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
+shared/workspaceTree.test.ts	ancestors go from a node to the top	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
+scripts/brand-assets.test.ts	brand icons and sharing images have the declared dimensions	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/brand-assets.test.ts	legacy public image URLs serve Roamgate artwork too	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/check-release-assets.test.js	publishes exactly the seven Roamgate targets and no legacy discovery paths	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/check-release-assets.test.js	rejects missing or wrong-version assets	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/check-release-assets.test.js	the publish workflow enforces the boundary and installs only Roamgate	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/check-web-assets.test.js	counts transitive eager JS/CSS once, without charging lazy features	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/check-web-assets.test.js	keeps grammar groups out of unrelated feature dependency graphs	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/check-web-assets.test.js	keeps the editor lazy from the app and surrounding features	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/check-web-assets.test.js	keeps feature-only icons outside the initial app graph	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/check-web-assets.test.js	fails closed on missing entry points or missing eager chunks	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/classify-pr-label.test.ts	labels only trusted release preparation PRs for exclusion	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/classify-pr-label.test.ts	recognizes explicit breaking-change markers	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/classify-pr-label.test.ts	recognizes dependency updates without matching generic upgrades	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/classify-pr-label.test.ts	recognizes documentation-only changes	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/classify-pr-label.test.ts	recognizes fix-oriented titles	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/classify-pr-label.test.ts	uses enhancement as the default code-change category	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/classify-pr-label.test.ts	falls back to enhancement when GitHub truncates the file list	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/codex-herdr.test.ts	Herdr ${shell} launches isolate Codex while preserving arguments and exit status	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/contract/check.test.ts	the contract's entries are well formed	internal:TS contract inventory	reads the TS server's code; the Rust server's inventory check comes with its crates
+scripts/contract/check.test.ts	the digest of its names is recorded with a change log entry	internal:TS contract inventory	reads the TS server's code; the Rust server's inventory check comes with its crates
+scripts/contract/check.test.ts	the JSON Schemas match the TypeScript types	internal:TS contract inventory	reads the TS server's code; the Rust server's inventory check comes with its crates
+scripts/contract/check.test.ts	every $ref leads to a definition	internal:TS contract inventory	reads the TS server's code; the Rust server's inventory check comes with its crates
+scripts/contract/check.test.ts	${file} has only OpenAPI keys in its operations and responses	internal:TS contract inventory	reads the TS server's code; the Rust server's inventory check comes with its crates
+scripts/contract/mod-tool-requests.test.ts	the mod's tool vectors are what the mod gives	vector:contract/vectors/mod-tool-requests.json	writes the vectors from the mod's tools.ts; replayed by roamgate-agent-client's tests/mod_tools.rs
+scripts/contract/tools-catalog.test.ts	the catalog is written as the generator writes it	internal:TS contract inventory	reads the TS server's code; the Rust server's inventory check comes with its crates
+scripts/contract/tools-catalog.test.ts	the mod's module is the catalog's claude-mod table	internal:TS contract inventory	reads the TS server's code; the Rust server's inventory check comes with its crates
+scripts/contract/tools-catalog.test.ts	the mod runs every tool of its table, and the server knows its name	internal:TS contract inventory	reads the TS server's code; the Rust server's inventory check comes with its crates
+scripts/contract/tools-catalog.test.ts	tool names are unique within a table	internal:TS contract inventory	reads the TS server's code; the Rust server's inventory check comes with its crates
+scripts/contract/write.test.ts	a file that already says the same keeps its hand formatting	internal:TS contract inventory	reads the TS server's code; the Rust server's inventory check comes with its crates
+scripts/contract/write.test.ts	a changed value is written, and reads back as itself	internal:TS contract inventory	reads the TS server's code; the Rust server's inventory check comes with its crates
+scripts/contract/write.test.ts	JSON compares by value and Markdown tables by their cells	internal:TS contract inventory	reads the TS server's code; the Rust server's inventory check comes with its crates
+scripts/contract/write.test.ts	an addition goes into a YAML file as it is: anchors, flow mappings and quotes kept	internal:TS contract inventory	reads the TS server's code; the Rust server's inventory check comes with its crates
+scripts/contract/write.test.ts	a YAML change other than an addition is refused, not rewritten	internal:TS contract inventory	reads the TS server's code; the Rust server's inventory check comes with its crates
+scripts/contract/write.test.ts	appended Markdown rows are padded like the table's	internal:TS contract inventory	reads the TS server's code; the Rust server's inventory check comes with its crates
+scripts/contract/write.test.ts	JSON is written as the formatter writes it	internal:TS contract inventory	reads the TS server's code; the Rust server's inventory check comes with its crates
+scripts/deploy-templates.test.ts	renamed systemd template runs Roamgate and uses the Roamgate environment file	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/deploy-templates.test.ts	launchd template executes the installed Roamgate binary with Roamgate identities and state paths	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/install-lines.test.ts	the README and the deployment guide show the getting-started lines	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/install-lines.test.ts	the site shows them in one tab per system, copying the line itself	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/install-lines.test.ts	the installers download from the variable, else the lines' base	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/install-lines.test.ts	the README and the site show the line for a coding agent	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/install-lines.test.ts	install-agent.md runs install.json's own lines, and only those	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/install-plugin.test.ts	plugin manifest runs system installers and the native executable	scenario:parity/scenarios/install/plugin-manifest.yaml	
+scripts/install-plugin.test.ts	plugin installer stages a matching native release without Bun: ${failure}	scenario:parity/scenarios/install/plugin-checksum.yaml,scenario:parity/scenarios/install/plugin-download.yaml,scenario:parity/scenarios/install/plugin-metadata.yaml,scenario:parity/scenarios/install/plugin-native-command.yaml,scenario:parity/scenarios/install/plugin-native-exit.yaml,scenario:parity/scenarios/install/plugin-none.yaml,scenario:parity/scenarios/install/plugin-pi-sidecar.yaml	
+scripts/install-plugin.windows.test.ts	Windows plugin installer verifies and stages releases without Bun on PATH	scenario:parity/scenarios/install/plugin-windows.yaml	Windows runner: install-plugin.ps1 under PowerShell (plan 5.10)
+scripts/install-roamgate.test.ts	retains the legacy installer without replacing Roamgate	scenario:parity/scenarios/install/legacy-installer.yaml	
+scripts/install-roamgate.test.ts	legacy checksum failure preserves the existing binary	scenario:parity/scenarios/install/legacy-checksum-failure.yaml	
+scripts/install-roamgate.test.ts	prefers Roamgate variables, including empty VERSION for latest	scenario:parity/scenarios/install/roamgate-variables-win.yaml	
+scripts/install-roamgate.test.ts	rejects an explicitly empty Roamgate installation directory	scenario:parity/scenarios/install/empty-install-dir.yaml	
+scripts/install-roamgate.test.ts	verifies, backs up, and installs the expected platform package	scenario:parity/scenarios/install/install-and-back-up.yaml	
+scripts/install-roamgate.test.ts	sets up Herdr as a user service after installing	internal:repository tooling	the installer's Herdr step calls `roamgate herdr setup`, held by herdr/cli-status and cargo xtask getting-started
+scripts/install-roamgate.test.ts	starts Herdr in the background when no user service can run it	internal:repository tooling	the installer's Herdr step calls `roamgate herdr setup`, held by herdr/cli-status and cargo xtask getting-started
+scripts/install-roamgate.test.ts	a failed Herdr setup leaves Roamgate installed and says what to run	internal:repository tooling	the installer's Herdr step calls `roamgate herdr setup`, held by herdr/cli-status and cargo xtask getting-started
+scripts/install-roamgate.test.ts	ROAMGATE_HERDR_SERVICE=0 starts Herdr without a service, ROAMGATE_SKIP_HERDR=1 skips it	internal:repository tooling	the installer's Herdr step calls `roamgate herdr setup`, held by herdr/cli-status and cargo xtask getting-started
+scripts/install-roamgate.test.ts	picks the musl package where ldd is musl's, the glibc one where it is glibc's	scenario:parity/scenarios/install/musl.yaml	
+scripts/install-roamgate.test.ts	installs roamgate-pi beside roamgate and keeps the previous one	scenario:parity/scenarios/install/pi-sidecar.yaml	
+scripts/install-roamgate.test.ts	a release without roamgate-pi leaves none, its previous one kept	scenario:parity/scenarios/install/pi-sidecar-dropped.yaml	
+scripts/install-roamgate.test.ts	a previous release without roamgate-pi leaves no previous one	scenario:parity/scenarios/install/pi-sidecar-first.yaml	
+scripts/install-roamgate.test.ts	refuses to replace a symlinked roamgate-pi	scenario:parity/scenarios/install/symlinked-pi-sidecar.yaml	
+scripts/install-roamgate.test.ts	rejects filenames supplied by an untrusted checksum file	scenario:parity/scenarios/install/untrusted-checksum-name.yaml	
+scripts/install-roamgate.test.ts	refuses to replace a symlinked install target	scenario:parity/scenarios/install/symlinked-target.yaml	
+scripts/install-roamgate.test.ts	rejects unauthenticated non-loopback release mirrors	scenario:parity/scenarios/install/insecure-mirror.yaml	
+scripts/install-roamgate.windows.test.ts	the PowerShell installer verifies, installs beside a running roamgate and keeps the previous one	scenario:parity/scenarios/install/roamgate-windows.yaml	
+scripts/lint.test.ts	lint rejects conditional, repeated, nested and non-component Hooks	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/lint.test.ts	dependency warnings retain scope and existing ESLint suppressions	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/lint.test.ts	lint preserves recommended TypeScript rules and ESLint option defaults	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/lint.test.ts	JavaScript globals and duplicate parameters remain checked	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/lint.test.ts	generated assets, binaries and workspace dependencies stay ignored	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/pages-content.test.ts	keeps the public tutorial content and reading controls in English	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/pages-content.test.ts	renders tutorial headings with stable unique IDs and a five-chapter TOC	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/pages-content.test.ts	rewrites images and canonical docs, preserves code and source anchors	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/pages-content.test.ts	product illustrations are real screenshots, not hand-made mockups	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/pages-content.test.ts	shortcuts are marked up once and spelled for the visitor's platform	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/pages-content.test.ts	social previews and canonical URLs use the production domain	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/pages-content.test.ts	website and tutorial reuse the current README screenshots	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/pages-content.test.ts	collects relative links and responsive images without external URLs	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/pages-content.test.ts	rejects root-relative assets and protocol-relative links	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/pages-content.test.ts	validates nested Pages routes, fragments, and parent-relative assets	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/pages-content.test.ts	detects missing references inside nested pages	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/pages-content.test.ts	detects broken cross-page fragments	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/pages-content.test.ts	detects duplicate IDs	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/pages-content.test.ts	rejects a reference that escapes the built site	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/pages-workflow.test.ts	Pages deploys on main pushes or manual dispatch and checks installer availability	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/pages-workflow.test.ts	Pages builds the site for the address it is served at	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/pages-workflow.test.ts	Pages installer probe requires HTTP 200 over HTTPS and fails closed on curl errors	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/prepare-release.test.ts	reads the top-level version	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/prepare-release.test.ts	rejects package.json without a version	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/prepare-release.test.ts	replaces only the version line and preserves the rest	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/prepare-release.test.ts	rejects an unexpected current version	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/prepare-release.test.ts	reads the top-level version#2	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/prepare-release.test.ts	rejects a manifest without a version	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/prepare-release.test.ts	tolerates leading whitespace like the package version parser	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/prepare-release.test.ts	replaces only the version line and preserves the rest#2	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/prepare-release.test.ts	rejects an unexpected current version#2	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/prepare-release.test.ts	supports patch, minor, and major keywords	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/prepare-release.test.ts	accepts an explicit version greater than the current one	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/prepare-release.test.ts	rejects versions that are not greater than the current one	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/prepare-release.test.ts	rejects malformed input	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/prepare-release.test.ts	reads and replaces only [workspace.package]'s version	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/prepare-release.test.ts	bumps the workspace crate in Cargo.lock, not a registry namesake	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/prepare-release.test.ts	the repository's Cargo files carry the release version	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/prepare-release.test.ts	the Prepare Release workflow commits every file it bumps	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/security-workflows.test.ts	CodeQL scans source and Actions with only analysis-scoped upload permission	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/security-workflows.test.ts	dependency audit checks the lockfile without installing or suppressing findings	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/security-workflows.test.ts	security workflows pin actions and do not retain credentials or ignore failures	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/security-workflows.test.ts	Dependabot groups coupled React and xterm majors for manual review	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/source-map-security.test.ts	build and DOM tooling reject excessive indexed source-map offsets	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/stale-temp.test.ts	a dead run's directory goes, a live run's stays	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/stale-temp.test.ts	a directory without its process goes once it is a few hours old	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/stale-temp.test.ts	a run's directory names its process, and is swept for a dead one	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/studio-plugin.test.ts	source build uses the root frozen workspace lockfile and places the server	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/studio-plugin.test.ts	source build stops after a dependency installation failure	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/studio-plugin.test.ts	legacy %s entry delegates to the native plugin command	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/studio-plugin.test.ts	a missing source binary fails without silently downloading a release	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/targets.test.ts	targets.toml lists the seven release targets once	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/targets.test.ts	release.yml publishes every target of targets.toml	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/targets.test.ts	the installers name targets.toml's platforms	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/targets.test.ts	the Rust workflows take their matrix from targets.toml and pin their actions	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/test-home.test.ts	a test run has a home of its own, for itself and the processes it starts	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/test-home.test.ts	a store whose variable a test restored falls back into that home, not the user's	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/test-home.test.ts	the Roamgate and Herdr paths of the shell that runs the tests are dropped	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/test-home.test.ts	inherited	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/tutorial-storage.test.ts	tutorial copies legacy progress once and preserves the original	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/tutorial-storage.test.ts	tutorial reads legacy progress despite write failure and retries later	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/workspaces.test.ts	workspaces share one lockfile and root development tooling	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/workspaces.test.ts	development bridge and Vite proxies stay off the production port	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/workspaces.test.ts	CI keeps the complete non-browser validation gate	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/workspaces.test.ts	CI and release jobs install once from the workspace root	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/workspaces.test.ts	all workflows use the pinned Bun runtime and matching types	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them

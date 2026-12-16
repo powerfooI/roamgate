@@ -1,0 +1,68 @@
+{
+  "method": "review.file",
+  "family": "review",
+  "scope": "connection",
+  "handler": "server/src/review/rpc.ts",
+  "params": {
+    "type": "object",
+    "properties": {
+      "session_id": {
+        "type": "string"
+      },
+      "workspace_id": {
+        "type": "string"
+      },
+      "checkout": {
+        "type": "string"
+      },
+      "target": {
+        "type": "object"
+      },
+      "path": {
+        "type": "string"
+      },
+      "rev": {
+        "type": "string",
+        "description": "The commit to read the file at (a sha); empty or absent: the checkout as it reads now."
+      },
+      "side": {
+        "type": "string"
+      },
+      "sha": {
+        "type": "string"
+      }
+    },
+    "additionalProperties": false
+  },
+  "reply": {
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string"
+      },
+      "binary": {
+        "type": "boolean"
+      },
+      "truncated": {
+        "type": "boolean"
+      },
+      "missing": {
+        "type": "boolean"
+      }
+    },
+    "additionalProperties": false
+  },
+  "status": "typed",
+  "error": {
+    "type": "object",
+    "required": ["message"],
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "code": {
+        "type": "string"
+      }
+    }
+  }
+}

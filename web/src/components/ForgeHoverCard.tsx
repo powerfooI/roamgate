@@ -1,21 +1,24 @@
 import {
-  ExternalLink,
   CircleCheck,
   CircleMinus,
   CirclePause,
   CircleSlash,
   CircleX,
   Clock,
+  ExternalLink,
   LoaderCircle,
+  RefreshCw,
 } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import {
-  type ForgeStatus,
   type ForgePipelineStatus,
+  type ForgeStatus,
   forgeKind,
   forgeRefLabel,
 } from "../../../shared/forge";
+import { forgeAgeLabel } from "../forgeStore";
 import { formatUiDateTime } from "../uiLocale";
+
 export function pipelineLabel(status: ForgePipelineStatus): string {
   return {
     running: "Pipeline running",
@@ -71,11 +74,18 @@ export function ForgeHoverCard({
   anchor,
   onEnter,
   onLeave,
+  onReview,
+  onRefresh,
+  refreshing,
 }: {
   status: ForgeStatus;
   anchor: DOMRect;
   onEnter: () => void;
   onLeave: () => void;
+  onReview?: () => void;
+  /** Reads the request from the forge now, whatever the cache says. */
+  onRefresh?: () => void;
+  refreshing?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [top, setTop] = useState(anchor.bottom + 6);
@@ -205,11 +215,29 @@ export function ForgeHoverCard({
                 Pipelines
               </a>
             ) : null}
+            {onReview ? (
+              <button type="button" onClick={onReview}>
+                Review in Roamgate
+              </button>
+            ) : null}
+            {onRefresh ? (
+              <button type="button" onClick={onRefresh} disabled={refreshing}>
+                <RefreshCw size={12} aria-hidden /> Refresh
+              </button>
+            ) : null}
+            <span className="forge-card-age">
+              {refreshing || status.stale
+                ? "Refreshing"
+                : `Checked ${forgeAgeLabel(status.fetchedAt)}`}
+            </span>
           </div>
         </>
       ) : (
         <p className="forge-card-note">
-          {status.message ?? "Nothing to show."}
+          {status.message ??
+            (status.state === "security"
+              ? "Confidential security work is never shown outside the forge."
+              : "Nothing to show.")}
         </p>
       )}
     </div>

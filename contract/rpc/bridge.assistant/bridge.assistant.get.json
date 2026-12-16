@@ -1,0 +1,26 @@
+{
+  "method": "bridge.assistant.get",
+  "family": "bridge.assistant",
+  "scope": "bridge",
+  "handler": "server/src/index.ts",
+  "params": {
+    "type": "object",
+    "properties": {}
+  },
+  "reply": {
+    "$ref": "../../schemas/shared/assistant.schema.json#/$defs/AssistantSnapshot"
+  },
+  "status": "typed",
+  "error": {
+    "type": "object",
+    "required": ["message"],
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "code": {
+        "type": "string"
+      }
+    }
+  }
+}

@@ -103,7 +103,26 @@ const catalogs: Record<string, readonly ComposerCommand[]> = {
       description: "Branch the conversation and switch to the new branch",
       arguments: "[name]",
     },
-    { name: "/effort", description: "Choose the model reasoning effort" },
+    {
+      name: "/effort",
+      description: "Choose the model reasoning effort",
+      arguments: "[low|medium|high|xhigh|max|auto]",
+    },
+    {
+      name: "/advisor",
+      description: "Let Claude consult a stronger model at key moments",
+      arguments: "[fable|opus|sonnet|off]",
+    },
+    {
+      name: "/output-style",
+      description: "Choose the output style",
+      arguments: "[style]",
+    },
+    {
+      name: "/autocompact",
+      description: "Set when the conversation is compacted",
+      arguments: "[auto|tokens]",
+    },
     {
       name: "/exit",
       description: "Exit the CLI or detach a background session",

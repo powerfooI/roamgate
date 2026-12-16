@@ -1,0 +1,7 @@
+/* A thread or comment id written in a text, linked to that thread
+   (commentIdLinks.ts). */
+a.comment-id-link {
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}

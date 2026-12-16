@@ -7,7 +7,12 @@ import {
 } from "../store";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { MessageSquareText, PanelRight, Pin } from "lucide-react";
+import {
+  GitPullRequestArrow,
+  MessageSquareText,
+  PanelRight,
+  Pin,
+} from "lucide-react";
 import type { Tab } from "../types";
 import {
   orderTabsForDisplay,
@@ -70,6 +75,7 @@ export function TabBar({
   mobile = false,
   inspectorOpen = false,
   annotationsOpen = false,
+  onToggleReview,
   annotationCount = 0,
   onToggleInspector,
   onToggleAnnotations,
@@ -77,6 +83,8 @@ export function TabBar({
   mobile?: boolean;
   inspectorOpen?: boolean;
   annotationsOpen?: boolean;
+  /** The review toggle: Changes on the workspace's review, or back. */
+  onToggleReview?: () => void;
   annotationCount?: number;
   onToggleInspector?: () => void;
   onToggleAnnotations?: () => void;
@@ -89,6 +97,8 @@ export function TabBar({
       tabMoveSupported: state.tabMoveSupported,
       panes: state.panes,
       tabs: state.tabs,
+      overlayPanes: state.overlayPanes,
+      overlayTabs: state.overlayTabs,
       workspaces: state.workspaces,
     }),
     shallowEqual,
@@ -132,9 +142,12 @@ export function TabBar({
     activeTabId: tabs.find((tab) => tab.focused)?.tab_id,
     tabsKey: tabs.map((tab) => tab.tab_id).join(" "),
   });
-  const pendingCloseTab = s.tabs.find((t) => t.tab_id === pendingCloseTabId);
+  // The overlay tab closes through the same dialogs as strip tabs.
+  const pendingCloseTab =
+    s.tabs.find((t) => t.tab_id === pendingCloseTabId) ??
+    s.overlayTabs.find((t) => t.tab_id === pendingCloseTabId);
   const pendingCloseTabName = tabName(pendingCloseTab);
-  const pendingCloseTabPaneIds = s.panes
+  const pendingCloseTabPaneIds = [...s.panes, ...s.overlayPanes]
     .filter((pane) => pane.tab_id === pendingCloseTabId)
     .map((pane) => pane.pane_id);
   const pendingCloseDraftWarning = terminalComposerCloseWarning(
@@ -144,9 +157,9 @@ export function TabBar({
       pendingCloseTabPaneIds,
     ).length,
   );
-  const pendingClosePane = s.panes.find(
-    (pane) => pane.pane_id === pendingClosePaneId,
-  );
+  const pendingClosePane =
+    s.panes.find((pane) => pane.pane_id === pendingClosePaneId) ??
+    s.overlayPanes.find((pane) => pane.pane_id === pendingClosePaneId);
   const pendingClosePaneDraftWarning = terminalComposerCloseWarning(
     terminalComposerDraftPaneIds(
       s.activeConnectionId,
@@ -204,6 +217,7 @@ export function TabBar({
         onTogglePin={(tab, pinned) =>
           setTabPinned(s.activeConnectionId, tab.tab_id, pinned)
         }
+        onShowAsOverlay={(tab) => void store.markOverlayTab(tab.tab_id)}
         onCloseTab={(tab) => setPendingCloseTabId(tab.tab_id)}
         createReason={createReason}
         onCreateTab={() => {
@@ -394,17 +408,27 @@ export function TabBar({
               className={annotationsOpen ? "is-active" : ""}
               aria-expanded={annotationsOpen}
               title={shortcutTitle(
-                annotationsOpen ? "Close Annotations" : "Open Annotations",
+                annotationsOpen ? "Close threads" : "Open threads",
                 "annotations.toggle",
               )}
               onClick={onToggleAnnotations}
             >
               <MessageSquareText size={14} />
-              <span>Annotations</span>
+              <span>Threads</span>
               {annotationCount > 0 ? (
                 <span className="tabbar-change-count">{annotationCount}</span>
               ) : null}
             </button>
+            {onToggleReview ? (
+              <button
+                type="button"
+                title={shortcutTitle("Review this branch", "review.toggle")}
+                onClick={onToggleReview}
+              >
+                <GitPullRequestArrow size={14} />
+                <span>Review</span>
+              </button>
+            ) : null}
           </div>
         </div>
       ) : null}
@@ -481,6 +505,7 @@ function TabContextMenu({
   onFocus,
   onRename,
   onTogglePin,
+  onShowAsOverlay,
   onCloseTab,
   onCreateTab,
   createReason,
@@ -491,6 +516,7 @@ function TabContextMenu({
   onFocus: (tab: Tab) => void;
   onRename: (tab: Tab) => void;
   onTogglePin: (tab: Tab, pinned: boolean) => void;
+  onShowAsOverlay: (tab: Tab) => void;
   onCloseTab: (tab: Tab) => void;
   onCreateTab: () => void;
   createReason: string | null;
@@ -528,6 +554,14 @@ function TabContextMenu({
       label: pinned ? "Unpin tab" : "Pin tab",
       action: () => onTogglePin(state.tab, !pinned),
     },
+    {
+      label: "Show as overlay",
+      title: shortcutTitle(
+        "Float this tab above the others; one overlay tab per Space",
+        "overlay.toggle",
+      ),
+      action: () => onShowAsOverlay(state.tab),
+    },
     { label: "Create tab", action: onCreateTab, reason: createReason },
     {
       label: "Close tab",
@@ -557,7 +591,7 @@ function TabContextMenu({
         <button
           key={item.label}
           disabled={!!item.reason}
-          title={item.reason ?? undefined}
+          title={item.reason ?? item.title}
           className={`context-menu-item ${item.danger ? "is-danger" : ""}`}
           onClick={() => {
             onClose();

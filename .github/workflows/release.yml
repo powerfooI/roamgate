@@ -1,10 +1,22 @@
 name: Release
 
+# A run on a v* tag publishes that release, and so does a dispatch on main
+# with an existing tag as its `tag` input (a retry after fixing the
+# packaging workflow): every job then builds that tag's commit. A run on any
+# other ref (a push of a ci/*release* branch, or a dispatch on a branch
+# without a tag) is a dry run: it validates, builds, packages, smokes and
+# update-proves every target with the next patch version, and publishes
+# nothing: the publish job, the only one with write permissions, runs only
+# for a release tag.
 on:
   push:
     tags: ["v*"]
+    # Dry runs on a fork, where workflow_dispatch reaches only the
+    # workflows of the default branch.
+    branches: ["ci/*release*"]
   # Allows the Publish Release workflow (or a maintainer) to dispatch a run
-  # on an existing tag ref.
+  # on an existing tag ref, to rebuild an existing tag with main's workflow,
+  # and a dry run on a branch.
   workflow_dispatch:
     inputs:
       tag:
@@ -13,7 +25,8 @@ on:
         type: string
 
 env:
-  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+  # The release tag; empty in a dry run.
+  RELEASE_TAG: ${{ inputs.tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
 
 permissions:
   contents: read
@@ -25,10 +38,14 @@ concurrency:
 jobs:
   validate:
     name: Validate release
-    if: github.ref_type == 'tag' || github.ref == 'refs/heads/main'
+    # A tag given as input is rebuilt only with main's workflow.
+    if: ${{ !inputs.tag || github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
     outputs:
       sha: ${{ steps.source.outputs.sha }}
-    runs-on: ubuntu-latest
+      release_tag: ${{ env.RELEASE_TAG }}
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -43,6 +60,7 @@ jobs:
           no-cache: true
       - run: bun install --frozen-lockfile
       - name: Verify release metadata
+        id: version
         shell: bash
         run: |
           package_version="$(bun -e 'console.log(require("./package.json").version)')"
@@ -50,25 +68,57 @@ jobs:
           server_version="$(bun -e 'console.log(require("./server/package.json").version)')"
 
           [[ "$package_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          test "$RELEASE_TAG" = "v$package_version"
           test "$web_version" = "$package_version"
           test "$server_version" = "$package_version"
+          # The binary's version is the Cargo workspace's.
+          test "$(cargo xtask version)" = "$package_version"
+          if [[ -n "$RELEASE_TAG" ]]; then
+            # checkout-release.sh checked the tag's commit is on main.
+            test "$RELEASE_TAG" = "v$package_version"
+            version="$package_version"
+          else
+            # A dry run: packages above the last release, so that the
+            # update proof has something to update to.
+            version="$(cargo xtask version --next)"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - run: bun run precommit
 
-  package:
-    name: Package ${{ matrix.platform }}
+  # The Rust workspace's checks on Linux, macOS and Windows, as the Rust
+  # workflow runs them on pull requests: a tag never publishes untested.
+  checks:
+    name: Rust checks
     needs: validate
-    strategy:
-      fail-fast: false
-      matrix:
-        platform:
-          - linux-x64
-          - linux-arm64
-          - darwin-x64
-          - darwin-arm64
-          - windows-x64
-          - windows-arm64
+    uses: ./.github/workflows/rust-checks.yml
+    with:
+      expected_sha: ${{ needs.validate.outputs.sha }}
+      release_tag: ${{ needs.validate.outputs.release_tag }}
+
+  targets:
+    name: Targets
+    needs: validate
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      targets: ${{ steps.targets.outputs.targets }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check out the validated release commit
+        env:
+          EXPECTED_SHA: ${{ needs.validate.outputs.sha }}
+        run: bash .github/scripts/checkout-release.sh
+      # Every target of targets.toml, each built on its runner.
+      - id: targets
+        run: echo "targets=$(cargo xtask targets --json)" >> "$GITHUB_OUTPUT"
+
+  web:
+    name: Web app
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -83,108 +133,44 @@ jobs:
           bun-version: "1.4.4"
           no-cache: true
       - run: bun install --frozen-lockfile
-      - name: Build release package
-        run: bun run package:${{ matrix.platform }}
-      - name: Verify release package
-        shell: bash
-        run: |
-          version="${RELEASE_TAG#v}"
-          platform="${{ matrix.platform }}"
-          package_dir="roamgate-$platform"
-          versioned_archive="roamgate-v$version-$platform.tar.xz"
-          latest_archive="roamgate-$platform.tar.xz"
-
-          for archive in "$versioned_archive" "$latest_archive"; do
-            test -f "dist/$archive"
-            test -f "dist/$archive.sha256"
-            if command -v sha256sum >/dev/null 2>&1; then
-              (cd dist && sha256sum -c "$archive.sha256")
-            else
-              (cd dist && shasum -a 256 -c "$archive.sha256")
-            fi
-          done
-
-          manifest="dist/roamgate-$platform.update.json"
-          test -f "$manifest"
-          if command -v sha256sum >/dev/null 2>&1; then
-            archive_digest="$(sha256sum "dist/$latest_archive" | awk '{ print $1 }')"
-          else
-            archive_digest="$(shasum -a 256 "dist/$latest_archive" | awk '{ print $1 }')"
-          fi
-          expected_manifest="{\"schema\":1,\"name\":\"roamgate\",\"version\":\"$version\",\"platform\":\"$platform\",\"archive\":\"$latest_archive\",\"sha256\":\"$archive_digest\"}"
-          grep -Fx "$expected_manifest" "$manifest"
-
-          extract_dir="$RUNNER_TEMP/roamgate-release"
-          mkdir -p "$extract_dir"
-          tar -xJf "dist/$versioned_archive" -C "$extract_dir"
-          grep -Fx "roamgate $version $platform" "$extract_dir/$package_dir/VERSION"
-          binary_name="roamgate"
-          case "$platform" in
-            windows-*) binary_name="roamgate.exe" ;;
-          esac
-          binary="$extract_dir/$package_dir/$binary_name"
-          case "$platform" in
-            linux-x64)
-              test "$("$binary" --version)" = "roamgate $version"
-              ;;
-            linux-arm64)
-              file "$binary" | grep -Eq 'ELF 64-bit.*ARM aarch64'
-              ;;
-            darwin-x64)
-              file "$binary" | grep -Eq 'Mach-O 64-bit.*x86_64'
-              ;;
-            darwin-arm64)
-              file "$binary" | grep -Eq 'Mach-O 64-bit.*arm64'
-              ;;
-            windows-*)
-              python3 - "$binary" "$platform" <<'PYTHON'
-          import struct
-          import sys
-
-          # Read the PE signature, COFF machine, and PE32+ optional-header magic.
-          with open(sys.argv[1], "rb") as binary:
-              if binary.read(2) != b"MZ":
-                  sys.exit("Missing DOS signature")
-              binary.seek(0x3c)
-              binary.seek(struct.unpack("<I", binary.read(4))[0])
-              signature, machine, flags, magic = struct.unpack("<4sH16xHH", binary.read(26))
-          expected = {"windows-x64": 0x8664, "windows-arm64": 0xaa64}[sys.argv[2]]
-          if (signature, machine, magic) != (b"PE\0\0", expected, 0x20b) or flags & 0x2002 != 2:
-              sys.exit(f"Invalid {sys.argv[2]} executable: {signature!r}, {machine:#x}, {flags:#x}, {magic:#x}")
-          PYTHON
-              ;;
-          esac
-      - name: Build debug executable
-        run: |
-          bun run --cwd server compile:${{ matrix.platform }} --sourcemap
-          debug_binary="roamgate-${{ matrix.platform }}"
-          case "${{ matrix.platform }}" in
-            windows-*) debug_binary="$debug_binary.exe" ;;
-          esac
-          tar -C server -cf "$RUNNER_TEMP/debug-roamgate-${{ matrix.platform }}.tar" \
-            "$debug_binary" "roamgate-${{ matrix.platform }}.map"
-      - name: Retain debug executable and source map
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: debug-roamgate-${{ env.RELEASE_TAG }}-${{ matrix.platform }}
-          path: ${{ runner.temp }}/debug-roamgate-${{ matrix.platform }}.tar
-          if-no-files-found: error
-          retention-days: 30
+      # Built once; every target embeds the same web app.
+      - run: bun run build:web
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: roamgate-${{ matrix.platform }}
-          path: |
-            dist/roamgate-*.tar.xz*
-            dist/roamgate-*.update.json
+          name: web
+          path: server/public
           if-no-files-found: error
           retention-days: 7
 
+  # Each target packaged on its runner, then checked on its platform.
+  target:
+    name: ${{ matrix.target.platform }}
+    needs: [validate, targets, web]
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.targets.outputs.targets) }}
+    uses: ./.github/workflows/rust-target.yml
+    with:
+      target: ${{ toJSON(matrix.target) }}
+      version: ${{ needs.validate.outputs.version }}
+      artifact: roamgate-${{ matrix.target.platform }}
+      expected_sha: ${{ needs.validate.outputs.sha }}
+      release_tag: ${{ needs.validate.outputs.release_tag }}
+
   publish:
     name: Publish GitHub Release
-    needs: [validate, package]
+    needs: [validate, checks, target]
+    # Only a release tag publishes; a dry run on a branch stops before this
+    # job.
+    if: ${{ startsWith(inputs.tag || (github.ref_type == 'tag' && github.ref_name) || '', 'v') }}
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: write
+      # The build provenance attestation of the assets.
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -201,6 +187,14 @@ jobs:
           merge-multiple: true
       - name: Reject missing assets and legacy update aliases
         run: node scripts/check-release-assets.mjs "${RELEASE_TAG#v}"
+      # Signed SLSA build provenance for every asset, verifiable with
+      # `gh attestation verify <file> -R <this repository>`.
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/roamgate-*
+            scripts/install-roamgate.sh
+            scripts/install-roamgate.ps1
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -208,8 +202,11 @@ jobs:
           gh release create "$RELEASE_TAG"
           dist/roamgate-*.tar.xz
           dist/roamgate-*.tar.xz.sha256
+          dist/roamgate-*.zip
+          dist/roamgate-*.zip.sha256
           dist/roamgate-*.update.json
           scripts/install-roamgate.sh
+          scripts/install-roamgate.ps1
           --verify-tag
           --latest
           --generate-notes

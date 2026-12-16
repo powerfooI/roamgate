@@ -1,0 +1,58 @@
+{
+  "method": "git.commit_preview",
+  "family": "git",
+  "scope": "connection",
+  "handler": "server/src/index.ts",
+  "params": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string"
+      },
+      "sha": {
+        "type": "string"
+      },
+      "workspace_id": {
+        "type": "string"
+      }
+    },
+    "required": ["path", "sha", "workspace_id"]
+  },
+  "reply": {
+    "type": "object",
+    "properties": {
+      "binary": {
+        "type": "boolean"
+      },
+      "path": {
+        "type": "string"
+      },
+      "root": {
+        "type": "string"
+      },
+      "size": {
+        "type": "number"
+      },
+      "text": {
+        "type": "string"
+      },
+      "truncated": {
+        "type": "boolean"
+      },
+      "workspace_id": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "binary",
+      "path",
+      "root",
+      "size",
+      "text",
+      "truncated",
+      "workspace_id"
+    ]
+  },
+  "status": "typed",
+  "x-typed-from": "parity recordings"
+}

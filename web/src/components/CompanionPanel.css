@@ -1,0 +1,473 @@
+.companion-panel {
+  width: min(640px, 100%);
+  max-height: calc(100dvh - 36px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: hidden;
+}
+
+.companion-panel .modal-head {
+  flex-shrink: 0;
+  margin-bottom: 0;
+}
+
+.companion-panel .modal-head p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.companion-panel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* A label stays on one line: on a narrow screen the buttons go to another row instead. */
+.companion-panel-actions .secondary-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+/* The log and its way back to the newest, which floats over its end. */
+.companion-panel-body {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.companion-panel-log {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0 2px 4px;
+  overflow: auto;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.companion-panel-empty {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.companion-panel-line {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  align-items: baseline;
+  gap: 2px 8px;
+  font-size: 13px;
+}
+
+.companion-panel-line p {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.companion-panel-line.is-heard p {
+  color: var(--muted);
+}
+
+/* Images given or named in the conversation, small; a click opens one. */
+.companion-panel-images {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 2px 0;
+}
+
+.companion-panel-images img {
+  display: block;
+  max-width: min(220px, 100%);
+  max-height: 160px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  object-fit: contain;
+  background: var(--panel-2);
+}
+
+/* What the user says now, written as it is heard: a caption under the
+   last line, not a message yet. */
+.companion-panel-hearing {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-style: italic;
+  overflow-wrap: anywhere;
+}
+
+.companion-panel-hearing > svg {
+  flex-shrink: 0;
+  align-self: center;
+  color: var(--green);
+  animation: companion-panel-hearing 1.4s ease-in-out infinite;
+}
+
+.companion-panel-hearing > span {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Sends the words so far, without waiting for the pause. */
+.companion-panel-send-now {
+  flex-shrink: 0;
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: none;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+@keyframes companion-panel-hearing {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.companion-panel-memories {
+  flex: 0 1 auto;
+  max-height: 40%;
+  overflow-y: auto;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line, rgba(127, 127, 127, 0.2));
+  font-size: 13px;
+}
+
+.companion-panel-memories summary {
+  cursor: pointer;
+}
+
+.companion-panel-memories ul {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.companion-panel-memory summary {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.companion-panel-memory-name {
+  font-weight: 600;
+}
+
+.companion-panel-memory-type,
+.companion-panel-memory-day {
+  opacity: 0.65;
+  font-size: 12px;
+}
+
+.companion-panel-memory p {
+  margin: 4px 0;
+}
+
+.companion-panel-memory-body {
+  white-space: pre-wrap;
+}
+
+.companion-panel-memory-delete {
+  margin: 2px 0 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .companion-panel-hearing > svg,
+  .companion-panel-thinking {
+    animation: none;
+  }
+}
+
+/* The line being said now, at the sentence heard. */
+.companion-panel-line.is-saying {
+  margin: 0 -8px;
+  padding: 4px 8px 4px 5px;
+  border-left: 3px solid var(--accent);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+
+.companion-panel-line.is-saying p {
+  color: var(--muted);
+}
+
+.companion-panel-now {
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--text-strong, var(--text));
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.companion-panel-time {
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.companion-panel-who {
+  font-weight: 650;
+  color: var(--text-strong, var(--text));
+}
+
+.companion-panel-job {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-2);
+  font-size: 13px;
+}
+
+.companion-panel-job-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.companion-panel-session {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.companion-panel-status {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.companion-panel-job.is-answered .companion-panel-status {
+  color: var(--green);
+}
+
+.companion-panel-job.is-no-answer .companion-panel-status,
+.companion-panel-job.is-not-started .companion-panel-status {
+  color: var(--red);
+}
+
+.companion-panel-words,
+.companion-panel-answer {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.companion-panel-said {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.companion-panel-said span {
+  font-weight: 650;
+}
+
+.companion-panel-answer {
+  max-height: 9em;
+  overflow: auto;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  white-space: pre-wrap;
+}
+
+.companion-panel-web-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 650;
+  color: var(--accent);
+}
+
+.companion-panel-web.is-done .companion-panel-status {
+  color: var(--green);
+}
+
+.companion-panel-web.is-failed .companion-panel-status {
+  color: var(--red);
+}
+
+.companion-panel-cancel {
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.companion-panel-web .companion-panel-answer {
+  max-height: 14em;
+}
+
+/* A call its tools hold for the user's yes: what it would do is above,
+   these answer it (as saying or typing yes or no does). */
+.companion-panel-web.is-held {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+}
+
+.companion-panel-web.is-held .companion-panel-status {
+  color: var(--accent);
+  font-weight: 650;
+}
+
+.companion-panel-held {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.companion-panel-held button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Something typed, outside a call, while the front decides. */
+.companion-panel-thinking {
+  color: var(--muted);
+  font-size: 12px;
+  font-style: italic;
+  animation: companion-panel-hearing 1.4s ease-in-out infinite;
+}
+
+.companion-panel-answer a,
+.companion-panel-sources a {
+  color: var(--accent);
+}
+
+.companion-panel-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+
+/* The agent chats' message box, across the dialog's width. */
+.companion-panel-composer {
+  flex-shrink: 0;
+  display: flex;
+  min-width: 0;
+}
+
+.companion-panel-composer > .agent-history-composer {
+  flex: 1;
+  min-width: 0;
+  padding-inline: 0;
+  padding-bottom: 0;
+}
+
+.companion-panel-mute.is-muted {
+  border-color: color-mix(in srgb, var(--red) 55%, var(--border));
+  background: color-mix(in srgb, var(--red) 12%, transparent);
+  color: var(--red);
+}
+
+.companion-panel-latest {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 25%);
+  cursor: pointer;
+}
+
+/* On a phone the conversation takes the whole screen: a call shows it
+   (companionPhoneCall.ts), so what is said reads at full size. Typing to
+   it, its message box stays above the keyboard, as the app's content does. */
+:where(html[data-layout="mobile"]) {
+  .companion-panel-backdrop {
+    padding: 0;
+  }
+
+  .companion-panel {
+    width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0;
+    padding: calc(12px + env(safe-area-inset-top, 0px))
+      calc(12px + env(safe-area-inset-right, 0px))
+      calc(
+        12px +
+        max(
+          env(safe-area-inset-bottom, 0px),
+          var(--keyboard-inset-content, var(--keyboard-inset-bottom, 0px))
+        )
+      )
+      calc(12px + env(safe-area-inset-left, 0px));
+    border: 0;
+    border-radius: 0;
+  }
+
+  .companion-panel-held button {
+    min-height: 40px;
+  }
+
+  .companion-panel .modal-head {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .companion-panel-actions .secondary-btn {
+    min-height: 40px;
+  }
+
+  /* Start over as its icon alone, so the close button stays on the call's
+     row; its confirmation still says what it does. */
+  .companion-panel-start-over-label {
+    display: none;
+  }
+
+  .companion-panel-line,
+  .companion-panel-job {
+    font-size: 15px;
+  }
+
+  .companion-panel-hearing {
+    font-size: 13px;
+  }
+
+  .companion-panel-send-now {
+    width: 40px;
+    height: 40px;
+  }
+}

@@ -1,4 +1,5 @@
 import { roamgateLocalStorage } from "../browserStorage";
+import { refLabel } from "../compareRefs";
 import {
   useCallback,
   useEffect,
@@ -17,17 +18,23 @@ import {
   ChevronRight,
   File,
   FileDiff,
+  FileText,
   Folder,
   RefreshCw,
 } from "lucide-react";
 import type { ConnectionClient } from "../api";
-import type { GitDiffEntry, GitDiffFile, GitDiffSummary } from "../types";
+import type {
+  GitDiffEntry,
+  GitDiffFile,
+  GitDiffKind,
+  GitDiffSummary,
+  LastStepTarget,
+} from "../types";
 import { useStoreSelector } from "../store";
-import {
-  connectionClientScopeKey,
-  useConnectionClient,
-} from "../useConnectionClient";
+import { connectionClientScopeKey } from "../useConnectionClient";
+import { useLiveConnectionClient } from "../useReloadOnReconnect";
 import { connectionStorageKey } from "../connectionStorage";
+import { useInspectorCommands } from "../useInspectorCommands";
 import { gitDiffCode, gitDiffCodeLabel } from "../gitDiffStatus";
 import {
   lastStepCompletionKey,
@@ -54,8 +61,10 @@ import {
   buildGitFileMenuItems,
   buildGitRepoMenuItems,
   countWorkingEntries,
+  gitFileActionLabel,
   gitFileConfirmCopy,
   gitFolderConfirmCopy,
+  type GitFileAction,
   gitRepoConfirmCopy,
   type GitFileMenuItem,
   type GitRepoMenuItem,
@@ -65,6 +74,7 @@ import { ActionsMenu } from "./ActionsMenu";
 import { ConfirmDialog } from "./ModalDialogs";
 import { ThemedSelect } from "./ThemedSelect";
 import "./DiffViewerPanel.css";
+import { repoResourceKey, repoRootOf } from "../changesRepo";
 
 export type ActiveDiffSelection = {
   selectionRevision?: number;
@@ -77,11 +87,145 @@ export type ActiveDiffSelection = {
   fileErrors: Record<string, string>;
   summaryLoading: boolean;
   loadingKeys?: string[];
+  /**
+   * The branch picked in Compare against (`other`, `origin/x`), when the
+   * Branch scope shows one: its comments go to that base's review.
+   */
+  pickedBase?: string;
+  /** What is shown, for the review's scope line: scope, base, repository. */
+  scopeMode?: "working" | "branch-main" | "last-step";
+  scopeBase?: string;
+  repoName?: string;
+  /** The repository shown, its branch, and the commits beyond the base. */
+  root?: string;
+  branch?: string;
+  commits?: number;
+  /** The working tree's untracked files. */
+  untracked?: number;
+  /** The Last step shown, as a review target. */
+  step?: import("../types").LastStepTarget;
+  /** Compare against: the branch picked ("": automatic) and the choices. */
+  baseBranch?: string;
+  baseBranches?: string[];
 };
 
 export type DiffSelectionMeta = {
   userInitiated?: boolean;
 };
+
+/** A file's reviewed chunks, as the tree shows them. */
+export type ReviewProgress = {
+  done: number;
+  total: number;
+  reviewed: boolean;
+};
+
+/** The working changes' groups, in the order the tree and the diff show. */
+const STATUS_GROUPS: readonly { kind: GitDiffKind; label: string }[] = [
+  { kind: "conflicted", label: "Conflicts" },
+  { kind: "staged", label: "Staged" },
+  { kind: "unstaged", label: "Changes" },
+  { kind: "untracked", label: "Untracked" },
+];
+
+/**
+ * The entries grouped by status, as `git status` does (the review in
+ * Changes): each group keeps the tree's order.
+ */
+export function orderByStatus(entries: GitDiffEntry[]): GitDiffEntry[] {
+  return STATUS_GROUPS.flatMap(({ kind }) =>
+    treeOrderedDiffEntries(
+      entries.filter((entry) => statusGroupOf(entry) === kind),
+    ),
+  ).concat(entries.filter((entry) => statusGroupOf(entry) === null));
+}
+
+/** The first status group an entry is listed in (a combined one's parts). */
+function statusGroupOf(entry: GitDiffEntry): GitDiffKind | null {
+  const kinds = (entry.parts ?? [entry]).map((part) => part.kind);
+  return STATUS_GROUPS.find(({ kind }) => kinds.includes(kind))?.kind ?? null;
+}
+
+/** The working entries one combined diff per file stands for. */
+const COMBINED_PART_KINDS: ReadonlySet<GitDiffKind> = new Set([
+  "staged",
+  "unstaged",
+  "untracked",
+]);
+
+/** The status entries of a list, a combined entry's parts in its place. */
+export function statusEntriesOf(entries: GitDiffEntry[]): GitDiffEntry[] {
+  return entries.flatMap((entry) => entry.parts ?? [entry]);
+}
+
+/**
+ * One entry per file for its staged, unstaged and untracked entries: its
+ * combined diff against HEAD (kind "combined", the review in Changes),
+ * which keeps the status entries as its `parts`. A conflict stays as is.
+ */
+export function combineWorkingEntries(entries: GitDiffEntry[]): GitDiffEntry[] {
+  const partsByPath = new Map<string, GitDiffEntry[]>();
+  const order: (GitDiffEntry | string)[] = [];
+  for (const entry of entries) {
+    if (!COMBINED_PART_KINDS.has(entry.kind)) {
+      order.push(entry);
+      continue;
+    }
+    const parts = partsByPath.get(entry.path);
+    if (parts) parts.push(entry);
+    else {
+      partsByPath.set(entry.path, [entry]);
+      order.push(entry.path);
+    }
+  }
+  return order.map((each) => {
+    if (typeof each !== "string") return each;
+    const parts = partsByPath.get(each)!;
+    const part = (kind: GitDiffKind) => parts.find((p) => p.kind === kind);
+    const staged = part("staged");
+    const working = part("untracked") ?? part("unstaged");
+    const only = parts.length === 1 ? parts[0] : undefined;
+    return {
+      path: each,
+      kind: "combined" as const,
+      status: part("untracked")
+        ? "untracked"
+        : working?.status === "deleted"
+          ? "deleted"
+          : (staged?.status ?? working?.status ?? "modified"),
+      ...(staged?.old_path || working?.old_path
+        ? { old_path: staged?.old_path ?? working?.old_path }
+        : {}),
+      // Each part counts its own diff: the sum is not the combined one's.
+      ...(only?.additions !== undefined ? { additions: only.additions } : {}),
+      ...(only?.deletions !== undefined ? { deletions: only.deletions } : {}),
+      ...(parts.some((p) => p.binary) ? { binary: true } : {}),
+      ...(parts.some((p) => p.generated) ? { generated: true } : {}),
+      ...((working ?? staged)?.file_size !== undefined
+        ? { file_size: (working ?? staged)!.file_size }
+        : {}),
+      ...((working ?? staged)?.mtime_ms !== undefined
+        ? { mtime_ms: (working ?? staged)!.mtime_ms }
+        : {}),
+      ...((working ?? staged)?.size !== undefined
+        ? { size: (working ?? staged)!.size }
+        : {}),
+      parts,
+    };
+  });
+}
+
+const combinedSummaries = new WeakMap<GitDiffSummary, GitDiffSummary>();
+
+/** A Working summary with one combined entry per file, the same each time. */
+export function combineWorkingSummary(summary: GitDiffSummary): GitDiffSummary {
+  let combined = combinedSummaries.get(summary);
+  if (!combined) {
+    combined = { ...summary, entries: combineWorkingEntries(summary.entries) };
+    combinedSummaries.set(summary, combined);
+  }
+  return combined;
+}
 
 export type DiffViewerPanelHandle = {
   highlightEntry: (entry: GitDiffEntry | null) => void;
@@ -89,20 +233,74 @@ export type DiffViewerPanelHandle = {
   selectEntry: (entry: GitDiffEntry) => void;
   selectWorkingEntry: (entry: GitDiffEntry) => void;
   selectWorkingEntries: (entries: GitDiffEntry[]) => void;
+  /** The changes read again, as the Refresh button does. */
+  refresh: () => void;
+  /** The scope shown (the review toggle picks the review's). */
+  showScope: (scope: "working" | "branch-main" | "last-step") => void;
+  /** The branch the Branch scope compares against ("": automatic). */
+  showBase: (branch: string) => void;
+  /** The paths the diff's search (the review cursor's) has hits in. */
+  markSearchMatches: (paths: readonly string[]) => void;
+  /** The files' reviewed chunks (the review in Changes), for the tree. */
+  markReviewProgress: (progress: ReadonlyMap<string, ReviewProgress>) => void;
+  /**
+   * The review's files with no change, listed in the tree's "Other
+   * files" group under the changed files, with their tick.
+   */
+  markOtherFiles: (files: readonly OtherReviewFile[]) => void;
+  /**
+   * A git action on a file of the working changes, as its menu does it
+   * (`:stage`, `gs`): confirmed when it destroys work. False, said, when
+   * the action does not apply there.
+   */
+  runFileAction: (action: GitFileAction, path: string) => boolean;
+};
+
+/** A file of the review with no change, as the tree lists it. */
+export type OtherReviewFile = {
+  path: string;
+  reviewed: boolean;
+  /** Its open threads. */
+  threads: number;
 };
 
 export type DiffViewerPanelProps = {
   ref?: Ref<DiffViewerPanelHandle>;
+  /** One of the review's Other files picked in the tree. */
+  onPickOtherFile?: (path: string) => void;
+  /** The working changes in status groups (Staged, Changes, Untracked). */
+  groupByStatus?: boolean;
+  /**
+   * Changes shows the review: every file's diff loads as it nears the
+   * viewport, also on an SSH connection (upstream loads only the picked
+   * file there).
+   */
+  review?: boolean;
   workspaceId?: string;
   resourceKey?: string;
+  /** Another repository of the workspace than its own, shown instead. */
+  repoRoot?: string;
+  /** Drawn above the scope switch (the phone's scope line). */
+  header?: ReactNode;
   onSelectionChange?: (
     selection: ActiveDiffSelection,
     meta?: DiffSelectionMeta,
   ) => void;
   onOpenFile?: (entry: GitDiffEntry) => void;
+  /**
+   * The review's view shown in Changes when it is not the scope's own
+   * files (a commit of the commit bar, a range opened by name): listed
+   * instead of the tree, a pick goes to that file.
+   */
+  viewFiles?: { label: string; entries: readonly GitDiffEntry[] } | null;
+  onPickViewFile?: (path: string) => void;
+  /** A scope picked (its switch, `:scope`, showScope). */
+  onScopeChange?: (scope: "working" | "branch-main" | "last-step") => void;
 };
 
 type DiffCache = {
+  /** The review's cache: bounded by the review's larger limits. */
+  review?: boolean;
   summary: GitDiffSummary | null;
   selected: GitDiffEntry | null;
   files: Record<string, GitDiffFile>;
@@ -146,6 +344,35 @@ const LONG_PRESS_MS = 550;
 const LONG_PRESS_MOVE_PX = 10;
 const MAX_CACHED_DIFF_FILES = 24;
 const MAX_CACHED_DIFF_BYTES = 8 * 1024 * 1024;
+// Enough for a whole review of a few hundred files: the review keeps every
+// file it has loaded, as its cursor, folds and counts read them.
+const MAX_REVIEW_CACHED_DIFF_FILES = 400;
+const MAX_REVIEW_CACHED_DIFF_BYTES = 16 * 1024 * 1024;
+/** Files the review loads past the nearby ones, in list order. */
+export const DIFF_PREFETCH_AHEAD = 16;
+
+/**
+ * The entries after the last of `nearby` in `entries`' order: at least
+ * `count`, to the end of a block of `count` (blocks start at 0), so that
+ * scrolling a file further asks for nothing new until the next block, and
+ * then for a whole block in one request.
+ */
+export function diffEntriesAhead(
+  entries: readonly GitDiffEntry[],
+  nearby: readonly GitDiffEntry[],
+  count: number,
+) {
+  const keys = new Set(nearby.map(diffEntryKey));
+  let last = -1;
+  entries.forEach((entry, index) => {
+    if (keys.has(diffEntryKey(entry))) last = index;
+  });
+  if (last < 0) return [];
+  const end = (Math.floor((last + 1) / count) + 2) * count;
+  return entries
+    .slice(last + 1, end)
+    .filter((entry) => !keys.has(diffEntryKey(entry)));
+}
 const MAX_DIFF_CACHE_CONTEXTS = 8;
 const MAX_TOTAL_CACHED_DIFF_BYTES = 24 * 1024 * 1024;
 const DIFF_SCOPE_KEY = "diffViewerScope";
@@ -166,9 +393,8 @@ export function comparisonResourceKey(
     : resourceKey;
 }
 
-export function comparisonBranchLabel(ref: string) {
-  return ref.replace(/^refs\/(heads|remotes)\//, "");
-}
+/** A branch compared against, as it is named: `main`, `origin/main`. */
+export const comparisonBranchLabel = refLabel;
 
 function diffScopeStorageKey(connectionId: string, resourceKey?: string) {
   return connectionStorageKey(
@@ -238,7 +464,14 @@ function setDiffCache(key: string, cache: DiffCache) {
 function boundedDiffFiles(
   files: Record<string, GitDiffFile>,
   selected: GitDiffEntry | null,
+  review = false,
 ) {
+  const maxFiles = review
+    ? MAX_REVIEW_CACHED_DIFF_FILES
+    : MAX_CACHED_DIFF_FILES;
+  const maxBytes = review
+    ? MAX_REVIEW_CACHED_DIFF_BYTES
+    : MAX_CACHED_DIFF_BYTES;
   const selectedKey = selected ? diffEntryKey(selected) : null;
   const keptNewestFirst: string[] = [];
   let cachedBytes = 0;
@@ -252,12 +485,9 @@ function boundedDiffFiles(
   for (let index = keys.length - 1; index >= 0; index -= 1) {
     const key = keys[index];
     if (key === selectedKey) continue;
-    if (keptNewestFirst.length >= MAX_CACHED_DIFF_FILES) break;
+    if (keptNewestFirst.length >= maxFiles) break;
     const fileBytes = estimatedDiffBytes(files[key]);
-    if (
-      keptNewestFirst.length > 0 &&
-      cachedBytes + fileBytes > MAX_CACHED_DIFF_BYTES
-    ) {
+    if (keptNewestFirst.length > 0 && cachedBytes + fileBytes > maxBytes) {
       continue;
     }
     keptNewestFirst.push(key);
@@ -279,7 +509,7 @@ export function beginDiffFileSelection(
   return {
     ...current,
     selected: entry,
-    files: boundedDiffFiles(current.files, entry),
+    files: boundedDiffFiles(current.files, entry, current.review),
     fileErrors,
     error: null,
   };
@@ -299,7 +529,11 @@ export function mergeResolvedDiffFile(
   return {
     ...current,
     selected,
-    files: boundedDiffFiles({ ...current.files, [key]: file }, selected),
+    files: boundedDiffFiles(
+      { ...current.files, [key]: file },
+      selected,
+      current.review,
+    ),
     fileErrors: Object.fromEntries(
       Object.entries(current.fileErrors).filter(
         ([errorKey]) => errorKey !== key,
@@ -555,7 +789,11 @@ function writeDiffCache(
     ...current,
     ...patch,
     selected,
-    files: boundedDiffFiles(patch.files ?? current.files, selected),
+    files: boundedDiffFiles(
+      patch.files ?? current.files,
+      selected,
+      patch.review ?? current.review,
+    ),
     fileErrors: patch.fileErrors
       ? { ...patch.fileErrors }
       : { ...current.fileErrors },
@@ -596,6 +834,10 @@ function requestDiffFile(
   priority = true,
   automatic = false,
   baseBranch?: string,
+  /** Another repository of the workspace than its own. */
+  root?: string,
+  /** Files asked together go as one git.diff_files request (the review). */
+  batched = false,
 ) {
   if (!client.isCurrent()) {
     return Promise.reject(new Error("connection changed during diff request"));
@@ -607,7 +849,7 @@ function requestDiffFile(
   }
   const requestKey = diffFileRequestKey(
     client,
-    workspaceId,
+    root ? `${workspaceId}\n${root}` : workspaceId,
     scope,
     entry,
     revision,
@@ -620,24 +862,66 @@ function requestDiffFile(
     if (priority) diffLoadQueue(client).prioritize(requestKey);
     return running;
   }
-  const task = diffLoadQueue(client).request(
-    () =>
-      client.call("git.diff_file", {
-        workspace_id: workspaceId,
-        mode: scope,
-        path: entry.path,
-        old_path: entry.old_path,
-        kind: entry.kind,
-        snapshot_id: snapshotId,
-        automatic,
-        ...(scope === "branch-main" && baseBranch
-          ? { base_branch: baseBranch }
-          : {}),
-      }) as Promise<GitDiffFile>,
-    () => client.isCurrent() && wanted(),
-    priority,
-    requestKey,
-  );
+  const params = {
+    workspace_id: workspaceId,
+    mode: scope,
+    snapshot_id: snapshotId,
+    automatic,
+    ...(scope === "branch-main" && baseBranch
+      ? { base_branch: baseBranch }
+      : {}),
+    ...(root ? { root } : {}),
+  };
+  const item = { path: entry.path, old_path: entry.old_path, kind: entry.kind };
+  // Files asked together go in one request (one SSH round trip on a remote
+  // checkout), several of them at once.
+  const queue = diffLoadQueue(client);
+  const wantedNow = () => client.isCurrent() && wanted();
+  const task = batched
+    ? queue.requestBatched<GitDiffFile>(
+        {
+          key: JSON.stringify([
+            workspaceId,
+            root ?? "",
+            scope,
+            snapshotId ?? "",
+            automatic,
+            params.base_branch ?? "",
+          ]),
+          item,
+          run: async (items) => {
+            if (items.length === 1)
+              return [
+                (await client.call("git.diff_file", {
+                  ...params,
+                  ...(items[0] as typeof item),
+                })) as GitDiffFile,
+              ];
+            const read = (await client.call("git.diff_files", {
+              ...params,
+              entries: items,
+            })) as { files?: Array<GitDiffFile | { error: string }> };
+            return items.map((_, index) => {
+              const file = read.files?.[index];
+              if (!file) return new Error("git.diff_files answered no file");
+              return "error" in file ? new Error(file.error) : file;
+            });
+          },
+        },
+        wantedNow,
+        priority,
+        requestKey,
+      )
+    : queue.request(
+        () =>
+          client.call("git.diff_file", {
+            ...params,
+            ...item,
+          }) as Promise<GitDiffFile>,
+        wantedNow,
+        priority,
+        requestKey,
+      );
   diffFileRequests.set(
     requestKey,
     task
@@ -705,6 +989,7 @@ export function prefetchDiffFilesInBatches(
           false,
           true,
           cached.summary?.base,
+          repoRootOf(resourceKey),
         );
         if (!client.isCurrent() || diffCacheRevision(key) !== revision) return;
         cacheDiffFile(
@@ -837,11 +1122,11 @@ export function prefetchDiffViewerWorkspace(
     const cacheKey = diffCacheKey(client, workspaceId, scope, resourceKey);
     let revision = diffCacheRevision(cacheKey);
     const cached = readDiffCache(client, workspaceId, scope, resourceKey);
-    const summary = await refreshGitDiffSummary(
-      client,
-      workspaceId,
-      scope,
-      resourceKey,
+    // As Changes shows Working (one combined entry per file): a warmup in
+    // the status entries' keys drew each file anew once the panel combined
+    // them, an open comment box with it.
+    const summary = combineWorkingSummary(
+      await refreshGitDiffSummary(client, workspaceId, scope, resourceKey),
     );
     if (!client.isCurrent() || diffCacheRevision(cacheKey) !== revision) return;
     const selected = resolveSelectedEntry(
@@ -932,27 +1217,39 @@ type DiffConfirmState = {
 };
 
 export function DiffViewerPanel({
+  groupByStatus = false,
+  review = false,
   workspaceId,
   resourceKey,
+  repoRoot,
+  header,
   onSelectionChange,
   onOpenFile,
+  onPickOtherFile,
+  viewFiles = null,
+  onPickViewFile,
+  onScopeChange,
   ref,
 }: DiffViewerPanelProps) {
   const workspaces = useStoreSelector((state) => state.workspaces);
-  const connectionClient = useConnectionClient();
+  const connectionClient = useLiveConnectionClient();
   const canReveal = useCanRevealInFileManager();
-  const continuousReview = useStoreSelector(
-    (state) =>
-      state.connections.find(
-        (item) => item.id === connectionClient.connectionId,
-      )?.type !== "ssh",
-  );
+  const continuousReview =
+    useStoreSelector(
+      (state) =>
+        state.connections.find(
+          (item) => item.id === connectionClient.connectionId,
+        )?.type !== "ssh",
+    ) || review;
   const focusedWorkspace = workspaces.find((w) => w.focused);
   const workspace = workspaceId
     ? workspaces.find((w) => w.workspace_id === workspaceId)
     : focusedWorkspace;
   const cacheWorkspaceId = workspace?.workspace_id;
-  const repositoryResourceKey = resourceKey ?? cacheWorkspaceId;
+  const repositoryResourceKey = repoResourceKey(
+    resourceKey ?? cacheWorkspaceId,
+    repoRoot,
+  );
   const preferenceKey = connectionStorageKey(
     connectionClient.connectionId,
     repositoryResourceKey ?? "focused",
@@ -960,13 +1257,34 @@ export function DiffViewerPanel({
   const [scopePreference, setScopePreference] = useState<{
     key: string;
     value: DiffScope;
+    /** Shown in place of the scope remembered, which stays remembered. */
+    instead?: true;
   } | null>(null);
   const diffScope =
     scopePreference?.key === preferenceKey
       ? scopePreference.value
       : loadDiffScope(connectionClient.connectionId, repositoryResourceKey);
+  const scopeChangeRef = useRef(onScopeChange);
+  scopeChangeRef.current = onScopeChange;
+  /**
+   * The review's Working scope remembered and shown again (a reload, the
+   * pane brought back) with nothing uncommitted: the branch's review shown
+   * instead when it has changes, Working staying the scope remembered.
+   * Settled by the first summaries read, or a scope picked.
+   */
+  const cleanWorking = useRef<{
+    key: string;
+    phase: "working" | "branch" | "done";
+    /** A summary read since: one kept from before is not taken. */
+    read: boolean;
+    revision: number;
+  } | null>(null);
   const setDiffScope = useCallback(
-    (value: DiffScope) => setScopePreference({ key: preferenceKey, value }),
+    (value: DiffScope) => {
+      if (cleanWorking.current) cleanWorking.current.phase = "done";
+      setScopePreference({ key: preferenceKey, value });
+      scopeChangeRef.current?.(value);
+    },
     [preferenceKey],
   );
   const [basePreference, setBasePreference] = useState<{
@@ -988,6 +1306,7 @@ export function DiffViewerPanel({
     diffScope === "branch-main"
       ? comparisonResourceKey(repositoryResourceKey, baseBranch)
       : repositoryResourceKey;
+  const setBaseBranchRef = useRef<(value: string) => void>(() => {});
   const setBaseBranch = (value: string) => {
     if (repositoryResourceKey)
       roamgateLocalStorage.setItem(
@@ -999,6 +1318,7 @@ export function DiffViewerPanel({
       );
     setBasePreference({ key: preferenceKey, value });
   };
+  setBaseBranchRef.current = setBaseBranch;
   const completionKey = lastStepCompletionKey(
     connectionClient.connectionId,
     cacheWorkspaceId,
@@ -1028,6 +1348,64 @@ export function DiffViewerPanel({
     repositoryResourceKey,
     baseBranch || undefined,
   );
+  if (cleanWorking.current?.key !== preferenceKey)
+    cleanWorking.current = {
+      key: preferenceKey,
+      phase:
+        review &&
+        diffScope === "working" &&
+        scopePreference?.key !== preferenceKey
+          ? "working"
+          : "done",
+      read: sharedSummaryState.loading,
+      revision: sharedSummaryState.revision,
+    };
+  useEffect(() => {
+    const check = cleanWorking.current;
+    if (!check || check.key !== preferenceKey || check.phase === "done") return;
+    const { summary, loading, error, revision } = sharedSummaryState;
+    if (check.phase === "working") {
+      if (diffScope !== "working") {
+        check.phase = "done";
+        return;
+      }
+      // Read now, not a summary kept from before (the tree may have changed).
+      if (loading || revision > check.revision) check.read = true;
+      if (loading || error || !summary || !check.read) return;
+      if (summary.entries.length) {
+        check.phase = "done";
+        return;
+      }
+      check.phase = "branch";
+      setScopePreference({
+        key: preferenceKey,
+        value: "branch-main",
+        instead: true,
+      });
+      return;
+    }
+    if (diffScope !== "branch-main") {
+      check.phase = "done";
+      return;
+    }
+    if (loading || (!summary && !error)) return;
+    check.phase = "done";
+    // Nothing on the branch either: Working, as remembered.
+    if (!summary?.entries.length) setScopePreference(null);
+  }, [diffScope, preferenceKey, sharedSummaryState]);
+  /**
+   * The review in Changes reads the working changes as one combined diff
+   * per file: the summary its diff and selection use. The tree keeps
+   * the status entries (each combined entry's parts).
+   */
+  const combineWorking = groupByStatus && diffScope === "working";
+  const shownSummary = useMemo(
+    () =>
+      combineWorking && sharedSummaryState.summary
+        ? combineWorkingSummary(sharedSummaryState.summary)
+        : sharedSummaryState.summary,
+    [combineWorking, sharedSummaryState.summary],
+  );
   const [cache, setCache] = useState<DiffCache>(() =>
     readDiffCache(
       connectionClient,
@@ -1042,6 +1420,18 @@ export function DiffViewerPanel({
     () => new Set([""]),
   );
   const [visibleEntryKey, setVisibleEntryKey] = useState<string | null>(null);
+  const [searchMatches, setSearchMatches] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const [reviewProgress, setReviewProgress] = useState<
+    ReadonlyMap<string, ReviewProgress>
+  >(() => new Map());
+  const [foldedGroups, setFoldedGroups] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const [otherFiles, setOtherFiles] = useState<readonly OtherReviewFile[]>(
+    () => [],
+  );
   const treeRef = useRef<HTMLDivElement>(null);
   const runtimeContextKey = diffRuntimeContextKey(
     connectionClient,
@@ -1057,6 +1447,7 @@ export function DiffViewerPanel({
   });
   const selectionRevisionRef = useRef(0);
   const nearbyEntryKeysRef = useRef(new Set<string>());
+  const answeredKeysRef = useRef(new Set<string>());
   const explicitEntryKeysRef = useRef(new Set<string>());
   const pendingFileKeysRef = useRef(new Map<string, number>());
   const [loadingKeys, setLoadingKeys] = useState<string[]>([]);
@@ -1111,7 +1502,7 @@ export function DiffViewerPanel({
         ...current,
         ...patch,
         selected,
-        files: boundedDiffFiles(patch.files ?? current.files, selected),
+        files: boundedDiffFiles(patch.files ?? current.files, selected, review),
         fileErrors: patch.fileErrors
           ? { ...patch.fileErrors }
           : { ...current.fileErrors },
@@ -1128,7 +1519,7 @@ export function DiffViewerPanel({
   };
 
   useEffect(() => {
-    const summary = sharedSummaryState.summary;
+    const summary = shownSummary;
     if (
       !workspace?.workspace_id ||
       !summary ||
@@ -1137,12 +1528,24 @@ export function DiffViewerPanel({
     ) {
       return;
     }
+    const preferred = preferredSummarySelectionRef.current ?? cache.selected;
     const selected = resolveSelectedEntry(
       connectionClient,
       workspace.workspace_id,
       diffScope,
       summary.entries,
-      preferredSummarySelectionRef.current ?? cache.selected,
+      // A status entry stands for its file's combined one, and back.
+      preferred &&
+        (summary.entries.find(
+          (entry) =>
+            entry.path === preferred.path &&
+            (entry.kind === preferred.kind ||
+              (entry.kind === "combined" &&
+                COMBINED_PART_KINDS.has(preferred.kind)) ||
+              (preferred.kind === "combined" &&
+                COMBINED_PART_KINDS.has(entry.kind))),
+        ) ??
+          preferred),
       cacheResourceKey,
     );
     preferredSummarySelectionRef.current = null;
@@ -1169,6 +1572,7 @@ export function DiffViewerPanel({
           ? boundedDiffFiles(
               { ...previousFilesRef.current.files, ...cache.files },
               selected,
+              review,
             )
           : {};
     }
@@ -1181,14 +1585,21 @@ export function DiffViewerPanel({
     });
     setExpandedDirs(expandedDirsForEntries(summary.entries));
     const pendingEntries = pendingWorkingEntriesRef.current;
-    if (diffScope === "working" && pendingEntries.length) {
+    // Switching to Working, the summary kept from before is read anew at
+    // once: the entries asked for wait for that one.
+    if (
+      diffScope === "working" &&
+      pendingEntries.length &&
+      previousFilesRef.current.context === runtimeContextKey
+    ) {
       pendingWorkingEntriesRef.current = [];
       const currentEntries = pendingEntries.flatMap((target) => {
         const match = summary.entries.find(
           (entry) =>
             entry.path === target.path &&
-            entry.kind === target.kind &&
-            entry.status === target.status,
+            ((entry.kind === target.kind && entry.status === target.status) ||
+              (entry.kind === "combined" &&
+                !!entry.parts?.some((part) => part.kind === target.kind))),
         );
         return match ? [match] : [];
       });
@@ -1199,8 +1610,48 @@ export function DiffViewerPanel({
     // The shared snapshot is the synchronization boundary; cache adoption is
     // intentionally driven only when that immutable snapshot changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sharedSummaryState.summary]);
+  }, [shownSummary]);
 
+  /**
+   * The scope a selection reports, whatever it carries: the one shown, with
+   * its base (or its step) the last known while a summary is read again (a
+   * reconnect). A selection without them was read as the Working scope for
+   * a moment, which swapped the review's content and its place under the
+   * reader.
+   */
+  const scopeKnownRef = useRef<{
+    key: string;
+    base?: string;
+    step?: LastStepTarget;
+  } | null>(null);
+  const scopeFields = useCallback(
+    (
+      summary: { base?: string; step?: LastStepTarget } | null | undefined,
+    ): Pick<
+      ActiveDiffSelection,
+      "scopeMode" | "pickedBase" | "scopeBase" | "step"
+    > => {
+      const key = `${preferenceKey}\n${diffScope}\n${baseBranch}`;
+      const known =
+        scopeKnownRef.current?.key === key ? scopeKnownRef.current : null;
+      if (diffScope === "last-step") {
+        const step = summary?.step ?? known?.step;
+        if (step) scopeKnownRef.current = { key, step };
+        return { scopeMode: diffScope, ...(step ? { step } : {}) };
+      }
+      if (diffScope !== "branch-main") return { scopeMode: diffScope };
+      const base = baseBranch || summary?.base || known?.base || "";
+      if (base) scopeKnownRef.current = { key, base };
+      return {
+        scopeMode: diffScope,
+        ...(baseBranch
+          ? { pickedBase: comparisonBranchLabel(baseBranch) }
+          : {}),
+        ...(base ? { scopeBase: comparisonBranchLabel(base) } : {}),
+      };
+    },
+    [baseBranch, diffScope, preferenceKey],
+  );
   const diffSelection = useCallback(
     (
       source: DiffCache = cache,
@@ -1216,6 +1667,7 @@ export function DiffViewerPanel({
           ),
           selectionRevision: selectionRevisionRef.current,
           loadingKeys: [],
+          ...scopeFields(null),
         };
       const fileErrors = patch.fileErrors ?? source.fileErrors;
       const freshFiles = patch.files ?? source.files;
@@ -1236,6 +1688,7 @@ export function DiffViewerPanel({
           ].filter(([key]) => entryKeys.has(key) && !fileErrors[key]),
         ),
         selected,
+        review,
       );
       if (source.summary === previousFilesRef.current.summary)
         previousFilesRef.current.files = Object.fromEntries(
@@ -1250,9 +1703,40 @@ export function DiffViewerPanel({
         ),
         selectionRevision: selectionRevisionRef.current,
         loadingKeys,
+        ...scopeFields(source.summary),
+        ...(source.summary?.repo_name
+          ? { repoName: source.summary.repo_name }
+          : {}),
+        ...(source.summary
+          ? {
+              root: source.summary.root,
+              untracked: source.summary.counts?.untracked ?? 0,
+              baseBranches: source.summary.base_branches ?? [],
+              ...(source.summary.branch
+                ? { branch: source.summary.branch }
+                : {}),
+              ...(diffScope === "last-step" && source.summary.step
+                ? { step: source.summary.step }
+                : {}),
+              ...(source.summary.commits !== undefined
+                ? { commits: source.summary.commits }
+                : {}),
+            }
+          : {}),
+        baseBranch,
       };
     },
-    [cache, fileLoadingKey, loadingKeys, runtimeContextKey, summaryLoading],
+    [
+      baseBranch,
+      cache,
+      diffScope,
+      fileLoadingKey,
+      loadingKeys,
+      review,
+      runtimeContextKey,
+      scopeFields,
+      summaryLoading,
+    ],
   );
 
   useEffect(() => {
@@ -1345,11 +1829,19 @@ export function DiffViewerPanel({
   }, [cacheWorkspaceId, completionKey, completionRevision]);
 
   const loadFile = async (
-    entry: GitDiffEntry,
+    asked: GitDiffEntry,
     meta: DiffSelectionMeta = {},
     select = true,
   ) => {
     if (!workspace?.workspace_id || !connectionClient.isCurrent()) return;
+    // A status entry (a tree row, a goTo) shows its file's combined diff.
+    const entry =
+      cache.summary?.entries.find(
+        (each) =>
+          each.kind === "combined" &&
+          each.path === asked.path &&
+          COMBINED_PART_KINDS.has(asked.kind),
+      ) ?? asked;
     const workspaceId = workspace.workspace_id;
     const scope = diffScope;
     const key = diffEntryKey(entry);
@@ -1370,11 +1862,14 @@ export function DiffViewerPanel({
       (selectedEntryKeyRef.current === key ||
         nearbyEntryKeysRef.current.has(key) ||
         selectedBatchEntryKeysRef.current.has(key));
+    // The review's answers, until the next render shows them in `cache`.
+    const answered = `${cacheKey}\n${revision}\n${key}`;
     if (
       !select &&
       (pendingFileKeysRef.current.has(key) ||
         cache.files[key] ||
-        cache.fileErrors[key])
+        cache.fileErrors[key] ||
+        answeredKeysRef.current.has(answered))
     )
       return;
     const automatic =
@@ -1383,7 +1878,7 @@ export function DiffViewerPanel({
       if (meta.userInitiated) setVisibleEntryKey(null);
       selectedEntryKeyRef.current = key;
       setCache((current) => {
-        const next = beginDiffFileSelection(current, entry);
+        const next = beginDiffFileSelection({ ...current, review }, entry);
         writeDiffCache(
           connectionClient,
           cacheWorkspaceId,
@@ -1444,6 +1939,8 @@ export function DiffViewerPanel({
         select,
         automatic,
         cache.summary?.base,
+        repoRootOf(repositoryResourceKey),
+        review,
       );
       if (
         !isCurrentContext(workspaceId, scope) ||
@@ -1451,9 +1948,10 @@ export function DiffViewerPanel({
       ) {
         return;
       }
+      if (review) answeredKeysRef.current.add(answered);
       setCache((current) => {
         if (diffCacheRevision(cacheKey) !== revision) return current;
-        const next = mergeResolvedDiffFile(current, entry, file);
+        const next = mergeResolvedDiffFile({ ...current, review }, entry, file);
         writeDiffCache(
           connectionClient,
           cacheWorkspaceId,
@@ -1472,7 +1970,11 @@ export function DiffViewerPanel({
           diffSelection(cache, {
             entry,
             file,
-            files: boundedDiffFiles({ ...cache.files, [key]: file }, entry),
+            files: boundedDiffFiles(
+              { ...cache.files, [key]: file },
+              entry,
+              review,
+            ),
             fileErrors: Object.fromEntries(
               Object.entries(cache.fileErrors).filter(
                 ([errorKey]) => errorKey !== key,
@@ -1534,17 +2036,31 @@ export function DiffViewerPanel({
   };
 
   const loadFileRef = useRef(loadFile);
+  const refreshRef = useRef(() => {});
   useLayoutEffect(() => {
     loadFileRef.current = loadFile;
+    refreshRef.current = () => void loadSummary(cache.selected, true);
   });
   const loadNearbyEntriesRef = useRef<(entries: GitDiffEntry[]) => void>(
     () => {},
   );
   loadNearbyEntriesRef.current = (entries) => {
-    nearbyEntryKeysRef.current = new Set(entries.map(diffEntryKey));
+    const summaryEntries = cache.summary?.entries ?? [];
+    // The review reads ahead: the files after the nearby ones load too, so
+    // scrolling meets them drawn.
+    const ahead = review
+      ? diffEntriesAhead(summaryEntries, entries, DIFF_PREFETCH_AHEAD)
+      : [];
+    // The review keeps wanting what it asked for (until the context
+    // changes): a file scrolled past while queued is not dropped and asked
+    // again.
+    nearbyEntryKeysRef.current = new Set([
+      ...(review ? nearbyEntryKeysRef.current : []),
+      ...[...entries, ...ahead].map(diffEntryKey),
+    ]);
     if (!continuousReview || !cache.summary) return;
-    for (const entry of entries.slice(0, 12)) {
-      const current = cache.summary.entries.find(
+    for (const entry of [...entries.slice(0, 12), ...ahead]) {
+      const current = summaryEntries.find(
         (candidate) => diffEntryKey(candidate) === diffEntryKey(entry),
       );
       if (
@@ -1586,6 +2102,44 @@ export function DiffViewerPanel({
       },
       selectWorkingEntry: (target) => selectWorkingEntries([target]),
       selectWorkingEntries,
+      refresh: () => refreshRef.current(),
+      showScope: (scope) => setDiffScope(scope),
+      showBase: (branch) => setBaseBranchRef.current(branch),
+      runFileAction: (action, path) => runFileActionRef.current(action, path),
+      markOtherFiles: (files) =>
+        setOtherFiles((current) =>
+          current.length === files.length &&
+          files.every(
+            (each, at) =>
+              current[at]?.path === each.path &&
+              current[at]?.reviewed === each.reviewed &&
+              current[at]?.threads === each.threads,
+          )
+            ? current
+            : files,
+        ),
+      markReviewProgress: (progress) =>
+        setReviewProgress((current) =>
+          current.size === progress.size &&
+          [...progress].every(([path, each]) => {
+            const was = current.get(path);
+            return (
+              was &&
+              was.done === each.done &&
+              was.total === each.total &&
+              was.reviewed === each.reviewed
+            );
+          })
+            ? current
+            : new Map(progress),
+        ),
+      markSearchMatches: (paths) =>
+        setSearchMatches((current) =>
+          current.size === paths.length &&
+          paths.every((path) => current.has(path))
+            ? current
+            : new Set(paths),
+        ),
     };
   }, [setDiffScope]);
 
@@ -1596,12 +2150,20 @@ export function DiffViewerPanel({
     ? cache.files[selectedDiffEntryKey]
     : undefined;
 
+  const scopeInstead =
+    scopePreference?.key === preferenceKey && !!scopePreference.instead;
   useEffect(() => {
+    if (scopeInstead) return;
     roamgateLocalStorage.setItem(
       diffScopeStorageKey(connectionClient.connectionId, repositoryResourceKey),
       diffScope,
     );
-  }, [repositoryResourceKey, connectionClient.connectionId, diffScope]);
+  }, [
+    repositoryResourceKey,
+    connectionClient.connectionId,
+    diffScope,
+    scopeInstead,
+  ]);
 
   useEffect(() => {
     const cached = readDiffCache(
@@ -1616,6 +2178,7 @@ export function DiffViewerPanel({
       files: {},
     };
     nearbyEntryKeysRef.current.clear();
+    answeredKeysRef.current.clear();
     explicitEntryKeysRef.current.clear();
     pendingFileKeysRef.current = new Map();
     setLoadingKeys([]);
@@ -1644,6 +2207,7 @@ export function DiffViewerPanel({
       files: cached.files,
       fileErrors: cached.fileErrors,
       summaryLoading: false,
+      ...scopeFields(cached.summary),
     });
     void loadSummary(preferredWorkingEntry ?? cached.selected);
     // Reopen against a fresh workspace snapshot.
@@ -1696,13 +2260,32 @@ export function DiffViewerPanel({
       ?.querySelector<HTMLElement>(".diff-tree-file.is-selected")
       ?.scrollIntoView({ block: "nearest" });
   }, [expandedDirs, selectedKey, visibleEntryKey]);
-  const tree = useMemo(
-    () => buildDiffTree(cache.summary?.entries ?? []),
+  /** The status entries (a combined entry's parts): the tree's rows. */
+  const statusEntries = useMemo(
+    () => statusEntriesOf(cache.summary?.entries ?? []),
     [cache.summary?.entries],
   );
+  /** A row's entry as the diff shows it: its combined entry's key. */
+  const shownKeyOf = (entry: GitDiffEntry) =>
+    combineWorking && COMBINED_PART_KINDS.has(entry.kind)
+      ? `combined:${entry.path}`
+      : diffEntryKey(entry);
+  const tree = useMemo(() => buildDiffTree(statusEntries), [statusEntries]);
+  const groupTrees = useMemo(
+    () =>
+      groupByStatus && diffScope === "working"
+        ? STATUS_GROUPS.map(({ kind, label }) => {
+            const entries = statusEntries.filter(
+              (entry) => entry.kind === kind,
+            );
+            return { kind, label, entries, tree: buildDiffTree(entries) };
+          }).filter((group) => group.entries.length > 0)
+        : null,
+    [statusEntries, diffScope, groupByStatus],
+  );
   const workingCounts = useMemo(
-    () => countWorkingEntries(cache.summary?.entries ?? []),
-    [cache.summary?.entries],
+    () => countWorkingEntries(statusEntries),
+    [statusEntries],
   );
 
   const clearLongPressTimer = () => {
@@ -1820,6 +2403,7 @@ export function DiffViewerPanel({
           actionWorkspaceId,
           item.action,
           targets,
+          repoRoot,
         );
         // A failed batch can still have changed earlier files.
       } else {
@@ -1827,6 +2411,7 @@ export function DiffViewerPanel({
           actionWorkspaceId,
           item.action,
           targets[0],
+          repoRoot,
         );
         if (!result) return;
       }
@@ -1842,6 +2427,34 @@ export function DiffViewerPanel({
       }
     }
     void execute();
+  };
+
+  const runFileActionRef = useRef<
+    (action: GitFileAction, path: string) => boolean
+  >(() => false);
+  runFileActionRef.current = (action, path) => {
+    const say = (message: string) =>
+      store.notify({ kind: "info", message, autoDismissMs: 3000 });
+    if (diffScope !== "working") {
+      say("Git actions apply to the working changes.");
+      return false;
+    }
+    if (repoRoot) {
+      say(
+        "Not in another repository: stage and discard act on the checkout's files.",
+      );
+      return false;
+    }
+    const entries = statusEntries.filter((entry) => entry.path === path);
+    const item = buildGitFileMenuItems(entries).find(
+      (each) => each.action === action,
+    );
+    if (!item) {
+      say(`${gitFileActionLabel(action)}: nothing to do for ${path}.`);
+      return false;
+    }
+    runGitFileMenuAction(item, { x: 0, y: 0, path, entries });
+    return true;
   };
 
   const runGitRepoMenuAction = (item: GitRepoMenuItem) => {
@@ -1875,7 +2488,11 @@ export function DiffViewerPanel({
     });
   };
 
-  const renderTreeNode = (node: DiffTreeNode, depth: number): ReactNode[] => {
+  const renderTreeNode = (
+    node: DiffTreeNode,
+    depth: number,
+    group = "",
+  ): ReactNode[] => {
     const items: ReactNode[] = [];
     const children = sortDiffTreeChildren(node.children.values());
 
@@ -1890,7 +2507,7 @@ export function DiffViewerPanel({
             style={{
               paddingLeft: DIFF_TREE_BASE_INDENT + depth * DIFF_TREE_INDENT,
             }}
-            key={child.path}
+            key={`${group}${child.path}`}
             onClick={() => {
               if (longPressTriggeredRef.current) {
                 longPressTriggeredRef.current = false;
@@ -1951,13 +2568,13 @@ export function DiffViewerPanel({
             <span className="diff-tree-name">{child.name}</span>
           </button>,
         );
-        if (open) items.push(...renderTreeNode(child, depth + 1));
+        if (open) items.push(...renderTreeNode(child, depth + 1, group));
         continue;
       }
 
       const primary = child.entries[0];
       const selected = child.entries.some(
-        (entry) => diffEntryKey(entry) === selectedKey,
+        (entry) => shownKeyOf(entry) === selectedKey,
       );
       const stats = diffStatsForEntries(child.entries);
       const statusCodes = Array.from(
@@ -1966,8 +2583,8 @@ export function DiffViewerPanel({
       items.push(
         <button
           type="button"
-          key={child.path}
-          className={`diff-tree-row diff-tree-file ${selected ? "is-selected" : ""}`}
+          key={`${group}${child.path}`}
+          className={`diff-tree-row diff-tree-file ${selected ? "is-selected" : ""} ${searchMatches.has(child.path) ? "is-search-hit" : ""}`}
           aria-current={selected ? "true" : undefined}
           style={{
             paddingLeft: DIFF_TREE_BASE_INDENT + depth * DIFF_TREE_INDENT,
@@ -2005,7 +2622,13 @@ export function DiffViewerPanel({
         >
           <span className="diff-tree-twisty" />
           <File size={15} />
-          <span className="diff-tree-name">{child.name}</span>
+          <span className="diff-tree-name">
+            {searchMatches.has(child.path) ? (
+              <mark>{child.name}</mark>
+            ) : (
+              child.name
+            )}
+          </span>
           <span className="diff-tree-badges">
             {statusCodes.map((code) => (
               <span
@@ -2019,6 +2642,20 @@ export function DiffViewerPanel({
               </span>
             ))}
           </span>
+          {reviewProgress.get(child.path) ? (
+            <span
+              className={`diff-tree-progress ${reviewProgress.get(child.path)!.reviewed ? "is-reviewed" : ""}`}
+              title={
+                reviewProgress.get(child.path)!.reviewed
+                  ? "Reviewed"
+                  : "Chunks reviewed"
+              }
+            >
+              {reviewProgress.get(child.path)!.reviewed ? "✓ " : ""}
+              {reviewProgress.get(child.path)!.done}/
+              {reviewProgress.get(child.path)!.total}
+            </span>
+          ) : null}
           {stats.hasStats ? (
             <span className="diff-tree-stats" aria-label="Line changes">
               <span className="diff-stat-add">+{stats.additions}</span>
@@ -2041,9 +2678,91 @@ export function DiffViewerPanel({
       ...(baseBranch ? [baseBranch] : []),
     ]),
   ];
+  /*
+   * Changes' `:` commands in the inspector's prompt, each its toolbar's:
+   * the scope switch, Refresh, and the branch compared against.
+   */
+  const scopes: readonly (readonly [string, DiffScope, string])[] = [
+    ["working", "working", "the working tree (Working tree)"],
+    ["branch", "branch-main", `the branch, ${comparisonLabel.toLowerCase()}`],
+    ["last", "last-step", "the agent's last step (Last step)"],
+  ];
+  useInspectorCommands(
+    workspace
+      ? {
+          commands: [
+            {
+              name: "scope",
+              description:
+                "the changes shown: working, branch or last (the scope switch)",
+              complete: () => scopes.map(([word, , note]) => [word, note]),
+              run: (argument) => {
+                const word = argument.toLowerCase();
+                const scope = scopes.find(
+                  ([name]) => word && name.startsWith(word),
+                );
+                if (scope) {
+                  setDiffScope(scope[1]);
+                  return;
+                }
+                store.notify({
+                  kind: "info",
+                  message: `:scope working | branch | last${
+                    argument ? `, not ${argument}` : ""
+                  }`,
+                  autoDismissMs: 2500,
+                });
+              },
+            },
+            ...(summaryLoading
+              ? []
+              : [
+                  {
+                    name: "reload",
+                    aliases: ["e", "edit", "refresh"],
+                    description: "refresh the changes (the Refresh button)",
+                    run: () => void loadSummary(cache.selected, true),
+                  },
+                ]),
+            ...(diffScope === "branch-main"
+              ? [
+                  {
+                    name: "base",
+                    description:
+                      "the branch compared against, or automatic (Compare against)",
+                    complete: () => [
+                      ["auto", "the automatic one"] as const,
+                      ...baseBranches.map(
+                        (branch) =>
+                          [branch, comparisonBranchLabel(branch)] as const,
+                      ),
+                    ],
+                    run: (argument: string) => {
+                      if (!argument || argument === "auto") {
+                        setBaseBranch("");
+                        return;
+                      }
+                      if (baseBranches.includes(argument)) {
+                        setBaseBranch(argument);
+                        return;
+                      }
+                      store.notify({
+                        kind: "info",
+                        message: `Not a branch to compare against: ${argument}`,
+                        autoDismissMs: 2500,
+                      });
+                    },
+                  },
+                ]
+              : []),
+          ],
+        }
+      : null,
+  );
 
   return (
     <aside className="diff-viewer-side" aria-label="Diff Viewer">
+      {header ? <div className="diff-panel-header">{header}</div> : null}
       <div className="diff-panel-toolbar">
         <div className="diff-scope-toggle" aria-label="Diff scope">
           <button
@@ -2144,17 +2863,88 @@ export function DiffViewerPanel({
         <p className="modal-error">No workspace is focused.</p>
       ) : null}
 
-      {cache.error ? <p className="modal-error">{cache.error}</p> : null}
+      {/* A review's own files listed (a commit, a review from elsewhere):
+          the scope's read, failed or not, is not what is shown. */}
+      {cache.error && !viewFiles ? (
+        !repoRoot && /not a git repository/i.test(cache.error) ? (
+          // A workspace's folder holding repositories without being one.
+          <p className="modal-error" title={cache.error}>
+            This workspace's folder is not a Git repository: pick one of its
+            repositories in the line above (p).
+          </p>
+        ) : (
+          <p className="modal-error">{cache.error}</p>
+        )
+      ) : null}
 
       <div
         ref={treeRef}
         className="diff-list diff-tree"
         aria-label="Changed files"
       >
-        {summaryLoading && !cache.summary ? (
+        {viewFiles ? (
+          <div className="diff-tree-group diff-tree-view">
+            <div className="diff-tree-row diff-tree-group-head">
+              <span className="diff-tree-name" title={viewFiles.label}>
+                {viewFiles.label}
+              </span>
+              <span className="diff-tree-count">
+                {viewFiles.entries.length}
+              </span>
+            </div>
+            {viewFiles.entries.map((entry) => (
+              <button
+                type="button"
+                key={`view:${entry.path}`}
+                className="diff-tree-row diff-tree-file"
+                data-view-file={entry.path}
+                style={{ paddingLeft: DIFF_TREE_BASE_INDENT }}
+                title={entry.path}
+                onClick={() => onPickViewFile?.(entry.path)}
+              >
+                <span className="diff-tree-twisty" />
+                <FileText size={15} />
+                <span className="diff-tree-name">{entry.path}</span>
+              </button>
+            ))}
+          </div>
+        ) : summaryLoading && !cache.summary ? (
           <DiffSkeleton />
         ) : cache.summary?.entries.length ? (
-          renderTreeNode(tree, 0)
+          groupTrees ? (
+            groupTrees.map(({ kind, label, entries, tree: groupTree }) => (
+              <div className="diff-tree-group" key={kind}>
+                <button
+                  type="button"
+                  className="diff-tree-row diff-tree-group-head"
+                  aria-expanded={!foldedGroups.has(kind)}
+                  onClick={() =>
+                    setFoldedGroups((current) => {
+                      const next = new Set(current);
+                      if (next.has(kind)) next.delete(kind);
+                      else next.add(kind);
+                      return next;
+                    })
+                  }
+                >
+                  <span className="diff-tree-twisty">
+                    {foldedGroups.has(kind) ? (
+                      <ChevronRight size={13} />
+                    ) : (
+                      <ChevronDown size={13} />
+                    )}
+                  </span>
+                  <span className="diff-tree-name">{label}</span>
+                  <span className="diff-tree-count">{entries.length}</span>
+                </button>
+                {foldedGroups.has(kind)
+                  ? null
+                  : renderTreeNode(groupTree, 0, `${kind}:`)}
+              </div>
+            ))
+          ) : (
+            renderTreeNode(tree, 0)
+          )
         ) : (
           <div className="diff-empty">
             <FileDiff size={18} />
@@ -2169,6 +2959,73 @@ export function DiffViewerPanel({
             </span>
           </div>
         )}
+        {cache.summary?.omitted ? (
+          <div className="diff-truncated diff-omitted" role="note">
+            {cache.summary.omitted.toLocaleString()} more files not listed: too
+            many changes to show
+          </div>
+        ) : null}
+        {groupByStatus && otherFiles.length ? (
+          <div className="diff-tree-group diff-tree-other" key="other">
+            <button
+              type="button"
+              className="diff-tree-row diff-tree-group-head"
+              aria-expanded={!foldedGroups.has("other")}
+              title="Files with no change, commented on or marked reviewed"
+              onClick={() =>
+                setFoldedGroups((current) => {
+                  const next = new Set(current);
+                  if (next.has("other")) next.delete("other");
+                  else next.add("other");
+                  return next;
+                })
+              }
+            >
+              <span className="diff-tree-twisty">
+                {foldedGroups.has("other") ? (
+                  <ChevronRight size={13} />
+                ) : (
+                  <ChevronDown size={13} />
+                )}
+              </span>
+              <span className="diff-tree-name">Other files</span>
+              <span className="diff-tree-count">{otherFiles.length}</span>
+            </button>
+            {foldedGroups.has("other")
+              ? null
+              : otherFiles.map((other) => (
+                  <button
+                    type="button"
+                    key={`other:${other.path}`}
+                    className="diff-tree-row diff-tree-file diff-tree-other-file"
+                    data-other-file={other.path}
+                    style={{ paddingLeft: DIFF_TREE_BASE_INDENT }}
+                    title={other.path}
+                    onClick={() => onPickOtherFile?.(other.path)}
+                  >
+                    <span className="diff-tree-twisty" />
+                    <FileText size={15} />
+                    <span className="diff-tree-name">{other.path}</span>
+                    {other.threads ? (
+                      <span
+                        className="diff-tree-threads"
+                        title={`${other.threads} open thread${other.threads === 1 ? "" : "s"}`}
+                      >
+                        {other.threads}
+                      </span>
+                    ) : null}
+                    {other.reviewed ? (
+                      <span
+                        className="diff-tree-progress is-reviewed"
+                        title="Reviewed"
+                      >
+                        {"\u2713"}
+                      </span>
+                    ) : null}
+                  </button>
+                ))}
+          </div>
+        ) : null}
       </div>
       {fileLoadingKey ? (
         <div className="diff-loading-inline">Loading diff...</div>
@@ -2251,7 +3108,12 @@ export function DiffViewerPanel({
                 action: () => runGitRepoMenuAction(item),
               })),
             },
-          ].filter((group) => group.items.length > 0)}
+          ]
+            // Another repository than the workspace's checkout: git acts on
+            // the checkout only, so its actions are not offered here.
+            .filter((group) => !repoRoot || group.label !== "Git")
+            .filter((group) => !repoRoot || group.label !== "Repository")
+            .filter((group) => group.items.length > 0)}
           onClose={() => setContextMenu(null)}
         />
       ) : null}

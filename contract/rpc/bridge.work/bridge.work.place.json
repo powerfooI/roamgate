@@ -1,0 +1,32 @@
+{
+  "method": "bridge.work.place",
+  "family": "bridge.work",
+  "scope": "bridge",
+  "handler": "crates/roamgate-work/src/rpc.rs",
+  "params": {
+    "type": "object",
+    "required": ["connectionId"],
+    "properties": {
+      "connectionId": { "type": "string" },
+      "workspaceId": { "type": "string" },
+      "paneId": { "type": "string" }
+    }
+  },
+  "reply": {
+    "type": "object",
+    "required": ["project", "new"],
+    "properties": {
+      "project": {
+        "anyOf": [
+          {
+            "$ref": "../../schemas/shared/work.schema.json#/$defs/WorkProject"
+          },
+          { "type": "null" }
+        ]
+      },
+      "new": { "type": "boolean" }
+    },
+    "additionalProperties": false
+  },
+  "status": "typed"
+}

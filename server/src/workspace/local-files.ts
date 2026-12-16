@@ -12,6 +12,7 @@ import { DOWNLOAD_TIMEOUT_MS, LIST_LIMIT } from "./file-constants";
 import {
   assertInsideRoot,
   entrySort,
+  missingFileMessage,
   relativeExplorerPath,
   relativePreviewPath,
 } from "./file-paths";
@@ -21,6 +22,7 @@ import type {
   FileExplorerEntry,
   FileListResult,
   FilePreviewResult,
+  FileStatResult,
   FileUploadResult,
 } from "./file-types";
 import { runBinaryProcessWithTimeout } from "./process";
@@ -98,7 +100,10 @@ export async function readLocalFile(
   const requestedAbsolute = isAbsolute(requestedPath);
   const targetReal = await realpath(
     requestedAbsolute ? requestedPath : resolve(rootReal, requestedPath),
-  );
+  ).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT" && error.code !== "ENOTDIR") throw error;
+    throw new Error(missingFileMessage(requestedPath, rootReal));
+  });
   if (!requestedAbsolute) assertInsideRoot(rootReal, targetReal);
   const info = await stat(targetReal);
   const displayPath = requestedAbsolute
@@ -138,6 +143,26 @@ export async function readLocalFile(
   };
 }
 
+/**
+ * What the Files preview checks to tell a file changed on disk since it
+ * was shown: its size and modification time, nothing read.
+ */
+export async function statLocalFile(
+  rootPath: string,
+  requestedPath: string,
+): Promise<FileStatResult> {
+  const rootReal = await realpath(rootPath);
+  const requestedAbsolute = isAbsolute(requestedPath);
+  const targetReal = await realpath(
+    requestedAbsolute ? requestedPath : resolve(rootReal, requestedPath),
+  );
+  if (!requestedAbsolute) assertInsideRoot(rootReal, targetReal);
+  const info = await stat(targetReal);
+  return info.isDirectory()
+    ? { type: "directory", size: 0, mtime_ms: info.mtimeMs }
+    : { type: "file", size: info.size, mtime_ms: info.mtimeMs };
+}
+
 export async function downloadLocalFile(
   rootPath: string,
   requestedPath: string,
@@ -147,7 +172,10 @@ export async function downloadLocalFile(
   const requestedAbsolute = isAbsolute(requestedPath);
   const targetReal = await realpath(
     requestedAbsolute ? requestedPath : resolve(rootReal, requestedPath),
-  );
+  ).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT" && error.code !== "ENOTDIR") throw error;
+    throw new Error(missingFileMessage(requestedPath, rootReal));
+  });
   if (!requestedAbsolute) assertInsideRoot(rootReal, targetReal);
   const info = await stat(targetReal);
   const displayPath = requestedAbsolute

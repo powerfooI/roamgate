@@ -1,0 +1,38 @@
+{
+  "method": "settings.workspace_auto_sync.update_key",
+  "family": "settings",
+  "scope": "connection",
+  "handler": "server/src/bridge/settings-rpc.ts",
+  "params": {
+    "type": "object",
+    "properties": {
+      "enabled": {
+        "type": "boolean"
+      },
+      "key": {
+        "type": "string"
+      }
+    },
+    "required": ["enabled", "key"]
+  },
+  "reply": {
+    "type": "object",
+    "properties": {
+      "checkout_path": {
+        "type": "string"
+      },
+      "enabled": {
+        "type": "boolean"
+      },
+      "interval_minutes": {
+        "type": "number"
+      },
+      "key": {
+        "type": "string"
+      }
+    },
+    "required": ["checkout_path", "enabled", "interval_minutes", "key"]
+  },
+  "status": "typed",
+  "x-typed-from": "parity recordings"
+}

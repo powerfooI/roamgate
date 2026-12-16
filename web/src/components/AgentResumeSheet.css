@@ -1,0 +1,18 @@
+/* /resume in a conversation-mode chat: AgentModelSheet's sheet, with each
+   session's time, size and id under its title. */
+.agent-resume-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.agent-resume-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.agent-resume-meta code {
+  font-size: 11px;
+}

@@ -1,0 +1,53 @@
+{
+  "method": "settings.trusted_folders.remove",
+  "family": "settings",
+  "scope": "connection",
+  "handler": "crates/roamgate/src/families/trust.rs",
+  "params": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "additionalProperties": false,
+    "required": ["path"]
+  },
+  "reply": {
+    "type": "object",
+    "properties": {
+      "folders": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "from": {
+              "enum": ["claude", "codex", "agy", "pi", "roamgate"]
+            },
+            "added_at": {
+              "type": "integer"
+            }
+          },
+          "additionalProperties": false,
+          "required": ["path", "from", "added_at"]
+        }
+      },
+      "pending_removal": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "error": {
+        "type": "string"
+      }
+    },
+    "additionalProperties": false,
+    "required": ["folders", "pending_removal"]
+  },
+  "status": "typed"
+}

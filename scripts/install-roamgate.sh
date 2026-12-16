@@ -6,6 +6,10 @@ github_repository="powerfooI/roamgate"
 custom_release_base="${ROAMGATE_RELEASE_BASE_URL-${HERDR_GUI_RELEASE_BASE_URL:-}}"
 install_dir="${ROAMGATE_INSTALL_DIR-${HERDR_GUI_INSTALL_DIR:-$HOME/.local/bin}}"
 requested_version="${ROAMGATE_VERSION-${HERDR_GUI_VERSION:-}}"
+# Herdr, the terminal server Roamgate runs on: set up unless skipped, as a
+# user service unless ROAMGATE_HERDR_SERVICE=0 (then in the background).
+skip_herdr="${ROAMGATE_SKIP_HERDR:-}"
+herdr_service="${ROAMGATE_HERDR_SERVICE:-1}"
 
 fail() {
   printf 'Roamgate installer: %s\n' "$*" >&2
@@ -14,7 +18,7 @@ fail() {
 
 [ -n "$install_dir" ] || fail "install directory must not be empty"
 
-for command in curl tar install uname awk cat mktemp; do
+for command in curl tar install uname awk cat mktemp grep; do
   command -v "$command" >/dev/null 2>&1 ||
     fail "required command not found: $command"
 done
@@ -26,21 +30,53 @@ else
   fail "required command not found: shasum or sha256sum"
 fi
 
-case "$(uname -s):$(uname -m)" in
-Darwin:arm64 | Darwin:aarch64)
+# musl or glibc: what ldd says it is, else whether musl's loader is the
+# only one there.
+linux_libc() {
+  if command -v ldd >/dev/null 2>&1; then
+    case "$(ldd --version 2>&1 || true)" in
+    *musl*)
+      echo musl
+      return
+      ;;
+    *GLIBC* | *GNU* | *glibc*)
+      echo glibc
+      return
+      ;;
+    esac
+  fi
+  for loader in /lib/ld-musl-*.so.1; do
+    if [ -e "$loader" ]; then
+      echo musl
+      return
+    fi
+  done
+  echo glibc
+}
+
+libc=""
+case "$(uname -s)" in
+Linux) libc="$(linux_libc)" ;;
+esac
+
+case "$(uname -s):$(uname -m):$libc" in
+Darwin:arm64:* | Darwin:aarch64:*)
   platform="darwin-arm64"
   ;;
-Darwin:x86_64 | Darwin:amd64)
+Darwin:x86_64:* | Darwin:amd64:*)
   platform="darwin-x64"
   ;;
-Linux:x86_64 | Linux:amd64)
+Linux:x86_64:glibc | Linux:amd64:glibc)
   platform="linux-x64"
   ;;
-Linux:arm64 | Linux:aarch64)
+Linux:x86_64:musl | Linux:amd64:musl)
+  platform="linux-x64-musl"
+  ;;
+Linux:arm64:glibc | Linux:aarch64:glibc)
   platform="linux-arm64"
   ;;
 *)
-  fail "unsupported platform: $(uname -s) $(uname -m)"
+  fail "unsupported platform: $(uname -s) $(uname -m)${libc:+ ($libc)}"
   ;;
 esac
 
@@ -94,13 +130,20 @@ esac
 package_dir="roamgate-${platform}"
 mkdir -p "$install_dir"
 target="$install_dir/roamgate"
-if { [ -e "$target" ] || [ -L "$target" ]; } &&
-  { [ ! -f "$target" ] || [ -L "$target" ]; }; then
-  fail "install target exists but is not a regular file"
-fi
+# The Pi sidecar Ranger runs for models other than Claude Code, beside
+# roamgate; releases before the Rust build have none.
+pi_target="$install_dir/roamgate-pi"
+for path in "$target" "$pi_target"; do
+  if { [ -e "$path" ] || [ -L "$path" ]; } &&
+    { [ ! -f "$path" ] || [ -L "$path" ]; }; then
+    fail "install target exists but is not a regular file"
+  fi
+done
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/roamgate-install.XXXXXX")"
 target_tmp=""
 backup_tmp=""
+pi_tmp=""
+pi_backup_tmp=""
 
 cleanup() {
   rm -rf "$tmp"
@@ -109,6 +152,12 @@ cleanup() {
   fi
   if [ -n "${backup_tmp:-}" ]; then
     rm -f "$backup_tmp"
+  fi
+  if [ -n "${pi_tmp:-}" ]; then
+    rm -f "$pi_tmp"
+  fi
+  if [ -n "${pi_backup_tmp:-}" ]; then
+    rm -f "$pi_backup_tmp"
   fi
 }
 trap cleanup EXIT
@@ -142,19 +191,31 @@ else
 fi
 [ "$actual_checksum" = "$expected_checksum" ] || fail "package checksum mismatch"
 
-tar -xJf "$archive" -C "$tmp" \
-  "$package_dir/VERSION" \
-  "$package_dir/roamgate"
+has_pi=""
+if tar -tJf "$archive" | grep -Fqx "$package_dir/roamgate-pi"; then
+  has_pi=1
+  tar -xJf "$archive" -C "$tmp" \
+    "$package_dir/VERSION" \
+    "$package_dir/roamgate" \
+    "$package_dir/roamgate-pi"
+else
+  tar -xJf "$archive" -C "$tmp" \
+    "$package_dir/VERSION" \
+    "$package_dir/roamgate"
+fi
 
 extracted_package_dir="$tmp/$package_dir"
 version_file="$extracted_package_dir/VERSION"
 binary="$extracted_package_dir/roamgate"
+pi="$extracted_package_dir/roamgate-pi"
 [ -d "$extracted_package_dir" ] && [ ! -L "$extracted_package_dir" ] ||
   fail "package directory is invalid"
 [ -f "$version_file" ] && [ ! -L "$version_file" ] ||
   fail "package VERSION file is missing or invalid"
 [ -f "$binary" ] && [ ! -L "$binary" ] && [ -x "$binary" ] ||
   fail "package binary is missing, invalid, or not executable"
+[ -z "$has_pi" ] || { [ -f "$pi" ] && [ ! -L "$pi" ] && [ -x "$pi" ]; } ||
+  fail "package roamgate-pi is invalid or not executable"
 
 package_name=""
 package_version=""
@@ -174,12 +235,18 @@ binary_version="$("$binary" --version)"
 [ "$binary_version" = "roamgate $package_version" ] ||
   fail "binary version does not match package VERSION"
 
-if { [ -e "$target" ] || [ -L "$target" ]; } &&
-  { [ ! -f "$target" ] || [ -L "$target" ]; }; then
-  fail "install target changed during installation"
-fi
+for path in "$target" "$pi_target"; do
+  if { [ -e "$path" ] || [ -L "$path" ]; } &&
+    { [ ! -f "$path" ] || [ -L "$path" ]; }; then
+    fail "install target changed during installation"
+  fi
+done
 target_tmp="$(mktemp "$install_dir/.roamgate.new.XXXXXX")"
 install -m 0755 "$binary" "$target_tmp"
+if [ -n "$has_pi" ]; then
+  pi_tmp="$(mktemp "$install_dir/.roamgate-pi.new.XXXXXX")"
+  install -m 0755 "$pi" "$pi_tmp"
+fi
 backup=""
 if [ -f "$target" ] && [ ! -L "$target" ]; then
   backup="$target.previous"
@@ -187,14 +254,68 @@ if [ -f "$target" ] && [ ! -L "$target" ]; then
   install -m 0755 "$target" "$backup_tmp"
   mv -f "$backup_tmp" "$backup"
   backup_tmp=""
+  # roamgate-pi.previous goes with roamgate.previous: none when the
+  # replaced release had no roamgate-pi.
+  if [ -f "$pi_target" ] && [ ! -L "$pi_target" ]; then
+    pi_backup_tmp="$(mktemp "$install_dir/.roamgate-pi.previous.XXXXXX")"
+    install -m 0755 "$pi_target" "$pi_backup_tmp"
+    mv -f "$pi_backup_tmp" "$pi_target.previous"
+    pi_backup_tmp=""
+  else
+    rm -f "$pi_target.previous"
+  fi
+  [ -n "$has_pi" ] || rm -f "$pi_target"
+fi
+if [ -n "$has_pi" ]; then
+  mv -f "$pi_tmp" "$pi_target"
+  pi_tmp=""
 fi
 mv -f "$target_tmp" "$target"
 target_tmp=""
 
 printf 'Installed roamgate %s to %s\n' "$package_version" "$target"
+if [ -n "$has_pi" ]; then
+  printf 'Installed its Pi sidecar to %s\n' "$pi_target"
+fi
 if [ -n "$backup" ]; then
   printf 'Previous binary saved to %s\n' "$backup"
 fi
+if [ -n "$has_pi" ] && [ "$platform" = linux-x64-musl ]; then
+  # Bun's musl build links the C++ runtime.
+  printf 'roamgate-pi needs libstdc++ and libgcc (Alpine: apk add libstdc++ libgcc).\n'
+fi
+
+# Herdr: `roamgate herdr setup` installs the Herdr release this Roamgate
+# verified (pinned version and SHA-256) when no herdr is found, then runs
+# `herdr server` as a user service. Without a user service manager
+# (a container, no user bus), Herdr starts in the background instead.
+# A failure leaves Roamgate installed and says what to run.
+if [ "$skip_herdr" = 1 ]; then
+  printf 'Skipped Herdr (ROAMGATE_SKIP_HERDR=1): run `roamgate herdr setup` to set it up later.\n'
+elif [ -n "${SUDO_USER:-}" ] && [ "$(id -u 2>/dev/null || echo 1)" = 0 ]; then
+  printf 'Herdr runs as your own user, not root: run `roamgate herdr setup` as %s, without sudo.\n' "$SUDO_USER"
+else
+  printf 'Setting up Herdr, the terminal server Roamgate runs on...\n'
+  if [ "$herdr_service" = 0 ]; then
+    herdr_ok=""
+    "$target" herdr setup --no-service && herdr_ok=1
+  else
+    herdr_ok=""
+    if "$target" herdr setup; then
+      herdr_ok=1
+    else
+      printf 'No user service could run Herdr: starting it in the background instead.\n'
+      if "$target" herdr setup --no-service; then
+        herdr_ok=1
+        printf 'Run `roamgate herdr setup` again once a user service manager is available, so Herdr starts at login.\n'
+      fi
+    fi
+  fi
+  if [ -z "$herdr_ok" ]; then
+    printf 'Roamgate is installed, but Herdr could not be set up (see above). Fix that, then run `roamgate herdr setup`; `roamgate doctor` says what is wrong.\n' >&2
+  fi
+fi
+
 case ":${PATH:-}:" in
 *":$install_dir:"*) ;;
 *)

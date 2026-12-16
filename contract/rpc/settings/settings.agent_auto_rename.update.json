@@ -1,0 +1,27 @@
+{
+  "method": "settings.agent_auto_rename.update",
+  "family": "settings",
+  "scope": "connection",
+  "handler": "server/src/bridge/settings-rpc.ts",
+  "params": {
+    "type": "object",
+    "properties": {
+      "enabled": {
+        "type": "boolean"
+      }
+    },
+    "additionalProperties": false,
+    "required": ["enabled"]
+  },
+  "reply": {
+    "type": "object",
+    "properties": {
+      "enabled": {
+        "type": "boolean"
+      }
+    },
+    "additionalProperties": false,
+    "required": ["enabled"]
+  },
+  "status": "typed"
+}

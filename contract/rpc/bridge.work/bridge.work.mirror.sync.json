@@ -1,0 +1,99 @@
+{
+  "method": "bridge.work.mirror.sync",
+  "family": "bridge.work",
+  "scope": "bridge",
+  "handler": "crates/roamgate-work/src/mirror.rs",
+  "params": {
+    "type": "object",
+    "properties": {
+      "project": {
+        "type": "string"
+      }
+    },
+    "required": ["project"],
+    "additionalProperties": false
+  },
+  "reply": {
+    "type": "object",
+    "properties": {
+      "mirror": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "repo": {
+            "type": ["string", "null"]
+          },
+          "lastSyncAt": {
+            "type": ["string", "null"]
+          },
+          "error": {
+            "type": ["string", "null"]
+          },
+          "stoppedAt": {
+            "type": ["string", "null"]
+          },
+          "retryAfter": {
+            "type": ["string", "null"]
+          },
+          "issues": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "number": {
+                  "type": "integer"
+                },
+                "url": {
+                  "type": "string"
+                }
+              },
+              "required": ["number", "url"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "project",
+          "enabled",
+          "repo",
+          "lastSyncAt",
+          "error",
+          "stoppedAt",
+          "retryAfter",
+          "issues"
+        ],
+        "additionalProperties": false
+      },
+      "report": {
+        "type": "object",
+        "properties": {
+          "created": {
+            "type": "integer"
+          },
+          "updated": {
+            "type": "integer"
+          },
+          "comments": {
+            "type": "integer"
+          },
+          "incoming": {
+            "type": "integer"
+          },
+          "labels": {
+            "type": "integer"
+          }
+        },
+        "required": ["created", "updated", "comments", "incoming", "labels"],
+        "additionalProperties": false
+      }
+    },
+    "required": ["mirror", "report"],
+    "additionalProperties": false
+  },
+  "status": "typed"
+}

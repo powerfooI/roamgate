@@ -135,6 +135,15 @@
   color: var(--muted);
 }
 
+/* The chat's head icons: clear on any background, black included. */
+.agent-history-icon {
+  color: color-mix(in srgb, var(--text) 78%, var(--muted));
+}
+
+.agent-history-icon:hover {
+  color: var(--text-strong);
+}
+
 .agent-history-icon {
   width: 24px;
   height: 24px;
@@ -176,6 +185,53 @@
   border-color: color-mix(in srgb, var(--green) 48%, var(--border));
 }
 
+.agent-history-status-short {
+  display: none;
+}
+
+/* Idle, with subagents or commands still running: opens the Tasks sheet. */
+.agent-history-status.has-background {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 220px;
+  background: transparent;
+  font: inherit;
+  font-size: 10px;
+  text-transform: none;
+  cursor: pointer;
+}
+
+.agent-history-status.is-background {
+  color: var(--background-work-text);
+  border-color: color-mix(in srgb, var(--background-work) 55%, var(--border));
+  background: color-mix(in srgb, var(--background-work) 10%, transparent);
+}
+
+.agent-history-status.has-background:hover {
+  border-color: var(--background-work);
+}
+
+.agent-history-status.has-background:focus-visible {
+  outline: 2px solid var(--background-work);
+  outline-offset: 1px;
+}
+
+.agent-history-status-pulse {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border: 1.5px solid var(--background-work);
+  border-radius: 999px;
+  animation: background-work-pulse 1.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-history-status-pulse {
+    animation: none;
+  }
+}
+
 .agent-history-status.is-working {
   color: var(--warning-text);
   border-color: color-mix(in srgb, var(--yellow) 48%, var(--border));
@@ -185,6 +241,83 @@
 .agent-history-status.is-error {
   color: var(--danger-text);
   border-color: var(--danger-border);
+}
+
+/* Who writes to a Claude session: its terminal or conversation mode. */
+.agent-chat-owner {
+  display: inline-flex;
+  flex: 0 1 auto;
+  gap: 6px;
+  align-items: baseline;
+  min-width: 0;
+  max-width: 40%;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.agent-chat-owner small {
+  overflow: hidden;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  opacity: 0.8;
+}
+
+.agent-chat-owner-switch {
+  flex: 0 0 auto;
+  padding: 0 4px;
+  font-size: 10px;
+}
+
+.agent-chat-owner.is-conversation {
+  color: var(--accent);
+}
+
+/* A refused Open in terminal says why as text a phone can read: it wraps
+   in the header instead of being cut, until put away. */
+.agent-chat-owner.has-refusal {
+  align-items: center;
+  white-space: normal;
+}
+
+.agent-chat-owner-reason {
+  min-width: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.agent-chat-owner-close {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  padding: 0 2px;
+}
+
+/* A phone's header row is narrow: the title gives way first, so the mode
+   stays readable. */
+:where(html[data-layout="mobile"]) .is-pane-chat .agent-chat-title {
+  flex-shrink: 4;
+  min-width: 4.5em;
+}
+
+:where(html[data-layout="mobile"]) .is-pane-chat .agent-chat-owner {
+  max-width: 60%;
+}
+
+/* A terminal-mode Claude's History: read only, where the box would be. */
+.agent-history-readonly {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 8px 12px 10px;
+  border-top: 1px solid var(--border-soft);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.agent-chat-owner.is-busy {
+  color: var(--warning-text);
 }
 
 .agent-history-error {
@@ -712,6 +845,33 @@
   padding: 4px 8px;
 }
 
+/* Top-left agent icon as a generic backend switcher in conversation mode. */
+.agent-chat-agent-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.agent-chat-agent-switch:hover,
+.agent-chat-agent-switch:focus-visible,
+.agent-chat-agent-switch[aria-expanded="true"] {
+  border-color: var(--border-soft);
+  background: var(--surface-soft, var(--accent-soft));
+  color: var(--text);
+}
+
+.agent-chat-agent-switch:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
 /* What the session is about, beside the agent's icon. */
 .agent-chat-title {
   min-width: 0;
@@ -744,7 +904,11 @@
    % are of the pane's width. */
 .agent-history-drawer.is-pane-chat {
   --chat-rail: 0px;
-  --chat-column-gutter: max(0px, (100% - var(--chat-rail) - 820px) / 2);
+  --chat-column-gutter: max(
+    0px,
+    (100% - var(--chat-rail) - var(--reading-column-width)) /
+    2
+  );
 }
 
 .agent-history-drawer.is-pane-chat:has(
@@ -758,10 +922,36 @@
     calc(var(--chat-column-gutter) + var(--chat-rail) + 12px);
 }
 
+/* Its card floats over the same column as the message box. */
+.agent-history-drawer.is-pane-chat .agent-history-composer-router {
+  left: calc(var(--chat-column-gutter) + 12px);
+  right: calc(var(--chat-column-gutter) + var(--chat-rail) + 12px);
+}
+
 .agent-history-drawer.is-pane-chat .agent-chat-prompt,
 .agent-history-drawer.is-pane-chat .agent-chat-activity {
   margin-inline: calc(var(--chat-column-gutter) + 12px)
     calc(var(--chat-column-gutter) + var(--chat-rail) + 12px);
+}
+
+/* No minimap in a phone layout, whatever its pointer: neither the side rail
+   nor the timeline's strip of ticks. The conversation scrolls under the
+   thumb, and a desktop's jump ruler only takes a line from it. */
+:where(html[data-layout="mobile"]) .agent-history-drawer .conversation-minimap {
+  display: none;
+}
+
+:where(html[data-layout="mobile"])
+  .agent-history-chat-frame:has(> .conversation-minimap:not(.is-horizontal))
+  > .agent-history-chat {
+  padding-right: 0;
+}
+
+:where(html[data-layout="mobile"])
+  .agent-history-drawer.is-pane-chat:has(
+    .conversation-minimap:not(.is-horizontal)
+  ) {
+  --chat-rail: 0px;
 }
 
 /* On a phone, every line counts: no minimap rail, tighter bubbles. */
@@ -947,6 +1137,22 @@
   font-weight: 600;
 }
 
+/* Background tasks: how many run, at a glance. */
+.agent-chat-tasks-button {
+  gap: 2px;
+  width: auto;
+  padding: 0 4px;
+}
+
+.agent-chat-tasks-button.is-running {
+  color: var(--accent);
+}
+
+.agent-chat-tasks-button span {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
 /*
  * A pane's chat while it loads or catches up after a switch. Loading, the
  * state fills the pane, the message box staying at the bottom; catching up,
@@ -994,4 +1200,88 @@
     opacity: 0.5;
     animation: none;
   }
+}
+
+/* A phone's narrow chat header: the status chip says "Idle · 1 bg", the
+   mode line gives way, and the session's title keeps some room. */
+@media (max-width: 640px) {
+  .agent-chat-title {
+    flex: 1 1 auto;
+    min-width: 72px;
+  }
+
+  .agent-chat-owner {
+    max-width: 30%;
+  }
+
+  .agent-chat-owner small {
+    display: none;
+  }
+
+  .agent-history-status.has-background {
+    max-width: 96px;
+  }
+
+  .agent-history-status-long {
+    display: none;
+  }
+
+  .agent-history-status-short {
+    display: inline;
+  }
+}
+
+/* A phone's chat header row: the session's name, its state as a dot (or
+   "◌ 2 bg" with background work), the subagents, the account's 5h %, and
+   More. Nothing in it but the names gives way. */
+:where(html[data-layout="mobile"])
+  .is-pane-chat
+  .agent-history-drawer-head
+  > .agent-history-status:not(.has-background) {
+  width: 8px;
+  height: 8px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: currentColor;
+  font-size: 0;
+}
+
+:where(html[data-layout="mobile"])
+  .is-pane-chat
+  .agent-history-drawer-head
+  > .agent-history-status.has-background {
+  max-width: none;
+}
+
+:where(html[data-layout="mobile"]) .is-pane-chat .agent-history-actions {
+  flex: 0 0 auto;
+  gap: 2px;
+}
+
+:where(html[data-layout="mobile"]) .is-pane-chat .agent-chat-agent-switch {
+  padding: 2px;
+}
+
+/* Desktop split layout: parent chat on the left, virtual subagent chat on the right. */
+.agent-chat-subagent-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.agent-chat-subagent-split-parent,
+.agent-chat-subagent-split-child {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.agent-chat-subagent-split-child {
+  border-left: 1px solid var(--border);
 }

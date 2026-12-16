@@ -1,5 +1,13 @@
 import { roamgateLocalStorage } from "../browserStorage";
 import type { HistoryEntry } from "./agentHistory";
+import { outgoingAgentMessage } from "../../../shared/agentMessage";
+import {
+  isArgumentObject,
+  parseToolArguments,
+  type RoamgateWrite,
+  roamgateWrite,
+  toolCallSummary,
+} from "../../../shared/toolSummary";
 
 export type AgentHistoryView = "chat" | "timeline";
 
@@ -20,7 +28,18 @@ export function writeAgentHistoryView(view: AgentHistoryView) {
 }
 
 export type HistoryChatItem =
-  | { type: "message"; entry: HistoryEntry; sequence: number }
+  | {
+      type: "message";
+      entry: HistoryEntry;
+      sequence: number;
+      /**
+       * The same slash command typed this many times in a row ("/exit"
+       * eleven times): one chip with a count, the latest one's time.
+       */
+      repeated?: number;
+      /** When the first of them was typed. */
+      firstSentAt?: string;
+    }
   | { type: "tools"; id: string; entries: HistoryEntry[] };
 
 // Consecutive tool entries collapse into one block so the conversation reads
@@ -30,8 +49,35 @@ export function groupHistoryChatItems(
   entries: readonly HistoryEntry[],
 ): HistoryChatItem[] {
   const items: HistoryChatItem[] = [];
+  const blockIds = new Set<string>();
   let sequence = 0;
+  const results = toolResults(entries);
+  // Messages sent to other sessions in a tool block: shown after it.
+  let sent: HistoryEntry[] = [];
+  const flushSent = () => {
+    for (const entry of sent) {
+      sequence += 1;
+      items.push({ type: "message", entry, sequence });
+    }
+    sent = [];
+  };
   for (const entry of entries) {
+    if (entry.role !== "tool") flushSent();
+    const previous = items[items.length - 1];
+    if (
+      entry.role === "user" &&
+      entry.command &&
+      previous?.type === "message" &&
+      previous.entry.role === "user" &&
+      previous.entry.command?.name === entry.command.name &&
+      previous.entry.command.args === entry.command.args
+    ) {
+      // Kept under the first one's id: the chip stays as more come.
+      previous.firstSentAt ??= previous.entry.sent_at;
+      previous.repeated = (previous.repeated ?? 1) + 1;
+      previous.entry = { ...entry, id: previous.entry.id };
+      continue;
+    }
     if (entry.role !== "tool") {
       sequence += 1;
       items.push({ type: "message", entry, sequence });
@@ -40,9 +86,93 @@ export function groupHistoryChatItems(
     const last = items[items.length - 1];
     if (last?.type === "tools") last.entries.push(entry);
     else
-      items.push({ type: "tools", id: `tools:${entry.id}`, entries: [entry] });
+      items.push({
+        type: "tools",
+        id: toolBlockId(entry, blockIds),
+        entries: [entry],
+      });
+    const message = sentAgentMessage(entry, results);
+    if (message) sent.push(message);
   }
+  flushSent();
   return items;
+}
+
+/**
+ * A block is known by its first call: the same whether that call is the
+ * one a conversation streams or the transcript's that replaces it, so the
+ * block keeps its place, and whether it is open, across the swap.
+ */
+function toolBlockId(first: HistoryEntry, taken: Set<string>): string {
+  const byCall =
+    first.kind === "tool_call" && first.source_call_id
+      ? `tools:call:${first.source_call_id}`
+      : "";
+  const id = byCall && !taken.has(byCall) ? byCall : `tools:${first.id}`;
+  taken.add(id);
+  return id;
+}
+
+/** The tool results, by the call they answer. */
+function toolResults(
+  entries: readonly HistoryEntry[],
+): Map<string, HistoryEntry> {
+  const results = new Map<string, HistoryEntry>();
+  for (const entry of entries)
+    if (entry.kind === "tool_result" && entry.source_call_id)
+      results.set(entry.source_call_id, entry);
+  return results;
+}
+
+/**
+ * A message the agent sent another session (`roamgate-review message`, a
+ * Bash call): shown in its chat as one, "To NAME", beside the call.
+ */
+export function sentAgentMessage(
+  entry: HistoryEntry,
+  results: ReadonlyMap<string, HistoryEntry>,
+): HistoryEntry | null {
+  if (entry.kind !== "tool_call") return null;
+  // The bridge reads it from the call (its payload is not sent); a live
+  // turn's call still has its text.
+  const sent =
+    entry.agent_message ?? outgoingAgentMessage(entry.tool_name, entry.text);
+  if (!sent) return null;
+  const result = entry.source_call_id
+    ? results.get(entry.source_call_id)
+    : undefined;
+  let name = sent.to;
+  let failed = result?.is_error === true;
+  if (result?.agent_message_result) {
+    failed = !result.agent_message_result.sent;
+    if (result.agent_message_result.name)
+      name = `${result.agent_message_result.name} (${sent.to})`;
+  } else if (result?.text) {
+    try {
+      const answer = JSON.parse(result.text) as {
+        sent?: unknown;
+        to?: { name?: unknown };
+        error?: unknown;
+      };
+      if (typeof answer?.to?.name === "string" && answer.to.name)
+        name = `${answer.to.name} (${sent.to})`;
+      if (answer?.error !== undefined) failed = true;
+    } catch {
+      // Not the client's JSON (an error printed): said as not sent.
+      failed ||= /error/i.test(result.text);
+    }
+  }
+  return {
+    id: `${entry.id}:sent`,
+    role: "assistant",
+    kind: "message",
+    text: sent.text || "(the message's text is not in the command)",
+    sent_at: entry.sent_at,
+    injected: {
+      kind: "session",
+      label: failed ? `Not sent to ${name}` : `To ${name}`,
+    },
+  };
 }
 
 // Identifies one version of a redacted tool payload. Polling can rewrite an
@@ -102,7 +232,8 @@ export type ToolStep = {
 // One step per call, with its result attached by call id. When either side
 // lacks an id, the result pairs with the earliest unanswered call of the same
 // tool. A result with no call in the block (it fell outside the history
-// window) stands alone.
+// window) stands alone. A step is known by its call's id, the same for the
+// call a conversation streams and the transcript's that replaces it.
 export function pairToolSteps(entries: readonly HistoryEntry[]): ToolStep[] {
   const steps: ToolStep[] = [];
   const byCallId = new Map<string, ToolStep>();
@@ -123,7 +254,11 @@ export function pairToolSteps(entries: readonly HistoryEntry[]): ToolStep[] {
       else steps.push({ id: entry.id, name, result: entry });
       continue;
     }
-    const step: ToolStep = { id: entry.id, name, call: entry };
+    const step: ToolStep = {
+      id: callId && !byCallId.has(callId) ? `call:${callId}` : entry.id,
+      name,
+      call: entry,
+    };
     if (callId) byCallId.set(callId, step);
     steps.push(step);
   }
@@ -162,57 +297,66 @@ export function searchHistoryChatEntries(
   return entries.filter((entry) => kept.has(entry.id));
 }
 
-function parseToolArguments(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
-  }
-}
-
-function isArgumentObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-// Keys that best identify what a call does, in priority order. Agents name
-// them differently, so this covers the common spellings.
-const HEADLINE_KEYS = [
-  "command",
-  "cmd",
-  "file_path",
-  "filePath",
-  "path",
-  "pattern",
-  "query",
-  "url",
-  "prompt",
-  "description",
-];
-
 // Single-line values that still read best as code.
 const CODE_KEYS = new Set(["command", "cmd"]);
 
-function firstLine(value: string) {
-  return (
-    value
-      .split("\n")
-      .map((line) => line.trim())
-      .find(Boolean) ?? ""
+// A one-line summary of a call's arguments for its collapsed row: what the
+// call says it does when it has a description, else its main argument.
+export function toolArgumentHeadline(text: string): string {
+  return toolCallSummary("", text, {}, Number.POSITIVE_INFINITY);
+}
+
+// What a step does in one line: the summary the server kept, which knows the
+// whole session (who an agent id is, what a thread is about), else one from
+// the arguments and result at hand, as a live turn's calls have.
+export function toolStepSummary(step: ToolStep): string {
+  const call = step.call;
+  if (!call) return "";
+  if (call.summary) return call.summary;
+  if (call.text.length === 0) return "";
+  const result = step.result?.text;
+  return toolCallSummary(
+    step.name,
+    call.text,
+    result ? { result } : {},
+    Number.POSITIVE_INFINITY,
   );
 }
 
-// A one-line summary of a call's arguments for its collapsed row.
-export function toolArgumentHeadline(text: string): string {
-  const parsed = parseToolArguments(text);
-  if (!isArgumentObject(parsed)) return firstLine(text);
-  for (const key of HEADLINE_KEYS) {
-    const value = parsed[key];
-    if (typeof value === "string" && value.trim()) return firstLine(value);
-  }
-  const value = Object.values(parsed).find(
-    (item): item is string => typeof item === "string" && !!item.trim(),
+// What a step wrote in Roamgate (a reply in a thread, a new thread, an
+// edit): the server's reading, kept when the payload is withheld, else one
+// from the arguments and result at hand, as a live turn's calls have.
+export function toolStepWrite(step: ToolStep): RoamgateWrite | undefined {
+  const call = step.call;
+  if (!call) return undefined;
+  if (call.roamgate_write) return call.roamgate_write;
+  if (call.text.length === 0) return undefined;
+  const result = step.result;
+  return roamgateWrite(
+    step.name,
+    call.text,
+    result ? { text: result.text, is_error: result.is_error } : undefined,
   );
-  return value ? firstLine(value) : firstLine(JSON.stringify(parsed));
+}
+
+// Finished steps a collapsed group lists besides the running ones.
+export const COLLAPSED_FINISHED_STEPS = 3;
+
+// The steps a collapsed tool group lists as progress: every running step
+// and the last few finished ones, in order; `earlier` counts the finished
+// steps left out.
+export function collapsedToolProgress(
+  steps: readonly ToolStep[],
+  finishedLimit = COLLAPSED_FINISHED_STEPS,
+): { visible: ToolStep[]; earlier: number } {
+  const finished = steps.filter((step) => step.result);
+  const hidden = new Set(
+    finished.slice(0, Math.max(0, finished.length - finishedLimit)),
+  );
+  return {
+    visible: steps.filter((step) => !hidden.has(step)),
+    earlier: hidden.size,
+  };
 }
 
 export type ToolArgumentField = { key: string; value: string; code: boolean };
@@ -258,6 +402,8 @@ export function previewToolArgumentFields(
 export type ToolBlockSummary = {
   calls: number;
   errors: number;
+  /** Questions or permissions dismissed unanswered (not errors). */
+  dismissed: number;
   tools: { name: string; count: number }[];
 };
 
@@ -272,7 +418,10 @@ export function summarizeToolSteps(
   }
   return {
     calls: steps.length,
-    errors: steps.filter((step) => step.result?.is_error).length,
+    errors: steps.filter(
+      (step) => step.result?.is_error && !step.result.dismissed,
+    ).length,
+    dismissed: steps.filter((step) => step.result?.dismissed).length,
     tools: [...counts]
       .map(([name, count]) => ({ name, count }))
       .sort((a, b) => b.count - a.count),

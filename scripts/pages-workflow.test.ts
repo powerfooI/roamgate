@@ -3,7 +3,13 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-type Step = { name?: string; run?: string; uses?: string };
+type Step = {
+  name?: string;
+  id?: string;
+  run?: string;
+  uses?: string;
+  env?: Record<string, string>;
+};
 const workflow = Bun.YAML.parse(
   await Bun.file(
     new URL("../.github/workflows/pages.yml", import.meta.url),
@@ -60,16 +66,34 @@ test("Pages deploys on main pushes or manual dispatch and checks installer avail
   expect(url).toBe(
     "https://github.com/powerfooI/roamgate/releases/latest/download/install-roamgate.sh",
   );
+  // The lines' one source (scripts/install-lines.test.ts holds the pages
+  // to it); main.js copies the line the page shows.
   for (const path of [
     "../site/index.html",
-    "../site/main.js",
+    "../site/install.json",
     "../README.md",
     "../docs/DEPLOYMENT.md",
   ]) {
-    expect(await Bun.file(new URL(path, import.meta.url)).text()).toContain(
-      url!,
-    );
+    const text = await Bun.file(new URL(path, import.meta.url)).text();
+    expect(
+      path.endsWith(".json")
+        ? text.includes(url!.replace("/install-roamgate.sh", ""))
+        : text.includes(url!),
+    ).toBe(true);
   }
+});
+
+test("Pages builds the site for the address it is served at", () => {
+  const configure = steps.find((step) =>
+    step.uses?.startsWith("actions/configure-pages@"),
+  );
+  const build = steps.find((step) => step.run === "bun run build:site");
+  expect(configure?.id).toBe("pages");
+  // A fork's Pages (github.io/<repo>/) gets its own canonical and social
+  // URLs; roamgate.dev's base URL leaves them as written.
+  expect(build?.env).toEqual({
+    ROAMGATE_SITE_URL: "${{ steps.pages.outputs.base_url }}",
+  });
 });
 
 test("Pages installer probe requires HTTP 200 over HTTPS and fails closed on curl errors", () => {

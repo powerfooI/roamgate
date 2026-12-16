@@ -1,0 +1,36 @@
+{
+  "method": "bridge.mr_reviews.forget_worktree",
+  "family": "bridge.mr_reviews",
+  "scope": "bridge",
+  "handler": "server/src/mr-reviews/module.ts",
+  "params": {
+    "type": "object",
+    "properties": {
+      "project": {
+        "type": "string"
+      }
+    }
+  },
+  "reply": {
+    "type": "object",
+    "required": ["forgotten"],
+    "properties": {
+      "forgotten": {
+        "type": "object"
+      }
+    }
+  },
+  "status": "typed",
+  "error": {
+    "type": "object",
+    "required": ["message"],
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "code": {
+        "type": "string"
+      }
+    }
+  }
+}

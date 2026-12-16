@@ -1,0 +1,72 @@
+name: a phone photo attached in the chat uploads whole, past the default upload limit
+family: file
+description: >
+  The chat composer sends a picked photo to the connection's
+  /upload-image (X-Image-Ext from its type) as the raw body. A phone's
+  photo is several megabytes: a 12 MB JPEG, a 9 MB PNG screenshot and a
+  5 MB HEIC are accepted and staged byte for byte, also when the
+  upload stalls for 12 seconds midway (a phone on LTE: the old Bun server
+  timed such a request out after 10 idle seconds, and the proxy in front
+  answered 502); past 25 MiB the image is refused with 413 and a JSON
+  error the composer shows.
+server:
+  herdr:
+    workspaces: [{ workspace_id: w1, label: repo }]
+    panes:
+      [{ pane_id: p1, workspace_id: w1, cwd: "${ROOT}/repo", focused: true }]
+steps:
+  - sh: >
+      mkdir -p repo &&
+      head -c 12000000 /dev/urandom > photo.jpg &&
+      head -c 9000000 /dev/urandom > shot.png &&
+      head -c 5000000 /dev/urandom > photo.heic &&
+      head -c 27000000 /dev/urandom > huge.jpg
+  - login: { save: { cookie: /cookie } }
+  - http: POST /api/connections/legacy-default/upload-image
+    body_file: "${ROOT}/photo.jpg"
+    headers: { content-type: image/jpeg, x-image-ext: jpeg }
+    expect:
+      {
+        status: 200,
+        json: { remote: false, path: "{{re:/img-[0-9]+-[a-z0-9]+\\.jpeg$}}" },
+      }
+    save: { jpeg: /json/path }
+  - sh: cmp photo.jpg "${jpeg}"
+  - http: POST /api/connections/legacy-default/upload-image
+    body_file: "${ROOT}/shot.png"
+    headers: { content-type: image/png, x-image-ext: png }
+    expect: { status: 200, json: { path: "{{re:\\.png$}}" } }
+    save: { png: /json/path }
+  - sh: cmp shot.png "${png}"
+  - http: POST /api/connections/legacy-default/upload-image
+    body_file: "${ROOT}/photo.heic"
+    headers: { content-type: image/heic, x-image-ext: heic }
+    expect: { status: 200, json: { path: "{{re:\\.heic$}}" } }
+    save: { heic: /json/path }
+  - sh: cmp photo.heic "${heic}"
+  - http: POST /api/connections/legacy-default/upload-image
+    body_file: "${ROOT}/huge.jpg"
+    headers: { content-type: image/jpeg, x-image-ext: jpeg }
+    expect: { status: 413, json: { error: "{{contains:too large}}" } }
+  - sh: |
+      python3 - "${ADDRESS}" "${cookie}" <<'PY'
+      import http.client, json, sys, time, filecmp
+      host, port = sys.argv[1].rsplit(":", 1)
+      data = open("photo.jpg", "rb").read()
+      conn = http.client.HTTPConnection(host, int(port), timeout=60)
+      conn.putrequest("POST", "/api/connections/legacy-default/upload-image")
+      for name, value in (("cookie", sys.argv[2]), ("content-type", "image/jpeg"),
+                          ("x-image-ext", "jpeg"), ("content-length", str(len(data)))):
+          conn.putheader(name, value)
+      conn.endheaders()
+      half = len(data) // 2
+      conn.send(data[:half])
+      time.sleep(12)
+      conn.send(data[half:])
+      response = conn.getresponse()
+      body = response.read()
+      assert response.status == 200, (response.status, body)
+      path = json.loads(body)["path"]
+      assert filecmp.cmp("photo.jpg", path, shallow=False), path
+      PY
+    within_ms: 60000

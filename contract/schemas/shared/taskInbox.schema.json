@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://roamgate.dev/contract/schemas/shared/taskInbox.schema.json",
+  "x-generated-from": "shared/taskInbox.ts",
+  "$defs": {
+    "TaskInboxEntry": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "number"
+        },
+        "receivedAt": {
+          "type": "number"
+        },
+        "read": {
+          "type": "boolean"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["blocked", "completed"]
+        },
+        "agent": {
+          "type": "string"
+        },
+        "title": {
+          "type": ["string", "null"]
+        },
+        "connectionLabel": {
+          "type": "string"
+        },
+        "workspaceLabel": {
+          "type": ["string", "null"]
+        },
+        "tabLabel": {
+          "type": ["string", "null"]
+        },
+        "target": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskInboxTarget"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "receivedAt",
+        "read",
+        "kind",
+        "agent",
+        "title",
+        "connectionLabel",
+        "workspaceLabel",
+        "tabLabel",
+        "target"
+      ],
+      "additionalProperties": false
+    },
+    "TaskInboxSnapshot": {
+      "type": "object",
+      "properties": {
+        "unreadCount": {
+          "type": "number"
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TaskInboxEntry"
+          }
+        }
+      },
+      "required": ["entries", "unreadCount"],
+      "additionalProperties": false
+    },
+    "TaskInboxSummary": {
+      "type": "object",
+      "properties": {
+        "unreadCount": {
+          "type": "number"
+        }
+      },
+      "required": ["unreadCount"],
+      "additionalProperties": false
+    },
+    "TaskInboxTarget": {
+      "type": "object",
+      "properties": {
+        "connectionId": {
+          "type": "string"
+        },
+        "runtimeGeneration": {
+          "type": "number"
+        },
+        "workspaceId": {
+          "type": "string"
+        },
+        "paneId": {
+          "type": "string"
+        },
+        "terminalId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connectionId",
+        "runtimeGeneration",
+        "workspaceId",
+        "paneId",
+        "terminalId"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

@@ -1,0 +1,206 @@
+{
+  "description": "The families the core routes to (contract/wire/core-channel.md, Families in the core): each family's browser RPC methods (an entry ending in '.' is a prefix), HTTP paths (an entry ending in '/' is a prefix) and the files only it writes (One writer per file). What no family declares is the front family's.",
+  "version": 1,
+  "families": {
+    "limit_resume": {
+      "rpc": ["limit_resume."],
+      "http": [],
+      "files": ["data:limit-resume.json", "data:restart-resume.json"]
+    },
+    "time_report": {
+      "rpc": ["bridge.time_report"],
+      "http": [],
+      "files": []
+    },
+    "herdr_setup": {
+      "rpc": [],
+      "http": ["/api/herdr/setup", "/api/herdr/status"],
+      "files": []
+    },
+    "update": {
+      "rpc": [],
+      "http": ["/api/update/check", "/api/update/install"],
+      "files": []
+    },
+    "archive": {
+      "note": "the archive's writers are its CLI's (sync, ingest, push, the text pass, rebuild-db), run in the core binary while Rust owns the family; Ranger's archive search goes to the core (internal.archive.search), its read-only lookups stay Bun's",
+      "rpc": ["bridge.archive."],
+      "http": [],
+      "files": ["file:archive.sqlite", "file:index.sqlite"]
+    },
+    "activity": {
+      "rpc": ["bridge.activity.", "activity."],
+      "http": [],
+      "files": ["file:activity.sqlite"]
+    },
+    "settings": {
+      "note": "settings.json moves to Rust in phase 3; Bun then reads and writes it through the channel (internal.settings.get and .update, settings.changed). The settings methods that also need Herdr, git, worktree hooks, secret files or a provider (settings.profiles.*, settings.worktree_*, settings.update_repo, settings.workspace_auto_sync.*) stay with their families' phases and write through the same writer",
+      "rpc": [
+        "settings.get",
+        "settings.agent_auto_rename.get",
+        "settings.agent_auto_rename.update",
+        "settings.claude_start.get",
+        "settings.claude_start.update",
+        "settings.conversation.get",
+        "settings.conversation.update",
+        "settings.limit_resume.get",
+        "settings.limit_resume.update",
+        "settings.terminal_transport.get",
+        "settings.terminal_transport.update",
+        "settings.trusted_folders.get",
+        "settings.trusted_folders.remove",
+        "bridge.ui_settings.get",
+        "bridge.ui_settings.update"
+      ],
+      "http": ["/api/instance-settings"],
+      "files": ["data:settings.json", "data:trusted-folders.json"]
+    },
+    "mr_cache": {
+      "note": "the cache and its file; forge.status, forge.session and the PR card stay answered by Bun, whose forge reads (and forge gate) go with the host layer, asking the cache through internal.mr_cache.get while Rust owns it",
+      "rpc": [],
+      "http": [],
+      "files": ["data:mr-cache/state.json"]
+    },
+    "notifications": {
+      "note": "the feed socket stays terminated in Bun until phase 7",
+      "rpc": ["bridge.notifications."],
+      "http": ["/api/notifications/push"],
+      "files": ["data:notifications.json", "data:web-push.json"]
+    },
+    "work": {
+      "rpc": ["bridge.work."],
+      "http": [],
+      "files": ["data:work"]
+    },
+    "host": {
+      "note": "one switch for connections.json, the manager's generations, the profile service, every SSH master and session slot, and the Herdr control client with its subscriptions; the front keeps each generation's composition root (conversation mode, the workspace, the terminal bridge...), built and disposed by the core's reverse calls, and reaches Herdr and the host through the core. connections.agent_sessions and connections.agent_tasks read agent sessions and stay with agent_sessions; /api/herdr-info is the front's, through its runtime",
+      "rpc": [
+        "connections.list",
+        "connections.create",
+        "connections.update",
+        "connections.remove",
+        "connections.set_default",
+        "connections.connect",
+        "connections.disconnect",
+        "connections.test",
+        "connections.node_status"
+      ],
+      "http": ["/api/node-setup"],
+      "files": ["data:connections.json"]
+    },
+    "workspace": {
+      "note": "the explorer, Changes, worktrees, the Workspaces arrangement and the settings that need git or worktree hooks; its writes of settings.json go through the settings family's writer (the core must own settings). The front tells the core its runtimes and their events (internal.workspace.*), the core reaches Herdr and SSH hosts through the front (herdr.call, workspace.ssh_run). /api/history stays with the history runtime, the front's",
+      "rpc": [
+        "file.",
+        "git.",
+        "worktree.",
+        "bridge.workspace_tree.",
+        "settings.workspace_auto_sync.",
+        "settings.worktree_directory.get",
+        "settings.worktree_hooks.get",
+        "settings.worktree_command.update",
+        "settings.update_repo"
+      ],
+      "http": ["/api/file/delete", "/api/file/download", "/api/file/upload"],
+      "files": []
+    },
+    "front": {
+      "note": "the listener, auth and /ws: Rust becomes the front in phase 7, not through this table",
+      "rpc": [],
+      "http": [
+        "/api/login",
+        "/api/login/pin",
+        "/api/logout",
+        "/api/upload-image",
+        "/api/terminal-upload",
+        "/api/notifications/inbox",
+        "/api/phone/"
+      ],
+      "files": [
+        "data:auth-token",
+        "data:session-secret.json",
+        "data:session-secret-*.json",
+        "data:rendered-storage.json",
+        "data:profiles",
+        "data:settings.json.task-inbox.sqlite",
+        "data:phone"
+      ]
+    },
+    "review": {
+      "rpc": ["review.", "claude_mod.", "agy_plugin."],
+      "http": ["/api/review/image"],
+      "files": ["data:reviews", "data:claude-mod-inbox.json"]
+    },
+    "mr_reviews": {
+      "rpc": ["bridge.mr_reviews."],
+      "http": [],
+      "files": [
+        "data:mr-reviews/state.json",
+        "data:mr-reviews/agent.json",
+        "data:mr-reviews/efforts"
+      ]
+    },
+    "agent_sessions": {
+      "rpc": [
+        "agent_history.",
+        "agent_artifacts.",
+        "agent_commands.",
+        "agent_tasks.",
+        "agent_task.",
+        "agent_seen.",
+        "agent_session."
+      ],
+      "http": ["/api/agent-session/atif", "/api/agent-session/download"],
+      "files": ["data:agent-seen.json"]
+    },
+    "conversation": {
+      "rpc": ["agent_chat."],
+      "http": [],
+      "files": [
+        "data:conversation-continuity",
+        "data:conversation-leases.json",
+        "file:conversation-suspended.json"
+      ]
+    },
+    "agent_profiles": {
+      "note": "the session profiles, the launch registry and agent_profile.*: moved with conversation mode (S21), whose stores conversation, voice and MR reviews read synchronously",
+      "rpc": ["agent_profile."],
+      "http": [],
+      "files": ["data:session-profiles.json"]
+    },
+    "voice": {
+      "rpc": [],
+      "http": ["/api/voice", "/api/voice/"],
+      "files": [
+        "data:voice.json",
+        "data:voice",
+        "data:voices",
+        "data:voice-gst-registry.bin"
+      ]
+    },
+    "assistant": {
+      "rpc": ["bridge.assistant."],
+      "http": [],
+      "files": ["data:assistant"]
+    },
+    "history": {
+      "note": "the local history repo (<data>/history unless Settings moves it): its runtime (dirty sets, debounce, the 30 s polls of the file areas, the start pass, a commit per Work change), its route and `roamgate history`. One writer at a time: the core asks history.release (Bun's runtime stops, its last pass written) before it starts its own, and the front asks internal.history.release before Bun's runs again; the writes of the stores Bun still owns reach the core as internal.history.changed and internal.history.work_changed, in order",
+      "rpc": [],
+      "http": ["/api/history", "/api/history/commit"],
+      "files": ["file:roamgate-status.json", "file:roamgate-pass.lock"]
+    },
+    "node_offline": {
+      "note": "a node's copy of its home's reads and its outbox of writes for the home (Mac node phase 4), in the node's data root; the home answers every method not_a_node",
+      "rpc": ["bridge.node."],
+      "http": [],
+      "files": ["data:home-copy", "data:outbox.json"]
+    },
+    "test.echo": {
+      "test": true,
+      "note": "the channel's own cross-language test: only with ROAMGATE_CORE_TEST=1 on a server from source and a debug core",
+      "rpc": ["test.echo."],
+      "http": ["/api/test-echo/"],
+      "files": []
+    }
+  }
+}

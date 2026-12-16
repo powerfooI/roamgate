@@ -1,0 +1,42 @@
+{
+  "method": "bridge.work.locate",
+  "family": "bridge.work",
+  "scope": "bridge",
+  "handler": "crates/roamgate-work/src/rpc.rs",
+  "params": {
+    "type": "object",
+    "properties": {
+      "ids": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "additionalProperties": false
+  },
+  "reply": {
+    "type": "object",
+    "properties": {
+      "found": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "object",
+          "properties": {
+            "item": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            }
+          },
+          "required": ["item", "title"],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": ["found"],
+    "additionalProperties": false
+  },
+  "status": "typed"
+}

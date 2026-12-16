@@ -1,0 +1,132 @@
+name: roamgate setup node turns a host's node page on, leaves it as it is when run again, and removes it
+family: connections
+description: >
+  `roamgate setup node <profile>` on the home, with no server holding its
+  files (no core runs in its data root): over SSH it finds the host's system and its node (this build,
+  installed where the setup puts it, kept with --keep-binary), copies the
+  home's auth token and session secret into the node's config, writes the
+  node's systemd user unit (`roamgate node --listen` with the home's and the
+  page's origins) and starts it, turns the profile's node link on and
+  records the page in the home's settings (`node_pages`), then checks the
+  page's /healthz on the host and at its origin, the node link and the page
+  it reports. Run again, it changes nothing; --check says so; --remove
+  undoes it (docs/DEPLOYMENT.md, Node pages).
+# Its SSH host is this machine playing a POSIX host (the fake ssh runs its
+# commands here), which Windows is not.
+platforms: [linux]
+server:
+  start: false
+  herdr: false
+  env:
+    ROAMGATE_CONNECTIONS_PATH: "${ROOT}/connections.json"
+    ROAMGATE_SETTINGS_PATH: "${ROOT}/settings.json"
+    ROAMGATE_ALLOW_SSH: "1"
+  files:
+    "${ROOT}/connections.json":
+      mode: "0600"
+      json:
+        version: 2
+        default_connection_id: mac
+        profiles:
+          - {
+              id: mac,
+              label: MAC,
+              type: ssh,
+              ssh_destination: mac.example.test,
+              remote_control_socket_path: "",
+              remote_client_socket_path: "",
+              auto_connect: false,
+            }
+    ".config/roamgate/auth-token": { mode: "0600", text: "parity-token\n" }
+    ".config/roamgate/session-secret.json":
+      { mode: "0600", json: { secret: "parity" } }
+steps:
+  # The node, installed by hand: this build under the host's HOME. Its
+  # page is played by the fake HTTP server (it answers /healthz), recorded
+  # as `roamgate node --listen --public-origin` records it.
+  - sh: >
+      mkdir -p "$D" "$C" && ln -s "$B" "$D/roamgate" &&
+      printf '{"public_origin":"%s","listen":"127.0.0.1:%s"}\n' "$O" "$P" > "$C/page.json"
+    env:
+      D: "${ROOT}/remote-home/.local/share/roamgate-node/bin"
+      C: "${ROOT}/remote-home/.config/roamgate-node"
+      B: "${SERVER_BIN}"
+      O: "${FAKE_HTTP}"
+      P: "${FAKE_HTTP_PORT}"
+  - cli:
+      [
+        setup,
+        node,
+        mac,
+        --keep-binary,
+        --public-origin,
+        "${FAKE_HTTP}",
+        --home-origin,
+        "https://home.example.test",
+        --port,
+        "${FAKE_HTTP_PORT}",
+        --no-probe,
+      ]
+    within_ms: 120000
+    expect:
+      exit: 0
+      stdout_contains:
+        - "linux-"
+        - "copy auth-token and session-secret.json from the home"
+        - "write ~/.config/systemd/user/roamgate-node.service"
+        - "turn the node link on for mac"
+        - "the node link is up"
+        - "is sent to ${FAKE_HTTP}"
+        - "mac's node page is up at ${FAKE_HTTP}"
+  - assert_file:
+      path: "${ROOT}/remote-home/.config/systemd/user/roamgate-node.service"
+      text_contains:
+        - "ExecStart=%h/.local/share/roamgate-node/bin/roamgate node --listen 127.0.0.1:${FAKE_HTTP_PORT} --home https://home.example.test --public-origin ${FAKE_HTTP}"
+  - assert_file:
+      path: "${ROOT}/remote-home/.config/roamgate-node/auth-token"
+      text: "parity-token\n"
+      mode: "0600"
+  - assert_file:
+      path: "${ROOT}/connections.json"
+      json: { profiles: [{ id: mac, node: true }] }
+  - assert_file:
+      path: "${ROOT}/settings.json"
+      json:
+        node_pages:
+          mac:
+            {
+              origin: "${FAKE_HTTP}",
+              home: "https://home.example.test",
+              platform: "{{re:^linux-(x64|arm64)(-musl)?$}}",
+            }
+  # The unit is loaded (the fake's systemd says every unit is active).
+  - fake_calls:
+      program: systemctl
+      argv_match: "^--user daemon-reload$"
+      min: 1
+  - fake_calls:
+      program: systemctl
+      argv_match: "^--user enable roamgate-node.service$"
+      min: 1
+  # Again: everything as wanted.
+  - cli: [setup, node, mac, --keep-binary, --no-probe, --check]
+    within_ms: 120000
+    expect:
+      exit: 0
+      stdout_contains: ["mac is set up: nothing to change"]
+  - cli: [setup, node, mac, --remove]
+    within_ms: 120000
+    expect:
+      exit: 0
+      stdout_contains:
+        - "stop and delete ~/.config/systemd/user/roamgate-node.service"
+        - "mac's node page is removed"
+  - assert_file:
+      path: "${ROOT}/remote-home/.config/systemd/user/roamgate-node.service"
+      exists: false
+  - assert_file:
+      path: "${ROOT}/remote-home/.config/roamgate-node/auth-token"
+      exists: false
+  - assert_file:
+      path: "${ROOT}/connections.json"
+      json: { profiles: [{ id: mac, node: "{{absent}}" }] }

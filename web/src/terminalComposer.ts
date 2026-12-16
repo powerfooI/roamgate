@@ -196,7 +196,11 @@ export function terminalComposerDraftKeyIsActive(key: string): boolean {
   synchronizeDraftLogout();
   return (
     !retiredDraftKeys.has(key) &&
-    (activeDraftScopePrefix === null || key.startsWith(activeDraftScopePrefix))
+    (activeDraftScopePrefix === null ||
+      key.startsWith(activeDraftScopePrefix) ||
+      // A box that belongs to no connection (Ranger's chat) stays usable
+      // whichever connection shows.
+      !key.startsWith("["))
   );
 }
 
@@ -216,18 +220,53 @@ export function terminalComposerDraftKey(
   ]);
 }
 
-/** Include drafts whose composer is currently closed or unmounted. */
+/**
+ * A box that belongs to no connection (Ranger's chat) keeps its draft under
+ * its own key, so a reload (a newer build) gives it back too.
+ */
+function adoptFreeDraft(key: string): void {
+  if (
+    key.startsWith("[") ||
+    draftStorageKeys.has(key) ||
+    retiredDraftKeys.has(key)
+  )
+    return;
+  const storageKey =
+    DRAFT_STORAGE_PREFIX + JSON.stringify([draftLogoutEpoch, "free", key]);
+  draftStorageKeys.set(key, storageKey);
+  const text = restoreDraft(storageKey);
+  if (text && !drafts.has(key)) drafts.set(key, text);
+}
+
+/** Whether `key`'s draft is kept in the browser, and outlives a reload. */
+export function terminalComposerDraftSaved(key: string): boolean {
+  adoptFreeDraft(key);
+  return draftStorageKeys.has(key);
+}
+
+/**
+ * Whether a draft, its box shown or not, holds text the browser did not
+ * keep: its connection's scope is not active yet, or storage refused its
+ * latest text. A reload would lose it.
+ */
 export function hasUnsavedTerminalComposerDraft(): boolean {
   synchronizeDraftLogout();
   for (const [key, text] of drafts) {
-    const saved = draftStorageKeys.get(key);
-    if (!saved || readStoredDraft(saved) !== text) return true;
+    if (!text) continue;
+    const storageKey = draftStorageKeys.get(key);
+    if (!storageKey) return true;
+    try {
+      if (readStoredDraft(storageKey) !== text) return true;
+    } catch {
+      return true;
+    }
   }
   return false;
 }
 
 export function readTerminalComposerDraft(key: string): string {
   synchronizeDraftLogout();
+  adoptFreeDraft(key);
   return drafts.get(key) ?? "";
 }
 
@@ -276,6 +315,7 @@ export function appendToPaneComposerDraft(
 
 export function writeTerminalComposerDraft(key: string, text: string): void {
   if (!terminalComposerDraftKeyIsActive(key)) return;
+  adoptFreeDraft(key);
   if (!text) {
     clearTerminalComposerDraft(key);
     return;
@@ -289,6 +329,7 @@ export function writeTerminalComposerDraft(key: string, text: string): void {
 
 export function clearTerminalComposerDraft(key: string): void {
   synchronizeDraftLogout();
+  adoptFreeDraft(key);
   const storageKey = draftStorageKeys.get(key);
   if (storageKey) saveDraft(storageKey, "");
   recoveredUploadKeys.delete(key);
@@ -702,4 +743,28 @@ export function terminalComposerInsertAtCaret(
     text: `${before}${inserted}${after}`,
     caret: before.length + inserted.length,
   };
+}
+
+/**
+ * Forget every draft, scope and pending operation: the module is shared by
+ * every test file of a serial `bun test` run, so a file starts from here.
+ */
+export function __resetTerminalComposerForTests(): void {
+  for (const map of [
+    drafts,
+    draftStorageKeys,
+    savedDrafts,
+    lastLocalWrites,
+    selections,
+    draftListeners,
+    submissionListeners,
+    pendingUploads,
+    uploadListeners,
+  ])
+    map.clear();
+  retiredDraftKeys.clear();
+  recoveredUploadKeys.clear();
+  pendingSubmissions.clear();
+  activeDraftScopePrefix = null;
+  draftLogoutEpoch = roamgateLocalStorage.getItem(DRAFT_LOGOUT_KEY) ?? "";
 }

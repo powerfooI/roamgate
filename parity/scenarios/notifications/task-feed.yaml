@@ -1,0 +1,198 @@
+name: an agent finishing or blocking notifies the feed, numbered across a restart and replayed from since
+family: notifications
+description: >
+  Roamgate's own status tracker (ROAMGATE_NOTIFICATION_SOURCE=status) turns
+  Herdr's pane.agent_status_changed events (working, then idle or blocked)
+  into notifications: kept in notifications.json, sent to the feed sockets
+  that want them, numbered on after a restart, replayed after `since`.
+server:
+  env: { ROAMGATE_NOTIFICATION_SOURCE: status }
+  herdr:
+    workspaces: [{ workspace_id: w1, label: work }]
+    panes:
+      [
+        {
+          pane_id: p1,
+          workspace_id: w1,
+          cwd: /work,
+          agent: claude,
+          agent_status: working,
+        },
+      ]
+contract_exceptions:
+  - surface: http
+    name: POST /api/notifications/inbox
+    kind: mismatch
+    reason: "ID 0 deliberately violates the positive integer constraint and must return 400."
+steps:
+  - http: GET /api/notifications/inbox
+    cookie: false
+    expect: { status: 401 }
+  - login: {}
+  - http: GET /api/notifications/inbox?summary=1
+    expect: { status: 200, json: { unreadCount: 0, $exact: true } }
+  - connect: { name: feed, path: /api/notifications/ws }
+  - send:
+      {
+        op: hello,
+        since: null,
+        client: android,
+        preferences: { completed: true, blocked: true },
+      }
+    socket: feed
+  - expect_push: "event:ready"
+    socket: feed
+    message: { event: ready, last: 0, $exact: true }
+  # Herdr emits once the server subscribed to its events (two
+  # subscriptions per server).
+  - herdr_calls: { method: events.subscribe, min: 2, within_ms: 10000 }
+  - herdr_emit:
+      {
+        event: pane_agent_status_changed,
+        data:
+          {
+            type: pane_agent_status_changed,
+            pane_id: p1,
+            workspace_id: w1,
+            agent_status: working,
+            agent: claude,
+          },
+      }
+  - herdr_emit:
+      {
+        event: pane_agent_status_changed,
+        data:
+          {
+            type: pane_agent_status_changed,
+            pane_id: p1,
+            workspace_id: w1,
+            agent_status: idle,
+            agent: claude,
+          },
+      }
+  - expect_push: "event:notification"
+    socket: feed
+    message:
+      {
+        event: notification,
+        id: 1,
+        kind: completed,
+        title: "{{string}}",
+        body: "{{string}}",
+        tag: "{{string}}",
+        url: "{{re:^http://127\\.0\\.0\\.1:[0-9]+/}}",
+      }
+  - send: { op: ping }
+    socket: feed
+  - expect_push: "event:pong"
+    socket: feed
+  - connect: {}
+  - call: bridge.notifications.status
+    reply:
+      last: 1
+      events: 1
+      android_connected: true
+      clients:
+        [{ client: android, preferences: { completed: true, blocked: true } }]
+  - assert_file:
+      path: "${DATA}/notifications.json"
+      mode: "0600"
+      json:
+        {
+          version: 1,
+          last: 1,
+          events:
+            [{ event: notification, id: 1, kind: completed, pref: completed }],
+        }
+  # The inbox commits independently of feed delivery. Herdr may have
+  # supplied the terminal ID already, so no pane.get is required.
+  - http: GET /api/notifications/inbox
+    retry: 10000
+    expect:
+      status: 200
+      headers: { cache-control: no-store }
+      json:
+        unreadCount: 1
+        entries: [{ id: 1, kind: completed, read: false }]
+  - http: POST /api/notifications/inbox
+    body: { id: 1 }
+    expect: { status: 403 }
+  - http: POST /api/notifications/inbox
+    headers: { x-roamgate-inbox: "1", sec-fetch-site: cross-site }
+    body: { id: 1 }
+    expect: { status: 403 }
+  - http: POST /api/notifications/inbox
+    headers: { x-roamgate-inbox: "1" }
+    body: { id: 0 }
+    expect: { status: 400 }
+  - http: POST /api/notifications/inbox
+    headers: { x-roamgate-inbox: "1" }
+    body: { id: 1 }
+    expect: { status: 204 }
+  - restart: {}
+  - login: {}
+  - http: GET /api/notifications/inbox
+    expect:
+      status: 200
+      json:
+        unreadCount: 0
+        entries: [{ id: 1, kind: completed, read: true }]
+  # And once the restarted one did.
+  - herdr_calls: { method: events.subscribe, min: 4, within_ms: 10000 }
+  - connect: { name: feed, path: /api/notifications/ws }
+  - send:
+      {
+        op: hello,
+        since: 0,
+        client: android,
+        preferences: { completed: true, blocked: true },
+      }
+    socket: feed
+  - expect_pushes:
+      - {
+          push: "event:notification",
+          message: { event: notification, id: 1, kind: completed },
+        }
+      - { push: "event:ready", message: { event: ready, last: 1 } }
+    socket: feed
+  - herdr_emit:
+      {
+        event: pane_agent_status_changed,
+        data:
+          {
+            type: pane_agent_status_changed,
+            pane_id: p1,
+            workspace_id: w1,
+            agent_status: working,
+            agent: claude,
+          },
+      }
+  - herdr_emit:
+      {
+        event: pane_agent_status_changed,
+        data:
+          {
+            type: pane_agent_status_changed,
+            pane_id: p1,
+            workspace_id: w1,
+            agent_status: blocked,
+            agent: claude,
+          },
+      }
+  - expect_push: "event:notification"
+    socket: feed
+    message: { event: notification, id: 2, kind: blocked }
+  # A client that knows up to 1 gets 2 and then ready.
+  - connect: { name: late, path: /api/notifications/ws }
+  - send:
+      {
+        op: hello,
+        since: 1,
+        client: android,
+        preferences: { completed: false, blocked: true },
+      }
+    socket: late
+  - expect_pushes:
+      - { push: "event:notification", message: { id: 2 } }
+      - { push: "event:ready", message: { event: ready, last: 2 } }
+    socket: late

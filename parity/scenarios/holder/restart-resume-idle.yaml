@@ -1,0 +1,184 @@
+name: a conversation idle when a restart ended its holder stays stopped
+family: limit_resume
+description: "The session's turn ended before its pane holder ended with the pane's process: the resumer noted it idle, so the conversation stays stopped, its holder not typed again, until the user writes to it."
+# Conversation mode's pane holder is typed into the pane's POSIX shell (sh,
+# bash, zsh or fish, with job control), which a Windows pane does not have.
+platforms: [linux, macos]
+server:
+  env:
+    PARITY_FAKE_ENV_KEYS: ROAMGATE_HEADLESS,ROAMGATE_PANE_ID,ROAMGATE_HERDR_SOCKET_PATH,CLAUDE_CONFIG_DIR
+  herdr:
+    workspaces:
+      - workspace_id: w1
+        label: work
+    panes:
+      - pane_id: p1
+        workspace_id: w1
+        cwd: ${ROOT}/work
+    agents:
+      - pane_id: p1
+        agent: claude
+        agent_status: idle
+        cwd: ${ROOT}/work
+        agent_session:
+          source: claude
+          agent: claude
+          kind: id
+          value: 11111111-2222-4333-8444-555555555555
+    terminals:
+      p1:
+        args:
+          - --model
+          - opus
+  files:
+    ${ROOT}/work/.keep: ""
+    .claude/projects/-work/11111111-2222-4333-8444-555555555555.jsonl:
+      jsonl:
+        - type: user
+          uuid: u1
+          timestamp: "2025-12-31T23:59:00.000Z"
+          sessionId: 11111111-2222-4333-8444-555555555555
+          cwd: /work
+          message:
+            role: user
+            content: hello
+        - type: assistant
+          uuid: a1
+          timestamp: "2025-12-31T23:59:01.000Z"
+          sessionId: 11111111-2222-4333-8444-555555555555
+          cwd: /work
+          message:
+            id: msg_0
+            role: assistant
+            model: claude-opus
+            stop_reason: tool_use
+            content:
+              - type: tool_use
+                id: toolu_1
+                name: Bash
+                input:
+                  command: cargo test
+  fakes:
+    claude:
+      answers:
+        - match: long job
+          turn:
+            - $echo_user: true
+            - type: system
+              subtype: init
+              session_id: "{{session_id}}"
+              cwd: /work
+              model: claude-opus
+            - type: assistant
+              message:
+                id: msg_1
+                role: assistant
+                model: claude-opus
+                content:
+                  - type: text
+                    text: "On it: {{user_text}}"
+            - $await_control: never
+            - type: user
+              message:
+                role: user
+                content: "[Request interrupted by user]"
+            - type: result
+              subtype: error_during_execution
+              is_error: true
+              result: ""
+              terminal_reason: aborted_streaming
+              session_id: "{{session_id}}"
+      default_turn:
+        - $echo_user: true
+        - type: system
+          subtype: init
+          session_id: "{{session_id}}"
+          cwd: /work
+          model: claude-opus
+        - type: assistant
+          message:
+            id: msg_n
+            role: assistant
+            model: claude-opus
+            content:
+              - type: text
+                text: "Done: {{user_text}}"
+        - type: result
+          subtype: success
+          is_error: false
+          result: "Done: {{user_text}}"
+          session_id: "{{session_id}}"
+steps:
+  - login: {}
+  - connect: {}
+  - call: agent_chat.subscribe
+    params:
+      pane_id: p1
+  # The pane holder is typed as the installed client: installed once the
+  # local agent socket listens.
+  - expect_log:
+      { contains: "agent socket listening key=@local", within_ms: 10000 }
+  - call: agent_chat.handover
+    id: handover
+    no_wait: true
+    params:
+      pane_id: p1
+      to: conversation
+  - await: handover
+    advance_every: 200
+    within_ms: 30000
+    reply:
+      ok: true
+      owner: conversation
+  - call: agent_chat.send
+    id: send
+    no_wait: true
+    params:
+      pane_id: p1
+      text: hello again
+  - await: send
+    advance_every: 200
+    within_ms: 30000
+  - expect_push: event:agent_chat.result
+    within_ms: 20000
+    message:
+      data:
+        text: "Done: hello again"
+  - advance: 2000
+  - assert_file:
+      path: .config/roamgate/restart-resume.json
+      json:
+        connections:
+          legacy-default:
+            p1:
+              working: false
+    retry: 10000
+  - sh:
+      python3 -c "import json,sys; print([json.loads(l) for l in open(sys.argv[1]) if json.loads(l)['program']=='claude'
+      and '-p' in json.loads(l)['argv']][-1]['pid'], end='')" ${ROOT}/fakes/calls.jsonl
+    save:
+      child_pid: /stdout
+  # A Herdr restart or a reboot: the holder and its child end with the
+  # pane's process; the pane is left at its shell.
+  - pane_signal:
+      pane: p1
+      signal: KILL
+  - process_gone: ${child_pid}
+    within_ms: 5000
+  - advance: 40000
+  - advance: 40000
+  - expect_log:
+      {
+        contains: "the pane holder is gone; the conversation stays, stopped",
+        within_ms: 20000,
+      }
+  - advance: 2000
+  - advance: 60000
+  - advance: 60000
+  - call: agent_chat.state
+    params:
+      pane_id: p1
+    reply:
+      owner: conversation
+      phase: conversation
+      status: stopped

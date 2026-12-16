@@ -1,0 +1,42 @@
+{
+  "method": "bridge.mr_reviews.upstream.marks",
+  "family": "bridge.mr_reviews",
+  "scope": "bridge",
+  "handler": "server/src/mr-reviews/rpc.ts",
+  "params": {
+    "type": "object",
+    "properties": {}
+  },
+  "reply": {
+    "type": "object",
+    "required": ["groups", "skip", "workspaces"],
+    "properties": {
+      "groups": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "skip": {
+        "type": "array"
+      },
+      "workspaces": {
+        "type": "array"
+      }
+    },
+    "additionalProperties": false
+  },
+  "status": "typed",
+  "error": {
+    "type": "object",
+    "required": ["message"],
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "code": {
+        "type": "string"
+      }
+    }
+  }
+}

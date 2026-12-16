@@ -1,0 +1,523 @@
+/* A wrapper only: the chat lays out as without it. */
+.chat-threads-scope {
+  display: contents;
+}
+
+/* j / k in the conversation: the list has the keys, not a ring. */
+.agent-history-chat:focus {
+  outline: none;
+}
+
+/* Threads on parts of an agent chat's messages (ChatThreads), in a color of
+   their own: they are not messages of the conversation, whatever the theme
+   and accent. */
+.chat-review,
+.chat-file-edit,
+.chat-threads-chip,
+.chat-threads-away,
+.chat-threads-overview,
+.file-preview {
+  --chat-comment: #e0a84f;
+}
+
+:root[data-theme="light"]
+  :is(
+    .chat-review,
+    .chat-file-edit,
+    .chat-threads-chip,
+    .chat-threads-away,
+    .chat-threads-overview,
+    .file-preview
+  ) {
+  --chat-comment: #9a6200;
+}
+
+/* A card is as wide as its column, never as wide as its longest line: a
+   grid or flex item keeps no content-based minimum (an implicit column took
+   a card's longest paragraph, 2470px on a 412px phone), and a path, a URL
+   or a long token in inline code breaks rather than widening it. */
+.chat-thread {
+  min-width: 0;
+  margin: 4px 0 8px;
+  padding: 6px 8px;
+  border: 1px solid color-mix(in srgb, var(--chat-comment) 35%, var(--border));
+  border-left: 3px solid var(--chat-comment);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--panel) 90%, var(--chat-comment));
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.chat-thread.is-resolved {
+  border-left-color: var(--muted);
+  background: var(--panel);
+}
+
+.chat-thread.is-folded {
+  display: flex;
+  width: 100%;
+  align-items: baseline;
+  gap: 8px;
+  cursor: pointer;
+}
+
+/* A thread's controls are not text one copies with the chat. */
+.chat-thread-mark,
+.chat-thread-count,
+.chat-thread-bar {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.chat-thread-mark,
+.chat-thread-count {
+  flex: none;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.chat-thread-summary {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-thread-message + .chat-thread-message {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.chat-thread-author {
+  display: block;
+  color: var(--chat-comment);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.chat-thread-message.from-agent .chat-thread-author {
+  color: var(--text);
+}
+
+.chat-thread-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.chat-thread-bar button {
+  padding: 2px 8px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.chat-thread-bar button:hover {
+  border-color: var(--border);
+  color: var(--text);
+}
+
+.chat-thread-bar .chat-thread-image {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 6px;
+}
+
+.chat-thread-bar button.is-primary {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.chat-thread-bar button:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
+
+.chat-thread-hint {
+  flex: 1;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.chat-thread-select {
+  position: fixed;
+  z-index: 200;
+  padding: 4px 10px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--shadow-tooltip);
+  cursor: pointer;
+}
+
+/* Comment and the view's other choices on the words selected, in a row. */
+.chat-thread-select-group {
+  position: fixed;
+  z-index: 200;
+  display: flex;
+  gap: 4px;
+}
+
+.chat-thread-select-group > .chat-thread-select {
+  position: static;
+}
+
+.chat-thread-error {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 4px 12px;
+  color: var(--danger-text);
+  font-size: 12px;
+}
+
+/* The thread message (or folded thread) j / k are on: its bar beside the
+   text, not over it. */
+.chat-thread-message.is-focused,
+.chat-thread.is-folded.is-focused {
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--chat-comment) 16%, transparent);
+  box-shadow: inset 2px 0 var(--chat-comment);
+}
+
+.chat-thread-message.is-focused {
+  padding-left: 8px;
+}
+
+/* In a chat: the parts commented on, in the comments' color; the part j / k
+   is on keeps its text clear of its bar. */
+.chat-review .rc-part.has-notes {
+  box-shadow: inset 2px 0 var(--chat-comment);
+}
+
+.chat-review .rc-part.has-notes,
+.chat-review .rc-part.is-focused {
+  padding-left: 8px;
+}
+
+/* The Files preview's Markdown blocks are its parts (FileThreads): those
+   commented on and the one j / k is on, drawn as a chat's. */
+.file-preview .md-source-block,
+.file-preview div.md-source-item {
+  border-radius: 4px;
+}
+
+/* A list item's own words and a table cell are stops of their own. */
+.file-preview .md-source-block.is-focused,
+.file-preview .md-source-item.is-focused {
+  background: var(--accent-soft);
+  box-shadow: inset 2px 0 var(--accent);
+}
+
+.file-preview .md-source-block.has-notes,
+.file-preview .md-source-item.has-notes {
+  box-shadow: inset 2px 0 var(--chat-comment);
+}
+
+.file-preview .md-source-block.has-notes,
+.file-preview .md-source-block.is-focused,
+.file-preview div.md-source-item.has-notes,
+.file-preview div.md-source-item.is-focused {
+  padding-left: 8px;
+}
+
+.file-preview-file-content:focus {
+  outline: none;
+}
+
+/* The chat's comments: the chip at the top right of the chat, their panel
+   under it (ThreadsPanel). */
+.chat-threads-corner {
+  order: -1;
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+  padding: 4px 24px 4px 12px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+/* The chip is in a thin row of its own at the top of the chat's frame, so it
+   covers none of the conversation. */
+.agent-history-chat-frame:has(> .chat-threads-corner) {
+  flex-direction: column;
+}
+
+/* Open comments on messages not shown: they are in the panel. */
+.chat-threads-away {
+  padding: 3px 10px;
+  border: 1px dashed var(--chat-comment);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--chat-comment);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* "Back at the first" after gn / gN wrapped around. */
+.chat-unresolved-notice {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.chat-threads-panel {
+  position: absolute;
+  top: 40px;
+  right: 16px;
+  bottom: 8px;
+  z-index: 4;
+}
+
+/* A comment on its way to the server, or one that failed to save. */
+.chat-thread-message.is-pending {
+  opacity: 0.7;
+}
+
+.chat-thread-pending {
+  margin-left: 8px;
+  color: var(--muted);
+  font-weight: normal;
+}
+
+.chat-thread-pending.is-failed {
+  color: var(--red);
+}
+
+/* Sends again the comments the agent did not get. */
+.chat-thread-retry {
+  margin-left: 6px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text);
+  font-size: 11px;
+  font-weight: normal;
+  cursor: pointer;
+}
+
+.chat-thread-retry:hover {
+  border-color: var(--accent);
+}
+
+/* A part's + sits in a gutter its message (or thread card) keeps for it,
+   inside the bubble's padding: in the margin it straddled the bubble's
+   border, half outside. A table's cells keep theirs inside. */
+.chat-review {
+  --rc-add-size: 18px;
+  --rc-add-gap: 6px;
+  --rc-gutter: calc(var(--rc-add-size) + var(--rc-add-gap));
+}
+
+/* Every body that hosts + parts reserves --rc-gutter at its left, at any
+   depth (a message, a thread card's reply, a comment on a comment); its +
+   is drawn in that gutter, add-gap short of the text, whatever the part
+   holds. */
+.chat-review .rc-text:has(.rc-part-add) {
+  padding-left: var(--rc-gutter);
+}
+
+.chat-review .rc-part > .rc-part-add {
+  left: calc(-1 * var(--rc-gutter));
+  width: var(--rc-add-size);
+  height: var(--rc-add-size);
+}
+
+/* A code line's + sits left of its block (padding 8px), in the gutter too. */
+.chat-review .rc-code-line > .rc-part-add {
+  left: calc(-1 * var(--rc-gutter) - 8px);
+}
+
+.chat-review .rc-table .rc-part > .rc-part-add {
+  left: 2px;
+}
+
+/* A phone: no hover, and a finger. The part tapped shows its + in a gutter
+   it makes inside itself (one kept by every message would cost each line
+   16px of a narrow screen), with a 44px target kept by a transparent
+   border; parts not tapped have no + to hit by mistake. The comments'
+   buttons and Comment on a selection take 44px too. */
+@media (hover: none) and (pointer: coarse) {
+  /* No gutter kept for a + not shown: the part tapped makes its own. */
+  .chat-review .rc-text:has(.rc-part-add) {
+    padding-left: 0;
+  }
+
+  .chat-review .rc-part.is-focused {
+    padding-left: calc(var(--rc-depth, 0) * 1.4em + 36px);
+  }
+
+  .chat-review .rc-part > .rc-part-add {
+    --rc-add-left: -10px;
+    top: -12px;
+    left: calc(var(--rc-depth, 0) * 1.4em + var(--rc-add-left));
+    z-index: 1;
+    width: 44px;
+    height: 44px;
+    border: 12px solid transparent;
+    background-clip: padding-box;
+    box-shadow: inset 0 0 0 1px var(--rv-border);
+    font-size: 16px;
+    line-height: 18px;
+    visibility: hidden;
+    transition: none;
+  }
+
+  /* A table scrolls sideways: its cells' + stays inside them. */
+  .chat-review .rc-table .rc-part > .rc-part-add {
+    --rc-add-left: 0px;
+    top: -6px;
+  }
+
+  .chat-review .rc-table .rc-part.is-focused {
+    padding-left: 44px;
+  }
+
+  .chat-review .rc-part.is-focused > .rc-part-add {
+    visibility: visible;
+  }
+
+  .chat-review .rc-part > .rc-part-add:is(:hover, :focus-visible) {
+    border-color: transparent;
+    box-shadow: inset 0 0 0 1px var(--rv-accent);
+  }
+
+  /* The bar is a finger high; its buttons keep their size and take all of
+     it, as the pane's drag grip does. */
+  .chat-thread-bar {
+    min-height: 44px;
+    margin-top: 0;
+  }
+
+  .chat-thread-bar button {
+    position: relative;
+  }
+
+  .chat-thread-bar button::before {
+    content: "";
+    position: absolute;
+    inset: -12px -2px;
+  }
+
+  .chat-thread-select {
+    min-height: 44px;
+  }
+
+  /* A box brought back above the keyboard leaves room for the chat's "new
+     messages" chip under its buttons. */
+  .chat-thread-editor {
+    scroll-margin-bottom: 40px;
+  }
+
+  .chat-thread.is-folded {
+    min-height: 44px;
+    align-items: center;
+  }
+
+  /* No Cmd key on a phone: its button sends. */
+  .chat-thread-hint {
+    visibility: hidden;
+  }
+}
+
+/* Reply on a message of a thread: a thread on the whole of it, drawn under
+   it after the threads on its parts (MessageThreads). The button sits at
+   the right of the author's row and shows as the pointer is over the
+   message, j / k are on it, or a box in it has the focus. */
+.chat-thread-message-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.chat-thread-message-head > .chat-thread-author {
+  flex: 1;
+  min-width: 0;
+}
+
+.chat-thread-message-reply {
+  flex: none;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 16px;
+  cursor: pointer;
+  opacity: 0;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.chat-thread-message:hover .chat-thread-message-reply,
+.chat-thread-message.is-focused .chat-thread-message-reply,
+.chat-thread-message:focus-within .chat-thread-message-reply,
+.chat-thread-message-reply:focus-visible,
+.chat-thread-message-actions .chat-thread-message-reply {
+  opacity: 1;
+}
+
+.chat-thread-message-reply:hover {
+  border-color: var(--border);
+  color: var(--text);
+}
+
+/* A message with no author's row (a work item's description): Reply in a
+   row of its own under it, always shown. */
+.chat-thread-message-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 2px;
+}
+
+/* The threads on the whole of a message, under it: after those on its
+   parts, indented as they are. */
+.chat-message-notes {
+  margin: 4px 0 0 14px;
+}
+
+.chat-thread-on {
+  margin: 0 0 2px;
+  color: var(--muted);
+  font-size: 11px;
+  font-style: italic;
+}
+
+/* A phone: Reply always shown, a finger high through a transparent
+   border, as the comments' buttons are. */
+@media (hover: none) and (pointer: coarse) {
+  .chat-thread-message-reply {
+    position: relative;
+    opacity: 1;
+  }
+
+  .chat-thread-message-reply::before {
+    content: "";
+    position: absolute;
+    inset: -14px -8px;
+  }
+
+  .chat-thread-message-actions {
+    min-height: 44px;
+    align-items: center;
+  }
+}

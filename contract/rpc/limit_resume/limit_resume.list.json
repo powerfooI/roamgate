@@ -1,0 +1,23 @@
+{
+  "method": "limit_resume.list",
+  "family": "limit_resume",
+  "scope": "connection",
+  "handler": "server/src/index.ts",
+  "params": {
+    "type": "object"
+  },
+  "reply": {
+    "type": "object",
+    "required": ["pauses"],
+    "properties": {
+      "pauses": {
+        "type": "array",
+        "items": {
+          "$ref": "../../schemas/shared/limitResume.schema.json#/$defs/LimitPause"
+        }
+      }
+    },
+    "additionalProperties": false
+  },
+  "status": "typed"
+}

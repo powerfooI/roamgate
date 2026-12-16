@@ -1,8 +1,17 @@
 import { bridge } from "./api";
+import { isCompanionVoice } from "./companionCall";
+import { callCompanion } from "./companionCallOpen";
 import {
   hasUnsavedTerminalComposerDraft,
   terminalComposerBusy,
 } from "./terminalComposer";
+import {
+  rememberCallForReload,
+  takeCallAfterReload,
+  voiceCallReloadState,
+} from "./voiceCallReload";
+import { voiceTrace } from "./voiceChat";
+import { handOffVoice } from "./voiceRoute";
 
 /** The hashed entry script an index page loads, e.g. `/assets/index-Ab12.js`. */
 export function entryScript(html: string): string | null {
@@ -23,6 +32,8 @@ export const NOTICE_AFTER_MS = 15_000;
  * loses something, and what.
  */
 export type ReloadSituation = {
+  /** The voice call, if any: "busy" while someone speaks or is read. */
+  call: "none" | "safe" | "busy";
   /** A message or upload on its way. */
   sending: boolean;
   /** Text typed in a field that does not keep it across a reload. */
@@ -42,27 +53,38 @@ export type ReloadHold = { reason: string; until: "wait" | "idle" | "ask" };
 
 /** What holds a reload back now; null: reload. */
 export function reloadHold(situation: ReloadSituation): ReloadHold | null {
-  if (situation.sending) return { reason: "sending to finish", until: "wait" };
-  if (situation.unsaved) return { reason: "unsaved text", until: "ask" };
+  if (situation.call === "busy")
+    return { reason: "a pause in the voice call", until: "wait" };
+  if (situation.sending)
+    return { reason: "the composer to finish sending", until: "wait" };
+  if (situation.unsaved)
+    return { reason: "unsaved text to be sent or cleared", until: "ask" };
   if (situation.typing) return { reason: "a pause in typing", until: "wait" };
   if (situation.dialog) return { reason: "the dialog to close", until: "idle" };
   return null;
 }
 
-let notice: string | null = null;
+/** What a page waiting for its reload shows. */
+export type FreshnessState = {
+  /** A newer build is served and this page has not taken it yet. */
+  stale: boolean;
+  /** Why the reload waits, for the notice; null when it shows none. */
+  notice: string | null;
+};
+
+let state: FreshnessState = { stale: false, notice: null };
 const listeners = new Set<() => void>();
 let reloadNow: (() => void) | null = null;
 let checkNow: (() => void) | null = null;
-let snoozeNotice: (() => void) | null = null;
 
-function publish(next: string | null) {
-  if (notice === next) return;
-  notice = next;
+function publish(next: FreshnessState) {
+  if (next.stale === state.stale && next.notice === state.notice) return;
+  state = next;
   for (const listener of listeners) listener();
 }
 
-export function frontendFreshnessNotice(): string | null {
-  return notice;
+export function frontendFreshnessState(): FreshnessState {
+  return state;
 }
 
 export function subscribeFrontendFreshness(listener: () => void) {
@@ -77,10 +99,10 @@ export function reloadForNewerBuild() {
   reloadNow?.();
 }
 
-export function dismissFrontendFreshnessNotice() {
-  snoozeNotice?.();
-}
-
+/**
+ * Asks whether the server serves another build: a page failing against the
+ * server (voice chat stopping, say) may be running old code.
+ */
 export function checkFrontendFreshness() {
   checkNow?.();
 }
@@ -102,17 +124,28 @@ const NOT_TEXT = /^(button|submit|reset|checkbox|radio|range|color|hidden)$/;
  * back for good.
  */
 export function editableText(field: Element): string {
-  const copy = field.cloneNode(true) as Element;
-  for (const child of copy.querySelectorAll(
-    '[contenteditable="false"], [aria-hidden="true"], .cm-placeholder',
-  ))
-    child.remove();
-  return copy.textContent?.trim() ?? "";
+  let text = "";
+  const walk = (node: Node) => {
+    for (const child of node.childNodes) {
+      if (child.nodeType === 3) text += child.nodeValue ?? "";
+      else if (
+        child.nodeType === 1 &&
+        !(child as Element).matches(
+          '[contenteditable="false"], [aria-hidden="true"], .cm-placeholder',
+        )
+      )
+        walk(child);
+    }
+  };
+  walk(field);
+  return text.trim();
 }
 
 /**
- * Whether a field the user typed in holds text a reload would lose. Composer drafts are checked separately, including when their UI is closed.
- * Fields filled in by the page need no guard until the user edits them.
+ * Whether a field the user typed in holds text a reload would lose. The
+ * composers' drafts (`data-composer-draft`) are checked apart, shown or not
+ * (hasUnsavedTerminalComposerDraft), and fields the page filled in itself
+ * (settings) lose nothing either.
  */
 function unsavedText(typed: WeakSet<Element>): boolean {
   return [
@@ -137,8 +170,8 @@ function unsavedText(typed: WeakSet<Element>): boolean {
 
 /** The field an event is about: the editor around its target. */
 function fieldOf(target: EventTarget | null): Element | null {
-  if (!(target instanceof Element)) return null;
-  return target.closest(
+  if (!target || typeof (target as Element).closest !== "function") return null;
+  return (target as Element).closest(
     'input, textarea, [contenteditable]:not([contenteditable="false"])',
   );
 }
@@ -149,6 +182,11 @@ type FreshnessOptions = {
   /** The index page the server serves now. */
   fetchIndex?: () => Promise<string | null>;
   reload?: () => void;
+  /** The page's voice call: a reload waits for a moment between turns. */
+  voiceCall?: () => "none" | "safe" | "busy";
+  trace?: (line: string) => void;
+  /** Starts a call with the companion again (companionCallOpen.ts). */
+  resumeCompanion?: () => void;
   now?: () => number;
 };
 
@@ -159,10 +197,13 @@ type FreshnessOptions = {
  * development deploy that keeps the version). Checked when the bridge
  * reconnects (a restart drops it), when the page comes back to the
  * foreground (a phone reopening its installed app restores the page without
- * reloading it), and every POLL_MS.
+ * reloading it), every POLL_MS, and when something fails
+ * (checkFrontendFreshness).
  *
  * The reload happens at once unless it would lose something (reloadHold):
- * it waits for sending and uploads to finish, and for a pause in typing. The composers' drafts are kept in the browser and come
+ * it waits for a pause in a voice call (the call goes on in the reloaded
+ * page, voiceCallReload.ts), for sending and uploads to finish, and for a
+ * pause in typing. The composers' drafts are kept in the browser and come
  * back. An open dialog is closed by it once the user leaves the page alone
  * IDLE_RELOAD_MS or hides it. Text typed in a field that does not keep it
  * holds the reload until the field is emptied. A reload held back longer
@@ -176,8 +217,21 @@ export function startFrontendFreshness({
     }),
   fetchIndex = fetchServedIndex,
   reload = () => window.location.reload(),
+  voiceCall = voiceCallReloadState,
+  trace = voiceTrace,
+  resumeCompanion = callCompanion,
   now = () => Date.now(),
 }: FreshnessOptions = {}): () => void {
+  // A call cut by the last reload goes on, once its pane shows.
+  const back = takeCallAfterReload();
+  if (back && isCompanionVoice(back)) {
+    // A call with the companion belongs to no pane: it starts again.
+    trace("a newer build: the call with the companion goes on");
+    resumeCompanion();
+  } else if (back) {
+    trace(`a newer build: the voice call goes on in ${back.paneId}`);
+    handOffVoice({ ...back, message: null });
+  }
   const running = entryScript(
     document.querySelector<HTMLScriptElement>(
       'script[type="module"][src*="/assets/index-"]',
@@ -190,71 +244,82 @@ export function startFrontendFreshness({
   let reloading = false;
   let disposed = false;
   let retry: ReturnType<typeof setInterval> | undefined;
+  let waitingFor: string | null = null;
   let lastKey = Number.NEGATIVE_INFINITY;
   let lastActive = now();
-  let snoozedUntil = 0;
   const typed = new WeakSet<Element>();
 
-  const situation = (): ReloadSituation => ({
+  const situation = (call: ReloadSituation["call"]): ReloadSituation => ({
+    call,
     sending: terminalComposerBusy(),
     unsaved: hasUnsavedTerminalComposerDraft() || unsavedText(typed),
     typing: now() - lastKey < TYPING_QUIET_MS,
     dialog: !!document.querySelector('[role="dialog"], [role="alertdialog"]'),
   });
 
-  const doReload = () => {
-    if (disposed || reloading) return;
+  const doReload = (call: ReloadSituation["call"], how: string) => {
     clearInterval(retry);
     reloading = true;
+    if (call !== "none") rememberCallForReload();
+    trace(`a newer build is available: reloading ${how}`);
     reload();
   };
 
   const reloadWhenFree = () => {
     if (disposed || reloading || staleSince === null) return;
-    const hold = reloadHold(situation());
+    const call = voiceCall();
+    const hold = reloadHold(situation(call));
     if (!hold) {
-      doReload();
+      doReload(call, call === "safe" ? "between turns" : "now");
       return;
     }
     const idle =
       document.visibilityState === "hidden" ||
       now() - lastActive >= IDLE_RELOAD_MS;
     if (hold.until === "idle" && idle) {
-      doReload();
+      doReload(call, "with a dialog open, the page left alone");
       return;
     }
-    publish(
-      now() >= snoozedUntil &&
-        (hold.until !== "wait" || now() - staleSince >= NOTICE_AFTER_MS)
-        ? hold.reason
-        : null,
-    );
+    if (hold.reason !== waitingFor)
+      trace(`a newer build is available: the reload waits for ${hold.reason}`);
+    waitingFor = hold.reason;
+    publish({
+      stale: true,
+      notice:
+        hold.until !== "wait" || now() - staleSince >= NOTICE_AFTER_MS
+          ? hold.reason
+          : null,
+    });
     retry ??= setInterval(reloadWhenFree, 1000);
   };
 
+  const onKey = (event: Event) => {
+    lastKey = now();
+    lastActive = lastKey;
+    const field = fieldOf(event.target);
+    if (field) typed.add(field);
+  };
+  const onTyped = (event: Event) => {
+    lastActive = now();
+    const field = fieldOf(event.target);
+    if (field) typed.add(field);
+    if (staleSince !== null) setTimeout(reloadWhenFree, 0);
+  };
   const onActive = () => {
     lastActive = now();
   };
   const onWritingEnds = () => {
     if (staleSince !== null) setTimeout(reloadWhenFree, 0);
   };
-  const onEdit = (event: Event) => {
-    onActive();
-    const field = fieldOf(event.target);
-    if (field) typed.add(field);
-    if (event.type === "keydown") lastKey = lastActive;
-    else onWritingEnds();
-  };
-  const events = Object.entries({
-    keydown: onEdit,
-    input: onEdit,
-    paste: onEdit,
-    pointerdown: onActive,
-    wheel: onActive,
-    focusout: onWritingEnds,
+  document.addEventListener("keydown", onKey, true);
+  document.addEventListener("input", onTyped, true);
+  document.addEventListener("paste", onTyped, true);
+  document.addEventListener("pointerdown", onActive, true);
+  document.addEventListener("wheel", onActive, {
+    capture: true,
+    passive: true,
   });
-  for (const [event, handler] of events)
-    document.addEventListener(event, handler, { capture: true, passive: true });
+  document.addEventListener("focusout", onWritingEnds, true);
 
   const check = async () => {
     if (disposed || checking || reloading) return;
@@ -264,7 +329,12 @@ export function startFrontendFreshness({
       const served = html ? entryScript(html) : null;
       if (disposed) return;
       if (served && served !== running) {
-        staleSince ??= now();
+        if (staleSince === null) {
+          staleSince = now();
+          trace(
+            `a newer build is served: ${served}; this page runs ${running}`,
+          );
+        }
         reloadWhenFree();
       }
     } catch {
@@ -281,23 +351,24 @@ export function startFrontendFreshness({
   };
   document.addEventListener("visibilitychange", onVisible);
   const poll = setInterval(() => void check(), POLL_MS);
-  reloadNow = doReload;
-  checkNow = check;
-  snoozeNotice = () => {
-    snoozedUntil = now() + 10 * 60_000;
-    publish(null);
+  reloadNow = () => {
+    if (!disposed && !reloading) doReload(voiceCall(), "as asked");
   };
+  checkNow = () => void check();
   return () => {
     disposed = true;
     clearInterval(retry);
     clearInterval(poll);
     reloadNow = null;
     checkNow = null;
-    snoozeNotice = null;
-    publish(null);
+    publish({ stale: false, notice: null });
     offConnected();
     document.removeEventListener("visibilitychange", onVisible);
-    for (const [event, handler] of events)
-      document.removeEventListener(event, handler, true);
+    document.removeEventListener("keydown", onKey, true);
+    document.removeEventListener("input", onTyped, true);
+    document.removeEventListener("paste", onTyped, true);
+    document.removeEventListener("pointerdown", onActive, true);
+    document.removeEventListener("wheel", onActive, true);
+    document.removeEventListener("focusout", onWritingEnds, true);
   };
 }

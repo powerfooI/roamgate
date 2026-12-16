@@ -1,0 +1,49 @@
+{
+  "method": "bridge.mr_reviews.workspaces",
+  "family": "bridge.mr_reviews",
+  "scope": "bridge",
+  "handler": "server/src/mr-reviews/module.ts",
+  "params": {
+    "type": "object",
+    "properties": {}
+  },
+  "reply": {
+    "type": "object",
+    "required": ["workspaces"],
+    "properties": {
+      "workspaces": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "connectionId": {
+              "type": "string"
+            },
+            "workspaceId": {
+              "type": "string"
+            },
+            "project": {
+              "type": "string"
+            },
+            "current": {
+              "type": "object"
+            }
+          }
+        }
+      }
+    }
+  },
+  "status": "typed",
+  "error": {
+    "type": "object",
+    "required": ["message"],
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "code": {
+        "type": "string"
+      }
+    }
+  }
+}

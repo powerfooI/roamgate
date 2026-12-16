@@ -1,0 +1,33 @@
+{
+  "method": "bridge.work.check",
+  "family": "bridge.work",
+  "scope": "bridge",
+  "handler": "server/src/work/rpc.ts",
+  "params": {
+    "type": "object"
+  },
+  "reply": {
+    "type": "object",
+    "required": ["landed", "recorded", "checked"],
+    "properties": {
+      "landed": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "recorded": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "checked": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "additionalProperties": false
+  },
+  "status": "typed"
+}

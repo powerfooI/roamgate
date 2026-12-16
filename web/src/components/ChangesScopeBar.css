@@ -1,0 +1,231 @@
+/* Changes' scope line: one row of controls, the longest gives way first. */
+.changes-scope-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.changes-scope-bar .themed-select-trigger {
+  flex: 0 1 auto;
+  min-width: 6em;
+  height: 22px;
+  padding: 0 5px;
+  border-color: transparent;
+  background: transparent;
+  font-size: 12px;
+}
+
+.changes-scope-bar .themed-select-trigger:hover,
+.changes-scope-bar .themed-select-trigger:focus-visible,
+.changes-scope-bar .themed-select-trigger[data-state="open"] {
+  border-color: var(--border);
+  background: var(--input-bg);
+}
+
+.changes-scope-bar .themed-select-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.changes-scope-repo,
+.changes-scope-name {
+  font-weight: 600;
+}
+
+/* The repository's name stays whole up to a point: the scope's picker and
+   its facts give way first, never the name squeezed to a letter. */
+.changes-scope-name {
+  flex: 0 0 auto;
+  min-width: 0;
+  max-width: 10em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding-inline: 5px;
+}
+
+.changes-scope-sep {
+  flex: none;
+  color: var(--muted);
+}
+
+.changes-scope-facts {
+  flex: 0 3 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+}
+
+/* In the toolbar the line comes first: the actions give way to it. */
+:is(.diff-content-view, .diff-head-slot)[data-review-cursor]:not(.is-mobile)
+  .diff-content-title:has(> .changes-scope-bar) {
+  flex: 0 1 auto;
+  min-width: min(30em, 55%);
+  margin-right: auto;
+}
+
+:is(.diff-content-view, .diff-head-slot)[data-review-cursor]:not(.is-mobile)
+  .diff-content-head:has(.changes-scope-bar)
+  .diff-content-actions {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.changes-scope-bar .changes-scope-repo {
+  flex-shrink: 0;
+  max-width: 14em;
+}
+
+.changes-scope-bar .changes-scope-mode {
+  flex: 0 1 auto;
+}
+
+/* Over the changes list (narrow inspector, phone): the line on its own. */
+.diff-panel-header {
+  padding: 4px 6px 0;
+  min-width: 0;
+}
+
+/* A review of a repository the workspace does not hold. */
+.changes-scope-elsewhere {
+  color: var(--muted);
+  font-weight: normal;
+}
+
+/* The shown review's own pull or merge request: a chip in the scope's row,
+   its details opening under it on the window (PullRequestCard places them),
+   out of the row that clips. */
+.changes-request-chip {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 22em;
+  position: relative;
+}
+
+.changes-request-chip .pull-request-card {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: none;
+  margin: 0;
+  padding: 0;
+}
+
+.changes-request-chip .pull-request-card-summary {
+  min-height: 20px;
+  padding: 0 8px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* The chip's details, over the page under it (a Radix popover). */
+.pull-request-card.is-chip-details {
+  z-index: 5600;
+  box-sizing: border-box;
+  width: 576px;
+  max-width: calc(100vw / var(--ui-scale, 1) - 16px);
+  max-height: min(
+    300px,
+    calc(
+      var(--radix-popover-content-available-height, 100dvh) /
+      var(--popover-content-zoom, var(--ui-scale, 1))
+    )
+  );
+  background: var(--viewer-header-bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 6px 24px rgb(0 0 0 / 25%);
+  white-space: normal;
+}
+
+/*
+ * On a phone or in a narrow inspector, the line is the review's identity:
+ * the workspace's name is the inspector's title already,
+ * so a lone repository's name goes, with the separator; a merge request's
+ * review is named by its number and title, the scope picker saying it all.
+ */
+.changes-scope-short {
+  display: none;
+}
+
+:is(.workspace-inspector.is-compact, .diff-content-view.is-mobile) {
+  .changes-scope-bar
+    > :is(
+      strong.changes-scope-name:not(:has(.changes-scope-elsewhere)),
+      .changes-scope-sep
+    ) {
+    display: none;
+  }
+
+  .changes-scope-bar .changes-scope-mode {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    padding-inline: 2px;
+    font-weight: 600;
+  }
+
+  .changes-scope-bar :is(.changes-scope-full, .changes-scope-short) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .changes-scope-bar
+    .changes-scope-value:has(.changes-scope-short)
+    .changes-scope-full {
+    display: none;
+  }
+
+  .changes-scope-bar .changes-scope-short {
+    display: inline;
+  }
+
+  /* The request's chip: its icon and number; the details say the rest. */
+  .changes-request-chip
+    :is(
+      .pull-request-card-title,
+      .pull-request-card-badge,
+      .pull-request-card-refresh
+    ) {
+    display: none;
+  }
+
+  .changes-scope-bar .changes-request-chip {
+    flex: none;
+  }
+
+  .changes-request-chip .pull-request-card-heading {
+    display: none;
+  }
+}
+
+/* The scope picker: its search over the scopes and the refs to compare,
+   wide enough for a branch's name and its line. */
+.changes-scope-picker {
+  width: min(30em, calc(100vw / var(--ui-scale, 1) - 16px));
+}
+
+.changes-scope-picker .command-list {
+  max-height: min(
+    420px,
+    calc(
+      var(--radix-popover-content-available-height) /
+      var(--ui-scale, 1) -
+      54px
+    )
+  );
+}
+
+.changes-scope-picker .command-item-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:where(html[data-layout="mobile"]) .changes-scope-picker {
+  width: calc(100vw / var(--ui-scale, 1) - 16px);
+}

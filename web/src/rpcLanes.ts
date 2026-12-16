@@ -9,6 +9,12 @@ export type RpcLane = "interactive" | "background";
 
 export type RpcCallOptions = {
   lane?: RpcLane;
+  /**
+   * Sent as the request's `idempotency_key`: the server runs a family's
+   * method once per key and answers the same key again with that result
+   * (a node page's queued writes, sent when its home is back).
+   */
+  idempotencyKey?: string;
 };
 
 /** Background calls one connection runs at once; the rest wait their turn. */

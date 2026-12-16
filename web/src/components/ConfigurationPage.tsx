@@ -28,6 +28,21 @@ import {
   connectionClientScopeKey,
   useConnectionClient,
 } from "../useConnectionClient";
+import { appSettingsOpener } from "../androidAppSettings";
+import { AgyPluginSettings } from "./AgyPluginSettings";
+import { ClaudeModSettings } from "./ClaudeModSettings";
+import { ClaudeStartSettings } from "./ClaudeStartSettings";
+import { ConversationIdleSettings } from "./ConversationIdleSettings";
+import { TrustedFoldersSettings } from "./TrustedFoldersSettings";
+import { useNodeHome } from "./NodeHomeStatus";
+import { LimitResumeSettings } from "./LimitResumeSettings";
+import { AgentProfilesSettings } from "./AgentProfilesSettings";
+import { HomeCopySettings } from "./HomeCopySettings";
+import { HistorySettings } from "./HistorySettings";
+import { NodeRedirectSettings } from "./NodeRedirectSettings";
+import { SitesWeWorkOnSettings } from "./SitesWeWorkOnSettings";
+import { SpeechSettings } from "./SpeechSettings";
+import { ChevronRight, Mic } from "lucide-react";
 import { AgentIntegrationsSettings } from "./AgentIntegrationsSettings";
 import { AgentAutoRenameSettings } from "./AgentAutoRenameSettings";
 import { AutoSyncRepositoriesSettings } from "./AutoSyncRepositoriesSettings";
@@ -61,11 +76,22 @@ const MobileShortcutSettings = lazyWithReload("mobile-shortcuts", () =>
   })),
 );
 
+const VoiceSettings = lazyWithReload("voices", () =>
+  import("./VoiceSettings").then((module) => ({
+    default: module.VoiceSettings,
+  })),
+);
+const VoiceSetup = lazyWithReload("voice-setup", () =>
+  import("./VoiceSetup").then((module) => ({
+    default: module.VoiceSetup,
+  })),
+);
 const sections = [
   { name: "Appearance", icon: Palette, group: "General" },
   { name: "Layout", icon: LayoutDashboard },
   { name: "Terminal", icon: SquareTerminal },
   { name: "Behavior", icon: SlidersHorizontal },
+  { name: "Speech", icon: Mic },
   { name: "Keyboard shortcuts", icon: Keyboard, group: "Input" },
   { name: "Mobile terminal shortcuts", icon: Smartphone },
   { name: "Models & credentials", icon: Compass, group: "Ranger" },
@@ -118,6 +144,8 @@ export function ConfigurationPage({
   onClose,
   ...props
 }: ConfigurationProps) {
+  const nodeHome = useNodeHome();
+  const openAppSettings = appSettingsOpener();
   const [section, setSection] = useState(initialSection);
   const pageRef = useRef<HTMLDivElement>(null);
   const connection = useStoreSelector((state) =>
@@ -170,6 +198,7 @@ export function ConfigurationPage({
       "Choose a font, text size and color theme for terminals in this browser.",
     Behavior:
       "Preferences apply to this browser. Push delivery preferences apply to this device.",
+    Speech: "Choose a voice, speech engine and dictation settings.",
     "Keyboard shortcuts":
       "Presets sync across browsers connected to this Roamgate server.",
     "Mobile terminal shortcuts":
@@ -191,6 +220,23 @@ export function ConfigurationPage({
         return <AppearanceSettings {...props} />;
       case "Behavior":
         return <BehaviorSettings />;
+      case "Speech":
+        return (
+          <SpeechSettings
+            serverVoices={
+              <Suspense
+                fallback={<p className="muted">Loading the voices...</p>}
+              >
+                <VoiceSettings />
+              </Suspense>
+            }
+            voiceSetup={
+              <Suspense fallback={null}>
+                <VoiceSetup />
+              </Suspense>
+            }
+          />
+        );
       case "Models & credentials":
       case "Workspace access":
         return <AssistantSettings section={section} />;
@@ -199,14 +245,58 @@ export function ConfigurationPage({
           <>
             <InstanceNameSettings />
             <WorktreeCommandSettings />
+            <SitesWeWorkOnSettings />
+            <HistorySettings />
+            <HomeCopySettings />
+            <NodeRedirectSettings />
           </>
         );
       case "Connection":
-        return <TerminalTransportSettings key={scope} />;
+        return (
+          <>
+            {openAppSettings ? (
+              <button
+                type="button"
+                className="config-menu-item"
+                onClick={openAppSettings}
+              >
+                <span className="config-item-icon">
+                  <Smartphone size={15} />
+                </span>
+                <span className="config-item-copy">
+                  <strong>Android app settings</strong>
+                  <span>
+                    Server, password, language, the dictation bubble,
+                    notifications and letting agents test apps
+                  </span>
+                </span>
+                <ChevronRight size={15} />
+              </button>
+            ) : null}
+            <TerminalTransportSettings key={scope} />
+          </>
+        );
       case "Integrations":
+        if (nodeHome !== null && nodeHome.reach !== "ok")
+          return (
+            <p className="muted" role="status">
+              {nodeHome.reach === "connecting"
+                ? "Connecting to the desktop for integration settings..."
+                : "Connect to the desktop to edit integration settings."}
+            </p>
+          );
         return (
           <>
             <AgentAutoRenameSettings key={`auto-rename-${scope}`} />
+            <AgyPluginSettings key={`AgyPluginSettings-${scope}`} />
+            <ClaudeModSettings key={`ClaudeModSettings-${scope}`} />
+            <ClaudeStartSettings key={`ClaudeStartSettings-${scope}`} />
+            <ConversationIdleSettings
+              key={`ConversationIdleSettings-${scope}`}
+            />
+            <TrustedFoldersSettings key={`TrustedFoldersSettings-${scope}`} />
+            <LimitResumeSettings key={`LimitResumeSettings-${scope}`} />
+            <AgentProfilesSettings key={`AgentProfilesSettings-${scope}`} />
             <AgentIntegrationsSettings
               key={scope}
               connectionLabel={connectionLabel}

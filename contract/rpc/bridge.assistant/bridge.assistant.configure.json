@@ -1,0 +1,42 @@
+{
+  "method": "bridge.assistant.configure",
+  "family": "bridge.assistant",
+  "scope": "bridge",
+  "handler": "server/src/assistant/service.ts",
+  "params": {
+    "type": "object",
+    "properties": {
+      "config": {
+        "$ref": "../../schemas/shared/assistant.schema.json#/$defs/AssistantConfig"
+      },
+      "provider": {
+        "type": "string"
+      },
+      "model": {
+        "type": "string"
+      },
+      "credential_source": {
+        "type": "string"
+      },
+      "allowed_workspaces": {
+        "type": "array"
+      }
+    }
+  },
+  "reply": {
+    "$ref": "../../schemas/shared/assistant.schema.json#/$defs/AssistantSnapshot"
+  },
+  "status": "typed",
+  "error": {
+    "type": "object",
+    "required": ["message"],
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "code": {
+        "type": "string"
+      }
+    }
+  }
+}

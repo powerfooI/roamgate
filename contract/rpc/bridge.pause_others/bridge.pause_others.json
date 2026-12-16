@@ -1,0 +1,27 @@
+{
+  "method": "bridge.pause_others",
+  "family": "bridge.pause_others",
+  "scope": "bridge",
+  "handler": "server/src/index.ts",
+  "params": {
+    "type": "object",
+    "properties": {}
+  },
+  "reply": {
+    "type": "object",
+    "properties": {
+      "clients": {
+        "type": "number"
+      },
+      "ok": {
+        "type": "boolean"
+      },
+      "paused_clients": {
+        "type": "number"
+      }
+    },
+    "required": ["clients", "ok", "paused_clients"]
+  },
+  "status": "typed",
+  "x-typed-from": "parity recordings"
+}

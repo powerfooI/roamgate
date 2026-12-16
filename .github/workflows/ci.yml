@@ -2,10 +2,20 @@ name: CI
 
 on:
   pull_request:
+  # ci/** branches run it on a fork, where workflow_dispatch reaches only
+  # the workflows of the default branch; a ci/*release* branch runs the
+  # release dry run instead, which checks the same and more.
+  push:
+    branches: [main, "ci/**", "!ci/*release*"]
   workflow_dispatch:
 
 permissions:
   contents: read
+
+# A newer push of the same branch replaces a run still going.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
 
 jobs:
   validate:
@@ -24,4 +34,33 @@ jobs:
       - run: bun run typecheck
       - run: bun run typecheck:bun
       - run: bun run build:site
+      # The tests in an empty temporary directory of their own, which they
+      # must leave empty (scripts/check-temp-clean.sh).
+      - name: Temporary directory
+        run: |
+          mkdir -p "$RUNNER_TEMP/tests-tmp"
+          echo "TMPDIR=$RUNNER_TEMP/tests-tmp" >> "$GITHUB_ENV"
       - run: bun run test:quick
+      - name: Nothing left in the temporary directory
+        if: ${{ !cancelled() }}
+        run: bash scripts/check-temp-clean.sh "$TMPDIR"
+
+  # The PowerShell installers run only here: Windows' own PowerShell and
+  # System32 tar.exe, with the zip packages Windows gets.
+  windows-scripts:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.4"
+          no-cache: true
+      - run: bun install --frozen-lockfile
+      - run: bun test scripts/install-plugin.windows.test.ts scripts/install-roamgate.windows.test.ts

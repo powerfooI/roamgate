@@ -1,0 +1,83 @@
+name: Configuration > Integrations installs and removes Roamgate's AGY plugin with AGY's own command and its permission rule
+family: settings
+description: >
+  agy_plugin.status finds agy and reports the plugin missing; install
+  runs agy plugin install on the plugin folder Roamgate wrote at start
+  and adds mcp(roamgate/*) to AGY's settings.json, every other key kept;
+  uninstall runs agy plugin uninstall and takes the rule out again.
+# The plugin's MCP server and hook are this binary's Unix client.
+platforms: [linux, macos]
+server:
+  files:
+    "${HOME}/.gemini/antigravity-cli/settings.json": |
+      {"colorScheme": "dark", "permissions": {"allow": ["command(git add)"]}}
+  fakes:
+    agy:
+      rules:
+        - { args: [--version], stdout: "1.5.25\n" }
+        - {
+            args: [plugin, list, --json],
+            times: 2,
+            stdout: "No plugins installed.\n",
+          }
+        - {
+            args: [plugin, list, --json],
+            times: 2,
+            stdout_json: [{ name: roamgate, enabled: true }],
+          }
+        - { args: [plugin, list, --json], stdout: "No plugins installed.\n" }
+        - {
+            args_match: "^plugin install .*/\\.cache/roamgate/agy-plugin/roamgate$",
+            stdout: "Installed\n",
+          }
+        - {
+            args: [plugin, uninstall, roamgate],
+            stdout: "Uninstalled plugin \"roamgate\"\n",
+          }
+steps:
+  - login: {}
+  - connect: {}
+  - expect_log:
+      { contains: "agent socket listening key=@local", within_ms: 10000 }
+  - assert_file:
+      path: .cache/roamgate/agy-plugin/roamgate/mcp_config.json
+      json:
+        mcpServers:
+          roamgate: { args: [mcp], env: { ROAMGATE_MCP_RULES: "1" } }
+  - call: agy_plugin.status
+    reply:
+      {
+        available: true,
+        agy_version: 1.5.25,
+        installed: false,
+        enabled: false,
+        current: false,
+        permission: false,
+        $exact: true,
+      }
+  - call: agy_plugin.install
+    reply:
+      {
+        available: true,
+        agy_version: 1.5.25,
+        installed: true,
+        enabled: true,
+        permission: true,
+      }
+  - assert_file:
+      path: .gemini/antigravity-cli/settings.json
+      json:
+        $exact: true
+        colorScheme: dark
+        permissions:
+          allow: ["command(git add)", "mcp(roamgate/*)"]
+  - call: agy_plugin.uninstall
+    reply: { available: true, installed: false, permission: false }
+  - assert_file:
+      path: .gemini/antigravity-cli/settings.json
+      json:
+        $exact: true
+        colorScheme: dark
+        permissions:
+          allow: ["command(git add)"]
+  - fake_calls: { program: agy, argv_match: "^plugin install ", count: 1 }

@@ -9,9 +9,12 @@ import { describe, expect, test } from "bun:test";
 import type { Workspace } from "./types";
 import {
   checkoutKeyForWorkspace,
+  keptFilePath,
+  renameResourceFileTab,
   readResourceFileTabs,
   writeResourceFileTabs,
   openResourceFileTab,
+  pinResourceFileTab,
   closeResourceFileTab,
   type ResourceFileTabs,
   inspectorMaximumSize,
@@ -20,6 +23,7 @@ import {
   INSPECTOR_SEPARATOR_SIZE,
   readInspectorPreferences,
   readResourceFileSelection,
+  pathInRepository,
   relativePathWithinCheckout,
   resourceOwnerKey,
   resourceScopeForWorkspace,
@@ -411,6 +415,38 @@ describe("workspace resource scope", () => {
     );
   });
 
+  test("a changed file of another repository opens in Files by its absolute path, one of the checkout by its path there", () => {
+    // The review of the parent repository shown in a worktree's workspace.
+    const checkout = "/src/2.0/gst2-transactions";
+    expect(pathInRepository("rfcs/0052.md", "/src/2.0", checkout)).toBe(
+      "/src/2.0/rfcs/0052.md",
+    );
+    // The checkout's own repository, or a subproject inside it.
+    expect(pathInRepository("src/a.ts", `${checkout}/`, checkout)).toBe(
+      "src/a.ts",
+    );
+    expect(pathInRepository("a.ts", `${checkout}/sub`, checkout)).toBe(
+      "sub/a.ts",
+    );
+    // No repository named, or a path already absolute: as given.
+    expect(pathInRepository("src/a.ts", undefined, checkout)).toBe("src/a.ts");
+    expect(pathInRepository("/tmp/x.md", "/src/2.0", checkout)).toBe(
+      "/tmp/x.md",
+    );
+    // A workspace without a checkout: the absolute path.
+    expect(pathInRepository("./rfcs/a.md", "/src/2.0")).toBe(
+      "/src/2.0/rfcs/a.md",
+    );
+    // A comment's link outside every checkout: the filesystem's root, or
+    // the host's home the server expands.
+    expect(pathInRepository("tmp/out/fr-1.wav", "/", checkout)).toBe(
+      "/tmp/out/fr-1.wav",
+    );
+    expect(pathInRepository(".claude/a.wav", "~", checkout)).toBe(
+      "~/.claude/a.wav",
+    );
+  });
+
   test("restores maximized state without losing dock sizes or either list width", () => {
     const storage = memoryStorage();
     const scope = resourceScopeForWorkspace("local", workspace("w1"));
@@ -648,6 +684,48 @@ describe("file preview tabs", () => {
     ).toBe("c");
   });
 
+  test("a pinned file keeps its tab when the next file opened is previewed", () => {
+    let tabs: ResourceFileTabs = {
+      paths: [],
+      activePath: null,
+      previewPath: null,
+    };
+    // Single clicks: one preview tab, replaced.
+    tabs = openResourceFileTab(tabs, "a");
+    tabs = openResourceFileTab(tabs, "b");
+    expect(tabs.paths).toEqual(["b"]);
+    // Kept open: the next file gets a tab of its own.
+    tabs = pinResourceFileTab(tabs, "b");
+    expect(tabs).toEqual({ paths: ["b"], activePath: "b", previewPath: null });
+    expect(pinResourceFileTab(tabs, "b")).toBe(tabs);
+    tabs = openResourceFileTab(tabs, "c");
+    expect(tabs).toEqual({
+      paths: ["b", "c"],
+      activePath: "c",
+      previewPath: "c",
+    });
+    // Pinned before it is opened (a double-click while it loads, a link):
+    // a permanent tab beside the preview, which its opening then shows.
+    tabs = pinResourceFileTab(tabs, "d");
+    expect(tabs).toEqual({
+      paths: ["b", "c", "d"],
+      activePath: "d",
+      previewPath: "c",
+    });
+    tabs = openResourceFileTab(tabs, "d");
+    expect(tabs).toEqual({
+      paths: ["b", "c", "d"],
+      activePath: "d",
+      previewPath: "c",
+    });
+    tabs = openResourceFileTab(tabs, "e");
+    expect(tabs).toEqual({
+      paths: ["b", "d", "e"],
+      activePath: "e",
+      previewPath: "e",
+    });
+  });
+
   test("restores empty, ordered tabs and active selection across reopen", () => {
     const storage = memoryStorage();
     const scope = resourceScopeForWorkspace(
@@ -704,6 +782,98 @@ describe("file preview tabs", () => {
         previewPath: null,
       }),
     );
+  });
+
+  test("keeps a sibling checkout's file absolute through reloads, in any workspace", () => {
+    const sibling =
+      "/Volumes/data/tasks/areglos-casa/planos-3d/out/casa-monroe-3d.html";
+    const storage = memoryStorage();
+    const checkout = resourceScopeForWorkspace(
+      "local",
+      workspace("w1", "/Volumes/data/tasks/areglos-casa/instalador"),
+    );
+    const plain = resourceScopeForWorkspace("local", workspace("w1F"));
+    for (const scope of [checkout, plain]) {
+      // Opened by its path (an agent, a link, the URL bar): kept as given.
+      expect(keptFilePath(scope, sibling, null)).toBe(sibling);
+      writeResourceFileSelection(storage, scope, sibling);
+      // A reload restores it as it was written, never relative.
+      expect(readResourceFileSelection(storage, scope)).toBe(sibling);
+      expect(readResourceFileTabs(storage, scope).paths).toEqual([sibling]);
+    }
+    expect(keptFilePath(plain, "https://example.com/", null)).toBe(
+      "https://example.com/",
+    );
+  });
+
+  test("keeps a workspace without a checkout's files by the root they were read from", () => {
+    const plain = resourceScopeForWorkspace("local", workspace("w1F"));
+    const checkout = resourceScopeForWorkspace(
+      "local",
+      workspace("w1", "/repo/instalador"),
+    );
+    // Its root follows the focused pane: a relative path is not kept until
+    // the root it was read from is known, then kept absolute.
+    expect(keptFilePath(plain, "out/casa.html", null)).toBeUndefined();
+    expect(
+      keptFilePath(plain, "out/casa.html", {
+        root: "/repo/planos-3d/",
+        path: "out/casa.html",
+      }),
+    ).toBe("/repo/planos-3d/out/casa.html");
+    expect(
+      keptFilePath(plain, "out/casa.html", {
+        root: "/repo/planos-3d",
+        path: "/elsewhere/casa.html",
+      }),
+    ).toBe("/elsewhere/casa.html");
+    expect(
+      keptFilePath(plain, "out\\casa.html", {
+        root: "C:\\work\\planos",
+        path: "out/casa.html",
+      }),
+    ).toBe("C:\\work\\planos\\out\\casa.html");
+    // A checkout's root is its own: its relative paths stay relative.
+    expect(
+      keptFilePath(checkout, "out/casa.html", {
+        root: "/repo/instalador",
+        path: "out/casa.html",
+      }),
+    ).toBe("out/casa.html");
+
+    // A tab kept relative before keeps its place once anchored.
+    const tabs = {
+      paths: ["a.md", "out/casa.html", "b.md"],
+      activePath: "out/casa.html",
+      previewPath: "out/casa.html",
+    };
+    expect(
+      renameResourceFileTab(
+        tabs,
+        "out/casa.html",
+        "/repo/planos-3d/out/casa.html",
+      ),
+    ).toEqual({
+      paths: ["a.md", "/repo/planos-3d/out/casa.html", "b.md"],
+      activePath: "/repo/planos-3d/out/casa.html",
+      previewPath: "/repo/planos-3d/out/casa.html",
+    });
+    expect(renameResourceFileTab(tabs, "missing", "/x")).toBe(tabs);
+    expect(
+      renameResourceFileTab(
+        {
+          paths: ["out/a", "/r/out/a"],
+          activePath: "out/a",
+          previewPath: null,
+        },
+        "out/a",
+        "/r/out/a",
+      ),
+    ).toEqual({
+      paths: ["/r/out/a"],
+      activePath: "/r/out/a",
+      previewPath: null,
+    });
   });
 
   test("rejects corrupt records and sanitizes duplicate or invalid paths", () => {

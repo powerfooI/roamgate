@@ -1,0 +1,51 @@
+{
+  "method": "bridge.work.owner_target",
+  "family": "bridge.work",
+  "scope": "bridge",
+  "handler": "server/src/work/rpc.ts",
+  "params": {
+    "type": "object"
+  },
+  "reply": {
+    "type": "object",
+    "required": ["target"],
+    "properties": {
+      "target": {
+        "anyOf": [
+          {
+            "type": "object",
+            "required": [
+              "connectionId",
+              "runtimeGeneration",
+              "workspaceId",
+              "paneId"
+            ],
+            "properties": {
+              "connectionId": {
+                "type": "string"
+              },
+              "runtimeGeneration": {
+                "type": "integer"
+              },
+              "workspaceId": {
+                "type": "string"
+              },
+              "paneId": {
+                "type": "string"
+              },
+              "task": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "additionalProperties": false
+  },
+  "status": "typed"
+}

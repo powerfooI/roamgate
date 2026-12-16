@@ -25,6 +25,7 @@ export type SshConnectionProfileInput = {
   remote_platform?: "windows";
   remote_herdr_path?: string;
   remote_session?: string;
+  node?: boolean;
 };
 
 export type ConnectionProfileInput =
@@ -166,6 +167,7 @@ export function sshConnectionProfilePayload(value: {
   remotePlatform?: "windows";
   remoteHerdrPath?: string;
   remoteSession?: string;
+  node?: boolean;
 }): SshConnectionProfileInput {
   const id = value.id.trim();
   const label = value.label.trim();
@@ -212,6 +214,10 @@ export function sshConnectionProfilePayload(value: {
       : {}),
     ...(value.remoteSession?.trim()
       ? { remote_session: value.remoteSession.trim() }
+      : {}),
+    // A Windows host has no node; elsewhere the switch says.
+    ...(!value.remotePlatform && value.node !== undefined
+      ? { node: value.node }
       : {}),
   };
   validateWindowsSshOptions(payload);

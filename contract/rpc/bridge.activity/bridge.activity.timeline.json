@@ -1,0 +1,22 @@
+{
+  "method": "bridge.activity.timeline",
+  "family": "bridge.activity",
+  "scope": "bridge",
+  "handler": "server/src/index.ts",
+  "params": {
+    "type": "object",
+    "properties": {
+      "from": {
+        "type": "string"
+      },
+      "to": {
+        "type": "string"
+      }
+    },
+    "additionalProperties": false
+  },
+  "reply": {
+    "$ref": "../../schemas/server.schema.json#/$defs/TimelineReply"
+  },
+  "status": "typed"
+}

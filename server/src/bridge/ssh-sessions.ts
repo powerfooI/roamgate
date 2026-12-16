@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { copySshAnnotation } from "./ssh-metrics";
+import { copySshAnnotation, sshAnnotationOf } from "./ssh-metrics";
 
 /**
  * Bounds concurrent SSH sessions per destination. OpenSSH's sshd defaults to
@@ -23,6 +23,12 @@ export const SSH_SESSION_DEFAULT_WAIT_MS = 60_000;
 export const SSH_BACKGROUND_SESSION_LIMIT = 5;
 /** Background commands queued behind a full destination before more are shed. */
 export const SSH_BACKGROUND_WAITER_LIMIT = 64;
+/**
+ * Long-lived sessions (a history watch, a chat's shell command) that may
+ * hold slots of a master at once, and only while a slot is free: the others
+ * run on connections of their own, so they never starve short commands.
+ */
+export const SSH_STREAM_SESSION_LIMIT = 2;
 /**
  * A multiplexed command whose session the host refused (sshd's MaxSessions,
  * 10 by default) is run again over the master after these waits, then on a
@@ -103,6 +109,11 @@ export type SshSessionHold = {
   release: () => void;
   /** What is left of `timeoutMs` after the wait; unset without a timeout. */
   remainingMs: number | undefined;
+  /**
+   * What to spawn: the argv given, or for a long-lived session past its
+   * share of the master, the same command on a connection of its own.
+   */
+  argv: string[];
 };
 
 export type SshMasterRegistration = {
@@ -132,7 +143,79 @@ type SshCommandRoute = {
   muxOnly?: string[];
   /** Only read-only commands may run twice when their master dies. */
   retrySafe: boolean;
+  /** What sshCommandArgv was given, for the Rust core while it owns the host family. */
+  command?: string;
+  trustedArgs?: readonly string[];
+  tag?: string;
 };
+
+/** A host command as the Rust core runs it (sshCommandArgv's arguments). */
+export type SshCommandRequest = {
+  destination: string;
+  command: string;
+  trustedArgs: readonly string[];
+  tag?: string;
+  /** Built by sshReadCommandArgv. */
+  readOnly: boolean;
+  connection?: string;
+  timeoutMs?: number;
+  lane: SshLane;
+  input?: string | Uint8Array;
+};
+
+/**
+ * Where host commands go while the Rust core owns the `host` family
+ * (connections/host-facade.ts): it holds the session slots and the masters,
+ * so every command built by sshCommandArgv runs there or holds its slot
+ * there. Null (always, without a core): they run here.
+ */
+export type SshCommandFacade = {
+  run(
+    request: SshCommandRequest,
+    signal?: AbortSignal,
+  ): Promise<{ code: number; stdout: Buffer; stderr: string }>;
+  hold(
+    request: SshCommandRequest,
+    longLived: boolean,
+    signal?: AbortSignal,
+  ): Promise<{ lease: number; argv: string[]; remainingMs?: number }>;
+  release(lease: number): void;
+};
+
+let commandFacade: SshCommandFacade | null = null;
+
+/** Sends host commands to the Rust core (null: they run here again). */
+export function setSshCommandFacade(facade: SshCommandFacade | null): void {
+  commandFacade = facade;
+}
+
+function facadeRequest(
+  argv: readonly string[],
+  route: SshCommandRoute,
+  wait: SshSessionWait,
+): SshCommandRequest | null {
+  if (route.command === undefined) return null;
+  const annotation = sshAnnotationOf(argv);
+  return {
+    destination: route.destination,
+    command: route.command,
+    trustedArgs: route.trustedArgs ?? [],
+    ...(route.tag || annotation?.tag
+      ? { tag: route.tag ?? annotation?.tag }
+      : {}),
+    readOnly: route.retrySafe,
+    ...(annotation?.connection ? { connection: annotation.connection } : {}),
+    ...(wait.timeoutMs === undefined ? {} : { timeoutMs: wait.timeoutMs }),
+    lane: currentSshLane(),
+  };
+}
+
+/** The core's refusal of a background command, as the one made here. */
+function facadeError(error: unknown, destination: string): unknown {
+  return (error as { code?: unknown } | null)?.code === "ssh_background_shed"
+    ? new SshBackgroundShedError(destination)
+    : error;
+}
 
 // Keyed by the owning runtime, not the destination: two profiles that reach
 // the same host each own and dispose their own master.
@@ -144,6 +227,8 @@ type SessionSlots = {
   active: number;
   /** Of `active`, those held by background commands. */
   background: number;
+  /** Of `active`, those held by long-lived sessions. */
+  streams: number;
   /**
    * Sessions whose client was killed here and that may still run on the
    * host until their deadline: the host counts them, so no slot goes to
@@ -281,6 +366,7 @@ function newSlots(): SessionSlots {
   return {
     active: 0,
     background: 0,
+    streams: 0,
     lingering: 0,
     ceiling: SSH_SESSION_LIMIT,
     cooldownUntil: 0,
@@ -354,11 +440,11 @@ function noteLingering(destination: string, until: number) {
 
 /**
  * The remote command line that runs `command` under /bin/sh, as the
- * commands sent to hosts are written for, but kills it and everything it
- * started `seconds` from now: sshd gives each session its own process
- * group, and a command that waits on nothing it reads (a keychain prompt
- * nobody sees, a stalled network call) would otherwise hold its session,
- * one of sshd's MaxSessions, long after its client here was killed. The watchdog goes when the command ends.
+ * commands sent to hosts are written for, but kills it and everything it started `seconds` from now: sshd
+ * gives each session its own process group, and a command that waits on
+ * nothing it reads (a keychain prompt nobody sees, a stalled network call)
+ * would otherwise hold its session, one of sshd's MaxSessions, long after
+ * its client here was killed. The watchdog goes when the command ends.
  * The outer line parses alike in sh, bash, zsh and fish; PowerShell
  * commands (Windows hosts) are left as they are.
  */
@@ -468,15 +554,91 @@ export async function acquireSshSession(
   };
 }
 
-/** Holds a session slot for argv built by sshCommandArgv; others pass through. */
+/**
+ * A long-lived session's slot: one of the SSH_STREAM_SESSION_LIMIT, taken
+ * only when free now with nobody waiting; null otherwise.
+ */
+function takeStreamSlot(destination: string): (() => void) | null {
+  const slot = slotsOf(destination);
+  if (
+    slot.streams >= SSH_STREAM_SESSION_LIMIT ||
+    slot.active >= slotLimit(slot) ||
+    slot.waiters.length ||
+    slot.backgroundWaiters.length
+  ) {
+    forgetIfIdle(destination, slot);
+    return null;
+  }
+  slot.active += 1;
+  slot.streams += 1;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    slot.active -= 1;
+    slot.streams -= 1;
+    grantWaiters(slot);
+    forgetIfIdle(destination, slot);
+  };
+}
+
+/**
+ * Holds a session slot for argv built by sshCommandArgv; others pass through.
+ * A long-lived session (`longLived`: it runs until stopped) never waits: it
+ * takes one of SSH_STREAM_SESSION_LIMIT slots when one is free, and else
+ * runs on a connection of its own (`argv` of the hold), which holds none of
+ * the master's sessions.
+ */
 export async function holdSshSession(
-  argv: readonly string[],
+  argv: string[],
   wait: SshSessionWait = {},
+  options: { longLived?: boolean } = {},
 ): Promise<SshSessionHold> {
   const route = routes.get(argv);
   if (!route) {
     wait.signal?.throwIfAborted();
-    return { release: noop, remainingMs: wait.timeoutMs };
+    return { release: noop, remainingMs: wait.timeoutMs, argv };
+  }
+  const facade = commandFacade;
+  const request = facade ? facadeRequest(argv, route, wait) : null;
+  if (facade && request) {
+    wait.signal?.throwIfAborted();
+    let held: Awaited<ReturnType<SshCommandFacade["hold"]>>;
+    try {
+      held = await facade.hold(request, !!options.longLived, wait.signal);
+    } catch (error) {
+      throw facadeError(error, route.destination);
+    }
+    copySshAnnotation(argv, held.argv);
+    let released = false;
+    return {
+      release: () => {
+        if (released) return;
+        released = true;
+        facade.release(held.lease);
+      },
+      remainingMs: held.remainingMs,
+      argv: held.argv,
+    };
+  }
+  if (options.longLived) {
+    wait.signal?.throwIfAborted();
+    const releaseSlot = route.controlPath
+      ? takeStreamSlot(route.destination)
+      : null;
+    if (!releaseSlot) {
+      if (route.cold !== argv) copySshAnnotation(argv, route.cold);
+      return { release: noop, remainingMs: wait.timeoutMs, argv: route.cold };
+    }
+    const releaseMux = holdMuxSession(route.controlPath);
+    return {
+      release: () => {
+        releaseMux();
+        releaseSlot();
+      },
+      remainingMs: wait.timeoutMs,
+      argv,
+    };
   }
   const startedAt = Date.now();
   const releaseSlot = await acquireSshSession(route.destination, wait);
@@ -490,6 +652,7 @@ export async function holdSshSession(
       wait.timeoutMs === undefined
         ? undefined
         : wait.timeoutMs - (Date.now() - startedAt),
+    argv,
   };
 }
 
@@ -544,8 +707,8 @@ async function masterDied(controlPath: string): Promise<boolean> {
 /**
  * Runs argv from sshCommandArgv inside the destination's session limit.
  *
- * Over a master it runs the mux-only form for retry-safe commands. When
- * the host refuses the session (sshd's MaxSessions), it waits
+ * Over a master it runs the command's mux-only form: when the host refuses
+ * the session (sshd's MaxSessions) the command has not run, so it waits
  * SSH_REFUSED_RETRY_DELAYS_MS and runs again over the master, holding its
  * slot, while the destination gives no new slot (SSH_REFUSED_COOLDOWN_MS);
  * past the last wait, and when the master's socket is gone, it runs on a
@@ -569,10 +732,34 @@ export async function runSshCommand<T extends { code: number; stderr: string }>(
   argv: string[],
   run: (argv: string[], remainingMs: number | undefined) => Promise<T>,
   wait: SshSessionWait = {},
+  /**
+   * What `run` gives the command and makes of its output, for the Rust
+   * core while it owns the host family: its input, and whether stdout is
+   * kept as bytes (a Buffer) rather than text.
+   */
+  io: { input?: string | Uint8Array; binary?: boolean } = {},
 ): Promise<T> {
   wait.signal?.throwIfAborted();
   const route = routes.get(argv);
   if (!route) return run(argv, wait.timeoutMs);
+  const facade = commandFacade;
+  const request = facade ? facadeRequest(argv, route, wait) : null;
+  if (facade && request) {
+    let result: Awaited<ReturnType<SshCommandFacade["run"]>>;
+    try {
+      result = await facade.run(
+        io.input === undefined ? request : { ...request, input: io.input },
+        wait.signal,
+      );
+    } catch (error) {
+      throw facadeError(error, route.destination);
+    }
+    return {
+      code: result.code,
+      stdout: io.binary ? result.stdout : result.stdout.toString("utf8"),
+      stderr: result.stderr,
+    } as unknown as T;
+  }
   const startedAt = Date.now();
   const remaining = () => {
     if (wait.timeoutMs === undefined) return undefined;
@@ -608,11 +795,6 @@ export async function runSshCommand<T extends { code: number; stderr: string }>(
     }
   };
   try {
-    wait.signal?.throwIfAborted();
-    // A command can exit 255 after running and print the same stderr as
-    // OpenSSH itself. Let OpenSSH handle connection setup for writes and
-    // return its result verbatim without any application-level replay.
-    if (!route.retrySafe) return await attempt(argv);
     const muxOnly = route.muxOnly;
     if (muxOnly) copySshAnnotation(argv, muxOnly);
     for (let tries = 0; ; tries += 1) {
@@ -645,13 +827,14 @@ export async function runSshCommand<T extends { code: number; stderr: string }>(
         result.code === 255 &&
         MUX_FALLBACK_STDERR.test(result.stderr)
       ) {
-        // Read-only command: retry without depending on the control socket.
+        // The socket is gone: the command never started.
         releaseMux();
         wait.signal?.throwIfAborted();
         return clean(await attempt(route.cold));
       }
       if (muxOnly && route.controlPath) noteMasterServed(route.controlPath);
       if (
+        route.retrySafe &&
         route.controlPath &&
         result.code === 255 &&
         !MUX_FALLBACK_STDERR.test(result.stderr) &&

@@ -1,0 +1,439 @@
+/* The Work board's relations: a feature's steps (part of), what an item
+   needs, the By feature view and the Needs arrows. */
+
+.work-state-dot {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.work-state-dot.is-you {
+  background: var(--accent);
+}
+.work-state-dot.is-doing {
+  background: var(--blue);
+}
+.work-state-dot.is-verify {
+  background: var(--warning-text, #d29922);
+}
+.work-state-dot.is-done {
+  background: var(--green);
+}
+
+.work-relations {
+  display: flex;
+  flex: 1 1 100%;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.work-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.work-progress-bar {
+  display: flex;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--border-soft);
+}
+.work-progress-bar > i {
+  display: block;
+  height: 100%;
+}
+.work-progress-bar > .is-done {
+  background: var(--green);
+}
+.work-progress-bar > .is-verify {
+  background: var(--warning-text, #d29922);
+  opacity: 0.8;
+}
+.work-progress-bar > .is-doing {
+  background: var(--blue);
+  opacity: 0.8;
+}
+.work-progress-bar > .is-you {
+  background: var(--accent);
+  opacity: 0.8;
+}
+.work-progress-bar > .is-open {
+  background: transparent;
+}
+.work-detail > .work-progress {
+  color: var(--muted);
+  font-size: 12px;
+}
+.work-progress-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: center;
+}
+
+.work-relation-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 4px;
+  align-items: baseline;
+  min-width: 0;
+}
+.work-relation-line.is-met {
+  opacity: 0.7;
+}
+.work-relation-each {
+  min-width: 0;
+}
+button.work-relation-name {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+button.work-relation-name:hover,
+button.work-relation-name:focus-visible {
+  text-decoration: underline;
+}
+.work-relation-line.is-met button.work-relation-name {
+  color: inherit;
+}
+.work-relation-state.is-you {
+  color: var(--accent);
+}
+.work-relation-state.is-doing {
+  color: var(--blue);
+}
+.work-relation-state.is-verify {
+  color: var(--warning-text, #d29922);
+}
+
+/* Needs something not done yet: a mark on its title, its edge. */
+.work-card.is-blocked > .mr-reviews-row {
+  box-shadow: inset 3px 0 0 var(--warning-text, #d29922);
+}
+.mr-reviews-chip.work-blocked {
+  color: var(--warning-text, #d29922);
+}
+
+/* A step shown in another column than its feature's: a dimmed copy. */
+.work-card.is-copy > .mr-reviews-row {
+  opacity: 0.5;
+}
+.work-card.is-copy > .mr-reviews-row:hover,
+.work-card.is-copy.is-selected > .mr-reviews-row {
+  opacity: 0.85;
+}
+
+/* A feature's steps, folded in its card and opened in place. */
+button.work-steps-toggle {
+  display: inline-flex;
+  align-self: flex-start;
+  gap: 2px;
+  align-items: center;
+  border: 0;
+  padding: 1px 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+.work-steps {
+  display: flex;
+  flex-direction: column;
+  margin: 0 0 0 4px;
+  border-left: 2px solid var(--viewer-border);
+  padding-left: 6px;
+}
+button.work-step-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+  border: 0;
+  border-radius: 4px;
+  padding: 3px 4px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+button.work-step-row:hover,
+button.work-step-row:focus-visible {
+  background: var(--accent-soft);
+}
+button.work-step-row.is-done {
+  opacity: 0.6;
+}
+.work-step-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+button.work-step-row > small {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+/* The detail's sections: Part of, Steps, Needs, Needed by. */
+.work-relation-sections {
+  display: grid;
+  gap: 10px;
+}
+.work-relation-sections > section {
+  display: grid;
+  gap: 4px;
+}
+.work-relation-heading {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.work-relation-sub {
+  margin-left: 4px;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.work-relation-list {
+  margin: 0;
+}
+button.work-relation-add {
+  justify-self: start;
+  gap: 4px;
+  padding: 2px 6px;
+  color: var(--accent);
+  font-size: 12px;
+}
+
+.work-need-picker {
+  display: grid;
+  gap: 4px;
+}
+.work-need-picker > input {
+  width: 100%;
+}
+.work-need-picker > .ghost {
+  justify-self: start;
+}
+.work-need-choices {
+  display: grid;
+  gap: 1px;
+  max-height: 16em;
+  margin: 0;
+  overflow: auto;
+  padding: 0;
+  list-style: none;
+}
+.work-need-choices button {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  border-radius: 4px;
+  padding: 4px 6px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.work-need-choices button > span:not(.work-state-dot) {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.work-need-choices button > small {
+  color: var(--muted);
+}
+.work-need-choices button:hover,
+.work-need-choices button.is-active {
+  background: var(--accent-soft);
+}
+.work-need-none {
+  padding: 4px 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* By feature: a row per feature, its steps across the states. */
+.work-lanes {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-x: auto;
+}
+.work-lane {
+  display: grid;
+  grid-template-columns: minmax(180px, 1.2fr) repeat(5, minmax(160px, 1fr));
+  gap: 8px;
+  border-top: 1px solid var(--viewer-border);
+  padding: 8px 0;
+}
+.work-lane.is-head {
+  border-top: 0;
+  padding: 4px 0;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.work-lane-state.is-you {
+  color: var(--accent);
+}
+.work-lane-state.is-verify {
+  color: var(--warning-text, #d29922);
+}
+.work-lane-cell > .assistant-task-list,
+.work-lane-group > .assistant-task-list {
+  margin: 0;
+}
+.work-lane-feature {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.work-lane-feature.is-other > strong {
+  color: var(--muted);
+}
+.work-lane-feature.is-other > small {
+  color: var(--muted);
+  font-size: 11px;
+}
+button.work-lane-title {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--text-strong);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+button.work-lane-title > strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+button.work-lane-title:hover > strong {
+  text-decoration: underline;
+}
+.work-lane-feature > .assistant-task-state {
+  align-self: flex-start;
+}
+
+/* A phone: one feature at a time, swiped sideways. */
+.work-lanes.is-paged {
+  gap: 6px;
+}
+.work-lanes-pager {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: flex-end;
+  color: var(--muted);
+  font-size: 12px;
+}
+.work-lane-pages {
+  display: flex;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+.work-lane-pages::-webkit-scrollbar {
+  display: none;
+}
+.work-lane-page {
+  display: flex;
+  flex: 0 0 100%;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 2px;
+  scroll-snap-align: start;
+}
+.work-lane-group.is-you > .work-relation-heading {
+  color: var(--accent);
+}
+.work-lane-group.is-verify > .work-relation-heading {
+  color: var(--warning-text, #d29922);
+}
+
+/* Show links: the Needs arrows over the board. */
+.work-links-area {
+  position: relative;
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  overflow: clip;
+}
+/* On a wide pane the board inside fills it, as without the area. */
+.work-links-area.is-board {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 320px;
+}
+.work-need-arrows {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  left: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+.work-need-arrow {
+  fill: none;
+  stroke: var(--accent);
+  stroke-dasharray: 5 4;
+  stroke-width: 1.5;
+  opacity: 0.75;
+  transition: opacity 120ms ease;
+}
+.work-need-arrow.is-met {
+  stroke: var(--muted);
+  opacity: 0.45;
+}
+.work-need-arrows.is-hovering .work-need-arrow {
+  opacity: 0.12;
+}
+.work-need-arrows.is-hovering .work-need-arrow.is-hot {
+  stroke-width: 2;
+  opacity: 1;
+}
+.work-need-head {
+  fill: var(--accent);
+}

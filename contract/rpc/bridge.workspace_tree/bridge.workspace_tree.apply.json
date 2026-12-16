@@ -1,0 +1,30 @@
+{
+  "method": "bridge.workspace_tree.apply",
+  "family": "bridge.workspace_tree",
+  "scope": "bridge",
+  "handler": "server/src/index.ts",
+  "params": {
+    "type": "object",
+    "required": ["ops"],
+    "properties": {
+      "ops": {
+        "type": "array",
+        "maxItems": 64,
+        "items": {
+          "$ref": "../../schemas/shared/workspaceTree.schema.json#/$defs/WorkspaceTreeOp"
+        }
+      }
+    }
+  },
+  "reply": {
+    "type": "object",
+    "required": ["tree"],
+    "properties": {
+      "tree": {
+        "$ref": "../../schemas/shared/workspaceTree.schema.json#/$defs/WorkspaceTree"
+      }
+    },
+    "additionalProperties": false
+  },
+  "status": "typed"
+}

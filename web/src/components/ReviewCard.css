@@ -1,0 +1,56 @@
+/*
+ * Review comment cards and the comment editor's box (`.rc`), as the
+ * review's comments, the overall comment and the merge request's threads
+ * draw them.
+ */
+.rc {
+  margin: 4px 8px 8px 94px;
+  padding: 6px 8px;
+  border: 1px solid var(--rv-border);
+  border-left: 3px solid var(--rv-accent);
+  border-radius: 6px;
+  background: var(--rv-surface, transparent);
+  font-size: 13px;
+}
+
+.rc.talk {
+  border-left-style: double;
+}
+
+.rc .rc-text {
+  white-space: pre-wrap;
+}
+
+/* A comment's line of words and buttons: a review card's (.rc), a forge
+   discussion's (.mrt) and a thread's in Changes (DiffContentView.css). */
+.rc-bar {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-top: 4px;
+  color: var(--rv-faint);
+  font-size: 11px;
+}
+
+.rc-bar .spacer {
+  flex: 1;
+}
+
+.rc-bar .btn {
+  padding: 1px 8px;
+  font-size: 11px;
+}
+
+.rc .rc-kind {
+  color: var(--rv-faint);
+}
+
+@media (max-width: 800px) {
+  .rc {
+    margin-left: 8px;
+  }
+}
+
+.rc-editor {
+  min-height: 64px;
+}

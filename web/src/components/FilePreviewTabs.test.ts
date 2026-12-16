@@ -14,6 +14,7 @@ import { FilePreviewTabs } from "./FilePreviewTabs";
 import { AnnotationComposerPopover } from "./AnnotationComposerPopover";
 import {
   closeResourceFileTab,
+  pinResourceFileTab,
   type InspectorView,
   type ResourceFileTabs,
 } from "../workspaceResource";
@@ -119,12 +120,7 @@ function registerDomTests() {
       panelId: "preview",
       onSelect: (activePath) =>
         setTabs((current) => ({ ...current, activePath })),
-      onPin: (path) =>
-        setTabs((current) =>
-          current.previewPath === path
-            ? { ...current, previewPath: null }
-            : current,
-        ),
+      onPin: (path) => setTabs((current) => pinResourceFileTab(current, path)),
       onClose: (path) =>
         setTabs((current) => closeResourceFileTab(current, path)),
       onEmptyFocus,
@@ -156,6 +152,23 @@ function registerDomTests() {
       expect(
         tab("src/index.ts").closest(".file-preview-tab")?.className,
       ).not.toContain("is-preview");
+    });
+
+    test("only the preview tab has a Keep open button, which keeps it", async () => {
+      await mount(createElement(Harness, { previewPath: "README.md" }));
+      const pins = () =>
+        container.querySelectorAll<HTMLButtonElement>(".file-preview-tab-pin");
+      expect(pins().length).toBe(1);
+      expect(pins()[0]!.getAttribute("aria-label")).toBe("Keep README.md open");
+      expect(pins()[0]!.closest(".file-preview-tab")).toBe(
+        tab("README.md").closest(".file-preview-tab"),
+      );
+      await act(async () => pins()[0]!.click());
+      expect(pins().length).toBe(0);
+      expect(
+        tab("README.md").closest(".file-preview-tab")?.className,
+      ).not.toContain("is-preview");
+      expect(container.querySelectorAll('[role="tab"]').length).toBe(3);
     });
 
     test("disambiguates paths, exposes selection and supports roving keyboard navigation", async () => {
@@ -256,9 +269,13 @@ function registerDomTests() {
       );
       expect(closed).toBe(0);
       await act(async () => root.render(render(false)));
-      expect(document.querySelector("textarea")).toBeNull();
+      expect(document.querySelector(".annotation-composer-popover")).toBeNull();
       await act(async () => root.render(render(true)));
-      expect(document.querySelector("textarea")?.value).toBe(
+      // The comment box is loaded on demand, then holds the kept words.
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      });
+      expect(document.querySelector(".cm-content")?.textContent).toBe(
         "Keep this comment",
       );
       await act(async () =>
@@ -462,9 +479,18 @@ function registerDomTests() {
           }),
         ),
       );
-      expect(container.querySelectorAll(".pull-request-card").length).toBe(
-        view === "changes" || view === "commits" ? 1 : 0,
-      );
+      // Commits keeps the request's card, slim; Changes has it as a chip
+      // in its review's scope row (WorkspaceInspectorHost.changes), drawn
+      // only over the checkout's own review; Files and History none.
+      expect([
+        view,
+        [...container.querySelectorAll(".pull-request-card")].map(
+          (card) => card.className,
+        ),
+      ]).toEqual([
+        view,
+        view === "commits" ? ["pull-request-card is-compact"] : [],
+      ]);
     }
   });
 }

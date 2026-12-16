@@ -1,8 +1,32 @@
 export const TASK_NOTIFICATION_ACTIVATE_EVENT =
   "roamgate:task-notification-activate";
 // Bump when the notification payload contract changes.
-const NOTIFICATION_WORKER = "/task-notifications-sw.js?v=2";
+const NOTIFICATION_WORKER = "/task-notifications-sw.js?v=3";
 const NOTIFICATION_HASH = "#roamgate-task=";
+
+/**
+ * A notification's own page path (`/#roamgate-work=ID`), handed to the
+ * open page by the worker: followed as a link to it would be, its hash set
+ * so the page's hash watchers (`watchWorkHash`) open what it names. Only a
+ * path of this origin, with a hash to follow.
+ */
+export function followNotificationPath(
+  path: unknown,
+  location: Pick<Location, "origin" | "hash"> = window.location,
+): boolean {
+  if (typeof path !== "string" || !path.startsWith("/")) return false;
+  let url: URL;
+  try {
+    url = new URL(path, location.origin);
+  } catch {
+    return false;
+  }
+  if (url.origin !== location.origin || !url.hash) return false;
+  // The same hash again fires no hashchange: cleared first.
+  if (location.hash === url.hash) location.hash = "";
+  location.hash = url.hash;
+  return true;
+}
 
 export interface TaskNotificationTarget {
   connectionId: string;
@@ -181,21 +205,30 @@ export async function showTaskNotification(
   }
 }
 
-/** Route worker clicks and newly opened notification windows through the same UI. */
+/**
+ * Route worker clicks, newly opened notification windows and notification
+ * links followed by a page already open (the Android app changes the hash of
+ * the page it shows) through the same UI.
+ */
 export function listenForTaskNotificationActivation(
   activate: (target: NotificationTarget) => void,
 ): () => void {
   const receive = (event: MessageEvent) => {
     if (
       event.origin !== window.location.origin ||
-      event.data?.type !== TASK_NOTIFICATION_ACTIVATE_EVENT ||
-      !isNotificationTarget(event.data.target)
+      event.data?.type !== TASK_NOTIFICATION_ACTIVATE_EVENT
     )
       return;
+    // A page path of its own (a work item's) wins over the pane.
+    if (followNotificationPath(event.data.path)) return;
+    if (!isNotificationTarget(event.data.target)) return;
     activate(event.data.target);
   };
-  navigator.serviceWorker?.addEventListener("message", receive);
-  if (window.location.hash.startsWith(NOTIFICATION_HASH)) {
+  // Dropping the fragment lets the same link change the hash, and so
+  // activate, again; replaceState fires no hashchange, and any other hash is
+  // left alone.
+  const consumeFragment = () => {
+    if (!window.location.hash.startsWith(NOTIFICATION_HASH)) return;
     const encoded = window.location.hash.slice(NOTIFICATION_HASH.length);
     window.history.replaceState(
       window.history.state,
@@ -206,8 +239,14 @@ export function listenForTaskNotificationActivation(
       const target: unknown = JSON.parse(decodeURIComponent(encoded));
       if (isNotificationTarget(target)) activate(target);
     } catch {
-      // A malformed or stale deep link must not interrupt app startup.
+      // A malformed or stale deep link must not interrupt the app.
     }
-  }
-  return () => navigator.serviceWorker?.removeEventListener("message", receive);
+  };
+  navigator.serviceWorker?.addEventListener("message", receive);
+  window.addEventListener("hashchange", consumeFragment);
+  consumeFragment();
+  return () => {
+    navigator.serviceWorker?.removeEventListener("message", receive);
+    window.removeEventListener("hashchange", consumeFragment);
+  };
 }

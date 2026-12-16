@@ -14,7 +14,7 @@ import { createPortal } from "react-dom";
  * Markdown is rendered as sanitized HTML: its references are found in the
  * rendered text (never in code) and each is replaced by an empty slot the
  * chat draws a chip into; plain text is split as it renders. Only chats
- * provide this: other Markdown (file previews) is left as is.
+ * provide this: other Markdown (file previews, reviews) is left as is.
  */
 export type ForgeSlotTarget = {
   element: HTMLElement;
@@ -27,11 +27,12 @@ export type ForgeSlots = {
   /**
    * Marks the references under `root`; `restore` puts the text back.
    * The slots of `reuse` are drawn into again for the same references, in
-   * order, so their chips stay as they are.
+   * order, so their chips stay as they are; a `streaming` message's last
+   * reference waits until it is whole (`#5` of `#562`).
    */
   mark(
     root: HTMLElement,
-    options?: { reuse?: readonly ForgeSlotTarget[] },
+    options?: { reuse?: readonly ForgeSlotTarget[]; streaming?: boolean },
   ): {
     targets: ForgeSlotTarget[];
     restore(): void;
@@ -45,6 +46,9 @@ export const ForgeSlotsContext = createContext<ForgeSlots | null>(null);
 export function useForgeSlotsContext(): ForgeSlots | null {
   return useContext(ForgeSlotsContext);
 }
+
+/** A message still being written (a live turn's text). */
+export const ForgeStreamingContext = createContext(false);
 
 const slotIds = new WeakMap<HTMLElement, string>();
 let nextSlotId = 0;
@@ -60,16 +64,16 @@ function slotId(element: HTMLElement): string {
 
 /**
  * The chips of the sanitized HTML under `root`, redrawn when `html` changes.
- * When a message's HTML changes (it grew, or shows in full), its chips'
- * slots are moved into the new HTML before it is painted, each chip staying
- * mounted with what it shows (no flash of the plain text, no reload, no new
- * hover).
+ * A streamed message's HTML changes with every piece: its chips' slots are
+ * moved into the new HTML before it is painted, each chip staying mounted
+ * with what it shows (no flash of the plain text, no reload, no new hover).
  */
 export function useForgeSlots(
   rootRef: RefObject<HTMLElement | null>,
   html: string,
 ): ReactNode {
   const slots = useContext(ForgeSlotsContext);
+  const streaming = useContext(ForgeStreamingContext);
   const [targets, setTargets] = useState<ForgeSlotTarget[]>([]);
   const drawn = useRef<readonly ForgeSlotTarget[]>([]);
   useLayoutEffect(() => {
@@ -79,13 +83,13 @@ export function useForgeSlots(
       setTargets((previous) => (previous.length ? [] : previous));
       return;
     }
-    const marked = slots.mark(root, { reuse: drawn.current });
+    const marked = slots.mark(root, { reuse: drawn.current, streaming });
     drawn.current = marked.targets;
     setTargets(marked.targets);
     return () => marked.restore();
     // Redrawn when the HTML changes; the ref is stable.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [html, slots]);
+  }, [html, slots, streaming]);
   return targets.map(({ element, node }) =>
     createPortal(node, element, slotId(element)),
   );

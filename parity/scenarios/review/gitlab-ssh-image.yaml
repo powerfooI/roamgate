@@ -1,0 +1,178 @@
+name: a merge request's draft with a pasted image, its checkout reached over SSH
+family: review
+description: >
+  A GitLab merge request reviewed from a checkout on an SSH host: glab runs
+  there (fake-ssh runs it, fake-glab answers). The user's review comment
+  holds an image pasted on this machine; its body goes to the remote glab
+  on stdin (`--input -`), never as a file of this machine, then the draft
+  note links GitLab's upload.
+# Its SSH host is this machine playing a POSIX host (the fake ssh runs its
+# commands here, its paths are the run's), which Windows is not.
+platforms: [linux, macos]
+server:
+  herdr: false
+  herdrs:
+    remote:
+      workspaces: [{ workspace_id: w1, label: repo }]
+      panes:
+        [{ pane_id: p1, workspace_id: w1, cwd: "${ROOT}/repo", focused: true }]
+  env:
+    ROAMGATE_CONNECTIONS_PATH: ${ROOT}/connections.json
+    ROAMGATE_ALLOW_SSH: "1"
+  files:
+    ${ROOT}/connections.json:
+      mode: "0600"
+      json:
+        version: 2
+        default_connection_id: remote
+        profiles:
+          - id: remote
+            label: REMOTE
+            type: ssh
+            ssh_destination: git-test.example
+            remote_control_socket_path: ${HERDR_remote_CONTROL}
+            remote_client_socket_path: ${HERDR_remote_CLIENT}
+            auto_connect: true
+  fakes:
+    glab:
+      rules:
+        - { args: [config, get, host], stdout: "gitlab.example.com\n" }
+        - {
+            args: [config, get, token, --host, gitlab.example.com],
+            stdout: "glpat-parity\n",
+          }
+        - { args_prefix: [config, get, token], exit: 1 }
+        - args_match: "--method GET .*projects/g%2Fp/merge_requests/1$"
+          http_headers: { content-type: application/json }
+          body:
+            &mr {
+              iid: 1,
+              project_id: 42,
+              source_project_id: 42,
+              title: The feature,
+              state: opened,
+              web_url: "https://gitlab.example.com/g/p/-/merge_requests/1",
+              source_branch: feature,
+              target_branch: main,
+              updated_at: "2025-12-31T12:00:00Z",
+              references: { full: "g/p!1" },
+              author: { username: someone },
+              diff_refs:
+                {
+                  base_sha: cdbd5c26981692fde22fa6fa222c926daa22c573,
+                  start_sha: cdbd5c26981692fde22fa6fa222c926daa22c573,
+                  head_sha: d200e92de7043a0c719298ef08282897dbb5d8e9,
+                },
+            }
+        - args_match: "--method GET projects/g%2Fp$"
+          http_headers: { content-type: application/json }
+          body:
+            {
+              id: 42,
+              path_with_namespace: g/p,
+              web_url: "https://gitlab.example.com/g/p",
+            }
+        - args_match: "--method GET .*merge_requests/1/diffs"
+          http_headers: { content-type: application/json }
+          body:
+            [
+              {
+                old_path: f.txt,
+                new_path: f.txt,
+                new_file: false,
+                deleted_file: false,
+                diff: "@@ -1,2 +1,2 @@\n one\n-two\n+TWO\n",
+              },
+            ]
+        - args_match: "--method GET .*merge_requests/1/(discussions|draft_notes)"
+          http_headers: { content-type: application/json }
+          body: []
+        - args_match: "--method GET .*merge_requests\\?scope="
+          http_headers: { content-type: application/json }
+          body: [*mr]
+        # A file of this machine named to the remote glab is not there.
+        - args_match: "--input /"
+          exit: 1
+          stderr: "open: no such file or directory\n"
+        - args_match: "--method POST --header Content-Type: multipart/form-data; boundary=roamgate[0-9a-f]{24} --input - projects/g%2Fp/uploads$"
+          stdin_match: 'filename="image-1.png"\r\nContent-Type: image/png\r\n\r\npasted pixels\r\n--roamgate'
+          http_headers: { content-type: application/json }
+          body: { url: /uploads/0123/image-1.png }
+        - args_match: "--method POST --header Content-Type: application/json --input - projects/g%2Fp/merge_requests/1/draft_notes$"
+          stdin_match: '^\{"note":"See !\[shot\]\(/uploads/0123/image-1.png\)","position":\{'
+          http_headers: { content-type: application/json }
+          body:
+            {
+              id: 501,
+              note: "See ![shot](/uploads/0123/image-1.png)",
+              author_id: 1,
+            }
+steps:
+  - sh: |
+      export GIT_AUTHOR_DATE=2025-12-31T12:00:00Z GIT_COMMITTER_DATE=2025-12-31T12:00:00Z
+      git init -q repo && cd repo
+      git remote add origin https://gitlab.example.com/g/p.git
+      printf 'one\ntwo\n' > f.txt && git add f.txt && git commit -qm init
+      git update-ref refs/remotes/origin/main HEAD
+      git checkout -qb feature && printf 'one\nTWO\n' > f.txt && git commit -qam change
+      git update-ref refs/remotes/origin/feature HEAD
+      printf 'pasted pixels' > ../shot.png
+    expect: { exit: 0 }
+  - login: {}
+  - connect: {}
+  - call: connections.connect
+    id: up
+    no_wait: true
+    params: { id: remote }
+  - await: up
+    advance_every: 50
+    reply: { state: ready, type: ssh }
+  - call: review.open
+    params: { workspace_id: w1, path: "${ROOT}/repo" }
+    connection_id: remote
+    save: { local: /result/session/id }
+  - call: review.gitlab.open
+    params: { session_id: "${local}" }
+    connection_id: remote
+    save: { mr: /result/snapshot/session/id }
+  - call: review.thread.add
+    params:
+      {
+        session_id: "${mr}",
+        kind: draft,
+        text: "See ![shot](<${ROOT}/shot.png>)",
+        anchor: { path: f.txt, line: 2 },
+      }
+    connection_id: remote
+  - call: review.gitlab.push
+    params: { session_id: "${mr}" }
+    connection_id: remote
+  # The two writes, through the SSH host, their bodies on stdin.
+  - fake_calls:
+      {
+        program: glab,
+        argv_match: "--method (POST|PUT|PATCH|DELETE)",
+        count: 2,
+        calls:
+          [
+            {
+              argv: { $contains: ["--input", "-", "projects/g%2Fp/uploads"] },
+              stdin: "{{contains:pasted pixels}}",
+            },
+            {
+              argv:
+                {
+                  $contains:
+                    [
+                      "--input",
+                      "-",
+                      "projects/g%2Fp/merge_requests/1/draft_notes",
+                    ],
+                },
+              stdin: "{{contains:/uploads/0123/image-1.png}}",
+            },
+          ],
+      }
+  # glab ran on the SSH host: the upload's command went through ssh.
+  - fake_calls:
+      { program: ssh, argv_match: "glab.*projects/g%2Fp/uploads", count: 1 }

@@ -97,57 +97,72 @@ describe("tutorial Markdown", () => {
 });
 
 describe("Pages references", () => {
-  test("agent logos illustrate product examples, not a hero support list", async () => {
+  test("product illustrations are real screenshots, not hand-made mockups", async () => {
     const html = await Bun.file(
       new URL("../site/index.html", import.meta.url),
     ).text();
-    const sources = new Set<string>();
-    const labels: string[] = [];
-    let heroLogos = 0;
+    const images: { src: string; alt: string }[] = [];
     await new HTMLRewriter()
-      .on("img.agent-logo", {
-        element(element) {
-          sources.add(element.getAttribute("src") ?? "");
-          expect(element.getAttribute("alt")).toBe("");
-          expect(element.getAttribute("width")).toBe("28");
-          expect(element.getAttribute("height")).toBe("28");
+      .on(
+        ".agent-stack img, .terminal-preview img, .review-shot img, #agents img",
+        {
+          element(element) {
+            images.push({
+              src: element.getAttribute("src") ?? "",
+              alt: element.getAttribute("alt") ?? "",
+            });
+          },
         },
-      })
-      .on(".hero-copy .agent-logo", {
-        element() {
-          heroLogos++;
-        },
-      })
-      .on(".mini-agent strong", {
-        text(chunk) {
-          if (chunk.text.trim()) labels.push(chunk.text.trim());
-        },
-      })
+      )
       .transform(new Response(html))
       .text();
-    expect(heroLogos).toBe(0);
-    expect(html).not.toContain('class="agent-brands"');
-    expect(labels).toEqual(["Codex", "Pi", "Kimi"]);
-    expect([...sources].sort()).toEqual([
-      "./assets/codex.svg",
-      "./assets/kimi.svg",
-      "./assets/pi.svg",
+    expect(images.map((image) => image.src).sort()).toEqual([
+      "./assets/roamgate-agents-sidebar.png",
+      "./assets/roamgate-desktop-agent-chat.png",
+      "./assets/roamgate-mobile-agent-chat.png",
+      "./assets/roamgate-review-thread.png",
+      "./assets/roamgate-terminal-tests.png",
     ]);
-    for (const source of sources) {
-      const svg = await Bun.file(
-        new URL(`../site/${source}`, import.meta.url),
-      ).text();
-      expect(svg).toContain("<svg");
-      expect(svg).toContain("viewBox=");
+    for (const image of images) expect(image.alt.length).toBeGreaterThan(20);
+    for (const mockup of [
+      "chat-mock",
+      "mini-agent",
+      "agent-logo",
+      "diff-snippet",
+      "annotation",
+    ]) {
+      expect(html).not.toContain(mockup);
     }
-    expect(
-      await Bun.file(new URL("../site/assets/pi.svg", import.meta.url)).text(),
-    ).toBe(
-      await Bun.file(
-        new URL("../web/src/assets/pi-logo.svg", import.meta.url),
-      ).text(),
-    );
+    expect(html).not.toContain('class="agent-brands"');
     expect(html).toContain('href="./assets/agent-icons-LICENSE.txt"');
+  });
+
+  test("shortcuts are marked up once and spelled for the visitor's platform", async () => {
+    const [html, script] = await Promise.all(
+      ["../site/index.html", "../site/main.js"].map((path) =>
+        Bun.file(new URL(path, import.meta.url)).text(),
+      ),
+    );
+    const marked = [
+      ...html.matchAll(/<kbd data-key="([^"]+)">([^<]*)<\/kbd>/g),
+    ];
+    expect(marked.length).toBeGreaterThan(0);
+    for (const [, key, text] of marked) {
+      expect(text).toBe(
+        key!
+          .split("+")
+          .map(
+            (part) =>
+              ({ alt: "Alt", ctrl: "Ctrl", shift: "Shift" })[part] ??
+              part.toUpperCase(),
+          )
+          .join("+"),
+      );
+    }
+    const outside = html.replace(/<kbd data-key="[^"]+">[^<]*<\/kbd>/g, "");
+    expect(outside).not.toMatch(/\b(?:Option|Opt|Cmd|Command)[+-]|[⌘⌥]/);
+    expect(script).toContain('alt: "Option"');
+    expect(script).toContain("kbd[data-key]");
   });
 
   test("social previews and canonical URLs use the production domain", async () => {
@@ -155,7 +170,9 @@ describe("Pages references", () => {
       const html = await Bun.file(
         new URL(`../site/${page}`, import.meta.url),
       ).text();
-      expect(html).not.toContain("github.io/");
+      // The social and canonical tags; the line for a coding agent names
+      // the site that serves install-agent.md (site/install.json).
+      expect(html).not.toMatch(/(?:content|href)="https:\/\/[^"]*github\.io\//);
       expect(html).toMatch(
         /property="og:image"\s+content="https:\/\/roamgate\.dev\/roamgate-og\.png"/,
       );
@@ -195,7 +212,7 @@ describe("Pages references", () => {
     );
     const screenshotPattern = /roamgate-(?:desktop|mobile)-[a-z-]+\.png/g;
     const screenshots = [...new Set(readme.match(screenshotPattern))].sort();
-    expect(screenshots).toHaveLength(8);
+    expect(screenshots).toHaveLength(15);
     for (const source of [site, build]) {
       expect([...new Set(source.match(screenshotPattern))].sort()).toEqual(
         screenshots,

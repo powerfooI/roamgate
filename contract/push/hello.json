@@ -1,0 +1,69 @@
+{
+  "x-inventory": "hello",
+  "x-kind": "keyed",
+  "x-sent-by": ["server/src/index.ts"],
+  "x-status": "typed",
+  "type": "object",
+  "required": [
+    "hello",
+    "socket",
+    "bridge_protocol_version",
+    "default_connection_id",
+    "capabilities"
+  ],
+  "properties": {
+    "hello": { "const": true },
+    "socket": {
+      "type": "string",
+      "description": "the default connection's Herdr control socket path"
+    },
+    "bridge_protocol_version": { "const": 2 },
+    "default_connection_id": { "type": ["string", "null"] },
+    "capabilities": {
+      "type": "object",
+      "required": [
+        "connection_id",
+        "connection_scoped_http",
+        "file_reveal",
+        "connection_runtime_generation",
+        "embedded_assistant",
+        "flow_control",
+        "list_delta",
+        "herdr_task_notifications"
+      ],
+      "properties": {
+        "connection_id": { "type": "boolean" },
+        "connection_scoped_http": { "type": "boolean" },
+        "file_reveal": { "type": "boolean" },
+        "connection_runtime_generation": { "type": "boolean" },
+        "embedded_assistant": { "type": "boolean" },
+        "flow_control": { "type": "boolean" },
+        "list_delta": { "type": "boolean" },
+        "herdr_task_notifications": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    },
+    "node": {
+      "type": "object",
+      "description": "a machine's node (`roamgate node --listen`): the home that serves everything but this machine's own connection",
+      "required": ["home", "connection_id", "version"],
+      "properties": {
+        "home": {
+          "type": "string",
+          "description": "the home's origin, no path"
+        },
+        "connection_id": {
+          "type": "string",
+          "description": "the node's one connection, `local`"
+        },
+        "version": { "type": "string" },
+        "public_origin": {
+          "type": "string",
+          "description": "the node's own origin on the home's site (`roamgate node --public-origin`), when given: where a page opened at another address (http://127.0.0.1) gets the home's sign-in"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

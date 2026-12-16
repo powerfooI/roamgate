@@ -27,6 +27,8 @@ if (process.env.ROAMGATE_PROMPT_ANSWER_DOM_TEST !== "1") {
       document: browser.document,
       navigator: browser.navigator,
       localStorage: browser.localStorage,
+      sessionStorage: browser.sessionStorage,
+      MutationObserver: browser.MutationObserver,
       HTMLElement: browser.HTMLElement,
       Element: browser.Element,
       Node: browser.Node,
@@ -84,6 +86,8 @@ if (process.env.ROAMGATE_PROMPT_ANSWER_DOM_TEST !== "1") {
     const { initializeLayoutPreferences, updateLayoutPreferences } =
       await import("../layoutPreferences");
     initializeLayoutPreferences();
+    // A plain message box: Vim keys (CodeMirror) are the review's setting.
+    browser.localStorage.setItem("vimKeys", "false");
     const { parseAgentPrompt } = await import("../agentPrompt");
     const { AgentHistoryDrawer } = await import("./AgentHistoryDrawer");
     const { createRoot } = await import("react-dom/client");
@@ -108,7 +112,13 @@ if (process.env.ROAMGATE_PROMPT_ANSWER_DOM_TEST !== "1") {
             pane={{ ...pane, agent_status: prompt ? "blocked" : "working" }}
             open
             embedded
-            paneChat={{ prompt, active: true, onKeys, onShowTerminal() {} }}
+            paneChat={{
+              prompt,
+              active: true,
+              onKeys,
+              onShowTerminal() {},
+              readScreen: () => [],
+            }}
             onOpenChange={() => {}}
           />,
         );

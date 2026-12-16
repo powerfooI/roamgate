@@ -101,8 +101,12 @@ describe("platform shortcut maps", () => {
       getModifierState: (state: string) => state === "AltGraph",
     });
     const windows = defaultShortcutBindings("windows");
-    expect(matchesShortcut(altGr("&"), "shortcuts.show", windows)).toBe(false);
-    expect(matchesShortcut(altGr("K"), "shortcuts.show", windows)).toBe(true);
+    expect(
+      matchesShortcut(altGr("&"), "shortcuts.show", windows, "windows"),
+    ).toBe(false);
+    expect(
+      matchesShortcut(altGr("K"), "shortcuts.show", windows, "windows"),
+    ).toBe(true);
   });
   test("Linux and Windows share the pane-switcher bindings", () => {
     for (const id of ["panes.recent", "panes.search", "command.menu"] as const)
@@ -249,6 +253,7 @@ describe("shortcut matching and validation", () => {
           altKey: true,
           getModifierState: (key) => key === "AltGraph",
         }),
+        "windows",
       ),
     ).toBeNull();
     // Plain Ctrl+Alt on Windows AltGr layouts also reports AltGraph; bindings
@@ -258,8 +263,28 @@ describe("shortcut matching and validation", () => {
       altKey: true,
       getModifierState: (key) => key === "AltGraph",
     });
-    expect(shortcutFromEvent(altGrCtrlAlt)).toBe("Ctrl+Alt+K");
-    expect(matchesShortcut(altGrCtrlAlt, "command.menu", linux())).toBe(true);
+    expect(shortcutFromEvent(altGrCtrlAlt, "linux")).toBe("Ctrl+Alt+K");
+    expect(
+      matchesShortcut(altGrCtrlAlt, "command.menu", linux(), "linux"),
+    ).toBe(true);
+    // Firefox on macOS reports Option as AltGraph; a Mac has no AltGr key, so
+    // Option+R is the review shortcut even though it would type "®".
+    const option = event({
+      key: "®",
+      code: "KeyR",
+      ctrlKey: false,
+      altKey: true,
+      getModifierState: (key) => key === "AltGraph",
+    });
+    expect(
+      matchesShortcut(
+        option,
+        "review.toggle",
+        defaultShortcutBindings("mac"),
+        "mac",
+      ),
+    ).toBe(true);
+    expect(shortcutFromEvent(option, "linux")).toBeNull();
   });
   test("rejects malformed, unmodified printable, pointer-only, and dismissal bindings", () => {
     for (const key of [
@@ -458,15 +483,60 @@ test("older presets gain panel shortcuts without replacing saved assignments", (
   }
 });
 
-test("older presets keep a key assigned before the popup shortcut existed", () => {
+test("older presets keep a key assigned before the overlay shortcut existed", () => {
   for (const base of ["mac", "windows", "linux"] as const) {
     const bindings: Partial<ShortcutBindings> = defaultShortcutBindings(base);
-    bindings["tab.close"] = bindings["plugin.herdrFloat.toggle"];
-    delete bindings["plugin.herdrFloat.toggle"];
+    bindings["tab.close"] = bindings["overlay.toggle"];
+    delete bindings["overlay.toggle"];
     const loaded = validateShortcutPreset({ ...preset(), base, bindings });
     expect(loaded.bindings["tab.close"]).toEqual(bindings["tab.close"]!);
-    expect(loaded.bindings["plugin.herdrFloat.toggle"]).toEqual([]);
+    expect(loaded.bindings["overlay.toggle"]).toEqual([]);
   }
+});
+
+test("the overlay tab shortcut defaults to Option-O or Alt-O everywhere", () => {
+  for (const base of ["mac", "windows", "linux"] as const) {
+    const bindings = defaultShortcutBindings(base);
+    expect(bindings["overlay.toggle"]).toEqual(["Alt+O"]);
+    expect(shortcutConflicts("overlay.toggle", ["Alt+O"], bindings)).toEqual(
+      [],
+    );
+  }
+});
+
+test("overlay fullscreen defaults to Option-Shift-O or Alt-Shift-O everywhere", () => {
+  for (const base of ["mac", "windows", "linux"] as const) {
+    const bindings = defaultShortcutBindings(base);
+    expect(bindings["overlay.fullscreen"]).toEqual(["Alt+Shift+O"]);
+    expect(
+      shortcutConflicts("overlay.fullscreen", ["Alt+Shift+O"], bindings),
+    ).toEqual([]);
+  }
+});
+
+test("Option-F or Alt-F shows the files panel everywhere", () => {
+  for (const base of ["mac", "windows", "linux"] as const) {
+    const bindings = defaultShortcutBindings(base);
+    expect(bindings["files.toggle"]?.[0]).toBe("Alt+F");
+    expect(shortcutConflicts("files.toggle", ["Alt+F"], bindings)).toEqual([]);
+  }
+});
+
+test("presets saved with the Herdr Float shortcut keep its key for the overlay", () => {
+  const bindings: Record<string, unknown> = {
+    ...defaultShortcutBindings("mac"),
+  };
+  delete bindings["overlay.toggle"];
+  bindings["plugin.herdrFloat.toggle"] = ["Ctrl+Meta+F"];
+  const loaded = validateShortcutPreset({
+    ...preset(),
+    base: "mac",
+    bindings,
+  });
+  expect(loaded.bindings["overlay.toggle"]).toEqual(["Ctrl+Meta+F"]);
+  expect(Object.keys(loaded.bindings)).not.toContain(
+    "plugin.herdrFloat.toggle",
+  );
 });
 
 test("older presets gain the cheat sheet shortcut without replacing saved keys", () => {
@@ -659,4 +729,56 @@ describe("terminal copy shortcuts", () => {
       ).toBe(false);
     }
   });
+});
+
+test("the subagent keys are Option/Alt with the brackets and S everywhere", () => {
+  const ids = [
+    ["subagent.previous", "Alt+BracketLeft", "[", "BracketLeft", false],
+    ["subagent.next", "Alt+BracketRight", "]", "BracketRight", false],
+    ["subagent.parent", "Alt+Shift+BracketLeft", "{", "BracketLeft", true],
+    ["subagent.tree", "Alt+S", "s", "KeyS", false],
+  ] as const;
+  for (const base of ["mac", "windows", "linux"] as const) {
+    const bindings = defaultShortcutBindings(base);
+    for (const [id, key, typed, code, shiftKey] of ids) {
+      expect(bindings[id]).toEqual([key]);
+      expect(shortcutConflicts(id, [key], bindings)).toEqual([]);
+      expect(
+        matchesShortcut(
+          event({ key: typed, code, altKey: true, shiftKey }),
+          id,
+          bindings,
+          base,
+        ),
+      ).toBe(true);
+    }
+    // Option types a character on a Mac; its key's place still matches.
+    expect(
+      matchesShortcut(
+        event({ key: "“", code: "BracketLeft", altKey: true }),
+        "subagent.previous",
+        bindings,
+        base,
+      ),
+    ).toBe(true);
+    expect(
+      matchesShortcut(
+        event({ key: "ß", code: "KeyS", altKey: true }),
+        "subagent.tree",
+        bindings,
+        base,
+      ),
+    ).toBe(true);
+  }
+  expect(formatShortcut("Alt+Shift+BracketLeft", "mac")).toBe("Option+Shift+[");
+  expect(formatShortcut("Alt+BracketRight", "linux")).toBe("Alt+]");
+  // A preset saved before them gains them, unless their keys are taken.
+  const defaults = linux();
+  const bindings: Partial<ShortcutBindings> = { ...defaults };
+  delete bindings["subagent.next"];
+  delete bindings["subagent.tree"];
+  bindings["work.board"] = ["Alt+S"];
+  const loaded = validateShortcutPreset({ ...preset(), bindings });
+  expect(loaded.bindings["subagent.next"]).toEqual(["Alt+BracketRight"]);
+  expect(loaded.bindings["subagent.tree"]).toEqual([]);
 });

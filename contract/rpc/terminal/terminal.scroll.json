@@ -1,0 +1,32 @@
+{
+  "method": "terminal.scroll",
+  "family": "terminal",
+  "scope": "connection",
+  "handler": "server/src/bridge/terminal-bridge.ts",
+  "params": {
+    "type": "object",
+    "properties": {
+      "direction": {
+        "type": "string"
+      },
+      "lines": {
+        "type": "number"
+      },
+      "terminal_id": {
+        "type": "string"
+      }
+    },
+    "required": ["direction", "lines", "terminal_id"]
+  },
+  "reply": {
+    "type": "object",
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      }
+    },
+    "required": ["ok"]
+  },
+  "status": "typed",
+  "x-typed-from": "parity recordings"
+}
