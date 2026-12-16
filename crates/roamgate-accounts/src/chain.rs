@@ -535,17 +535,17 @@ mod tests {
 
     #[test]
     fn a_limit_is_the_account_whose_full_window_resets_then() {
-        // 2026-12-15: a Mac pane stopped by SaunierSPA's 5h limit (reset
+        // 2026-12-15: a Mac pane stopped by Acme's 5h limit (reset
         // 12:50) while the own sign-in followed work (reset 15:40).
         let limit = NOW + HOUR + 61_000;
         let members = vec![
             member("work", vec![window("5h", 47.0, 4 * HOUR)]),
             member("perso", vec![window("5h", 20.0, 2 * HOUR)]),
-            member("SaunierSPA", vec![window("5h", 100.0, HOUR)]),
+            member("Acme", vec![window("5h", 100.0, HOUR)]),
         ];
         assert_eq!(
             limited_by(&members, "claude", limit).map(|m| m.name.as_str()),
-            Some("SaunierSPA")
+            Some("Acme")
         );
         // Another agent's member is never it.
         assert!(limited_by(&members, "codex", limit).is_none());
