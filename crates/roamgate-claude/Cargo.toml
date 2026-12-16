@@ -12,7 +12,7 @@ workspace = true
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 base64 = "0.22"
-fancy-regex = "0.17"
+fancy-regex = "0.21"
 flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 hex = "0.4"

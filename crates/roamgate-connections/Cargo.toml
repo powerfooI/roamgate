@@ -11,7 +11,7 @@ workspace = true
 
 [dependencies]
 base64 = "0.22"
-fancy-regex = "0.17"
+fancy-regex = "0.21"
 hex = "0.4"
 if-addrs = "0.13"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }

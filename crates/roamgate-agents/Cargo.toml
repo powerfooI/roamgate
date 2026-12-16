@@ -10,7 +10,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-fancy-regex = "0.17"
+fancy-regex = "0.21"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 hex = "0.4"
 icu_collator = "2"
