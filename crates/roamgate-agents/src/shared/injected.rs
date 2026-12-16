@@ -260,10 +260,10 @@ pub fn parse_injected_message(text: &str) -> Option<InjectedMessage> {
         rest = strip(&AGENT_NOTE, &rest);
         rest = strip(&AGENT_MESSAGE_NOTE, &rest);
         let found = BLOCK_LINES
-            .captures(&rest)
+            .captures(rest.as_str())
             .ok()
             .flatten()
-            .or_else(|| BLOCK.captures(&rest).ok().flatten());
+            .or_else(|| BLOCK.captures(rest.as_str()).ok().flatten());
         let Some(caps) = found else { break };
         matched = true;
         let end = caps.get(0).unwrap().end();

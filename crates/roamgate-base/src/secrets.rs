@@ -179,7 +179,7 @@ pub fn redact_secrets(text: &str) -> Redacted {
             count: count.get(),
         };
     }
-    let out = SECRET_PAIR.replace_all(&out, |found: &fancy_regex::Captures<'_>| {
+    let out = SECRET_PAIR.replace_all(&out, |found: &fancy_regex::Captures<'_, str>| {
         let whole = found.get(0).map(|m| m.as_str()).unwrap_or("");
         let prefix = found.get(1).map(|m| m.as_str()).unwrap_or("");
         if whole[prefix.len()..].contains(SECRET_MARK) {

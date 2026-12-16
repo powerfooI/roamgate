@@ -10,7 +10,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-fancy-regex = "0.17"
+fancy-regex = "0.21"
 hex = "0.4"
 indexmap = "2"
 jiff = "0.2"

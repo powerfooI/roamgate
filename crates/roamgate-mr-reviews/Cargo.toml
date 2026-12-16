@@ -10,7 +10,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-fancy-regex = "0.17"
+fancy-regex = "0.21"
 futures-util = "0.3"
 rand = "0.9"
 regex = "1"

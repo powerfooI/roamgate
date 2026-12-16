@@ -976,9 +976,9 @@ dependencies = [
 
 [[package]]
 name = "fancy-regex"
-version = "0.17.0"
+version = "0.21.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "72cf461f865c862bb7dc573f643dd6a2b6842f7c30b07882b56bd148cc2761b8"
+checksum = "f4c0c707940e9d2a4b631e00c38ca68e562893adadfb411ec81e4dad22e052f2"
 dependencies = [
  "bit-set",
  "regex-automata",
@@ -2984,7 +2984,7 @@ dependencies = [
 name = "roamgate-agent-client"
 version = "0.0.0"
 dependencies = [
- "fancy-regex 0.17.0",
+ "fancy-regex 0.21.0",
  "httparse",
  "libc",
  "regex",
@@ -3001,7 +3001,7 @@ dependencies = [
 name = "roamgate-agents"
 version = "0.0.0"
 dependencies = [
- "fancy-regex 0.17.0",
+ "fancy-regex 0.21.0",
  "futures-util",
  "hex",
  "icu_collator",
@@ -3042,7 +3042,7 @@ dependencies = [
 name = "roamgate-archive"
 version = "0.0.0"
 dependencies = [
- "fancy-regex 0.17.0",
+ "fancy-regex 0.21.0",
  "hex",
  "indexmap",
  "jiff",
@@ -3095,7 +3095,7 @@ version = "0.0.0"
 dependencies = [
  "async-io",
  "base64 0.22.1",
- "fancy-regex 0.17.0",
+ "fancy-regex 0.21.0",
  "futures-io",
  "futures-util",
  "hex",
@@ -3144,7 +3144,7 @@ version = "0.0.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
- "fancy-regex 0.17.0",
+ "fancy-regex 0.21.0",
  "flate2",
  "futures-util",
  "hex",
@@ -3208,7 +3208,7 @@ name = "roamgate-connections"
 version = "0.0.0"
 dependencies = [
  "base64 0.22.1",
- "fancy-regex 0.17.0",
+ "fancy-regex 0.21.0",
  "futures-util",
  "hex",
  "if-addrs 0.13.4",
@@ -3371,7 +3371,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "bytes",
- "fancy-regex 0.17.0",
+ "fancy-regex 0.21.0",
  "futures-util",
  "hex",
  "hmac",
@@ -3408,7 +3408,7 @@ dependencies = [
 name = "roamgate-mr-reviews"
 version = "0.0.0"
 dependencies = [
- "fancy-regex 0.17.0",
+ "fancy-regex 0.21.0",
  "futures-util",
  "rand 0.9.5",
  "regex",
@@ -3510,7 +3510,7 @@ version = "0.0.0"
 dependencies = [
  "base64 0.22.1",
  "bytes",
- "fancy-regex 0.17.0",
+ "fancy-regex 0.21.0",
  "futures-util",
  "hex",
  "http-body-util",

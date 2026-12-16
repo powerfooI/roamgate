@@ -70,9 +70,9 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         if: matrix.task == 'tests'
         with:
-          bun-version: "1.4.4"
+          bun-version: "1.4.5"
           no-cache: true
-      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347 # v2.90.17
         if: matrix.task == 'tests'
         with:
           tool: cargo-nextest

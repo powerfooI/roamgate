@@ -9,6 +9,6 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "typebox": "1.4.4"
+    "typebox": "1.4.8"
   }
 }
