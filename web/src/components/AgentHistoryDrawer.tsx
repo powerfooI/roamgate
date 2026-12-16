@@ -675,6 +675,9 @@ export function AgentHistoryDrawer({
   // Whether a load answered since the pane was switched to: until then what
   // shows is what it had last, and the chat says it is catching up.
   const [caughtUp, setCaughtUp] = useState(false);
+  // Whether the server answered a history read since the pane was switched
+  // to: until then an empty chat is loading, not a conversation-less one.
+  const [answered, setAnswered] = useState(false);
   const [error, setError] = useState("");
   const [highlightedSequence, setHighlightedSequence] = useState<number | null>(
     null,
@@ -798,6 +801,7 @@ export function AgentHistoryDrawer({
         );
         historyRef.current = merged;
         setHistory(merged);
+        setAnswered(true);
         // Older entries read by scrolling up stay in front of the window:
         // what it let go of joins them, a reset drops them.
         const older = slideOlder(olderRef.current, previous, merged);
@@ -926,6 +930,7 @@ export function AgentHistoryDrawer({
     setPreviewError("");
     setLoading(false);
     setCaughtUp(false);
+    setAnswered(false);
     setError("");
   }, [
     connectionClient,
@@ -3601,7 +3606,7 @@ export function AgentHistoryDrawer({
     paneChat && unavailable ? (
       <div className="agent-chat-waiting" role="status">
         <span className="agent-chat-activity-mark" aria-hidden="true" />
-        <span>No conversation yet</span>
+        <span>{answered ? "No conversation yet" : "Loading the conversation..."}</span>
         {unavailableLasted ? <small>{unavailableDetail}</small> : null}
       </div>
     ) : null;

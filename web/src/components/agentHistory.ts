@@ -135,6 +135,16 @@ export function mergeAgentHistory(
     current.cursor.revision >= response.cursor.revision
   )
     return current;
+  // A transcript that cannot be read for now (a server restarting, a session
+  // not found again yet) keeps what was shown: the next read that finds it
+  // replaces it, and the chat never blanks a conversation it had.
+  if (
+    response.status &&
+    response.status !== "ok" &&
+    current?.messages.length &&
+    (response.mode !== "snapshot" || response.entries.length === 0)
+  )
+    return current;
   let messages: HistoryEntry[];
   if (response.mode === "snapshot") {
     messages = response.entries;
