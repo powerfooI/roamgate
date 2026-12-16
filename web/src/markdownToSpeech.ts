@@ -15,13 +15,21 @@ function spokenText(text: string, decodeEntities = true): string {
     nbsp: " ",
   };
   const decoded = decodeEntities
-    ? text
-        // Marked already decodes valid numeric references in text tokens.
-        .replace(/&#(?:x[\da-f]+|\d+);/gi, " ")
-        .replace(
-          /&(amp|lt|gt|quot|apos|nbsp);/gi,
-          (_, name: string) => entities[name.toLowerCase()]!,
-        )
+    ? text.replace(
+        /&(?:#(x[\da-f]+|\d+)|(amp|lt|gt|quot|apos|nbsp));/gi,
+        (_, numeric: string | undefined, name: string) => {
+          if (numeric === undefined) return entities[name.toLowerCase()]!;
+          const hex = numeric[0]?.toLowerCase() === "x";
+          const value = Number.parseInt(
+            hex ? numeric.slice(1) : numeric,
+            hex ? 16 : 10,
+          );
+          if (value > 0x10ffff) return " ";
+          if (value === 0 || (value >= 0xd800 && value <= 0xdfff))
+            return "\uFFFD";
+          return String.fromCodePoint(value);
+        },
+      )
     : text;
   // Only omit long ASCII values; prose in other languages may have no spaces.
   return decoded
@@ -50,7 +58,7 @@ function tokenToSpeech(value: Token): string {
     case "codespan":
       return spokenText(token.text, false);
     case "text":
-      return token.tokens ? inline(token.tokens) : spokenText(token.text);
+      return token.tokens ? inline(token.tokens) : spokenText(token.raw);
     case "heading":
     case "paragraph":
     case "strong":
