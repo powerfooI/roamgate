@@ -19,7 +19,7 @@ type Workflow = {
       "timeout-minutes": number | string;
       strategy?: {
         "fail-fast": boolean;
-        matrix: { language: string[] };
+        matrix: { language: string };
       };
       steps: Step[];
     }
@@ -40,7 +40,15 @@ test("CodeQL scans source and Actions with only analysis-scoped upload permissio
     "schedule",
     "workflow_dispatch",
   ]);
-  expect(workflow.on.pull_request).toEqual({ branches: ["main"] });
+  expect(workflow.on.pull_request).toMatchObject({
+    branches: ["main"],
+    paths: expect.arrayContaining([
+      "**/*.[jt]s",
+      "**/*.[jt]sx",
+      ".github/workflows/**",
+      ".github/actions/**",
+    ]),
+  });
   expect(workflow.on.push).toEqual({ branches: ["main"] });
   expect(workflow.on.schedule).toEqual([{ cron: "23 4 * * 1" }]);
   expect(workflow.permissions).toEqual({});
@@ -52,7 +60,9 @@ test("CodeQL scans source and Actions with only analysis-scoped upload permissio
   });
   expect(job.strategy).toEqual({
     "fail-fast": false,
-    matrix: { language: ["javascript-typescript", "actions", "rust"] },
+    matrix: {
+      language: `\${{ fromJSON(github.event_name == 'pull_request' && '["javascript-typescript","actions"]' || '["javascript-typescript","actions","rust"]') }}`,
+    },
   });
   expect(job.steps.map((step) => step.uses?.split("@")[0])).toEqual([
     "actions/checkout",
