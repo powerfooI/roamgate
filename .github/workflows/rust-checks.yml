@@ -1,14 +1,10 @@
 name: Rust checks
 
-# Rust and Release run the full suite by default. Only PRs opt into quick checks.
+# Full checks for scheduled, manual, ci/** and release runs.
 
 on:
   workflow_call:
     inputs:
-      quick:
-        description: Run Linux tests with a small set of parity scenarios
-        type: boolean
-        default: false
       expected_sha:
         description: The commit verified by the release validation job
         required: false
@@ -51,7 +47,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(inputs.quick && '["ubuntu-latest"]' || '["ubuntu-latest","macos-latest","windows-latest"]') }}
+        os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     defaults:
@@ -106,24 +102,11 @@ jobs:
             echo "TMP=$tests_tmp"
             echo "TEMP=$tests_tmp"
           } >> "$GITHUB_ENV"
-      # Keep every unit test and strict contract gate. Only the scenarios
-      # that start a server per test are sampled on pull requests.
-      - name: Tests, contract gates and smoke scenarios
-        if: ${{ !cancelled() && steps.tools.outcome == 'success' && inputs.quick }}
-        env:
-          PARITY_GATE_STRICT: "1"
-        run: |
-          cargo nextest run --locked -E '
-            not binary(=scenarios)
-            or test(=parity/scenarios/auth/pin-disabled.yaml)
-            or test(=parity/scenarios/auth/pin-login.yaml)
-            or test(=parity/scenarios/connections/resync.yaml)
-          '
       - name: nextest
-        if: ${{ !cancelled() && steps.tools.outcome == 'success' && !inputs.quick }}
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
         run: cargo nextest run --locked --no-fail-fast -E 'not package(roamgate-parity)'
       - name: parity
-        if: ${{ !cancelled() && steps.tools.outcome == 'success' && !inputs.quick }}
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
         env:
           PARITY_GATE_STRICT: "1"
         run: cargo nextest run --locked --no-fail-fast -p roamgate-parity

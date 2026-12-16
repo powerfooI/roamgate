@@ -339,22 +339,21 @@ async fn restoring_threads_past_the_limit_is_refused() {
     let Kit {
         dir: _dir, service, ..
     } = plain();
-    let session = open_plain(&service);
-    let params =
-        json!({"sessionId": session.id, "thread": {"comments": [{"author": "you", "body": "x"}]}});
-    for _ in 0..2000 {
-        service.restore_thread(&params).unwrap();
-    }
+    // Import the setup in one batch. Each restore publishes a complete
+    // snapshot, so restoring all 2,000 threads one at a time was quadratic.
+    let id = "0123456789abcdef";
+    let thread = json!({"sessionId": id, "comments": [{"author": "you", "body": "x"}]});
+    let limit = limits::THREADS_PER_SESSION;
+    let before = service
+        .import_session(&import_with(id, vec![thread.clone(); limit - 1]))
+        .unwrap();
+    assert_eq!(before.threads.len(), limit - 1);
+    let params = json!({"sessionId": id, "thread": thread});
+    service.restore_thread(&params).unwrap();
     let error = service.restore_thread(&params).unwrap_err();
     assert!(error.message.contains("too many comments"));
-    assert_eq!(
-        service
-            .get(&json!({"sessionId": session.id}))
-            .unwrap()
-            .threads
-            .len(),
-        2000
-    );
+    let after = service.get(&json!({"sessionId": id})).unwrap();
+    assert_eq!(after.threads.len(), limit);
 }
 
 type Waiting = Arc<Mutex<Vec<Option<oneshot::Sender<Value>>>>>;

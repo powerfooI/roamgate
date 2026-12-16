@@ -131,7 +131,7 @@ function checkRustWorkflow(file: string) {
       "${{ fromJSON(needs.targets.outputs.targets) }}",
     );
   }
-  for (const job of Object.values(workflow.jobs)) {
+  for (const [name, job] of Object.entries(workflow.jobs)) {
     // A call of a reusable workflow (rust-checks.yml, rust-target.yml) has
     // its own jobs, checked here too.
     if (job.uses) {
@@ -151,7 +151,9 @@ function checkRustWorkflow(file: string) {
           "persist-credentials": false,
           ...(reusable
             ? { "fetch-depth": "${{ inputs.release_tag && '0' || '1' }}" }
-            : {}),
+            : name === "linux" || name === "targets"
+              ? { "fetch-depth": 2 }
+              : {}),
         });
         if (reusable) {
           expect(job.steps[job.steps.indexOf(step) + 1]).toMatchObject({

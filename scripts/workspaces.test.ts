@@ -67,10 +67,20 @@ test("CI keeps the complete non-browser validation gate", () => {
     "bun check -p tsconfig.json && bun check -p web/tsconfig.json && bun check -p server/tsconfig.json",
   );
   expect(scripts["test:browser"]).toBeUndefined();
-  expect(Object.keys(workflow.jobs)).toEqual(["validate", "windows-scripts"]);
-  // The Windows job runs the installer tests the Linux gate skips.
+  expect(Object.keys(workflow.jobs)).toEqual(["validate"]);
+  const windows = Bun.YAML.parse(
+    readFileSync(
+      new URL(".github/workflows/windows-installers.yml", root),
+      "utf8",
+    ),
+  ) as {
+    on: { pull_request: { paths: string[] }; push: { paths: string[] } };
+    jobs: typeof workflow.jobs;
+  };
+  expect(windows.on.pull_request.paths).toContain("scripts/install-*.ps1");
+  expect(windows.on.push.paths).toEqual(windows.on.pull_request.paths);
   expect(
-    workflow.jobs["windows-scripts"].steps.flatMap((step) =>
+    windows.jobs["windows-scripts"].steps.flatMap((step) =>
       step.run ? [step.run] : [],
     ),
   ).toEqual([
@@ -97,7 +107,12 @@ test("CI keeps the complete non-browser validation gate", () => {
 });
 
 test("CI and release jobs install once from the workspace root", () => {
-  for (const file of ["ci.yml", "prepare-release.yml", "release.yml"]) {
+  for (const file of [
+    "ci.yml",
+    "windows-installers.yml",
+    "prepare-release.yml",
+    "release.yml",
+  ]) {
     const workflow = Bun.YAML.parse(
       readFileSync(new URL(`.github/workflows/${file}`, root), "utf8"),
     ) as {

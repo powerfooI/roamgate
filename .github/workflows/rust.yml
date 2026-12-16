@@ -1,20 +1,30 @@
 name: Rust
 
-# Pull requests run the Linux checks and a few server scenarios.
-# On main and manual runs, check all three operating systems and the full
-# parity suite, with every release target of targets.toml built,
-# packaged and verified (cargo xtask), run on a runner of its own platform,
-# and installed through the last published release's `roamgate update`
-# where the updater serves that platform. The packages are CI artifacts
-# here; the Release workflow builds the published ones the same way.
-
+# Linux for normal changes. Nightly and manual runs exercise all platforms.
 on:
   pull_request:
-  # ci/** branches run it on a fork, where workflow_dispatch reaches only
-  # the workflows of the default branch; a ci/*release* branch runs the
-  # release dry run instead, which checks the same and more.
+    paths: &rust-paths
+      - "crates/**"
+      - "parity/**"
+      - "contract/**"
+      - "xtask/**"
+      - "Cargo.*"
+      - ".cargo/**"
+      - "rust-toolchain*"
+      - "rustfmt.toml"
+      - ".config/nextest.toml"
+      - "targets.toml"
+      - "scripts/check-temp-clean.sh"
+      - "scripts/rust-ci*.ts"
+      - "scripts/install-*.sh"
+      - "scripts/install-*.ps1"
+      - ".github/actions/**"
+      - ".github/workflows/rust*.yml"
   push:
     branches: [main, "ci/**", "!ci/*release*"]
+    paths: *rust-paths
+  schedule:
+    - cron: "19 19 * * *"
   workflow_dispatch:
 
 permissions:
@@ -22,22 +32,78 @@ permissions:
 
 # A newer push of the same branch replaces a run still going.
 concurrency:
-  group: rust-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
+  group: rust-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  linux:
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    name: Linux ${{ matrix.task }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [lint, tests]
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # The first parent of a PR merge is its base.
+          fetch-depth: 2
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --component clippy --component rustfmt
+      - run: rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.task }}
+          cache-bin: false
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      - name: Format and lint the workspace
+        if: matrix.task == 'lint'
+        run: |
+          cargo fmt --all --check
+          cargo clippy --locked --all-targets -- -D warnings
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        if: matrix.task == 'tests'
+        with:
+          bun-version: "1.4.4"
+          no-cache: true
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        if: matrix.task == 'tests'
+        with:
+          tool: cargo-nextest
+      - name: Prepare tests
+        if: matrix.task == 'tests'
+        id: prepare
+        run: |
+          bun install --frozen-lockfile
+          bun run build:web
+          mkdir /tmp/tests-tmp
+          echo "TMPDIR=/tmp/tests-tmp" >> "$GITHUB_ENV"
+      - name: Test changed crates and dependents on PRs, all crates on main
+        if: matrix.task == 'tests'
+        env:
+          PARITY_GATE_STRICT: "1"
+        run: bun scripts/rust-ci.ts
+      - name: Nothing left in the temporary directory
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: bash scripts/check-temp-clean.sh "$TMPDIR"
+
   checks:
-    name: Checks
+    name: Full checks
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/ci/')
     uses: ./.github/workflows/rust-checks.yml
-    with:
-      quick: ${{ github.event_name == 'pull_request' }}
 
   targets:
     name: Targets
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -47,24 +113,31 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          fetch-depth: 2
           persist-credentials: false
       - id: targets
-        # The packages carry a version above the last release's, so that
-        # the update proof has something to update to.
+        env:
+          BEFORE: ${{ github.event.before }}
         run: |
-          echo "targets=$(cargo xtask targets --json)" >> "$GITHUB_OUTPUT"
-          echo "version=$(cargo xtask version --next)" >> "$GITHUB_OUTPUT"
-          # A ci/** push runs the checks only, unless its branch is about
-          # the packages (the fork's runners are few): ci/*package*,
-          # ci/*smoke*, ci/*full*, ci/ci-runners-*.
-          packages=true
+          # A manual run always packages. On main only package when the
+          # packaging or installation inputs changed. Fail open to packaging
+          # when a multi-commit push put the previous tip outside the checkout.
           if [ "$GITHUB_EVENT_NAME" = push ]; then
             case "$GITHUB_REF_NAME" in
               ci/*package* | ci/*smoke* | ci/*full* | ci/ci-runners-*) ;;
-              ci/*) packages=false ;;
+              ci/*) exit 0 ;;
+              main)
+                if git cat-file -e "$BEFORE" 2>/dev/null &&
+                   git diff --quiet "$BEFORE" HEAD -- xtask targets.toml \
+                     .github/actions .github/workflows/rust-target.yml \
+                     'scripts/install-*.sh' 'scripts/install-*.ps1'; then
+                  exit 0
+                fi ;;
             esac
           fi
-          echo "packages=$packages" >> "$GITHUB_OUTPUT"
+          echo "targets=$(cargo xtask targets --json)" >> "$GITHUB_OUTPUT"
+          echo "version=$(cargo xtask version --next)" >> "$GITHUB_OUTPUT"
+          echo "packages=true" >> "$GITHUB_OUTPUT"
 
   web:
     name: Web app
