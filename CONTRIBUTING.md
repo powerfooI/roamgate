@@ -63,12 +63,23 @@ directory; the run directories named by their process (`scripts/stale-temp.ts`
 for the Bun test home, `roamgate_base::stale_temp` for parity runs) are
 removed by the next run once that process is gone.
 
-PR CI runs format, lint, types, the site build, and the full `test:quick` suite.
-The Rust workflow runs rustfmt, Clippy, Linux tests, strict contract checks
-and three server scenarios covering PIN login and connection resync.
-Pushes to `main` run the full suite on Linux, macOS and Windows and verify
-every release package. To run those checks before merging, choose the PR
-branch under **Actions > Rust > Run workflow**.
+Bun CI runs format, lint, types, the site build and the full `test:quick` suite.
+PRs changing only Rust source in `crates/`, `parity/` or `xtask/` skip this job.
+Mixed PRs and pushes to `main` keep it.
+The PowerShell installer tests run locally on Windows with
+`bun test scripts/install-plugin.windows.test.ts scripts/install-roamgate.windows.test.ts`.
+
+For Rust changes, Linux CI runs rustfmt and Clippy in parallel with tests for
+changed crates, their transitive dependents and the strict parity gates.
+Companion documentation and UI edits keep this selection. The web manifest
+and Claude plugin also select the Rust crates that embed them. Shared inputs
+such as `Cargo.lock` select the workspace. On `main` Linux runs all
+workspace tests plus three PIN and connection scenarios, and updates dependency
+caches. Packaging and installer changes on `main` also verify all seven packages.
+
+Every night the Rust workflow runs all tests and scenarios on Linux, macOS
+and Windows. For the same coverage and all packages before merging, choose
+the PR branch under **Actions > Rust > Run workflow**.
 Releases run `bun run precommit` and must package and
 inspect every platform archive and checksum; see [builds](docs/DEPLOYMENT.md#build-a-standalone-executable)
 and the [release policy](AGENTS.md#release-notes).
@@ -189,9 +200,9 @@ conversation-mode holders poll there. Use local connections, or set
 
 ## Security Checks and Dependency Updates
 
-- **CodeQL** scans JavaScript/TypeScript and GitHub Actions on PRs, pushes to
-  `main`, and weekly. Use `pull_request`, never `pull_request_target`, for
-  untrusted code.
+- **CodeQL** scans JavaScript/TypeScript and GitHub Actions on relevant PRs.
+  Pushes to `main`, weekly and manual runs scan all three languages, including
+  Rust. Use `pull_request` for untrusted code.
 - **Dependency Audit** (`bun run audit`) checks `bun.lock` on dependency PRs and
   weekly. High/critical findings fail. Fix findings in a PR; do not suppress them.
 - **Dependabot** opens weekly grouped minor/patch PRs; majors are separate.
