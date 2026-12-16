@@ -53,6 +53,26 @@ export function LayoutSettings() {
       <p className="muted">
         Flat runs the panes edge to edge with square corners.
       </p>
+      {mobile ? null : (
+        <>
+          <label>
+            <span>Open the inspector expanded</span>
+            <input
+              type="checkbox"
+              checked={preferences.inspectorOpensExpanded}
+              onChange={(event) =>
+                updateLayoutPreferences({
+                  inspectorOpensExpanded: event.currentTarget.checked,
+                })
+              }
+            />
+          </label>
+          <p className="muted">
+            Each time the inspector opens it covers the workspace; Restore
+            Inspector dock puts it back in its dock until it closes.
+          </p>
+        </>
+      )}
       <label>
         <span>Mobile up to (px)</span>
         <input

@@ -223,6 +223,9 @@ to return to the current tab, even after switching tabs with the inspector open.
     them scrolling sideways, More and Close at the end. From the tabs, Tab
     goes on to the view's controls; every key stays as it was.
 - Dock right or bottom, resize, or expand. Narrow layouts use drill-down views.
+- **Open the inspector expanded** (Preferences, Layout, desktop) opens it
+  expanded every time it opens, however it is opened; Restore Inspector dock
+  docks it until it closes, and the next opening is expanded again.
 - Single-click opens a temporary preview tab; double-click keeps it. Open files
   are restored per connection and checkout. A file outside the checkout, and
   any file of a workspace without one (whose Files root follows its focused

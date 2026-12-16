@@ -39,6 +39,11 @@
   width: 90px;
 }
 
+.layout-preferences input[type="checkbox"] {
+  width: auto;
+  padding: 0;
+}
+
 :where(html[data-layout="mobile"]) {
   .layout-preferences input {
     min-height: 36px;

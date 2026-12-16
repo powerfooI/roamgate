@@ -152,7 +152,7 @@ export function ConfigurationPage({
   const descriptions: Record<ConfigurationSection, string> = {
     Appearance: "Changes are saved automatically in this browser.",
     Layout:
-      "Display mode and sidebar preferences are saved automatically in this browser.",
+      "Display mode, inspector and sidebar preferences are saved automatically in this browser.",
     Terminal:
       "Choose a font, text size and color theme for terminals in this browser.",
     Behavior:
