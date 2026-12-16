@@ -29,7 +29,7 @@ import { FilesystemBrowser } from "./FilesystemBrowser";
 import { createFileSearchMatcher } from "../fileSearch";
 import { connectionHttpPath } from "../connectionHttp";
 import { connectionStorageKey } from "../connectionStorage";
-import { downloadFileFromUrl } from "../downloadFile";
+import { downloadFileFromUrl, fileDownloadNotice } from "../downloadFile";
 import {
   lastStepCompletionKey,
   subscribeLastStepCompletion,
@@ -45,8 +45,10 @@ import {
 } from "../fileExplorerRefresh";
 import { store, useStoreSelector } from "../store";
 import { copyTextFromUserGesture } from "../terminalClipboard";
-import { useConnectionClient } from "../useConnectionClient";
+import { useLiveConnectionClient } from "../useReloadOnReconnect";
+import { useInspectorCommands } from "../useInspectorCommands";
 import { setWorkspacePathDragData } from "../workspacePathDrag";
+import { checkoutKeyForWorkspace } from "../workspaceResource";
 import {
   revealInFileManager,
   revealMenuLabel,
@@ -93,11 +95,20 @@ import {
   parentDirectoryPath,
   directoryPaths,
   isWorkspaceRelativePath,
+  treeRelativePath,
   buildGitStatusMaps,
+  mapGitPathToExplorerPath,
   requestFilePreview,
   uploadExplorerFile,
   deleteExplorerEntry,
 } from "./fileExplorerResources";
+import type { ReviewFileMark } from "../useReviewFileMarks";
+
+/** The review's files (repository paths) and its root, for the tree. */
+export type ExplorerReviewMarks = {
+  root: string | undefined;
+  marks: ReadonlyMap<string, ReviewFileMark>;
+};
 import "./FileExplorerDialog.css";
 
 const LONG_PRESS_MS = 550;
@@ -150,6 +161,7 @@ export function FileExplorerPanel({
   onPreviewChange,
   onPinFileTab,
   onActiveDiffEntriesChange,
+  reviewMarks,
 }: {
   open: boolean;
   workspaceId?: string;
@@ -165,6 +177,8 @@ export function FileExplorerPanel({
   ) => void;
   onPinFileTab?: (path: string) => void;
   onActiveDiffEntriesChange?: (entries: GitDiffEntry[]) => void;
+  /** The review's files and ticks (reviews in Changes). */
+  reviewMarks?: ExplorerReviewMarks;
 }) {
   if (!open) return null;
 
@@ -184,6 +198,7 @@ export function FileExplorerPanel({
         onPreviewChange={onPreviewChange}
         onPinFileTab={onPinFileTab}
         onActiveDiffEntriesChange={onActiveDiffEntriesChange}
+        reviewMarks={reviewMarks}
       />
     </aside>
   );
@@ -365,11 +380,12 @@ function FileExplorerContent({
   showCloseButton,
   previewPlacement = "inline",
   previewRequestRef,
-  activePath,
+  activePath: givenActivePath,
   keyboardActive = false,
   onPreviewChange,
   onPinFileTab,
   onActiveDiffEntriesChange,
+  reviewMarks,
 }: {
   open: boolean;
   workspaceId?: string;
@@ -387,9 +403,10 @@ function FileExplorerContent({
   ) => void;
   onPinFileTab?: (path: string) => void;
   onActiveDiffEntriesChange?: (entries: GitDiffEntry[]) => void;
+  reviewMarks?: ExplorerReviewMarks;
 }) {
   const workspaces = useStoreSelector((state) => state.workspaces);
-  const connectionClient = useConnectionClient();
+  const connectionClient = useLiveConnectionClient();
   const canReveal = useCanRevealInFileManager();
   const focusedWorkspace = workspaces.find((w) => w.focused);
   const workspace = workspaceId
@@ -412,6 +429,10 @@ function FileExplorerContent({
       cacheResourceKey,
     ),
   );
+  // The tree names files relative to the root it lists. A file kept by its
+  // absolute path (in a workspace without a checkout, or outside the
+  // checkout) is found in the tree when it is under that root.
+  const activePath = treeRelativePath(givenActivePath, cache.rootInfo?.root);
   const [loadingPaths, setLoadingPaths] = useState<Set<string>>(
     () => new Set(),
   );
@@ -428,6 +449,7 @@ function FileExplorerContent({
   );
   const [pendingDeleteEntry, setPendingDeleteEntry] =
     useState<FileExplorerEntry | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [newFolderDirectory, setNewFolderDirectory] = useState<string | null>(
     null,
   );
@@ -508,6 +530,20 @@ function FileExplorerContent({
     () => buildGitStatusMaps(gitSummaryState.summary, rootInfo?.root),
     [gitSummaryState.summary, rootInfo?.root],
   );
+  /** The review's files by their path in the tree. */
+  const reviewMarkByPath = useMemo(() => {
+    const byPath = new Map<string, ReviewFileMark>();
+    if (!reviewMarks?.root || !rootInfo?.root) return byPath;
+    for (const [path, mark] of reviewMarks.marks) {
+      const shown = mapGitPathToExplorerPath(
+        reviewMarks.root,
+        rootInfo.root,
+        path,
+      );
+      if (shown) byPath.set(shown, mark);
+    }
+    return byPath;
+  }, [reviewMarks, rootInfo?.root]);
   const activeDiffEntries = useMemo(
     () =>
       activePath
@@ -1016,17 +1052,32 @@ function FileExplorerContent({
     updateCache({ expanded: next });
   };
 
+  // A workspace without a checkout has its root follow its focused pane,
+  // so a path relative to it names another file once another pane is
+  // focused: its files are opened (and their tabs kept) by their absolute
+  // path, from the root they were listed in.
+  const openedEntry = (listed: FileExplorerEntry): FileExplorerEntry =>
+    workspace &&
+    rootInfo?.root &&
+    checkoutKeyForWorkspace(workspace) === null &&
+    isWorkspaceRelativePath(listed.path)
+      ? { ...listed, path: absolutePath(rootInfo.root, listed) }
+      : listed;
+  /** A file's tab kept open by the path it is opened by. */
+  const pinFile = (listed: FileExplorerEntry) =>
+    onPinFileTab?.(openedEntry(listed).path);
   const loadPreview = async (
-    entry: FileExplorerEntry,
+    listed: FileExplorerEntry,
     fragment?: string,
     refresh = false,
     line?: number,
     snippet?: string,
   ) => {
-    if (!workspace?.workspace_id || entry.type === "directory") return;
+    if (!workspace?.workspace_id || listed.type === "directory") return;
     onActiveDiffEntriesChange?.(
-      gitStatusMaps.fileStatuses.get(entry.path)?.entries ?? [],
+      gitStatusMaps.fileStatuses.get(listed.path)?.entries ?? [],
     );
+    const entry = openedEntry(listed);
     const workspaceId = workspace.workspace_id;
     const key = filePreviewCacheKey(connectionClient, workspaceId, entry.path);
     // Links, quick-open and tree selections must retire each other at start,
@@ -1158,23 +1209,25 @@ function FileExplorerContent({
     );
     url.searchParams.set("workspace_id", workspace.workspace_id);
     url.searchParams.set("path", entry.path);
-    if (/^(?:\/|[a-z]:[\\/])/i.test(entry.path))
+    if (!isWorkspaceRelativePath(entry.path))
       url.searchParams.set("scope", "filesystem");
     const filename =
       entry.type === "directory"
         ? `${entry.name || "download"}.tar.gz`
         : entry.name || "download";
-    void downloadFileFromUrl({ url: url.toString(), filename }).then(
-      (result) => {
-        if (result === "shared" || !connectionClient.isCurrent()) return;
-        store.notify({
-          kind: "info",
-          message: "Download started",
-          detail: entry.path,
-          autoDismissMs: 5000,
-        });
-      },
-    );
+    void downloadFileFromUrl({
+      url: url.toString(),
+      filename,
+      ...(entry.type === "directory" ? {} : { size: entry.size }),
+    }).then((result) => {
+      const notice = fileDownloadNotice(result);
+      if (!notice || !connectionClient.isCurrent()) return;
+      store.notify({
+        detail: entry.path,
+        ...notice,
+        ...(notice.kind === "info" ? { autoDismissMs: 5000 } : {}),
+      });
+    });
   };
 
   const markDeletePath = (path: string, deleting: boolean) => {
@@ -1797,6 +1850,9 @@ function FileExplorerContent({
     const gitStatus = isDirectory
       ? gitStatusMaps.directoryStatuses.get(entry.path)
       : gitStatusMaps.fileStatuses.get(entry.path);
+    const reviewMark = isDirectory
+      ? undefined
+      : reviewMarkByPath.get(entry.path);
     const meta = [entry.type === "symlink" ? "symlink" : "", displaySize(entry)]
       .filter(Boolean)
       .join(" · ");
@@ -1880,7 +1936,7 @@ function FileExplorerContent({
                 event.target.closest("button")
               )
             )
-              onPinFileTab?.(entry.path);
+              pinFile(entry);
           }}
         >
           <button
@@ -1940,6 +1996,27 @@ function FileExplorerContent({
                   {code}
                 </span>
               ))}
+            </span>
+          ) : null}
+          {reviewMark ? (
+            <span
+              className={`file-review-mark ${reviewMark.reviewed ? "is-reviewed" : ""} ${reviewMark.other ? "is-other" : ""}`}
+              data-review-mark={
+                reviewMark.reviewed
+                  ? reviewMark.other
+                    ? "other-reviewed"
+                    : "reviewed"
+                  : "other"
+              }
+              title={
+                reviewMark.other
+                  ? reviewMark.reviewed
+                    ? "In the review, no change: reviewed"
+                    : "In the review, no change: commented on"
+                  : "Reviewed"
+              }
+            >
+              {reviewMark.reviewed ? "\u2713" : "\u2022"}
             </span>
           ) : null}
           {meta ? <span className="file-meta">{meta}</span> : null}
@@ -2026,6 +2103,75 @@ function FileExplorerContent({
     </div>
   );
 
+  const toggleShowHidden = () => {
+    writeExplorerCache(
+      connectionClient,
+      cacheWorkspaceId,
+      !showHidden,
+      { search },
+      cacheResourceKey,
+    );
+    setShowHidden(!showHidden);
+  };
+  /*
+   * The tree's `:` commands in the inspector's prompt, each its toolbar's
+   * button or field (none while browsing the filesystem, which has its own).
+   */
+  const inInspector = !!useInspectorCommands(
+    workspace && !filesystem
+      ? {
+          commands: [
+            {
+              name: "refresh",
+              description: "refresh the file tree (the Refresh button)",
+              run: refreshFiles,
+            },
+            {
+              name: "hidden",
+              description: showHidden
+                ? "hide the hidden files (the eye button)"
+                : "show the hidden files (the eye button)",
+              complete: () => [
+                ["on", "show them"],
+                ["off", "hide them"],
+              ],
+              run: (argument) => {
+                if (argument === "on" && showHidden) return;
+                if (argument === "off" && !showHidden) return;
+                toggleShowHidden();
+              },
+            },
+            {
+              name: "newfolder",
+              aliases: ["mkdir"],
+              description: "a new folder in the workspace root (New folder)",
+              run: () => setNewFolderDirectory(""),
+            },
+            {
+              name: "browse",
+              description:
+                "browse the filesystem, outside the workspace too (Browse filesystem)",
+              run: () => {
+                setEntryMenu(null);
+                setPendingDeleteEntry(null);
+                setFilesystemContext(runtimeContext);
+              },
+            },
+            {
+              name: "search",
+              aliases: ["find"],
+              description:
+                "search the checkout (:search WORDS, the search box)",
+              run: (argument) => {
+                if (argument) updateCache({ search: argument });
+                searchInputRef.current?.focus({ preventScroll: true });
+              },
+            },
+          ],
+        }
+      : null,
+  );
+
   return (
     <>
       {showCloseButton ? (
@@ -2075,11 +2221,11 @@ function FileExplorerContent({
               initialPath={rootInfo?.root || initialWorkspacePath(workspace)}
               showHidden={showHidden}
               onShowHiddenChange={setShowHidden}
-              activePath={activePath ?? previewEntry?.path}
+              activePath={givenActivePath ?? previewEntry?.path}
               onSelect={(entry) => {
                 void loadPreview(entry);
               }}
-              onPinFile={onPinFileTab}
+              onPinFile={pinFile}
               onMenu={openEntryMenu}
               onExit={() => {
                 setEntryMenu(null);
@@ -2092,6 +2238,7 @@ function FileExplorerContent({
                 <label className="file-search">
                   <Search size={14} />
                   <input
+                    ref={searchInputRef}
                     value={search}
                     onChange={(e) =>
                       updateCache({ search: e.currentTarget.value })
@@ -2122,16 +2269,7 @@ function FileExplorerContent({
                     aria-label="Show hidden files"
                     aria-pressed={showHidden}
                     title="Show hidden files"
-                    onClick={() => {
-                      writeExplorerCache(
-                        connectionClient,
-                        cacheWorkspaceId,
-                        !showHidden,
-                        { search },
-                        cacheResourceKey,
-                      );
-                      setShowHidden(!showHidden);
-                    }}
+                    onClick={toggleShowHidden}
                   >
                     {showHidden ? <Eye size={15} /> : <EyeOff size={15} />}
                   </button>
@@ -2140,7 +2278,7 @@ function FileExplorerContent({
                       type="button"
                       className="file-toolbar-icon"
                       aria-label="New folder"
-                      title="New folder in workspace root"
+                      title={`New folder in workspace root${inInspector ? " (:newfolder)" : ""}`}
                       disabled={!workspace}
                       onClick={() => setNewFolderDirectory("")}
                     >
@@ -2164,7 +2302,7 @@ function FileExplorerContent({
                       type="button"
                       className="file-toolbar-icon"
                       aria-label="Refresh files"
-                      title="Refresh"
+                      title={inInspector ? "Refresh (:refresh)" : "Refresh"}
                       disabled={!workspace}
                       onClick={refreshFiles}
                     >
@@ -2177,7 +2315,18 @@ function FileExplorerContent({
                 </div>
               </div>
 
-              {error ? <p className="modal-error">{error}</p> : null}
+              {error ? (
+                <p className="modal-error">
+                  {error}{" "}
+                  <button
+                    type="button"
+                    className="btn ghost"
+                    onClick={refreshFiles}
+                  >
+                    Retry
+                  </button>
+                </p>
+              ) : null}
               {selectedPaths.size > 1 || moving ? (
                 <div className="file-upload-status" role="status">
                   {moving

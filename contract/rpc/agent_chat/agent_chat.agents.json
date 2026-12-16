@@ -1,0 +1,22 @@
+{
+  "method": "agent_chat.agents",
+  "family": "agent_chat",
+  "scope": "connection",
+  "handler": "crates/roamgate-conversation/src/rpc.rs",
+  "params": {
+    "type": "object",
+    "required": ["pane_id"],
+    "properties": {
+      "pane_id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      }
+    },
+    "additionalProperties": false
+  },
+  "reply": {
+    "$ref": "../../schemas/shared/agentChat.schema.json#/$defs/AgentChatAgents"
+  },
+  "status": "typed"
+}

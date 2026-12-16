@@ -1,0 +1,205 @@
+name: a node keeps its home's reads and the writes made while its home is away
+family: standalone
+tier: T2
+description: >
+  Mac node phase 4. The node's home (https://home.example) never answers:
+  the page keeps its own connection (topology, files) from the node, hands
+  the node the home's reads it showed (`bridge.node.copy.put`) and gets
+  them back with the time they were read (`copy.get`), across a restart.
+  Writes made meanwhile wait in the node's outbox in order, each id once;
+  one page claims them under a lease while another gets none; a write the
+  home refused for a conflict stays listed with its reason until sent
+  anyway (`retry` with `force`) or discarded, and every page is told the
+  queue changed (`node_outbox`). Only the writes the outbox knows are
+  queued.
+platforms: [linux, macos]
+server:
+  command: node
+  args: [--listen, "127.0.0.1:0", --home, "https://home.example/"]
+  clock: false
+  herdr:
+    endpoint: true
+    workspaces: [{ workspace_id: w1, label: repo }]
+    panes:
+      [{ pane_id: p1, workspace_id: w1, cwd: "${ROOT}/repo", focused: true }]
+steps:
+  - sh: mkdir -p repo && echo hello > repo/notes.txt
+  - login: {}
+  - connect: { name: tab-a }
+  - connect: { name: tab-b }
+  # The node's own connection works with its home away.
+  - call: workspace.list
+    socket: tab-a
+    reply: { workspaces: [{ workspace_id: w1, label: repo }] }
+  - call: file.read
+    socket: tab-a
+    params: { workspace_id: w1, path: notes.txt }
+    reply: "{{any}}"
+  - call: bridge.work.board
+    socket: tab-a
+    error: { code: served_by_home }
+  # The home's last answer, kept with its time.
+  - call: bridge.node.copy.get
+    socket: tab-a
+    params: { key: "bridge.work.board|{}" }
+    reply: { found: false, $exact: true }
+  - call: bridge.node.copy.put
+    socket: tab-a
+    params:
+      {
+        key: "bridge.work.board|{}",
+        at: 1764770400000,
+        value: { items: [{ id: i1, title: Ship it, state: doing }] },
+      }
+    reply: { kept: true, at: 1764770400000 }
+  - call: bridge.node.copy.get
+    socket: tab-b
+    params: { key: "bridge.work.board|{}" }
+    reply:
+      {
+        found: true,
+        at: 1764770400000,
+        value: { items: [{ id: i1, title: Ship it, state: doing }] },
+      }
+  - call: bridge.node.copy.put
+    socket: tab-a
+    params: { key: "", value: 1 }
+    error: { code: invalid }
+  # Writes wait in order, each id once.
+  - call: bridge.node.outbox.add
+    socket: tab-a
+    params:
+      {
+        id: q-comment-0001,
+        method: review.thread.add,
+        connection_id: desktop,
+        params:
+          {
+            session_id: s1,
+            kind: discussion,
+            anchor: { work: { item: i1 } },
+            new_thread_id: "0123456789abcdef",
+            text: Written on the train,
+          },
+        base: { thread_resolved: false },
+        target: "work:i1",
+        label: Comment on Ship it,
+      }
+    reply:
+      {
+        entry:
+          {
+            id: q-comment-0001,
+            seq: 1,
+            state: queued,
+            target: "work:i1",
+            connection_id: desktop,
+          },
+      }
+  - expect_push: node_outbox
+    socket: tab-b
+    message:
+      { node_outbox: { entries: [{ id: q-comment-0001, state: queued }] } }
+  - call: bridge.node.outbox.add
+    socket: tab-a
+    params:
+      {
+        id: q-update-0002,
+        method: bridge.work.update,
+        params: { item: i1, state: done },
+        base: { state: doing },
+        target: "work:i1",
+        label: Ship it to done,
+      }
+    reply: { entry: { id: q-update-0002, seq: 2 } }
+  - call: bridge.node.outbox.add
+    socket: tab-b
+    params:
+      { id: q-comment-0001, method: review.thread.add, params: { text: again } }
+    reply: { entry: { id: q-comment-0001, seq: 1, label: Comment on Ship it } }
+  - call: bridge.node.outbox.add
+    socket: tab-a
+    params: { id: q-pane-00003, method: pane.close, params: {} }
+    error: { code: invalid }
+  # One page sends them; the other waits for its lease.
+  - call: bridge.node.outbox.claim
+    socket: tab-a
+    params: { owner: tab-a, lease_ms: 30000 }
+    reply:
+      {
+        held: false,
+        until: "{{integer}}",
+        entries:
+          [{ id: q-comment-0001, seq: 1 }, { id: q-update-0002, seq: 2 }],
+      }
+  - call: bridge.node.outbox.claim
+    socket: tab-b
+    params: { owner: tab-b }
+    reply: { held: true, entries: [] }
+  # The comment's thread was resolved meanwhile: a conflict, kept with why;
+  # the change went through.
+  - call: bridge.node.outbox.settle
+    socket: tab-a
+    params:
+      {
+        id: q-comment-0001,
+        state: conflict,
+        error: The thread was resolved on the desktop meanwhile,
+      }
+    reply:
+      {
+        entry:
+          {
+            id: q-comment-0001,
+            state: conflict,
+            error: The thread was resolved on the desktop meanwhile,
+            attempts: 1,
+          },
+      }
+  - call: bridge.node.outbox.settle
+    socket: tab-a
+    params: { id: q-update-0002, state: sent }
+    reply: { entry: null }
+  - call: bridge.node.outbox.release
+    socket: tab-a
+    params: { owner: tab-a }
+    reply: { ok: true }
+  - call: bridge.node.outbox.claim
+    socket: tab-b
+    params: { owner: tab-b }
+    reply: { held: false, entries: [] }
+  # Both stay on the Mac's disk.
+  - restart: {}
+  - login: {}
+  - connect: { name: again }
+  - call: bridge.node.copy.get
+    socket: again
+    params: { key: "bridge.work.board|{}" }
+    reply: { found: true, at: 1764770400000 }
+  - call: bridge.node.outbox.list
+    socket: again
+    reply:
+      {
+        entries:
+          [
+            {
+              id: q-comment-0001,
+              state: conflict,
+              error: The thread was resolved on the desktop meanwhile,
+            },
+          ],
+        lease: null,
+      }
+  - call: bridge.node.outbox.retry
+    socket: again
+    params: { id: q-comment-0001, force: true }
+    reply: { entry: { id: q-comment-0001, state: queued, force: true } }
+  - call: bridge.node.outbox.discard
+    socket: again
+    params: { id: q-comment-0001 }
+    reply: { ok: true }
+  - call: bridge.node.outbox.discard
+    socket: again
+    params: { id: q-comment-0001 }
+    error: { code: not_found }
+  - assert_file: { path: .config/roamgate-node/outbox.json }

@@ -1,0 +1,272 @@
+{
+  "method": "bridge.work.import_docs",
+  "family": "bridge.work",
+  "scope": "bridge",
+  "handler": "crates/roamgate-work/src/rpc.rs",
+  "params": {
+    "type": "object",
+    "properties": {
+      "dir": {
+        "type": "string"
+      },
+      "project": {
+        "type": "string"
+      },
+      "rfcs": {
+        "type": "boolean"
+      },
+      "tracking": {
+        "type": "boolean"
+      },
+      "prefix": {
+        "type": "string"
+      },
+      "dry_run": {
+        "type": "boolean"
+      },
+      "states": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string"
+        }
+      },
+      "wait_on_rfc": {
+        "type": "object",
+        "additionalProperties": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        }
+      },
+      "rfc_items": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string"
+        }
+      },
+      "features": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string"
+        }
+      },
+      "step_texts": {
+        "type": "boolean"
+      }
+    },
+    "required": ["dir", "project"],
+    "additionalProperties": false
+  },
+  "reply": {
+    "type": "object",
+    "properties": {
+      "dry_run": {
+        "type": "boolean"
+      },
+      "rfcs": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "file": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "action": {
+              "enum": ["add", "update", "adopt"]
+            },
+            "item": {
+              "type": "string"
+            },
+            "state": {
+              "enum": ["you", "doing", "verify", "open", "done"]
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "open": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "decided": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "linked": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "threads": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "resolved": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "waits": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "note": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "file",
+            "title",
+            "action",
+            "state",
+            "tags",
+            "open",
+            "decided",
+            "linked",
+            "threads",
+            "resolved",
+            "waits"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "tracking": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "file": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "action": {
+              "enum": ["add", "update"]
+            },
+            "item": {
+              "type": "string"
+            },
+            "state": {
+              "enum": ["you", "doing", "verify", "open", "done"]
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "open": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "decided": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "linked": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "threads": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "resolved": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "waits": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "note": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "file",
+            "title",
+            "action",
+            "state",
+            "tags",
+            "open",
+            "decided",
+            "linked",
+            "threads",
+            "resolved",
+            "waits"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "steps": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "item": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "action": {
+              "enum": ["append", "replace", "unchanged", "none"]
+            },
+            "sources": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "flags": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": ["item", "title", "action", "sources", "flags"],
+          "additionalProperties": false
+        }
+      },
+      "problems": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": ["dry_run", "rfcs", "tracking", "steps", "problems"],
+    "additionalProperties": false
+  },
+  "status": "typed"
+}

@@ -1,0 +1,21 @@
+{
+  "method": "connections.agent_tasks",
+  "family": "connections",
+  "scope": "bridge",
+  "handler": "server/src/index.ts",
+  "params": {
+    "type": "object",
+    "properties": {}
+  },
+  "reply": {
+    "type": "object",
+    "properties": {
+      "results": {
+        "type": "array"
+      }
+    },
+    "required": ["results"]
+  },
+  "status": "typed",
+  "x-typed-from": "parity recordings"
+}

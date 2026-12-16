@@ -1,0 +1,173 @@
+name: a comment on an item whose checkout's machine is offline is saved on the home, waits saying why, and goes to the coordinator when its machine is back
+family: work
+description: >
+  The tasks project's checkout and coordinator are on the Mac, which is
+  offline; the item's owner is a desktop session that is gone. The item's
+  review is the Mac connection's, which no call reaches: a page's
+  review.thread.add on it is refused, but the same write through
+  bridge.work.review is saved by the home. The comment waits, saying the
+  owner's session is gone and the coordinator's machine is offline; once
+  the Mac connects, it is typed into the coordinator's pane there by
+  itself.
+# On Windows the server leaves comments to the review client (typed in
+# the pane there), never its agent socket.
+platforms: [linux, macos]
+server:
+  herdr: false
+  herdrs:
+    desktop:
+      workspaces: [{ workspace_id: w4G, label: Desktop work }]
+      panes: [{ pane_id: w4G:p1, workspace_id: w4G, cwd: /work, agent: claude }]
+      agents:
+        - {
+            pane_id: w4G:p1,
+            agent: claude,
+            agent_status: idle,
+            agent_session:
+              {
+                source: claude,
+                agent: claude,
+                kind: id,
+                value: 22222222-2222-4333-8444-555555555555,
+              },
+          }
+    mac:
+      workspaces: [{ workspace_id: wF, label: Tasks }]
+      panes: [{ pane_id: wF:p5, workspace_id: wF, cwd: /tasks, agent: claude }]
+      agents:
+        - {
+            pane_id: wF:p5,
+            agent: claude,
+            agent_status: idle,
+            agent_session:
+              {
+                source: claude,
+                agent: claude,
+                kind: id,
+                value: 11111111-2222-4333-8444-555555555555,
+              },
+          }
+  env: { ROAMGATE_CONNECTIONS_PATH: "${ROOT}/connections.json" }
+  files:
+    "${ROOT}/connections.json":
+      mode: "0600"
+      json:
+        version: 1
+        default_connection_id: desktop
+        profiles:
+          - {
+              id: desktop,
+              label: Desktop,
+              type: local,
+              control_socket_path: "${HERDR_desktop_CONTROL}",
+              client_socket_path: "${HERDR_desktop_CLIENT}",
+              auto_connect: true,
+            }
+          - {
+              id: mac,
+              label: Mac,
+              type: local,
+              control_socket_path: "${HERDR_mac_CONTROL}",
+              client_socket_path: "${HERDR_mac_CLIENT}",
+              auto_connect: false,
+            }
+steps:
+  - expect_log:
+      { contains: "the Claude mod hub runs in the Rust core", within_ms: 10000 }
+  - login: {}
+  - connect: {}
+  - call: connections.connect
+    params: { id: desktop }
+    reply: { state: ready }
+  - call: bridge.work.project.set
+    params:
+      {
+        name: tasks,
+        roots: [{ connectionId: mac, path: /Users/me/tasks }],
+        coordinator: { session: mac/wF:p5 },
+      }
+    reply: { project: { id: tasks, coordinator: { session: mac/wF:p5 } } }
+  - call: bridge.work.add
+    params: { project: tasks, title: Sailing class, state: you, ask: Send it? }
+    save: { item: /result/item/id }
+  - call: bridge.work.threads
+    params: { item: "${item}", open: true }
+    reply: { snapshot: { session: { connectionId: mac } } }
+    save: { review: /result/snapshot/session/id }
+  # Its owner now: a desktop session, whose pane then closes.
+  - call: bridge.work.update
+    params: { item: "${item}", owner: { session: desktop/w4G:p1 } }
+    reply: { item: { owner: { session: desktop/w4G:p1 } } }
+  - herdr_seed: { workspaces: [], panes: [] }
+    herdr: desktop
+  # Herdr's topology reads are reused for a second.
+  - sh: sleep 1.2
+  # The review's connection does not answer: a write routed to it fails.
+  - call: review.thread.add
+    connection_id: mac
+    params:
+      {
+        session_id: "${review}",
+        text: porque no funciona,
+        anchor: { work: { item: "${item}" } },
+        kind: discussion,
+      }
+    error: { message: "{{contains:connection is not ready: mac}}" }
+  # The home saves it.
+  - call: bridge.work.review
+    params:
+      method: review.thread.add
+      params:
+        {
+          session_id: "${review}",
+          new_thread_id: 0f0f0f0f0f0f0f01,
+          text: porque no funciona,
+          anchor: { work: { item: "${item}" } },
+          kind: discussion,
+        }
+  # Comments go out 2.5 s after the last one, on the server's clock.
+  - advance: 1000
+    repeat: 5
+  - call: bridge.work.review
+    params: { method: review.get, params: { session_id: "${review}" } }
+    reply:
+      session:
+        connectionId: mac
+        deliveryError: "the comments wait: the owner's session (desktop/w4G:p1) is gone and the coordinator's machine (mac) is offline; they go when it is back, or give the item an owner that runs"
+      threads:
+        [
+          {
+            id: 0f0f0f0f0f0f0f01,
+            comments: [{ author: you, body: porque no funciona }],
+          },
+        ]
+    retry: 10000
+  - herdr_calls: { herdr: mac, method: agent.prompt, count: 0 }
+  # Not a work item's review call: refused.
+  - call: bridge.work.review
+    params: { method: review.open, params: {} }
+    error: { message: "{{contains:not a work item review call}}" }
+  # The Mac is back: the waiting comment goes to its coordinator by itself.
+  - call: connections.connect
+    params: { id: mac }
+    reply: { state: ready }
+  - advance: 5000
+    repeat: 6
+  - herdr_calls:
+      herdr: mac
+      method: agent.prompt
+      where:
+        {
+          valid: true,
+          params:
+            {
+              target: wF:p5,
+              text: "{{re:^\\[Roamgate work item [0-9a-f]{8} \"Sailing class\"(?s).*porque no funciona}}",
+            },
+        }
+      count: 1
+    retry: 10000
+  - call: bridge.work.review
+    params: { method: review.get, params: { session_id: "${review}" } }
+    reply: { session: { deliveryError: "{{absent}}" } }
+    retry: 10000

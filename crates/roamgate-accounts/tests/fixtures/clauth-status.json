@@ -1,0 +1,86 @@
+{
+  "schema": 2,
+  "generated_at": "2026-12-01T10:31:54+00:00",
+  "active_profile": "work",
+  "pending_switch": null,
+  "wrap_off": false,
+  "active_codex_profile": null,
+  "codex_fallback_chain": [],
+  "codex_wrap_off": false,
+  "refresh_interval_ms": 90000,
+  "clauth_version": "0.18.2",
+  "credit_billed_families": ["fable"],
+  "profiles": [
+    {
+      "name": "work",
+      "active": true,
+      "provider": "anthropic",
+      "base_url": null,
+      "tier": "Team",
+      "harness": "claude",
+      "has_live_session": true,
+      "auth_status": "ok",
+      "fetch_status": "Fresh",
+      "stale": false,
+      "fetched_at": "2026-12-01T10:30:46+00:00",
+      "next_refresh_at": "2026-12-01T10:32:16+00:00",
+      "fallback": { "position": 2, "threshold": 90.0, "armed": true },
+      "windows": [
+        {
+          "label": "5h",
+          "utilization_pct": 8.0,
+          "resets_at": "2026-12-01T11:10:00.454540+00:00"
+        },
+        {
+          "label": "7d",
+          "utilization_pct": 38.0,
+          "resets_at": "2026-12-04T09:00:00.000000+00:00"
+        },
+        {
+          "label": "7d fable",
+          "utilization_pct": 0.0,
+          "resets_at": "2026-12-04T09:00:00.000000+00:00"
+        }
+      ],
+      "spend": { "enabled": false, "percent": 0.0 },
+      "extra_usage": { "enabled": false, "percent": null },
+      "credit_capped": false,
+      "disabled": false
+    },
+    {
+      "name": "perso",
+      "harness": "claude",
+      "tier": "Ultra",
+      "fetch_status": "Cached",
+      "stale": false,
+      "fetched_at": "2026-12-01T10:26:05+00:00",
+      "windows": [
+        {
+          "label": "7d",
+          "utilization_pct": 4.0,
+          "resets_at": "2026-12-05T09:00:00+00:00"
+        }
+      ]
+    },
+    {
+      "name": "codex",
+      "harness": "codex",
+      "tier": "plus",
+      "fetch_status": "Fresh",
+      "stale": false,
+      "fetched_at": "2026-12-01T10:31:22+00:00",
+      "windows": [
+        {
+          "label": "5h",
+          "utilization_pct": 0.0,
+          "resets_at": "2026-12-01T14:00:00+00:00"
+        },
+        {
+          "label": "7d",
+          "utilization_pct": 0.0,
+          "resets_at": "2026-12-07T09:00:00+00:00"
+        }
+      ]
+    }
+  ]
+}

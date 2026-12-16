@@ -1,4 +1,5 @@
 .workspace-inspector {
+  container: workspace-inspector / inline-size;
   width: 100%;
   height: 100%;
   min-width: 0;
@@ -12,27 +13,36 @@
   box-shadow: var(--shadow-lg);
 }
 
+/*
+ * The inspector's one header row: the checkout, the view tabs, the shown
+ * view's own controls in the slot between them and the inspector's Expand,
+ * More and Close. No view has a toolbar row of its own under it.
+ */
 .workspace-inspector-head {
+  /* The box an OverflowRow's list in the slot is placed in. */
+  position: relative;
   flex: 0 0 auto;
-  display: grid;
-  grid-template-columns: minmax(120px, 1fr) auto auto;
+  display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 58px;
-  padding: 6px 8px 6px 11px;
+  min-height: 40px;
+  padding: 3px 8px 3px 11px;
   border-bottom: 1px solid var(--viewer-border);
   background: var(--viewer-header-bg);
 }
 
 .workspace-inspector-identity {
+  flex: 0 1 auto;
   min-width: 0;
-  display: grid;
-  gap: 1px;
+  max-width: 22em;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
 }
 
 .workspace-inspector-repo,
-.workspace-inspector-checkout,
-.workspace-inspector-path {
+.workspace-inspector-checkout {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -47,23 +57,14 @@
 }
 
 .workspace-inspector-checkout {
-  display: flex;
-  align-items: center;
-  gap: 6px;
   color: var(--text-strong);
   font-size: 12px;
   font-weight: 650;
 }
 
-.workspace-inspector-path {
-  color: var(--text-code);
-  font-family: var(--mono-font);
-  font-size: 10px;
-  line-height: 1.3;
-}
-
 .workspace-inspector-wt {
   flex: 0 0 auto;
+  align-self: center;
   display: inline-flex;
   align-items: center;
   gap: 2px;
@@ -124,6 +125,255 @@
   color: var(--muted);
   opacity: 0.42;
   cursor: default;
+}
+
+/*
+ * One row of view tabs: a narrow inspector names only the view shown (the
+ * others by their icon and tooltip); the tabs scroll when even that does
+ * not fit.
+ */
+.workspace-inspector-tabs {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+/* The panel's own buttons, apart from the view's controls. */
+.workspace-inspector-actions {
+  flex: none;
+  padding-left: 6px;
+  border-left: 1px solid var(--viewer-border);
+}
+
+/*
+ * The shown view's controls (inspectorHeaderSlot.tsx): its status first,
+ * its actions at the row's end, compact; what does not fit gives way
+ * (words to tooltips) and, at the narrowest, scrolls sideways.
+ */
+.workspace-inspector-view-controls {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  /* Safe: a row too long for the slot scrolls from its start. */
+  justify-content: safe flex-end;
+  gap: 6px;
+  /* Never drawn over the inspector's Expand, More and Close: what a view
+     puts here that is too wide is cut at the slot's end (its OverflowRow
+     sees to it that nothing is). Clipped sideways only: an OverflowRow's
+     list hangs under the row. */
+  overflow-x: clip;
+  overflow-y: visible;
+}
+
+/* An OverflowRow in the slot: its list is placed against the header, out
+   of the slot's clip. */
+.workspace-inspector-view-controls .overflow-row {
+  position: static;
+}
+
+.workspace-inspector-view-controls > .inspector-view-head {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+/* Work and Reviews: the board's status, then its few icon buttons. */
+.inspector-view-head.assistant-panel-head > div {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+}
+
+.inspector-view-head.assistant-panel-head .assistant-icon-button {
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+}
+
+.inspector-view-head.assistant-panel-head .assistant-icon-button svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* Commits: the checkout's request, a chip at the row's end. */
+.inspector-view-head.inspector-commits-head {
+  justify-content: flex-end;
+}
+
+/* Changes: the review's head, one row; its own scroll when it is full. */
+.inspector-view-head.diff-head-slot > .diff-content-head {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  flex-wrap: nowrap;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.inspector-view-head.diff-head-slot > .diff-content-head::-webkit-scrollbar {
+  display: none;
+}
+
+/* Its row fits itself to the slot (an OverflowRow): no scrolling; the
+   scope stays readable (its floor), the other controls go behind the
+   row's menu by priority. The review's context first (the scope, the
+   commit picker), then its state and actions at the row's end. */
+.inspector-view-head.diff-head-slot > .diff-content-head.overflow-row {
+  overflow: visible;
+}
+
+.inspector-view-head.diff-head-slot
+  > .diff-content-head.overflow-row
+  > .diff-content-title:has(~ .diff-review-views) {
+  margin-right: 0;
+}
+
+.inspector-view-head.diff-head-slot
+  > .diff-content-head.overflow-row
+  > .diff-review-views {
+  margin-right: auto;
+}
+
+.inspector-view-head.diff-head-slot
+  > .diff-content-head.overflow-row
+  > .changes-review-status {
+  min-width: 0;
+}
+
+/* The row's menu, the inspector's More: as the header's buttons. */
+.inspector-view-head .overflow-row-more.workspace-inspector-more {
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+}
+
+.diff-head-more {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+
+/* Files: the file's name and actions; its path is the name's tooltip. */
+.inspector-view-head.file-preview-head-slot > .file-preview-title-row {
+  flex: 1 1 0;
+  gap: 6px;
+}
+
+.inspector-view-head.file-preview-head-slot
+  .file-preview-title-row
+  > .file-preview-title {
+  font-size: 12px;
+}
+
+.inspector-view-head.file-preview-head-slot
+  .file-preview-title-row
+  > :is(button, a) {
+  min-height: 24px;
+  height: 24px;
+  padding-block: 0;
+  font-size: 11px;
+}
+
+/* A part of a view's detail (the file shown): not while a compact
+   inspector shows its tree instead. */
+.workspace-inspector.is-compact:not(.has-detail)
+  .inspector-view-head.is-detail {
+  display: none;
+}
+
+/* History: the session's name, its chips and actions. */
+.inspector-view-head.agent-history-drawer-head .agent-history-title {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+
+.inspector-view-head.agent-history-drawer-head .agent-history-title > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inspector-view-head.agent-history-mobile-head {
+  gap: 2px;
+}
+
+.workspace-inspector-tabs button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+/* The row shares its room with the view's controls: the tabs name only the
+   view shown sooner, then the checkout's repository goes, then the
+   checkout (More's tooltip names it, its path in the tooltip). */
+@container workspace-inspector (max-width: 1500px) {
+  .workspace-inspector-tabs
+    button:not(.is-active)
+    .workspace-inspector-tab-label {
+    display: none;
+  }
+}
+
+@container workspace-inspector (max-width: 1200px) {
+  .workspace-inspector-repo,
+  .workspace-inspector-wt {
+    display: none;
+  }
+}
+
+@container workspace-inspector (max-width: 900px) {
+  .workspace-inspector-identity {
+    display: none;
+  }
+}
+
+.workspace-inspector-more .rv-menu-button {
+  width: 28px;
+  min-height: 28px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+
+.workspace-inspector-more .rv-menu-button:hover {
+  background: var(--accent-soft);
+  color: var(--text-strong);
+}
+
+/* The board in the Work and Reviews tabs fills the view: the panel's own
+   frame gives way to the inspector's. */
+.workspace-inspector-resource.inspector-board-resource:not(.is-hidden) {
+  display: flex;
+  min-height: 0;
+  padding: 0;
+}
+
+.inspector-board-resource > .mr-reviews-panel {
+  flex: 1 1 auto;
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
 }
 
 .workspace-inspector-count {
@@ -190,6 +440,25 @@
   display: none;
 }
 
+/* The file alone, its tree hidden (:files or the preview's button). */
+.workspace-inspector-resource.files-tree-hidden {
+  display: flex;
+}
+
+/* Under another tab, as the other resources (same weight as `is-hidden`). */
+.workspace-inspector-resource.files-tree-hidden.is-hidden {
+  display: none;
+}
+
+.workspace-inspector-resource.files-tree-hidden
+  > :not(.workspace-inspector-detail) {
+  display: none;
+}
+
+.workspace-inspector-resource.files-tree-hidden > .workspace-inspector-detail {
+  flex: 1 1 auto;
+}
+
 .workspace-inspector-navigation,
 .workspace-inspector-detail {
   min-width: 0;
@@ -248,27 +517,90 @@
   line-height: 1;
 }
 
+/*
+ * Compact (a narrow dock or a phone): still one row, the tabs as icons,
+ * the view's controls scrolling sideways between them and the actions.
+ */
 .workspace-inspector.is-compact .workspace-inspector-head {
-  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px;
+  padding-left: 6px;
 }
 
 .workspace-inspector.is-compact .workspace-inspector-identity {
-  grid-column: 1;
-}
-
-.workspace-inspector.is-compact .workspace-inspector-actions {
-  grid-column: 2;
-  grid-row: 1;
+  display: none;
 }
 
 .workspace-inspector.is-compact .workspace-inspector-tabs {
-  grid-column: 1 / -1;
-  grid-row: 2;
-  width: 100%;
+  flex-shrink: 0;
+  max-width: 60%;
+}
+
+.workspace-inspector.is-compact
+  .workspace-inspector-tabs
+  button
+  .workspace-inspector-tab-label {
+  display: none;
 }
 
 .workspace-inspector.is-compact .workspace-inspector-tabs button {
+  padding: 0 6px;
+}
+
+.workspace-inspector.is-compact .workspace-inspector-view-controls {
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.workspace-inspector.is-compact
+  .workspace-inspector-view-controls
+  > .inspector-view-head {
+  flex: 1 0 auto;
+}
+
+/* A view whose row fits itself to its room (an OverflowRow marks the slot,
+   no :has() here: the review's typing would restyle it): no scrolling, so
+   its list can hang under the header. */
+.workspace-inspector.is-compact
+  .workspace-inspector-view-controls[data-overflow-fits] {
+  overflow-x: clip;
+  overflow-y: visible;
+}
+
+.workspace-inspector.is-compact
+  .workspace-inspector-view-controls[data-overflow-fits]
+  > .inspector-view-head {
   flex: 1 1 0;
+}
+
+.workspace-inspector.is-compact
+  .workspace-inspector-view-controls
+  > .inspector-view-head.diff-head-slot {
+  flex: 1 1 0;
+}
+
+/* A compact row's words go to the tooltips: the counts stay, and the
+   Work board's project picker, its name shortened. */
+.workspace-inspector.is-compact
+  .inspector-view-head
+  :is(
+    .diff-head-word,
+    .changes-scope-facts,
+    .changes-scope-hint,
+    .work-scope-name:not(.work-scope-trigger)
+  ) {
+  display: none;
+}
+
+.workspace-inspector.is-compact .inspector-view-head .work-scope-trigger {
+  max-width: 9em;
+}
+
+.workspace-inspector.is-compact
+  .inspector-view-head
+  .changes-review-status:not(.is-working) {
+  display: none;
 }
 
 .workspace-inspector.is-compact .workspace-inspector-resource {
@@ -313,23 +645,47 @@
 
 /* Keep mobile styling in sync with the saved layout and URL override. */
 :where(html[data-layout="mobile"]) {
-  .workspace-inspector-actions .workspace-inspector-dock-action,
   .workspace-inspector-actions .workspace-inspector-expand-action {
     display: none;
   }
 
-  /* The bottom mobile nav already switches between Files/Changes/Commits/History
-     and highlights the active view, so the in-inspector tab bar only costs
-     vertical space on phones. */
-  .workspace-inspector-tabs {
+  /* The views on a phone: one button, the view shown (its icon), that
+     opens the list of views; the row is the view's controls'. */
+  .workspace-inspector-views {
+    position: relative;
+    flex: none;
+    display: inline-flex;
+  }
+  .workspace-inspector-views .rv-menu-button {
+    min-height: 34px;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 0 6px;
+    border: 1px solid var(--viewer-border);
+    border-radius: 8px;
+    background: var(--viewer-content-bg);
+    color: var(--text-strong);
+  }
+  .workspace-inspector-views .workspace-inspector-tab-label {
     display: none;
   }
-
-  /* History owns its close action in the Session row. Keep the host header
-     available when no session can be rendered. */
-  .workspace-inspector[data-view="history"]:has(.agent-history-drawer)
-    .workspace-inspector-head {
-    display: none;
+  .workspace-inspector-views-dot {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+  /* Its one row, close to its controls: the screen is the view's. */
+  .workspace-inspector.is-compact .workspace-inspector-head {
+    min-height: 0;
+    padding: 2px 4px;
+  }
+  .workspace-inspector-view-controls .inspector-view-head :is(button, select) {
+    min-height: 32px;
   }
 }
 
@@ -338,4 +694,183 @@
 }
 .workspace-inspector-file-detail > .file-preview-tabs {
   flex: 0 0 auto;
+}
+
+/* Review only in Changes (`:only`): the diff alone, over the app, from a
+   compact inspector's tree too (its head, in the header row, has the
+   button there). */
+.workspace-inspector
+  .inspector-changes-resource.is-review-only:not(.is-hidden)
+  > .workspace-inspector-detail {
+  display: flex;
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  background: var(--viewer-panel-bg);
+}
+
+/*
+ * Review only: one row, the line saying what is shown, the diff's own
+ * controls, then Show all and Zen's way out docked at its end.
+ */
+.inspector-changes-resource.is-review-only .diff-content-head {
+  flex-wrap: nowrap;
+}
+
+.inspector-changes-resource.is-review-only
+  .diff-content-head
+  > :is(.diff-file-index, .diff-wrap-toggle, .diff-content-back) {
+  display: none;
+}
+
+.diff-review-only-end {
+  order: 4;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+
+.diff-review-only-exit {
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--viewer-border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.diff-review-only-exit:hover {
+  background: var(--input-bg);
+}
+
+/* Review only's way back and way out: touch targets on a touch screen. */
+@media (pointer: coarse) {
+  .diff-review-only-exit {
+    height: auto;
+    min-width: 40px;
+    min-height: 40px;
+    font-size: 14px;
+  }
+}
+
+body:has(.inspector-changes-resource.is-review-only:not(.is-hidden)) .topbar {
+  visibility: hidden;
+}
+
+/* Over the Files preview's zen and Review only, which cover the window. */
+.workspace-inspector:has(.file-preview.is-zen) > .review-cmdline,
+.workspace-inspector.is-review-only > .review-cmdline {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 1160;
+}
+
+/*
+ * The header's controls take room in the row: its words go sooner, and the
+ * scope's name gives way before the change and find controls.
+ */
+@container review-head (max-width: 1100px) {
+  .workspace-inspector[data-view="changes"]
+    :is(.diff-head-word, .changes-scope-facts, .changes-scope-hint) {
+    display: none;
+  }
+  .workspace-inspector[data-view="changes"]
+    .diff-content-head.is-review
+    .diff-content-title {
+    min-width: 3em;
+  }
+  .workspace-inspector[data-view="changes"]
+    .diff-content-head.is-review
+    .diff-content-actions {
+    flex-shrink: 0;
+  }
+  /* The agent's last word: in its tooltip, unless it is at work. */
+  .workspace-inspector[data-view="changes"]
+    .diff-content-head.is-review
+    .changes-review-status:not(.is-working) {
+    display: none;
+  }
+}
+
+/*
+ * The content a view gives the keys to (contentFocus): no ring around the
+ * whole pane; when the keyboard put them there, a thin line along its top.
+ */
+.workspace-inspector-body
+  :is(
+    .diff-content-view,
+    .file-preview,
+    .file-preview-file-content,
+    .file-preview-markdown,
+    .file-preview-mermaid,
+    .file-preview-file-content iframe,
+    .agent-history-chat,
+    .agent-history-content
+  ):focus {
+  outline: none;
+}
+.workspace-inspector-body
+  :is(
+    .diff-content-view,
+    .file-preview,
+    .file-preview-file-content,
+    .file-preview-markdown,
+    .file-preview-mermaid,
+    .agent-history-chat,
+    .agent-history-content
+  ):focus-visible {
+  box-shadow: inset 0 2px 0 color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+/*
+ * Changes' head in a compact inspector's row (a phone, a narrow dock): as
+ * the phone's review row it was, on the header's one row: the commit's
+ * < >, the agent's mode, the Local / GitLab chip and the status line
+ * (read out) give way; the rest scrolls sideways.
+ */
+.diff-head-slot.is-mobile .diff-content-head .diff-content-actions {
+  display: contents;
+}
+
+.diff-head-slot.is-mobile .diff-content-head .diff-content-title {
+  flex: 0 1 auto;
+  min-width: 6em;
+  overflow: hidden;
+}
+
+.diff-head-slot.is-mobile .diff-content-head .diff-content-title strong {
+  font-size: 12px;
+}
+
+.diff-head-slot.is-mobile
+  .diff-content-head
+  :is(.diff-commit-step, .diff-agent-mode, div.rv-mode-switch) {
+  display: none;
+}
+
+.diff-head-slot.is-mobile .diff-content-head .changes-review-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.diff-head-slot.is-mobile
+  .diff-content-head
+  :is(.rv-menu-button, .diff-commit-name) {
+  padding-inline: 5px;
+}
+
+.diff-head-slot.is-mobile .diff-content-head .diff-overall-toggle {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 6px;
 }

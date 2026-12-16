@@ -1,0 +1,54 @@
+name: a local connection whose Herdr answers only after the server started is retried until it connects
+family: connections
+description: >
+  A boot that starts Roamgate before Herdr: the default connection is a
+  local profile whose sockets do not answer yet. It is not left in error:
+  it waits for its retry (reconnecting), a retry before Herdr is up fails
+  and backs off, and the retry after Herdr starts connects it, with no
+  restart of the server.
+server:
+  herdr: false
+  herdrs:
+    late:
+      version: fake-late
+      workspaces: [{ workspace_id: w-late, label: from-late }]
+  herdrs_later: [late]
+  env: { HERDR_GUI_CONNECTIONS_PATH: "${ROOT}/connections.json" }
+  files:
+    "${ROOT}/connections.json":
+      mode: "0600"
+      json:
+        version: 2
+        default_connection_id: desktop
+        profiles:
+          - {
+              id: desktop,
+              label: desktop,
+              type: local,
+              control_socket_path: "${HERDR_late_CONTROL}",
+              client_socket_path: "${HERDR_late_CLIENT}",
+              auto_connect: true,
+            }
+steps:
+  - login: {}
+  - connect: { name: a }
+  - call: connections.list
+    socket: a
+    until: { connections: [{ id: desktop, state: reconnecting }] }
+    within_ms: 10000
+  # The first retry (at most 1 s on): Herdr is still not up.
+  - advance: 1000
+  - call: connections.list
+    socket: a
+    until: { connections: [{ id: desktop, state: reconnecting }] }
+    within_ms: 10000
+  - herdr_start: late
+  # The next one (at most 2 s on) finds it.
+  - advance: 2000
+  - call: connections.list
+    socket: a
+    until: { connections: [{ id: desktop, state: ready }] }
+    within_ms: 10000
+  - call: workspace.list
+    socket: a
+    reply: { workspaces: [{ label: from-late }] }

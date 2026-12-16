@@ -13,7 +13,8 @@ import {
   type AssistantWorkspaceRef,
   type AssistantTaskDetail,
 } from "../../shared/assistant";
-import { bridge, type ConnectionStatus } from "./api";
+import { applyStateDelta, isStateDelta } from "../../shared/stateDelta";
+import { type AssistantDeltaPush, bridge, type ConnectionStatus } from "./api";
 import { assistantChatSelection } from "./assistantModels";
 import { adjustAssistantMentions } from "./assistantMentions";
 
@@ -87,6 +88,20 @@ function followShows(snapshot: AssistantSnapshot) {
     remember(followed, key);
     showHandler?.(show);
   }
+}
+
+let openHandler: (() => void) | null = null;
+
+/** Opening Ranger's panel from elsewhere, which only the app can do. */
+export function onAssistantOpenRequest(handler: () => void) {
+  openHandler = handler;
+  return () => {
+    if (openHandler === handler) openHandler = null;
+  };
+}
+
+export function openAssistant() {
+  openHandler?.();
 }
 
 let showHandler: ((show: AssistantShow) => void) | null = null;
@@ -385,11 +400,29 @@ export async function callAssistant(
   const epoch = socketEpoch;
   const version = snapshotVersion;
   try {
-    const value: unknown = await bridge.call(
+    const answer: unknown = await bridge.call(
       `bridge.assistant.${action}`,
-      params,
+      action === "get" && state.snapshot && getStamp
+        ? { ...params, since: getStamp }
+        : action === "get"
+          ? { ...params, since: null }
+          : params,
     );
-    if (epoch === socketEpoch) acceptSnapshot(value, version);
+    // A state read answers with a stamp: the state itself only when it
+    // changed since the stamp this page sent (it is a megabyte or so).
+    const stamped =
+      action === "get" &&
+      answer !== null &&
+      typeof answer === "object" &&
+      typeof (answer as { stamp?: unknown }).stamp === "string"
+        ? (answer as { stamp: string; unchanged?: true; snapshot?: unknown })
+        : null;
+    if (stamped?.unchanged) return state.snapshot;
+    const value = stamped ? stamped.snapshot : answer;
+    if (epoch === socketEpoch) {
+      acceptSnapshot(value, version);
+      if (stamped) getStamp = stamped.stamp;
+    }
     return value;
   } catch (error) {
     if (
@@ -426,6 +459,46 @@ export async function getAssistantTask(
   return value;
 }
 
+/** The stamp of the state this page holds, from a read or a delta. */
+let getStamp: string | null = null;
+let deltaRefresh: Promise<void> | null = null;
+
+/**
+ * Applies a change pushed against the state this page holds. One against
+ * another state (a change missed, a read still on its way) makes the page
+ * read the whole state once.
+ */
+function acceptDelta(push: AssistantDeltaPush) {
+  const current = state.snapshot;
+  const next =
+    current &&
+    getStamp !== null &&
+    push.base === getStamp &&
+    typeof push.stamp === "string" &&
+    isStateDelta(push.state_delta)
+      ? applyStateDelta(
+          current as unknown as Record<string, unknown>,
+          push.state_delta,
+        )
+      : null;
+  if (next && typeof push.stamp === "string") {
+    try {
+      acceptSnapshot(next);
+      getStamp = push.stamp;
+      return;
+    } catch {
+      // Not a valid state: read it whole below.
+    }
+  }
+  if (deltaRefresh) return;
+  getStamp = null;
+  deltaRefresh = refreshAssistant()
+    .catch(() => {})
+    .finally(() => {
+      deltaRefresh = null;
+    });
+}
+
 export async function refreshAssistant() {
   if (state.connectionStatus !== "connected" || !state.supported) return;
   const epoch = socketEpoch;
@@ -445,6 +518,7 @@ export function startAssistantClient() {
     const offAssistant = bridge.onAssistant((snapshot) => {
       acceptSnapshot(snapshot);
     });
+    const offDelta = bridge.onAssistantDelta(acceptDelta);
     const offStatus = bridge.onStatus((connectionStatus) => {
       socketEpoch++;
       publish({ connectionStatus, loading: false });
@@ -460,6 +534,7 @@ export function startAssistantClient() {
     });
     disconnect = () => {
       offAssistant();
+      offDelta();
       offStatus();
     };
   }
@@ -570,6 +645,8 @@ export function __resetAssistantForTests() {
   users = 0;
   socketEpoch++;
   snapshotVersion = 0;
+  getStamp = null;
+  deltaRefresh = null;
   retiredInstances.clear();
   submission = null;
   sending = false;
@@ -588,4 +665,67 @@ export function __resetAssistantForTests() {
     draftMentions: [],
   };
   for (const listener of listeners) listener();
+}
+
+/** How long a spoken question waits for Ranger's answer. */
+const ASK_TIMEOUT_MS = 10 * 60_000;
+
+/**
+ * A question said aloud, asked as if typed: queued behind a running one,
+ * in the chat Ranger shows, over the workspaces it may read. Resolves with
+ * its answer once Ranger has finished it.
+ */
+export async function askRanger(text: string): Promise<string> {
+  const snapshot = state.snapshot;
+  if (!state.supported || !snapshot) throw new Error("Ranger is unavailable.");
+  if (!snapshot.config.provider || !snapshot.config.model)
+    throw new Error("Choose Ranger's model in its settings first.");
+  const scope = snapshot.config.allowed_workspaces;
+  if (!scope.length)
+    throw new Error("Give Ranger access to workspaces in its settings first.");
+  const requestId = crypto.randomUUID();
+  ownRequests.add(requestId);
+  const before = new Set(snapshot.messages.map((message) => message.id));
+  const expected = snapshot.chat_selection
+    ? assistantChatSelection(snapshot)
+    : undefined;
+  await callAssistant("send", {
+    text,
+    scope,
+    request_id: requestId,
+    ...(assistantQueueSupported(snapshot) ? { when_busy: "queue" } : {}),
+    ...(expected ? { expected } : {}),
+    ...(snapshot.session_id ? { session_id: snapshot.session_id } : {}),
+  });
+  return new Promise((resolve) => {
+    let unsubscribe = () => {};
+    const timer = setTimeout(
+      () => finish("Ranger is still answering; see its chat."),
+      ASK_TIMEOUT_MS,
+    );
+    function finish(answer: string) {
+      clearTimeout(timer);
+      unsubscribe();
+      resolve(answer);
+    }
+    const check = () => {
+      const current = state.snapshot;
+      if (!current) return;
+      if (current.queue?.some((item) => item.id === requestId)) return;
+      const fresh = current.messages.filter(
+        (message) => !before.has(message.id),
+      );
+      const asked = fresh.findIndex(
+        (message) => message.role === "user" && message.text === text,
+      );
+      const reply = asked < 0 ? undefined : fresh[asked + 1];
+      if (!reply) return;
+      // Still answering while its reply is the newest message of a turn.
+      const newest = current.messages[current.messages.length - 1];
+      if (current.running && newest?.id === reply.id) return;
+      finish(reply.text || current.error || "Ranger gave no answer.");
+    };
+    unsubscribe = subscribeAssistant(check);
+    check();
+  });
 }

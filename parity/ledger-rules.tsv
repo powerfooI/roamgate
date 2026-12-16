@@ -1,0 +1,60 @@
+# Ledger rules by file (see parity/src/ledger.rs Rule): prefix, mapping, note, title regex.
+# Written after reading each file's tests; a scenario's ledger claim always wins.
+server/src/agent/	rust-unit:roamgate-agents	agent registry, transcript readers and session resolution
+server/src/agent/claude-mod	rust-unit:roamgate-claude	the claude-mod hub and plugin install
+server/src/archive/	rust-unit:roamgate-archive	mirroring, zstd frames, index and search internals
+server/src/assets/	rust-unit:roamgate-base	the template filler and the embedded contract/assets files; the files themselves are the contract
+server/src/assistant/	rust-unit:roamgate-assistant	Ranger service, tasks, tools and context
+server/src/bridge/	rust-unit:roamgate-http	transport and RPC plumbing
+server/src/bridge/thin-client	rust-unit:roamgate-herdr	Herdr legacy client socket
+server/src/contract-record/	rust-unit:roamgate-base	record mode, which the Rust server keeps for soak diffs (plan 5.6)
+server/src/contract-record/check	pending:S25	the record checker is tooling the parity suite runs under Bun; ported into parity/ when Bun goes (decided 2026-11-23)
+server/src/utils/	rust-unit:roamgate-base	shared utilities
+server/src/utils/process-utils	rust-unit:roamgate-exec	process runner
+server/src/workspace/	rust-unit:roamgate-workspace	files, previews, uploads, last steps
+# S5: the vectors of contract/vectors, by file; what stays a TS test, by title.
+shared/agentMessage.test.ts	vector:contract/vectors/agent-message.json	S5 vectors, read by bun test and the Rust crate
+shared/agentModels.test.ts	vector:contract/vectors/agent-models.json	S5 vectors, read by bun test and the Rust crate
+shared/agentProfiles.test.ts	vector:contract/vectors/agent-profiles.json	S5 vectors, read by bun test and the Rust crate
+shared/assistant.test.ts	vector:contract/vectors/assistant.json	S5 vectors, read by bun test and the Rust crate
+shared/bashMode.test.ts	vector:contract/vectors/bash-mode.json	S5 vectors, read by bun test and the Rust crate
+shared/fileAnchors.test.ts	vector:contract/vectors/file-anchors.json	S5 vectors, read by bun test and the Rust crate
+shared/fileEdits.test.ts	vector:contract/vectors/file-edits.json	S5 vectors, read by bun test and the Rust crate
+shared/instanceName.test.ts	vector:contract/vectors/instance-name.json	S5 vectors, read by bun test and the Rust crate
+shared/limitResume.test.ts	vector:contract/vectors/limit-resume.json	S5 vectors, read by bun test and the Rust crate
+shared/mrReviewsFilter.test.ts	vector:contract/vectors/mr-reviews-filter.json	S5 vectors, read by bun test and the Rust crate
+shared/mrReviewsMerge.test.ts	vector:contract/vectors/mr-reviews-merge.json	S5 vectors, read by bun test and the Rust crate
+shared/mrReviewsOrder.test.ts	vector:contract/vectors/mr-reviews-order.json	S5 vectors, read by bun test and the Rust crate
+shared/renderedPage.test.ts	vector:contract/vectors/rendered-page.json	S5 vectors, read by bun test and the Rust crate
+shared/speechRate.test.ts	vector:contract/vectors/speech-rate.json	S5 vectors, read by bun test and the Rust crate
+shared/stateDelta.test.ts	vector:contract/vectors/state-delta.json	S5 vectors, read by bun test and the Rust crate
+shared/toolSummary.test.ts	vector:contract/vectors/tool-summary.json	S5 vectors, read by bun test and the Rust crate
+shared/voiceLibrary.test.ts	vector:contract/vectors/voice-library.json	S5 vectors, read by bun test and the Rust crate
+shared/workspaceTree.test.ts	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
+shared/work.test.ts	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
+server/src/bridge/frame-to-ansi.test.ts	vector:contract/vectors/frame-to-ansi.json	S5 vectors, read by bun test and the Rust crate
+server/src/bridge/vt-input-classifier.test.ts	vector:contract/vectors/vt-input-classifier.json	S5 vectors, read by bun test and the Rust crate
+server/src/utils/logger.test.ts	vector:contract/vectors/logger.json	S5 vectors, read by bun test and the Rust crate
+server/src/utils/logger.test.ts	rust-unit:roamgate-base	a value no JSON can carry (a circular object, a bigint): the Rust logger takes typed input	^(rejects unstringifiable values without masking the error)$
+scripts/brand-assets.	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/check-release-assets.	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/check-web-assets.	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/classify-pr-label.	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/codex-herdr.	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/deploy-templates.	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/lint.	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/pages-content.	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/pages-workflow.	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/prepare-release.	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/test-home.	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/security-workflows.	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/source-map-security.	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/studio-plugin.	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/targets.	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/tutorial-storage.	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/workspaces.	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+scripts/contract/	internal:TS contract inventory	reads the TS server's code; the Rust server's inventory check comes with its crates
+scripts/install-plugin.windows.	pending:windows-runner	Windows runner: install-plugin.ps1 under PowerShell (plan 5.10)
+scripts/test-home.	internal:repository tooling	tests the repository's own scripts and workflows, not the server; stays with them
+server/src/agent/claude-mod-client.	internal:runs inside Claude Code	unit tests of the Claude mod's client module (claude-mod/hooks/client.ts) with an injected engine and timers: it runs inside Claude Code, not the server, and ships unchanged as a plugin asset; its protocol with the server (mod_poll, mod_ack, mod_event, supersede) is covered by agent_socket/mod.yaml and mod-delivery.yaml
+server/src/bridge/terminal-key-roundtrip	pending:post-cutover	browser keys to Herdr's semantic input (roamgate-herdr endpoint::input) write no user data; terminal/terminals.yaml holds the path (decided 2026-11-24, WP4)

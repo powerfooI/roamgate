@@ -1,0 +1,24 @@
+{
+  "method": "settings.get",
+  "family": "settings",
+  "scope": "connection",
+  "handler": "server/src/bridge/settings-rpc.ts",
+  "params": {
+    "type": "object"
+  },
+  "reply": {
+    "type": "object",
+    "properties": {
+      "settings": {
+        "type": "object",
+        "description": "the whole settings.json (contract/storage)"
+      },
+      "path": {
+        "type": "string"
+      }
+    },
+    "additionalProperties": false,
+    "required": ["settings", "path"]
+  },
+  "status": "typed"
+}

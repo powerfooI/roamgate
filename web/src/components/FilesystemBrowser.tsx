@@ -37,7 +37,7 @@ export function FilesystemBrowser({
   onShowHiddenChange: (value: boolean) => void;
   activePath?: string;
   onSelect: (entry: FileExplorerEntry) => void;
-  onPinFile?: (path: string) => void;
+  onPinFile?: (entry: FileExplorerEntry) => void;
   onMenu: (entry: FileExplorerEntry, x: number, y: number) => void;
   onExit: () => void;
 }) {
@@ -164,6 +164,7 @@ export function FilesystemBrowser({
             value={search}
             onChange={(event) => setSearch(event.currentTarget.value)}
             placeholder="Search loaded files"
+            data-dictation="off"
             aria-label="Search loaded files"
             maxLength={512}
             title="Search loaded names or paths. Globs: r*md, ?.txt, **/*.md, *.{md,txt}"
@@ -193,7 +194,14 @@ export function FilesystemBrowser({
       </div>
       {error ? (
         <p className="modal-error" role="alert">
-          {error}
+          {error}{" "}
+          <button
+            type="button"
+            className="btn ghost"
+            onClick={() => setRefresh((value) => value + 1)}
+          >
+            Retry
+          </button>
         </p>
       ) : null}
       {list?.truncated ? (
@@ -234,7 +242,7 @@ export function FilesystemBrowser({
               title={entry.path}
               onClick={() => openEntry(entry)}
               onDoubleClick={() => {
-                if (entry.type !== "directory") onPinFile?.(entry.path);
+                if (entry.type !== "directory") onPinFile?.(entry);
               }}
               onKeyDown={(event) => {
                 if (event.key === "ArrowLeft" && parent !== currentPath) {

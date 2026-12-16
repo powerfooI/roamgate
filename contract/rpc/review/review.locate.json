@@ -1,0 +1,57 @@
+{
+  "method": "review.locate",
+  "family": "review",
+  "scope": "connection",
+  "handler": "crates/roamgate-review/src/rpc.rs",
+  "params": {
+    "type": "object",
+    "properties": {
+      "ids": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "additionalProperties": false
+  },
+  "reply": {
+    "type": "object",
+    "properties": {
+      "found": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "object",
+          "properties": {
+            "review": {
+              "type": "string"
+            },
+            "thread": {
+              "type": "string"
+            },
+            "comment": {
+              "type": "string"
+            }
+          },
+          "required": ["review", "thread"],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": ["found"],
+    "additionalProperties": false
+  },
+  "status": "typed",
+  "error": {
+    "type": "object",
+    "required": ["message"],
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "code": {
+        "type": "string"
+      }
+    }
+  }
+}

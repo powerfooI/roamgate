@@ -341,12 +341,22 @@
     background: var(--terminal-bg);
   }
 
+  /* The review fills the screen: its own comment boxes, its own way back. */
+  .mobile-bottom-bar[hidden] {
+    display: none;
+  }
+
   .app:has(.agent-history-drawer.is-open[data-view="chat"]) .mobile-bottom-bar {
     --terminal-bg: var(--shell-panel);
   }
 
-  .mobile-bottom-bar[data-chat] {
+  /* Workspaces, Tabs and More, and Chat when it shows. */
+  .mobile-bottom-bar {
     --mobile-navigation-slots: 3;
+  }
+
+  .mobile-bottom-bar[data-chat] {
+    --mobile-navigation-slots: 4;
   }
 
   @media (max-width: 360px) {
@@ -392,7 +402,6 @@
     font-size: 16px;
   }
 
-  .mobile-bottom-input > .agent-history-composer .agent-history-composer-attach,
   .mobile-bottom-input > .agent-history-composer .agent-history-composer-escape,
   .mobile-bottom-input > .agent-history-composer .agent-history-composer-send {
     height: max(44px, calc(44px / var(--ui-scale, 1)));
@@ -401,66 +410,98 @@
     border-radius: 22px;
   }
 
+  .mobile-bottom-input > .agent-history-composer .cm-placeholder {
+    /* Inline, it would not clip: the text would run under the microphone. */
+    display: inline-block;
+    max-width: 100%;
+    vertical-align: top;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .mobile-bottom-input > .agent-history-composer textarea::placeholder {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  /* Writing: the box spans the width with Send at its right; its other
-     buttons share the line below with the navigation, which stays, all a
-     size smaller. */
-  .mobile-bottom-input > .agent-history-composer:focus-within {
+  /* Writing, or a draft in the box while something else has the focus (the
+     workspace search): the box spans the width with Send at its right; its
+     other buttons share the line below with the navigation, which stays,
+     all a size smaller. */
+  .mobile-bottom-input
+    > .agent-history-composer:is(
+      :focus-within,
+      :has(.agent-history-composer-send:not(:disabled))
+    ) {
     gap: 4px;
     padding-right: 0;
   }
 
   .mobile-bottom-input
-    > .agent-history-composer:focus-within
+    > .agent-history-composer:is(
+      :focus-within,
+      :has(.agent-history-composer-send:not(:disabled))
+    )
     .agent-history-composer-row {
     row-gap: 4px;
   }
 
   .mobile-bottom-input
-    > .agent-history-composer:focus-within
-    :is(
-      .agent-history-composer-attach,
-      .agent-history-composer-escape,
-      .agent-history-composer-send
-    ) {
+    > .agent-history-composer:is(
+      :focus-within,
+      :has(.agent-history-composer-send:not(:disabled))
+    )
+    :is(.agent-history-composer-escape, .agent-history-composer-send) {
     height: 36px;
     min-width: 36px;
   }
 
-  /* Not writing: the box alone beside the navigation. */
+  /* Not writing, and nothing in the box: the box beside the navigation;
+     Attach, the call and the microphone are on the box. */
   .mobile-bottom-input
-    > .agent-history-composer:not(:focus-within)
-    :is(.agent-history-composer-attach, .agent-history-composer-escape) {
+    > .agent-history-composer:not(
+      :focus-within,
+      :has(.agent-history-composer-send:not(:disabled))
+    )
+    :is(.agent-history-composer-escape, .agent-history-composer-send:disabled) {
     display: none;
   }
 
   /* Writing: the box and Send fill the first line, a few lines high; the
      other buttons wrap below. */
   .mobile-bottom-input
-    > .agent-history-composer:focus-within
+    > .agent-history-composer:is(
+      :focus-within,
+      :has(.agent-history-composer-send:not(:disabled))
+    )
     .agent-history-composer-row {
     flex-wrap: wrap;
   }
 
   .mobile-bottom-input
-    > .agent-history-composer:focus-within
-    :is(
-      .agent-history-composer-row > textarea,
-      .agent-history-composer-editor
-    ) {
+    > .agent-history-composer:is(
+      :focus-within,
+      :has(.agent-history-composer-send:not(:disabled))
+    )
+    :is(.agent-history-composer-row > textarea, .agent-history-composer-field) {
     /* Send (36px) and the row gap (6px) beside it. */
     flex: 1 0 calc(100% - 42px);
     order: -2;
   }
 
-  .mobile-bottom-input > .agent-history-composer:focus-within textarea,
   .mobile-bottom-input
-    > .agent-history-composer:focus-within
+    > .agent-history-composer:is(
+      :focus-within,
+      :has(.agent-history-composer-send:not(:disabled))
+    )
+    textarea,
+  .mobile-bottom-input
+    > .agent-history-composer:is(
+      :focus-within,
+      :has(.agent-history-composer-send:not(:disabled))
+    )
     .agent-history-composer-editor
     .cm-content {
     /* One line to start; it grows with the text. */
@@ -468,7 +509,10 @@
   }
 
   .mobile-bottom-input
-    > .agent-history-composer:focus-within
+    > .agent-history-composer:is(
+      :focus-within,
+      :has(.agent-history-composer-send:not(:disabled))
+    )
     .agent-history-composer-send {
     order: -1;
     margin: 0;
@@ -488,12 +532,119 @@
     > .agent-history-composer
     .agent-history-composer-editor
     .cm-content {
+    /* Not wider than the box: at its min-content width, the placeholder's
+       one line, it ran under the microphone once Stop narrowed the box. */
+    min-width: 0;
     min-height: 0;
     padding: 11px 14px;
   }
 
+  /* The call and the microphone on the box: the text keeps clear. */
+  .mobile-bottom-input
+    > .agent-history-composer
+    .agent-history-composer-field:is(
+      .has-attach,
+      .has-mention,
+      .has-voice,
+      .has-call
+    )
+    :is(textarea, .cm-content) {
+    padding-right: calc(
+      (var(--composer-inline-buttons, 1) + var(--composer-attach, 0)) *
+      30px +
+      10px
+    );
+  }
+
+  /* Not writing while the agent works: Stop takes the call's place, so the
+     box keeps room for its words. The call is back on the box once it has
+     the focus. */
+  .mobile-bottom-input
+    > .agent-history-composer:not(
+      :focus-within,
+      :has(.agent-history-composer-send:not(:disabled))
+    ):has(.agent-history-composer-stop)
+    .agent-history-composer-call {
+    display: none;
+  }
+
+  .mobile-bottom-input
+    > .agent-history-composer:not(
+      :focus-within,
+      :has(.agent-history-composer-send:not(:disabled))
+    ):has(.agent-history-composer-stop)
+    .agent-history-composer-field.has-call
+    :is(textarea, .cm-content) {
+    padding-right: calc(
+      (var(--composer-inline-buttons, 1) + var(--composer-attach, 0) - 1) *
+      30px +
+      10px
+    );
+  }
+
+  /* Its width beside the navigation, for the rules below. */
+  .mobile-bottom-input > .agent-history-composer {
+    container: phone-composer / inline-size;
+  }
+
+  /* Too narrow for Attach as well (360px screens, or 412px with Stop):
+     Attach is back on the box once it has the focus, and the words keep
+     its room meanwhile. */
+  @container phone-composer (max-width: 199px) {
+    .agent-history-composer:not(
+        :focus-within,
+        :has(.agent-history-composer-send:not(:disabled))
+      )
+      .agent-history-composer-attach-menu {
+      display: none;
+    }
+
+    .agent-history-composer:not(
+        :focus-within,
+        :has(.agent-history-composer-send:not(:disabled))
+      )
+      .agent-history-composer-field.has-attach {
+      --composer-attach: 0;
+    }
+  }
+
+  @container phone-composer (max-width: 239px) {
+    .agent-history-composer:not(
+        :focus-within,
+        :has(.agent-history-composer-send:not(:disabled))
+      ):has(.agent-history-composer-stop)
+      .agent-history-composer-attach-menu {
+      display: none;
+    }
+
+    .agent-history-composer:not(
+        :focus-within,
+        :has(.agent-history-composer-send:not(:disabled))
+      ):has(.agent-history-composer-stop)
+      .agent-history-composer-field.has-attach {
+      --composer-attach: 0;
+    }
+  }
+
+  .mobile-bottom-input
+    > .agent-history-composer
+    .agent-history-composer-inline {
+    right: 6px;
+    bottom: 8px;
+  }
+
   .mobile-bottom-input > .agent-history-composer-attachments {
     padding-bottom: 4px;
+  }
+
+  /* Stop, while the agent works: a round button the size of a fingertip,
+     centred on the box. */
+  .mobile-bottom-input > .agent-history-composer .agent-history-composer-stop {
+    align-self: center;
+    width: 36px;
+    height: 36px;
+    margin: 0;
+    border-radius: 18px;
   }
 
   /* Its icon says Send; the word would take the message's room. */
@@ -504,6 +655,37 @@
   .mobile-bottom-input > .agent-history-composer svg {
     width: 18px;
     height: 18px;
+  }
+
+  /* Shell mode: Run says its word, so it is not taken for Send; the box
+     leaves it the room. */
+  .mobile-bottom-input
+    > .agent-history-composer.is-shell
+    .agent-history-composer-send {
+    gap: 4px;
+    padding: 0 12px;
+    font-size: 14px;
+  }
+
+  .mobile-bottom-input
+    > .agent-history-composer.is-shell:is(
+      :focus-within,
+      :has(.agent-history-composer-send:not(:disabled))
+    )
+    :is(.agent-history-composer-row > textarea, .agent-history-composer-field) {
+    flex-basis: calc(100% - 84px);
+  }
+
+  .mobile-bottom-input > .agent-history-composer .agent-history-composer-shell {
+    padding: 0 4px;
+    font-size: 12px;
+  }
+
+  /* One line on a phone: the label alone. */
+  .mobile-bottom-input
+    > .agent-history-composer
+    .agent-history-composer-shell-hint {
+    display: none;
   }
 
   .mobile-appbar {
@@ -552,13 +734,23 @@
     touch-action: manipulation;
   }
 
-  /* Writing in an agent chat: the navigation a size smaller, on the line
-     of the box's buttons. */
-  .mobile-bottom-bar:has(.agent-history-composer:focus-within) .mobile-appbar {
+  /* Writing in an agent chat, or a draft in its box: the navigation a size
+     smaller, on the line of the box's buttons. (A draft is told by its
+     enabled Send: a :has() cannot hold another.) */
+  .mobile-bottom-bar:has(.agent-history-composer:focus-within) .mobile-appbar,
+  .mobile-bottom-bar:has(
+      .agent-history-composer .agent-history-composer-send:not(:disabled)
+    )
+    .mobile-appbar {
     bottom: calc(4px + env(safe-area-inset-bottom, 0px));
   }
 
   .mobile-bottom-bar:has(.agent-history-composer:focus-within)
+    .mobile-appbar
+    button,
+  .mobile-bottom-bar:has(
+      .agent-history-composer .agent-history-composer-send:not(:disabled)
+    )
     .mobile-appbar
     button {
     width: 36px;
@@ -866,14 +1058,88 @@
     white-space: normal;
   }
 
+  body .app[data-mobile-more] .mobile-controls-stack .assistant-entry-running,
+  body .app[data-mobile-more] .mobile-controls-stack .mobile-nav-badge {
+    position: static;
+    margin-left: auto;
+  }
+
+  body .app[data-mobile-more] .mobile-controls-stack .mobile-nav-badge {
+    min-width: 18px;
+    height: 18px;
+    font-size: 11px;
+    line-height: 18px;
+  }
+
   /* Tabs sits in the app bar; collapsing and dragging have no role here. */
   body
     .app[data-mobile-more]
     .mobile-controls-stack
     .mobile-nav
     button[aria-label="Show tabs"],
-  body .app[data-mobile-more] .mobile-controls-stack .mobile-controls-toggle,
-  body .app[data-mobile-more] .mobile-controls-stack .mobile-nav-badge {
+  body .app[data-mobile-more] .mobile-controls-stack .mobile-controls-toggle {
     display: none;
+  }
+}
+
+/* The phone's workspace list: a search above it, as the switcher has. */
+.workspace-search {
+  display: none;
+}
+
+:where(html[data-layout="mobile"]) {
+  .workspace-search {
+    display: flex;
+    gap: 8px;
+    padding: 8px 12px 4px;
+  }
+
+  .workspace-search input {
+    flex: 1;
+    min-width: 0;
+    min-height: 40px;
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--input-bg);
+    color: var(--text-strong);
+    font-size: 16px;
+  }
+
+  .workspace-tree-toggle {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 6px;
+    min-height: 40px;
+    padding: 0 12px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--input-bg);
+    color: var(--text);
+    font-size: 14px;
+  }
+
+  .workspace-tree-toggle.is-active {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  .workspace-search-results .pane-jump-server-badge {
+    flex-shrink: 1;
+    max-width: 9em;
+    padding: 1px 5px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .workspace-search-results {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+    padding: 4px 8px;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    -webkit-overflow-scrolling: touch;
   }
 }

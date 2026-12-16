@@ -1,0 +1,121 @@
+name: Ranger sends messages directly to an existing JSON-RPC agent and continues its context
+family: assistant
+server:
+  herdr: false
+  start: false
+  herdrs:
+    healthy:
+      endpoint: true
+      workspaces:
+        - workspace_id: w1
+          label: Recovery workspace
+          worktree:
+            {
+              repo_key: workspace,
+              repo_name: workspace,
+              repo_root: "${ROOT}/workspace",
+              checkout_path: "${ROOT}/workspace",
+              is_linked_worktree: false,
+            }
+  env:
+    ROAMGATE_CONNECTIONS_PATH: "${ROOT}/connections.json"
+    ROAMGATE_ASSISTANT_DIR: "${ROOT}/ranger"
+    PI_CODING_AGENT_DIR: "${ROOT}/pi"
+  openai: {}
+  files:
+    "${ROOT}/connections.json":
+      mode: "0600"
+      json:
+        version: 1
+        default_connection_id: healthy
+        profiles:
+          - {
+              id: healthy,
+              label: Healthy,
+              type: local,
+              control_socket_path: "${HERDR_healthy_CONTROL}",
+              client_socket_path: "${HERDR_healthy_CLIENT}",
+              auto_connect: true,
+            }
+    "${ROOT}/ranger/auth.json":
+      { mode: "0600", json: { remote: { type: api_key, key: synthetic-key } } }
+    "${ROOT}/ranger/models.json":
+      {
+        mode: "0600",
+        json:
+          {
+            providers:
+              {
+                remote:
+                  {
+                    baseUrl: "${FAKE_HTTP}/agent",
+                    api: a2a-jsonrpc,
+                    models: [{ id: agent }],
+                  },
+              },
+          },
+      }
+steps:
+  - sh: chmod 700 ranger && mkdir -p workspace
+  - start: {}
+  - login: {}
+  - connect: {}
+  - call: connections.connect
+    params: { id: healthy }
+    reply: { state: ready }
+  - call: bridge.assistant.configure
+    params:
+      {
+        config:
+          {
+            provider: remote,
+            model: agent,
+            credential_source: assistant,
+            allowed_workspaces: [{ connection_id: healthy, workspace_id: w1 }],
+          },
+      }
+    # Until the core heard of the connection the server just made
+    # ready, it drops a workspace of it.
+    reply:
+      {
+        config:
+          {
+            allowed_workspaces: [{ connection_id: healthy, workspace_id: w1 }],
+          },
+      }
+    retry: 10000
+  - call: bridge.assistant.send
+    params: { text: Hello, request_id: remote-1 }
+  - call: bridge.assistant.get
+    reply:
+      running: false
+      messages: { $contains: [{ role: assistant, text: Session started }] }
+    retry: 10000
+  - call: bridge.assistant.send
+    params: { text: Continue, request_id: remote-2 }
+  - call: bridge.assistant.get
+    reply:
+      running: false
+      messages: { $contains: [{ role: assistant, text: Session continued }] }
+    retry: 10000
+  - http_fake_calls:
+      fake: agent
+      count: 2
+      index: 1
+      call:
+        body:
+          jsonrpc: "2.0"
+          method: message/send
+          params:
+            message:
+              contextId: existing
+              role: user
+              parts: [{ kind: text, text: Continue }]
+      text_lacks:
+        [
+          workspace_status,
+          allowed_workspaces,
+          tool_calls,
+          "Authorized workspace scope",
+          "Recorded operation outcomes",
+        ]

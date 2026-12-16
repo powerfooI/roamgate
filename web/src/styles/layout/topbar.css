@@ -283,9 +283,17 @@
 
 /* A popover opened from the keyboard must not measure a sliding anchor, and
    its trigger must stay visible while the pointer moves to the portal. */
-.app.zen .topbar:has([data-state="open"]) {
+.app.zen .topbar:has([data-state="open"]),
+.app.zen .topbar:has(.config-dropdown) {
   transform: none;
   transition: none;
+}
+
+/* The menu opened from Zen's own menu button opens under that button, out
+   of the top bar, which stays hidden while it is open (even with the tab
+   hovered or focused). */
+.app.zen:has(.config-dropdown.is-anchored) .topbar {
+  transform: translateY(-100%);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -319,7 +327,8 @@
   /* Give the terminal the header's rows while the phone keyboard is up for
      terminal input; only the safe-area inset stays. See the pane switcher. */
   &.keyboard-open .app:has(.xterm-helper-textarea:focus) .topbar,
-  &.keyboard-open .app:has(.terminal-composer-input:focus) .topbar {
+  &.keyboard-open .app:has(.terminal-composer-input:focus) .topbar,
+  &.keyboard-open .app:has(.terminal-composer-vim:focus-within) .topbar {
     min-height: 0;
     padding-block: env(safe-area-inset-top, 0px) 0;
     border-bottom: none;
@@ -327,7 +336,34 @@
   }
 
   &.keyboard-open .app:has(.xterm-helper-textarea:focus) .topbar > *,
-  &.keyboard-open .app:has(.terminal-composer-input:focus) .topbar > * {
+  &.keyboard-open .app:has(.terminal-composer-input:focus) .topbar > *,
+  &.keyboard-open .app:has(.terminal-composer-vim:focus-within) .topbar > * {
     display: none;
   }
+}
+
+@media (max-width: 360px) {
+  .brand {
+    flex: 0 0 auto;
+  }
+
+  .brand-title {
+    display: none;
+  }
+}
+
+/* How many agents need the user: opens Find on them. */
+.topbar-button.needs-you-button {
+  gap: 6px;
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+.needs-you-mark {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--yellow, var(--accent));
 }

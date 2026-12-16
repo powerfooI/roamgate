@@ -1,5 +1,4 @@
-import { PipelineIcon } from "./ForgeHoverCard";
-import { ChevronDown, GitPullRequest } from "lucide-react";
+import { ChevronDown, GitPullRequest, RefreshCw } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   type ForgePipelineStatus,
@@ -12,6 +11,8 @@ import type {
   ConversationRequestGroup,
 } from "../forgeRefs";
 import {
+  forgeAgeLabel,
+  forgeStore,
   useForgeHolds,
   useForgePipelines,
   useForgeStatus,
@@ -19,9 +20,11 @@ import {
 import {
   ForgeChip,
   forgeChipState,
+  openForgeReview,
   useForgeChat,
   useOnScreen,
 } from "./ForgeChip";
+import { PipelineIcon } from "./ForgeHoverCard";
 
 const MENU_WIDTH = 380;
 const EDGE = 16;
@@ -88,10 +91,12 @@ const SOURCE_LABEL: Record<ConversationRequest["sources"][number], string> = {
 /** One request in a list: repo · !N · state · pipeline, and its actions. */
 function ForgeRow({
   forgeRef,
+  root,
   tags,
   repoLabel,
 }: {
   forgeRef: ForgeRef;
+  root?: string;
   tags?: string[];
   repoLabel?: string;
 }) {
@@ -102,20 +107,31 @@ function ForgeRow({
     chat?.client ?? null,
     forgeRef,
     onScreen,
-    chat?.workspaceId ?? "",
+    chat?.workspaceId,
+    root ?? chat?.path ?? "",
   );
   const status = entry.status;
   const request = status?.state === "ready" ? status.request : undefined;
   const state = forgeChipState(entry);
+  const checked = status?.fetchedAt ? forgeAgeLabel(status.fetchedAt) : "";
+  const note = [
+    state.detail ?? request?.title,
+    checked ? `checked ${checked}${status?.stale ? ", refreshing" : ""}` : "",
+  ]
+    .filter(Boolean)
+    .join(" - ");
   return (
-    <li ref={element} className="forge-row">
+    <li
+      ref={element}
+      className={`forge-row${status?.stale ? " is-stale" : ""}`}
+    >
       <a
         className="forge-row-main"
         href={request?.url}
         target="_blank"
         rel="noopener noreferrer"
         aria-disabled={!request}
-        title={state.detail ?? request?.title}
+        title={note}
       >
         <span className="forge-row-line">
           {repoLabel ? (
@@ -138,6 +154,16 @@ function ForgeRow({
           <span className="forge-row-title">{request.title}</span>
         ) : null}
       </a>
+      {request && forgeRef.provider === "gitlab" ? (
+        <button
+          type="button"
+          className="forge-row-review"
+          title="Review in Roamgate"
+          onClick={() => void openForgeReview(chat, request.url, root)}
+        >
+          Review
+        </button>
+      ) : null}
     </li>
   );
 }
@@ -157,7 +183,7 @@ const PIPELINE_RANK: ForgePipelineStatus[] = [
 ];
 
 /** The pipeline to show for several requests: the worst of them. */
-function WorstPipeline({ refs }: { refs: ForgeRef[] }) {
+function WorstPipeline({ refs }: { refs: { ref: ForgeRef; path: string }[] }) {
   const chat = useForgeChat();
   const statuses = useForgePipelines(
     chat?.client ?? null,
@@ -184,16 +210,17 @@ export function ForgeHeaderChips({
   useForgeHolds(
     chat?.client ?? null,
     branches.length > 1
-      ? branches.map(({ ref }) => ({ ref, workspaceId: chat?.workspaceId }))
+      ? branches.map(({ ref, root }) => ({ ref, path: root }))
       : [],
     true,
+    chat?.workspaceId,
   );
   if (!branches.length) return null;
   if (branches.length === 1) {
     const [only] = branches;
     return (
       <span className="forge-header" title={`Branch ${only!.branch}`}>
-        <ForgeChip forgeRef={only!.ref} variant="header" />
+        <ForgeChip forgeRef={only!.ref} root={only!.root} variant="header" />
       </span>
     );
   }
@@ -214,7 +241,9 @@ export function ForgeHeaderChips({
         <GitPullRequest size={13} aria-hidden />
         {branches.length}
         <span className="forge-header-noun">{noun}</span>
-        <WorstPipeline refs={branches.map(({ ref }) => ref)} />
+        <WorstPipeline
+          refs={branches.map(({ ref, root }) => ({ ref, path: root }))}
+        />
         <ChevronDown size={12} aria-hidden />
       </button>
       {place ? (
@@ -225,10 +254,11 @@ export function ForgeHeaderChips({
         >
           <h3>This session's branches</h3>
           <ul>
-            {branches.map(({ ref, branch }) => (
+            {branches.map(({ ref, root, branch }) => (
               <ForgeRow
                 key={`${ref.host}/${ref.project}#${ref.number}`}
                 forgeRef={ref}
+                root={root}
                 repoLabel={repoName(ref.project)}
                 tags={[branch]}
               />
@@ -242,7 +272,7 @@ export function ForgeHeaderChips({
 
 /**
  * Every request of the conversation, by repository: its branches', those
- * it created and those it named. Each opens its page.
+ * it created and those it named. Each opens its page, or its review.
  */
 export function ForgeRequestsMenu({
   groups,
@@ -250,6 +280,7 @@ export function ForgeRequestsMenu({
   groups: ConversationRequestGroup[];
 }) {
   const { place, rootRef, toggle } = usePopover();
+  const chat = useForgeChat();
   const count = groups.reduce((sum, group) => sum + group.requests.length, 0);
   if (!count) return null;
   const noun = requestsNoun(
@@ -264,7 +295,28 @@ export function ForgeRequestsMenu({
         role="menu"
         style={{ top: place.top, right: place.right, width: MENU_WIDTH }}
       >
-        <h3>{noun} of this conversation</h3>
+        <div className="forge-menu-head">
+          <h3>{noun} of this conversation</h3>
+          <button
+            type="button"
+            className="forge-menu-refresh"
+            title="Read these from the forge now"
+            aria-label={`Refresh the ${noun} of this conversation`}
+            onClick={() => {
+              if (!chat?.client) return;
+              for (const group of groups)
+                for (const request of group.requests)
+                  forgeStore.refresh(
+                    chat.client,
+                    request.ref,
+                    chat.workspaceId,
+                    request.root ?? group.root ?? chat.path ?? "",
+                  );
+            }}
+          >
+            <RefreshCw size={12} aria-hidden />
+          </button>
+        </div>
         {groups.map((group) => (
           <section key={group.key} className="forge-menu-group">
             <h4 title={`${group.project.host}/${group.project.project}`}>
@@ -276,6 +328,7 @@ export function ForgeRequestsMenu({
                 <ForgeRow
                   key={request.key}
                   forgeRef={request.ref}
+                  root={request.root ?? group.root}
                   tags={request.sources.map((source) =>
                     source === "branch" && request.branch
                       ? request.branch

@@ -1,0 +1,74 @@
+name: a write sent again with its idempotency key runs once
+family: work
+description: >
+  A node page's outbox sends each queued write with its id as the RPC
+  envelope's `idempotency_key` (Mac node phase 4). The home runs a keyed
+  call once and answers the same key again with the recorded result, even
+  after a restart, so a replay never writes twice; a key belongs to its
+  method. A home is not a node: `bridge.node.*` answers `not_a_node`.
+server:
+  herdr:
+    workspaces: [{ workspace_id: w1, label: work }]
+    panes: [{ pane_id: p1, workspace_id: w1, cwd: /work }]
+steps:
+  - login: {}
+  - connect: {}
+  - call: bridge.work.add
+    params: { title: Queued on the Mac }
+    save: { item: /result/item/id }
+  - call: bridge.work.threads
+    params: { item: "${item}", open: true }
+    save: { session: /result/snapshot/session/id }
+  - call: review.thread.add
+    idempotency_key: mac-outbox-0001
+    params:
+      {
+        session_id: "${session}",
+        kind: discussion,
+        anchor: { work: { item: "${item}" } },
+        text: Written on the train,
+      }
+    save: { thread: /result/id }
+  - call: review.thread.add
+    idempotency_key: mac-outbox-0001
+    params:
+      {
+        session_id: "${session}",
+        kind: discussion,
+        anchor: { work: { item: "${item}" } },
+        text: Written on the train,
+      }
+    reply: { id: "${thread}" }
+  - restart: {}
+  - login: {}
+  - connect: {}
+  - call: review.thread.add
+    idempotency_key: mac-outbox-0001
+    params:
+      {
+        session_id: "${session}",
+        kind: discussion,
+        anchor: { work: { item: "${item}" } },
+        text: Written on the train,
+      }
+    reply: { id: "${thread}" }
+  - call: bridge.work.threads
+    params: { item: "${item}" }
+    reply:
+      {
+        snapshot:
+          {
+            threads:
+              [{ id: "${thread}", comments: [{ body: Written on the train }] }],
+          },
+      }
+  - call: bridge.work.update
+    idempotency_key: mac-outbox-0001
+    params: { item: "${item}", state: doing }
+    error: { message: "{{contains:was used for review.thread.add}}" }
+  - call: bridge.work.update
+    idempotency_key: bad
+    params: { item: "${item}", state: doing }
+    error: { code: invalid }
+  - call: bridge.node.outbox.list
+    error: { code: not_a_node }

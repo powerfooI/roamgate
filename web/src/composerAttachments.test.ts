@@ -60,41 +60,34 @@ test("remembers a bounded number of images and releases older thumbnails", () =>
     expect(attachmentDisplay(path(REMEMBERED_ATTACHMENTS)).text).toBe(
       "[Image #1]",
     );
+    // The same image attached again releases its earlier thumbnail.
+    rememberComposerAttachment(path(1), new File([], "1.png"));
+    expect(revoked).toContain("blob:test-1");
   } finally {
     URL.createObjectURL = createObjectURL;
     URL.revokeObjectURL = revokeObjectURL;
   }
 });
 
-test("a reload shows a draft's images as [Image #N] again, without thumbnails", async () => {
-  const values = new Map<string, string>();
-  const saved = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
-  Object.defineProperty(globalThis, "sessionStorage", {
-    configurable: true,
-    value: {
-      get length() {
-        return values.size;
-      },
-      key: (index: number) => [...values.keys()][index] ?? null,
-      getItem: (key: string) => values.get(key) ?? null,
-      setItem: (key: string, value: string) => values.set(key, value),
-      removeItem: (key: string) => values.delete(key),
-      clear: () => values.clear(),
-    },
-  });
-  try {
-    type Attachments = typeof import("./composerAttachments");
-    const fresh = (tab: string): Promise<Attachments> =>
-      import(`./composerAttachments.ts?${tab}`);
-    const before = await fresh("before-reload");
-    before.rememberComposerAttachment(first, new File([], "shot.png"));
-    // A reload: a fresh module, the same tab.
-    const after = await fresh("after-reload");
-    const shown = after.attachmentDisplay(`look ${first}`);
-    expect(shown.text).toBe("look [Image #1]");
-    expect(shown.attachments).toEqual([{ path: first, name: "shot.png" }]);
-  } finally {
-    if (saved) Object.defineProperty(globalThis, "sessionStorage", saved);
-    else Reflect.deleteProperty(globalThis, "sessionStorage");
-  }
+test("attached files show as [File #N], numbered apart from images, by their own name", () => {
+  const image = "/tmp/roamgate-uploads-501/upload-c/img-3.png";
+  const pdf = "/tmp/roamgate-uploads-501/upload-d/My_Report.pdf";
+  rememberComposerAttachment(image, new File([], "photo.png"));
+  const file = rememberComposerAttachment(
+    pdf,
+    new File([], "My Report.pdf"),
+    "file",
+  );
+  expect(file).toEqual({ path: pdf, name: "My Report.pdf", kind: "file" });
+  const draft = `read ${pdf} and see ${image} `;
+  const shown = attachmentDisplay(draft);
+  expect(shown.text).toBe("read [File #1] and see [Image #1] ");
+  expect(shown.toDraft(shown.text)).toBe(draft);
+  expect(shown.toDraft("[Image #1] then [File #1]")).toBe(
+    `${image} then ${pdf}`,
+  );
+  expect(shown.draftOffset(shown.text, "read [File #1]".length)).toBe(
+    `read ${pdf}`.length,
+  );
+  expect(withoutAttachment(draft, pdf)).toBe(`read and see ${image} `);
 });

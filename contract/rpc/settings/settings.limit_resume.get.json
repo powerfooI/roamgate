@@ -1,0 +1,13 @@
+{
+  "method": "settings.limit_resume.get",
+  "family": "settings",
+  "scope": "connection",
+  "handler": "server/src/bridge/settings-rpc.ts",
+  "params": {
+    "type": "object"
+  },
+  "reply": {
+    "$ref": "../../schemas/shared/limitResume.schema.json#/$defs/LimitResumeSettings"
+  },
+  "status": "typed"
+}

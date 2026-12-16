@@ -1,0 +1,32 @@
+{
+  "method": "terminal.resize",
+  "family": "terminal",
+  "scope": "connection",
+  "handler": "server/src/bridge/terminal-bridge.ts",
+  "params": {
+    "type": "object",
+    "properties": {
+      "cols": {
+        "type": "number"
+      },
+      "rows": {
+        "type": "number"
+      },
+      "terminal_id": {
+        "type": "string"
+      }
+    },
+    "required": ["cols", "rows", "terminal_id"]
+  },
+  "reply": {
+    "type": "object",
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      }
+    },
+    "required": ["ok"]
+  },
+  "status": "typed",
+  "x-typed-from": "parity recordings"
+}

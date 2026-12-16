@@ -1,0 +1,142 @@
+name: a Claude conversation a usage limit stops goes on with the user's own agy, the account chain's next step
+family: limit_resume
+description: >
+  An account chain [Work, Agy] that switches on its own, Agy being the
+  user's own agy (a plain agy profile: no account, its usage read as
+  agy/own). A Claude conversation on Work (its own choice) whose
+  transcript ends on a usage-limit stop is paused by the first scan, and
+  the chain moves it to Agy across agents, through conversation mode's
+  switch_agent handoff: no fallback_agent is set. The move is logged
+  with its reason, and the chat runs on agy.
+# Conversation mode's pane holder is typed into the pane's POSIX shell (sh,
+# bash, zsh or fish, with job control), which a Windows pane does not have.
+platforms: [linux, macos]
+server:
+  herdr:
+    workspaces: [{ workspace_id: w1, label: work }]
+    panes: [{ pane_id: p1, workspace_id: w1, cwd: "${ROOT}/work" }]
+    agents:
+      - pane_id: p1
+        agent: claude
+        agent_status: idle
+        cwd: "${ROOT}/work"
+        agent_session:
+          {
+            source: claude,
+            agent: claude,
+            kind: id,
+            value: 11111111-2222-4333-8444-555555555555,
+          }
+    terminals:
+      p1: { args: [] }
+  files:
+    "${ROOT}/work/.keep": ""
+    .claude/projects/-work/11111111-2222-4333-8444-555555555555.jsonl:
+      jsonl:
+        - {
+            type: user,
+            uuid: u1,
+            timestamp: "2025-12-31T23:59:00.000Z",
+            sessionId: 11111111-2222-4333-8444-555555555555,
+            cwd: /work,
+            message: { role: user, content: keep going },
+          }
+        - type: assistant
+          uuid: a1
+          timestamp: "2025-12-31T23:59:30.000Z"
+          sessionId: 11111111-2222-4333-8444-555555555555
+          cwd: /work
+          isApiErrorMessage: true
+          apiError: usage_limit_reached
+          apiErrorParams:
+            {
+              rate_limit_info:
+                {
+                  status: rejected,
+                  resetsAt: 1767229200,
+                  rateLimitType: five_hour,
+                },
+            }
+          message:
+            {
+              role: assistant,
+              content: [{ type: text, text: "5-hour limit reached" }],
+            }
+    .config/roamgate/settings.json:
+      mode: "0600"
+      json:
+        version: 1
+        profiles:
+          list:
+            - { name: Work, agent: claude, account: { id: work } }
+            - { name: Agy, agent: agy }
+          default: Claude
+          chain: { accounts: [Work, Agy], auto_switch: true }
+    .config/roamgate/session-profiles.json:
+      mode: "0600"
+      json:
+        version: 1
+        sessions:
+          11111111-2222-4333-8444-555555555555:
+            { profile: Work, at: "2025-12-31T23:00:00.000Z" }
+    .config/roamgate/accounts/claude/work/.credentials.json:
+      mode: "0600"
+      json:
+        {
+          claudeAiOauth:
+            { accessToken: a, refreshToken: r, expiresAt: 4102444800000 },
+        }
+    .config/roamgate/accounts/claude/work/.claude.json:
+      mode: "0600"
+      json: { oauthAccount: { accountUuid: u-work } }
+  fakes:
+    claude:
+      default_turn:
+        - { $echo_user: true }
+        - {
+            type: result,
+            subtype: success,
+            is_error: false,
+            result: done,
+            session_id: "{{session_id}}",
+          }
+    agy:
+      session_id: 22222222-3333-4444-8555-666666666666
+steps:
+  - login: {}
+  - connect: {}
+  - expect_log:
+      { contains: "agent socket listening key=@local", within_ms: 10000 }
+  - call: agent_chat.handover
+    id: handover
+    no_wait: true
+    params: { pane_id: p1, to: conversation }
+  - await: handover
+    advance_every: 200
+    within_ms: 30000
+    reply: { ok: true, owner: conversation }
+  - call: agent_chat.subscribe
+    params: { pane_id: p1 }
+  # The first scan (5 s after start) may run during the handover: the
+  # switch is looked for in the server's log and the chat's state, not in a
+  # push the subscription may have come after.
+  - advance: 5000
+  - expect_log:
+      { contains: "conversation moved to another agent", within_ms: 30000 }
+  - expect_log:
+      { contains: "from=Work to=Agy why=usage_limit", within_ms: 10000 }
+  - call: agent_chat.state
+    params: { pane_id: p1 }
+    until: { agent: agy }
+    reply: { agent: agy, owner: conversation, work_session_id: "{{string}}" }
+  - call: agent_profile.account.switches
+    reply:
+      switches:
+        - {
+            kind: session,
+            from: Work,
+            to: Agy,
+            why: usage_limit,
+            session_id: 11111111-2222-4333-8444-555555555555,
+            ok: true,
+          }

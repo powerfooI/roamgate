@@ -191,6 +191,7 @@ async function registerDomTests() {
   mock.module("../terminalImageUpload", () => ({
     uploadTerminalImage: upload,
     uploadTerminalFile: upload,
+    uploadedImageMarkdown: upload,
   }));
   let scrollDisabledReason: string | null = null;
   const scrollReason = mock(() => scrollDisabledReason);
@@ -358,6 +359,7 @@ async function registerDomTests() {
     "../browserStorage"
   );
   const { normalizeTerminalFontScale } = await import("../appearance");
+  const { setPaneView } = await import("../paneView");
   const { activeTerminalInput } = await import("../activeTerminalInput");
   const {
     clearTerminalComposerDraft,
@@ -399,7 +401,14 @@ async function registerDomTests() {
     scrollDisabledReason = null;
     scrollReason.mockClear();
     localStorage.clear();
+    // The plain Message box: the Vim one has its own tests.
+    localStorage.setItem("roamgate:vimKeys", "false");
     sessionStorage.clear();
+    // These agent panes show their terminal, which a phone opens as a chat
+    // until switched: each was switched to it.
+    for (const connection of ["connection-a", "connection-b"])
+      for (const pane of ["pane-a", "pane-b"])
+        setPaneView(connection, pane, "terminal");
     open = false;
     visible = true;
     mobileLayout = true;
@@ -513,7 +522,7 @@ async function registerDomTests() {
         );
     const bar = createElement(MobileBottomBar, {
       inputRef: setInputTarget,
-      tabCount: state.panes.length ? 1 : 0,
+      tabCount: state.panes.length ? 2 : 0,
       attention: true,
       tabsOpen,
       moreOpen,
@@ -667,10 +676,13 @@ async function registerDomTests() {
         pi.click();
         pi.click();
       });
-      expect(calls.slice(before).map((call) => call.method)).toEqual([
-        "integration.list",
-        ...(draft ? [] : ["pane.send_input"]),
-      ]);
+      // The launcher also reads the agent profiles it offers beside Claude.
+      expect(
+        calls
+          .slice(before)
+          .map((call) => call.method)
+          .filter((method) => method !== "settings.profiles.get"),
+      ).toEqual(["integration.list", ...(draft ? [] : ["pane.send_input"])]);
       if (!draft)
         expect(calls[calls.length - 1]?.params).toEqual({
           pane_id: "pane-a",
@@ -1841,20 +1853,15 @@ async function registerDomTests() {
     expectInputBlocked();
   });
 
-  test("empty workspace keeps both navigation entries available", async () => {
+  test("an empty workspace has no tabs button, its menu stays", async () => {
     await mount();
     await act(async () => {
       state.panes = [];
       render();
     });
-    const tabs = container.querySelector<HTMLButtonElement>(
-      ".mobile-appbar-tabs",
-    )!;
-    expect(tabs.disabled).toBe(false);
-    expect(tabs.querySelector(".mobile-appbar-count")?.textContent).toBe("0");
+    // Nothing to switch to: New tab is in the menu.
+    expect(container.querySelector(".mobile-appbar-tabs")).toBeNull();
     expect(container.querySelector(".terminal-mobile-input-bar")).toBeNull();
-    await click(".mobile-appbar-tabs");
-    expect(tabsOpen).toBe(true);
     await click(".mobile-appbar-more");
     expect(tabsOpen).toBe(false);
     expect(moreOpen).toBe(true);

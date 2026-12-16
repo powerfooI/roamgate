@@ -1,0 +1,33 @@
+{
+  "method": "bridge.assistant.mentions",
+  "family": "bridge.assistant",
+  "scope": "bridge",
+  "handler": "server/src/index.ts",
+  "params": {
+    "type": "object",
+    "properties": {
+      "scope": {
+        "type": "array",
+        "items": {
+          "$ref": "../../schemas/shared/assistant.schema.json#/$defs/AssistantWorkspaceRef"
+        }
+      }
+    }
+  },
+  "reply": {
+    "$ref": "../../schemas/shared/assistant.schema.json#/$defs/AssistantMentionCatalog"
+  },
+  "status": "typed",
+  "error": {
+    "type": "object",
+    "required": ["message"],
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "code": {
+        "type": "string"
+      }
+    }
+  }
+}

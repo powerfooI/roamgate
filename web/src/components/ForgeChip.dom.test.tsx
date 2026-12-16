@@ -1,22 +1,15 @@
+import { inIsolatedChild } from "../testIsolated";
 import { expect, test } from "bun:test";
 import * as React from "react";
 
-if (process.env.ROAMGATE_FORGE_CHIP_DOM_TEST !== "1") {
-  test("merge request chips in an isolated browser runtime", async () => {
-    const child = Bun.spawn([process.execPath, "test", import.meta.path], {
-      env: { ...process.env, ROAMGATE_FORGE_CHIP_DOM_TEST: "1" },
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    const [stdout, stderr, code] = await Promise.all([
-      new Response(child.stdout).text(),
-      new Response(child.stderr).text(),
-      child.exited,
-    ]);
-    if (code !== 0) throw new Error(`${stdout}\n${stderr}`);
-    expect(code).toBe(0);
-  }, 30_000);
-} else {
+if (
+  inIsolatedChild(
+    import.meta.path,
+    "merge request chips in an isolated browser runtime",
+    "ROAMGATE_FORGE_CHIP_DOM_TEST",
+    30_000,
+  )
+) {
   const { Window } = await import("happy-dom");
   const browser = new Window({ url: "http://localhost/" });
   for (const [key, value] of Object.entries({
@@ -45,9 +38,13 @@ if (process.env.ROAMGATE_FORGE_CHIP_DOM_TEST !== "1") {
   const { ForgeChatProvider } = await import("./ForgeChip");
   const { ForgeHeaderChips } = await import("./ForgeRequests");
   const { MarkdownPreview } = await import("./markdown");
-  const { UserText: UserMessageText } = await import("./AgentHistoryChat");
+  const { UserMessageText } = await import("./AgentHistoryChat");
   const { forgeStore } = await import("../forgeStore");
+  const { ForgeStreamingContext } = await import("../forgeSlots");
   const { createRoot } = await import("react-dom/client");
+  // The hover card's chunk, loaded ahead: a hover then shows it once its
+  // delay is over, however long compiling the module takes under load.
+  await import("./ForgeHoverCard");
   type ForgeStatus = import("../../../shared/forge").ForgeStatus;
   type ForgeRef = import("../../../shared/forge").ForgeRef;
 
@@ -96,7 +93,7 @@ if (process.env.ROAMGATE_FORGE_CHIP_DOM_TEST !== "1") {
     const container = document.createElement("div");
     document.body.append(container);
     const root = createRoot(container);
-    const chat = { client, workspaceId: "w1", defaultProject: project };
+    const chat = { client, path: "/repo", defaultProject: project };
     const render = (node: React.ReactNode) =>
       React.act(async () => {
         root.render(<ForgeChatProvider chat={chat}>{node}</ForgeChatProvider>);
@@ -156,7 +153,7 @@ if (process.env.ROAMGATE_FORGE_CHIP_DOM_TEST !== "1") {
       expect(chip.querySelector(".forge-pipeline.is-running")).not.toBeNull();
       expect(chip.textContent).toContain("2");
       expect(chip.querySelector(".is-threads")?.textContent).toBe("3");
-      // Hovering shows more.
+      // Hovering shows more, and the way into the review.
       await React.act(async () => {
         chip.dispatchEvent(
           new window.MouseEvent("mouseover", { bubbles: true }),
@@ -170,6 +167,9 @@ if (process.env.ROAMGATE_FORGE_CHIP_DOM_TEST !== "1") {
         "Title of 42",
       );
       expect(card?.textContent).toContain("work → main");
+      expect(
+        [...(card?.querySelectorAll("button") ?? [])].map((b) => b.textContent),
+      ).toEqual(["Review in Roamgate", " Refresh"]);
       expect(
         [...(card?.querySelectorAll("a") ?? [])].map((a) =>
           a.getAttribute("href"),
@@ -187,7 +187,61 @@ if (process.env.ROAMGATE_FORGE_CHIP_DOM_TEST !== "1") {
     }
   });
 
-  test("a message keeps its chips as it grows", async () => {
+  test("switching away and back shows the known chips at once, without asking again", async () => {
+    const { root, container, render, chips, calls } = setup((ref) =>
+      ready(ref),
+    );
+    try {
+      const view = <MarkdownPreview text="Opened !42 and !43." breaks />;
+      await render(view);
+      expect(calls).toHaveLength(2);
+      // Another workspace is shown, then this one again.
+      await render(<p>elsewhere</p>);
+      expect(chips()).toEqual([]);
+      await render(view);
+      // In the first render, before any answer could come: no spinner.
+      expect(chips().map((chip) => chip.state)).toEqual(["open", "open"]);
+      expect(container.querySelector(".forge-chip-loading")).toBeNull();
+      expect(calls).toHaveLength(2);
+    } finally {
+      await React.act(async () => root.unmount());
+    }
+  });
+
+  test("an answer another device caused the server to read is shown, marked stale until then", async () => {
+    const { root, container, render, chips } = setup((ref) => ({
+      ...ready(ref),
+      stale: true,
+      fetchedAt: new Date().toISOString(),
+    }));
+    try {
+      await render(<MarkdownPreview text="Opened !42." breaks />);
+      const chip = () => container.querySelector(".forge-chip")!;
+      expect(chip().classList.contains("is-stale")).toBe(true);
+      expect(chip().querySelector("a")?.getAttribute("title")).toContain(
+        "refreshing",
+      );
+      await React.act(async () => {
+        forgeStore.applyPush(
+          ready(
+            {
+              provider: "gitlab",
+              host: "gitlab.example",
+              project: "gst/gstreamer",
+              number: 42,
+            },
+            { state: "merged", pipeline: null },
+          ),
+        );
+      });
+      expect(chips()[0]?.state).toBe("merged");
+      expect(chip().classList.contains("is-stale")).toBe(false);
+    } finally {
+      await React.act(async () => root.unmount());
+    }
+  });
+
+  test("a streamed message keeps its chips as it grows", async () => {
     const { root, container, render, calls } = setup((ref) => ready(ref));
     const message = [
       "Two requests, !562 and !566, are up.",
@@ -216,13 +270,14 @@ if (process.env.ROAMGATE_FORGE_CHIP_DOM_TEST !== "1") {
     try {
       const seen = new Map<string, Element>();
       let loadingAfterAnswer = 0;
-      // Drawn again a line longer each time.
-      const lines = message.split("\n");
-      for (let end = 1; end <= lines.length; end++) {
+      // Streamed in pieces, as a live turn's text grows.
+      for (let end = 40; end < message.length + 40; end += 23) {
         await render(
-          <MarkdownPreview text={lines.slice(0, end).join("\n")} breaks />,
+          <ForgeStreamingContext.Provider value>
+            <MarkdownPreview text={message.slice(0, end)} breaks />
+          </ForgeStreamingContext.Provider>,
         );
-        if (end === 1)
+        if (end === 40)
           observer.observe(container, { childList: true, subtree: true });
         for (const chip of container.querySelectorAll(".forge-chip")) {
           const key = `${chip.getAttribute("data-forge-ref")} ${[
@@ -243,8 +298,25 @@ if (process.env.ROAMGATE_FORGE_CHIP_DOM_TEST !== "1") {
       expect(removed).toEqual([]);
       expect(loadingAfterAnswer).toBe(0);
       expect(container.querySelectorAll(".forge-chip").length).toBe(7);
-      // Each request asked once, however often the text grew.
+      // Each request asked once, however often the text grew, and never
+      // a number cut short (`!56` of `!562`).
       expect(calls.map((ref) => ref.number).sort()).toEqual([562, 566, 571, 7]);
+      // A streamed message's last reference waits until it is whole.
+      await render(
+        <ForgeStreamingContext.Provider value>
+          <MarkdownPreview text="Merged !57" breaks />
+        </ForgeStreamingContext.Provider>,
+      );
+      expect(container.querySelectorAll(".forge-chip").length).toBe(0);
+      await render(
+        <ForgeStreamingContext.Provider value>
+          <MarkdownPreview text="Merged !571 and" breaks />
+        </ForgeStreamingContext.Provider>,
+      );
+      expect(container.querySelectorAll(".forge-chip").length).toBe(1);
+      await render(<MarkdownPreview text="Merged !566" breaks />);
+      expect(container.querySelectorAll(".forge-chip").length).toBe(1);
+      expect(calls.some((ref) => ref.number === 57)).toBe(false);
     } finally {
       observer.disconnect();
       await React.act(async () => root.unmount());
@@ -261,7 +333,7 @@ if (process.env.ROAMGATE_FORGE_CHIP_DOM_TEST !== "1") {
             fetchedAt: "",
           }
         : ref.number === 2
-          ? { ref, state: "not_found", fetchedAt: "" }
+          ? { ref, state: "security", fetchedAt: "" }
           : ready(ref, { state: "merged", pipeline: null }),
     );
     try {
@@ -277,7 +349,7 @@ if (process.env.ROAMGATE_FORGE_CHIP_DOM_TEST !== "1") {
         },
         {
           ref: "!2",
-          state: "not found",
+          state: "security: open it on the forge",
           href: null,
         },
         {

@@ -1,0 +1,23 @@
+{
+  "method": "forward.list",
+  "family": "forward",
+  "scope": "connection",
+  "handler": "server/src/bridge/forward-rpc.ts",
+  "params": {
+    "type": "object"
+  },
+  "reply": {
+    "type": "object",
+    "required": ["forwards"],
+    "properties": {
+      "forwards": {
+        "type": "array",
+        "items": {
+          "$ref": "../../schemas/server.schema.json#/$defs/ForwardWire"
+        }
+      }
+    },
+    "additionalProperties": false
+  },
+  "status": "typed"
+}

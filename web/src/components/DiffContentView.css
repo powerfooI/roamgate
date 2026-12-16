@@ -24,6 +24,75 @@
   background: var(--diff-bg);
 }
 
+/*
+ * The diff's reading column (tokens.css): its files, their heads, gap rows
+ * and threads, and the review's blocks above and below them, at most a code
+ * width wide and centred, unless full width diffs are on (:set wide, the
+ * review's view menu). A view narrower than the column looks as it would
+ * without it. The width is in the code font's ch: the view takes that font
+ * to measure it (--diff-char, a length every part inherits as such), and
+ * gives its parts back the interface's text, at the size it had.
+ */
+@property --diff-char {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
+@property --diff-ui-font-size {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 15px;
+}
+
+:where(:has(> .diff-content-view)) {
+  --diff-ui-font-size: 1em;
+}
+
+.diff-content-view {
+  --diffs-font-family: var(--diff-code-font);
+  --diffs-font-size: var(--diff-code-font-size);
+  --diff-char: 1ch;
+  --diff-column: calc(
+    (var(--diff-unified-columns) + var(--diff-gutter-columns)) *
+    var(--diff-char)
+  );
+  font-family: var(--diff-code-font);
+  font-size: var(--diff-code-font-size);
+}
+
+.diff-content-view[data-diff-style="split"] {
+  --diff-column: calc(
+    2 *
+    (var(--diff-split-columns) + var(--diff-gutter-columns)) *
+    var(--diff-char)
+  );
+}
+
+.diff-content-view[data-wide-diffs] {
+  --diff-column: 100%;
+}
+
+:where(.diff-content-view > *) {
+  font-family: var(--ui-font);
+  font-size: var(--diff-ui-font-size);
+}
+
+.diff-content-view .diff-file-section {
+  max-width: var(--diff-column);
+  margin-inline: auto;
+}
+
+.diff-content-view .diff-review-overall,
+.diff-content-view .diff-review-general,
+.diff-content-view .diff-other-files {
+  padding-inline: calc(max(0px, (100% - var(--diff-column)) / 2) + 12px);
+}
+
+.diff-content-view .diff-forge {
+  padding-inline: max(0px, (100% - var(--diff-column)) / 2);
+}
+
 .diff-content-head {
   flex: 0 0 auto;
   display: flex;
@@ -172,6 +241,31 @@
   color: var(--warning-text);
 }
 
+/* A comment written here: its thread, as the Files preview draws one. */
+.diff-review-thread {
+  max-width: min(640px, 100%);
+  padding: 4px 8px;
+  font-family: var(--sans-font);
+  white-space: normal;
+}
+
+.diff-threads-chip {
+  font: inherit;
+  font-size: 12px;
+}
+
+.diff-threads {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 5;
+  width: min(340px, 90%);
+  overflow: auto;
+  border-left: 1px solid var(--viewer-border);
+  background: var(--diff-bg);
+}
+
 .diff-raw-patch {
   max-width: 100%;
   max-height: 60vh;
@@ -306,4 +400,939 @@
 /* Keep the head on one line: bare "N/M" counter, no "changes" suffix. */
 .diff-content-view.is-mobile .diff-hunk-navigation span {
   min-width: 0;
+}
+
+/* The review cursor's search and Visual line status, at the bottom. */
+.diff-cursor-status {
+  flex: none;
+  padding: 3px 10px;
+  border-top: 1px solid var(--viewer-border);
+  background: var(--viewer-header-bg);
+  color: var(--muted);
+  font:
+    12px / 1.5 ui-monospace,
+    "SF Mono",
+    Menlo,
+    monospace;
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.diff-cursor-status mark {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.diff-cursor-label {
+  color: var(--text);
+}
+
+.diff-file-section.is-cursor-search-hit .diff-file-section-title strong {
+  background: var(--accent-soft);
+  border-radius: 3px;
+}
+
+/* The review's comment editor, under the line it comments. */
+.diff-review-composer {
+  max-width: min(640px, 100%);
+  margin: 4px 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--rv-border);
+  border-left: 3px solid var(--rv-accent);
+  border-radius: 6px;
+  background: var(--rv-surface, transparent);
+  font-family: var(--sans-font);
+  font-size: 13px;
+  white-space: normal;
+}
+
+/* The editor's box as the classic review drew it: the panel's background,
+   its Vim bar a step lighter. */
+.diff-review-composer.chat-review,
+.diff-review-reply {
+  --rv-surface: var(--shell-panel);
+  --rv-surface-2: var(--panel-2);
+  --rv-border: var(--shell-border);
+}
+
+.diff-review-composer .rc-editor,
+.diff-review-reply .rc-editor {
+  min-width: 0;
+  min-height: 64px;
+}
+
+/* A reply or a rewrite in a thread: the review's editor, in the card. */
+.diff-review-reply {
+  margin: 4px 0 0;
+  font-family: var(--sans-font);
+  font-size: 13px;
+  white-space: normal;
+}
+
+/* The review's bar under a message of a thread in Changes (ReviewCard.css),
+   wrapping, right under the message unless a forge discussion's. */
+.diff-review-thread .rc-bar {
+  flex-wrap: wrap;
+}
+
+.diff-review-thread .rc-bar:not(.mrt *) {
+  margin-top: 0;
+}
+
+.diff-review-thread .rc-kind.rc-failed {
+  color: var(--rv-danger, #c0392b);
+}
+
+.diff-review-thread .rc-bar .btn {
+  padding: 1px 6px;
+  border: 1px solid var(--rv-border);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--rv-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.diff-review-thread .is-pending .chat-thread-body {
+  opacity: 0.7;
+}
+
+/* The view button that shows or hides every comment (t, :comments). */
+.diff-comments-toggle {
+  display: inline-flex;
+  gap: 3px;
+  align-items: center;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--rv-muted, inherit);
+  cursor: pointer;
+}
+
+.diff-comments-toggle.is-active {
+  color: var(--rv-accent, inherit);
+}
+
+.diff-comments-toggle .rv-badge {
+  font-size: 10px;
+}
+
+.changes-review-status {
+  overflow: hidden;
+  color: var(--rv-faint);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.diff-review-composer-bar {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-top: 4px;
+  color: var(--rv-faint);
+  font-size: 11px;
+}
+
+.diff-review-composer-bar .spacer {
+  flex: 1;
+}
+
+.diff-review-composer-bar .btn {
+  padding: 2px 8px;
+  border: 1px solid var(--rv-border);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--rv-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+/* The review's agent group in Changes. */
+.diff-agent-bar {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 4px;
+  align-items: center;
+  font-size: 12px;
+}
+
+.diff-agent-name {
+  display: inline-flex;
+  gap: 6px;
+  align-items: baseline;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.diff-agent-name .rv-menu-button {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  border-color: transparent;
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* The menu's entries keep the menu's own look, not the bar's buttons'. */
+.diff-agent-bar .rv-menu button {
+  padding: 6px 8px;
+  border: none;
+  border-radius: 5px;
+  color: var(--rv-text, var(--text));
+  font-size: 13px;
+}
+
+.diff-agent-mode {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.diff-agent-bar button {
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.diff-agent-bar button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.diff-agent-bar button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.diff-agent-status {
+  flex: 1 1 100%;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.diff-agent-overall {
+  flex: 1 1 100%;
+  max-width: 640px;
+}
+
+.diff-review-general {
+  display: grid;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+/* In Changes: its threads a column of their width, centred in the diff's,
+   their title over them. */
+.diff-content-view .diff-review-general-part {
+  width: min(640px, 100%);
+  margin-inline: auto;
+}
+
+.diff-review-general-part h3 {
+  margin: 0 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+/* The review's files with no change, under the changed files. */
+.diff-other-files-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.diff-other-files {
+  display: grid;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+}
+
+.diff-other-files h3 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.diff-other-file {
+  display: grid;
+  gap: 6px;
+}
+
+.diff-other-file-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.diff-other-file-name {
+  overflow: hidden;
+  font-family: var(--font-mono, monospace);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.diff-other-file-note,
+.diff-other-file-line {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.diff-other-file-tick,
+.diff-other-file-open {
+  margin-left: auto;
+  padding: 1px 8px;
+  font-size: 11px;
+}
+
+.diff-other-file-open {
+  margin-left: 0;
+}
+
+.diff-other-file-tick.is-reviewed {
+  color: var(--git-added, #3fb950);
+}
+
+/* The review in Changes (its Vim cursor on): slim chrome, the diff first. */
+:is(.diff-content-view, .diff-head-slot)[data-review-cursor]:not(.is-mobile)
+  .diff-content-head {
+  min-height: 0;
+  flex-wrap: nowrap;
+  gap: 6px;
+  padding: 2px 8px;
+}
+
+:is(.diff-content-view, .diff-head-slot)[data-review-cursor]:not(.is-mobile)
+  .diff-content-head
+  :is(button, input, select) {
+  min-height: 22px;
+  height: 22px;
+  padding-block: 0;
+  font-size: 11px;
+}
+
+/* On a touch screen, Review only's way back and way out stay touch targets. */
+@media (pointer: coarse) {
+  :is(.diff-content-view, .diff-head-slot)[data-review-cursor]:not(.is-mobile)
+    .diff-content-head
+    .diff-review-only-exit {
+    height: auto;
+    min-width: 40px;
+    min-height: 40px;
+    font-size: 14px;
+  }
+}
+
+:is(.diff-content-view, .diff-head-slot)[data-review-cursor]:not(.is-mobile)
+  .diff-content-title
+  strong {
+  font-size: 12px;
+}
+
+.diff-content-view[data-review-cursor] .diff-file-section-head {
+  min-height: 0;
+  padding: 1px 8px;
+}
+
+.diff-content-view[data-review-cursor] .diff-file-collapse {
+  width: 20px;
+  height: 20px;
+}
+
+.diff-content-view[data-review-cursor] .diff-file-open {
+  min-height: 20px;
+  padding: 0 4px;
+}
+
+.diff-content-view[data-review-cursor] .diff-file-open span {
+  display: none;
+}
+
+/* What is shown stays readable: the find box gives way first. */
+:is(.diff-content-view, .diff-head-slot)[data-review-cursor]:not(.is-mobile)
+  .diff-content-title {
+  flex: 1 1 14em;
+  min-width: 10em;
+}
+
+:is(.diff-content-view, .diff-head-slot)[data-review-cursor]:not(.is-mobile)
+  .diff-content-actions {
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+}
+
+:is(.diff-content-view, .diff-head-slot)[data-review-cursor]:not(.is-mobile)
+  .diff-search-controls {
+  flex: 0 1 10em;
+}
+
+:is(.diff-content-view, .diff-head-slot)[data-review-cursor]:not(.is-mobile)
+  .diff-search {
+  flex-basis: 7em;
+  min-width: 4em;
+  height: 22px;
+}
+
+/* The review in Changes: reviewed files folded to their header, and the
+   count of files reviewed beside the comments chip. */
+.diff-file-section-meta.diff-file-reviewed {
+  color: var(--success-text);
+}
+
+.diff-file-show-reviewed {
+  flex: 0 0 auto;
+  min-height: 24px;
+  padding: 0 9px;
+  border-radius: 8px;
+  background: var(--viewer-content-bg);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.diff-file-show-reviewed:hover {
+  background: var(--accent-soft);
+  color: var(--text-strong);
+}
+
+/* A button: the next chunk not reviewed (gu). */
+.diff-reviewed-count {
+  flex: 0 0 auto;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.diff-reviewed-count:hover {
+  background: var(--accent-soft);
+  color: var(--text-strong);
+}
+
+/* A file head's touch controls: close the lines opened around its
+   changes, mark it reviewed (v). */
+.diff-file-head-actions {
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 4px;
+  align-items: center;
+}
+
+.diff-file-head-actions button {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  min-height: 22px;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: var(--viewer-content-bg);
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.diff-file-head-actions button:hover {
+  background: var(--accent-soft);
+  color: var(--text-strong);
+}
+
+.diff-file-reviewed-toggle.is-reviewed {
+  color: var(--success-text);
+}
+
+/* Desktop's v says it: the word only where touch needs it. */
+:is(.diff-content-view, .diff-head-slot)[data-review-cursor]:not(.is-mobile)
+  .diff-file-reviewed-word {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .diff-file-head-actions button {
+    min-height: 32px;
+    padding: 0 10px;
+  }
+
+  :is(.diff-content-view, .diff-head-slot)[data-review-cursor]:not(.is-mobile)
+    .diff-file-reviewed-word {
+    display: inline;
+  }
+}
+
+/* A touch screen's Reviewed under each chunk (r), on the right. */
+.diff-chunk-review {
+  display: flex;
+  justify-content: flex-end;
+  padding: 2px 8px;
+}
+
+.diff-chunk-review button {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.diff-chunk-review.is-reviewed button {
+  border-color: transparent;
+  color: var(--success-text);
+}
+
+/* The review in Changes: the overall comment above the diff, its button in
+   the head, a file's comments at its head, and a hidden gap's controls. */
+.diff-review-overall,
+.diff-file-threads {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.diff-overall-toggle {
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.diff-gap {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 2px 8px;
+  border-top: 1px dashed var(--border);
+  border-bottom: 1px dashed var(--border);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* Side by side, a gap's row is drawn from the old side (its annotation
+   there) across both sides, as one row: as wide as the diff (its surface,
+   the query container, C), from its left edge. Margins, not a width: the
+   row then does not widen the old side's column. With the old side's
+   content W and its numbers about half of C - 2W, the left margin is
+   W - C/2 and the right one -C/2. Pierre's own CSS (DiffSurface) puts the
+   old side's annotations above the numbers and the new side's empty row. */
+.diff-content-view[data-review-cursor] .pierre-diff-surface {
+  container-type: inline-size;
+}
+
+[slot^="annotation-deletions"] > .diff-gap {
+  margin-right: calc(-50cqw);
+  margin-left: calc(100% - 50cqw);
+  background: var(--diff-bg);
+}
+
+/* A commit's message, drawn once (one column), centered at a readable
+   width. */
+.diff-file-section.is-commit-message .pierre-diff-surface {
+  max-width: min(100%, 88ch);
+  margin-inline: auto;
+}
+
+.diff-gap button {
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+/* The review's head is one row: the commit bar, the agent's chip, the view
+   menu and an expanding find join the scope; what does not fit shrinks or
+   goes to tooltips, never to a second row. What still does not fit is
+   reached by scrolling the row sideways (a swipe, Shift+wheel), without a
+   scrollbar. */
+:is(.diff-content-view, .diff-head-slot):not(.is-mobile)
+  .diff-content-head.is-review {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+:is(.diff-content-view, .diff-head-slot):not(.is-mobile)
+  .diff-content-head.is-review::-webkit-scrollbar {
+  display: none;
+}
+
+/* The head's start: the changed files hidden or shown, Review only. */
+.diff-frame-buttons {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  align-items: center;
+}
+
+.diff-frame-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 4px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--rv-muted, var(--muted));
+  cursor: pointer;
+}
+
+.diff-frame-button:hover {
+  background: var(--accent-soft);
+  color: var(--text-strong);
+}
+
+.diff-frame-button[aria-pressed="true"] {
+  color: var(--rv-accent, var(--accent));
+}
+
+@media (pointer: coarse) {
+  .diff-frame-button {
+    min-width: 32px;
+  }
+}
+
+.diff-content-head.is-review > * {
+  flex-shrink: 0;
+}
+
+:is(.diff-content-view, .diff-head-slot)[data-review-cursor]:not(.is-mobile)
+  .diff-content-head.is-review
+  .diff-content-title {
+  flex: 0 1 auto;
+  min-width: 6em;
+  overflow: hidden;
+}
+
+.diff-content-head.is-review .changes-review-status {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 18em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The agent at work: kept readable while the row's other words shrink. */
+.diff-content-head.is-review .changes-review-status.is-working {
+  flex-shrink: 0.2;
+  min-width: min(12em, 30%);
+}
+
+/* The commit bar: "1/3 38d19192 ▾" with < >, its subject in the tooltip. */
+.diff-content-head.is-review .diff-review-views {
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+  padding: 0;
+  border: 0;
+  background: none;
+  min-width: 0;
+}
+
+.diff-content-head.is-review .diff-commit-bar {
+  flex: 0 0 auto;
+}
+
+.diff-content-head.is-review :is(.diff-commit-subject, .diff-commit-history) {
+  display: none;
+}
+
+.diff-content-head.is-review .diff-review-views-status,
+.diff-content-head.is-review .diff-review-changed {
+  min-width: 0;
+  max-width: 22em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.diff-content-head.is-review .diff-agent-bar {
+  flex: 0 0 auto;
+}
+
+.diff-content-head.is-review .diff-agent-name .rv-badge {
+  margin-left: 4px;
+}
+
+/* Find: an icon until it is used. */
+:is(.diff-content-view, .diff-head-slot)[data-review-cursor]:not(.is-mobile)
+  .diff-content-head.is-review
+  .diff-search-controls {
+  flex: 0 0 auto;
+}
+
+.diff-content-head.is-review
+  .diff-search-controls:not(:focus-within, .has-query)
+  :is(.diff-search-count, .diff-search-button) {
+  display: none;
+}
+
+.diff-content-head.is-review
+  .diff-search-controls:not(:focus-within, .has-query)
+  .diff-search {
+  flex-basis: auto;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.diff-content-head.is-review
+  .diff-search-controls:not(:focus-within, .has-query)
+  .diff-search
+  input {
+  width: 0;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* Local / GitLab: the More menu and gm switch it; the head only says
+   GitLab, as a chip, while the merge request's mode is on. */
+.diff-content-head.is-review .rv-mode-switch {
+  display: none;
+}
+
+.diff-content-head.is-review .rv-mode-switch:has(> button:last-child.on) {
+  display: inline-flex;
+}
+
+.diff-content-head.is-review .rv-mode-switch > button:not(.on) {
+  display: none;
+}
+
+.diff-content-head.is-review {
+  container-type: inline-size;
+  container-name: review-head;
+}
+
+.diff-content-head.is-review .diff-review-views {
+  flex: 0 0 auto;
+}
+
+/* A narrow head keeps the numbers and drops the words (titles say them). */
+@container review-head (max-width: 760px) {
+  .diff-head-word,
+  .changes-scope-facts,
+  .changes-scope-hint {
+    display: none;
+  }
+}
+
+/* Narrower still: the scope's name gives way before any control. */
+@container review-head (max-width: 640px) {
+  :is(.diff-content-view, .diff-head-slot)[data-review-cursor]:not(.is-mobile)
+    .diff-content-head.is-review
+    .diff-content-title {
+    min-width: 3em;
+  }
+  .diff-content-head.is-review .changes-request-chip {
+    max-width: 8em;
+  }
+}
+
+/* The more-lines row between hunks (context expansion). */
+.rd-expand {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 2px 8px;
+  border-top: 1px dashed var(--rv-border);
+  border-bottom: 1px dashed var(--rv-border);
+  background: var(--rv-surface-2);
+  font-size: 12px;
+}
+
+.rd-expand .btn {
+  padding: 1px 8px;
+  font-size: 12px;
+}
+
+/*
+ * A phone's (or a narrow inspector's) review head: the review on its own
+ * line, its controls under it, Back first, wrapping onto a second row
+ * rather than past the screen's edge.
+ */
+.diff-content-view.is-mobile .diff-content-head.is-review {
+  flex-wrap: wrap;
+  row-gap: 2px;
+  column-gap: 6px;
+  padding: 4px 8px;
+}
+
+.diff-content-view.is-mobile
+  .diff-content-head.is-review
+  > .diff-content-title {
+  flex: 1 0 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.diff-review-row {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  row-gap: 2px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.diff-review-row > * {
+  flex: none;
+}
+
+/* What the row has no room for: the commit's < > (its picker steps, and
+   < > keep stepping), the agent's mode (its chip's tooltip and menu say
+   it), the Local / GitLab chip (the More menu switches it, the review's
+   line names the merge request) and the status line (read out). */
+.diff-content-view.is-mobile
+  .diff-review-row
+  :is(.diff-commit-step, .diff-agent-mode),
+.diff-content-view.is-mobile .diff-content-head.is-review div.rv-mode-switch {
+  display: none;
+}
+
+.diff-content-view.is-mobile .diff-review-row .changes-review-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.diff-content-view.is-mobile .diff-review-row .diff-commit-name {
+  min-height: 28px;
+}
+
+/* The commit bar is never wider than the screen: "The code changed" and a
+   status go under the commit when they do not fit beside it, their words
+   wrapped, Reload and Retry in reach. */
+.diff-content-view.is-mobile .diff-review-row > .diff-review-views,
+.diff-content-view.is-mobile > .diff-review-views {
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  row-gap: 2px;
+  max-width: 100%;
+}
+
+.diff-content-view.is-mobile > .diff-review-views .diff-commit-bar {
+  width: 100%;
+}
+
+.diff-content-view.is-mobile > .diff-review-views .diff-commit-step {
+  width: 28px;
+  height: 28px;
+}
+
+.diff-content-view.is-mobile > .diff-review-views .diff-commit-name {
+  flex: 1 1 auto;
+  min-height: 28px;
+  justify-content: center;
+}
+
+.diff-content-view.is-mobile
+  :is(.diff-review-row, .diff-review-views)
+  :is(.diff-review-changed, .diff-review-views-status) {
+  max-width: 100%;
+  white-space: normal;
+}
+
+.diff-content-view.is-mobile .diff-review-row .diff-overall-toggle {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 6px;
+}
+
+/* Tighter controls, for the row to fit a phone's width. */
+.diff-content-view.is-mobile .diff-review-row {
+  gap: 4px;
+}
+
+.diff-content-view.is-mobile
+  .diff-review-row
+  :is(.rv-menu-button, .diff-commit-name) {
+  padding-inline: 5px;
+}
+
+.diff-content-view.is-mobile
+  .diff-review-row
+  .diff-view-menu
+  .lucide-chevron-down {
+  display: none;
+}
+
+/* The agent says it works on a thread (review_working): on its card, and
+   a mark by the agent's chip. */
+.review-working {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 6px;
+  padding: 4px 8px;
+  border-radius: 5px;
+  background: var(--rv-accent-soft, var(--accent-soft));
+  color: var(--rv-text, var(--text));
+  font-size: 12px;
+}
+
+.review-working-mark {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  flex: 0 0 auto;
+  border: 2px solid var(--rv-border, var(--border));
+  border-top-color: var(--rv-accent, var(--accent));
+  border-radius: 50%;
+  animation: row-spinner 0.8s linear infinite;
+}
+
+.changes-review-status .review-working-mark {
+  margin-right: 5px;
+  vertical-align: -1px;
+}
+
+.changes-review-status.is-working {
+  color: var(--rv-text, var(--text));
+}
+
+.review-working-time {
+  margin-left: auto;
+  color: var(--rv-faint, var(--muted));
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .review-working-mark {
+    animation: none;
+    border-color: var(--rv-accent, var(--accent));
+  }
 }

@@ -1,0 +1,53 @@
+{
+  "method": "git.refs",
+  "family": "git",
+  "scope": "connection",
+  "handler": "server/src/index.ts",
+  "params": {
+    "type": "object",
+    "properties": {
+      "workspace_id": {
+        "type": "string"
+      }
+    },
+    "required": ["workspace_id"]
+  },
+  "reply": {
+    "type": "object",
+    "properties": {
+      "base": {
+        "type": "string"
+      },
+      "current": {
+        "type": "string"
+      },
+      "near": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "refs": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "date": {
+              "type": "number"
+            },
+            "name": {
+              "type": "string"
+            },
+            "worktree": {
+              "type": "string"
+            }
+          },
+          "required": ["date", "name"]
+        }
+      }
+    },
+    "required": ["base", "current", "near", "refs"]
+  },
+  "status": "typed",
+  "x-typed-from": "parity recordings"
+}

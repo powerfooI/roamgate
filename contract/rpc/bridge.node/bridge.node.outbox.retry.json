@@ -1,0 +1,107 @@
+{
+  "method": "bridge.node.outbox.retry",
+  "family": "bridge.node",
+  "scope": "bridge",
+  "handler": "crates/roamgate/src/node/offline.rs",
+  "params": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "force": {
+        "type": "boolean"
+      }
+    },
+    "required": ["id"],
+    "additionalProperties": false
+  },
+  "reply": {
+    "type": "object",
+    "properties": {
+      "entry": {
+        "oneOf": [
+          {
+            "type": "null"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "seq": {
+                "type": "integer"
+              },
+              "method": {
+                "type": "string"
+              },
+              "connection_id": {
+                "type": "string"
+              },
+              "params": {
+                "type": "object"
+              },
+              "base": {},
+              "target": {
+                "type": "string"
+              },
+              "work_item": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "state": {
+                "enum": ["queued", "conflict", "failed"]
+              },
+              "error": {
+                "type": "string"
+              },
+              "force": {
+                "type": "boolean"
+              },
+              "attempts": {
+                "type": "integer"
+              },
+              "created_at": {
+                "type": "integer"
+              },
+              "updated_at": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "seq",
+              "method",
+              "params",
+              "base",
+              "label",
+              "state",
+              "attempts",
+              "created_at",
+              "updated_at"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      }
+    },
+    "required": ["entry"],
+    "additionalProperties": false
+  },
+  "error": {
+    "type": "object",
+    "required": ["message"],
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "code": {
+        "type": "string"
+      }
+    }
+  },
+  "status": "typed"
+}

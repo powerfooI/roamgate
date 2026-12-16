@@ -1,8 +1,19 @@
 import type { PointerEvent } from "react";
 
+/** The Message box's Vim editor takes the keys in its content. */
+function typingField(box: HTMLElement | null | undefined) {
+  if (!box?.classList.contains("terminal-composer-vim")) return box ?? null;
+  return box.querySelector<HTMLElement>(".cm-content") ?? box;
+}
+
 export function activeTerminalInput(root: ParentNode): HTMLElement | null {
-  const shell = root.querySelector<HTMLElement>(
-    ".pane-layout-cell.is-active .terminal-shell, .workspace-terminal-surface > .terminal-shell",
+  // A shown overlay tab takes the keyboard; a hidden one never does.
+  const scope =
+    root.querySelector<HTMLElement>(".overlay-tab[data-open]") ??
+    root.querySelector<HTMLElement>(".workspace-terminal-surface") ??
+    root;
+  const shell = scope.querySelector<HTMLElement>(
+    ".pane-layout-cell.is-active .terminal-shell, .workspace-terminal-surface > .terminal-shell, .overlay-tab-surface > .terminal-shell",
   );
   if (!shell) return null;
   const editor = shell.dataset.paneId
@@ -13,9 +24,11 @@ export function activeTerminalInput(root: ParentNode): HTMLElement | null {
       ).find((composer) => composer.dataset.paneId === shell.dataset.paneId)
     : undefined;
   return (
-    editor?.querySelector<HTMLElement>(".terminal-composer-input") ??
-    shell.querySelector<HTMLElement>(
-      ".terminal-composer-input:not([hidden])",
+    typingField(
+      editor?.querySelector<HTMLElement>(".terminal-composer-input") ??
+        shell.querySelector<HTMLElement>(
+          ".terminal-composer-input:not([hidden])",
+        ),
     ) ??
     // A pane shown as a chat takes keys in its message box.
     shell.querySelector<HTMLElement>(

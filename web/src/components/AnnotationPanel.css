@@ -78,7 +78,9 @@
 
 .annotation-panel-list {
   min-height: 0;
-  flex: 1 1 auto;
+  /* The comments to send, above the workspace's conversations. */
+  flex: 0 1 auto;
+  max-height: 55%;
   display: grid;
   align-content: start;
   gap: 8px;
@@ -87,13 +89,12 @@
 }
 
 .annotation-panel-empty {
-  min-height: 180px;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-direction: column;
   gap: 7px;
-  padding: 20px;
+  padding: 12px;
   color: var(--muted);
   text-align: center;
 }
@@ -181,6 +182,24 @@
   box-shadow: 0 0 0 2px var(--accent-soft);
 }
 
+/* A held comment in the comment editors' Vim editor (the one Vim keys setting),
+   dressed as the plain box. */
+.annotation-card-editor {
+  --rv-surface: var(--input-bg);
+  --rv-surface-2: var(--panel-2);
+  --rv-border: var(--viewer-border);
+  --rv-text: var(--text);
+  --rv-faint: color-mix(in srgb, var(--muted) 70%, transparent);
+  --rv-accent: var(--accent);
+  --rv-accent-soft: var(--accent-soft);
+  min-width: 0;
+  font-size: 12px;
+}
+
+.annotation-card-editor .cm-editor.cm-focused {
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
 .annotation-card-actions {
   display: flex;
   justify-content: flex-end;
@@ -216,6 +235,8 @@
 .annotation-delivery-actions {
   display: grid;
   grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 0.8fr);
   gap: 7px;
 }
 
@@ -264,4 +285,17 @@
 
   /* Keep the normal footer padding: the global input rail below this page
      already owns the bottom safe area. */
+}
+
+.annotation-conversations {
+  border-top: 1px solid var(--border, var(--shell-border));
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.annotation-conversations-list {
+  overflow: auto;
+  min-height: 0;
 }

@@ -1,0 +1,38 @@
+{
+  "method": "review.remove",
+  "family": "review",
+  "scope": "connection",
+  "handler": "server/src/review/rpc.ts",
+  "params": {
+    "type": "object",
+    "properties": {
+      "session_id": {
+        "type": "string"
+      }
+    },
+    "additionalProperties": false
+  },
+  "reply": {
+    "type": "object",
+    "properties": {
+      "removed": {
+        "type": "string"
+      }
+    },
+    "required": ["removed"],
+    "additionalProperties": false
+  },
+  "status": "typed",
+  "error": {
+    "type": "object",
+    "required": ["message"],
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "code": {
+        "type": "string"
+      }
+    }
+  }
+}

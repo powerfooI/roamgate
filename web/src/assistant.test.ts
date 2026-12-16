@@ -6,9 +6,11 @@ import {
   type AssistantTaskDetail,
   isAssistantSnapshot,
 } from "../../shared/assistant";
-import { bridge, type ConnectionStatus } from "./api";
+import { diffState } from "../../shared/stateDelta";
+import { type AssistantDeltaPush, bridge, type ConnectionStatus } from "./api";
 import {
   __resetAssistantForTests,
+  askRanger,
   assistantActionExecuting,
   callAssistant,
   getAssistantTask,
@@ -453,6 +455,63 @@ test("socket recovery only fetches state and manual retry retains its request id
   await retry;
   expect(readAssistantState().draft).toBe("Next question");
   expect(readAssistantState().snapshot?.running).toBe(true);
+});
+
+test("a state read the bridge stamps sends the state again only when it changed", async () => {
+  const server = installBridge();
+  server.call.mockResolvedValue({ snapshot: snapshot(3), stamp: "s3" });
+  startAssistantClient();
+  await refreshAssistant();
+  expect(readAssistantState().snapshot?.revision).toBe(3);
+  const gets = () =>
+    server.call.mock.calls.filter(
+      ([method]) => method === "bridge.assistant.get",
+    );
+
+  server.call.mockResolvedValue({ unchanged: true, stamp: "s3" });
+  await refreshAssistant();
+  expect(gets().slice(-1)[0]?.[1]).toEqual({ since: "s3" });
+  expect(readAssistantState().snapshot?.revision).toBe(3);
+
+  server.call.mockResolvedValue({ snapshot: snapshot(4), stamp: "s4" });
+  await refreshAssistant();
+  expect(readAssistantState().snapshot?.revision).toBe(4);
+});
+
+test("pushed changes apply to the state held, and a missed one reads it whole once", async () => {
+  const server = installBridge();
+  let pushDelta: (push: AssistantDeltaPush) => void = () => {};
+  const deltaSpy = spyOn(bridge, "onAssistantDelta").mockImplementation(
+    (callback) => {
+      pushDelta = callback;
+      return () => {};
+    },
+  );
+  restores.push(() => deltaSpy.mockRestore());
+  server.call.mockResolvedValue({ snapshot: snapshot(3), stamp: "s3" });
+  startAssistantClient();
+  await refreshAssistant();
+  const base = snapshot(3) as unknown as Record<string, unknown>;
+  const next = { ...snapshot(4), running: true } as unknown as Record<
+    string,
+    unknown
+  >;
+  pushDelta({ state_delta: diffState(base, next), base: "s3", stamp: "s4" });
+  expect(readAssistantState().snapshot?.revision).toBe(4);
+  expect(readAssistantState().snapshot?.running).toBe(true);
+
+  // A change against a state this page does not hold: one whole read.
+  const gets = () =>
+    server.call.mock.calls.filter(
+      ([method]) => method === "bridge.assistant.get",
+    ).length;
+  const before = gets();
+  server.call.mockResolvedValue({ snapshot: snapshot(6), stamp: "s6" });
+  pushDelta({ state_delta: diffState(next, base), base: "s5", stamp: "s6" });
+  pushDelta({ state_delta: diffState(next, base), base: "s5", stamp: "s6" });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(gets()).toBe(before + 1);
+  expect(readAssistantState().snapshot?.revision).toBe(6);
 });
 
 test("old bridges make no assistant requests and malformed state is surfaced", async () => {
@@ -1079,4 +1138,94 @@ test("after a reload, a reply to a question sent before it does not move the bro
   } finally {
     stop();
   }
+});
+
+function message(
+  id: string,
+  role: "user" | "assistant",
+  text: string,
+  extra: Record<string, unknown> = {},
+) {
+  return {
+    id,
+    role,
+    text,
+    sent_at: "2026-10-27T00:00:00Z",
+    tools: [],
+    sources: [],
+    ...extra,
+  };
+}
+
+test("a question asked aloud is sent like a typed one and answered once finished", async () => {
+  const server = installBridge();
+  startAssistantClient();
+  await refreshAssistant();
+  server.call.mockClear();
+  const answer = askRanger("What waits on me?");
+  await Promise.resolve();
+  const [method, params] = server.call.mock.calls[0]! as [
+    string,
+    Record<string, unknown>,
+  ];
+  expect(method).toBe("bridge.assistant.send");
+  expect(params).toMatchObject({ text: "What waits on me?", scope });
+  let answered = "";
+  void answer.then((value) => {
+    answered = value;
+  });
+  server.push({
+    ...snapshot(1),
+    running: true,
+    messages: [
+      message("q", "user", "What waits on me?"),
+      message("a", "assistant", "IGA-184"),
+    ],
+  });
+  await Promise.resolve();
+  expect(answered).toBe("");
+  server.push({
+    ...snapshot(2),
+    messages: [
+      message("q", "user", "What waits on me?"),
+      message("a", "assistant", "IGA-184 waits for its PR."),
+    ],
+  });
+  expect(await answer).toBe("IGA-184 waits for its PR.");
+});
+
+test("only the browser that asked follows what a reply showed", async () => {
+  const server = installBridge();
+  startAssistantClient();
+  await refreshAssistant();
+  const shown: unknown[] = [];
+  onAssistantShow((show) => shown.push(show));
+  const show = (request_id: string) => ({
+    connection_id: "local",
+    workspace_id: "workspace",
+    pane_id: "workspace:p1",
+    request_id,
+  });
+  // A reply to another browser's question: this one stays put.
+  server.push({
+    ...snapshot(1, "bridge-show"),
+    messages: [message("a1", "assistant", "Shown.", { show: show("theirs") })],
+  });
+  expect(shown).toEqual([]);
+  const answer = askRanger("Go to it");
+  await Promise.resolve();
+  const calls = server.call.mock.calls;
+  const requestId = (calls[calls.length - 1]![1] as { request_id: string })
+    .request_id;
+  const reply = message("a2", "assistant", "Shown.", {
+    show: show(requestId),
+  });
+  const pushed = {
+    ...snapshot(2, "bridge-show"),
+    messages: [message("q", "user", "Go to it"), reply],
+  };
+  server.push(pushed);
+  server.push({ ...pushed, revision: 3 });
+  expect(shown).toEqual([show(requestId)]);
+  expect(await answer).toBe("Shown.");
 });

@@ -1,0 +1,32 @@
+{
+  "method": "limit_resume.skip",
+  "family": "limit_resume",
+  "scope": "connection",
+  "handler": "server/src/index.ts",
+  "params": {
+    "type": "object",
+    "properties": {
+      "pane_id": {
+        "type": "string"
+      },
+      "skip": {
+        "type": "boolean"
+      }
+    },
+    "required": ["pane_id"]
+  },
+  "reply": {
+    "type": "object",
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      },
+      "reason": {
+        "type": "string"
+      }
+    },
+    "required": ["ok"]
+  },
+  "status": "typed",
+  "x-typed-from": "parity recordings"
+}

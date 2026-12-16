@@ -7,11 +7,20 @@ import {
   selectLineBoundaryBackward,
   selectLineBoundaryForward,
 } from "@codemirror/commands";
-import { EditorSelection, EditorState, Prec } from "@codemirror/state";
 import {
+  Compartment,
+  EditorSelection,
+  EditorState,
+  Prec,
+} from "@codemirror/state";
+import {
+  Decoration,
+  type DecorationSet,
   EditorView,
   keymap,
   placeholder as placeholderText,
+  ViewPlugin,
+  type ViewUpdate,
 } from "@codemirror/view";
 import { getCM, Vim, vim } from "@replit/codemirror-vim";
 import { type RefObject, useEffect, useRef } from "react";
@@ -20,12 +29,50 @@ import { type RefObject, useEffect, useRef } from "react";
 export type ComposerVimHandle = {
   /** Esc, for keyboards without one: leaves insert mode. */
   escape: () => void;
+  /** What the box holds now, ahead of the draft maybe. */
+  text: () => string;
+  selection: () => { start: number; end: number };
+  /** Puts `insert` in place of `start`..`end`, as typed: undo takes it back. */
+  replace: (start: number, end: number, insert: string) => void;
+  focus: () => void;
+  /** In Vim's insert mode, where typing goes in the box. */
+  insertMode: () => boolean;
 };
-import { scrollChatPage } from "./chatPaging";
+import { takeRenderCounts } from "../renderTrace";
+import { voiceTrace } from "../voiceChat";
+import { enterChatParts, scrollChatPage } from "./chatPaging";
 import { defineExCommands, vimExEditors } from "./vimEx";
 
+const shellBangMark = Decoration.mark({ class: "cm-shell-bang" });
+
+function shellBang(view: EditorView): DecorationSet {
+  const start = /^\s*!/.exec(view.state.doc.sliceString(0, 256));
+  return start
+    ? Decoration.set([
+        shellBangMark.range(start[0].length - 1, start[0].length),
+      ])
+    : Decoration.none;
+}
+
 /**
- * The agent chat's message box with Vim keys (the review's `:vim` setting).
+ * The `!` that makes the box a shell line (Claude Code's bash mode), marked
+ * so the box can colour it.
+ */
+const shellBangPlugin = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet;
+    constructor(view: EditorView) {
+      this.decorations = shellBang(view);
+    }
+    update(update: ViewUpdate) {
+      if (update.docChanged) this.decorations = shellBang(update.view);
+    }
+  },
+  { decorations: (plugin) => plugin.decorations },
+);
+
+/**
+ * The agent chat's message box with Vim keys (the one Vim keys setting).
  * It starts in insert mode; Esc goes to normal mode, `:w` sends, `:q`
  * leaves the box. Enter sends where the plain box sends on Enter and adds a
  * line elsewhere, in insert mode (in normal mode it moves to the next line);
@@ -36,12 +83,18 @@ export function ComposerVimEditor({
   selection,
   placeholder,
   label,
+  attributes,
   enterSends,
   onChange,
   onSelect,
   onSubmit,
   onPasteImages,
+  onPasteFiles,
+  onDragOver,
+  onDrop,
   onComposingChange,
+  onUpWhenEmpty,
+  onSuspend,
   handleRef,
 }: {
   /** The box's text; a change from outside (an upload, the terminal's box)
@@ -50,16 +103,42 @@ export function ComposerVimEditor({
   selection: { start: number; end: number } | null;
   placeholder: string;
   label: string;
+  /** More of the box's attributes (a picker's combobox role), as they change. */
+  attributes?: Record<string, string>;
   enterSends: boolean;
-  onChange: (text: string, start: number, end: number) => void;
-  onSelect: (start: number, end: number) => void;
-  onSubmit: () => void;
+  /** `edit`: what the change replaced, in the text before it. */
+  onChange: (
+    text: string,
+    start: number,
+    end: number,
+    edit?: { start: number; end: number },
+  ) => void;
+  onSelect: (start: number, end: number, text: string) => void;
+  /** `queue`: Alt+Enter, which queues while the agent answers. */
+  onSubmit: (options?: { queue: boolean }) => void;
   onPasteImages: (files: File[]) => void;
+  /**
+   * Takes every pasted file, not only images (the terminal's box uploads
+   * any file); without it, only images are taken, by `onPasteImages`.
+   */
+  onPasteFiles?: (files: File[]) => void;
+  /** A drag over the box, ahead of CodeMirror's; true when it took it. */
+  onDragOver?: (event: DragEvent) => boolean;
+  /** A drop on the box (files, a path), ahead of CodeMirror's text drop. */
+  onDrop?: (event: DragEvent) => boolean;
   onComposingChange: (composing: boolean) => void;
+  /** Up in the empty box; true when it did something. */
+  onUpWhenEmpty?: () => boolean;
+  /** `:suspend` / `:stop`: the conversation stops as a shell job. */
+  onSuspend?: () => void;
   handleRef?: RefObject<ComposerVimHandle | null>;
 }) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
+  // The placeholder changes (a predicted next message shows there).
+  const placeholderSlot = useRef(new Compartment());
+  const attributesSlot = useRef(new Compartment());
+  const attributesKey = JSON.stringify(attributes ?? {});
   // What the box reported and the draft has not caught up with: the draft
   // comes back with each, maybe after more was typed, and must not undo it.
   const reportedRef = useRef(new Set<string>());
@@ -73,7 +152,12 @@ export function ComposerVimEditor({
     onSubmit,
     onPasteImages,
     onComposingChange,
+    onUpWhenEmpty,
     enterSends,
+    onPasteFiles,
+    onDragOver,
+    onDrop,
+    onSuspend,
   });
   handlers.current = {
     onChange,
@@ -81,15 +165,28 @@ export function ComposerVimEditor({
     onSubmit,
     onPasteImages,
     onComposingChange,
+    onUpWhenEmpty,
     enterSends,
+    onPasteFiles,
+    onDragOver,
+    onDrop,
+    onSuspend,
   };
-  const initial = useRef({ value, placeholder, label, handleRef });
+  const initial = useRef({
+    value,
+    placeholder,
+    label,
+    handleRef,
+    attributesKey,
+  });
 
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
-    const { value, placeholder, label, handleRef } = initial.current;
+    const { value, placeholder, label, handleRef, attributesKey } =
+      initial.current;
     defineExCommands();
+    voiceTrace(`composer: box created with ${value.length} characters`);
     const submit = () => {
       handlers.current.onSubmit();
       return true;
@@ -106,14 +203,47 @@ export function ComposerVimEditor({
             keymap.of([
               { key: "PageUp", run: (view) => scrollChatPage(view.dom, -1) },
               { key: "PageDown", run: (view) => scrollChatPage(view.dom, 1) },
+              // Up into the conversation: Alt+Up, or k in normal mode on
+              // the first line.
+              { key: "Alt-ArrowUp", run: (view) => enterChatParts(view.dom) },
+              {
+                key: "k",
+                run: (view) =>
+                  !getCM(view)?.state.vim?.insertMode &&
+                  view.state.doc.lineAt(view.state.selection.main.head)
+                    .number === 1 &&
+                  enterChatParts(view.dom),
+              },
             ]),
           ),
           vim({ status: false }),
           // Undo and redo: vim's u and Ctrl-R, and Mod-Z / Mod-Shift-Z.
           history(),
           keymap.of(historyKeymap),
+          // Up, ahead of vim's own: in the empty box, a queued message back;
+          // else, from the first line, up into the conversation.
+          Prec.highest(
+            keymap.of([
+              {
+                key: "ArrowUp",
+                run: (target) =>
+                  (target.state.doc.length === 0 &&
+                    (handlers.current.onUpWhenEmpty?.() ?? false)) ||
+                  (target.state.doc.lineAt(target.state.selection.main.head)
+                    .number === 1 &&
+                    enterChatParts(target.dom)),
+              },
+            ]),
+          ),
           keymap.of([
             { key: "Mod-Enter", run: submit },
+            {
+              key: "Alt-Enter",
+              run: () => {
+                handlers.current.onSubmit({ queue: true });
+                return true;
+              },
+            },
             // Without the default keymap nothing else adds a line.
             {
               key: "Enter",
@@ -144,20 +274,37 @@ export function ComposerVimEditor({
             },
           ]),
           EditorView.lineWrapping,
+          shellBangPlugin,
           EditorView.contentAttributes.of({
             "aria-label": label,
             spellcheck: "true",
             autocorrect: "on",
             autocapitalize: "sentences",
           }),
-          placeholderText(placeholder),
+          placeholderSlot.current.of(placeholderText(placeholder)),
+          attributesSlot.current.of(
+            EditorView.contentAttributes.of(JSON.parse(attributesKey)),
+          ),
           EditorView.updateListener.of((update) => {
             const { from, to } = update.state.selection.main;
             if (update.docChanged) {
               const text = update.state.doc.toString();
               reportedRef.current.add(text);
-              handlers.current.onChange(text, from, to);
-            } else if (update.selectionSet) handlers.current.onSelect(from, to);
+              // The span of the old text the change replaced.
+              let start = Infinity;
+              let end = -1;
+              update.changes.iterChangedRanges((fromA, toA) => {
+                start = Math.min(start, fromA);
+                end = Math.max(end, toA);
+              });
+              handlers.current.onChange(
+                text,
+                from,
+                to,
+                end >= 0 ? { start, end } : undefined,
+              );
+            } else if (update.selectionSet)
+              handlers.current.onSelect(from, to, update.state.doc.toString());
           }),
           EditorView.domEventHandlers({
             keydown: (event) => {
@@ -166,6 +313,21 @@ export function ComposerVimEditor({
               return false;
             },
             paste: (event) => {
+              const takeFiles = handlers.current.onPasteFiles;
+              if (takeFiles) {
+                const listed = Array.from(event.clipboardData?.files ?? []);
+                const files = listed.length
+                  ? listed
+                  : Array.from(event.clipboardData?.items ?? [])
+                      .filter((item) => item.kind === "file")
+                      .map((item) => item.getAsFile())
+                      .filter((file): file is File => file !== null);
+                // No files: the text pastes as usual.
+                if (!files.length) return false;
+                event.preventDefault();
+                takeFiles(files);
+                return true;
+              }
               const images = Array.from(
                 event.clipboardData?.files ?? [],
               ).filter((file) => file.type.startsWith("image/"));
@@ -174,6 +336,8 @@ export function ComposerVimEditor({
               handlers.current.onPasteImages(images);
               return true;
             },
+            dragover: (event) => handlers.current.onDragOver?.(event) ?? false,
+            drop: (event) => handlers.current.onDrop?.(event) ?? false,
             compositionstart: () => {
               handlers.current.onComposingChange(true);
               return false;
@@ -192,6 +356,7 @@ export function ComposerVimEditor({
       vimExEditors.set(cm, {
         commit: () => handlers.current.onSubmit(),
         cancel: () => view.contentDOM.blur(),
+        suspend: () => handlers.current.onSuspend?.(),
       });
       // Writing first: insert mode, as a message box is for typing.
       const enterInsert = () => {
@@ -204,6 +369,20 @@ export function ComposerVimEditor({
             Vim.handleKey(cm, "<Esc>", "user");
             view.focus();
           },
+          text: () => view.state.doc.toString(),
+          selection: () => {
+            const { from, to } = view.state.selection.main;
+            return { start: from, end: to };
+          },
+          replace: (start, end, insert) =>
+            view.dispatch({
+              changes: { from: start, to: end, insert },
+              selection: EditorSelection.cursor(start + insert.length),
+              userEvent: "input.complete",
+              scrollIntoView: true,
+            }),
+          focus: () => view.focus(),
+          insertMode: () => !!cm.state.vim?.insertMode,
         };
     }
     return () => {
@@ -212,6 +391,105 @@ export function ComposerVimEditor({
       view.destroy();
     };
   }, []);
+
+  // TEMPORARY: with voice debugging on, slow keystrokes in the box and the
+  // long frames around them, to find typing latency in the real page.
+  useEffect(() => {
+    if (typeof PerformanceObserver === "undefined") return;
+    let typedAt = 0;
+    const observers: PerformanceObserver[] = [];
+    // Renders between keystrokes, and during the last one.
+    let between = "";
+    const host = hostRef.current;
+    const onKeyDown = () => {
+      between = takeRenderCounts();
+    };
+    host?.addEventListener("keydown", onKeyDown, true);
+    try {
+      const keys = new PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) {
+          if (entry.name !== "keydown") continue;
+          const target = (entry as PerformanceEventTiming).target;
+          if (!target || !hostRef.current?.contains(target as Node)) continue;
+          typedAt = performance.now();
+          const timing = entry as PerformanceEventTiming;
+          voiceTrace(
+            `composer: slow key ${Math.round(entry.duration)} ms (delay ${Math.round(timing.processingStart - entry.startTime)}, handlers ${Math.round(timing.processingEnd - timing.processingStart)}); rendered by it: ${takeRenderCounts() || "nothing"}; before it: ${between || "nothing"}`,
+          );
+        }
+      });
+      keys.observe({
+        type: "event",
+        durationThreshold: 48,
+      } as PerformanceObserverInit);
+      observers.push(keys);
+      const frames = new PerformanceObserver((list) => {
+        if (performance.now() - typedAt > 3000) return;
+        for (const entry of list.getEntries()) {
+          const frame = entry as PerformanceEntry & {
+            renderStart: number;
+            styleAndLayoutStart: number;
+            blockingDuration: number;
+            scripts: {
+              duration: number;
+              invoker: string;
+              sourceURL: string;
+              sourceFunctionName: string;
+            }[];
+          };
+          const scripts = [...frame.scripts]
+            .sort((a, b) => b.duration - a.duration)
+            .slice(0, 3)
+            .map(
+              (script) =>
+                `${Math.round(script.duration)}ms ${script.invoker} ${script.sourceFunctionName || "?"}@${script.sourceURL.split("/").pop()}`,
+            )
+            .join("; ");
+          const render = frame.renderStart
+            ? Math.round(entry.startTime + entry.duration - frame.renderStart)
+            : 0;
+          const layout = frame.styleAndLayoutStart
+            ? Math.round(
+                entry.startTime + entry.duration - frame.styleAndLayoutStart,
+              )
+            : 0;
+          voiceTrace(
+            `composer: long frame ${Math.round(entry.duration)} ms (render ${render}, style+layout ${layout}): ${scripts || "no script"}`,
+          );
+        }
+      });
+      frames.observe({ type: "long-animation-frame", buffered: false });
+      observers.push(frames);
+    } catch {
+      // Not supported here.
+    }
+    return () => {
+      host?.removeEventListener("keydown", onKeyDown, true);
+      for (const observer of observers) observer.disconnect();
+    };
+  }, []);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view || placeholder === initial.current.placeholder) return;
+    initial.current.placeholder = placeholder;
+    view.dispatch({
+      effects: placeholderSlot.current.reconfigure(
+        placeholderText(placeholder),
+      ),
+    });
+  }, [placeholder]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view || attributesKey === initial.current.attributesKey) return;
+    initial.current.attributesKey = attributesKey;
+    view.dispatch({
+      effects: attributesSlot.current.reconfigure(
+        EditorView.contentAttributes.of(JSON.parse(attributesKey)),
+      ),
+    });
+  }, [attributesKey]);
 
   // Someone else's change to the draft (an upload, the terminal's box).
   useEffect(() => {
@@ -226,8 +504,16 @@ export function ComposerVimEditor({
       return;
     }
     // Our own earlier text coming back late: newer typing stays.
-    if (reported.has(value)) return;
+    if (reported.has(value)) {
+      voiceTrace(
+        `composer: late echo kept out (${value.length} < ${current.length})`,
+      );
+      return;
+    }
     reported.clear();
+    voiceTrace(
+      `composer: draft replaces the box: ${JSON.stringify(current.slice(-20))} -> ${JSON.stringify(value.slice(-20))}`,
+    );
     const length = value.length;
     const clamp = (offset: number) => Math.max(0, Math.min(offset, length));
     view.dispatch({

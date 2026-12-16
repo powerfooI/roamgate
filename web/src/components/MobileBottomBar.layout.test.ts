@@ -108,8 +108,9 @@ test("navigation slots and centering track control size without shrinking Messag
       "",
     ),
   );
+  // Workspaces, Tabs and More; Chat takes a fourth slot.
   expect(rule(nav, ".mobile-bottom-bar[data-chat]")).toContain(
-    "--mobile-navigation-slots: 3;",
+    "--mobile-navigation-slots: 4;",
   );
   expect(row).toContain("align-items: center;");
   const editor = rule(
@@ -225,4 +226,53 @@ test("Composer focus overrides closed bar muted styling and coordinates shortcut
   expect(topbar).toContain(
     "&.keyboard-open .app:has(.terminal-composer-input:focus) .topbar > *",
   );
+});
+
+test("a chat box holding a draft keeps the writing layout when the focus is elsewhere", () => {
+  // The workspace sheet's search took the focus: the box keeps the width,
+  // and the navigation stays on the line below, as while writing.
+  const flat = (value: string) => value.replace(/\s/g, "");
+  const drafted =
+    ".agent-history-composer:is(:focus-within,:has(.agent-history-composer-send:not(:disabled)))";
+  expect(flat(nav)).toContain(
+    `.mobile-bottom-input>${drafted}.agent-history-composer-row{row-gap:4px;}`,
+  );
+  expect(flat(nav)).toContain(
+    `.mobile-bottom-input>${drafted}:is(.agent-history-composer-row>textarea,.agent-history-composer-field){`,
+  );
+  // Only an empty box, not focused, hides its other buttons.
+  expect(flat(nav)).toContain(
+    ".mobile-bottom-input>.agent-history-composer:not(:focus-within,:has(.agent-history-composer-send:not(:disabled)))",
+  );
+  // A :has() cannot hold another: the bar tells a draft by its Send.
+  expect(flat(nav)).toContain(
+    ".mobile-bottom-bar:has(.agent-history-composer.agent-history-composer-send:not(:disabled)).mobile-appbar{",
+  );
+});
+
+test("the review and the Work board on a phone take the rail's room: hidden, still mounted, only while Changes or Work shows", async () => {
+  const { mobileBottomBarHidden } = await import("./MobileBottomBar");
+  const changes = { open: true, view: "changes" };
+  expect(mobileBottomBarHidden("changes", changes)).toBe(true);
+  // Another view of the phone, or the inspector on another view or closed.
+  expect(mobileBottomBarHidden("session", changes)).toBe(false);
+  expect(mobileBottomBarHidden("files", { open: true, view: "files" })).toBe(
+    false,
+  );
+  expect(
+    mobileBottomBarHidden("changes", { open: false, view: "changes" }),
+  ).toBe(false);
+  expect(mobileBottomBarHidden("changes", null)).toBe(false);
+  // The Work board too: no agent message box under an item's comments.
+  expect(mobileBottomBarHidden("work", { open: true, view: "work" })).toBe(
+    true,
+  );
+  expect(mobileBottomBarHidden("work", { open: false, view: "work" })).toBe(
+    false,
+  );
+  expect(
+    mobileBottomBarHidden("reviews", { open: true, view: "reviews" }),
+  ).toBe(false);
+  // The hidden attribute wins over the phone's display: block.
+  expect(rule(nav, ".mobile-bottom-bar[hidden]")).toContain("display: none;");
 });

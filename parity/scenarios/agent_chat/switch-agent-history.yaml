@@ -1,0 +1,167 @@
+name: a conversation older than its work session carries its earlier turns to the other agent
+family: agent_chat
+description: >
+  A Claude conversation that began before Roamgate kept its history (its
+  transcript has turns, its work session no events) switches to AGY: the
+  switch reads Claude's transcript, and AGY's first prompt, the one
+  roamgate-continuation block, carries the earlier turns before the
+  events Roamgate kept.
+# Conversation mode's pane holder is typed into the pane's POSIX shell (sh,
+# bash, zsh or fish, with job control), which a Windows pane does not have.
+platforms: [linux, macos]
+server:
+  herdr:
+    workspaces: [{ workspace_id: w1, label: work }]
+    panes: [{ pane_id: p1, workspace_id: w1, cwd: "${ROOT}/work" }]
+    agents:
+      - pane_id: p1
+        agent: claude
+        agent_status: idle
+        cwd: "${ROOT}/work"
+        agent_session:
+          {
+            source: claude,
+            agent: claude,
+            kind: id,
+            value: 11111111-2222-4333-8444-555555555555,
+          }
+    terminals:
+      p1: { args: [--model, opus] }
+  files:
+    "${ROOT}/work/.keep": ""
+    .claude/projects/-work/11111111-2222-4333-8444-555555555555.jsonl:
+      jsonl:
+        - {
+            type: user,
+            uuid: u1,
+            timestamp: "2025-12-31T23:58:00.000Z",
+            sessionId: 11111111-2222-4333-8444-555555555555,
+            cwd: /work,
+            message: { role: user, content: Plan the transactions feature },
+          }
+        - {
+            type: assistant,
+            uuid: a1,
+            timestamp: "2025-12-31T23:58:30.000Z",
+            sessionId: 11111111-2222-4333-8444-555555555555,
+            cwd: /work,
+            message:
+              {
+                id: msg_0,
+                role: assistant,
+                model: claude-opus,
+                content:
+                  [
+                    {
+                      type: text,
+                      text: "Three commits, staged then committed",
+                    },
+                  ],
+              },
+          }
+        - {
+            type: user,
+            uuid: u2,
+            timestamp: "2025-12-31T23:59:00.000Z",
+            sessionId: 11111111-2222-4333-8444-555555555555,
+            cwd: /work,
+            message: { role: user, content: Post the commit on the bus },
+          }
+        - {
+            type: assistant,
+            uuid: a2,
+            timestamp: "2025-12-31T23:59:30.000Z",
+            sessionId: 11111111-2222-4333-8444-555555555555,
+            cwd: /work,
+            message:
+              {
+                id: msg_1,
+                role: assistant,
+                model: claude-opus,
+                content: [{ type: text, text: Done at 80105a24fe }],
+              },
+          }
+  fakes:
+    claude:
+      default_turn:
+        - { $echo_user: true }
+        - {
+            type: result,
+            subtype: success,
+            is_error: false,
+            result: Claude answered,
+            session_id: "{{session_id}}",
+          }
+    agy:
+      session_id: 22222222-3333-4444-8555-666666666666
+      default_turn:
+        - {
+            jsonrpc: "2.0",
+            method: session/update,
+            params:
+              {
+                sessionId: "{{session_id}}",
+                update:
+                  {
+                    sessionUpdate: agent_message_chunk,
+                    content: { type: text, text: AGY answered },
+                  },
+              },
+          }
+steps:
+  - login: {}
+  - connect: {}
+  - expect_log:
+      { contains: "agent socket listening key=@local", within_ms: 10000 }
+  - call: agent_chat.handover
+    id: handover
+    no_wait: true
+    params: { pane_id: p1, to: conversation }
+  - await: handover
+    advance_every: 200
+    within_ms: 30000
+    reply: { ok: true, owner: conversation }
+  - call: agent_chat.subscribe
+    params: { pane_id: p1 }
+  # Nothing said since conversation mode took the pane: the work session
+  # has no events, the transcript has the conversation.
+  - call: agent_chat.switch_agent
+    id: to-agy
+    no_wait: true
+    params: { pane_id: p1, agent: agy, reason: manual }
+  - await: to-agy
+    advance_every: 200
+    within_ms: 30000
+    reply:
+      {
+        ok: true,
+        from_agent: claude,
+        agent: agy,
+        session_id: "{{any}}",
+        reused_session: false,
+        from_seq: 1,
+      }
+  - expect_log:
+      {
+        contains: "the conversation's earlier history was read for the switch",
+        within_ms: 5000,
+      }
+  # One continuation, with the earlier turns (Roamgate kept nothing
+  # since).
+  - expect_push: "event:agent_chat.user"
+    within_ms: 20000
+    message:
+      {
+        data:
+          {
+            text: "{{re:^<roamgate-continuation from=\"claude\" from-name=\"Claude\">\\nThis conversation continues here from Claude[\\s\\S]*First request: Plan the transactions feature\\n[\\s\\S]*Earlier in this conversation, before Roamgate kept its history \\(Claude session 11111111-2222-4333-8444-555555555555\\):\\nUser: Plan the transactions feature\\nClaude: Three commits, staged then committed\\nUser: Post the commit on the bus\\nClaude: Done at 80105a24fe\\n</roamgate-continuation>$}}",
+          },
+      }
+  - expect_push: "event:agent_chat.result"
+    within_ms: 20000
+    message: { data: { text: AGY answered } }
+  - expect_no_push: "event:agent_chat.user"
+  - fake_calls: { program: agy, argv_match: "^acp --stdio$", count: 1 }
+  - call: agent_chat.unsubscribe
+    params: { pane_id: p1 }
+    reply: { ok: true, $exact: true }

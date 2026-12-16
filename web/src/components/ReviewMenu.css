@@ -1,0 +1,118 @@
+/* The review head's menus (ReviewMenu) in Changes. */
+.rv-menu-root {
+  position: relative;
+  flex: none;
+}
+
+/* Over the page, next to its button: a Radix popover places it, within the
+   window's height left to it (in the content's zoomed pixels). */
+.rv-menu {
+  z-index: 5600;
+  display: flex;
+  box-sizing: border-box;
+  min-width: min(240px, calc(100vw - 16px));
+  max-width: calc(100vw / var(--ui-scale, 1) - 16px);
+  max-height: calc(
+    var(--radix-popover-content-available-height, 100dvh) /
+    var(--popover-content-zoom, var(--ui-scale, 1))
+  );
+  overflow: auto;
+  overscroll-behavior: contain;
+  flex-direction: column;
+  padding: 4px;
+  border: 1px solid var(--rv-border, var(--border));
+  border-radius: 8px;
+  background: var(--rv-surface, var(--panel));
+  box-shadow: var(--rv-shadow, 0 6px 24px rgb(0 0 0 / 25%));
+}
+
+.rv-menu button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--rv-text, var(--text));
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rv-menu button:hover,
+.rv-menu button:focus-visible {
+  background: var(--rv-surface-2, var(--accent-soft));
+  outline: none;
+}
+
+.rv-menu button:disabled {
+  opacity: 0.5;
+  cursor: progress;
+}
+
+.rv-menu-check {
+  width: 14px;
+  color: var(--rv-accent, var(--accent));
+}
+
+.rv-menu-label {
+  flex: 1;
+}
+
+.rv-menu-icon {
+  display: inline-flex;
+  color: var(--rv-faint, var(--muted));
+}
+
+.rv-menu-count {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--accent-soft);
+  color: var(--text-strong);
+  font-size: 11px;
+  text-align: center;
+}
+
+.rv-menu kbd {
+  color: var(--rv-faint, var(--muted));
+  font-size: 11px;
+}
+
+/* On a phone, the app menu's bottom sheet (ConfigMenu's), its rows sized
+   for a finger: the popover's place is the screen's bottom edge. */
+[data-radix-popper-content-wrapper]:has(> .rv-menu.is-sheet) {
+  position: fixed !important;
+  inset: auto 0 0 !important;
+  min-width: 0 !important;
+  transform: none !important;
+}
+
+.rv-menu.is-sheet {
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  max-height: min(78dvh, 640px);
+  max-height: min(
+    calc(78dvh / var(--ui-scale, 1)),
+    calc(640px / var(--ui-scale, 1))
+  );
+  padding: 4px 10px calc(10px + env(safe-area-inset-bottom, 0px));
+  border: none;
+  border-top: 1px solid var(--shell-border, var(--border));
+  border-radius: 14px 14px 0 0;
+  background: var(--panel);
+  box-shadow: var(--shadow-lg, 0 -6px 24px rgb(0 0 0 / 25%));
+}
+
+.rv-menu.is-sheet button[role^="menuitem"] {
+  min-height: 44px;
+  padding: 8px 10px;
+  font-size: 15px;
+}
+
+.rv-menu .mobile-sheet-handle {
+  justify-content: center;
+  padding: 4px 8px;
+}

@@ -1,0 +1,118 @@
+name: the account chain takes the own sign-in back to an earlier account once its window reset
+family: limit_resume
+description: >
+  An account chain [Work, Perso] switching on its own, with
+  return_after_reset. An hour ago Work crossed its 5-hour line and the chain
+  moved the user's own Claude sign-in to Perso (own.json, and its move in
+  switches.jsonl). Work's last reading (a minute old) says its 5-hour window
+  reset: at the next minute the own sign-in goes back to Work, logged with
+  why reset. The usage readings are seeded; the fake HTTP server answers no
+  poll, so they stay as read.
+server:
+  env: { ROAMGATE_TEST_ACCOUNTS_URL: "${FAKE_HTTP}" }
+  files:
+    .config/roamgate/accounts/claude/work/.claude.json:
+      mode: "0600"
+      json: { oauthAccount: { accountUuid: u-work } }
+    .config/roamgate/accounts/claude/perso/.claude.json:
+      mode: "0600"
+      json: { oauthAccount: { accountUuid: u-perso } }
+    .config/roamgate/accounts/claude/work/.credentials.json:
+      mode: "0600"
+      json:
+        {
+          claudeAiOauth:
+            { accessToken: a, refreshToken: r, expiresAt: 4102444800000 },
+        }
+    .config/roamgate/accounts/claude/perso/.credentials.json:
+      mode: "0600"
+      json:
+        {
+          claudeAiOauth:
+            { accessToken: b, refreshToken: s, expiresAt: 4102444800000 },
+        }
+    # The chain moved the own sign-in to Perso an hour before the start.
+    .config/roamgate/accounts/own.json:
+      mode: "0600"
+      json:
+        claude: { profile: Perso, since: 1767222000000 }
+    .config/roamgate/accounts/switches.jsonl:
+      mode: "0600"
+      jsonl:
+        - {
+            at: 1767222000000,
+            kind: own,
+            from: Work,
+            to: Perso,
+            why: account_line,
+            reading: "5h at 96.0% (line 95%)",
+            ok: true,
+          }
+    # Work's 5-hour window is unused again (no reset ahead), read a minute
+    # before the start.
+    .config/roamgate/accounts/usage.json:
+      mode: "0600"
+      json:
+        version: 1
+        accounts:
+          claude/work:
+            agent: claude
+            id: work
+            status: fresh
+            read_at: 1767225540000
+            source: roamgate
+            usage:
+              windows:
+                - { label: 5h, utilization: 0 }
+                - {
+                    label: 7d,
+                    utilization: 40,
+                    resets_at: "2026-01-05T00:00:00Z",
+                  }
+          claude/perso:
+            agent: claude
+            id: perso
+            status: fresh
+            read_at: 1767225540000
+            source: roamgate
+            usage:
+              windows:
+                - {
+                    label: 7d,
+                    utilization: 30,
+                    resets_at: "2026-01-06T00:00:00Z",
+                  }
+    .config/roamgate/settings.json:
+      mode: "0600"
+      json:
+        version: 1
+        profiles:
+          list:
+            - { name: Work, agent: claude, account: { id: work } }
+            - { name: Perso, agent: claude, account: { id: perso } }
+          default: Claude
+          return_after_reset: true
+          chain: { accounts: [Work, Perso], auto_switch: true }
+steps:
+  - login: {}
+  - connect: {}
+  - advance: 61000
+  - expect_log:
+      {
+        contains: "your own claude account back: Perso -> Work (5h reset, 7d at 40.0%)",
+        within_ms: 10000,
+      }
+  - call: agent_profile.account.switches
+    reply:
+      switches:
+        - {
+            kind: own,
+            from: Perso,
+            to: Work,
+            why: reset,
+            reading: "5h reset, 7d at 40.0%",
+            ok: true,
+          }
+        - { kind: own, from: Work, to: Perso, why: account_line, ok: true }
+  - call: settings.profiles.get
+    reply: { own: { claude: Work } }

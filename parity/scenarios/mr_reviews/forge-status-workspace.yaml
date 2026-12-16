@@ -1,0 +1,93 @@
+name: a chip's status is read in its workspace's checkout and not shared with another workspace's
+family: forge
+description: >
+  forge.status with a workspace_id reads the request from that workspace's
+  checkout (gh runs there, with that checkout's credentials). The same
+  request asked for another workspace is read again in that one's checkout:
+  answers and logins are kept per checkout, never shared across them.
+server:
+  files:
+    .config/gh/hosts.yml: "github.com:\n    user: me\n"
+  herdr:
+    workspaces:
+      [{ workspace_id: w1, label: one }, { workspace_id: w2, label: two }]
+    panes:
+      [
+        { pane_id: p1, workspace_id: w1, cwd: "${ROOT}/one", focused: true },
+        { pane_id: p2, workspace_id: w2, cwd: "${ROOT}/two" },
+      ]
+  fakes:
+    gh:
+      rules:
+        - { args: [auth, status, --hostname, github.com], stdout: "ok\n" }
+      default:
+        http_headers: { content-type: application/json; charset=utf-8 }
+        graphql:
+          r0:
+            nameWithOwner: me/proj
+            n3:
+              number: 3
+              title: My change
+              url: "https://github.com/me/proj/pull/3"
+              state: OPEN
+              isDraft: false
+              updatedAt: "2025-12-31T09:00:00Z"
+              baseRefName: main
+              headRefName: mine
+              author: { login: me }
+              reviewDecision: APPROVED
+              reviews: { totalCount: 1 }
+              reviewThreads:
+                {
+                  nodes: [{ isResolved: false }],
+                  pageInfo: { hasNextPage: false },
+                }
+              commits: { nodes: [] }
+steps:
+  - sh: |
+      git init -q one && git -C one commit -q --allow-empty -m one &&
+      git init -q two && git -C two commit -q --allow-empty -m two
+  - login: {}
+  - connect: {}
+  - call: forge.status
+    id: first
+    params:
+      {
+        ref:
+          { provider: github, host: github.com, project: me/proj, number: 3 },
+        workspace_id: w1,
+      }
+    no_wait: true
+  - await: first
+    advance_every: 500
+    reply:
+      ref: { provider: github, host: github.com, project: me/proj, number: 3 }
+      state: ready
+      fetchedAt: "{{time}}"
+      request: { unresolved: 1 }
+  - call: forge.status
+    id: second
+    params:
+      {
+        ref:
+          { provider: github, host: github.com, project: me/proj, number: 3 },
+        workspace_id: w2,
+      }
+    no_wait: true
+  - await: second
+    advance_every: 500
+    reply: { state: ready, fetchedAt: "{{time}}" }
+  - fake_calls:
+      program: gh
+      argv_match: "graphql"
+      count: 2
+      calls:
+        - { cwd: "${ROOT}/one" }
+        - { cwd: "${ROOT}/two" }
+  - fake_calls:
+      program: gh
+      argv_match: "^auth status"
+      count: 2
+      calls:
+        - { cwd: "${ROOT}/one" }
+        - { cwd: "${ROOT}/two" }

@@ -57,13 +57,18 @@ function createTestBridge(connectTimeoutMs = 5, reconnectDelayMs = 1000) {
 function sendHello(
   socket: HangingWebSocket,
   defaultConnectionId = "legacy-default",
+  extraCapabilities: Record<string, boolean> = {},
 ) {
   socket.onmessage?.({
     data: JSON.stringify({
       hello: true,
       bridge_protocol_version: 2,
       default_connection_id: defaultConnectionId,
-      capabilities: { connection_id: true, connection_scoped_http: true },
+      capabilities: {
+        connection_id: true,
+        connection_scoped_http: true,
+        ...extraCapabilities,
+      },
     }),
   } as MessageEvent);
 }
@@ -291,6 +296,69 @@ test.each([undefined, false, true])(
     expect(received).toHaveLength(enabled ? 3 : 0);
   },
 );
+
+test("the reviews order push is server-wide and checked", () => {
+  class OrderSocket extends HangingWebSocket {
+    static instance: OrderSocket;
+    constructor() {
+      super();
+      OrderSocket.instance = this;
+    }
+  }
+  installBrowserGlobals(OrderSocket as unknown as typeof WebSocket);
+  const bridge = createTestBridge(1000);
+  bridge.connect();
+  const socket = OrderSocket.instance;
+  socket.readyState = WebSocket.OPEN;
+  const received: unknown[] = [];
+  const unsubscribe = bridge.onMrReviews((push) => received.push(push));
+  const push = (value: unknown) =>
+    socket.onmessage?.({ data: JSON.stringify(value) } as MessageEvent);
+  const change = {
+    version: 3,
+    order: ["a", "b"],
+    changed: ["order"],
+    by: "agent",
+    summary: "Claude moved 1 request to the top",
+    undo: 3,
+  };
+  // Not before the hello.
+  push({ mr_reviews: change });
+  expect(received).toEqual([]);
+  push({
+    hello: true,
+    bridge_protocol_version: 2,
+    default_connection_id: "alpha",
+    capabilities: { connection_id: true },
+  });
+  for (const invalid of [
+    null,
+    { ...change, version: "3" },
+    { ...change, order: [1] },
+    { ...change, changed: ["settings"] },
+    { ...change, by: "someone" },
+  ])
+    push({ mr_reviews: invalid });
+  expect(received).toEqual([]);
+  push({ mr_reviews: change });
+  // Whichever connection the page shows.
+  bridge.setActiveConnection("beta");
+  push({ mr_reviews: { ...change, version: 4, by: "user" } });
+  expect(received).toEqual([
+    change,
+    {
+      version: 4,
+      order: ["a", "b"],
+      changed: ["order"],
+      by: "user",
+      summary: change.summary,
+      undo: 3,
+    },
+  ]);
+  unsubscribe();
+  push({ mr_reviews: change });
+  expect(received).toHaveLength(2);
+});
 
 describe("bridge connection lifecycle", () => {
   test("marks the bridge connected only after a valid hello", async () => {
@@ -1061,6 +1129,177 @@ describe("bridge connection lifecycle", () => {
     );
   });
 
+  test("keeps a call pinned to its connection while the page switches", async () => {
+    class ManualWebSocket extends HangingWebSocket {
+      static instance: ManualWebSocket;
+      sent: string[] = [];
+
+      constructor() {
+        super();
+        ManualWebSocket.instance = this;
+        queueMicrotask(() => {
+          this.readyState = ManualWebSocket.OPEN;
+          this.onopen?.();
+        });
+      }
+
+      send(raw = "") {
+        this.sent.push(raw);
+      }
+    }
+    installBrowserGlobals(ManualWebSocket as unknown as typeof WebSocket);
+    const bridge = createTestBridge();
+    bridge.connect();
+    await Bun.sleep(1);
+    sendHello(ManualWebSocket.instance, "local", {
+      connection_runtime_generation: true,
+    });
+    bridge.setConnectionRuntimeGenerations([
+      { id: "local", generation: 1 },
+      { id: "desktop", generation: 4 },
+    ]);
+    // The page shows the Mac; a Work item's review lives on the desktop.
+    bridge.setActiveConnection("local");
+    const reply = (index: number, generation: number, result: unknown) => {
+      const request = JSON.parse(ManualWebSocket.instance.sent[index]);
+      ManualWebSocket.instance.onmessage?.({
+        data: JSON.stringify({
+          id: request.id,
+          connection_id: request.connection_id,
+          connection_generation: generation,
+          result,
+        }),
+      } as MessageEvent);
+      return request;
+    };
+
+    const image = bridge.callConnection("desktop", "review.image.add", {
+      session_id: "s1",
+    });
+    // The page switches during the send: the call still lands.
+    bridge.setActiveConnection("desktop");
+    bridge.setActiveConnection("local");
+    expect(reply(0, 4, { path: "/i.png" })).toMatchObject({
+      method: "review.image.add",
+      connection_id: "desktop",
+      connection_generation: 4,
+    });
+    await expect(image).resolves.toEqual({ path: "/i.png" });
+
+    const comment = bridge.callConnection("desktop", "review.thread.add", {
+      session_id: "s1",
+      text: "hello",
+    });
+    bridge.advanceActiveConnectionGeneration();
+    reply(1, 4, { ok: true });
+    await expect(comment).resolves.toEqual({ ok: true });
+
+    // Its own connection's runtime changing still fails it.
+    const stale = bridge.callConnection("desktop", "review.get", {});
+    reply(2, 5, {});
+    await expect(stale).rejects.toThrow(
+      "response connection_generation mismatch",
+    );
+    await expect(
+      bridge.callConnection("nowhere", "review.get", {}),
+    ).rejects.toThrow("connection runtime generation is unavailable");
+    await expect(
+      bridge.callConnection("desktop", "bridge.work.add", {}),
+    ).rejects.toThrow("global RPC cannot use a connection client");
+  });
+
+  test("tells the page when the server moved a connection past its runtime generation", async () => {
+    class ManualWebSocket extends HangingWebSocket {
+      static instance: ManualWebSocket;
+      sent: string[] = [];
+
+      constructor() {
+        super();
+        ManualWebSocket.instance = this;
+        queueMicrotask(() => {
+          this.readyState = ManualWebSocket.OPEN;
+          this.onopen?.();
+        });
+      }
+
+      send(raw = "") {
+        this.sent.push(raw);
+      }
+    }
+    installBrowserGlobals(ManualWebSocket as unknown as typeof WebSocket);
+    const bridge = createTestBridge();
+    const moved: string[] = [];
+    const events: unknown[] = [];
+    bridge.onRuntimeMoved((connectionId) => moved.push(connectionId));
+    bridge.onEvent((event) => events.push(event));
+    bridge.connect();
+    await Bun.sleep(1);
+    sendHello(ManualWebSocket.instance, "desktop", {
+      connection_runtime_generation: true,
+    });
+    bridge.setConnectionRuntimeGenerations([{ id: "desktop", generation: 2 }]);
+    const push = (connectionId: string, generation: number) =>
+      ManualWebSocket.instance.onmessage?.({
+        data: JSON.stringify({
+          connection_id: connectionId,
+          connection_generation: generation,
+          event: "session.resync_required",
+          data: {},
+        }),
+      } as MessageEvent);
+
+    // The connections went to the Rust core: its runtime's first push is
+    // not this page's, but says the page is behind.
+    push("desktop", 3);
+    expect(events).toEqual([]);
+    expect(moved).toEqual(["desktop"]);
+    // Its own runtime's and an older one's say nothing; nor does a
+    // connection the page has not read yet.
+    push("desktop", 2);
+    push("desktop", 1);
+    push("elsewhere", 5);
+    expect(events).toHaveLength(1);
+    expect(moved).toEqual(["desktop"]);
+
+    // A call of the old runtime refused: the page is behind too.
+    bridge.setActiveConnection("desktop");
+    const stale = bridge.callConnection("desktop", "agent_artifacts.get", {});
+    const request = JSON.parse(
+      ManualWebSocket.instance.sent[ManualWebSocket.instance.sent.length - 1],
+    );
+    expect(request.connection_generation).toBe(2);
+    ManualWebSocket.instance.onmessage?.({
+      data: JSON.stringify({
+        id: request.id,
+        connection_id: "desktop",
+        connection_generation: 2,
+        error: { message: "connection generation changed: desktop" },
+      }),
+    } as MessageEvent);
+    await expect(stale).rejects.toThrow(
+      "connection generation changed: desktop",
+    );
+    expect(moved).toEqual(["desktop", "desktop"]);
+
+    // Once the page holds the new runtime, a late refusal of the old one
+    // asks nothing more.
+    const late = bridge.callConnection("desktop", "agent_artifacts.get", {});
+    const lateRequest = JSON.parse(
+      ManualWebSocket.instance.sent[ManualWebSocket.instance.sent.length - 1],
+    );
+    bridge.setConnectionRuntimeGenerations([{ id: "desktop", generation: 3 }]);
+    ManualWebSocket.instance.onmessage?.({
+      data: JSON.stringify({
+        id: lateRequest.id,
+        connection_id: "desktop",
+        connection_generation: 2,
+        error: { message: "connection generation changed: desktop" },
+      }),
+    } as MessageEvent);
+    await expect(late).rejects.toThrow("connection generation changed");
+    expect(moved).toEqual(["desktop", "desktop"]);
+  });
+
   test("invalidates pending work across a same-ID client generation change", async () => {
     class ManualWebSocket extends HangingWebSocket {
       static instance: ManualWebSocket;
@@ -1622,7 +1861,7 @@ describe("bridge connection lifecycle", () => {
     const realNow = performance.now.bind(performance);
     let pageStall = 0;
 
-    async function connectedBridge() {
+    async function connectedBridge(capabilities: Record<string, boolean> = {}) {
       PingedWebSocket.instances = [];
       installBrowserGlobals(PingedWebSocket as unknown as typeof WebSocket);
       jest.useFakeTimers();
@@ -1632,7 +1871,7 @@ describe("bridge connection lifecycle", () => {
       bridge.connect();
       await Promise.resolve();
       const socket = PingedWebSocket.instances[0];
-      sendHello(socket);
+      sendHello(socket, "legacy-default", capabilities);
       expect(bridge.status).toBe("connected");
       jest.advanceTimersByTime(10_000);
       expect(socket.pings().length).toBe(1);
@@ -1647,7 +1886,7 @@ describe("bridge connection lifecycle", () => {
     test("tears down a socket that stays silent for a whole window", async () => {
       const { bridge, socket } = await connectedBridge();
 
-      await advance(6_000);
+      await advance(20_000);
 
       expect(socket.closeReasons).toEqual(["bridge heartbeat timed out"]);
       expect(bridge.status).toBe("disconnected");
@@ -1658,16 +1897,16 @@ describe("bridge connection lifecycle", () => {
 
       // The page is busy rendering what earlier messages brought; the pong
       // waits behind them, but every handled message proves the socket alive.
-      await advance(3_000);
+      await advance(10_000);
       socket.deliver({ event: "pane.output", data: {} });
-      await advance(3_000);
+      await advance(10_000);
 
       expect(socket.closeReasons).toEqual([]);
       expect(bridge.status).toBe("connected");
 
       socket.deliver({ id: socket.pings()[0].id, result: { ok: true } });
       await flushMicrotasks();
-      await advance(4_000);
+      await advance(10_000);
       expect(socket.closeReasons).toEqual([]);
       expect(socket.pings().length).toBe(2);
     });
@@ -1677,12 +1916,12 @@ describe("bridge connection lifecycle", () => {
 
       // A long task held the main thread: the deadline runs 9 s late.
       pageStall = 9_000;
-      await advance(6_000);
+      await advance(20_000);
       expect(socket.closeReasons).toEqual([]);
       expect(bridge.status).toBe("connected");
 
       // Still nothing in a window the page could watch: the socket is dead.
-      await advance(6_000);
+      await advance(20_000);
       expect(socket.closeReasons).toEqual(["bridge heartbeat timed out"]);
       expect(bridge.status).toBe("disconnected");
     });
@@ -1694,9 +1933,172 @@ describe("bridge connection lifecycle", () => {
 
       bridge.probeConnectionNow();
       expect(socket.pings().length).toBe(2);
-      await advance(6_000);
+      await advance(20_000);
 
       expect(socket.closeReasons).toEqual(["bridge heartbeat timed out"]);
+    });
+
+    test("stretches the silence window to several measured round trips", async () => {
+      const { bridge, socket } = await connectedBridge();
+      // A loaded link: the pong takes 6 s.
+      pageStall = 6_000;
+      socket.deliver({ id: socket.pings()[0].id, result: { ok: true } });
+      await flushMicrotasks();
+      expect(bridge.heartbeatWindowMs()).toBe(24_000);
+
+      await advance(10_000);
+      expect(socket.pings().length).toBe(2);
+      await advance(20_000);
+      expect(socket.closeReasons).toEqual([]);
+      await advance(4_000);
+      expect(socket.closeReasons).toEqual(["bridge heartbeat timed out"]);
+    });
+
+    test("keeps a socket while chunks of a large message arrive", async () => {
+      const { bridge, socket } = await connectedBridge({ flow_control: true });
+      const reply = bridge.call("bridge.status", {}, null);
+      const request = JSON.parse(socket.sent[socket.sent.length - 1] ?? "{}");
+      const big = JSON.stringify({ id: request.id, result: { x: "y" } });
+      const chunk = (index: number, last: boolean, text: string) =>
+        socket.onmessage?.({
+          data: `\u0001${index}:${last ? 1 : 0}:${text}`,
+        } as MessageEvent);
+
+      await advance(15_000);
+      chunk(7, false, big.slice(0, 10));
+      await advance(15_000);
+      chunk(7, true, big.slice(10));
+      await flushMicrotasks();
+
+      expect(socket.closeReasons).toEqual([]);
+      expect(bridge.status).toBe("connected");
+      expect(await reply).toEqual({ x: "y" });
+    });
+
+    test("acknowledges received characters once the bridge paces its sends", async () => {
+      const { socket } = await connectedBridge({ flow_control: true });
+      const acks = () =>
+        socket.sent
+          .map((raw) => JSON.parse(raw))
+          .filter((msg) => "ack" in msg)
+          .map((msg) => msg.ack);
+      // The hello itself is acknowledged before any request.
+      const helloAck = acks()[0];
+      expect(helloAck).toBeGreaterThan(0);
+      expect(JSON.parse(socket.sent[0])).toEqual({ ack: helloAck });
+
+      const frame = JSON.stringify({ event: "x", data: {} });
+      socket.onmessage?.({ data: frame } as MessageEvent);
+      await advance(100);
+      expect(acks().slice(-1)[0]).toBe(helloAck + frame.length);
+
+      const large = JSON.stringify({ event: "x", data: "z".repeat(40_000) });
+      socket.onmessage?.({ data: large } as MessageEvent);
+      expect(acks().slice(-1)[0]).toBe(helloAck + frame.length + large.length);
+    });
+
+    test("keeps the view epoch across a reconnect and advances it on a switch", async () => {
+      const { bridge } = await connectedBridge();
+      const before = bridge.connection().viewEpoch ?? -1;
+      const generation = bridge.clientGeneration;
+      await advance(20_000);
+      expect(bridge.clientGeneration).toBeGreaterThan(generation);
+      expect(bridge.connection().viewEpoch).toBe(before);
+      bridge.setActiveConnection("other");
+      expect(bridge.connection().viewEpoch).toBe(before + 1);
+    });
+
+    test("waits on a call whose reply is behind data still arriving", async () => {
+      const { bridge, socket } = await connectedBridge();
+      socket.deliver({ id: socket.pings()[0].id, result: { ok: true } });
+      await flushMicrotasks();
+      let failed: Error | null = null;
+      const reply = bridge.call("review.list", {}, 1_000).catch((error) => {
+        failed = error;
+      });
+      // Past its timeout, but frames keep coming: still waiting.
+      for (let i = 0; i < 4; i++) {
+        await advance(500);
+        socket.deliver({ event: "x", data: {} });
+      }
+      await flushMicrotasks();
+      expect(failed).toBeNull();
+      // Nothing at all for a while: it fails then.
+      await advance(6_000);
+      await reply;
+      expect(String(failed)).toContain("timeout: review.list");
+    });
+
+    test("rebuilds a topology list from the changes the bridge sends", async () => {
+      const { bridge, socket } = await connectedBridge({ list_delta: true });
+      const client = bridge.connection();
+      const read = async (answer: unknown) => {
+        const reply = client.call("pane.list");
+        await flushMicrotasks();
+        const request = JSON.parse(socket.sent[socket.sent.length - 1]!);
+        socket.deliver({
+          id: request.id,
+          connection_id: request.connection_id,
+          result: answer,
+        });
+        return { request, result: await reply };
+      };
+      const first = await read({
+        type: "pane_list",
+        panes: [
+          { pane_id: "p1", s: "idle" },
+          { pane_id: "p2", s: "idle" },
+        ],
+        list_stamp: "v1",
+      });
+      expect(first.request.params).toEqual({ since: null });
+      const second = await read({
+        list_delta: {
+          base: "v1",
+          stamp: "v2",
+          array: "panes",
+          id: "pane_id",
+          rest: { type: "pane_list" },
+          order: ["p2", "p3"],
+          upsert: [{ pane_id: "p3", s: "working" }],
+        },
+      });
+      expect(second.request.params).toEqual({ since: "v1" });
+      expect(second.result).toEqual({
+        type: "pane_list",
+        panes: [
+          { pane_id: "p2", s: "idle" },
+          { pane_id: "p3", s: "working" },
+        ],
+      });
+      // Changes against a list the page does not hold fail once, and the
+      // next read asks for the whole list.
+      await expect(
+        read({
+          list_delta: {
+            base: "v9",
+            stamp: "v10",
+            array: "panes",
+            id: "pane_id",
+            rest: {},
+            order: [],
+            upsert: [],
+          },
+        }).then((each) => each.result),
+      ).rejects.toThrow("without the list");
+      const again = client.call("pane.list");
+      await flushMicrotasks();
+      expect(JSON.parse(socket.sent[socket.sent.length - 1]!).params).toEqual({
+        since: null,
+      });
+      void again.catch(() => {});
+    });
+
+    test("sends no acknowledgements to a bridge without flow control", async () => {
+      const { socket } = await connectedBridge();
+      socket.deliver({ event: "x", data: {} });
+      await advance(1_000);
+      expect(socket.sent.some((raw) => raw.includes('"ack"'))).toBe(false);
     });
   });
 });

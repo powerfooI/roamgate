@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -36,13 +37,19 @@ function currentReleasePlatform(): string {
 function createInstallerFixture(
   checksumName?: string,
   product: "roamgate" | "herdr-gui" = "roamgate",
+  piSidecar = false,
+  // A Linux libc for the installer's ldd to report (a fake ldd).
+  libc?: "musl" | "glibc",
 ) {
   const root = mkdtempSync(join(tmpdir(), "roamgate-installer-test-"));
   temporaryRoots.push(root);
   const assets = join(root, "assets");
   const fakeBin = join(root, "bin");
   const installDir = join(root, "install");
-  const platform = currentReleasePlatform();
+  const platform =
+    libc === "musl"
+      ? `${currentReleasePlatform()}-musl`
+      : currentReleasePlatform();
   const packageDir = `${product}-${platform}`;
   const archiveName = `${packageDir}.tar.xz`;
   const packagePath = join(assets, packageDir);
@@ -52,10 +59,25 @@ function createInstallerFixture(
   const binary = join(packagePath, product);
   writeFileSync(
     binary,
-    `#!/bin/sh\n[ "\${1:-}" = "--version" ] && { echo "${product} 9.8.7"; exit 0; }\nexit 1\n`,
+    // `herdr setup [--no-service]` is logged to FAKE_HERDR_LOG and exits
+    // FAKE_HERDR_SETUP, or FAKE_HERDR_BACKGROUND for --no-service.
+    `#!/bin/sh
+[ "\${1:-}" = "--version" ] && { echo "${product} 9.8.7"; exit 0; }
+if [ "\${1:-}" = herdr ]; then
+  [ -z "\${FAKE_HERDR_LOG:-}" ] || echo "$*" >>"$FAKE_HERDR_LOG"
+  [ "\${3:-}" = --no-service ] && exit "\${FAKE_HERDR_BACKGROUND:-0}"
+  exit "\${FAKE_HERDR_SETUP:-0}"
+fi
+exit 1
+`,
     { mode: 0o755 },
   );
   writeFileSync(join(packagePath, "VERSION"), `${product} 9.8.7 ${platform}\n`);
+  if (piSidecar) {
+    writeFileSync(join(packagePath, "roamgate-pi"), "pi 9.8.7\n", {
+      mode: 0o755,
+    });
+  }
 
   const archive = join(assets, archiveName);
   const packaged = Bun.spawnSync(
@@ -95,6 +117,15 @@ cp "$FIXTURE_DIR/\${url##*/}" "$out"
     { mode: 0o755 },
   );
   chmodSync(fakeCurl, 0o755);
+  if (libc) {
+    writeFileSync(
+      join(fakeBin, "ldd"),
+      libc === "musl"
+        ? "#!/bin/sh\necho 'musl libc (x86_64)'\necho 'Version 1.2.5'\nexit 1\n"
+        : "#!/bin/sh\necho 'ldd (GNU libc) 2.39'\n",
+      { mode: 0o755 },
+    );
+  }
 
   return { root, assets, fakeBin, installDir, product };
 }
@@ -117,12 +148,24 @@ function runInstaller(
         ROAMGATE_RELEASE_BASE_URL: undefined,
         ROAMGATE_INSTALL_DIR: undefined,
         ROAMGATE_VERSION: undefined,
+        ROAMGATE_SKIP_HERDR: undefined,
+        ROAMGATE_HERDR_SERVICE: undefined,
+        SUDO_USER: undefined,
+        FAKE_HERDR_LOG: join(fixture.root, "herdr.log"),
         ...environment,
       },
       stdout: "pipe",
       stderr: "pipe",
     },
   );
+}
+
+/** The `roamgate herdr ...` calls the installer made. */
+function herdrCalls(fixture: ReturnType<typeof createInstallerFixture>) {
+  const log = join(fixture.root, "herdr.log");
+  return existsSync(log)
+    ? readFileSync(log, "utf8").split("\n").filter(Boolean)
+    : [];
 }
 
 afterEach(() => {
@@ -235,6 +278,157 @@ describe("release installer", () => {
     expect(readFileSync(join(fixture.installDir, "herdr-studio"), "utf8")).toBe(
       "legacy Studio binary\n",
     );
+  });
+
+  test("sets up Herdr as a user service after installing", () => {
+    const fixture = createInstallerFixture();
+    const result = runInstaller(fixture);
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+    expect(result.stdout.toString()).toContain(
+      "Setting up Herdr, the terminal server Roamgate runs on...",
+    );
+    expect(herdrCalls(fixture)).toEqual(["herdr setup"]);
+  });
+
+  test("starts Herdr in the background when no user service can run it", () => {
+    const fixture = createInstallerFixture();
+    const result = runInstaller(fixture, undefined, { FAKE_HERDR_SETUP: "1" });
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+    expect(result.stdout.toString()).toContain(
+      "No user service could run Herdr: starting it in the background instead.",
+    );
+    expect(herdrCalls(fixture)).toEqual([
+      "herdr setup",
+      "herdr setup --no-service",
+    ]);
+    expect(result.stderr.toString()).toBe("");
+  });
+
+  test("a failed Herdr setup leaves Roamgate installed and says what to run", () => {
+    const fixture = createInstallerFixture();
+    const result = runInstaller(fixture, undefined, {
+      FAKE_HERDR_SETUP: "1",
+      FAKE_HERDR_BACKGROUND: "1",
+    });
+    expect(result.exitCode).toBe(0);
+    expect(existsSync(join(fixture.installDir, "roamgate"))).toBe(true);
+    expect(result.stderr.toString()).toContain(
+      "Roamgate is installed, but Herdr could not be set up (see above). Fix that, then run `roamgate herdr setup`",
+    );
+  });
+
+  test("ROAMGATE_HERDR_SERVICE=0 starts Herdr without a service, ROAMGATE_SKIP_HERDR=1 skips it", () => {
+    const background = createInstallerFixture();
+    const started = runInstaller(background, undefined, {
+      ROAMGATE_HERDR_SERVICE: "0",
+    });
+    expect(started.exitCode, started.stderr.toString()).toBe(0);
+    expect(herdrCalls(background)).toEqual(["herdr setup --no-service"]);
+    const skipped = createInstallerFixture();
+    const result = runInstaller(skipped, undefined, {
+      ROAMGATE_SKIP_HERDR: "1",
+    });
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+    expect(result.stdout.toString()).toContain(
+      "Skipped Herdr (ROAMGATE_SKIP_HERDR=1): run `roamgate herdr setup` to set it up later.",
+    );
+    expect(herdrCalls(skipped)).toEqual([]);
+  });
+
+  test.skipIf(process.platform !== "linux" || process.arch !== "x64")(
+    "picks the musl package where ldd is musl's, the glibc one where it is glibc's",
+    () => {
+      const musl = createInstallerFixture(undefined, "roamgate", true, "musl");
+      const result = runInstaller(musl);
+      expect(result.exitCode, result.stderr.toString()).toBe(0);
+      expect(result.stdout.toString()).toContain(
+        "Downloading roamgate for linux-x64-musl...",
+      );
+      expect(result.stdout.toString()).toContain("apk add libstdc++ libgcc");
+      expect(readFileSync(join(musl.installDir, "roamgate-pi"), "utf8")).toBe(
+        "pi 9.8.7\n",
+      );
+      // A glibc ldd keeps the glibc package.
+      const glibc = createInstallerFixture(
+        undefined,
+        "roamgate",
+        false,
+        "glibc",
+      );
+      const installed = runInstaller(glibc);
+      expect(installed.exitCode, installed.stderr.toString()).toBe(0);
+      expect(installed.stdout.toString()).toContain(
+        "Downloading roamgate for linux-x64...",
+      );
+    },
+  );
+
+  test("installs roamgate-pi beside roamgate and keeps the previous one", () => {
+    const fixture = createInstallerFixture(undefined, "roamgate", true);
+    mkdirSync(fixture.installDir, { recursive: true });
+    writeFileSync(join(fixture.installDir, "roamgate"), "previous binary\n");
+    writeFileSync(join(fixture.installDir, "roamgate-pi"), "previous pi\n");
+    const result = runInstaller(fixture);
+    expect(result.exitCode).toBe(0);
+    expect(result.stderr.toString()).toBe("");
+    expect(readFileSync(join(fixture.installDir, "roamgate-pi"), "utf8")).toBe(
+      "pi 9.8.7\n",
+    );
+    expect(statSync(join(fixture.installDir, "roamgate-pi")).mode & 0o777).toBe(
+      0o755,
+    );
+    expect(
+      readFileSync(join(fixture.installDir, "roamgate-pi.previous"), "utf8"),
+    ).toBe("previous pi\n");
+    expect(
+      readFileSync(join(fixture.installDir, "roamgate.previous"), "utf8"),
+    ).toBe("previous binary\n");
+  });
+
+  test("a release without roamgate-pi leaves none, its previous one kept", () => {
+    const fixture = createInstallerFixture();
+    mkdirSync(fixture.installDir, { recursive: true });
+    writeFileSync(join(fixture.installDir, "roamgate"), "previous binary\n");
+    writeFileSync(join(fixture.installDir, "roamgate-pi"), "previous pi\n");
+    const result = runInstaller(fixture);
+    expect(result.exitCode).toBe(0);
+    expect(existsSync(join(fixture.installDir, "roamgate-pi"))).toBe(false);
+    expect(
+      readFileSync(join(fixture.installDir, "roamgate-pi.previous"), "utf8"),
+    ).toBe("previous pi\n");
+  });
+
+  test("a previous release without roamgate-pi leaves no previous one", () => {
+    const fixture = createInstallerFixture(undefined, "roamgate", true);
+    mkdirSync(fixture.installDir, { recursive: true });
+    writeFileSync(join(fixture.installDir, "roamgate"), "previous binary\n");
+    writeFileSync(
+      join(fixture.installDir, "roamgate-pi.previous"),
+      "stale pi\n",
+    );
+    const result = runInstaller(fixture);
+    expect(result.exitCode).toBe(0);
+    expect(readFileSync(join(fixture.installDir, "roamgate-pi"), "utf8")).toBe(
+      "pi 9.8.7\n",
+    );
+    expect(existsSync(join(fixture.installDir, "roamgate-pi.previous"))).toBe(
+      false,
+    );
+  });
+
+  test("refuses to replace a symlinked roamgate-pi", () => {
+    const fixture = createInstallerFixture(undefined, "roamgate", true);
+    mkdirSync(fixture.installDir, { recursive: true });
+    const outside = join(fixture.root, "outside-pi");
+    writeFileSync(outside, "outside\n", { mode: 0o755 });
+    symlinkSync(outside, join(fixture.installDir, "roamgate-pi"));
+    const result = runInstaller(fixture);
+    expect(result.exitCode).not.toBe(0);
+    expect(result.stderr.toString()).toContain(
+      "install target exists but is not a regular file",
+    );
+    expect(readFileSync(outside, "utf8")).toBe("outside\n");
+    expect(existsSync(join(fixture.installDir, "roamgate"))).toBe(false);
   });
 
   test("rejects filenames supplied by an untrusted checksum file", () => {

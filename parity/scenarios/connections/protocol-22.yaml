@@ -1,0 +1,13 @@
+name: "the default local connection checks Herdr's protocol 22 (Welcome same) before any other request: accepted"
+family: connections
+server:
+  env: { ROAMGATE_NOTIFICATION_SOURCE: herdr }
+  herdr:
+    endpoint: true
+    responses: { ping: { type: pong, version: "0.9.4", protocol: 22 } }
+steps:
+  - login: {}
+  - connect: {}
+  - call: connections.connect
+    params: { id: legacy-default }
+    reply: { state: ready }

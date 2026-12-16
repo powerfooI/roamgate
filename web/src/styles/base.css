@@ -33,14 +33,7 @@ body {
   margin: 0;
   background: var(--shell-bg);
   color: var(--text);
-  font:
-    15px / 1.45 -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    Roboto,
-    Helvetica,
-    Arial,
-    sans-serif;
+  font: var(--ui-font-size) / 1.45 var(--ui-font);
 }
 
 button {
@@ -692,6 +685,40 @@ input[type="search"]::-webkit-search-decoration {
   background: color-mix(in srgb, var(--panel) 86%, var(--red));
 }
 
+/* An agent idle while its side tasks run: its dot breathes. */
+@keyframes background-work-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.badge-background {
+  color: var(--background-work-text);
+  border-color: var(--background-work);
+  background: color-mix(in srgb, var(--panel) 88%, var(--background-work));
+}
+
+/* A hollow, breathing dot: an idle agent whose side tasks still run. */
+.background-work-dot {
+  display: inline-block;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  width: 7px;
+  height: 7px;
+  border: 1.5px solid var(--background-work);
+  border-radius: 999px;
+  animation: background-work-pulse 1.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .background-work-dot,
+  .ws-agent-dot.is-background,
+  .agent-status-icon-dot.is-background,
+  .pane-jump-status.status-background {
+    animation: none;
+  }
+}
+
 .badge-idle {
   color: var(--info-text);
   border-color: var(--accent);
@@ -871,4 +898,15 @@ input[type="search"]::-webkit-search-decoration {
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
   color: #ccc;
   font-size: 12px;
+}
+
+/* Said to screen readers, never drawn. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
 }

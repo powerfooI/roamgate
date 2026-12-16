@@ -1,0 +1,52 @@
+{
+  "method": "bridge.assistant.task.create",
+  "family": "bridge.assistant",
+  "scope": "bridge",
+  "handler": "server/src/assistant/service.ts",
+  "params": {
+    "type": "object",
+    "properties": {
+      "request_id": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string"
+      },
+      "prompt": {
+        "type": "string"
+      },
+      "scope": {
+        "type": "array"
+      },
+      "schedule": {
+        "$ref": "../../schemas/shared/assistant.schema.json#/$defs/AssistantTaskSchedule"
+      },
+      "notification_mode": {
+        "type": "string"
+      },
+      "mentions": {
+        "type": "array"
+      },
+      "model": {},
+      "approval_mode": {
+        "type": "string"
+      }
+    }
+  },
+  "reply": {
+    "$ref": "../../schemas/shared/assistant.schema.json#/$defs/AssistantSnapshot"
+  },
+  "status": "typed",
+  "error": {
+    "type": "object",
+    "required": ["message"],
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "code": {
+        "type": "string"
+      }
+    }
+  }
+}

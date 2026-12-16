@@ -3,6 +3,7 @@ import {
   roamgateSessionStorage,
   subscribeLocalStorage,
 } from "./browserStorage";
+import { LIMIT_PAUSES_EVENT } from "../../shared/limitResume";
 import { syncTaskPush, type TaskNotificationPreferences } from "./taskPush";
 import { type AssistantTaskNotification } from "../../shared/assistant";
 import {
@@ -31,6 +32,7 @@ import {
   tabPinsFor,
 } from "./tabPins";
 import { moveTabInList } from "./tabReorder";
+import { activePaneIdForSnapshot } from "./paneJump";
 import {
   type EndpointAvailability,
   parseEndpointAdvertisement,
@@ -61,6 +63,7 @@ import {
   migrateLegacyConnectionStorage,
 } from "./connectionStorage";
 import { disposeTerminalConnection } from "./terminalConnection";
+import { withLocalSeen } from "./localSeen";
 import {
   type GitStatusPush,
   parseGitStatusPush,
@@ -72,6 +75,18 @@ import {
   disconnectShortcutPreferences,
   SHORTCUT_SETTING_KEY,
 } from "./shortcutPreferences";
+import {
+  adoptVimKeys,
+  connectVimKeys,
+  disconnectVimKeys,
+  VIM_KEYS_SETTING_KEY,
+} from "./vimKeys";
+import {
+  adoptWideDiffs,
+  connectWideDiffs,
+  disconnectWideDiffs,
+  WIDE_DIFFS_SETTING_KEY,
+} from "./wideDiffs";
 import { isReconnectRetryableError } from "./reconnectRetry";
 import { readableConnections, topologyIsStale } from "./connectionSessions";
 import {
@@ -94,6 +109,23 @@ import {
 } from "./tabLayout";
 import type { GitDiffEntry, Pane, PaneLayout, Tab, Workspace } from "./types";
 import {
+  adoptOverlayTabs,
+  connectOverlayTabs,
+  disconnectOverlayTabs,
+  forgetVanishedOverlayTabs,
+  OVERLAY_TAB_DEFAULT_LABEL,
+  OVERLAY_TAB_SETTING_KEY,
+  overlayTabIdsFor,
+  overlayTabOf,
+  overlayWasShown,
+  rememberOverlayShown,
+  setOverlayTab,
+  splitOverlayTopology,
+  subscribeOverlayTabs,
+} from "./overlayTabs";
+import { noteVoiceEvent } from "./voiceEvents";
+import { isMobileLayout } from "./layoutPreferences";
+import {
   gitFileActionLabel,
   gitFileActionSuccessMessage,
   gitRepoActionSuccessMessage,
@@ -115,6 +147,13 @@ export interface ServerSessionState {
   layout: PaneLayout | null;
   selectedPaneId: string | null;
   recentPaneIds: string[];
+  /** Overlay tabs and their panes, kept out of `tabs` and `panes`. */
+  overlayTabs: Tab[];
+  overlayPanes: Pane[];
+  /** Layout of the displayed workspace's overlay tab, once it was shown. */
+  overlayLayout: PaneLayout | null;
+  /** The overlay tab's active pane, chosen in this browser. */
+  overlaySelectedPaneId: string | null;
   /** A plugin's session-modal floating pane (e.g. Herdr Float), if open. */
   popup: PopupInfo | null;
   /**
@@ -146,6 +185,13 @@ export interface ForwardListeners {
 export interface State extends ServerSessionState {
   status: ConnectionStatus;
   connectionPaused: boolean;
+  /** The displayed workspace's overlay tab is shown. */
+  overlayOpen: boolean;
+  /**
+   * The overlay was shown on this page: its panes stay attached while hidden
+   * so showing it again is instant.
+   */
+  overlayMounted: boolean;
   bridgeStatus: BridgeStatus | null;
   connections: ConnectionSummary[];
   defaultConnectionId: string;
@@ -178,6 +224,50 @@ export interface State extends ServerSessionState {
   updateInstalling: boolean;
   pendingRestartVersion: string | null;
   dismissedUpdateVersion: string | null;
+}
+
+/** A change of the focused workspace about to happen, for the guard. */
+export type FocusGuardRequest = {
+  connectionId: string;
+  workspaceId: string;
+  /** The pane asked for in it, when one was. */
+  paneId?: string;
+  /** The same change again, unguarded once the guard lets it through. */
+  retry: () => void;
+};
+
+/**
+ * Whether it goes ahead: as asked, not at all, or landing on this pane of
+ * the same workspace instead.
+ */
+export type FocusVerdict = "go" | "block" | { paneId: string };
+
+let focusGuard: ((request: FocusGuardRequest) => FocusVerdict) | null = null;
+
+function guardFocus(
+  connectionId: string,
+  workspaceId: string | undefined,
+  paneId: string | undefined,
+  retry: () => void,
+): FocusVerdict {
+  if (!focusGuard || !workspaceId) return "go";
+  try {
+    return focusGuard({
+      connectionId,
+      workspaceId,
+      ...(paneId ? { paneId } : {}),
+      retry,
+    });
+  } catch {
+    return "go";
+  }
+}
+
+/** The panes of a connection, displayed or not. */
+function connectionPanes(connectionId: string): readonly Pane[] {
+  return connectionId === state.activeConnectionId
+    ? state.panes
+    : (state.sessionsByConnectionId[connectionId]?.panes ?? []);
 }
 
 export interface Notice {
@@ -271,6 +361,10 @@ export function emptyServerSessionState(
     layout: null,
     selectedPaneId: null,
     recentPaneIds: [],
+    overlayTabs: [],
+    overlayPanes: [],
+    overlayLayout: null,
+    overlaySelectedPaneId: null,
     popup: null,
     popupMoving: null,
     error: null,
@@ -302,17 +396,53 @@ function notificationPermission(): NotificationPermission | "unsupported" {
   return Notification.permission;
 }
 
-function storedTaskNotificationPreferences(): TaskNotificationPreferences {
+/**
+ * Reads the saved notification preferences. Finished work notifies only when
+ * the user turned it on: every toggle saves the whole object, so a stored
+ * `completed: true` without `completedChosen` is the old default, not a choice.
+ */
+export function parseTaskNotificationPreferences(
+  raw: string | null,
+): TaskNotificationPreferences {
   try {
-    const stored = JSON.parse(
-      roamgateLocalStorage.getItem(TASK_NOTIFICATION_PREFERENCES_KEY) ?? "{}",
-    );
+    const stored = JSON.parse(raw ?? "{}");
     return {
-      completed: stored.completed !== false,
+      completed: stored.completedChosen === true && stored.completed === true,
       blocked: stored.blocked !== false,
+      ...(stored.quietWithAndroidApp === true
+        ? { quietWithAndroidApp: true }
+        : {}),
     };
   } catch {
-    return { completed: true, blocked: true };
+    return { completed: false, blocked: true };
+  }
+}
+
+/** The preferences as saved, marking finished work as chosen once it was. */
+export function serializeTaskNotificationPreferences(
+  preferences: TaskNotificationPreferences,
+  completedChosen: boolean,
+): string {
+  return JSON.stringify(
+    completedChosen ? { ...preferences, completedChosen: true } : preferences,
+  );
+}
+
+function storedTaskNotificationPreferences(): TaskNotificationPreferences {
+  return parseTaskNotificationPreferences(
+    roamgateLocalStorage.getItem(TASK_NOTIFICATION_PREFERENCES_KEY),
+  );
+}
+
+function storedCompletedNotificationChosen(): boolean {
+  try {
+    return (
+      JSON.parse(
+        roamgateLocalStorage.getItem(TASK_NOTIFICATION_PREFERENCES_KEY) ?? "{}",
+      )?.completedChosen === true
+    );
+  } catch {
+    return false;
   }
 }
 
@@ -377,6 +507,8 @@ export function healthMatchesUpdateVersion(
 const initialSession = emptyServerSessionState();
 const initial: State = {
   status: "disconnected",
+  overlayOpen: false,
+  overlayMounted: false,
   connectionPaused:
     typeof localStorage !== "undefined" &&
     roamgateLocalStorage.getItem("connectionPaused") === "true",
@@ -420,6 +552,10 @@ const SERVER_SESSION_KEYS: Array<keyof ServerSessionState> = [
   "layout",
   "selectedPaneId",
   "recentPaneIds",
+  "overlayTabs",
+  "overlayPanes",
+  "overlayLayout",
+  "overlaySelectedPaneId",
   "error",
   "pendingFocusWorkspaceId",
   "pendingFocusWorkspaceSeq",
@@ -441,6 +577,10 @@ function serverSessionFromState(snapshot: State): ServerSessionState {
     layout: snapshot.layout,
     selectedPaneId: snapshot.selectedPaneId,
     recentPaneIds: snapshot.recentPaneIds,
+    overlayTabs: snapshot.overlayTabs,
+    overlayPanes: snapshot.overlayPanes,
+    overlayLayout: snapshot.overlayLayout,
+    overlaySelectedPaneId: snapshot.overlaySelectedPaneId,
     popup: snapshot.popup,
     popupMoving: null,
     error: snapshot.error,
@@ -608,6 +748,7 @@ function set(patch: Partial<State>) {
   if (patch.notice) {
     patch = { ...patch, notice: { ...patch.notice, id: ++noticeSeq } };
   }
+  patch = withDisplayedOverlay(patch);
   if (
     patch.selectedPaneId !== undefined ||
     patch.panes !== undefined ||
@@ -854,7 +995,14 @@ let rangerJumpSeq = 0;
 type PaneStatusTracker = {
   ready: boolean;
   byId: Map<string, string>;
+  /** When each pane's turn started, while it works. */
+  workingSince: Map<string, number>;
+  /** Each pane's last turn: when it started and ended. */
+  lastTurn: Map<string, { started: number; ended: number }>;
 };
+
+/** A turn that ended longer ago than this is not the one an event tells. */
+const LAST_TURN_KEPT_MS = 2 * 60_000;
 
 export class TaskCompletionTracker {
   private readonly byConnection = new Map<string, PaneStatusTracker>();
@@ -867,10 +1015,29 @@ export class TaskCompletionTracker {
     this.byConnection.delete(connectionId);
   }
 
-  update(connectionId: string, panes: Pane[]): Pane[] {
+  /**
+   * How long the pane's turn ran (still runs), when this page saw it
+   * start; undefined when it did not.
+   */
+  turnMs(
+    connectionId: string,
+    paneId: string,
+    now = Date.now(),
+  ): number | undefined {
+    const tracker = this.byConnection.get(connectionId);
+    const since = tracker?.workingSince.get(paneId);
+    if (since !== undefined) return now - since;
+    const last = tracker?.lastTurn.get(paneId);
+    if (!last || now - last.ended > LAST_TURN_KEPT_MS) return undefined;
+    return last.ended - last.started;
+  }
+
+  update(connectionId: string, panes: Pane[], now = Date.now()): Pane[] {
     const tracker = this.byConnection.get(connectionId) ?? {
       ready: false,
       byId: new Map<string, string>(),
+      workingSince: new Map<string, number>(),
+      lastTurn: new Map<string, { started: number; ended: number }>(),
     };
     this.byConnection.set(connectionId, tracker);
     const livePaneIds = new Set<string>();
@@ -888,10 +1055,22 @@ export class TaskCompletionTracker {
       ) {
         completed.push(pane);
       }
+      const since = tracker.workingSince.get(pane.pane_id);
+      if (nextStatus === "working") {
+        // Seen working on the first update: its start is not known.
+        if (since === undefined && tracker.ready)
+          tracker.workingSince.set(pane.pane_id, now);
+      } else if (since !== undefined) {
+        tracker.workingSince.delete(pane.pane_id);
+        tracker.lastTurn.set(pane.pane_id, { started: since, ended: now });
+      }
       tracker.byId.set(pane.pane_id, nextStatus);
     }
     for (const paneId of tracker.byId.keys()) {
-      if (!livePaneIds.has(paneId)) tracker.byId.delete(paneId);
+      if (livePaneIds.has(paneId)) continue;
+      tracker.byId.delete(paneId);
+      tracker.workingSince.delete(paneId);
+      tracker.lastTurn.delete(paneId);
     }
     tracker.ready = true;
     return completed;
@@ -1029,6 +1208,12 @@ export function taskNotificationTargetFromNotice(
 
 function notifyTaskCompleted(pane: Pane, workspaces: Workspace[], tabs: Tab[]) {
   const blocked = pane.agent_status === "blocked";
+  // Voice chat's front may tell it, whatever the preferences.
+  noteVoiceEvent({
+    text: `${[pane.terminal_title_stripped, taskNotificationBody(pane, workspaces, tabs)].filter(Boolean).join(", ")}: ${blocked ? "needs input" : "finished its turn"}`,
+    connectionId: state.activeConnectionId,
+    ...voiceEventSession(state.activeConnectionId, pane.pane_id),
+  });
   if (
     !state.taskNotificationsEnabled ||
     !state.taskNotificationPreferences[blocked ? "blocked" : "completed"]
@@ -1102,6 +1287,22 @@ export function herdrTaskNotificationsActive(hello = bridge.hello): boolean {
   return hello?.capabilities?.herdr_task_notifications === true;
 }
 
+/**
+ * What a voice event about a pane says of its turn: how long it ran and
+ * whether the user looks at that pane now.
+ */
+function voiceEventSession(connectionId: string, paneId: string) {
+  const turnMs = taskCompletionTracker.turnMs(connectionId, paneId);
+  return {
+    paneId,
+    ...(turnMs !== undefined ? { turnMs } : {}),
+    looking:
+      connectionId === state.activeConnectionId &&
+      paneId === activePaneIdForTaskNotifications(state) &&
+      documentIsVisible(),
+  };
+}
+
 function documentIsVisible() {
   return (
     typeof document === "undefined" || document.visibilityState === "visible"
@@ -1112,6 +1313,13 @@ function notifyHerdrTask(
   connectionId: string,
   notification: HerdrTaskNotification,
 ) {
+  noteVoiceEvent({
+    text: `${notification.agent}: ${notification.title}${notification.body ? `: ${notification.body}` : ""}`,
+    connectionId,
+    ...(notification.paneId
+      ? voiceEventSession(connectionId, notification.paneId)
+      : {}),
+  });
   if (
     !state.taskNotificationsEnabled ||
     !state.taskNotificationPreferences[notification.kind]
@@ -1171,6 +1379,9 @@ function notifyHerdrTask(
 }
 
 function notifyRangerTask(notification: AssistantTaskNotification) {
+  noteVoiceEvent({
+    text: `Ranger task ${notification.status}: ${notification.title}: ${notification.body}`,
+  });
   const kind = notification.status === "succeeded" ? "completed" : "blocked";
   if (
     !state.taskNotificationsEnabled ||
@@ -1277,6 +1488,9 @@ const REFRESH_SLICE_KEYS = [
   "tabs",
   "panes",
   "layout",
+  "overlayTabs",
+  "overlayPanes",
+  "overlayLayout",
   "browserNavigation",
   "endpointAvailability",
 ] as const;
@@ -1287,6 +1501,7 @@ const REFRESH_SCALAR_KEYS = [
   "pendingFocusWorkspaceId",
   "pendingFocusWorkspaceSettledAt",
   "selectedPaneId",
+  "overlaySelectedPaneId",
 ] as const;
 
 /**
@@ -1379,11 +1594,20 @@ let uiSettingsHydrated = false;
 let uiSettingsEpoch = 0;
 let uiSettingsPushVersion = 0;
 let latestShortcutPush: unknown;
+let vimKeysPushVersion = 0;
+let latestVimKeysPush: unknown;
+let wideDiffsPushVersion = 0;
+let latestWideDiffsPush: unknown;
+let overlayTabsPushVersion = 0;
+let latestOverlayTabsPush: unknown;
 async function hydrateUiSettings() {
   if (uiSettingsHydrated) return;
   uiSettingsHydrated = true;
   const epoch = uiSettingsEpoch;
   const pushVersion = uiSettingsPushVersion;
+  const vimPushVersion = vimKeysPushVersion;
+  const widePushVersion = wideDiffsPushVersion;
+  const overlayPushVersion = overlayTabsPushVersion;
   try {
     const result = await bridge.call("bridge.ui_settings.get");
     if (epoch !== uiSettingsEpoch) return;
@@ -1398,6 +1622,39 @@ async function hydrateUiSettings() {
       pushVersion === uiSettingsPushVersion
         ? ui[SHORTCUT_SETTING_KEY]
         : latestShortcutPush,
+    );
+    connectVimKeys(
+      async (on) => {
+        await bridge.call("bridge.ui_settings.update", {
+          key: VIM_KEYS_SETTING_KEY,
+          value: on,
+        });
+      },
+      vimPushVersion === vimKeysPushVersion
+        ? ui[VIM_KEYS_SETTING_KEY]
+        : latestVimKeysPush,
+    );
+    connectWideDiffs(
+      async (on) => {
+        await bridge.call("bridge.ui_settings.update", {
+          key: WIDE_DIFFS_SETTING_KEY,
+          value: on,
+        });
+      },
+      widePushVersion === wideDiffsPushVersion
+        ? ui[WIDE_DIFFS_SETTING_KEY]
+        : latestWideDiffsPush,
+    );
+    connectOverlayTabs(
+      async (value) => {
+        await bridge.call("bridge.ui_settings.update", {
+          key: OVERLAY_TAB_SETTING_KEY,
+          value,
+        });
+      },
+      overlayPushVersion === overlayTabsPushVersion
+        ? ui[OVERLAY_TAB_SETTING_KEY]
+        : latestOverlayTabsPush,
     );
   } catch {
     // Either the call lost a race with connection setup, or this is an older
@@ -1485,10 +1742,10 @@ async function refreshNow(
       ]),
     );
     if (!leaseIsCurrent(lease)) return;
-    const workspaces: Workspace[] = wsRes?.workspaces ?? [];
-    const tabs: Tab[] = tabRes?.tabs ?? [];
-    const panes = withAgentActivity(paneRes?.panes ?? [], agentRes);
-    const liveTabIds = new Set(tabs.map((tab) => tab.tab_id));
+    const allWorkspaces: Workspace[] = wsRes?.workspaces ?? [];
+    const allTabs: Tab[] = tabRes?.tabs ?? [];
+    const allPanes = withAgentActivity(paneRes?.panes ?? [], agentRes);
+    const liveTabIds = new Set(allTabs.map((tab) => tab.tab_id));
     forgetTerminalRelayViewportsExcept(
       lease.connectionId,
       lease.generation,
@@ -1497,7 +1754,14 @@ async function refreshNow(
     forgetTabLayoutsExcept(lease.connectionId, lease.generation, liveTabIds);
     // Tabs closed elsewhere, such as in the Herdr TUI, leave stale pins.
     forgetClosedTabPins(lease.connectionId, liveTabIds);
-    const completedPanes = trackTaskCompletions(lease.connectionId, panes);
+    forgetVanishedOverlayTabs(lease.connectionId, allWorkspaces, allTabs);
+    const completedPanes = trackTaskCompletions(lease.connectionId, allPanes);
+    // Overlay tabs leave every list here, once, for all of Roamgate.
+    const { workspaces, tabs, panes, overlayTabs, overlayPanes } =
+      splitOverlayTopology(
+        { workspaces: allWorkspaces, tabs: allTabs, panes: allPanes },
+        overlayTabIdsFor(lease.connectionId),
+      );
 
     const navigationMode =
       wsRes?.navigation_mode === "browser-local" ? "browser-local" : "shared";
@@ -1510,6 +1774,8 @@ async function refreshNow(
       workspaces,
       tabs,
       panes,
+      overlayTabs,
+      overlayPanes,
       error: null,
       lastRefresh: Date.now(),
     };
@@ -1562,6 +1828,8 @@ async function refreshNow(
 
     // Fetch layout for the active tab (needs a pane_id in that tab).
     const merged = { ...state, ...next } as State;
+    // The overlay tab's layout comes alongside, once the overlay was shown.
+    const overlayLayoutRead = readOverlayLayout(lease, merged);
     const activeTabId = pickActiveTabId(merged);
     const aPane =
       panes.find((p) => p.tab_id === activeTabId && p.focused) ??
@@ -1606,6 +1874,12 @@ async function refreshNow(
     } else {
       next.layout = null;
     }
+    if (overlayLayoutRead instanceof Promise) {
+      Object.assign(next, await overlayLayoutRead);
+      if (!leaseIsCurrent(lease)) return;
+    } else {
+      Object.assign(next, overlayLayoutRead);
+    }
 
     // Never publish a layout fetched for an older browser navigation target.
     if (navigationAtEntry !== state.browserNavigation) {
@@ -1637,13 +1911,16 @@ async function refreshNow(
         overlappingGitStatuses,
       );
     }
+    // Looks this page just sent, which this list may predate (localSeen.ts).
+    if (next.panes) next.panes = withLocalSeen(lease.connectionId, next.panes);
     const patch = stabilizeRefreshPatch(state, next);
     if (patch) {
       if (!setForConnection(lease, patch)) return;
     } else if (!leaseIsCurrent(lease)) {
       return;
     }
-    notifyCompletedTasks(lease, completedPanes, workspaces, tabs);
+    reconcileOverlayOpen();
+    notifyCompletedTasks(lease, completedPanes, allWorkspaces, allTabs);
   } catch (error) {
     setForConnection(lease, { error: (error as Error).message });
   } finally {
@@ -1733,7 +2010,12 @@ async function refreshConnectionTopology(connectionId: string) {
     let error: string | null = null;
     let topology: Pick<
       ServerSessionState,
-      "navigationMode" | "workspaces" | "tabs" | "panes"
+      | "navigationMode"
+      | "workspaces"
+      | "tabs"
+      | "panes"
+      | "overlayTabs"
+      | "overlayPanes"
     > | null = null;
     try {
       const [wsRes, tabRes, paneRes, agentRes] = await Promise.all([
@@ -1748,9 +2030,14 @@ async function refreshConnectionTopology(connectionId: string) {
           wsRes?.navigation_mode === "browser-local"
             ? "browser-local"
             : "shared",
-        workspaces: wsRes?.workspaces ?? [],
-        tabs: tabRes?.tabs ?? [],
-        panes: withAgentActivity(paneRes?.panes ?? [], agentRes),
+        ...splitOverlayTopology(
+          {
+            workspaces: wsRes?.workspaces ?? [],
+            tabs: tabRes?.tabs ?? [],
+            panes: withAgentActivity(paneRes?.panes ?? [], agentRes),
+          },
+          overlayTabIdsFor(connectionId),
+        ),
       };
     } catch (readError) {
       error =
@@ -2246,6 +2533,20 @@ async function refreshConnectionCatalog(): Promise<boolean> {
   }
 }
 
+/**
+ * The server moved a connection to a newer runtime than this page holds (a
+ * reconnect, or the connections handed between Bun and the Rust core): the
+ * catalog is read again at once, hidden or not, so the page's calls follow
+ * the new generation instead of being refused until the next status poll.
+ */
+let movedRuntimeCatalog: Promise<boolean> | null = null;
+function followMovedRuntime() {
+  if (movedRuntimeCatalog) return;
+  movedRuntimeCatalog = refreshConnectionCatalog().finally(() => {
+    movedRuntimeCatalog = null;
+  });
+}
+
 function rearmTerminalAttachmentsAfterCatalog(catalogReady: boolean): boolean {
   if (
     !terminalReattachPending ||
@@ -2485,6 +2786,9 @@ function handleBridgeStatus(s: ConnectionStatus) {
     uiSettingsEpoch += 1;
     uiSettingsHydrated = false;
     disconnectShortcutPreferences();
+    disconnectVimKeys();
+    disconnectWideDiffs();
+    disconnectOverlayTabs();
     catalogReadyForConnection = false;
     terminalReattachPending = true;
     bridge.setConnectionRuntimeGenerations([]);
@@ -2563,34 +2867,27 @@ function handlePopupPush(push: PopupStatePush) {
 
 let popupMoveTimer: ReturnType<typeof setTimeout> | undefined;
 
-/**
- * Runs a popup action, showing its move at once; Herdr's popup push, the
- * action failing or not running, or 5 s ends it.
- */
-async function movePopup(
-  move: "opening" | "closing",
-  fn: (lease: StoreConnectionLease) => Promise<void>,
-) {
-  const settle = () => {
-    if (state.popupMoving === move) set({ popupMoving: null });
-  };
+/** Shows a popup's move at once; Herdr's answer (or 5 s) ends it. */
+function movePopup(move: "opening" | "closing", call: () => Promise<unknown>) {
   clearTimeout(popupMoveTimer);
   set({ popupMoving: move });
-  popupMoveTimer = setTimeout(settle, 5000);
-  let ran = false;
-  await action(async (lease) => {
-    ran = true;
-    try {
-      await fn(lease);
-    } catch (error) {
-      settle();
-      throw error;
-    }
+  popupMoveTimer = setTimeout(() => {
+    if (state.popupMoving === move) set({ popupMoving: null });
+  }, 5000);
+  return call().catch((error: unknown) => {
+    if (state.popupMoving === move) set({ popupMoving: null });
+    throw error;
   });
-  if (!ran) settle();
 }
 
 function handleHerdrEvent(event: HerdrEventMsg) {
+  // A chat's own stream and history pushes: they change no topology.
+  if (
+    event.event.startsWith("agent_chat.") ||
+    event.event === "agent_history.changed" ||
+    event.event === LIMIT_PAUSES_EVENT
+  )
+    return;
   if (
     !state.connectionPaused &&
     connectionEventIsActive(
@@ -2799,6 +3096,297 @@ function adoptBrowserTarget(lease: StoreConnectionLease, result: unknown) {
   });
 }
 
+/** The workspace this browser displays (browser-local or Herdr focus). */
+function displayedWorkspaceId(snapshot: Pick<State, "workspaces">) {
+  return snapshot.workspaces.find((w) => w.focused)?.workspace_id ?? null;
+}
+
+/** The overlay's selection, kept while it still names one of its panes. */
+function overlaySelectionIn(
+  layout: PaneLayout | null,
+  paneId: string | null,
+): string | null {
+  if (!layout) return null;
+  return paneId && layout.panes.some((pane) => pane.pane_id === paneId)
+    ? paneId
+    : layout.focused_pane_id || layout.panes[0]?.pane_id || null;
+}
+
+/**
+ * Where the overlay is shown: the connection and workspace it was opened for,
+ * and the workspace whose overlay tab is still being created.
+ */
+let overlayTarget: { connectionId: string; workspaceId: string } | null = null;
+let pendingOverlayCreation: {
+  connectionId: string;
+  workspaceId: string;
+  /** Known once Herdr created it; cleared when a list read shows it. */
+  tabId?: string;
+} | null = null;
+
+/**
+ * Remembers in this browser whether the overlay is shown for its Space, so a
+ * reload brings it back.
+ */
+function rememberOverlayTarget(
+  target: { connectionId: string; workspaceId: string } | null,
+  shown: boolean,
+) {
+  if (target)
+    rememberOverlayShown(target.connectionId, target.workspaceId, shown);
+}
+
+/** Which Space's overlay would be on screen: connection, Space, overlay tab. */
+function overlaySpaceKey(
+  snapshot: Pick<State, "activeConnectionId" | "workspaces" | "overlayTabs">,
+) {
+  const workspaceId = displayedWorkspaceId(snapshot);
+  const tabId = overlayTabOf(snapshot.overlayTabs, workspaceId)?.tab_id ?? "";
+  return `${snapshot.activeConnectionId}\n${workspaceId ?? ""}\n${tabId}`;
+}
+
+/** The overlay tab's layout to show at once: the read one, else its last. */
+function overlayShowLayout(snapshot: State, tab: Tab) {
+  const layout =
+    snapshot.overlayLayout?.tab_id === tab.tab_id
+      ? snapshot.overlayLayout
+      : provisionalTabLayout(
+          tabLayoutFor(
+            snapshot.activeConnectionId,
+            snapshot.connectionGeneration,
+            tab.tab_id,
+          ),
+          snapshot.overlayPanes,
+          tab.tab_id,
+          snapshot.overlaySelectedPaneId,
+        );
+  const selected = overlaySelectionIn(layout, snapshot.overlaySelectedPaneId);
+  return {
+    overlayLayout: projectBrowserLayout(layout, selected),
+    overlaySelectedPaneId: selected,
+  };
+}
+
+/**
+ * One overlay per Space, shown or hidden by the user alone. Switching Space
+ * (or connection) only changes which overlay is on screen: the displayed
+ * Space's own, shown when this browser left it shown, once its overlay tab is
+ * known. That also brings it back after a reload. It never hides or forgets
+ * another Space's overlay, so a later step of the switch (a refresh started
+ * for the previous Space, a focus change) cannot hide the one just shown.
+ * On a phone the sheet only opens by a tap: the Back guard it needs can only
+ * be pushed by a user gesture, so a sheet opened by a switch or a reload
+ * would make Back leave the page.
+ */
+function withDisplayedOverlay(patch: Partial<State>): Partial<State> {
+  if (
+    patch.workspaces === undefined &&
+    patch.overlayTabs === undefined &&
+    patch.activeConnectionId === undefined
+  )
+    return patch;
+  const next = { ...state, ...patch } as State;
+  if (overlaySpaceKey(next) === overlaySpaceKey(state)) return patch;
+  const connectionId = next.activeConnectionId;
+  const workspaceId = displayedWorkspaceId(next);
+  const pending = pendingOverlayCreation;
+  if (
+    pending &&
+    pending.connectionId === connectionId &&
+    pending.workspaceId === workspaceId
+  ) {
+    overlayTarget = { connectionId, workspaceId };
+    return { ...patch, overlayOpen: true };
+  }
+  const tab = overlayTabOf(next.overlayTabs, workspaceId);
+  if (
+    !workspaceId ||
+    !tab ||
+    isMobileLayout() ||
+    !overlayWasShown(connectionId, workspaceId)
+  ) {
+    overlayTarget = null;
+    return next.overlayOpen ? { ...patch, overlayOpen: false } : patch;
+  }
+  overlayTarget = { connectionId, workspaceId };
+  // The first show on this page: the refresh that brought the tab read no
+  // layout for it, so read it now.
+  if (!next.overlayMounted) queueMicrotask(() => void refreshNow());
+  return {
+    ...patch,
+    overlayOpen: true,
+    overlayMounted: true,
+    ...overlayShowLayout(next, tab),
+  };
+}
+
+/**
+ * Reads the overlay tab's layout, once the overlay was shown on this page.
+ * Answers at once, without a call, when there is nothing to read.
+ */
+function readOverlayLayout(
+  lease: StoreConnectionLease,
+  snapshot: State,
+): Partial<State> | Promise<Partial<State>> {
+  const tab = overlayTabOf(
+    snapshot.overlayTabs,
+    displayedWorkspaceId(snapshot),
+  );
+  if (!tab || !state.overlayMounted) return { overlayLayout: null };
+  const tabPanes = snapshot.overlayPanes.filter(
+    (pane) => pane.tab_id === tab.tab_id,
+  );
+  const source =
+    tabPanes.find((pane) => pane.pane_id === state.overlaySelectedPaneId) ??
+    tabPanes.find((pane) => pane.focused) ??
+    tabPanes[0];
+  if (!source) return { overlayLayout: null };
+  return readOverlayTabLayout(lease, snapshot, tab, source);
+}
+
+async function readOverlayTabLayout(
+  lease: StoreConnectionLease,
+  snapshot: State,
+  tab: Tab,
+  source: Pane,
+): Promise<Partial<State>> {
+  try {
+    const result = await lease.client.call("pane.layout", {
+      pane_id: source.pane_id,
+    });
+    const layout = (result?.layout ?? null) as PaneLayout | null;
+    if (!layout || layout.tab_id !== tab.tab_id) return { overlayLayout: null };
+    rememberTabLayout(lease.connectionId, lease.generation, layout);
+    // Read the selection after the call: a click may have moved it.
+    const selected = overlaySelectionIn(layout, state.overlaySelectedPaneId);
+    return {
+      overlayLayout: projectBrowserLayout(layout, selected),
+      overlaySelectedPaneId: selected,
+    };
+  } catch {
+    return {
+      overlayLayout:
+        snapshot.overlayLayout?.tab_id === tab.tab_id
+          ? snapshot.overlayLayout
+          : null,
+    };
+  }
+}
+
+/**
+ * Hides the displayed Space's overlay once its tab is gone (closed, unmarked
+ * elsewhere, or never created), and forgets it was shown.
+ */
+function reconcileOverlayOpen() {
+  const pending = pendingOverlayCreation;
+  if (
+    pending?.tabId &&
+    state.overlayTabs.some((tab) => tab.tab_id === pending.tabId)
+  )
+    pendingOverlayCreation = null;
+  if (!state.overlayOpen) return;
+  const workspaceId = displayedWorkspaceId(state);
+  const creating =
+    !!pendingOverlayCreation &&
+    pendingOverlayCreation.connectionId === state.activeConnectionId &&
+    pendingOverlayCreation.workspaceId === workspaceId;
+  if (creating || overlayTabOf(state.overlayTabs, workspaceId)) return;
+  rememberOverlayTarget(overlayTarget, false);
+  overlayTarget = null;
+  set({ overlayOpen: false });
+}
+
+/** Shows an overlay tab Herdr already lists. */
+function showOverlayTab(tab: Tab) {
+  overlayTarget = {
+    connectionId: state.activeConnectionId,
+    workspaceId: tab.workspace_id,
+  };
+  rememberOverlayTarget(overlayTarget, true);
+  const fresh = state.overlayLayout?.tab_id === tab.tab_id;
+  set({
+    overlayOpen: true,
+    overlayMounted: true,
+    ...overlayShowLayout(state, tab),
+  });
+  return fresh ? Promise.resolve() : refreshNow();
+}
+
+/**
+ * Moves tabs between the tab strip and the overlay after a mark changed, so
+ * the change shows before the next list read confirms it.
+ */
+function resplitOverlayTabs() {
+  const split = splitOverlayTopology(
+    {
+      workspaces: [],
+      tabs: [...state.tabs, ...state.overlayTabs],
+      panes: [...state.panes, ...state.overlayPanes],
+    },
+    overlayTabIdsFor(state.activeConnectionId),
+  );
+  const patch: Partial<State> = {
+    tabs: split.tabs,
+    panes: split.panes,
+    overlayTabs: split.overlayTabs,
+    overlayPanes: split.overlayPanes,
+  };
+  if (state.navigationMode === "browser-local") {
+    const projected = projectBrowserNavigation(
+      state.browserNavigation,
+      state.workspaces,
+      split.tabs,
+      split.panes,
+    );
+    Object.assign(patch, projected);
+    const workspaceId = projected.browserNavigation.workspaceId;
+    const activeTabId = workspaceId
+      ? projected.browserNavigation.tabIds[workspaceId]
+      : undefined;
+    if (state.layout?.tab_id !== activeTabId)
+      patch.layout = projectBrowserLayout(
+        provisionalTabLayout(
+          tabLayoutFor(
+            state.activeConnectionId,
+            state.connectionGeneration,
+            activeTabId,
+          ),
+          split.panes,
+          activeTabId,
+          projected.selectedPaneId,
+        ),
+        projected.selectedPaneId,
+      );
+  }
+  set(patch);
+}
+
+function selectOverlayPane(paneId: string) {
+  set({
+    overlaySelectedPaneId: paneId,
+    overlayLayout: projectBrowserLayout(state.overlayLayout, paneId),
+  });
+}
+
+function isOverlayPane(paneId: string) {
+  return state.overlayPanes.some((pane) => pane.pane_id === paneId);
+}
+
+/** Tab and root pane ids from a `tab.create` result. */
+function createdTabTarget(
+  result: unknown,
+): { tabId: string; paneId: string | null } | null {
+  if (!result || typeof result !== "object") return null;
+  const target = result as {
+    tab?: { tab_id?: unknown };
+    root_pane?: { pane_id?: unknown; tab_id?: unknown };
+  };
+  const tabId = target.tab?.tab_id ?? target.root_pane?.tab_id;
+  if (typeof tabId !== "string" || !tabId) return null;
+  const paneId = target.root_pane?.pane_id;
+  return { tabId, paneId: typeof paneId === "string" ? paneId : null };
+}
+
 function notifyPinnedTabClose(reason: string) {
   set({
     notice: {
@@ -2933,9 +3521,33 @@ export const store = {
         latestShortcutPush = push.value;
         adoptShortcutPreferences(push.value);
       }
+      if (push.key === VIM_KEYS_SETTING_KEY) {
+        vimKeysPushVersion += 1;
+        latestVimKeysPush = push.value;
+        adoptVimKeys(push.value);
+      }
+      if (push.key === WIDE_DIFFS_SETTING_KEY) {
+        wideDiffsPushVersion += 1;
+        latestWideDiffsPush = push.value;
+        adoptWideDiffs(push.value);
+      }
+      if (push.key === OVERLAY_TAB_SETTING_KEY) {
+        overlayTabsPushVersion += 1;
+        latestOverlayTabsPush = push.value;
+        adoptOverlayTabs(push.value);
+      }
+    });
+    // A tab marked or unmarked here or in another browser moves between the
+    // tab strip and the overlay at once; the next read confirms it.
+    subscribeOverlayTabs(() => {
+      resplitOverlayTabs();
+      reconcileOverlayOpen();
+      void refreshNow();
+      refreshConnectionTopologies();
     });
     bridge.onStatus(handleBridgeStatus);
     bridge.onEvent(handleHerdrEvent);
+    bridge.onRuntimeMoved(followMovedRuntime);
     bridge.onAssistantNotification(notifyRangerTask);
     bridge.onPopup(handlePopupPush);
     // Turning the all-connections view on reads every other connection now
@@ -3068,6 +3680,7 @@ export const store = {
   },
 
   selectPane(paneId: string) {
+    if (isOverlayPane(paneId)) return store.focusPane(paneId);
     if (state.navigationMode === "browser-local")
       return store.focusPane(paneId);
     set({
@@ -3247,7 +3860,28 @@ export const store = {
     );
   },
 
-  focusWorkspace(workspaceId: string) {
+  /**
+   * Lets a guard (voice chat following the user) judge each change of the
+   * focused workspace before it happens.
+   */
+  setFocusGuard(guard: ((request: FocusGuardRequest) => FocusVerdict) | null) {
+    focusGuard = guard;
+  },
+
+  focusWorkspace(workspaceId: string): Promise<unknown> {
+    const verdict = guardFocus(
+      state.activeConnectionId,
+      workspaceId,
+      undefined,
+      () => void store.focusWorkspaceNow(workspaceId),
+    );
+    if (verdict === "block") return Promise.resolve();
+    if (verdict !== "go") return store.focusPaneNow(verdict.paneId);
+    return store.focusWorkspaceNow(workspaceId);
+  },
+
+  /** `focusWorkspace`, past the guard. */
+  focusWorkspaceNow(workspaceId: string) {
     if (state.navigationMode === "browser-local") {
       return state.workspaces.some(
         (workspace) => workspace.workspace_id === workspaceId,
@@ -3383,39 +4017,99 @@ export const store = {
     workspaceId: string,
     paneId?: string,
   ) {
+    const verdict = guardFocus(
+      connectionId,
+      workspaceId,
+      paneId,
+      () =>
+        void store.jumpToConnectionWorkspaceNow(
+          connectionId,
+          workspaceId,
+          paneId,
+        ),
+    );
+    if (verdict === "block") return;
+    if (verdict !== "go")
+      return store.jumpToConnectionPaneNow(connectionId, verdict.paneId);
+    return store.jumpToConnectionWorkspaceNow(
+      connectionId,
+      workspaceId,
+      paneId,
+    );
+  },
+
+  /** `jumpToConnectionWorkspace`, past the guard. */
+  async jumpToConnectionWorkspaceNow(
+    connectionId: string,
+    workspaceId: string,
+    paneId?: string,
+  ) {
     const jump = ++rangerJumpSeq;
     // Another connection chosen meanwhile decides what is shown: a target
     // checked on one connection must not be focused on another.
     if (state.activeConnectionId !== connectionId) {
       if (!selectConnectionNow(connectionId)) return;
-      const switched = captureConnectionLease();
-      await refreshNow(switched);
-      if (
-        jump !== rangerJumpSeq ||
-        !isStoreConnectionLeaseCurrent(state, switched)
-      )
-        return;
+      // Known from the connection's last list: shown at once, and the
+      // refresh selectConnectionNow started corrects it.
+      if (!knownBrowserTarget(workspaceId)) {
+        const switched = captureConnectionLease();
+        await refreshNow(switched);
+        if (
+          jump !== rangerJumpSeq ||
+          !isStoreConnectionLeaseCurrent(state, switched)
+        )
+          return;
+      }
     }
     if (paneId) {
       const lease = captureConnectionLease();
       const inWorkspace = await paneIsInWorkspace(lease, paneId, workspaceId);
       if (jump !== rangerJumpSeq || !leaseIsCurrent(lease)) return;
       if (inWorkspace) {
-        void store.focusPane(paneId);
+        void store.focusPaneNow(paneId);
         return;
       }
     }
-    void store.focusWorkspace(workspaceId);
+    void store.focusWorkspaceNow(workspaceId);
   },
 
   /** Like `jumpToConnectionWorkspace`, landing on one pane of it. */
   async jumpToConnectionPane(connectionId: string, paneId: string) {
+    const verdict = guardFocus(
+      connectionId,
+      connectionPanes(connectionId).find((pane) => pane.pane_id === paneId)
+        ?.workspace_id,
+      paneId,
+      () => void store.jumpToConnectionPaneNow(connectionId, paneId),
+    );
+    if (verdict === "block") return;
+    return store.jumpToConnectionPaneNow(
+      connectionId,
+      verdict === "go" ? paneId : verdict.paneId,
+    );
+  },
+
+  /** `jumpToConnectionPane`, past the guard. */
+  async jumpToConnectionPaneNow(connectionId: string, paneId: string) {
     if (state.activeConnectionId !== connectionId) {
       if (!selectConnectionNow(connectionId)) return;
-      await refreshNow(captureConnectionLease());
-      if (state.activeConnectionId !== connectionId) return;
+      const pane = state.panes.find((each) => each.pane_id === paneId);
+      // Another connection, or another runtime of this one, chosen while the
+      // workspaces load decides what is shown: nothing is focused there.
+      if (!pane || !knownBrowserTarget(pane.workspace_id, paneId)) {
+        const switched = captureConnectionLease();
+        await refreshNow(switched);
+        if (!isStoreConnectionLeaseCurrent(state, switched)) return;
+      }
     }
-    void store.focusPane(paneId);
+    void store.focusPaneNow(paneId);
+  },
+
+  /** Shows at once the looks this page just sent (localSeen.ts). */
+  applyLocalSeen(connectionId: string) {
+    if (connectionId !== state.activeConnectionId) return;
+    const panes = withLocalSeen(connectionId, state.panes);
+    if (panes !== state.panes) set({ panes });
   },
 
   focusTaskNotificationTarget(target: TaskNotificationTarget) {
@@ -3435,11 +4129,32 @@ export const store = {
     if (!taskNotificationTargetIsCurrent(state, target)) {
       return false;
     }
-    if (
-      state.activeConnectionId !== target.connectionId &&
-      !selectConnectionNow(target.connectionId)
-    )
+    const verdict = guardFocus(
+      target.connectionId,
+      target.workspaceId,
+      target.paneId,
+      () => void store.focusWorkspaceSourceNow(target, options),
+    );
+    if (verdict === "block") return Promise.resolve(false);
+    if (verdict !== "go")
+      return store
+        .jumpToConnectionPaneNow(target.connectionId, verdict.paneId)
+        .then(() => true);
+    return store.focusWorkspaceSourceNow(target, options);
+  },
+
+  /** `focusWorkspaceSource`, past the guard. */
+  async focusWorkspaceSourceNow(
+    target: WorkspaceSourceTarget,
+    options: { fromKnownList?: boolean; terminalId?: string } = {},
+  ): Promise<boolean> {
+    if (!taskNotificationTargetIsCurrent(state, target)) {
+      return Promise.resolve(false);
+    }
+    const switching = target.connectionId !== state.activeConnectionId;
+    if (switching && !selectConnectionNow(target.connectionId)) {
       return false;
+    }
     const { tabId, workspaceId } = target;
     if (tabId || (options.terminalId && state.lastRefresh === 0)) {
       // First-visit navigation needs the mode published by the active refresh.
@@ -3477,6 +4192,28 @@ export const store = {
     if (known) {
       void navigateBrowser(known.workspaceId, known.tabId, known.paneId);
       return true;
+    }
+    // A connection this page has not listed yet: whether the browser or the
+    // host chooses what is shown is unknown until it answers. Ask first, and
+    // show the target once listed, rather than move the host's own focus and
+    // then show whatever the host had focused.
+    if (switching && !state.lastRefresh && state.workspaces.length === 0) {
+      const lease = captureConnectionLease();
+      set({
+        browserNavigation: selectBrowserTarget(
+          state.browserNavigation,
+          target.workspaceId,
+        ),
+      });
+      return lease.client
+        .call("workspace.list")
+        .catch(() => null)
+        .then((result) => {
+          if (!leaseIsCurrent(lease)) return false;
+          if (result?.navigation_mode === "browser-local")
+            setForConnection(lease, { navigationMode: "browser-local" });
+          return store.focusWorkspaceSourceNow(target, options);
+        });
     }
     if (!target.paneId || tabId) {
       return action(
@@ -3760,6 +4497,8 @@ export const store = {
     workspaceId: string,
     gitAction: GitFileAction,
     entry: Pick<GitDiffEntry, "path" | "old_path" | "mtime_ms" | "size">,
+    /** Another repository of the workspace than its own. */
+    root?: string,
   ) {
     const label = gitFileActionLabel(gitAction);
     return action(
@@ -3767,6 +4506,7 @@ export const store = {
         const result = await lease.client.call("git.file_action", {
           workspace_id: workspaceId,
           action: gitAction,
+          ...(root ? { root } : {}),
           path: entry.path,
           old_path: entry.old_path,
           mtime_ms: entry.mtime_ms,
@@ -3798,6 +4538,8 @@ export const store = {
     workspaceId: string,
     gitAction: GitFileAction,
     entries: Pick<GitDiffEntry, "path" | "old_path" | "mtime_ms" | "size">[],
+    /** Another repository of the workspace than its own. */
+    root?: string,
   ) {
     const label = gitFileActionLabel(gitAction);
     let completed = 0;
@@ -3808,6 +4550,7 @@ export const store = {
             await lease.client.call("git.file_action", {
               workspace_id: workspaceId,
               action: gitAction,
+              ...(root ? { root } : {}),
               path: entry.path,
               old_path: entry.old_path,
               mtime_ms: entry.mtime_ms,
@@ -4266,7 +5009,10 @@ export const store = {
       roamgateLocalStorage.setItem("taskNotificationTransport", transport);
       roamgateLocalStorage.setItem(
         TASK_NOTIFICATION_PREFERENCES_KEY,
-        JSON.stringify(preferences),
+        serializeTaskNotificationPreferences(
+          preferences,
+          kind === "completed" || storedCompletedNotificationChosen(),
+        ),
       );
       set({
         taskNotificationPreferences: preferences,
@@ -4532,7 +5278,23 @@ export const store = {
     );
   },
 
-  focusPane(paneId: string) {
+  focusPane(paneId: string): Promise<unknown> {
+    const overlayPane = state.overlayPanes.find(
+      (pane) => pane.pane_id === paneId,
+    );
+    if (overlayPane) return store.focusOverlayPane(overlayPane);
+    const verdict = guardFocus(
+      state.activeConnectionId,
+      state.panes.find((pane) => pane.pane_id === paneId)?.workspace_id,
+      paneId,
+      () => void store.focusPaneNow(paneId),
+    );
+    if (verdict === "block") return Promise.resolve();
+    return store.focusPaneNow(verdict === "go" ? paneId : verdict.paneId);
+  },
+
+  /** `focusPane`, past the guard. */
+  focusPaneNow(paneId: string) {
     const pane = state.panes.find((p) => p.pane_id === paneId);
     if (state.navigationMode === "browser-local") {
       return pane
@@ -4560,6 +5322,27 @@ export const store = {
   },
 
   splitPane(paneId: string, direction: "right" | "down") {
+    if (isOverlayPane(paneId)) {
+      // A split inside the overlay selects the new pane there; it never
+      // becomes the browser's tab selection.
+      return action(
+        async (lease) => {
+          const result = await lease.client.call("pane.split", {
+            target_pane_id: paneId,
+            direction,
+            focus: false,
+          });
+          const nextPaneId =
+            typeof result?.pane?.pane_id === "string"
+              ? result.pane.pane_id
+              : null;
+          if (nextPaneId && leaseIsCurrent(lease))
+            set({ overlaySelectedPaneId: nextPaneId });
+          return result;
+        },
+        { refresh: "immediate" },
+      );
+    }
     const navigation = state.browserNavigation;
     return action(async (lease) => {
       const result = await lease.client.call("pane.split", {
@@ -4602,6 +5385,13 @@ export const store = {
             state.navigationMode === "browser-local"
               ? projectBrowserLayout(layout, state.selectedPaneId)
               : layout,
+        });
+      if (layout && state.overlayLayout?.tab_id === layout.tab_id)
+        setForConnection(lease, {
+          overlayLayout: projectBrowserLayout(
+            layout,
+            state.overlaySelectedPaneId,
+          ),
         });
       return result;
     });
@@ -4693,6 +5483,15 @@ export const store = {
     paneId: string,
     direction: "left" | "right" | "up" | "down",
   ) {
+    if (isOverlayPane(paneId)) {
+      const target = browserPaneInDirection(
+        state.overlayLayout,
+        paneId,
+        direction,
+      );
+      if (target) selectOverlayPane(target);
+      return Promise.resolve();
+    }
     if (state.navigationMode === "browser-local") {
       const target = browserPaneInDirection(state.layout, paneId, direction);
       return target ? store.focusPane(target) : Promise.resolve();
@@ -4734,9 +5533,9 @@ export const store = {
 
   /** Close the open popup, if any (Herdr's generic popup.close method). */
   closePopup() {
-    return movePopup("closing", async (lease) => {
-      await lease.client.call("popup.close", {});
-    });
+    return movePopup("closing", () =>
+      action((lease) => lease.client.call("popup.close", {})),
+    );
   },
 
   /**
@@ -4754,37 +5553,178 @@ export const store = {
     actionId: string,
     context: Record<string, unknown> = {},
   ) {
-    return movePopup(state.popup ? "closing" : "opening", async (lease) => {
-      try {
-        await lease.client.call("popup.close", {});
-        return;
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        if (!message.includes("popup_not_open")) throw error;
-      }
-      if (!leaseIsCurrent(lease)) return;
-      // Herdr opens a popup in whichever Space it has focused, and the
-      // observer that reports popup state watches that same Space, so a
-      // mismatch opens a popup nobody sees and the key looks dead. Always
-      // align Herdr with the Space the action is invoked for: browser-local
-      // navigation keeps its selection in this browser, and Herdr's own
-      // focus can sit on another Space entirely. This cannot be skipped by
-      // comparing against `workspaces[].focused`, which browser-local
-      // navigation projects to this browser's selection (see
-      // projectBrowserNavigation), making the comparison always agree.
-      const workspaceId = context.workspace_id;
-      if (typeof workspaceId === "string" && workspaceId) {
-        await lease.client.call("workspace.focus", {
-          workspace_id: workspaceId,
-        });
+    return movePopup(state.popup ? "closing" : "opening", () =>
+      action(async (lease) => {
+        try {
+          await lease.client.call("popup.close", {});
+          return;
+        } catch (error) {
+          const message =
+            error instanceof Error ? error.message : String(error);
+          if (!message.includes("popup_not_open")) throw error;
+        }
         if (!leaseIsCurrent(lease)) return;
-      }
-      await lease.client.call("plugin.action.invoke", {
-        plugin_id: pluginId,
-        action_id: actionId,
-        context,
-      });
+        // Herdr opens a popup in whichever Space it has focused, and the
+        // observer that reports popup state watches that same Space, so a
+        // mismatch opens a popup nobody sees and the key looks dead. Always
+        // align Herdr with the Space the action is invoked for: browser-local
+        // navigation keeps its selection in this browser, and Herdr's own
+        // focus can sit on another Space entirely. This cannot be skipped by
+        // comparing against `workspaces[].focused`, which browser-local
+        // navigation projects to this browser's selection (see
+        // projectBrowserNavigation), making the comparison always agree.
+        const workspaceId = context.workspace_id;
+        if (typeof workspaceId === "string" && workspaceId) {
+          await lease.client.call("workspace.focus", {
+            workspace_id: workspaceId,
+          });
+          if (!leaseIsCurrent(lease)) return;
+        }
+        await lease.client.call("plugin.action.invoke", {
+          plugin_id: pluginId,
+          action_id: actionId,
+          context,
+        });
+      }),
+    );
+  },
+
+  /** Shows the displayed workspace's overlay tab, or hides it when shown. */
+  toggleOverlay() {
+    return state.overlayOpen ? store.hideOverlay() : store.showOverlay();
+  },
+
+  /**
+   * Shows the displayed workspace's overlay tab. A workspace without one gets
+   * a new tab with a shell in the workspace's root folder, marked as its
+   * overlay tab.
+   */
+  showOverlay(): Promise<unknown> {
+    const workspaceId = displayedWorkspaceId(state);
+    if (!workspaceId) return Promise.resolve();
+    const tab = overlayTabOf(state.overlayTabs, workspaceId);
+    if (tab) return showOverlayTab(tab);
+    if (pendingOverlayCreation) return Promise.resolve();
+    const workspace = state.workspaces.find(
+      (each) => each.workspace_id === workspaceId,
+    );
+    // The workspace root as the file explorer has it: the checkout Herdr
+    // reports, otherwise the folder of the pane the user is in.
+    const focusedPane = state.panes.find(
+      (pane) => pane.pane_id === activePaneIdForSnapshot(state),
+    );
+    const cwd =
+      workspace?.worktree?.checkout_path ||
+      focusedPane?.foreground_cwd ||
+      focusedPane?.cwd ||
+      workspace?.cwd;
+    const connectionId = state.activeConnectionId;
+    pendingOverlayCreation = { connectionId, workspaceId };
+    overlayTarget = { connectionId, workspaceId };
+    rememberOverlayTarget(overlayTarget, true);
+    set({
+      overlayOpen: true,
+      overlayMounted: true,
+      overlayLayout: null,
+      overlaySelectedPaneId: null,
     });
+    return action(
+      async (lease) => {
+        const reason = endpointCreationReason(state, "tab.create", workspaceId);
+        if (reason) throw new Error(reason);
+        const result: unknown = await lease.client.call("tab.create", {
+          workspace_id: workspaceId,
+          focus: false,
+          label: OVERLAY_TAB_DEFAULT_LABEL,
+          ...(cwd ? { cwd } : {}),
+          ...(state.navigationMode === "browser-local"
+            ? { browser_source: browserCreationSource(workspaceId) }
+            : {}),
+        });
+        const created = createdTabTarget(result);
+        if (!created) throw new Error("Herdr did not report the new tab.");
+        if (pendingOverlayCreation)
+          pendingOverlayCreation = {
+            ...pendingOverlayCreation,
+            tabId: created.tabId,
+          };
+        setOverlayTab(lease.connectionId, workspaceId, created.tabId);
+        if (created.paneId && leaseIsCurrent(lease))
+          set({ overlaySelectedPaneId: created.paneId });
+        // Older Herdr versions ignore the label on creation.
+        await lease.client
+          .call("tab.rename", {
+            tab_id: created.tabId,
+            label: OVERLAY_TAB_DEFAULT_LABEL,
+          })
+          .catch(() => null);
+        return result;
+      },
+      {
+        refresh: "immediate",
+        failureNotice: (error) => ({
+          kind: "error",
+          message: "Could not open the overlay tab",
+          detail: error.message,
+        }),
+      },
+    ).then((result) => {
+      // A failed creation hides the overlay; a successful one waits for the
+      // list read that shows the new tab (see reconcileOverlayOpen).
+      if (result === undefined || !pendingOverlayCreation?.tabId) {
+        pendingOverlayCreation = null;
+        // Even when the user moved on to another Space meanwhile.
+        if (result === undefined)
+          rememberOverlayShown(connectionId, workspaceId, false);
+      }
+      reconcileOverlayOpen();
+      return result;
+    });
+  },
+
+  /** Hides the overlay; its panes stay attached for the next show. */
+  hideOverlay() {
+    rememberOverlayTarget(overlayTarget, false);
+    overlayTarget = null;
+    pendingOverlayCreation = null;
+    if (state.overlayOpen) set({ overlayOpen: false });
+    return Promise.resolve();
+  },
+
+  /** Selects an overlay pane, showing the overlay (and its workspace). */
+  async focusOverlayPane(pane: Pane) {
+    if (displayedWorkspaceId(state) !== pane.workspace_id)
+      await store.focusWorkspace(pane.workspace_id);
+    const tab = overlayTabOf(state.overlayTabs, pane.workspace_id);
+    if (!tab) return;
+    selectOverlayPane(pane.pane_id);
+    return showOverlayTab(tab);
+  },
+
+  /**
+   * Shows a tab as its workspace's overlay. The workspace's previous overlay
+   * tab, if any, goes back to the tab strip.
+   */
+  markOverlayTab(tabId: string) {
+    const tab = state.tabs.find((each) => each.tab_id === tabId);
+    if (!tab) return Promise.resolve();
+    setOverlayTab(state.activeConnectionId, tab.workspace_id, tabId);
+    resplitOverlayTabs();
+    const marked = overlayTabOf(state.overlayTabs, tab.workspace_id);
+    if (!marked || displayedWorkspaceId(state) !== tab.workspace_id)
+      return Promise.resolve();
+    set({ overlayLayout: null, overlaySelectedPaneId: null });
+    return showOverlayTab(marked);
+  },
+
+  /** Puts an overlay tab back in the tab strip and shows it there. */
+  unmarkOverlayTab(tabId: string) {
+    const tab = state.overlayTabs.find((each) => each.tab_id === tabId);
+    if (!tab) return Promise.resolve();
+    void store.hideOverlay();
+    setOverlayTab(state.activeConnectionId, tab.workspace_id, null);
+    resplitOverlayTabs();
+    return store.focusTab(tabId);
   },
 
   closePane(paneId: string) {
@@ -4811,6 +5751,8 @@ export const __storeTesting = {
   handlePreferenceStorageChange,
   updatePollingActive: () => updateTimer !== null,
   refreshBridgeStatus,
+  followMovedRuntime,
+  movedRuntimeCatalog: () => movedRuntimeCatalog,
   markTerminalReattachPending() {
     terminalReattachPending = true;
     catalogReadyForConnection = false;

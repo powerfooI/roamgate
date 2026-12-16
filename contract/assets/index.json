@@ -1,0 +1,545 @@
+{
+  "data/voice-models.json": {
+    "kind": "data, read as JSON",
+    "used_by": [
+      "crates/roamgate-voice-server/src/models.rs"
+    ]
+  },
+  "html/login.html": {
+    "kind": "page, a template",
+    "tags": [
+      "clear_drafts",
+      "pin",
+      "token",
+      "token_command"
+    ],
+    "used_by": [
+      "crates/roamgate-http/src/login_page.rs"
+    ]
+  },
+  "js/rendered-helper.js": {
+    "kind": "page script, built from web/src (bun run build:assets)",
+    "tags": [],
+    "used_by": [
+      "crates/roamgate-http/src/rendered_pages/html.rs"
+    ]
+  },
+  "ps1/herdr-bridge.ps1": {
+    "kind": "PowerShell run on a Windows host, a template when it has tags",
+    "tags": [
+      "arguments",
+      "path"
+    ],
+    "used_by": [
+      "crates/roamgate-exec/src/ssh/windows.rs"
+    ]
+  },
+  "ps1/herdr-probe.ps1": {
+    "kind": "PowerShell run on a Windows host, a template when it has tags",
+    "tags": [
+      "configured",
+      "path",
+      "session"
+    ],
+    "used_by": [
+      "crates/roamgate-exec/src/ssh/windows.rs"
+    ]
+  },
+  "ps1/list-directory.ps1": {
+    "kind": "PowerShell run on a Windows host, a template when it has tags",
+    "tags": [
+      "limit",
+      "path",
+      "suggestions"
+    ],
+    "used_by": [
+      "crates/roamgate-workspace/src/path.rs"
+    ]
+  },
+  "ps1/task-status.ps1": {
+    "kind": "PowerShell run on a Windows host, a template when it has tags",
+    "tags": [
+      "inactive_exit",
+      "not_found_exit",
+      "task"
+    ],
+    "used_by": [
+      "crates/roamgate-exec/src/service.rs"
+    ]
+  },
+  "ps1/task-wait-stopped.ps1": {
+    "kind": "PowerShell run on a Windows host, a template when it has tags",
+    "tags": [
+      "task"
+    ],
+    "used_by": [
+      "crates/roamgate-exec/src/service.rs"
+    ]
+  },
+  "python/claude-start-hook-install.py": {
+    "kind": "Python 3 run on a host (the clients are installed there as files)",
+    "tags": [],
+    "used_by": [
+      "crates/roamgate-conversation/src/claude_start_hook.rs"
+    ]
+  },
+  "python/codex-session-find.py": {
+    "kind": "Python 3 run on a host (the clients are installed there as files)",
+    "tags": [],
+    "used_by": []
+  },
+  "python/exclusive-rename.py": {
+    "kind": "Python 3 run on a host (the clients are installed there as files)",
+    "tags": [],
+    "used_by": [
+      "crates/roamgate-workspace/src/atomic_move.rs"
+    ]
+  },
+  "python/herdr-relay.py": {
+    "kind": "Python 3 run on a host (the clients are installed there as files)",
+    "tags": [],
+    "used_by": [
+      "crates/roamgate-exec/src/ssh/herdr_relay.rs"
+    ]
+  },
+  "python/roamgate-hold.py": {
+    "kind": "Python 3 run on a host (the clients are installed there as files)",
+    "tags": [],
+    "used_by": [
+      "crates/roamgate-conversation/src/holder_script.rs",
+      "crates/roamgate-review/src/agent_socket/texts.rs"
+    ]
+  },
+  "python/roamgate-review.py": {
+    "kind": "Python 3 run on a host (the clients are installed there as files)",
+    "tags": [],
+    "used_by": [
+      "crates/roamgate-review/src/agent_socket/texts.rs"
+    ]
+  },
+  "sh/batch-block.sh": {
+    "kind": "POSIX shell run on a host, a template when it has tags",
+    "tags": [
+      "index",
+      "script"
+    ],
+    "used_by": [
+      "crates/roamgate-git/src/diff.rs"
+    ]
+  },
+  "sh/batch.sh": {
+    "kind": "POSIX shell run on a host, a template when it has tags",
+    "tags": [
+      "blocks",
+      "marker"
+    ],
+    "used_by": [
+      "crates/roamgate-git/src/diff.rs"
+    ]
+  },
+  "sh/capped-diff.sh": {
+    "kind": "POSIX shell run on a host, a template when it has tags",
+    "tags": [
+      "automatic",
+      "command",
+      "head_bytes",
+      "large_patch_bytes",
+      "root"
+    ],
+    "used_by": [
+      "crates/roamgate-git/src/diff.rs"
+    ]
+  },
+  "sh/claude-successor.sh": {
+    "kind": "POSIX shell run on a host, a template when it has tags",
+    "tags": [],
+    "used_by": [
+      "crates/roamgate-agents/src/files.rs"
+    ]
+  },
+  "sh/combined-diff.sh": {
+    "kind": "POSIX shell run on a host, a template when it has tags",
+    "tags": [
+      "automatic",
+      "cap",
+      "diff_options",
+      "git",
+      "large_patch_bytes",
+      "marker",
+      "max_bytes",
+      "path",
+      "pathspec",
+      "root"
+    ],
+    "used_by": [
+      "crates/roamgate-git/src/combined.rs"
+    ]
+  },
+  "sh/compare-refs.sh": {
+    "kind": "POSIX shell run on a host, a template when it has tags",
+    "tags": [
+      "git",
+      "near_history",
+      "near_listed",
+      "tags_listed"
+    ],
+    "used_by": [
+      "crates/roamgate-git/src/compare.rs"
+    ]
+  },
+  "sh/delete-file.sh": {
+    "kind": "POSIX shell run on a host, a template when it has tags",
+    "tags": [
+      "rel",
+      "root"
+    ],
+    "used_by": [
+      "crates/roamgate-workspace/src/remote_files.rs"
+    ]
+  },
+  "sh/delete-untracked.sh": {
+    "kind": "POSIX shell run on a host, a template when it has tags",
+    "tags": [
+      "file",
+      "path",
+      "root"
+    ],
+    "used_by": [
+      "crates/roamgate-git/src/actions.rs"
+    ]
+  },
+  "sh/diff-base-refs.sh": {
+    "kind": "POSIX shell run on a host, a template when it has tags",
+    "tags": [
+      "root"
+    ],
+    "used_by": [
+      "crates/roamgate-git/src/diff_base.rs"
+    ]
+  },
+  "sh/diff-base-relation.sh": {
+    "kind": "POSIX shell run on a host, a template when it has tags",
+    "tags": [
+      "local",
+      "remote",
+      "root"
+    ],
+    "used_by": [
+      "crates/roamgate-git/src/diff_base.rs"
+    ]
+  },
+  "sh/download-file.sh": {
+    "kind": "POSIX shell run on a host, a template when it has tags",
+    "tags": [
+      "audio_max_bytes",
+      "audio_patterns",
+      "block_size",
+      "capped",
+      "checked",
+      "count_blocks",
+      "inline",
+      "max_bytes",
+      "metadata_only",
+      "request",
+      "root",
+      "skip_blocks",
+      "slice",
+      "slice_size",
+      "stream",
+      "stream_size"
+    ],
+    "used_by": [
+      "crates/roamgate-workspace/src/remote_files.rs"
+    ]
+  },
+  "sh/find-session.sh": {
+    "kind": "POSIX shell run on a host, a template when it has tags",
+    "tags": [
+      "globs",
+      "id",
+      "root"
+    ],
+    "used_by": [
+      "crates/roamgate-agents/src/files.rs"
+    ]
+  },
+  "sh/git-status-block.sh": {
+    "kind": "POSIX shell run on a host, a template when it has tags",
+    "tags": [
+      "index",
+      "marker",
+      "path"
+    ],
+    "used_by": [
+      "crates/roamgate-workspace/src/status.rs"
+    ]
+  },
+  "sh/html-preview-files.sh": {
+    "kind": "POSIX shell run on a host, a template when it has tags",
+    "tags": [
+      "limit",
+      "limit_after",
+      "path",
+      "root"
+    ],
+    "used_by": [
+      "crates/roamgate-workspace/src/html_preview_files.rs"
+    ]
+  },
+  "sh/last-step-refs.sh": {
+    "kind": "POSIX shell run on a host, a template when it has tags",
+    "tags": [
+      "after_ref",
+      "baseline",
+      "before_ref",
+      "current",
+      "keep_from",
+      "kept",
+      "prefix",
+      "root",
+      "skipped",
+      "skipped_paths",
+      "skipped_ref"
+    ],
+    "used_by": [
+      "crates/roamgate-git/src/diff.rs"
+    ]
+  },
+  "sh/list-directory.sh": {
+    "kind": "POSIX shell run on a host, a template when it has tags",
+    "tags": [
+      "limit",
+      "path",
+      "suggestions"
+    ],
+    "used_by": [
+      "crates/roamgate-workspace/src/path.rs"
+    ]
+  },
+  "sh/list-files.sh": {
+    "kind": "POSIX shell run on a host, a template when it has tags",
+    "tags": [
+      "limit",
+      "rel",
+      "root",
+      "show_hidden"
+    ],
+    "used_by": [
+      "crates/roamgate-workspace/src/remote_files.rs"
+    ]
+  },
+  "sh/list-sessions.sh": {
+    "kind": "POSIX shell run on a host, a template when it has tags",
+    "tags": [
+      "dir",
+      "suffix"
+    ],
+    "used_by": [
+      "crates/roamgate-agents/src/files.rs"
+    ]
+  },
+  "sh/mutate-file.sh": {
+    "kind": "POSIX shell run on a host, a template when it has tags",
+    "tags": [
+      "directory",
+      "move",
+      "name",
+      "rename",
+      "root",
+      "source_directory"
+    ],
+    "used_by": [
+      "crates/roamgate-workspace/src/remote_files.rs"
+    ]
+  },
+  "sh/process-cwds.sh": {
+    "kind": "POSIX shell run on a host, a template when it has tags",
+    "tags": [],
+    "used_by": [
+      "crates/roamgate-workspace/src/worktree/remove.rs"
+    ]
+  },
+  "sh/read-file.sh": {
+    "kind": "POSIX shell run on a host, a template when it has tags",
+    "tags": [
+      "image_limit",
+      "image_patterns",
+      "missing_exit",
+      "request",
+      "root",
+      "text_limit"
+    ],
+    "used_by": [
+      "crates/roamgate-workspace/src/remote_files.rs"
+    ]
+  },
+  "sh/read-session-tail.sh": {
+    "kind": "POSIX shell run on a host, a template when it has tags",
+    "tags": [
+      "known",
+      "known_bytes",
+      "known_sha256",
+      "path",
+      "tail_from"
+    ],
+    "used_by": [
+      "crates/roamgate-agents/src/files.rs"
+    ]
+  },
+  "sh/repo-info-block.sh": {
+    "kind": "POSIX shell run on a host, a template when it has tags",
+    "tags": [
+      "index",
+      "marker",
+      "path"
+    ],
+    "used_by": [
+      "crates/roamgate-activity/src/repo_info.rs"
+    ]
+  },
+  "sh/resolve-files.sh": {
+    "kind": "POSIX shell run on a host, a template when it has tags",
+    "tags": [
+      "requests",
+      "root"
+    ],
+    "used_by": [
+      "crates/roamgate-workspace/src/remote_files.rs"
+    ]
+  },
+  "sh/shell-job.sh": {
+    "kind": "POSIX shell run on a host, a template when it has tags",
+    "tags": [],
+    "used_by": [
+      "crates/roamgate-conversation/src/shell.rs"
+    ]
+  },
+  "sh/site-root.sh": {
+    "kind": "POSIX shell run on a host, a template when it has tags",
+    "tags": [
+      "dir",
+      "max_levels",
+      "rel"
+    ],
+    "used_by": [
+      "crates/roamgate-http/src/rendered_pages/files.rs"
+    ]
+  },
+  "sh/stat-batch.sh": {
+    "kind": "POSIX shell run on a host, a template when it has tags",
+    "tags": [],
+    "used_by": [
+      "crates/roamgate-agents/src/files.rs"
+    ]
+  },
+  "sh/stat-file.sh": {
+    "kind": "POSIX shell run on a host, a template when it has tags",
+    "tags": [
+      "request",
+      "root"
+    ],
+    "used_by": [
+      "crates/roamgate-workspace/src/remote_files.rs"
+    ]
+  },
+  "sh/stat-loop.sh": {
+    "kind": "POSIX shell run on a host, a template when it has tags",
+    "tags": [],
+    "used_by": [
+      "crates/roamgate/src/families/standalone/connections.rs"
+    ]
+  },
+  "sh/step-snapshot.sh": {
+    "kind": "POSIX shell run on a host, a template when it has tags",
+    "tags": [
+      "root"
+    ],
+    "used_by": [
+      "crates/roamgate-git/src/snapshot.rs"
+    ]
+  },
+  "sh/untracked-numstat.sh": {
+    "kind": "POSIX shell run on a host, a template when it has tags",
+    "tags": [
+      "root"
+    ],
+    "used_by": [
+      "crates/roamgate-git/src/diff.rs"
+    ]
+  },
+  "sh/untracked-stats.sh": {
+    "kind": "POSIX shell run on a host, a template when it has tags",
+    "tags": [
+      "paths",
+      "root"
+    ],
+    "used_by": [
+      "crates/roamgate-git/src/actions.rs"
+    ]
+  },
+  "sh/update-install.sh": {
+    "kind": "POSIX shell run on a host, a template when it has tags",
+    "tags": [
+      "archive_name",
+      "archive_url",
+      "binary_file",
+      "curl_transport",
+      "package_dir",
+      "platform",
+      "sha256",
+      "target",
+      "version",
+      "version_file"
+    ],
+    "used_by": [
+      "crates/roamgate-cli/src/update.rs"
+    ]
+  },
+  "sh/upload-cleanup.sh": {
+    "kind": "POSIX shell run on a host, a template when it has tags",
+    "tags": [
+      "retention_minutes"
+    ],
+    "used_by": [
+      "crates/roamgate-http/src/terminal_upload.rs"
+    ]
+  },
+  "sh/upload-file.sh": {
+    "kind": "POSIX shell run on a host, a template when it has tags",
+    "tags": [
+      "name",
+      "rel",
+      "root"
+    ],
+    "used_by": [
+      "crates/roamgate-workspace/src/remote_files.rs"
+    ]
+  },
+  "sh/upload-write.sh": {
+    "kind": "POSIX shell run on a host, a template when it has tags",
+    "tags": [
+      "cleanup",
+      "name"
+    ],
+    "used_by": [
+      "crates/roamgate-http/src/terminal_upload.rs"
+    ]
+  },
+  "sh/worktree-state.sh": {
+    "kind": "POSIX shell run on a host, a template when it has tags",
+    "tags": [
+      "path"
+    ],
+    "used_by": [
+      "crates/roamgate-workspace/src/worktree/remove.rs"
+    ]
+  },
+  "skill/SKILL.md": {
+    "kind": "installed on hosts beside roamgate-review",
+    "tags": [],
+    "used_by": [
+      "crates/roamgate-agy/src/plugin.rs",
+      "crates/roamgate-review/src/agent_socket/texts.rs"
+    ]
+  }
+}

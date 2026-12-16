@@ -8,6 +8,12 @@
 /** How many files upload at once. */
 export const UPLOAD_CONCURRENCY = 3;
 
+/**
+ * The most images one message carries: the conversation bridge refuses more
+ * (`imagesOf` in server/src/conversation/rpc.ts).
+ */
+export const MAX_MESSAGE_IMAGES = 20;
+
 export type UploadResult =
   | { file: File; path: string }
   | { file: File; error: unknown };
@@ -82,4 +88,20 @@ export function uploadFailureMessage(
   return `${failed.length} of ${results.length} files did not upload (${failed
     .map((result) => name(result.file))
     .join(", ")}): ${reasons.join("; ")}`;
+}
+
+/**
+ * Why a pick of images cannot go in one message, said before uploading
+ * anything; null when they fit.
+ */
+export function tooManyImagesMessage(
+  picked: number,
+  alreadyAttached: number,
+  max = MAX_MESSAGE_IMAGES,
+): string | null {
+  if (alreadyAttached + picked <= max) return null;
+  const room = Math.max(0, max - alreadyAttached);
+  return alreadyAttached > 0
+    ? `A message takes at most ${max} images: it has ${alreadyAttached}, so ${room} more fit, and ${picked} were picked.`
+    : `A message takes at most ${max} images; ${picked} were picked.`;
 }

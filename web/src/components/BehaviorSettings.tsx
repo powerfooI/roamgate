@@ -1,13 +1,15 @@
 import { Bell, Download, Keyboard, MessageSquare, Option } from "lucide-react";
 import { setDefaultPaneView, useDefaultPaneView } from "../paneView";
-import { setComposerVimKeys, useComposerVimKeys } from "../composerVim";
+import { setVimKeys, useVimKeys } from "../vimKeys";
 import { detectShortcutPlatform } from "../shortcutBindings";
 import { shallowEqual, store, useStoreSelector } from "../store";
 import {
   setTerminalOptionAsMeta,
   useTerminalOptionAsMeta,
 } from "../terminalOptionKey";
-import { SpeechSettings } from "./SpeechSettings";
+import { LayoutDashboard } from "lucide-react";
+import { setPaneJumpScope, usePaneJumpScope } from "../paneJumpScope";
+import { shortcutLabel } from "../shortcutPreferences";
 
 export function BehaviorSettings() {
   const s = useStoreSelector(
@@ -24,7 +26,8 @@ export function BehaviorSettings() {
   const optionAsMeta = useTerminalOptionAsMeta();
   const applePlatform = detectShortcutPlatform() === "mac";
   const defaultPaneView = useDefaultPaneView();
-  const composerVim = useComposerVimKeys();
+  const paneJumpScope = usePaneJumpScope();
+  const composerVim = useVimKeys();
   const notificationStatus = s.taskNotificationBusy
     ? "Saving..."
     : s.taskNotificationPermission === "unsupported"
@@ -109,7 +112,7 @@ export function BehaviorSettings() {
           aria-label="Vim keys in agent chats"
           aria-checked={composerVim}
           className={"settings-switch" + (composerVim ? " is-on" : "")}
-          onClick={() => setComposerVimKeys(!composerVim)}
+          onClick={() => setVimKeys(!composerVim)}
         >
           <span />
         </button>
@@ -148,6 +151,10 @@ export function BehaviorSettings() {
           [
             ["blocked", "Task needs attention"],
             ["completed", "Task completed"],
+            [
+              "quietWithAndroidApp",
+              "Mute Web Push while the Android app is connected",
+            ],
           ] as const
         ).map(([kind, label]) => (
           <div className="config-preference-row" key={kind}>
@@ -176,6 +183,37 @@ export function BehaviorSettings() {
             </button>
           </div>
         ))}
+      <div className="config-preference-row">
+        <span className="config-item-icon">
+          <LayoutDashboard size={15} />
+        </span>
+        <div className="config-item-copy">
+          <strong>Switch between workspaces</strong>
+          <span>
+            {`${shortcutLabel("panes.recent")} lists ${
+              paneJumpScope === "workspaces"
+                ? "one entry per workspace"
+                : "recent panes"
+            }`}
+          </span>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-label="Switch between workspaces"
+          aria-checked={paneJumpScope === "workspaces"}
+          className={
+            "settings-switch" + (paneJumpScope === "workspaces" ? " is-on" : "")
+          }
+          onClick={() =>
+            setPaneJumpScope(
+              paneJumpScope === "workspaces" ? "panes" : "workspaces",
+            )
+          }
+        >
+          <span />
+        </button>
+      </div>
       {applePlatform ? (
         <div className="config-preference-row">
           <span className="config-item-icon">
@@ -201,8 +239,6 @@ export function BehaviorSettings() {
           </button>
         </div>
       ) : null}
-
-      <SpeechSettings />
     </>
   );
 }

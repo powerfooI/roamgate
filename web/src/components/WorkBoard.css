@@ -1,0 +1,903 @@
+/* The board view's Work mode: what its cards, head, detail and form
+   add to the view's own styles (MrReviewsPanel.css draws the panel, the
+   columns and the card frame for both modes). */
+
+/* The head's second line: the scope beside the counts. */
+.work-scope-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The head's project name: a button opening the projects (p), searched. */
+.work-scope-trigger {
+  flex: 0 1 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  border: 0;
+  border-radius: 4px;
+  padding: 1px 4px;
+  margin-left: -4px;
+  background: transparent;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.work-scope-trigger:hover,
+.work-scope-trigger[data-state="open"] {
+  background: var(--viewer-code-bg);
+}
+
+.work-scope-trigger > .work-scope-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.work-scope-trigger > svg {
+  flex: 0 0 auto;
+  color: var(--muted);
+}
+
+.is-mobile .work-scope-trigger,
+:where(html[data-layout="mobile"]) .work-scope-trigger {
+  min-height: 32px;
+  font-size: 12px;
+}
+
+/* The workspace's chip beside it: its items only, or the whole project. */
+.assistant-panel-meta > .work-workspace-filter {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.work-project-picker {
+  width: min(26em, calc(100vw / var(--ui-scale, 1) - 16px));
+}
+
+.work-project-picker .command-list {
+  max-height: min(
+    420px,
+    calc(
+      var(--radix-popover-content-available-height) /
+      var(--ui-scale, 1) -
+      54px
+    )
+  );
+}
+
+:where(html[data-layout="mobile"]) .work-project-picker {
+  width: calc(100vw / var(--ui-scale, 1) - 16px);
+}
+
+/* The columns' titles by state, as the inbox's lanes are coloured. */
+.mr-reviews-lane.is-you > .mr-reviews-lane-title {
+  color: var(--accent);
+}
+
+.mr-reviews-lane.is-verify > .mr-reviews-lane-title {
+  color: var(--warning-text, #d29922);
+}
+
+/* A column of the board: its focus button in its top right corner, its
+   resize handle in the gap on its right. */
+.mr-reviews-board > .mr-reviews-lane[data-work-column] {
+  position: relative;
+}
+
+/* A column given a width (its handle dragged) keeps it, whatever the
+   pane's width; the others share what is left. */
+.mr-reviews-board > .mr-reviews-lane.has-width {
+  flex: 0 0 var(--work-column-width);
+  max-width: none;
+}
+
+/* A focused column: alone, the whole board's width. */
+.mr-reviews-board > .mr-reviews-lane.is-focused-column {
+  flex: 1 1 auto;
+  max-width: none;
+}
+
+.work-column-focus.assistant-icon-button {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 22px;
+  height: 22px;
+}
+
+.work-column-resizer {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  right: -10px;
+  bottom: 0;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+.work-column-resizer::before {
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: 3px;
+  width: 2px;
+  border-radius: 2px;
+  background: transparent;
+  content: "";
+  transition: background 120ms ease;
+}
+
+.work-column-resizer:hover::before,
+.work-column-resizer:focus-visible::before {
+  background: var(--accent);
+}
+
+.work-column-resizer:focus-visible {
+  outline: none;
+}
+
+/* A card: its title wraps; its chips and links follow. */
+.work-card.is-done > .mr-reviews-row {
+  opacity: 0.75;
+}
+
+.work-owner {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* A subagent of the session owns it: its name and status, and a click
+   opens its chat. */
+button.work-owner.is-subagent {
+  cursor: pointer;
+}
+
+.work-owner-name {
+  min-width: 0;
+  max-width: 18em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.work-owner-of {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.work-owner.is-gone {
+  opacity: 0.7;
+}
+
+.work-owner-detail {
+  display: block;
+  flex-basis: 100%;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* A card's title wraps, long words and paths too: the card keeps the
+   column's width. */
+.work-card .mr-reviews-dense-head > strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* An item just added: who sorts it, then that it is sorted. */
+.work-sort {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 4px 0 8px;
+  border-left: 3px solid var(--accent);
+  border-radius: 4px;
+  padding: 6px 10px;
+  background: var(--accent-soft);
+}
+
+.work-sort.is-unsorted {
+  border-left-color: var(--warning-text, #d29922);
+  background: var(--warning-soft);
+}
+
+.work-sort-text {
+  display: flex;
+  flex: 1 1 14em;
+  gap: 6px;
+  align-items: flex-start;
+  min-width: 0;
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.work-sort-text > svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+
+.work-sort-spin {
+  animation: row-spinner 0.8s linear infinite;
+}
+
+.work-notice {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .work-sort-spin {
+    animation: none;
+  }
+}
+
+/* A card's links: one line of small chips, a kind and its count each,
+   wrapping inside the card; the detail lists them. */
+.mr-reviews-dense-chips.work-link-chips {
+  min-width: 0;
+}
+
+.work-link-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+.work-link-chip > svg {
+  flex: none;
+  opacity: 0.8;
+}
+
+/* A file's chip names the file: long names end in an ellipsis. */
+.work-link-chip.is-file {
+  min-width: 0;
+  max-width: 16em;
+}
+
+.work-link-chip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The detail's links: a row each, its label read first, what it is
+   below; the row is its action. */
+.work-link-list {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.work-link-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.work-link-open,
+.assistant-panel.is-mobile .work-link-open {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 3px 6px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+}
+
+.work-link-open > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--muted);
+}
+
+button.work-link-open {
+  cursor: pointer;
+}
+
+button.work-link-open:hover,
+button.work-link-open:focus-visible {
+  border-color: var(--viewer-border);
+  background: var(--accent-soft);
+}
+
+.work-link-text {
+  display: grid;
+  min-width: 0;
+}
+
+.work-link-label {
+  overflow-wrap: anywhere;
+}
+
+.work-link-text > small {
+  color: var(--muted);
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+
+.assistant-panel.is-mobile .work-link-open {
+  padding: 6px 8px;
+  font-size: 14px;
+}
+
+.assistant-panel.is-mobile .work-link-text > small {
+  font-size: 12px;
+}
+
+/* A card's tag: a small chip; a tap searches for it. Its own size: the
+   card's chips are spans, and a button takes the page's font otherwise. */
+.mr-reviews-chip.work-tag,
+.is-mobile .mr-reviews-chip.work-tag {
+  min-height: 0;
+  font: inherit;
+  cursor: pointer;
+}
+
+.mr-reviews-chip.work-tag:hover,
+.mr-reviews-chip.work-tag:focus-visible {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* A workspace's tag: where the item was added, with the workspace mark. */
+.mr-reviews-chip.work-tag.is-workspace {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+/* The workspace filter the board opened with: one tap widens it to the
+   whole project; widened, a dashed chip narrows it again. */
+.mr-reviews-chip.work-workspace-filter {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 50%;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.mr-reviews-chip.work-workspace-filter > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mr-reviews-chip.work-workspace-filter.is-off {
+  border-style: dashed;
+  color: var(--muted);
+}
+
+.mr-reviews-chip.work-workspace-filter:hover,
+.mr-reviews-chip.work-workspace-filter:focus-visible {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.is-mobile .mr-reviews-chip.work-workspace-filter {
+  min-height: 32px;
+  font-size: 12px;
+}
+
+/* The detail: the description full width, its images scaled to it. */
+.work-description {
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--viewer-border);
+  border-radius: 8px;
+  background: var(--viewer-panel-bg);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.work-description img,
+.work-detail-threads img {
+  max-width: 100%;
+  height: auto;
+}
+
+.work-detail .assistant-task-metadata select,
+.work-detail .assistant-task-metadata input {
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid var(--viewer-border);
+  border-radius: 6px;
+  padding: 3px 8px;
+  background: var(--viewer-code-bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.work-detail .assistant-task-metadata input {
+  width: 100%;
+}
+
+.is-mobile .work-detail .assistant-task-metadata select,
+.is-mobile .work-detail .assistant-task-metadata input {
+  min-height: 36px;
+  font-size: 14px;
+}
+
+/* The thread, under the detail: full width, its box always whole. One
+   column with no minimum: an implicit column grows to its widest item, and
+   a thread card's longest line is wider than a phone. */
+.work-detail-threads {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  min-width: 0;
+}
+
+.work-threads {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  min-width: 0;
+}
+
+/* An item's threads and its description are the Work board's own
+   conversation, in the theme's blue rather than the amber that marks a
+   chat's or a file's threads. Darker in the light theme, so the author's
+   name keeps its contrast on the grey panel. */
+.work-threads.chat-review,
+.work-description .chat-review {
+  --chat-comment: var(--blue);
+}
+
+:root[data-theme="light"]
+  :is(.work-threads.chat-review, .work-description .chat-review) {
+  --chat-comment: color-mix(in srgb, var(--blue) 60%, var(--text));
+}
+
+.work-threads-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.work-threads-waiting,
+.work-threads-error {
+  margin: 0;
+  color: var(--warning, #d29922);
+  font-size: 11px;
+}
+
+.work-threads-error {
+  color: var(--danger, #f85149);
+}
+
+.work-thread-quote {
+  margin: 0 0 4px;
+  padding: 2px 8px;
+  border-left: 3px solid var(--viewer-border);
+  color: var(--muted);
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+
+.work-thread-on {
+  margin: 0 0 2px;
+  color: var(--muted);
+  font-size: 11px;
+  font-style: italic;
+}
+
+/* The detail's keys (the chat threads': j / k through the parts of its
+   comments) are on the list of its sections, laid out as the body is. */
+.work-detail-keys {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  min-width: 0;
+  outline: none;
+}
+
+/* The description and the comments are messages in parts, in the chat's
+   gutter (.chat-review): the + beside a part. On a phone, the message
+   tapped (one part: the message is the stop) shows its + as a part
+   tapped does. */
+@media (hover: none) and (pointer: coarse) {
+  .work-threads
+    .chat-thread-message.is-focused
+    > .chat-thread-body
+    > .rc-text
+    > .rc-part {
+    padding-left: calc(var(--rc-depth, 0) * 1.4em + 36px);
+  }
+
+  .work-threads
+    .chat-thread-message.is-focused
+    > .chat-thread-body
+    > .rc-text
+    > .rc-part
+    > .rc-part-add {
+    visibility: visible;
+  }
+}
+
+/* Comment on words selected in a comment: over the board's floating
+   panel, which stands above the page's offers. */
+.chat-thread-select.work-thread-select {
+  z-index: 5800;
+}
+
+/* Under each comment: Reply to this, a thread of its own on that comment. */
+.work-thread-message-bar {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 2px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.work-thread-message-bar button {
+  padding: 1px 6px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.work-thread-message-bar button:hover {
+  border-color: var(--border);
+  color: var(--text);
+}
+
+/* A finger: the button is tall enough to hit. */
+@media (hover: none) and (pointer: coarse) {
+  .work-thread-message-bar button {
+    min-height: 40px;
+    padding: 0 12px;
+    font-size: 12px;
+  }
+}
+
+/* Adding an item: one text box, the user's own words. */
+.work-add {
+  gap: 10px;
+}
+
+.work-add-text {
+  min-width: 0;
+}
+
+/* A box of the item has words not sent yet. */
+.work-draft {
+  font-style: italic;
+}
+
+/* Writes on the item queued for the desktop (a node page). */
+.work-queued {
+  font-style: italic;
+}
+
+.work-queued.is-held {
+  color: var(--danger-text);
+  font-style: normal;
+}
+
+/* The add button, when the new item form has words not sent yet. */
+.assistant-icon-button:has(> .work-draft-dot) {
+  position: relative;
+}
+
+.work-draft-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+/* An item added as free text, until its owner sorts it. */
+.work-triage {
+  font-style: italic;
+}
+
+/* The Done column's info icon: how items get done by themselves. */
+.mr-reviews-lane-note {
+  flex: none;
+  color: var(--muted);
+}
+
+/* How an item becomes done by itself (the detail's Done when row). */
+.work-done-when {
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* A card dragged to another column: the card fades where it was, the
+   column under the pointer lights up, the title follows the pointer; the
+   place it would take in its list is the requests' drop line
+   (.mr-reviews-item.is-drop-before / is-drop-after). */
+.is-work-dragging,
+.is-work-dragging * {
+  cursor: grabbing;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.work-card.is-dragging > .mr-reviews-row {
+  opacity: 0.4;
+}
+
+/* The first and last card's line stays inside the scrolling column. */
+.work-card.is-drop-before::before,
+.work-card.is-drop-after::after {
+  z-index: 1;
+}
+
+.work-card.is-drop-before:first-child::before {
+  top: 0;
+}
+
+.work-card.is-drop-after:last-child::after {
+  bottom: 0;
+}
+
+.mr-reviews-lane.is-drop-target {
+  border-radius: 8px;
+  outline: 2px dashed var(--accent);
+  outline-offset: -2px;
+  background: var(--accent-soft, rgba(88, 166, 255, 0.12));
+}
+
+.mr-reviews-lane.is-drop-target.is-drop-source {
+  outline-color: var(--viewer-border);
+  background: none;
+}
+
+.work-drag-ghost {
+  position: fixed;
+  z-index: 6000;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: min(320px, 70vw);
+  padding: 6px 10px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--shadow-lg);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  transform: translate(12px, 12px);
+  pointer-events: none;
+}
+
+.work-drag-ghost > small {
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+/* A design doc as the description: a document's size and rhythm, its
+   headings set apart, readable on a phone. */
+.work-description.is-document {
+  padding: 10px 14px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.work-description.is-document :is(h1, h2, h3, h4) {
+  margin: 0.9em 0 0.35em;
+  line-height: 1.3;
+}
+
+.work-description.is-document h1 {
+  font-size: 1.35em;
+}
+
+.work-description.is-document h2 {
+  font-size: 1.2em;
+}
+
+.work-description.is-document h3 {
+  font-size: 1.08em;
+}
+
+.is-mobile .work-description.is-document {
+  padding: 8px 10px;
+  font-size: 14px;
+}
+
+/*
+ * A phone's board head, one row that fits: Back from an item and its
+ * threads' control, the project, the counts alone (For you, open), the
+ * workspaces and add; the cards' previous and next are in More.
+ */
+.work-nav-slot {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+.assistant-panel-head .assistant-panel-status.work-status.is-compact {
+  flex: none;
+  gap: 4px;
+  padding-left: 6px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.work-status.is-compact > .work-status-you {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* A phone's live card: Done at the end of its last line, one tap. */
+.assistant-panel .work-card-done {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  gap: 3px;
+  min-height: 30px;
+  margin-left: 6px;
+  padding: 0 10px;
+  border: 1px solid var(--viewer-border, var(--border));
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+/* Over the phone panel's 44px buttons: a pill on the card's last line. */
+.assistant-panel.is-mobile .work-card-done {
+  min-height: 30px;
+}
+
+.assistant-panel .work-card-done:hover,
+.assistant-panel .work-card-done:focus-visible {
+  border-color: var(--success-text);
+  color: var(--success-text);
+}
+
+/* An item swiped to: where it is in the list, a moment, over the top of
+   its detail as the body scrolls. */
+.work-swipe-at {
+  position: sticky;
+  top: 6px;
+  z-index: 5;
+  display: flex;
+  justify-content: center;
+  height: 0;
+  pointer-events: none;
+}
+
+.work-swipe-at > span {
+  height: fit-content;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  box-shadow: 0 2px 10px rgb(0 0 0 / 30%);
+  color: var(--text-strong);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A phone's board fills the screen: thin margins, the item's frame
+   flattened, the room the description's and the comments'. */
+.assistant-panel.is-mobile.is-work .mr-reviews-body.is-work {
+  padding: 4px 4px 8px;
+}
+
+.assistant-panel.is-mobile .work-detail.mr-reviews-detail {
+  padding: 8px 6px;
+  border-width: 0;
+  border-radius: 0;
+}
+
+.assistant-panel.is-mobile .work-description.is-document {
+  padding: 6px 6px;
+}
+
+/* An item's comments' control (ThreadsStatus) beside Back, and in a
+   phone's head. */
+.work-detail-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.work-threads-status {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+}
+
+/* The item's comments listed (T): over the detail, where the board's body
+   is scrolled to, taking no room in it. */
+.work-threads-panel-anchor {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  height: 0;
+  margin-bottom: -14px;
+}
+
+.work-threads-panel {
+  position: absolute;
+  top: 0;
+  right: 0;
+  box-sizing: border-box;
+  max-width: 100%;
+  max-height: min(70vh, 560px);
+}
+
+.assistant-panel.is-mobile .work-threads-panel {
+  width: 100%;
+}
+
+/* A project's GitHub mirror settings (WorkMirrorDialog). */
+.work-mirror-dialog .work-mirror-note {
+  margin: 0 0 0.6rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.work-mirror-dialog .work-mirror-toggle {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5rem;
+}
+.work-mirror-dialog .work-mirror-status {
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.work-mirror-dialog .work-mirror-status p {
+  margin: 0.3rem 0;
+}
+.work-mirror-dialog .work-mirror-error {
+  color: var(--danger);
+}

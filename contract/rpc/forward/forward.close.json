@@ -1,0 +1,25 @@
+{
+  "method": "forward.close",
+  "family": "forward",
+  "scope": "connection",
+  "handler": "server/src/bridge/forward-rpc.ts",
+  "params": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      }
+    }
+  },
+  "reply": {
+    "type": "object",
+    "required": ["closed"],
+    "properties": {
+      "closed": {
+        "type": "boolean"
+      }
+    },
+    "additionalProperties": false
+  },
+  "status": "typed"
+}

@@ -1,0 +1,38 @@
+{
+  "method": "settings.worktree_command.update",
+  "family": "settings",
+  "scope": "connection",
+  "handler": "server/src/bridge/settings-rpc.ts",
+  "params": {
+    "type": "object",
+    "properties": {
+      "command": {
+        "type": "string"
+      }
+    },
+    "required": ["command"]
+  },
+  "reply": {
+    "type": "object",
+    "properties": {
+      "worktree_command": {
+        "type": "null"
+      },
+      "worktree_remove_command": {
+        "type": "null"
+      }
+    },
+    "required": ["worktree_command", "worktree_remove_command"]
+  },
+  "status": "typed",
+  "error": {
+    "type": "object",
+    "properties": {
+      "message": {
+        "type": "string"
+      }
+    },
+    "required": ["message"]
+  },
+  "x-typed-from": "parity recordings"
+}

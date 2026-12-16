@@ -1,0 +1,73 @@
+/* An account's usage window: a label, a bar in the warning colours
+ * (80 %, 95 %), the percent and the reset. Shared by the Usage view and
+ * the profile menu (`is-compact`: one short line). */
+.usage-meter {
+  --usage-fill: var(--accent);
+  display: grid;
+  grid-template-columns: 10.5em 1fr 40px;
+  align-items: center;
+  gap: 2px 8px;
+  font-size: 12px;
+}
+
+.usage-meter[data-level="warn"] {
+  --usage-fill: var(--yellow);
+}
+
+.usage-meter[data-level="high"] {
+  --usage-fill: var(--red);
+}
+
+.usage-meter-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.usage-meter-bar {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+}
+
+.usage-meter-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--usage-fill);
+}
+
+.usage-meter-value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-strong);
+}
+
+.usage-meter-reset {
+  grid-column: 2 / -1;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.usage-meter.is-compact {
+  grid-template-columns: 1.8em minmax(36px, 1fr) 2.8em 9.5em;
+  gap: 0 6px;
+  font-size: 11px;
+}
+
+.usage-meter.is-compact .usage-meter-bar {
+  height: 6px;
+  border-radius: 3px;
+}
+
+.usage-meter.is-compact .usage-meter-label {
+  color: var(--muted);
+}
+
+.usage-meter.is-compact .usage-meter-reset {
+  grid-column: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

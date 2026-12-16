@@ -1,0 +1,147 @@
+name: an agent's item naming no project lands on its workspace's board on any connection, never silently on roamgate's
+family: work
+tier: T2
+description: >
+  Two connections, each its own fake Herdr. Agents on the second one (the
+  Mac) add items naming no project: one in a folder under two nested
+  project roots lands on the closest root's project; one in a folder under
+  no root makes a project named after its workspace, rooted at its folder
+  on that connection, its session the coordinator. A call from no pane
+  naming no project is refused, asking for one, and roamgate's board stays
+  empty; naming roamgate still adds there.
+server:
+  herdr: false
+  herdrs:
+    desktop:
+      endpoint: true
+      workspaces: [{ workspace_id: w1, label: app }]
+      panes: [{ pane_id: w1:p1, workspace_id: w1, cwd: "${ROOT}/desk" }]
+    mac:
+      endpoint: true
+      workspaces:
+        - { workspace_id: wb, label: banque }
+        - { workspace_id: wm, label: matrix-mcp }
+      panes:
+        - { pane_id: wb:p1, workspace_id: wb, cwd: "${ROOT}/mac/banco/letters" }
+        - {
+            pane_id: wm:p1,
+            workspace_id: wm,
+            cwd: "${ROOT}/mac/devel/matrix/src",
+          }
+  env: { ROAMGATE_CONNECTIONS_PATH: "${ROOT}/connections.json" }
+  files:
+    "${ROOT}/connections.json":
+      mode: "0600"
+      json:
+        version: 1
+        default_connection_id: desktop
+        profiles:
+          - {
+              id: desktop,
+              label: Desktop,
+              type: local,
+              control_socket_path: "${HERDR_desktop_CONTROL}",
+              client_socket_path: "${HERDR_desktop_CLIENT}",
+              auto_connect: true,
+            }
+          - {
+              id: mac,
+              label: Mac,
+              type: local,
+              control_socket_path: "${HERDR_mac_CONTROL}",
+              client_socket_path: "${HERDR_mac_CLIENT}",
+              auto_connect: true,
+            }
+steps:
+  - login: {}
+  - connect: {}
+  - call: connections.connect
+    params: { id: desktop }
+    reply: { state: ready }
+  - call: connections.connect
+    params: { id: mac }
+    reply: { state: ready }
+  - call: bridge.work.project.set
+    params:
+      { name: devel, roots: [{ connectionId: mac, path: "${ROOT}/mac/devel" }] }
+    reply: { project: { id: devel } }
+  - call: bridge.work.project.set
+    params:
+      {
+        name: matrix,
+        roots: [{ connectionId: mac, path: "${ROOT}/mac/devel/matrix" }],
+      }
+    reply: { project: { id: matrix } }
+  # Under two roots on the Mac: the closest one's project.
+  - agent: work
+    body:
+      {
+        tool: work_add,
+        pane: "wm:p1",
+        herdr_socket: "${HERDR_mac_CONTROL}",
+        params: '{"title": "Answer the sync question"}',
+      }
+    expect:
+      status: 200
+      json: { result: { item: { project: matrix } } }
+  # Under no root: its workspace's own project, made with it.
+  - agent: work
+    body:
+      {
+        tool: work_add,
+        pane: "wb:p1",
+        herdr_socket: "${HERDR_mac_CONTROL}",
+        params: '{"title": "Follow up on the bank reply"}',
+      }
+    expect:
+      status: 200
+      json: { result: { item: { project: banque } } }
+  # From no pane, naming none: refused, asking for the project.
+  - agent: work
+    body:
+      {
+        tool: work_add,
+        herdr_socket: "${HERDR_desktop_CONTROL}",
+        params: '{"title": "Lost"}',
+      }
+    expect:
+      status: 400
+      json: { error: "{{contains:project is required}}" }
+  - call: bridge.work.list
+    params: { project: roamgate }
+    reply: { items: { $len: 0 } }
+  - agent: work
+    body:
+      {
+        tool: work_add,
+        herdr_socket: "${HERDR_desktop_CONTROL}",
+        params: '{"project": "roamgate", "title": "Named"}',
+      }
+    expect:
+      status: 200
+      json: { result: { item: { project: roamgate } } }
+  - assert_rows:
+      db: .config/roamgate/work/work.sqlite
+      sql: select data from projects order by seq
+      json: data
+      rows:
+        {
+          $contains:
+            [
+              {
+                data:
+                  {
+                    id: banque,
+                    roots:
+                      [
+                        {
+                          connectionId: mac,
+                          path: "${ROOT}/mac/banco/letters",
+                          auto: true,
+                        },
+                      ],
+                    coordinator: { session: "mac/wb:p1" },
+                  },
+              },
+            ],
+        }

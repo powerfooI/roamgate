@@ -1,0 +1,968 @@
+/* The board: Ranger's panel (AssistantPanel.css) and task list
+   (AssistantTasks.css), in the workspace inspector's Work and Reviews tabs
+   (WorkspaceInspectorHost.css places it). */
+
+.mr-reviews-panel {
+  outline: none;
+}
+
+.mr-reviews-back {
+  padding: 10px 12px 0;
+}
+
+/* The Work mode's body: the search, the filter row, then the columns. */
+.mr-reviews-body.is-work > .mr-reviews-search {
+  flex: none;
+}
+
+.mr-reviews-body {
+  gap: 14px;
+}
+
+.mr-reviews-section {
+  display: grid;
+  gap: 8px;
+}
+
+.mr-reviews-section-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.mr-reviews-section-title > span {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.mr-reviews-search {
+  width: 100%;
+  min-width: 0;
+}
+
+/* A request: its card, and its actions over the card's top right corner
+   (never beside it: a card keeps the width of its list, selected or not). */
+.mr-reviews-item {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+
+/* The card is not a <button> (the forge link inside): look like one. */
+.mr-reviews-item > .mr-reviews-row {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.2;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease;
+}
+
+.mr-reviews-item > .mr-reviews-row:hover {
+  border-color: var(--accent);
+}
+
+.mr-reviews-item > .mr-reviews-row:focus-visible {
+  outline: none;
+  border-color: color-mix(in srgb, var(--accent) 72%, var(--border));
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+/* An action always shown (its home): the card's text keeps clear of it. */
+.mr-reviews-item.has-action:not(.is-selected) > .mr-reviews-row {
+  padding-right: 34px;
+}
+
+.mr-reviews-actions {
+  position: absolute;
+  z-index: 1;
+  top: 4px;
+  right: 4px;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  border-radius: 6px;
+}
+
+.mr-reviews-actions:empty {
+  display: none;
+}
+
+.mr-reviews-actions > .assistant-icon-button {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+}
+
+.mr-reviews-actions > .mr-reviews-action-more {
+  display: none;
+}
+
+.mr-reviews-item:hover > .mr-reviews-actions,
+.mr-reviews-item.is-selected > .mr-reviews-actions,
+.mr-reviews-item:focus-within > .mr-reviews-actions {
+  border: 1px solid var(--viewer-border);
+  background: var(--viewer-panel-bg);
+  box-shadow: var(--shadow-sm, 0 1px 3px rgb(0 0 0 / 25%));
+}
+
+/* The selected card's: a compact strip under its last line, over none
+   of its text. */
+.mr-reviews-item.is-selected > .mr-reviews-actions {
+  position: static;
+  justify-content: flex-end;
+  margin-top: 2px;
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+}
+
+.mr-reviews-item:hover > .mr-reviews-actions > .mr-reviews-action-more,
+.mr-reviews-item.is-selected > .mr-reviews-actions > .mr-reviews-action-more,
+.mr-reviews-item:focus-within > .mr-reviews-actions > .mr-reviews-action-more {
+  display: inline-flex;
+}
+
+.mr-reviews-grip {
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  color: var(--muted);
+  cursor: grab;
+}
+
+.mr-reviews-item.is-dragging {
+  opacity: 0.5;
+}
+
+.mr-reviews-item.is-drop-before::before,
+.mr-reviews-item.is-drop-after::after {
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  content: "";
+}
+
+.mr-reviews-item.is-drop-before::before {
+  top: -5px;
+}
+
+.mr-reviews-item.is-drop-after::after {
+  bottom: -5px;
+}
+
+/* The Leader button beside an effort's card. */
+.mr-reviews-move {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+}
+
+/* A row's reference and title: its page on the forge. */
+.mr-reviews-forge-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.mr-reviews-forge-link > .mr-reviews-number {
+  color: var(--accent);
+}
+
+.mr-reviews-forge-link:hover,
+.mr-reviews-forge-link:hover > .mr-reviews-number {
+  text-decoration: underline;
+}
+
+/* A tap on a phone opens the card: only the number is the link there. */
+.is-mobile .mr-reviews-forge-link {
+  pointer-events: none;
+}
+
+.is-mobile .mr-reviews-forge-link > .mr-reviews-number {
+  pointer-events: auto;
+}
+
+.mr-reviews-row.is-selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.mr-reviews-row.is-unread strong {
+  color: var(--text-strong);
+}
+
+.mr-reviews-number {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.mr-reviews-row-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mr-reviews-pipeline {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.mr-reviews-pipeline.is-success {
+  background: var(--success, #3fb950);
+}
+
+.mr-reviews-pipeline.is-failed {
+  background: var(--danger, #f85149);
+}
+
+.mr-reviews-pipeline.is-running,
+.mr-reviews-pipeline.is-pending {
+  background: var(--warning, #d29922);
+}
+
+.mr-reviews-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mr-reviews-badges em {
+  font-style: normal;
+  border-radius: 5px;
+  padding: 1px 6px;
+}
+
+.mr-reviews-unread {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.mr-reviews-drafts {
+  background: var(--viewer-code-bg);
+  color: var(--text-strong);
+}
+
+.mr-reviews-reason {
+  color: var(--text);
+  font-style: italic;
+}
+
+.assistant-task-state.is-draft,
+.assistant-task-state.is-merged,
+.assistant-task-state.is-closed {
+  background: var(--viewer-code-bg);
+  color: var(--muted);
+}
+
+.assistant-task-state.is-open {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.mr-reviews-detail .assistant-task-metadata > div {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  gap: 8px;
+}
+
+.mr-reviews-hosts p {
+  margin: 0;
+}
+
+.mr-reviews-keys {
+  margin-top: auto;
+}
+
+.mr-reviews-settings-list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+
+.mr-reviews-settings-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mr-reviews-settings-list small {
+  color: var(--muted);
+}
+
+.mr-reviews-settings-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mr-reviews-settings-add input {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+
+.mr-reviews-changes {
+  display: grid;
+  gap: 2px;
+  max-height: 180px;
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 11px;
+}
+
+.mr-reviews-settings-check {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  font-size: 12px;
+}
+
+/* The reviews agent's chat: Ranger's chat filling the panel, scrolling
+   inside, its message box at the bottom. */
+.mr-reviews-chat {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+}
+
+.mr-reviews-chat > .mr-reviews-prompt,
+.mr-reviews-chat > .assistant-error {
+  flex: none;
+  margin: 10px 12px 0;
+}
+
+.mr-reviews-chat-after {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mr-reviews-chat-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mr-reviews-chat-empty span {
+  max-width: 34em;
+}
+
+/* Adding a request by URL, the hidden ones, the undo after a removal. */
+.mr-reviews-add-offer {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  text-align: left;
+}
+
+.mr-reviews-add-offer span {
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mr-reviews-unavailable {
+  color: var(--danger, var(--muted));
+}
+
+.mr-reviews-hidden ul {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+}
+
+.mr-reviews-hidden li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.mr-reviews-hidden li > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mr-reviews-undo {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel, var(--bg));
+  font-size: 12px;
+}
+
+/* A phone has no keys: Undo alone. */
+.assistant-panel.is-mobile .mr-reviews-undo-key {
+  display: none;
+}
+
+/* One of the user's own requests: where it stands, what changed since. */
+.mr-reviews-own {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.mr-reviews-chip {
+  border: 1px solid var(--viewer-border);
+  border-radius: 5px;
+  padding: 0 6px;
+  color: var(--muted);
+  font-style: normal;
+}
+
+.mr-reviews-chip.is-good {
+  color: var(--success-text, #3fb950);
+}
+
+.mr-reviews-chip.is-bad {
+  border-color: var(--danger-border, var(--viewer-border));
+  color: var(--danger-text, #f85149);
+}
+
+.mr-reviews-chip.is-wait {
+  color: var(--warning-text, #d29922);
+}
+
+/* Changed since the user looked: marked until they look. */
+.mr-reviews-chip.is-changed {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+
+.mr-reviews-filter {
+  align-self: flex-start;
+}
+
+.mr-reviews-filter span {
+  margin-left: 4px;
+  color: var(--muted);
+}
+
+.mr-reviews-workspace small {
+  margin-left: 1px;
+  font-size: 10px;
+}
+
+.mr-reviews-links {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mr-reviews-links small {
+  color: var(--muted);
+}
+
+.mr-reviews-command {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 12px;
+  border-top: 1px solid var(--viewer-border);
+  font-family: var(--font-mono, monospace);
+}
+
+.mr-reviews-command input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  outline: none;
+}
+
+/* One's own requests in lanes: whose move it is. */
+.mr-reviews-lane {
+  display: grid;
+  gap: 4px;
+}
+
+.mr-reviews-lane + .mr-reviews-lane {
+  margin-top: 4px;
+}
+
+.mr-reviews-lane-title {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  justify-self: start;
+  padding: 2px 4px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.mr-reviews-lane-title > span {
+  border-radius: 8px;
+  padding: 0 6px;
+  background: var(--viewer-code-bg);
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.mr-reviews-lane.is-your_move > .mr-reviews-lane-title {
+  color: var(--accent);
+}
+
+.mr-reviews-lane.is-merging > .mr-reviews-lane-title {
+  color: var(--success-text, #3fb950);
+}
+
+/* The detail's Merge line: the bot, then the scheduled merge. */
+.mr-reviews-merge {
+  display: grid;
+  gap: 2px;
+}
+
+.mr-reviews-lane.is-blocked > .mr-reviews-lane-title,
+.mr-reviews-lane.is-stale > .mr-reviews-lane-title,
+.mr-reviews-lane.is-done > .mr-reviews-lane-title {
+  color: var(--muted);
+}
+
+/* Dense: reference, title and chips on one line, the next step below. */
+.mr-reviews-lane .mr-reviews-row {
+  gap: 3px;
+  padding: 7px 10px;
+}
+
+.mr-reviews-row > .mr-reviews-dense-head {
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: flex-start;
+  gap: 4px 8px;
+}
+
+.mr-reviews-dense-head > strong {
+  flex: 1 1 14em;
+}
+
+.mr-reviews-dense-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 10px;
+}
+
+.mr-reviews-dense-chips .assistant-task-state {
+  padding: 0 6px;
+}
+
+.mr-reviews-row > .mr-reviews-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  color: var(--text);
+  font-size: 11px;
+}
+
+.mr-reviews-next-text.is-set {
+  color: var(--text-strong);
+  font-weight: 500;
+}
+
+.mr-reviews-next-text.is-outdated,
+.mr-reviews-detail .is-outdated {
+  opacity: 0.55;
+  text-decoration: line-through dotted;
+}
+
+.mr-reviews-setby {
+  font-style: italic;
+}
+
+.mr-reviews-dense-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+}
+
+.mr-reviews-next em {
+  border-radius: 5px;
+  padding: 0 6px;
+  font-size: 10px;
+  font-style: normal;
+}
+
+.mr-reviews-chip.is-tree {
+  border-style: dashed;
+  color: var(--text);
+}
+
+.mr-reviews-chip.is-label {
+  border-color: transparent;
+  background: var(--viewer-code-bg);
+  color: var(--text);
+}
+
+/* A request drawn under the one it waits for: indented, joined to it by a
+   thin tree line. */
+.mr-reviews-item.is-child {
+  margin-left: calc(var(--mr-depth, 1) * 18px);
+}
+
+.mr-reviews-item.is-child:not(.is-drop-before)::before {
+  position: absolute;
+  top: -6px;
+  bottom: 0;
+  left: -11px;
+  width: 9px;
+  border-left: 1px solid var(--viewer-border);
+  content: "";
+}
+
+.mr-reviews-item.is-child.is-last-child:not(.is-drop-before)::before {
+  bottom: calc(100% - 50% - 1px);
+}
+
+.mr-reviews-item.is-child:not(.is-drop-after)::after {
+  position: absolute;
+  top: 50%;
+  left: -11px;
+  width: 9px;
+  border-top: 1px solid var(--viewer-border);
+  content: "";
+}
+
+/* The fold of a request's children, in the gutter on its left: rows keep
+   one width. */
+.mr-reviews-fold-place {
+  position: absolute;
+  top: 50%;
+  left: -16px;
+  transform: translateY(-50%);
+}
+
+.mr-reviews-fold {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  color: var(--muted);
+}
+
+.mr-reviews-lane > .assistant-task-list {
+  gap: 6px;
+  padding-left: 8px;
+}
+
+.mr-reviews-lane-hint {
+  margin: 0;
+  padding-left: 22px;
+  font-size: 11px;
+}
+
+/* What one sets by hand (e). */
+.mr-override-form {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.mr-override-form > label {
+  display: grid;
+  grid-template-columns: 7em 1fr;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.mr-override-form > label > span:first-child {
+  color: var(--muted);
+}
+
+.mr-override-form input[type="text"],
+.mr-override-form select {
+  min-width: 0;
+  width: 100%;
+}
+
+.mr-override-whose {
+  display: flex;
+  gap: 6px;
+}
+
+.mr-override-form > .mr-override-check {
+  grid-template-columns: auto 1fr;
+}
+
+.mr-override-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.mr-reviews-depends {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.is-mobile .mr-override-form > label {
+  grid-template-columns: 1fr;
+  gap: 2px;
+}
+
+.is-mobile .mr-reviews-lane > .assistant-task-list {
+  padding-left: 18px;
+}
+
+/* The search's completions: keys, then values (Tab, the arrows). */
+.mr-reviews-completions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: -4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mr-reviews-completions > li {
+  border: 1px solid var(--viewer-border);
+  border-radius: 5px;
+  padding: 1px 6px;
+  color: var(--text);
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.mr-reviews-completions > li[aria-selected="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.mr-reviews-filter {
+  flex-wrap: wrap;
+}
+
+.mr-reviews-view-chip {
+  font-style: italic;
+}
+
+/* A branch headed upstream: its commits in its details. */
+.mr-branch-commits {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding-left: 1.2em;
+  font-size: 11px;
+}
+
+.mr-branch-commits code {
+  color: var(--muted);
+}
+
+.mr-reviews-import {
+  position: relative;
+  cursor: pointer;
+}
+
+.mr-reviews-import input[type="file"] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.mr-reviews-import-preview ul {
+  max-height: 240px;
+  overflow: auto;
+  margin: 4px 0;
+  padding-left: 18px;
+  font-size: 0.9em;
+}
+
+.mr-reviews-import-preview .is-newer {
+  color: var(--warning, #b7791f);
+}
+
+.assistant-task-overview[aria-label="Export and import"] {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.mr-reviews-import-preview code {
+  word-break: break-all;
+}
+
+.mr-reviews-import {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  font-size: 0.85em;
+}
+
+/* Scheduled merges and merge bots: the scope tabs above the lists. */
+.mr-merge-scopes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.mr-merge-scope {
+  display: inline-flex;
+  align-items: center;
+}
+
+.mr-merge-scopes button {
+  padding: 2px 8px;
+  font-size: 12px;
+}
+
+.mr-merge-scopes button.is-active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.mr-merge-settings textarea {
+  font-family: var(--mono-font, monospace);
+  font-size: 12px;
+}
+
+/* A wide pane: the board. The lanes (and each other section) are columns
+   side by side, each scrolling on its own; the board scrolls sideways when
+   there are more than fit, so the lanes keep their order on one line. */
+.mr-reviews-sections {
+  display: contents;
+}
+
+.assistant-panel.is-maximized.is-board .mr-reviews-body {
+  max-width: none;
+}
+
+.is-board .mr-reviews-body {
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+/* Nothing is wider than the pane: the header, the search and the effort
+   cards fit it; only the board scrolls sideways, inside. */
+.mr-reviews-body > *,
+.mr-reviews-sections > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.mr-reviews-body .assistant-task-list {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.mr-reviews-board {
+  display: flex;
+  flex: 1 1 0;
+  width: 100%;
+  min-width: 0;
+  align-items: stretch;
+  gap: 12px;
+  min-height: 320px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 4px;
+}
+
+.mr-reviews-board > .mr-reviews-section.has-lanes {
+  display: contents;
+}
+
+.mr-reviews-board > .mr-reviews-section.has-lanes > .mr-reviews-section-title {
+  display: none;
+}
+
+.mr-reviews-board > .mr-reviews-section:not(.has-lanes),
+.mr-reviews-board .mr-reviews-lane {
+  display: flex;
+  flex: 1 0 340px;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 640px;
+  min-height: 0;
+  margin: 0;
+  padding: 8px;
+  border: 1px solid var(--viewer-border);
+  border-radius: 8px;
+  background: var(--viewer-content-bg);
+}
+
+.mr-reviews-board .mr-reviews-lane + .mr-reviews-lane {
+  margin-top: 0;
+}
+
+.mr-reviews-board > .mr-reviews-section > .assistant-task-list,
+.mr-reviews-board .mr-reviews-lane > .assistant-task-list {
+  flex: 1 1 auto;
+  align-content: start;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.mr-reviews-board .mr-reviews-lane > .assistant-task-list {
+  padding-left: 0;
+}
+
+/* A folded lane: a narrow column with its title read sideways. */
+.mr-reviews-board .mr-reviews-lane.is-folded {
+  flex: 0 0 auto;
+  width: auto;
+}
+
+.mr-reviews-board .mr-reviews-lane.is-folded > .mr-reviews-lane-title {
+  writing-mode: vertical-rl;
+}

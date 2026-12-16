@@ -1,0 +1,341 @@
+.agent-profiles {
+  display: grid;
+  gap: 8px;
+}
+
+.agent-profiles-list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0 0 0 30px;
+  list-style: none;
+}
+
+.agent-profiles-group-title {
+  margin: 8px 0 4px;
+  padding: 0 0 0 30px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.agent-profiles-group-title small {
+  margin-left: 6px;
+  font-weight: 400;
+  opacity: 0.7;
+}
+
+.agent-profiles-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto auto auto;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.agent-profiles-default {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.agent-profiles-default small,
+.agent-profiles-env {
+  margin-left: 6px;
+  color: var(--muted);
+}
+
+.agent-profiles-env {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-profiles-env em,
+.agent-profiles-editor em {
+  display: block;
+  color: var(--warning-text);
+  font-style: normal;
+  white-space: normal;
+}
+
+.agent-profiles-return {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  padding-left: 30px;
+  font-size: 13px;
+}
+
+.agent-profiles-editor {
+  display: grid;
+  gap: 8px;
+  margin-left: 30px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.agent-profiles-editor label {
+  display: grid;
+  gap: 2px;
+  font-size: 12px;
+}
+
+.agent-profiles-editor fieldset {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.agent-profiles-editor small {
+  color: var(--muted);
+}
+
+.agent-profiles-env-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.4fr) auto;
+  gap: 4px;
+  align-items: center;
+}
+
+.agent-profiles-editor-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.agent-profiles-account {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.agent-profiles-account small {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.agent-profiles-account small[data-auth="needs_relogin"],
+.agent-profiles-account small[data-auth="signed_out"] {
+  color: var(--warning-text);
+}
+
+.agent-profiles-login > span {
+  font-size: 12px;
+}
+
+.agent-profiles-login-link {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.agent-profiles-usage {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding-left: 22px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.agent-profiles-usage-window {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.agent-profiles-usage-bar {
+  display: inline-block;
+  width: 80px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--border);
+}
+
+.agent-profiles-usage-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.agent-profiles-usage-bar > span[data-high] {
+  background: var(--warning-text);
+}
+
+.agent-profiles-usage-sessions {
+  flex-basis: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.agent-profiles-chain {
+  display: grid;
+  /* A fieldset is as wide as its widest row by default: it fits instead. */
+  min-width: 0;
+  gap: 6px;
+  margin: 0 0 0 30px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+.agent-profiles-chain ol {
+  margin: 0;
+  padding-left: 20px;
+}
+
+/* Each step: its name, its own 5-hour and weekly lines (room for "100"
+ * and the spinner, as the chain's own lines below), its buttons; the
+ * head names the two columns. */
+.agent-profiles-chain li,
+.agent-profiles-chain-head {
+  display: grid;
+  grid-template-columns: minmax(4em, 1fr) 64px 64px repeat(3, auto);
+  align-items: center;
+  gap: 4px;
+}
+
+.agent-profiles-chain li > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-profiles-chain-head {
+  /* Over the list's rows, past its numbers; its last column holds the
+   * rows' three buttons' room. */
+  grid-template-columns: minmax(4em, 1fr) 64px 64px 98px;
+  margin-left: 20px;
+  text-align: center;
+  color: var(--muted);
+  font-size: smaller;
+}
+
+.agent-profiles-chain-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px 16px;
+}
+
+.agent-profiles-chain-row label {
+  display: grid;
+  gap: 2px;
+  font-size: 12px;
+}
+
+.agent-profiles-chain-row input[type="number"] {
+  width: 64px;
+}
+
+.agent-profiles-chain-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.agent-profiles-chain-days label {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.agent-profiles-chain-line {
+  width: 64px;
+  min-width: 0;
+}
+
+.agent-profiles-import {
+  display: grid;
+  gap: 6px;
+  margin-left: 30px;
+  padding: 10px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.agent-profiles-import label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.agent-profiles-import small {
+  color: var(--muted);
+}
+
+/* On a phone the steps' lines lose their spinner (a tap types the number):
+ * three digits still fit, and the row fits the screen. */
+:where(html[data-layout="mobile"]) {
+  .agent-profiles-chain li {
+    grid-template-columns: minmax(3em, 1fr) 48px 48px repeat(3, auto);
+  }
+
+  .agent-profiles-chain-head {
+    grid-template-columns: minmax(3em, 1fr) 48px 48px 98px;
+  }
+
+  .agent-profiles-chain-line {
+    width: 48px;
+    appearance: textfield;
+  }
+
+  .agent-profiles-chain-line::-webkit-inner-spin-button,
+  .agent-profiles-chain-line::-webkit-outer-spin-button {
+    appearance: none;
+    margin: 0;
+  }
+}
+
+/* "Sign in again" / "Signed out": a button that signs the account in. */
+.agent-profiles-auth-action {
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--warning-text);
+  font: inherit;
+  font-size: smaller;
+  white-space: nowrap;
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.agent-profiles-auth-action:hover {
+  text-decoration-style: solid;
+}
+
+/* The sign-in opens under its account's row. */
+.agent-profiles-list li > .agent-profiles-login {
+  grid-column: 1 / -1;
+  margin-left: 22px;
+}
+
+/* The sign-in over the page (from the profile menu). */
+.account-sign-in-modal {
+  width: min(480px, 100%);
+}
+
+.account-sign-in-modal .agent-profiles-login {
+  margin-left: 0;
+  border: 0;
+  padding: 0;
+}
+
+.agent-profiles-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: smaller;
+}

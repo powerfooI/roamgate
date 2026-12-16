@@ -1,0 +1,33 @@
+{
+  "method": "bridge.assistant.configure_approval",
+  "family": "bridge.assistant",
+  "scope": "bridge",
+  "handler": "server/src/assistant/service.ts",
+  "params": {
+    "type": "object",
+    "properties": {
+      "approval_mode": {
+        "type": "string"
+      },
+      "workspace_scope": {
+        "type": "string"
+      }
+    }
+  },
+  "reply": {
+    "$ref": "../../schemas/shared/assistant.schema.json#/$defs/AssistantSnapshot"
+  },
+  "status": "typed",
+  "error": {
+    "type": "object",
+    "required": ["message"],
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "code": {
+        "type": "string"
+      }
+    }
+  }
+}

@@ -58,7 +58,7 @@ test.skipIf(process.platform !== "win32")(
           join(packagePath, "roamgate.exe"),
         ]).exitCode,
       ).toBe(0);
-      const archiveName = `roamgate-v9.8.7-${platform}.tar.xz`;
+      const archiveName = `roamgate-v9.8.7-${platform}.zip`;
       const archive = join(root, "assets", archiveName);
       const packageArchive = (version: string) => {
         writeFileSync(
@@ -68,11 +68,10 @@ test.skipIf(process.platform !== "win32")(
         expect(
           Bun.spawnSync([
             "tar.exe",
-            "--options",
-            "xz:compression-level=0",
+            "-a",
             "-C",
             join(root, "assets"),
-            "-cJf",
+            "-cf",
             archive,
             packageDir,
           ]).exitCode,
@@ -97,6 +96,8 @@ test.skipIf(process.platform !== "win32")(
       const installerEnv = {
         ...process.env,
         PATH: `${join(process.env.SystemRoot!, "System32")};${join(process.env.SystemRoot!, "System32/WindowsPowerShell/v1.0")}`,
+        // Windows PowerShell's own modules, not the job's pwsh 7 ones.
+        PSModulePath: undefined,
       };
       for (failure of [
         "fresh",
@@ -193,10 +194,51 @@ test.skipIf(process.platform !== "win32")(
         "Selected release: https://github.com/powerfooI/roamgate/releases/download/v9.8.7/",
       );
       expect(readdirSync(join(root, "server"))).toEqual(["roamgate.exe"]);
+
+      // A release with the Pi sidecar installs roamgate-pi.exe beside it.
+      copyFileSync(
+        join(packagePath, "roamgate.exe"),
+        join(packagePath, "roamgate-pi.exe"),
+      );
+      failure = "pi-sidecar";
+      packageArchive("9.8.7");
+      writeFileSync(
+        `${archive}.sha256`,
+        `${createHash("sha256").update(readFileSync(archive)).digest("hex")}  ${archiveName}\n`,
+      );
+      // Spawned, not spawnSync: the mirror answers from this process.
+      const withPiChild = Bun.spawn(
+        [
+          powershell,
+          "-NoProfile",
+          "-NonInteractive",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          join(root, "scripts/install-plugin.ps1"),
+        ],
+        {
+          env: {
+            ...installerEnv,
+            ROAMGATE_RELEASE_BASE_URL: `http://127.0.0.1:${host.port}`,
+          },
+          stderr: "pipe",
+        },
+      );
+      const withPi = {
+        exitCode: await withPiChild.exited,
+        stderr: await new Response(withPiChild.stderr).text(),
+      };
+      expect(withPi.exitCode, withPi.stderr).toBe(0);
+      expect(readdirSync(join(root, "server")).sort()).toEqual([
+        "roamgate-pi.exe",
+        "roamgate.exe",
+      ]);
     } finally {
       host?.stop(true);
       rmSync(root, { recursive: true, force: true });
     }
   },
-  180_000,
+  // An installer run takes 25 s on windows-11-arm.
+  600_000,
 );

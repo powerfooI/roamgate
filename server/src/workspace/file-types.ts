@@ -33,6 +33,13 @@ export type FilePreviewResult = FilePreviewDecoded & {
   truncated: boolean;
 };
 
+/** A file's size and modification time, as file.read gives them. */
+export type FileStatResult = {
+  type: "file" | "directory";
+  size: number;
+  mtime_ms: number;
+};
+
 export type FileDownloadResult = {
   acceptRanges?: boolean;
   contentRange?: string;
@@ -65,7 +72,9 @@ export type GitDiffKind =
   | "untracked"
   | "conflicted"
   | "branch"
-  | "last-step";
+  | "last-step"
+  /** A file's staged and unstaged changes together, `git diff HEAD`. */
+  | "combined";
 
 export type GitDiffMode = "working" | "branch-main" | "last-step";
 

@@ -1,5 +1,6 @@
-import { describe, expect, spyOn, test } from "bun:test";
+import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 import {
+  __resetTerminalComposerForTests,
   activateTerminalComposerDraftScope,
   appendToPaneComposerDraft,
   beginTerminalComposerSubmission,
@@ -35,6 +36,9 @@ import { roamgateLocalStorage } from "./browserStorage";
 
 // A pane running oh-my-pi, the agent the stored choices name.
 const omp = (paneId: string) => ({ paneId, agent: "omp" });
+
+// Other files of a serial run leave a connection scope and drafts behind.
+beforeEach(() => __resetTerminalComposerForTests());
 
 describe("terminal composer drafts", () => {
   test("scopes drafts by connection, generation, and pane", () => {
@@ -291,6 +295,18 @@ describe("terminal composer drafts", () => {
     writeTerminalComposerDraft(second, "current draft");
     expect(readTerminalComposerDraft(second)).toBe("current draft");
     clearTerminalComposerDraft(second);
+  });
+
+  test("a box of no connection (Ranger's chat) keeps its draft across connections", () => {
+    const ranger = "ranger:bridge:chat-one";
+    activateTerminalComposerDraftScope("conn-a", 1);
+    writeTerminalComposerDraft(ranger, "What is running?");
+    expect(beginTerminalComposerSubmission(ranger)).toBe(true);
+    finishTerminalComposerSubmission(ranger);
+    activateTerminalComposerDraftScope("conn-b", 2);
+    expect(readTerminalComposerDraft(ranger)).toBe("What is running?");
+    clearTerminalComposerDraft(ranger);
+    expect(readTerminalComposerDraft(ranger)).toBe("");
   });
 
   test("pane closure retires async work for that draft key", () => {

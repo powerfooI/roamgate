@@ -2,6 +2,7 @@ import {
   ArrowDown,
   ArrowUp,
   Clipboard,
+  Crosshair,
   MessageSquareText,
   Pin,
   PinOff,
@@ -9,7 +10,14 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import {
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   diffReviewLineLabel,
   fileReviewLineLabel,
@@ -23,9 +31,74 @@ import {
   useShortcutPreferences,
 } from "../shortcutPreferences";
 import type { Pane } from "../types";
+import { vimKeys } from "../vimKeys";
+import { ReviewCommentEditorLazy } from "./ReviewCommentEditorLazy";
 import { ConfirmDialog } from "./ModalDialogs";
 import { ThemedSelect } from "./ThemedSelect";
 import "./AnnotationPanel.css";
+
+/** The most a held comment takes, as typed. */
+const COMMENT_MAX_LENGTH = 10_000;
+
+/**
+ * A held comment's words in the comment editors' Vim editor (the review's
+ * `:vim` setting): each change is kept as typed, as in the plain box. Esc in
+ * normal mode, `:w` or `:q` leave it with its words. A change made
+ * elsewhere (the comment's chat) is drawn again.
+ */
+function HeldCommentEditor({
+  comment,
+  label,
+  onChange,
+  onKeys,
+  onAddImage,
+}: {
+  comment: string;
+  label: string;
+  onChange: (comment: string) => void;
+  /** Stores an image pasted or dropped in; the Markdown for it. */
+  onAddImage?: (file: File) => Promise<string>;
+  /** The panel's own keys (Copy, Pre-fill), ahead of the editor's. */
+  onKeys: (event: ReactKeyboardEvent) => void;
+}) {
+  const typed = useRef(comment);
+  const [drawn, setDrawn] = useState(0);
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (comment === typed.current) return;
+    typed.current = comment;
+    setDrawn((count) => count + 1);
+  }, [comment]);
+  const leave = () =>
+    hostRef.current?.querySelector<HTMLElement>(".cm-content")?.blur();
+  return (
+    <div
+      ref={hostRef}
+      className="annotation-card-editor"
+      onKeyDownCapture={onKeys}
+    >
+      <Suspense fallback={null}>
+        <ReviewCommentEditorLazy
+          key={drawn}
+          value={comment}
+          vimMode
+          autoFocus={false}
+          label={label}
+          maxLength={COMMENT_MAX_LENGTH}
+          placeholder="Comment"
+          onChange={(value) => {
+            typed.current = value;
+            onChange(value);
+          }}
+          {...(onAddImage ? { onPasteImage: onAddImage } : {})}
+          onCommit={leave}
+          onCancel={leave}
+          onSuggest={() => {}}
+        />
+      </Suspense>
+    </div>
+  );
+}
 
 function annotationLocation(annotation: ReviewAnnotation) {
   if (annotation.source === "terminal")
@@ -45,6 +118,13 @@ function paneLabel(pane: Pane) {
   return terminalAnnotationTitle(pane);
 }
 
+/**
+ * The workspace's threads: the comments held for Send (a terminal's, and
+ * notes moved from this browser), edited, ordered and handed to an agent in
+ * one prompt (Send, Pre-fill, Copy), above every thread of the workspace's
+ * reviews (diffs, files, sites, chats), each going to its review at its
+ * place.
+ */
 export function AnnotationPanel({
   open,
   floating,
@@ -56,12 +136,15 @@ export function AnnotationPanel({
   focusedAnnotationId,
   onClose,
   onUpdateComment,
+  onAddImage,
   onDelete,
   onMove,
   onClear,
   onCopy,
   onSend,
   onGoToAgent,
+  onGo,
+  conversations,
 }: {
   open: boolean;
   floating: boolean;
@@ -72,12 +155,19 @@ export function AnnotationPanel({
   busy: boolean;
   focusedAnnotationId?: string | null;
   onClose: () => void;
+  /** The workspace's threads, below the comments to send. */
+  conversations?: ReactNode;
+  /** Goes to a held comment where it was written (its pane, its file). */
+  onGo?: (id: string) => void;
   onUpdateComment: (id: string, comment: string) => void;
+  /** Stores an image put in a comment; the Markdown for it. */
+  onAddImage?: (file: File) => Promise<string>;
   onDelete: (id: string) => void;
   onMove: (id: string, delta: -1 | 1) => void;
   onClear: () => void;
   onCopy: () => void;
-  onSend: (paneId: string | null) => void;
+  /** Pre-fills the agent's input, or with `submit`, sends it. */
+  onSend: (paneId: string | null, submit?: boolean) => void;
   onGoToAgent?: () => void;
 }) {
   useShortcutPreferences();
@@ -88,6 +178,7 @@ export function AnnotationPanel({
   );
   const [targetPaneId, setTargetPaneId] = useState("");
   const [confirmClear, setConfirmClear] = useState(false);
+  const [vim] = useState(vimKeys);
 
   useEffect(() => {
     if (preferredPaneId) setTargetPaneId(preferredPaneId);
@@ -105,6 +196,7 @@ export function AnnotationPanel({
 
   useEffect(() => {
     if (!open || !focusedAnnotationId) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     let frame = requestAnimationFrame(() => {
       frame = requestAnimationFrame(() => {
         const card = Array.from(
@@ -114,46 +206,53 @@ export function AnnotationPanel({
             element.dataset.reviewAnnotationId === focusedAnnotationId,
         );
         card?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-        card?.querySelector("textarea")?.focus({ preventScroll: true });
+        // The Vim editor may still be on its way: a few tries.
+        let tries = 0;
+        const focus = () => {
+          const box = card?.querySelector<HTMLElement>("textarea, .cm-content");
+          if (box) box.focus({ preventScroll: true });
+          else if (card && ++tries < 20) timer = setTimeout(focus, 50);
+        };
+        focus();
       });
     });
-    return () => cancelAnimationFrame(frame);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
   }, [focusedAnnotationId, open]);
 
   if (!open) return null;
 
+  /** Copy and Pre-fill from anywhere in the panel. */
+  const deliveryKeys = (event: ReactKeyboardEvent) => {
+    if (
+      event.defaultPrevented ||
+      confirmClear ||
+      !(event.target instanceof Node) ||
+      !event.currentTarget.contains(event.target)
+    )
+      return;
+    const copy = shortcutMatches(event.nativeEvent, "annotations.copy");
+    const prefill = shortcutMatches(event.nativeEvent, "annotations.prefill");
+    if (!copy && !prefill) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (busy || !hasFeedback || event.repeat) return;
+    if (copy) onCopy();
+    else onSend(targetPaneId || null);
+  };
+
   return (
     <aside
       className={`annotation-panel ${floating ? "is-floating" : ""}`}
-      aria-label="Review annotations"
-      onKeyDown={(event) => {
-        if (
-          event.defaultPrevented ||
-          confirmClear ||
-          !(event.target instanceof Node) ||
-          !event.currentTarget.contains(event.target)
-        )
-          return;
-        const copy = shortcutMatches(event.nativeEvent, "annotations.copy");
-        const prefill = shortcutMatches(
-          event.nativeEvent,
-          "annotations.prefill",
-        );
-        if (!copy && !prefill) return;
-        event.preventDefault();
-        event.stopPropagation();
-        if (busy || !hasFeedback || event.repeat) return;
-        if (copy) onCopy();
-        else onSend(targetPaneId || null);
-      }}
+      aria-label="Workspace threads"
+      onKeyDown={deliveryKeys}
     >
       <header className="annotation-panel-head">
         <div>
-          <strong>Review feedback</strong>
-          <span>
-            {annotations.length} comment
-            {annotations.length === 1 ? "" : "s"}
-          </span>
+          <strong>Threads</strong>
+          <span>{annotations.length} to send</span>
         </div>
         {onToggleFloating ? (
           <button
@@ -170,7 +269,7 @@ export function AnnotationPanel({
         <button
           type="button"
           className="annotation-icon-button"
-          aria-label="Close review feedback"
+          aria-label="Close the workspace's threads"
           title="Close"
           onClick={onClose}
         >
@@ -182,10 +281,11 @@ export function AnnotationPanel({
         {annotations.length === 0 ? (
           <div className="annotation-panel-empty">
             <MessageSquareText size={24} />
-            <strong>No review comments yet</strong>
+            <strong>Nothing waiting to send</strong>
             <span>
-              Click or drag across diff line numbers or a source gutter, or
-              select rendered Markdown or terminal text.
+              Select terminal text to comment on it: the comment waits here, in
+              its agent's chat, until you send it. Comments on diffs, files and
+              chats go to their review at once.
             </span>
           </div>
         ) : (
@@ -215,15 +315,27 @@ export function AnnotationPanel({
               >
                 {annotation.quote || "Blank line"}
               </blockquote>
-              <textarea
-                value={annotation.comment}
-                rows={3}
-                maxLength={10_000}
-                aria-label={`Comment ${index + 1}`}
-                onChange={(event) =>
-                  onUpdateComment(annotation.id, event.currentTarget.value)
-                }
-              />
+              {vim ? (
+                <HeldCommentEditor
+                  comment={annotation.comment}
+                  label={`Comment ${index + 1}`}
+                  onChange={(comment) =>
+                    onUpdateComment(annotation.id, comment)
+                  }
+                  onKeys={deliveryKeys}
+                  {...(onAddImage ? { onAddImage } : {})}
+                />
+              ) : (
+                <textarea
+                  value={annotation.comment}
+                  rows={3}
+                  maxLength={COMMENT_MAX_LENGTH}
+                  aria-label={`Comment ${index + 1}`}
+                  onChange={(event) =>
+                    onUpdateComment(annotation.id, event.currentTarget.value)
+                  }
+                />
+              )}
               <div className="annotation-card-actions">
                 <button
                   type="button"
@@ -245,6 +357,17 @@ export function AnnotationPanel({
                 >
                   <ArrowDown size={14} />
                 </button>
+                {onGo ? (
+                  <button
+                    type="button"
+                    className="annotation-icon-button"
+                    aria-label={`Go to comment ${index + 1}`}
+                    title="Go to it"
+                    onClick={() => onGo(annotation.id)}
+                  >
+                    <Crosshair size={14} />
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   className="annotation-icon-button is-danger"
@@ -259,6 +382,8 @@ export function AnnotationPanel({
           ))
         )}
       </div>
+
+      {conversations}
 
       <footer className="annotation-panel-footer">
         {agentPanes.length > 1 ? (
@@ -289,7 +414,10 @@ export function AnnotationPanel({
             className="ghost"
             disabled={busy || !hasFeedback}
             onClick={onCopy}
-            title={shortcutTitle("Copy review feedback", "annotations.copy")}
+            title={shortcutTitle(
+              "Copy the comments to send",
+              "annotations.copy",
+            )}
           >
             <Clipboard size={14} /> Copy
             {copyShortcut !== "Unassigned" ? <kbd>{copyShortcut}</kbd> : null}
@@ -309,6 +437,16 @@ export function AnnotationPanel({
               <kbd>{prefillShortcut}</kbd>
             ) : null}
           </button>
+          {agentPanes.length ? (
+            <button
+              type="button"
+              disabled={busy || !hasFeedback || !targetPaneId}
+              onClick={() => onSend(targetPaneId || null, true)}
+              title="Send the feedback to the agent now"
+            >
+              <Send size={14} /> Send
+            </button>
+          ) : null}
         </div>
         {onGoToAgent ? (
           <button type="button" className="ghost" onClick={onGoToAgent}>
@@ -321,14 +459,14 @@ export function AnnotationPanel({
           disabled={busy || annotations.length === 0}
           onClick={() => setConfirmClear(true)}
         >
-          Clear draft
+          Clear held
         </button>
       </footer>
       <ConfirmDialog
         open={confirmClear}
-        title="Clear review feedback?"
-        message="This removes every unsent review comment from this draft."
-        confirmLabel="Clear feedback"
+        title="Clear the comments to send?"
+        message="This deletes every comment waiting to be sent."
+        confirmLabel="Delete them"
         danger
         onConfirm={onClear}
         onClose={() => setConfirmClear(false)}

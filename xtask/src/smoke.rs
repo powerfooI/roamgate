@@ -1,0 +1,329 @@
+//! The smoke test of a packaged target on its own platform: the archive
+//! extracted as a user does (on Windows with the system's
+//! `C:\Windows\System32\tar.exe`), its VERSION and `--version`, `roamgate update`
+//! refusing a target it does not serve, then the server started in
+//! a sandbox with a login password: `/healthz`, the login page for a
+//! stranger, a refused and an accepted login, the web app, the `/ws` hello,
+//! and the review client's calls on the agent socket
+//! (`~/.cache/roamgate/review.sock`, AF_UNIX on every platform) through
+//! `roamgate review`.
+//!
+//! `--exec-prefix` runs the sandbox's commands through a prefix (an Alpine
+//! container for the musl target); the checks run from here.
+
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result, bail, ensure};
+use serde_json::{Value, json};
+
+use crate::sandbox::{
+    Container, Response, Sandbox, TempDir, free_port, parse_response, request, wait_healthy,
+};
+use crate::targets::Target;
+
+pub struct Smoke<'a> {
+    pub archive: &'a Path,
+    pub target: &'a Target,
+    pub version: &'a str,
+    pub exec_prefix: Vec<String>,
+    pub keep: Option<PathBuf>,
+}
+
+const PASSWORD: &str = "smoke-test-password-0123456789";
+
+pub fn run(smoke: &Smoke) -> Result<()> {
+    let target = smoke.target;
+    let (_temp, root) = TempDir::or_keep("smoke", smoke.keep.as_deref())?;
+    let sandbox = Sandbox::new(
+        &root,
+        smoke.exec_prefix.clone(),
+        &[("ROAMGATE_PASSWORD", PASSWORD.to_owned())],
+    )?;
+    let install = root.join("install");
+    std::fs::create_dir_all(&install)?;
+    extract(smoke.archive, &install)?;
+    let dir = install.join(target.package_dir());
+    let version_file = std::fs::read_to_string(dir.join("VERSION"))
+        .with_context(|| format!("VERSION in {}", dir.display()))?;
+    ensure!(
+        version_file.trim() == format!("roamgate {} {}", smoke.version, target.platform),
+        "VERSION is {version_file:?}"
+    );
+    let bin = dir.join(&target.binary);
+    ensure!(
+        sandbox.version(&bin)? == smoke.version,
+        "{} --version is not {}",
+        target.binary,
+        smoke.version
+    );
+
+    if !target.update {
+        update_refused(&sandbox, &bin, target)?;
+    }
+
+    let port = free_port()?;
+    let mut server = sandbox.serve(&bin, port, &[])?;
+    let address: SocketAddr = ([127, 0, 0, 1], port).into();
+    wait_healthy(&mut server, address)?;
+    eprintln!("xtask: smoke: /healthz answers Ok");
+
+    let html = [("Accept", "text/html")];
+    let stranger = request(address, "GET", "/", &html, &[])?;
+    ensure!(
+        (300..400).contains(&stranger.status) && stranger.header("location") == Some("/login"),
+        "/ without a login answered {} {:?}",
+        stranger.status,
+        stranger.header("location")
+    );
+    let page = request(address, "GET", "/login", &html, &[])?;
+    ensure!(
+        page.status == 200 && page.text().contains("Roamgate login"),
+        "/login answered {}",
+        page.status
+    );
+    let json_type = [("Content-Type", "application/json")];
+    let wrong = request(
+        address,
+        "POST",
+        "/api/login",
+        &json_type,
+        json!({"password": "not-the-password"})
+            .to_string()
+            .as_bytes(),
+    )?;
+    ensure!(
+        wrong.status == 401,
+        "a wrong password answered {}",
+        wrong.status
+    );
+    let login = request(
+        address,
+        "POST",
+        "/api/login",
+        &json_type,
+        json!({"password": PASSWORD}).to_string().as_bytes(),
+    )?;
+    ensure!(login.status == 200, "the login answered {}", login.status);
+    let cookie = login
+        .header("set-cookie")
+        .and_then(|value| value.split(';').next())
+        .context("the login set no cookie")?
+        .to_owned();
+    eprintln!("xtask: smoke: the login page, a refused and an accepted login");
+
+    let app = request(
+        address,
+        "GET",
+        "/",
+        &[("Accept", "text/html"), ("Cookie", &cookie)],
+        &[],
+    )?;
+    ensure!(
+        app.status == 200 && app.text().contains("<title>Roamgate</title>"),
+        "/ after the login answered {}",
+        app.status
+    );
+
+    let hello = ws_hello(address, &cookie)?;
+    eprintln!("xtask: smoke: /ws said hello: {hello}");
+
+    let listed = agent_calls(&sandbox, &bin, target, &mut || server.running())?;
+    eprintln!("xtask: smoke: roamgate review gave the skill, and for list: {listed}");
+
+    drop(server);
+    eprintln!(
+        "xtask: smoke of {}: extracted {}, ran roamgate {}, served with a login, said hello on /ws and answered on the agent socket",
+        target.platform,
+        smoke.archive.display(),
+        smoke.version
+    );
+    Ok(())
+}
+
+/// [`run`] with the sandbox's commands in a container of `image`; the
+/// checks run from here.
+pub fn run_in_container(smoke: &Smoke, image: &str) -> Result<()> {
+    let container = Container::start(image)?;
+    run(&Smoke {
+        archive: smoke.archive,
+        target: smoke.target,
+        version: smoke.version,
+        exec_prefix: container.prefix(),
+        keep: Some(container.shared.join("run")),
+    })
+}
+
+/// Extracts `archive` (a `.tar.xz`, or a Windows `.zip`) into `dir` with
+/// the system's tar: on Windows the one Windows ships, which users and
+/// install-plugin.ps1 run (bsdtar: it reads zip archives too).
+fn extract(archive: &Path, dir: &Path) -> Result<()> {
+    let zip = archive.extension().is_some_and(|ext| ext == "zip");
+    let (program, flags) = if cfg!(windows) {
+        let system_root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+        let tar = PathBuf::from(system_root).join(r"System32\tar.exe");
+        (tar, if zip { "-xf" } else { "-xJf" })
+    } else if zip {
+        (PathBuf::from("unzip"), "-q")
+    } else {
+        (PathBuf::from("tar"), "-xJf")
+    };
+    let mut command = Command::new(&program);
+    if zip && !cfg!(windows) {
+        command.arg(flags).arg(archive).arg("-d").arg(dir);
+    } else {
+        command.arg(flags).arg(archive).arg("-C").arg(dir);
+    }
+    let output = command
+        .output()
+        .with_context(|| format!("running {}", program.display()))?;
+    ensure!(
+        output.status.success(),
+        "{} {flags} {} failed: {}{}",
+        program.display(),
+        archive.display(),
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    eprintln!("xtask: smoke: {} extracted the archive", program.display());
+    Ok(())
+}
+
+/// A target `roamgate update` does not serve: `roamgate update --check`
+/// says so and fails, without a panic or a download.
+fn update_refused(sandbox: &Sandbox, bin: &Path, target: &Target) -> Result<()> {
+    let output = sandbox.run(bin, &["update", "--check"])?;
+    let said = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    ensure!(
+        !output.status.success()
+            && said.contains("no update package for")
+            && !said.contains("panicked"),
+        "roamgate update --check on {} did not refuse cleanly: {said:?}",
+        target.platform
+    );
+    eprintln!("xtask: smoke: roamgate update refuses {}", target.platform);
+    Ok(())
+}
+
+fn ws_hello(address: SocketAddr, cookie: &str) -> Result<Value> {
+    let mut stream = TcpStream::connect_timeout(&address, Duration::from_secs(2))?;
+    stream.set_read_timeout(Some(Duration::from_secs(30)))?;
+    write!(
+        stream,
+        "GET /ws HTTP/1.1\r\nHost: {address}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nOrigin: http://{address}\r\nCookie: {cookie}\r\n\r\n"
+    )?;
+    // The handshake's head, byte by byte: frames follow it at once.
+    let mut head = Vec::new();
+    let mut byte = [0u8; 1];
+    while !head.ends_with(b"\r\n\r\n") {
+        stream
+            .read_exact(&mut byte)
+            .context("the server did not answer the /ws upgrade within 30 s")?;
+        head.push(byte[0]);
+        ensure!(head.len() < 64 * 1024, "the /ws handshake never ended");
+    }
+    let Response { status, head, .. } = parse_response(&head)?;
+    ensure!(status == 101, "/ws answered {status}: {head}");
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let mut message = Vec::new();
+    while Instant::now() < deadline {
+        let mut header = [0u8; 2];
+        stream.read_exact(&mut header)?;
+        let fin = header[0] & 0x80 != 0;
+        let opcode = header[0] & 0x0f;
+        ensure!(header[1] & 0x80 == 0, "the server masked a frame");
+        let length = match header[1] & 0x7f {
+            126 => {
+                let mut bytes = [0u8; 2];
+                stream.read_exact(&mut bytes)?;
+                u64::from(u16::from_be_bytes(bytes))
+            }
+            127 => {
+                let mut bytes = [0u8; 8];
+                stream.read_exact(&mut bytes)?;
+                u64::from_be_bytes(bytes)
+            }
+            short => u64::from(short),
+        };
+        ensure!(length < 64 * 1024 * 1024, "a frame of {length} bytes");
+        let mut payload = vec![0u8; usize::try_from(length)?];
+        stream.read_exact(&mut payload)?;
+        match opcode {
+            // A text frame or its continuation.
+            0x1 | 0x0 => {
+                message.extend_from_slice(&payload);
+                if !fin {
+                    continue;
+                }
+                let text = String::from_utf8_lossy(&message).into_owned();
+                message.clear();
+                if let Ok(value) = serde_json::from_str::<Value>(&text)
+                    && value["hello"] == true
+                {
+                    return Ok(value);
+                }
+            }
+            0x8 => bail!("/ws closed before its hello: {payload:?}"),
+            _ => {}
+        }
+    }
+    bail!("no hello on /ws")
+}
+
+/// The review client's calls over the agent socket, as an agent makes
+/// them: `roamgate review` of the package and the `roamgate-review` the
+/// server installs under `~/.cache/roamgate/bin`. `skill` needs no Herdr;
+/// `list --all` answers that no connection is ready (the sandbox has no
+/// Herdr), as JSON on stderr with exit 1.
+fn agent_calls(
+    sandbox: &Sandbox,
+    bin: &Path,
+    target: &Target,
+    running: &mut dyn FnMut() -> bool,
+) -> Result<String> {
+    let home = &sandbox.home;
+    let link = home.join(".cache/roamgate/review.sock");
+    let deadline = Instant::now() + Duration::from_secs(60);
+    // The link itself: Windows may not stat through it to an AF_UNIX socket.
+    while std::fs::symlink_metadata(&link).is_err() {
+        ensure!(running(), "the server exited");
+        ensure!(
+            Instant::now() < deadline,
+            "{} never appeared",
+            link.display()
+        );
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    let suffix = if target.os == "win32" { ".exe" } else { "" };
+    let installed = home.join(format!(".cache/roamgate/bin/roamgate-review{suffix}"));
+    for (client, args) in [
+        (bin, &["review", "skill"][..]),
+        (installed.as_path(), &["skill"][..]),
+    ] {
+        let output = sandbox.run(client, args)?;
+        ensure!(
+            output.status.success()
+                && String::from_utf8_lossy(&output.stdout).contains("roamgate-review"),
+            "{} {args:?} did not give the skill ({})",
+            client.display(),
+            output.status
+        );
+    }
+    let list = sandbox.run(bin, &["review", "list", "--all"])?;
+    let said = String::from_utf8_lossy(&list.stderr).into_owned();
+    let answer: Value = serde_json::from_str(said.trim())
+        .with_context(|| format!("roamgate review list --all said {said:?}"))?;
+    ensure!(
+        list.status.code() == Some(1) && answer["error"] == "no local connection is ready",
+        "roamgate review list --all answered {} with {answer}",
+        list.status
+    );
+    Ok(answer.to_string())
+}

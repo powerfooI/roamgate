@@ -1,31 +1,58 @@
 import { useCloseGlobalMenuForDialog } from "./useCloseGlobalMenuForDialog";
 import {
+  isLaunchOffered,
+  switchSessionProfile,
+  useSessionProfileEntry,
+} from "../sessionProfiles";
+import { useConnectionClient } from "../useConnectionClient";
+import {
   shortcutMatches,
   shortcutTitle,
   shortcutLabel,
   useShortcutPreferences,
-  getShortcutSnapshot,
 } from "../shortcutPreferences";
+import { formatShortcut } from "../shortcutBindings";
+import { appKeyInMessageBox } from "../messageBoxKeys";
+import { USAGE_ENTRY, openUsageView } from "../usageViewOpen";
 import {
-  formatShortcut,
-  SHORTCUT_NUMBERS,
-  type ShortcutNumber,
-} from "../shortcutBindings";
+  ACTIVITY_ENTRY,
+  activityViewForSearch,
+  openActivityTimeline,
+} from "../activityTimelineOpen";
+import { ARCHIVE_SEARCH_ENTRY, openArchiveSearch } from "../archiveSearchOpen";
+import { askCompanion, callCompanion } from "../companionCallOpen";
+import {
+  MR_REVIEWS_ENTRY,
+  openMrReviewByKey,
+  openMrReviews,
+} from "../mrReviewsOpen";
+import { latestMrInbox, loadMrInbox } from "../mrReviews";
+import { openWork, WORK_ENTRY } from "../workOpen";
+import { forgeRefLabel } from "../../../shared/forge";
+import { voiceFronting } from "../voiceFrontFlag";
 import { endpointCreationReason } from "../store";
-import { normalizeSearchText } from "../searchText";
 import { useEffect, useMemo, useState } from "react";
 import {
   ArrowDown,
+  Gauge,
   ArrowLeft,
   ArrowRight,
   ArrowUp,
   FileDiff,
   FileText,
+  Folder,
+  FolderInput,
+  FolderOutput,
   FolderPlus,
   FolderOpen,
   GitCommitHorizontal,
   GitBranch,
   Keyboard,
+  ListChecks,
+  ChartGantt,
+  FileSearch,
+  MessageCircleQuestionMark,
+  PhoneCall,
   Maximize2,
   MoveDown,
   MoveLeft,
@@ -33,10 +60,13 @@ import {
   MoveUp,
   PanelTop,
   Search,
+  PictureInPicture2,
   SplitSquareHorizontal,
   SplitSquareVertical,
   Waypoints,
   X,
+  ClipboardList,
+  GitPullRequest,
 } from "lucide-react";
 import { shallowEqual, store, useStoreSelector } from "../store";
 import { canForwardPorts } from "../portForwarding";
@@ -53,17 +83,40 @@ import { WorktreeLocationDialog } from "./WorktreeLocationDialog";
 import { WorktreeOpenDialog } from "./WorktreeOpenDialog";
 import { AgentIcon } from "./AgentIcon";
 import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-  CommandShortcut,
-} from "./ui/command";
+  accountTag,
+  sessionAccountOf,
+  useSessionAccounts,
+} from "../sessionAccounts";
+import { requestAgentTasks } from "../agentTasksOpen";
+import {
+  findWorkspaceNode,
+  workspaceRefFor,
+} from "../../../shared/workspaceTree";
+import {
+  applyWorkspaceTreeOps,
+  requestWorkspaceArrange,
+  useWorkspaceTree,
+} from "../workspaceTreeStore";
+import {
+  type ActionDefinition,
+  type ActionGroupDefinition,
+  ActionList,
+} from "./ActionList";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { canCreateWorktree, worktreeCreationSource } from "../worktree";
 import { WorktreeLifecycleDialog } from "./WorktreeLifecycleDialog";
+
+/** Fired on window when Cmd+K opens the menu, so overlays above it close. */
+export const COMMAND_MENU_OPENING = "roamgate:command-menu-opening";
+
+export {
+  commandFilter,
+  commandNumberedActions,
+  commandNumberShortcutIndex,
+  commandNumberShortcutTarget,
+  normalizeSearchText,
+  runCommandNumberShortcut,
+} from "./ActionList";
 
 type TextAction =
   | { type: "rename-workspace"; workspace: Workspace }
@@ -71,23 +124,23 @@ type TextAction =
   | { type: "create-worktree"; workspace: Workspace }
   | { type: "forward-port" };
 
-type ActionDefinition = {
-  key: string;
-  icon: React.ReactNode;
-  title: string;
-  detail?: string;
-  shortcut?: string;
-  keywords?: string[];
-  danger?: boolean;
-  disabledReason?: string | null;
-  run: () => void;
-};
-
-type ActionGroupDefinition = {
-  heading: string;
-  actions: ActionDefinition[];
-};
-
+/** The inbox as last read, read once more when a search starts. */
+function useMrInboxForSearch(search: string) {
+  const [inbox, setInbox] = useState(latestMrInbox);
+  const searching = search.trim().length > 0;
+  useEffect(() => {
+    if (!searching) return;
+    let live = true;
+    loadMrInbox({ viewer: false }).then(
+      (next) => live && setInbox(next),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [searching]);
+  return inbox;
+}
 function isTypingTarget(target: EventTarget | null) {
   if (!(target instanceof HTMLElement)) return false;
   if (target.isContentEditable) return true;
@@ -115,61 +168,6 @@ function agentName(pane: Pane) {
     .join(" · ");
 }
 
-export { normalizeSearchText };
-
-export function commandFilter(
-  value: string,
-  search: string,
-  keywords?: string[],
-) {
-  const query = normalizeSearchText(search);
-  if (!query) return 1;
-
-  const haystack = normalizeSearchText(value);
-  const keywordText = normalizeSearchText((keywords ?? []).join(" "));
-  const combined = [haystack, keywordText].filter(Boolean).join(" ");
-
-  if (haystack === query) return 1;
-  if (haystack.includes(query)) return 0.95;
-  if (keywordText.includes(query)) return 0.9;
-
-  const tokens = query.split(" ").filter(Boolean);
-  if (tokens.length === 0) return 1;
-  if (tokens.every((token) => combined.includes(token))) return 0.75;
-  if (tokens.some((token) => combined.includes(token))) return 0.35;
-
-  return 0;
-}
-
-function actionSearchValue(action: ActionDefinition) {
-  return [action.title, action.detail, action.shortcut]
-    .filter(Boolean)
-    .join(" ");
-}
-
-function actionDisplaySignature(action: ActionDefinition) {
-  return normalizeSearchText(
-    [
-      action.title,
-      action.detail,
-      action.shortcut,
-      action.danger ? "danger" : "",
-    ]
-      .filter(Boolean)
-      .join(" "),
-  );
-}
-
-function actionCommandValue(action: ActionDefinition) {
-  return [action.title, action.detail, action.shortcut, action.key]
-    .filter(Boolean)
-    .join(" ");
-}
-
-function rankAction(action: ActionDefinition, search: string) {
-  return commandFilter(actionSearchValue(action), search, action.keywords);
-}
-
 function pathLeaf(path: string) {
   return path.split("/").filter(Boolean).pop() ?? path;
 }
@@ -192,51 +190,6 @@ export function commandPathQuery(value: string) {
   return "";
 }
 
-type CommandNumberShortcutModifiers = Pick<
-  KeyboardEvent,
-  "altKey" | "code" | "ctrlKey" | "key" | "metaKey" | "shiftKey"
->;
-
-type CommandNumberShortcutEvent = CommandNumberShortcutModifiers &
-  Pick<KeyboardEvent, "preventDefault" | "repeat" | "stopPropagation">;
-
-export function commandNumberShortcutIndex(
-  event: CommandNumberShortcutModifiers,
-) {
-  const number = SHORTCUT_NUMBERS.find((n) =>
-    shortcutMatches(event, `command.${n}`),
-  );
-  return number === undefined ? null : number - 1;
-}
-
-export function commandNumberedActions<T>(
-  groups: readonly { actions: readonly T[] }[],
-) {
-  return groups.flatMap((group) => group.actions).slice(0, 9);
-}
-
-export function commandNumberShortcutTarget<T>(
-  event: CommandNumberShortcutModifiers,
-  actions: readonly T[],
-) {
-  const index = commandNumberShortcutIndex(event);
-  return index === null ? null : (actions[index] ?? null);
-}
-
-export function runCommandNumberShortcut<T>(
-  event: CommandNumberShortcutEvent,
-  actions: readonly T[],
-  runAction: (action: T) => void,
-) {
-  if (event.repeat) return false;
-  const action = commandNumberShortcutTarget(event, actions);
-  if (action === null) return false;
-  event.preventDefault();
-  event.stopPropagation();
-  runAction(action);
-  return true;
-}
-
 export function CommandCombobox({
   onCreateWorkspace,
   onOpenFileExplorer,
@@ -252,6 +205,7 @@ export function CommandCombobox({
 }) {
   const { preset, platform } = useShortcutPreferences();
   const menuShortcut = preset.bindings["command.menu"][0];
+  const workspaceTree = useWorkspaceTree();
   const s = useStoreSelector(
     (state) => ({
       activeConnectionId: state.activeConnectionId,
@@ -262,6 +216,8 @@ export function CommandCombobox({
       panes: state.panes,
       selectedPaneId: state.selectedPaneId,
       tabs: state.tabs,
+      overlayTabs: state.overlayTabs,
+      overlayOpen: state.overlayOpen,
       workspaces: state.workspaces,
       endpointAvailability: state.endpointAvailability,
     }),
@@ -270,8 +226,6 @@ export function CommandCombobox({
   const [open, setOpen] = useState(false);
   useCloseGlobalMenuForDialog(open, setOpen);
   const [search, setSearch] = useState("");
-  const [selectedActionValue, setSelectedActionValue] = useState("");
-  const [selectedActionSearch, setSelectedActionSearch] = useState("");
   const [openWorktreeWorkspaceId, setOpenWorktreeWorkspaceId] = useState<
     string | null
   >(null);
@@ -310,6 +264,12 @@ export function CommandCombobox({
     s.panes.find((p) => p.pane_id === s.layout?.focused_pane_id) ??
     s.panes.find((p) => p.tab_id === activeTab?.tab_id && p.focused) ??
     s.panes.find((p) => p.tab_id === activeTab?.tab_id);
+  const profileClient = useConnectionClient();
+  const sessionAccounts = useSessionAccounts();
+  const profileEntry = useSessionProfileEntry(
+    profileClient.connectionId,
+    activePane?.pane_id ?? null,
+  );
   const agents = useMemo(
     () =>
       s.panes
@@ -346,21 +306,28 @@ export function CommandCombobox({
     const onKey = (e: KeyboardEvent) => {
       // The pane switcher owns K even when its held modifiers match this
       // shortcut. Both handlers run on window, so listener order cannot decide.
+      // The shortcut first: a page-wide query on every key typed costs a
+      // long chat's page more than the key itself.
+      if (e.defaultPrevented || !shortcutMatches(e, "command.menu") || e.repeat)
+        return;
       if (
-        e.defaultPrevented ||
         document.querySelector(
           ".configuration-page, .modal-backdrop, .pane-jump-backdrop",
         )
       )
         return;
-      if (!shortcutMatches(e, "command.menu") || e.repeat) return;
+      // A message box (composer, review comment) lets it through: it edits
+      // nothing there.
       if (
         isTypingTarget(e.target) &&
-        !(e.target as HTMLElement).closest(".command-popover, .xterm")
+        !(e.target as HTMLElement).closest(".command-popover, .xterm") &&
+        !appKeyInMessageBox(e)
       )
         return;
       e.preventDefault();
       e.stopPropagation();
+      // The menu draws under the review overlay: put the review away.
+      window.dispatchEvent(new Event(COMMAND_MENU_OPENING));
       setOpen((value) => {
         const next = !value;
         if (!next) setSearch("");
@@ -650,6 +617,12 @@ export function CommandCombobox({
         ]
       : [];
 
+  const focusedWorkspaceNode = focusedWorkspace
+    ? findWorkspaceNode(
+        workspaceTree,
+        workspaceRefFor(s.activeConnectionId, focusedWorkspace),
+      )
+    : undefined;
   const workspaceActions: ActionDefinition[] = [
     {
       key: "create-workspace",
@@ -659,8 +632,48 @@ export function CommandCombobox({
       keywords: ["new workspace", "add workspace", "open workspace"],
       run: onCreateWorkspace,
     },
+    {
+      key: "new-workspace-group",
+      icon: <Folder size={15} />,
+      title: "New workspace group",
+      detail: "A label to arrange workspaces under",
+      keywords: ["group workspaces", "folder", "arrange workspaces"],
+      run: () => requestWorkspaceArrange({ type: "new-group" }),
+    },
     ...(focusedWorkspace
       ? [
+          {
+            key: "move-workspace-into",
+            icon: <FolderInput size={15} />,
+            title: "Move workspace into…",
+            detail: workspaceName(focusedWorkspace),
+            keywords: ["nest workspace", "group workspace", "arrange"],
+            run: () =>
+              requestWorkspaceArrange({
+                type: "move-into",
+                connectionId: s.activeConnectionId,
+                workspace: focusedWorkspace,
+              }),
+          },
+          ...(focusedWorkspaceNode?.parent
+            ? [
+                {
+                  key: "move-workspace-out",
+                  icon: <FolderOutput size={15} />,
+                  title: "Move workspace out",
+                  detail: workspaceName(focusedWorkspace),
+                  keywords: ["unnest workspace", "usual place", "arrange"],
+                  run: () =>
+                    void applyWorkspaceTreeOps([
+                      {
+                        op: "move",
+                        subject: { node: focusedWorkspaceNode.id },
+                        parent: null,
+                      },
+                    ]),
+                },
+              ]
+            : []),
           {
             key: "rename-workspace",
             icon: <PanelTop size={15} />,
@@ -822,6 +835,58 @@ export function CommandCombobox({
         run: () => {
           if (store.guardTabClose(activeTab.tab_id))
             setPendingCloseTab(activeTab);
+        },
+      },
+    );
+  }
+  const overlayTab = focusedWorkspace
+    ? s.overlayTabs.find(
+        (tab) => tab.workspace_id === focusedWorkspace.workspace_id,
+      )
+    : undefined;
+  if (focusedWorkspace) {
+    tabActions.push({
+      key: "toggle-overlay-tab",
+      icon: <PictureInPicture2 size={15} />,
+      title: s.overlayOpen ? "Hide the overlay tab" : "Show the overlay tab",
+      detail: overlayTab
+        ? tabName(overlayTab)
+        : "Opens a shell in the workspace root",
+      shortcut: shortcutLabel("overlay.toggle"),
+      keywords: ["float", "floating terminal", "popup", "overlay", "scratch"],
+      run: () => void store.toggleOverlay(),
+    });
+  }
+  if (activeTab) {
+    tabActions.push({
+      key: "show-tab-as-overlay",
+      icon: <PictureInPicture2 size={15} />,
+      title: "Show tab as overlay",
+      detail: tabName(activeTab),
+      keywords: ["float", "floating", "overlay", "popup"],
+      run: () => void store.markOverlayTab(activeTab.tab_id),
+    });
+  }
+  if (overlayTab) {
+    tabActions.push(
+      {
+        key: "overlay-back-to-tabs",
+        icon: <PanelTop size={15} />,
+        title: "Back to tabs",
+        detail: tabName(overlayTab),
+        keywords: ["overlay", "float", "unfloat", "tab strip"],
+        run: () => void store.unmarkOverlayTab(overlayTab.tab_id),
+      },
+      {
+        key: "overlay-stop",
+        icon: <X size={15} />,
+        title: "Stop the overlay tab",
+        detail: tabName(overlayTab),
+        keywords: ["overlay", "float", "close", "kill", "shell"],
+        danger: true,
+        run: () => {
+          if (store.guardTabClose(overlayTab.tab_id))
+            setPendingCloseTab(overlayTab);
         },
       },
     );
@@ -993,6 +1058,23 @@ export function CommandCombobox({
     : [];
 
   const agentActions: ActionDefinition[] = [];
+  if (activeAgent?.agent === "claude") {
+    agentActions.push({
+      key: "show-agent-tasks",
+      icon: <ListChecks size={15} />,
+      title: "Show background tasks",
+      detail: agentName(activeAgent),
+      shortcut: shortcutLabel("pane.tasks"),
+      keywords: [
+        "tasks",
+        "workflows",
+        "subagents",
+        "background commands",
+        "monitors",
+      ],
+      run: () => requestAgentTasks(activeAgent.pane_id),
+    });
+  }
   if (activeAgent) {
     agentActions.push({
       key: "close-active-agent-pane",
@@ -1013,7 +1095,14 @@ export function CommandCombobox({
       key: `focus-agent-${pane.pane_id}`,
       icon: <AgentIcon agent={pane.agent} compact />,
       title: `Focus agent: ${agentName(pane)}`,
-      detail: pane.agent_status,
+      detail: [
+        pane.agent_status,
+        accountTag(
+          sessionAccountOf(sessionAccounts, s.activeConnectionId, pane.pane_id),
+        ),
+      ]
+        .filter(Boolean)
+        .join(" · "),
       keywords: [
         "switch agent",
         "open agent",
@@ -1038,8 +1127,157 @@ export function CommandCombobox({
       ]
     : [];
 
+  const activityActions: ActionDefinition[] = [
+    ...(voiceFronting()
+      ? [
+          {
+            key: "companion-call",
+            icon: <PhoneCall size={15} />,
+            title: "Call the companion",
+            detail: "Talk with the one agent in charge of your sessions",
+            shortcut: shortcutLabel("companion.call"),
+            keywords: ["voice", "call", "companion", "talk", "phone"],
+            run: () => callCompanion(),
+          },
+          {
+            key: "companion-ask",
+            icon: <MessageCircleQuestionMark size={15} />,
+            title: "Ask the companion",
+            detail: "Type a question, no call: the answer is written",
+            shortcut: shortcutLabel("companion.ask"),
+            keywords: [
+              "companion",
+              "ask",
+              "question",
+              "type",
+              "text",
+              "write",
+              "chat",
+            ],
+            run: () => askCompanion(),
+          },
+        ]
+      : []),
+    {
+      key: "activity-timeline",
+      icon: <ChartGantt size={15} />,
+      title: ACTIVITY_ENTRY.title,
+      detail: ACTIVITY_ENTRY.detail,
+      shortcut: shortcutLabel("activity.open"),
+      keywords: ACTIVITY_ENTRY.keywords,
+      // One entry: a search for the hours opens it on its Hours tab.
+      run: () => openActivityTimeline(activityViewForSearch(search)),
+    },
+    {
+      key: "usage-view",
+      icon: <Gauge size={15} />,
+      title: USAGE_ENTRY.title,
+      detail: USAGE_ENTRY.detail,
+      shortcut: shortcutLabel("usage.open"),
+      keywords: USAGE_ENTRY.keywords,
+      run: () => openUsageView(),
+    },
+    {
+      key: "archive-search",
+      icon: <FileSearch size={15} />,
+      title: ARCHIVE_SEARCH_ENTRY.title,
+      detail: ARCHIVE_SEARCH_ENTRY.detail,
+      keywords: ARCHIVE_SEARCH_ENTRY.keywords,
+      run: () => openArchiveSearch(),
+    },
+    {
+      key: "mr-reviews",
+      icon: <GitPullRequest size={15} />,
+      title: MR_REVIEWS_ENTRY.title,
+      detail: MR_REVIEWS_ENTRY.detail,
+      shortcut: shortcutLabel("reviews.inbox"),
+      keywords: MR_REVIEWS_ENTRY.keywords,
+      run: () => openMrReviews(),
+    },
+    {
+      key: "work-board",
+      icon: <ClipboardList size={15} />,
+      title: WORK_ENTRY.title,
+      detail: WORK_ENTRY.detail,
+      shortcut: shortcutLabel("work.board"),
+      keywords: WORK_ENTRY.keywords,
+      run: () => openWork(),
+    },
+  ];
+
+  // The inbox's requests, found by number or title once you type.
+  const mrInbox = useMrInboxForSearch(search);
+  const reviewActions: ActionDefinition[] = search.trim()
+    ? (mrInbox?.entries ?? []).map((entry) => ({
+        key: `mr-review-${entry.key}`,
+        icon: <GitPullRequest size={15} />,
+        title: `${forgeRefLabel(entry, true)} ${entry.title}`,
+        detail: `Review · ${entry.project} · ${entry.author}`,
+        keywords: [
+          String(entry.number),
+          `!${entry.number}`,
+          `#${entry.number}`,
+          entry.project,
+          entry.author,
+          "review",
+        ],
+        run: () => openMrReviewByKey(entry.key),
+      }))
+    : [];
+
+  // The active pane's session: Run with: another agent profile.
+  const profileActions: ActionDefinition[] = [];
+  if (activePane && profileEntry.data?.session_id) {
+    const data = profileEntry.data;
+    const current = data.profile ?? data.default;
+    const launch = data.launch ?? current;
+    for (const each of data.profiles) {
+      const isLaunch = isLaunchOffered(each);
+      // A launch profile changes how the session starts, an account whose
+      // sign-in it runs on: each keeps the other.
+      if (isLaunch ? each.name === launch : each.name === data.account)
+        continue;
+      if (!isLaunch && data.launch === undefined && each.name === current)
+        continue;
+      profileActions.push({
+        key: `run-with-${each.name}`,
+        icon: <Gauge size={15} />,
+        title: isLaunch ? `Launch with: ${each.name}` : `Run on: ${each.name}`,
+        detail: `${each.label !== each.name ? `${each.label}; ` : ""}now ${
+          isLaunch ? launch : (data.account ?? current)
+        }`,
+        keywords: [
+          "profile",
+          "model",
+          "backend",
+          "switch",
+          "limit",
+          each.label,
+        ],
+        disabledReason: profileEntry.switching ? "A switch is running" : null,
+        run: () => {
+          void switchSessionProfile(
+            profileClient,
+            activePane.pane_id,
+            isLaunch && data.launch !== undefined
+              ? { launch: each.name }
+              : each.name,
+          ).then((result) => {
+            if (!result.ok && result.reason)
+              store.notify({
+                kind: "error",
+                message: "Profile switch refused",
+                detail: result.reason,
+              });
+          });
+        },
+      });
+    }
+  }
+
   const actionGroups: ActionGroupDefinition[] = [
     { heading: "Current", actions: currentActions },
+    { heading: "Profiles", actions: profileActions },
     { heading: "Files", actions: fileActions },
     { heading: "Workspaces", actions: workspaceActions },
     { heading: "Worktrees", actions: worktreeActions },
@@ -1047,93 +1285,10 @@ export function CommandCombobox({
     { heading: "Panes", actions: paneActions },
     { heading: "Ports", actions: forwardActions },
     { heading: "Agents", actions: agentActions },
+    { heading: "Activity", actions: activityActions },
+    { heading: "Reviews", actions: reviewActions },
     { heading: "Help", actions: helpActions },
   ].filter((group) => group.actions.length > 0);
-
-  const normalizedSearch = normalizeSearchText(search);
-  const rankedActions = normalizedSearch
-    ? (() => {
-        const seen = new Set<string>();
-        return actionGroups
-          .flatMap((group) =>
-            group.actions.map((action) => ({
-              action,
-              group: group.heading,
-              score: rankAction(action, search),
-            })),
-          )
-          .filter((entry) => entry.score > 0)
-          .sort(
-            (a, b) =>
-              b.score - a.score ||
-              a.group.localeCompare(b.group) ||
-              a.action.title.localeCompare(b.action.title),
-          )
-          .filter((entry) => {
-            const signature = actionDisplaySignature(entry.action);
-            if (seen.has(signature)) return false;
-            seen.add(signature);
-            return true;
-          })
-          .slice(0, 3);
-      })()
-    : [];
-  const topActionKeys = new Set(rankedActions.map((entry) => entry.action.key));
-  const displayedSignatures = new Set(
-    rankedActions.map((entry) => actionDisplaySignature(entry.action)),
-  );
-  const displayedActionGroups: ActionGroupDefinition[] = [
-    ...(rankedActions.length > 0
-      ? [
-          {
-            heading: rankedActions.length === 1 ? "Top result" : "Top results",
-            actions: rankedActions.map((entry) => entry.action),
-          },
-        ]
-      : []),
-    ...actionGroups
-      .map((group) => ({
-        ...group,
-        actions: group.actions.filter((action) => {
-          if (topActionKeys.has(action.key)) return false;
-          if (!normalizedSearch) return true;
-          if (rankAction(action, search) <= 0) return false;
-          const signature = actionDisplaySignature(action);
-          if (displayedSignatures.has(signature)) return false;
-          displayedSignatures.add(signature);
-          return true;
-        }),
-      }))
-      .filter((group) => group.actions.length > 0),
-  ];
-  const numberedActions = commandNumberedActions(displayedActionGroups);
-  const numberShortcutIndexByKey = new Map(
-    numberedActions.map((action, index) => [action.key, index]),
-  );
-  const firstDisplayedActionValue = displayedActionGroups[0]?.actions[0]
-    ? actionCommandValue(displayedActionGroups[0].actions[0])
-    : "";
-  const displayedActionValues = new Set(
-    displayedActionGroups.flatMap((group) =>
-      group.actions.map((action) => actionCommandValue(action)),
-    ),
-  );
-  const commandSelectedValue =
-    selectedActionSearch === normalizedSearch &&
-    selectedActionValue &&
-    displayedActionValues.has(selectedActionValue)
-      ? selectedActionValue
-      : firstDisplayedActionValue;
-
-  useEffect(() => {
-    if (!open) {
-      setSelectedActionValue("");
-      setSelectedActionSearch("");
-      return;
-    }
-    setSelectedActionValue(firstDisplayedActionValue);
-    setSelectedActionSearch(normalizedSearch);
-  }, [firstDisplayedActionValue, normalizedSearch, open]);
 
   const setCommandOpen = (next: boolean) => {
     setOpen(next);
@@ -1168,56 +1323,15 @@ export function CommandCombobox({
             if (document.querySelector(".modal-backdrop:not([hidden])"))
               event.preventDefault();
           }}
-          onKeyDownCapture={(event) => {
-            runCommandNumberShortcut(
-              event,
-              numberedActions,
-              (action) => !action.disabledReason && run(action.run),
-            );
-          }}
         >
-          <Command
-            label="Search actions or files"
-            loop
-            shouldFilter={false}
-            value={commandSelectedValue}
-            onValueChange={(value) => {
-              setSelectedActionValue(value);
-              setSelectedActionSearch(normalizedSearch);
-            }}
-          >
-            <CommandInput
-              value={search}
-              onValueChange={setSearch}
-              placeholder="Search actions or enter file path..."
-            />
-            <CommandList>
-              <CommandEmpty>No actions found.</CommandEmpty>
-              {displayedActionGroups.map((group) => (
-                <CommandGroup key={group.heading} heading={group.heading}>
-                  {group.actions.map((action) => (
-                    <ActionItem
-                      key={action.key}
-                      value={actionCommandValue(action)}
-                      icon={action.icon}
-                      title={action.title}
-                      detail={action.detail}
-                      shortcut={action.shortcut}
-                      numberShortcutIndex={numberShortcutIndexByKey.get(
-                        action.key,
-                      )}
-                      keywords={action.keywords}
-                      danger={action.danger}
-                      disabledReason={action.disabledReason}
-                      onSelect={() => {
-                        if (!action.disabledReason) run(action.run);
-                      }}
-                    />
-                  ))}
-                </CommandGroup>
-              ))}
-            </CommandList>
-          </Command>
+          <ActionList
+            groups={actionGroups}
+            search={search}
+            onSearch={setSearch}
+            onRun={(action) => action.run && run(action.run)}
+            placeholder="Search actions or enter file path..."
+            numbered
+          />
         </PopoverContent>
       </Popover>
 
@@ -1331,66 +1445,5 @@ export function CommandCombobox({
         />
       ) : null}
     </>
-  );
-}
-
-function ActionItem({
-  value,
-  icon,
-  title,
-  detail,
-  shortcut,
-  numberShortcutIndex,
-  keywords,
-  danger,
-  onSelect,
-  disabledReason,
-}: {
-  value: string;
-  icon: React.ReactNode;
-  title: string;
-  detail?: string;
-  shortcut?: string;
-  numberShortcutIndex?: number;
-  keywords?: string[];
-  danger?: boolean;
-  onSelect: () => void;
-  disabledReason?: string | null;
-}) {
-  useShortcutPreferences();
-  const id =
-    numberShortcutIndex === undefined
-      ? null
-      : (`command.${numberShortcutIndex + 1}` as `command.${ShortcutNumber}`);
-  const numberShortcut = id ? shortcutLabel(id) : null;
-  return (
-    <CommandItem
-      value={value}
-      disabled={!!disabledReason}
-      title={disabledReason ?? undefined}
-      keywords={keywords}
-      onSelect={onSelect}
-      className={danger ? "is-danger" : undefined}
-      aria-keyshortcuts={
-        id
-          ? getShortcutSnapshot()
-              .preset.bindings[id].map((key) => key.replace("Ctrl", "Control"))
-              .join(" ") || undefined
-          : undefined
-      }
-    >
-      <span className="command-item-icon">{icon}</span>
-      <span className="command-item-text">
-        <span className="command-item-title">{title}</span>
-        {disabledReason || detail ? (
-          <span className="command-item-detail">
-            {disabledReason ?? detail}
-          </span>
-        ) : null}
-      </span>
-      {numberShortcut || shortcut ? (
-        <CommandShortcut>{numberShortcut ?? shortcut}</CommandShortcut>
-      ) : null}
-    </CommandItem>
   );
 }

@@ -23,7 +23,10 @@ import {
   AGENT_LIST_SCOPE_STORAGE_KEY,
   WORKSPACE_AGENT_LAYOUT_STORAGE_KEY,
 } from "../workspaceAgentLayout";
-import type { ConnectionAgentSessions } from "../useAllServerAgentSessions";
+import {
+  type ConnectionAgentSessions,
+  SESSIONS_REFRESH_GAP_MS,
+} from "../useAllServerAgentSessions";
 import { WorkspaceTree } from "./WorkspaceTree";
 
 // Isolate browser globals and React's module graph from other Bun tests.
@@ -255,17 +258,24 @@ if (process.env.ROAMGATE_WORKSPACE_STORAGE_DOM_TEST !== "1") {
           agents: null,
         }),
       );
-      const summary = spyOn(bridge, "call").mockImplementation(
-        async (method) => {
-          expect(method).toBe("connections.agent_sessions");
-          return { connections: snapshots };
-        },
+      // The sessions read, apart from the tree's other background reads:
+      // its Claude panes' task badges, batched on a timer set before the
+      // clock turned fake, may come at any time on a slow machine.
+      const summary = jest.fn(
+        async (): Promise<{ connections: ConnectionAgentSessions[] }> => ({
+          connections: snapshots,
+        }),
       );
+      const calls = spyOn(bridge, "call").mockImplementation(async (method) => {
+        if (method === "connections.agent_tasks") return { results: [] };
+        expect(method).toBe("connections.agent_sessions");
+        return summary();
+      });
       const navigate = spyOn(store, "focusWorkspaceSource").mockResolvedValue(
         true,
       );
       const localFocus = spyOn(store, "focusPane").mockResolvedValue(undefined);
-      mocks.push(summary, navigate, localFocus);
+      mocks.push(calls, navigate, localFocus);
       await act(async () =>
         __storeTesting.replaceState({
           ...store.get(),
@@ -373,7 +383,8 @@ if (process.env.ROAMGATE_WORKSPACE_STORAGE_DOM_TEST !== "1") {
             event: "pane.agent_status_changed",
             data: {},
           });
-          jest.advanceTimersByTime(150);
+          // Reads are spaced: the next one once the gap since the last.
+          jest.advanceTimersByTime(SESSIONS_REFRESH_GAP_MS);
         });
       snapshots = snapshots.map((snapshot) =>
         snapshot.connection_id === "beta"

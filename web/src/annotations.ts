@@ -1,3 +1,4 @@
+import type { ReviewRenderPart, ReviewTarget } from "../../shared/review";
 import { connectionStorageKey } from "./connectionStorage";
 import type { GitDiffKind, Pane } from "./types";
 import { resourceOwnerKey, type ResourceScope } from "./workspaceResource";
@@ -21,7 +22,33 @@ export type DiffReviewAnnotation = ReviewAnnotationBase & {
   endSide?: ReviewAnnotationSide;
   endLine?: number;
   hunk: string;
+  /**
+   * A Branch-scope line's base picked in Compare against: the comment
+   * goes to that base's review. Absent under Automatic.
+   */
+  base?: string;
+  /**
+   * The repository it is on (Changes' scope line), when not the
+   * workspace's checkout: drawn only while Changes shows that repository.
+   */
+  root?: string;
+  /**
+   * The review it goes to when not the scope's usual one: a Last step's,
+   * or a range or compare Changes shows as a review scope.
+   */
+  target?: DiffNoteTarget;
+  /**
+   * The review shown in Changes it was written in (its id): it goes there,
+   * whatever that review compares (a merge request's, a compare, a range
+   * an agent opened), never to the checkout's own review.
+   */
+  review?: string;
+  /** Written on one commit's diff (the commit bar): that commit. */
+  commit?: { sha: string; subject?: string; parent?: string | null };
 };
+
+/** The reviews a diff comment can name: a range, a last step. */
+export type DiffNoteTarget = Extract<ReviewTarget, { kind: "range" | "step" }>;
 
 export type FileLineReviewAnnotation = ReviewAnnotationBase & {
   source: "file";
@@ -29,6 +56,8 @@ export type FileLineReviewAnnotation = ReviewAnnotationBase & {
   anchor: "line";
   line: number;
   endLine?: number;
+  /** A point at what the rendered file shows. */
+  render?: ReviewRenderPart;
 };
 
 export type MarkdownReviewAnnotation = ReviewAnnotationBase & {
@@ -36,6 +65,11 @@ export type MarkdownReviewAnnotation = ReviewAnnotationBase & {
   path: string;
   anchor: "quote";
   section: string[];
+  /** The source lines the words are on, when they could be found. */
+  line?: number;
+  endLine?: number;
+  /** A point at what the rendered file shows. */
+  render?: ReviewRenderPart;
 };
 
 export type TerminalReviewAnnotation = ReviewAnnotationBase & {
@@ -104,6 +138,18 @@ function boundedString(value: unknown, max: number): string | null {
   return typeof value === "string" && value.length <= max ? value : null;
 }
 
+/** A branch name as Compare against offers it: no option, no range. */
+function validBase(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length > 0 &&
+    value.length <= 255 &&
+    !value.startsWith("-") &&
+    !value.includes("..") &&
+    !/[\s~^:?*[\\]/.test(value)
+  );
+}
+
 function finitePositiveLine(value: unknown): number | null {
   return typeof value === "number" &&
     Number.isInteger(value) &&
@@ -111,6 +157,80 @@ function finitePositiveLine(value: unknown): number | null {
     value <= Number.MAX_SAFE_INTEGER
     ? value
     : null;
+}
+
+/** The rendered part kept with a note; the server checks what it stores. */
+function renderOf(candidate: Record<string, unknown>): {
+  render?: ReviewRenderPart;
+} {
+  return candidate.render && typeof candidate.render === "object"
+    ? { render: candidate.render as ReviewRenderPart }
+    : {};
+}
+
+const REF = /^[^\s-][^\s]{0,255}$/;
+const TREE = /^[0-9a-f]{40,64}$/;
+const SHA = /^[0-9a-f]{7,64}$/;
+const REVIEW_ID = /^[0-9A-Za-z_-]{1,64}$/;
+
+/** A diff comment's review, when it names one: checked field by field. */
+function noteTarget(value: unknown): DiffNoteTarget | null {
+  if (!value || typeof value !== "object") return null;
+  const target = value as Record<string, unknown>;
+  if (
+    target.kind === "range" &&
+    typeof target.base === "string" &&
+    typeof target.head === "string" &&
+    REF.test(target.base) &&
+    REF.test(target.head)
+  )
+    return {
+      kind: "range",
+      base: target.base,
+      head: target.head,
+      ...(target.compare === true ? { compare: true } : {}),
+    };
+  if (
+    target.kind === "step" &&
+    typeof target.step === "string" &&
+    /^[0-9A-Za-z][0-9A-Za-z_-]{0,63}$/.test(target.step) &&
+    typeof target.before === "string" &&
+    typeof target.after === "string" &&
+    TREE.test(target.before) &&
+    TREE.test(target.after)
+  ) {
+    const skipped = Array.isArray(target.skipped)
+      ? target.skipped.filter(
+          (path): path is string => typeof path === "string",
+        )
+      : [];
+    return {
+      kind: "step",
+      step: target.step,
+      before: target.before,
+      after: target.after,
+      ...(typeof target.at === "string" ? { at: target.at } : {}),
+      ...(skipped.length ? { skipped } : {}),
+    };
+  }
+  return null;
+}
+
+function noteCommit(value: unknown): DiffReviewAnnotation["commit"] | null {
+  if (!value || typeof value !== "object") return null;
+  const commit = value as Record<string, unknown>;
+  if (typeof commit.sha !== "string" || !SHA.test(commit.sha)) return null;
+  return {
+    sha: commit.sha,
+    ...(typeof commit.subject === "string"
+      ? { subject: commit.subject.slice(0, 500) }
+      : {}),
+    ...(typeof commit.parent === "string" && SHA.test(commit.parent)
+      ? { parent: commit.parent }
+      : commit.parent === null
+        ? { parent: null }
+        : {}),
+  };
 }
 
 export function parseReviewAnnotation(value: unknown): ReviewAnnotation | null {
@@ -167,6 +287,7 @@ export function parseReviewAnnotation(value: unknown): ReviewAnnotation | null {
       "conflicted",
       "branch",
       "last-step",
+      "combined",
     ].includes(String(candidate.kind));
     if (
       line === null ||
@@ -189,6 +310,24 @@ export function parseReviewAnnotation(value: unknown): ReviewAnnotation | null {
       ...(endLine === undefined ? {} : { endLine }),
       ...(endSide === undefined ? {} : { endSide }),
       hunk,
+      ...(candidate.kind === "branch" && validBase(candidate.base)
+        ? { base: candidate.base }
+        : {}),
+      ...(typeof candidate.root === "string" &&
+      candidate.root.startsWith("/") &&
+      candidate.root.length <= 4096
+        ? { root: candidate.root }
+        : {}),
+      ...(noteTarget(candidate.target)
+        ? { target: noteTarget(candidate.target)! }
+        : {}),
+      ...(typeof candidate.review === "string" &&
+      REVIEW_ID.test(candidate.review)
+        ? { review: candidate.review }
+        : {}),
+      ...(noteCommit(candidate.commit)
+        ? { commit: noteCommit(candidate.commit)! }
+        : {}),
     };
   }
 
@@ -213,6 +352,7 @@ export function parseReviewAnnotation(value: unknown): ReviewAnnotation | null {
       anchor: "line",
       line,
       ...(endLine === undefined ? {} : { endLine }),
+      ...renderOf(candidate),
     };
   }
   if (candidate.anchor !== "quote" || !Array.isArray(candidate.section)) {
@@ -222,7 +362,18 @@ export function parseReviewAnnotation(value: unknown): ReviewAnnotation | null {
     .slice(0, MAX_SECTION_DEPTH)
     .map((part) => boundedString(part, 500))
     .filter((part): part is string => part !== null && part.length > 0);
-  return { ...base, path, source: "file", anchor: "quote", section };
+  const line = finitePositiveLine(candidate.line);
+  const endLine = finitePositiveLine(candidate.endLine);
+  return {
+    ...base,
+    path,
+    source: "file",
+    anchor: "quote",
+    section,
+    ...(line === null ? {} : { line }),
+    ...(line === null || endLine === null ? {} : { endLine }),
+    ...renderOf(candidate),
+  };
 }
 
 export function readReviewAnnotations(

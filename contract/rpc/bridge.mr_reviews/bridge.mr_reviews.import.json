@@ -1,0 +1,41 @@
+{
+  "method": "bridge.mr_reviews.import",
+  "family": "bridge.mr_reviews",
+  "scope": "bridge",
+  "handler": "server/src/mr-reviews/module.ts",
+  "params": {
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string"
+      },
+      "apply": {
+        "type": "boolean"
+      }
+    }
+  },
+  "reply": {
+    "type": "object",
+    "required": ["applied", "changes"],
+    "properties": {
+      "applied": {
+        "type": "boolean"
+      },
+      "changes": {},
+      "ledgers": {}
+    }
+  },
+  "status": "typed",
+  "error": {
+    "type": "object",
+    "required": ["message"],
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "code": {
+        "type": "string"
+      }
+    }
+  }
+}

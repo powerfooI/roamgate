@@ -1,0 +1,152 @@
+name: a work.json is moved into work.sqlite once on start, kept as a backup, and the board reads the same after it and after a restart
+family: work
+description: >
+  The board of a Roamgate before work.sqlite: two projects and three
+  items in work.json, and their history.jsonl. The first start moves them
+  into work.sqlite in their order, renames work.json
+  work.json.migrated-<date> (the test clock's day) and says so in the
+  log; history.jsonl is left as it is. A restart finds nothing to move
+  and reads the same board.
+server:
+  files:
+    .config/roamgate/work/work.json:
+      mode: "0600"
+      json:
+        version: 1
+        projects:
+          - {
+              id: gst2,
+              name: gst2,
+              roots: [{ connectionId: legacy-default, path: /g }],
+              done: { kind: deployed },
+              coordinator: { session: legacy-default/w1:p1 },
+            }
+          - {
+              id: roamgate,
+              name: roamgate,
+              roots: [],
+              done: { kind: deployed },
+            }
+        items:
+          - {
+              id: "1111222233334444",
+              project: gst2,
+              title: First,
+              state: open,
+              tags: [rfc],
+              links: [],
+              createdAt: "2025-12-01T10:00:00.000Z",
+              updatedAt: "2025-12-01T10:00:00.000Z",
+              by: user,
+            }
+          - {
+              id: "5555666677778888",
+              project: roamgate,
+              title: Second,
+              state: verify,
+              tags: [],
+              owner: { session: legacy-default/w1:p1 },
+              links:
+                [
+                  {
+                    kind: commit,
+                    sha: 0123456789abcdef0123456789abcdef01234567,
+                  },
+                ],
+              createdAt: "2025-12-02T10:00:00.000Z",
+              updatedAt: "2025-12-02T10:00:00.000Z",
+              by: agent,
+              ask: Try it once,
+            }
+          - {
+              id: "9999aaaabbbbcccc",
+              project: gst2,
+              title: Third,
+              state: done,
+              tags: [],
+              links: [],
+              createdAt: "2025-12-03T10:00:00.000Z",
+              updatedAt: "2025-12-03T10:00:00.000Z",
+              doneAt: "2025-12-03T10:00:00.000Z",
+              by: user,
+            }
+    .config/roamgate/work/history.jsonl:
+      jsonl:
+        - {
+            at: "2025-12-01T10:00:00.000Z",
+            item: "1111222233334444",
+            by: user,
+            change: { state: open },
+          }
+steps:
+  - login: {}
+  - connect: {}
+  - call: bridge.work.board
+    reply:
+      projects:
+        [
+          { id: gst2, coordinator: { session: legacy-default/w1:p1 } },
+          { id: roamgate },
+        ]
+      items:
+        [
+          { id: "1111222233334444", title: First, tags: [rfc] },
+          {
+            id: "5555666677778888",
+            state: verify,
+            ask: Try it once,
+            owner: { session: legacy-default/w1:p1 },
+            links: [{ kind: commit }],
+          },
+          {
+            id: "9999aaaabbbbcccc",
+            state: done,
+            doneAt: "2025-12-03T10:00:00.000Z",
+          },
+        ]
+  - expect_log: { contains: "work.json moved into work.sqlite" }
+  - assert_file: { path: .config/roamgate/work/work.json, exists: false }
+  - assert_file:
+      path: .config/roamgate/work/work.json.migrated-2026-01-01
+      json: { items: { $len: 3 }, projects: { $len: 2 } }
+  - assert_file: { path: .config/roamgate/work/work.sqlite, mode: "0600" }
+  - assert_rows:
+      db: .config/roamgate/work/work.sqlite
+      sql: select key, value from meta where key in ('migrated', 'migrated_items', 'migrated_projects') order by key
+      rows:
+        [
+          { key: migrated, value: "2026-01-01" },
+          { key: migrated_items, value: "3" },
+          { key: migrated_projects, value: "2" },
+        ]
+  - assert_rows:
+      db: .config/roamgate/work/work.sqlite
+      sql: select id, project from items order by seq
+      rows:
+        [
+          { id: "1111222233334444", project: gst2 },
+          { id: "5555666677778888", project: roamgate },
+          { id: "9999aaaabbbbcccc", project: gst2 },
+        ]
+  - assert_file:
+      path: .config/roamgate/work/history.jsonl
+      jsonl: [{ item: "1111222233334444", change: { state: open } }]
+  # A restart finds nothing to move: the same board, no second backup.
+  - restart: {}
+  - login: {}
+  - connect: {}
+  - call: bridge.work.board
+    reply:
+      projects: [{ id: gst2 }, { id: roamgate }]
+      items:
+        [
+          { id: "1111222233334444" },
+          { id: "5555666677778888", ask: Try it once },
+          { id: "9999aaaabbbbcccc" },
+        ]
+  - assert_file: { path: .config/roamgate/work/work.json, exists: false }
+  - assert_file:
+      {
+        path: .config/roamgate/work/work.json.migrated-2026-01-01-2,
+        exists: false,
+      }

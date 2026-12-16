@@ -7,8 +7,14 @@ import { isMobileLayout } from "./layoutPreferences";
  * Mobile layout prefers the native share sheet on iOS when available and
  * opens a new context on iOS/standalone so the in-app browser offers a way
  * back. Desktop layout always uses a classic anchor download.
+ *
+ * Every strategy starts within the tap: a window opened after an await has
+ * lost the tap's user activation and is blocked without a word.
  */
 export type FileDownloadStrategy = "share" | "new-context" | "anchor";
+
+/** How a download was delivered, or that it could not start. */
+export type FileDownloadResult = "shared" | "opened" | "anchored" | "blocked";
 
 /** Share sheets need the whole blob in memory; open large files instead. */
 export const MAX_SHARE_FILE_BYTES = 64 * 1024 * 1024;
@@ -35,17 +41,47 @@ export function isStandaloneDisplay(
   return matchesStandaloneMedia || navigatorStandalone === true;
 }
 
-/** Device fallback policy for Mobile layout; Desktop bypasses it. */
+/**
+ * Device fallback policy for Mobile layout; Desktop bypasses it. `size`,
+ * when known, keeps a file too large for the share sheet out of it before
+ * anything is fetched.
+ */
 export function chooseFileDownloadStrategy(
   env: FileDownloadEnvironment,
+  size?: number,
 ): FileDownloadStrategy {
   // Desktop browsers can share files too (macOS Safari pops the system
   // share sheet), but there the classic anchor download is the expected
   // behavior. Only iOS traps anchor downloads in the system document
   // handler, so only iOS uses the share sheet.
-  if (env.canShareFiles && env.ios) return "share";
+  if (
+    env.canShareFiles &&
+    env.ios &&
+    !(typeof size === "number" && size > MAX_SHARE_FILE_BYTES)
+  )
+    return "share";
   if (env.standalone || env.ios) return "new-context";
   return "anchor";
+}
+
+/** What to tell the user of a download's start, or null (a share sheet). */
+export function fileDownloadNotice(result: FileDownloadResult): {
+  kind: "info" | "error";
+  message: string;
+  detail?: string;
+} | null {
+  switch (result) {
+    case "shared":
+      return null;
+    case "blocked":
+      return {
+        kind: "error",
+        message: "The download did not start",
+        detail: "The browser blocked opening it. Tap Download again.",
+      };
+    default:
+      return { kind: "info", message: "Download started" };
+  }
 }
 
 /**
@@ -94,8 +130,20 @@ function currentDownloadEnvironment(): FileDownloadEnvironment {
   };
 }
 
-function openInNewContext(url: string) {
-  window.open(url, "_blank", "noopener");
+/**
+ * Opens the URL in a new context; false when the browser blocked it. The
+ * window is opened with its opener, so that a blocked one is told (a
+ * `noopener` open always returns null), then cut from it.
+ */
+function openInNewContext(url: string): boolean {
+  const opened = window.open(url, "_blank");
+  if (!opened) return false;
+  try {
+    opened.opener = null;
+  } catch {
+    // Cross-origin by now: nothing to cut.
+  }
+  return true;
 }
 
 function anchorDownload(url: string, filename: string) {
@@ -111,19 +159,22 @@ function anchorDownload(url: string, filename: string) {
 /**
  * Downloads a same-origin file URL without trapping the current context.
  * Resolves to how the download was delivered: "shared" (native share sheet,
- * including a dismissed sheet), "opened" (new browsing context), or
- * "anchored" (classic browser download).
+ * including a dismissed sheet), "opened" (new browsing context),
+ * "anchored" (classic browser download), or "blocked" (the browser refused
+ * the new context). Call it from the tap itself: everything but the
+ * share sheet starts before its first await.
  */
 export async function downloadFileFromUrl(args: {
   url: string;
   /** Fallback name; the server's Content-Disposition name wins when present. */
   filename: string;
-}): Promise<"shared" | "opened" | "anchored"> {
+  /** The file's size when known: a large one skips the share sheet. */
+  size?: number;
+}): Promise<FileDownloadResult> {
   // Use the app's resolved layout, including explicit preferences and URL
   // overrides. Sharing support or standalone display does not imply Mobile.
-  const strategy = isMobileLayout()
-    ? chooseFileDownloadStrategy(currentDownloadEnvironment())
-    : "anchor";
+  const env = isMobileLayout() ? currentDownloadEnvironment() : null;
+  const strategy = env ? chooseFileDownloadStrategy(env, args.size) : "anchor";
   if (strategy === "share") {
     try {
       const response = await fetch(args.url, { credentials: "same-origin" });
@@ -132,13 +183,11 @@ export async function downloadFileFromUrl(args: {
       }
       const size = Number(response.headers.get("content-length") ?? 0);
       if (size > MAX_SHARE_FILE_BYTES) {
-        openInNewContext(args.url);
-        return "opened";
+        return openInNewContext(args.url) ? "opened" : "blocked";
       }
       const blob = await response.blob();
       if (blob.size > MAX_SHARE_FILE_BYTES) {
-        openInNewContext(args.url);
-        return "opened";
+        return openInNewContext(args.url) ? "opened" : "blocked";
       }
       const filename =
         filenameFromContentDisposition(
@@ -153,13 +202,16 @@ export async function downloadFileFromUrl(args: {
       return "shared";
     } catch (error) {
       if ((error as Error).name === "AbortError") return "shared";
-      openInNewContext(args.url);
-      return "opened";
+      // Past the awaits the tap's activation may be gone: say so when the
+      // browser blocks the new context rather than claim a download.
+      return openInNewContext(args.url) ? "opened" : "blocked";
     }
   }
   if (strategy === "new-context") {
-    openInNewContext(args.url);
-    return "opened";
+    if (openInNewContext(args.url)) return "opened";
+    // iOS would trap an anchor download in the system document handler;
+    // elsewhere (an installed PWA on Android) the anchor downloads in place.
+    if (env?.ios) return "blocked";
   }
   anchorDownload(args.url, args.filename);
   return "anchored";

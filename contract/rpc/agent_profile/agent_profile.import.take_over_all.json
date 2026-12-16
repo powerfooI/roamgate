@@ -1,0 +1,95 @@
+{
+  "method": "agent_profile.import.take_over_all",
+  "family": "agent_profile",
+  "scope": "connection",
+  "handler": "crates/roamgate/src/families/agent_profiles.rs",
+  "description": "agent_profile.import.take_over for every account profile clauth still manages, one after the other.",
+  "params": {
+    "type": "object",
+    "properties": {},
+    "required": []
+  },
+  "reply": {
+    "type": "object",
+    "properties": {
+      "taken": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "profile": {
+              "type": "string"
+            },
+            "auth": {
+              "enum": ["unknown", "signed_in", "signed_out", "needs_relogin"]
+            },
+            "warning": {
+              "type": "string",
+              "description": "why the account cannot start a session yet"
+            },
+            "clauth_profile": {
+              "type": "string",
+              "description": "the clauth profile it was"
+            },
+            "disabled": {
+              "type": "boolean",
+              "description": "clauth disabled the profile (clauth disable): it no longer refreshes or switches to it"
+            },
+            "from": {
+              "enum": ["clauth", "account", "user"],
+              "description": "where the newest copy of the sign-in was: clauth's file, Claude Code's own save in the account, or the user's own sign-in (clauth's active account)"
+            },
+            "needs_sign_in": {
+              "type": "boolean",
+              "description": "the sign-in is dead (clauth said so): sign it in again from Roamgate"
+            },
+            "backup": {
+              "type": "string",
+              "description": "what the sign-in was before, kept beside it (<name>.clauth-<date>)"
+            },
+            "own": {
+              "const": true,
+              "description": "the user's own sign-in follows this account from now on (it was clauth's account for them)"
+            }
+          },
+          "required": [
+            "profile",
+            "auth",
+            "clauth_profile",
+            "disabled",
+            "from",
+            "needs_sign_in",
+            "backup"
+          ]
+        }
+      },
+      "refused": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "profile": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": ["profile", "reason"]
+        }
+      }
+    },
+    "required": ["taken", "refused"]
+  },
+  "error": {
+    "type": "object",
+    "properties": {
+      "message": {
+        "type": "string"
+      }
+    },
+    "required": ["message"]
+  },
+  "status": "typed",
+  "x-typed-from": "crates/roamgate/src/families/agent_profiles.rs"
+}

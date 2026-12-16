@@ -1,0 +1,29 @@
+{
+  "method": "connections.set_default",
+  "family": "connections",
+  "scope": "bridge",
+  "handler": "server/src/index.ts",
+  "params": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      }
+    },
+    "required": ["id"]
+  },
+  "reply": {
+    "type": "object",
+    "properties": {
+      "default_connection_id": {
+        "type": "string"
+      },
+      "ok": {
+        "type": "boolean"
+      }
+    },
+    "required": ["default_connection_id", "ok"]
+  },
+  "status": "typed",
+  "x-typed-from": "parity recordings"
+}

@@ -4,6 +4,7 @@ import {
   GitPullRequestClosed,
   GitPullRequestDraft,
   LoaderCircle,
+  Lock,
   MessageSquare,
   ThumbsUp,
 } from "lucide-react";
@@ -26,6 +27,7 @@ import {
   forgeRefLabel,
   parseForgeUrl,
 } from "../../../shared/forge";
+import type { ReviewSnapshot } from "../../../shared/review";
 import type { ConnectionClient } from "../api";
 import { findForgeMentions, resolveForgeMention } from "../forgeRefs";
 import {
@@ -33,15 +35,28 @@ import {
   ForgeSlotsContext,
   type ForgeSlotTarget,
 } from "../forgeSlots";
-import { type ForgeEntry, useForgeStatus } from "../forgeStore";
+import {
+  type ForgeEntry,
+  forgeAgeLabel,
+  forgeStore,
+  useForgeStatus,
+} from "../forgeStore";
+import {
+  rememberReviewSnapshot,
+  requestReviewShown,
+  reviewCall,
+} from "../review";
+import { store } from "../store";
 import { ForgeHoverCard, PipelineIcon } from "./ForgeHoverCard";
 import "./ForgeChip.css";
 
 /** What a chat's chips need: where to ask, and what `!12` means there. */
 export type ForgeChat = {
   client: ConnectionClient;
-  /** The chat's workspace. */
+  /** The chat's workspace, where "Review in Roamgate" opens. */
   workspaceId?: string;
+  /** The pane's directory: glab and gh run there. */
+  path?: string;
   defaultProject: ForgeProject | null;
 };
 
@@ -94,13 +109,18 @@ export function markForgeReferences(
     const walker = doc.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
     const nodes: Text[] = [];
     while (walker.nextNode()) nodes.push(walker.currentNode as Text);
+    // Where a streamed message ends: a reference touching it may still
+    // grow (`!5` of `!562`, a URL cut short).
+    let tail: Text | null = null;
+    if (options.streaming)
+      for (const node of nodes) if (node.data.trim()) tail = node;
     const anchors = new Set<Element>();
     for (const node of nodes) {
       const parent = node.parentElement;
       if (
         !parent ||
         parent.closest(
-          "code, pre, kbd, samp, .forge-slot, .markdown-mermaid-slot, .mermaid-diagram",
+          "code, pre, kbd, samp, .forge-slot, .markdown-diagram-slot, .diagram-block, .mermaid-diagram",
         )
       )
         continue;
@@ -110,6 +130,7 @@ export function markForgeReferences(
         // named stays theirs.
         if (anchors.has(anchor)) continue;
         anchors.add(anchor);
+        if (tail && anchor.contains(tail)) continue;
         const href = anchor.getAttribute("href") ?? "";
         const ref = parseForgeUrl(href);
         const label = (anchor.textContent ?? "").trim();
@@ -126,7 +147,10 @@ export function markForgeReferences(
           match,
           ref: resolveForgeMention(match.mention, defaultProject),
         }))
-        .filter((found) => found.ref);
+        .filter(
+          (found) =>
+            found.ref && !(node === tail && found.match.end >= text.length),
+        );
       if (!matches.length) continue;
       const inserted: Node[] = [];
       let at = 0;
@@ -276,6 +300,12 @@ export function forgeChipState(entry: ForgeEntry): {
       };
     case "unavailable":
       return { tone: "muted", label: "unavailable", detail: status.message };
+    case "security":
+      return {
+        tone: "muted",
+        label: "security: open it on the forge",
+        detail: "Confidential security work is never shown outside the forge.",
+      };
     case "not_found":
       return { tone: "muted", label: "not found", detail: status.message };
     case "error":
@@ -293,6 +323,7 @@ export function forgeChipState(entry: ForgeEntry): {
 
 function StateIcon({ status }: { status: ForgeStatus | null }) {
   const request = status?.request;
+  if (status?.state === "security") return <Lock size={13} aria-hidden />;
   if (!request) return <GitPullRequest size={13} aria-hidden />;
   if (request.state === "merged") return <GitMerge size={13} aria-hidden />;
   if (request.state !== "open")
@@ -301,18 +332,72 @@ function StateIcon({ status }: { status: ForgeStatus | null }) {
   return <GitPullRequest size={13} aria-hidden />;
 }
 
+/** Opens the review overlay on a GitLab merge request (its GitLab mode). */
+export async function openForgeReview(
+  chat: ForgeChat | null,
+  url: string,
+  root?: string,
+): Promise<void> {
+  const state = store.get();
+  const connectionId = chat?.client.connectionId ?? state.activeConnectionId;
+  const workspaceId =
+    chat?.workspaceId ??
+    state.workspaces.find((workspace) => workspace.focused)?.workspace_id;
+  return openForgeReviewIn(connectionId, workspaceId, url, root ?? chat?.path);
+}
+
+/** Opens a request's review in `workspaceId` of one server. */
+export async function openForgeReviewIn(
+  connectionId: string | null | undefined,
+  workspaceId: string | undefined,
+  url: string,
+  path?: string,
+): Promise<void> {
+  if (!connectionId || !workspaceId) {
+    store.notify({
+      kind: "error",
+      message: "Cannot open the review",
+      detail: "No workspace to open it in.",
+    });
+    return;
+  }
+  try {
+    // No agent attached: what the review shows stays out of its context
+    // until the user sends it a comment.
+    const opened = await reviewCall<ReviewSnapshot>(
+      connectionId,
+      "review.open",
+      {
+        workspace_id: workspaceId,
+        ...(path ? { path } : {}),
+        target: { kind: "mr", url },
+      },
+    );
+    rememberReviewSnapshot(opened);
+    requestReviewShown(connectionId, opened.session.id);
+  } catch (error) {
+    store.notify({
+      kind: "error",
+      message: "Cannot open the review",
+      detail: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
 const HOVER_DELAY_MS = 300;
 const LEAVE_DELAY_MS = 200;
 
 /**
  * A merge or pull request named in a message: its number, state, pipeline,
  * approvals and open threads; its title and more on hover. A click opens
- * its page.
+ * its page; the hover card's "Review in Roamgate" opens it in the review
+ * overlay (GitLab).
  */
 export function ForgeChip({
   forgeRef,
   written,
   writtenUrl,
+  root,
   variant = "inline",
 }: {
   forgeRef: ForgeRef;
@@ -320,6 +405,8 @@ export function ForgeChip({
   written?: string;
   /** The URL the message wrote, linked until the forge answers. */
   writtenUrl?: string;
+  /** The checkout the review opens in (a session's repository). */
+  root?: string;
   variant?: "inline" | "header";
 }) {
   const chat = useForgeChat();
@@ -329,7 +416,8 @@ export function ForgeChip({
     chat?.client ?? null,
     forgeRef,
     onScreen,
-    chat?.workspaceId ?? "",
+    chat?.workspaceId,
+    root ?? chat?.path ?? "",
   );
   const [card, setCard] = useState<DOMRect | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -356,7 +444,16 @@ export function ForgeChip({
     clearTimeout(timer.current);
     timer.current = setTimeout(() => setCard(null), LEAVE_DELAY_MS);
   };
+  const canReview =
+    forgeRef.provider === "gitlab" && !!request && status?.state === "ready";
   const title = request?.title;
+  const checked = status?.fetchedAt ? forgeAgeLabel(status.fetchedAt) : "";
+  const detail = [
+    state.detail,
+    checked ? `Checked ${checked}${status?.stale ? ", refreshing" : ""}` : "",
+  ]
+    .filter(Boolean)
+    .join(" - ");
   const body = (
     <>
       <StateIcon status={status} />
@@ -403,7 +500,7 @@ export function ForgeChip({
   return (
     <span
       ref={element}
-      className={`forge-chip is-${variant} is-${state.tone}`}
+      className={`forge-chip is-${variant} is-${state.tone}${status?.stale ? " is-stale" : ""}`}
       data-forge-ref={`${forgeRef.provider}:${forgeRef.host}/${forgeRef.project}#${forgeRef.number}`}
       onMouseEnter={show}
       onMouseLeave={hide}
@@ -416,12 +513,12 @@ export function ForgeChip({
           href={href}
           target="_blank"
           rel="noopener noreferrer"
-          title={state.detail}
+          title={detail || undefined}
         >
           {body}
         </a>
       ) : (
-        <span className="forge-chip-main" title={state.detail}>
+        <span className="forge-chip-main" title={detail || undefined}>
           {body}
         </span>
       )}
@@ -432,6 +529,23 @@ export function ForgeChip({
               anchor={card}
               onEnter={() => clearTimeout(timer.current)}
               onLeave={hide}
+              onRefresh={
+                chat?.client
+                  ? () =>
+                      forgeStore.refresh(
+                        chat.client,
+                        forgeRef,
+                        chat.workspaceId,
+                        root ?? chat.path ?? "",
+                      )
+                  : undefined
+              }
+              refreshing={entry.loading}
+              onReview={
+                canReview
+                  ? () => void openForgeReview(chat, request.url, root)
+                  : undefined
+              }
             />,
             document.body,
           )

@@ -1,0 +1,36 @@
+{
+  "method": "agent_chat.rewind",
+  "family": "agent_chat",
+  "scope": "connection",
+  "handler": "server/src/conversation/rpc.ts",
+  "params": {
+    "type": "object",
+    "required": ["pane_id", "uuid", "mode"],
+    "properties": {
+      "pane_id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      },
+      "uuid": {
+        "type": "string",
+        "pattern": "^[\\w-]{1,100}$"
+      },
+      "mode": {
+        "$ref": "../../schemas/shared/agentChat.schema.json#/$defs/AgentChatRewindMode"
+      },
+      "interrupt": {
+        "type": "boolean"
+      },
+      "last_seen": {
+        "type": "string",
+        "pattern": "^[\\w-]{1,100}$"
+      }
+    },
+    "additionalProperties": false
+  },
+  "reply": {
+    "$ref": "../../schemas/shared/agentChat.schema.json#/$defs/AgentChatRewindResult"
+  },
+  "status": "typed"
+}

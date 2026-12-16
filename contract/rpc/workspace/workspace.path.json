@@ -1,0 +1,32 @@
+{
+  "method": "workspace.path",
+  "family": "workspace",
+  "scope": "connection",
+  "handler": "server/src/index.ts",
+  "params": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string"
+      }
+    },
+    "required": ["path"]
+  },
+  "reply": {
+    "type": "object",
+    "properties": {
+      "directories": {
+        "type": "array"
+      },
+      "error": {
+        "type": ["null", "string"]
+      },
+      "path": {
+        "type": "string"
+      }
+    },
+    "required": ["directories", "error", "path"]
+  },
+  "status": "typed",
+  "x-typed-from": "parity recordings"
+}

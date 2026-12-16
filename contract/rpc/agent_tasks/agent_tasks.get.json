@@ -1,0 +1,40 @@
+{
+  "method": "agent_tasks.get",
+  "family": "agent_tasks",
+  "scope": "connection",
+  "handler": "server/src/index.ts",
+  "params": {
+    "properties": {
+      "pane_id": {
+        "type": "string"
+      }
+    },
+    "required": ["pane_id"],
+    "type": "object"
+  },
+  "reply": {
+    "properties": {
+      "tasks": {
+        "items": {
+          "$ref": "../../schemas/shared/agentSession.schema.json#/$defs/AgentTask"
+        },
+        "type": "array"
+      },
+      "running_now": {
+        "type": "array",
+        "items": {
+          "$ref": "../../schemas/shared/agentSession.schema.json#/$defs/AgentTask"
+        }
+      },
+      "session": {
+        "type": "string"
+      },
+      "partial": {
+        "type": "boolean"
+      }
+    },
+    "required": ["tasks", "running_now", "session"],
+    "type": "object"
+  },
+  "status": "typed"
+}

@@ -1,0 +1,115 @@
+name: a host without agy keeps the conversation on Claude and the switcher says AGY is not installed
+family: agent_chat
+description: >
+  On a host whose PATH has claude but no agy, agent_chat.agents says AGY is
+  not installed there (looked up with the login shell, as a ! line runs),
+  and agent_chat.switch_agent to AGY is refused with one plain sentence and
+  not_installed, before Claude is stopped: the conversation stays on Claude
+  and its next message goes to the same Claude process.
+# Conversation mode's pane holder is typed into the pane's POSIX shell (sh,
+# bash, zsh or fish, with job control), which a Windows pane does not have.
+platforms: [linux, macos]
+server:
+  # The host's PATH: the run's fakes without agy, and the system's.
+  env: { SHELL: /bin/sh, PATH: "${ROOT}/bin:/usr/bin:/bin" }
+  absent: [agy]
+  herdr:
+    workspaces: [{ workspace_id: w1, label: work }]
+    panes: [{ pane_id: p1, workspace_id: w1, cwd: "${ROOT}/work" }]
+    agents:
+      - pane_id: p1
+        agent: claude
+        agent_status: idle
+        cwd: "${ROOT}/work"
+        agent_session:
+          {
+            source: claude,
+            agent: claude,
+            kind: id,
+            value: 11111111-2222-4333-8444-555555555555,
+          }
+    terminals:
+      p1: { args: [] }
+  files:
+    "${ROOT}/work/.keep": ""
+  fakes:
+    claude:
+      default_turn:
+        - { $echo_user: true }
+        - {
+            type: system,
+            subtype: init,
+            session_id: "{{session_id}}",
+            cwd: /work,
+            model: claude-opus,
+          }
+        - {
+            type: result,
+            subtype: success,
+            is_error: false,
+            result: Claude answered,
+            session_id: "{{session_id}}",
+          }
+steps:
+  - login: {}
+  - connect: {}
+  - expect_log:
+      { contains: "agent socket listening key=@local", within_ms: 10000 }
+  - call: agent_chat.handover
+    id: handover
+    no_wait: true
+    params: { pane_id: p1, to: conversation }
+  - await: handover
+    advance_every: 200
+    within_ms: 30000
+    reply: { ok: true, owner: conversation }
+  - call: agent_chat.subscribe
+    params: { pane_id: p1 }
+  - call: agent_chat.send
+    params: { pane_id: p1, text: fix the parser, uuid: u-1 }
+    within_ms: 20000
+  - expect_push: "event:agent_chat.result"
+    within_ms: 20000
+    message: { data: { text: Claude answered } }
+  - expect_push: "event:agent_chat.status"
+    message: { data: { status: idle } }
+  - call: agent_chat.agents
+    params: { pane_id: p1 }
+    within_ms: 20000
+    reply:
+      {
+        agents:
+          [
+            { agent: claude, name: Claude, installed: true, current: true },
+            { agent: agy, name: AGY, installed: false, current: false },
+          ],
+      }
+  - call: agent_chat.switch_agent
+    params: { pane_id: p1, agent: agy, reason: manual }
+    within_ms: 20000
+    reply:
+      {
+        ok: false,
+        not_installed: true,
+        reason: "{{re:^AGY isn't installed on .+; staying on Claude$}}",
+      }
+  - expect_log:
+      {
+        contains: "the conversation did not move to another agent",
+        within_ms: 5000,
+      }
+  - call: agent_chat.state
+    params: { pane_id: p1 }
+    reply: { agent: claude }
+  # Claude was never stopped: the next message goes to the same process.
+  - call: agent_chat.send
+    params: { pane_id: p1, text: add a test, uuid: u-2 }
+    within_ms: 20000
+  - expect_push: "event:agent_chat.result"
+    within_ms: 20000
+    message: { data: { text: Claude answered } }
+  - fake_calls:
+      { program: claude, argv_match: "--input-format stream-json", count: 1 }
+  - call: agent_chat.unsubscribe
+    params: { pane_id: p1 }
+    reply: { ok: true, $exact: true }

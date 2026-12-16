@@ -1,0 +1,227 @@
+/* The review's commit bar in Changes (ChangesCommitBar.tsx). */
+.diff-review-views {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 3px 8px;
+  border-bottom: 1px solid var(--viewer-border);
+  background: var(--viewer-header-bg);
+  font-size: 12px;
+  min-width: 0;
+}
+
+.diff-review-views .note {
+  color: var(--muted);
+}
+
+.diff-commit-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.diff-commit-step {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.diff-commit-step:hover,
+.diff-commit-name:hover {
+  background: var(--accent-soft);
+}
+
+.diff-commit-name {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 1 auto;
+  gap: 6px;
+  min-width: 0;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-strong);
+  font: inherit;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.diff-commit-name > .note,
+.diff-commit-name > svg {
+  flex: none;
+  white-space: nowrap;
+}
+
+.diff-commit-subject {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* "The code changed" and a status with its Retry: the words give way (cut,
+   or wrapped on a phone), never the button, which stays on the screen. */
+.diff-review-changed,
+.diff-review-views-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.diff-review-changed {
+  color: var(--warning-text);
+}
+
+.diff-review-changed > span,
+.diff-review-views-status > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.diff-review-changed > button,
+.diff-review-views-status > button {
+  flex: none;
+}
+
+.diff-review-changed button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.diff-commit-picker {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 12vh;
+  background: rgb(0 0 0 / 25%);
+}
+
+.diff-commit-picker-panel {
+  width: min(860px, 92vw);
+  max-height: 60vh;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 35%);
+  overflow: hidden;
+}
+
+.diff-commit-picker-panel input {
+  margin: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--diff-bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.diff-commit-picker-panel ul {
+  margin: 0;
+  padding: 0 0 6px;
+  list-style: none;
+  overflow: auto;
+}
+
+/* A row is one line: place and sha, the subject cut to the room left, the
+   author and date in a column that never wraps. */
+.diff-commit-picker-panel li > button {
+  display: flex;
+  align-items: baseline;
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  gap: 10px;
+  padding: 5px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  line-height: 1.4;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.diff-commit-choice-id {
+  flex: none;
+  width: var(--choice-id, auto);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.diff-commit-choice-subject {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.diff-commit-choice-meta {
+  flex: none;
+  display: inline-flex;
+  gap: 8px;
+  max-width: 45%;
+  font-weight: 400;
+}
+
+.diff-commit-choice-author {
+  min-width: 0;
+  max-width: 16ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.diff-commit-choice-date {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.diff-commit-picker-panel li > button.on {
+  background: var(--accent-soft);
+}
+
+.diff-commit-picker-panel li > button.current {
+  font-weight: 600;
+}
+
+/* A narrow screen: the date alone beside the subject. */
+@media (max-width: 640px) {
+  .diff-commit-choice-author {
+    display: none;
+  }
+}
+
+.diff-commit-picker-panel li.note {
+  padding: 5px 12px;
+  color: var(--muted);
+}

@@ -1,5 +1,27 @@
 document.documentElement.classList.replace("no-js", "js");
 
+// Shortcuts are written for Windows and Linux (<kbd data-key="alt+r">);
+// on a Mac they read as the Mac spells them.
+const isApple = [
+  navigator.userAgentData?.platform,
+  navigator.platform,
+  navigator.userAgent,
+].some((value) => /Mac|iPhone|iPad|iPod/.test(value ?? ""));
+const appleKeys = {
+  alt: "Option",
+  ctrl: "Control",
+  meta: "Cmd",
+  shift: "Shift",
+};
+const otherKeys = { alt: "Alt", ctrl: "Ctrl", meta: "Win", shift: "Shift" };
+for (const element of document.querySelectorAll("kbd[data-key]")) {
+  const names = isApple ? appleKeys : otherKeys;
+  element.textContent = element.dataset.key
+    .split("+")
+    .map((key) => names[key] ?? key.toUpperCase())
+    .join("+");
+}
+
 const header = document.querySelector("[data-header]");
 const nav = document.querySelector("[data-nav]");
 const navToggle = document.querySelector("[data-nav-toggle]");
@@ -129,11 +151,65 @@ showcaseTabs.forEach((tab, index) => {
   });
 });
 
+const installTabs = [...document.querySelectorAll("[data-install-tab]")];
+
+const activateInstallTab = (tab) => {
+  for (const candidate of installTabs) {
+    const selected = candidate === tab;
+    candidate.setAttribute("aria-selected", String(selected));
+    candidate.setAttribute("tabindex", selected ? "0" : "-1");
+    const panel = document.getElementById(
+      candidate.getAttribute("aria-controls") ?? "",
+    );
+    if (panel) panel.hidden = !selected;
+  }
+};
+
+// Opens on the visitor's system when it can tell.
+const platform = (
+  navigator.userAgentData?.platform ??
+  navigator.platform ??
+  ""
+).toLowerCase();
+const preferredTab = installTabs.find((tab) =>
+  platform.includes("win")
+    ? tab.id === "install-tab-windows"
+    : platform.includes("mac")
+      ? tab.id === "install-tab-macos"
+      : false,
+);
+if (preferredTab) activateInstallTab(preferredTab);
+
+installTabs.forEach((tab, index) => {
+  tab.addEventListener("click", () => activateInstallTab(tab));
+  tab.addEventListener("keydown", (event) => {
+    let nextIndex;
+    if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+      nextIndex = (index + 1) % installTabs.length;
+    } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+      nextIndex = (index - 1 + installTabs.length) % installTabs.length;
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = installTabs.length - 1;
+    } else {
+      return;
+    }
+    event.preventDefault();
+    const nextTab = installTabs[nextIndex];
+    activateInstallTab(nextTab);
+    nextTab.focus();
+  });
+});
+
 const copyButton = document.querySelector("[data-copy-command]");
 const copyLabel = copyButton?.querySelector("span");
-const installCommand = document.querySelector("[data-install-command]");
-const commandText =
-  "curl -fsSL https://github.com/powerfooI/roamgate/releases/latest/download/install-roamgate.sh | sh";
+
+// The visible panel's command: its line, without the prompt.
+const activeCommand = () =>
+  document.querySelector(
+    "[data-install-panel]:not([hidden]) [data-install-command]",
+  );
 
 const copyText = async (text) => {
   if (!navigator.clipboard || !window.isSecureContext) {
@@ -143,24 +219,51 @@ const copyText = async (text) => {
 };
 
 copyButton?.addEventListener("click", async () => {
+  const command = activeCommand();
+  if (!(command instanceof HTMLElement)) return;
   try {
-    await copyText(commandText);
+    await copyText(command.dataset.installCommand ?? "");
     if (copyLabel) copyLabel.textContent = "Copied";
     copyButton.setAttribute("aria-label", "Install command copied");
   } catch {
-    if (installCommand instanceof HTMLElement) {
-      const selection = window.getSelection();
-      const range = document.createRange();
-      range.selectNodeContents(installCommand);
-      selection?.removeAllRanges();
-      selection?.addRange(range);
-    }
+    // Without the clipboard API: the line selected, for Ctrl+C.
+    const selection = window.getSelection();
+    const range = document.createRange();
+    const prompt = command.querySelector("span");
+    if (prompt) range.setStartAfter(prompt);
+    else range.setStart(command, 0);
+    range.setEnd(command, command.childNodes.length);
+    selection?.removeAllRanges();
+    selection?.addRange(range);
     if (copyLabel) copyLabel.textContent = "Select text";
   }
 
   window.setTimeout(() => {
     if (copyLabel) copyLabel.textContent = "Copy";
     copyButton.setAttribute("aria-label", "Copy install command");
+  }, 1800);
+});
+
+// The line for a coding agent: its own box and button.
+const agentButton = document.querySelector("[data-copy-agent]");
+const agentLabel = agentButton?.querySelector("span");
+const agentLine = document.querySelector("[data-agent-line]");
+
+agentButton?.addEventListener("click", async () => {
+  if (!(agentLine instanceof HTMLElement)) return;
+  try {
+    await copyText(agentLine.textContent?.trim() ?? "");
+    if (agentLabel) agentLabel.textContent = "Copied";
+  } catch {
+    const range = document.createRange();
+    range.selectNodeContents(agentLine);
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    if (agentLabel) agentLabel.textContent = "Select text";
+  }
+  window.setTimeout(() => {
+    if (agentLabel) agentLabel.textContent = "Copy";
   }, 1800);
 });
 

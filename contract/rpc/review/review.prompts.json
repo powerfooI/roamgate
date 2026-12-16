@@ -1,0 +1,37 @@
+{
+  "method": "review.prompts",
+  "family": "review",
+  "scope": "connection",
+  "handler": "server/src/review/rpc.ts",
+  "params": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "reply": {
+    "type": "object",
+    "properties": {
+      "prompts": {
+        "type": "array",
+        "items": {
+          "$ref": "../../schemas/shared/review.schema.json#/$defs/AgentPermissionPrompt"
+        }
+      }
+    },
+    "required": ["prompts"],
+    "additionalProperties": false
+  },
+  "status": "typed",
+  "error": {
+    "type": "object",
+    "required": ["message"],
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "code": {
+        "type": "string"
+      }
+    }
+  }
+}

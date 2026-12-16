@@ -1,0 +1,21 @@
+{
+  "method": "bridge.workspace_tree.get",
+  "family": "bridge.workspace_tree",
+  "scope": "bridge",
+  "handler": "server/src/index.ts",
+  "params": {
+    "type": "object",
+    "additionalProperties": false
+  },
+  "reply": {
+    "type": "object",
+    "required": ["tree"],
+    "properties": {
+      "tree": {
+        "$ref": "../../schemas/shared/workspaceTree.schema.json#/$defs/WorkspaceTree"
+      }
+    },
+    "additionalProperties": false
+  },
+  "status": "typed"
+}

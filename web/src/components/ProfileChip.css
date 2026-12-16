@@ -1,0 +1,344 @@
+/*
+ * The profile's buttons sit in the pane toolbar, which a chat's header row
+ * keeps clear of (--pane-toolbar-width): each stays short, one line, its
+ * words cut with an ellipsis, so the row never grows past its room.
+ */
+.terminal-pane-action.profile-chip,
+.terminal-pane-action.profile-limit,
+.terminal-pane-action.profile-next {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+/* Over a chat the toolbar's buttons are 28px icons: these keep their words. */
+.terminal-pane-toolbar.is-over-chat
+  .terminal-pane-action.profile-chip.is-labelled,
+.terminal-pane-toolbar.is-over-chat .terminal-pane-action.profile-limit,
+.terminal-pane-toolbar.is-over-chat .terminal-pane-action.profile-next {
+  width: auto;
+  padding: 0 6px;
+}
+
+.terminal-pane-action.profile-chip > span,
+.terminal-pane-action.profile-limit > span,
+.terminal-pane-action.profile-next > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.terminal-pane-action.profile-chip > span {
+  max-width: 9em;
+}
+
+.terminal-pane-action.profile-limit > span {
+  max-width: 11em;
+}
+
+.terminal-pane-action.profile-next > span {
+  max-width: 8em;
+}
+
+.terminal-pane-action.profile-chip > svg,
+.terminal-pane-action.profile-limit > svg {
+  flex: none;
+}
+
+.profile-chip.is-other,
+.terminal-pane-toolbar.is-over-chat .profile-chip.is-other {
+  color: var(--warning-text);
+}
+
+.terminal-pane-action.profile-limit,
+.terminal-pane-toolbar.is-over-chat .terminal-pane-action.profile-limit {
+  color: var(--warning-text);
+  background: var(--warning-soft);
+}
+
+.terminal-pane-action.profile-next,
+.terminal-pane-toolbar.is-over-chat .terminal-pane-action.profile-next {
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+
+/* A lone profile's chip only says the model: nothing to open. */
+.terminal-pane-action.profile-chip.is-model {
+  cursor: default;
+}
+
+/* The profile menu's word for an account without a reading yet. */
+.profile-menu-usage-note {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+/* Wider grouped popup so usage bars, states, and compact readouts fit cleanly
+ * on desktop while staying within the viewport on mobile. */
+.context-menu.profile-menu {
+  width: min(340px, calc(100vw - 16px));
+}
+
+.profile-menu .context-menu-header > strong {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.55px;
+  text-transform: uppercase;
+}
+
+.profile-menu .context-menu-header > small {
+  color: var(--text-strong);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: normal;
+}
+
+.profile-menu .context-menu-item {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+
+.profile-menu .context-menu-item.is-current:disabled {
+  opacity: 0.9;
+}
+
+.profile-menu-dot {
+  width: 0.8em;
+  text-align: center;
+  font-size: 10px;
+  line-height: 1;
+  color: var(--accent);
+}
+
+.profile-menu-row-meta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.profile-menu-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  line-height: 1.25;
+}
+
+.profile-menu-state.is-current {
+  color: var(--accent);
+}
+
+.profile-menu-state.is-warn {
+  color: var(--warning-text);
+}
+
+.profile-menu-state.is-high {
+  color: var(--danger-text);
+}
+
+.profile-menu-state.is-muted {
+  color: var(--muted);
+}
+
+.profile-menu-compact-usage {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+.profile-menu-usage-sep {
+  color: var(--muted);
+}
+
+.profile-menu-usage-pct[data-level="warn"] {
+  color: var(--warning-text);
+  font-weight: 600;
+}
+
+.profile-menu-usage-pct[data-level="high"] {
+  color: var(--danger-text);
+  font-weight: 600;
+}
+
+.profile-menu-pin {
+  margin-top: 4px;
+  padding-top: 9px;
+  border-top: 1px solid var(--border-soft);
+  border-radius: 0 0 7px 7px;
+}
+
+.profile-menu-pin-icon {
+  color: var(--muted);
+}
+
+.profile-menu-item-sub {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.35;
+  white-space: normal;
+}
+
+.profile-menu-terminal-note .context-menu-group-desc {
+  padding-bottom: 2px;
+}
+
+/* The chip's words: "Fable 5 · work", "Codex · codex-work" (the agent
+ * named when it is not Claude; on a phone the account alone). The
+ * provider, the agent, then the account give way before the model. */
+.profile-chip-account {
+  display: inline-flex;
+  align-items: baseline;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.profile-chip-account > * {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
+/* Shrink factors far apart, so that one part is gone before the next is
+ * cut at all (a near one would take a fraction of a pixel, and an
+ * ellipsis, from the model). */
+.profile-chip-agent {
+  flex: 0 10000000 auto;
+}
+
+.profile-chip-who {
+  flex: 0 100000 auto;
+}
+
+.profile-chip-model {
+  flex: 0 1 auto;
+}
+
+.profile-chip-sep {
+  flex: none;
+}
+
+:where(html[data-layout="mobile"]) .profile-chip-agent {
+  display: none;
+}
+
+/* Launched another way than as installed (Proxy): a small mark. */
+.terminal-pane-action.profile-chip > .profile-chip-launch {
+  display: inline-flex;
+  flex: none;
+  max-width: none;
+  opacity: 0.85;
+}
+
+/*
+ * A chat's header row: one pill, like its status, after the session's
+ * name. It gives way first: its words shrink and go before the name (or
+ * the subagents' tabs, which count it at its min-width) is cut, down to
+ * its icon (and launch mark).
+ */
+.agent-history-drawer-head > .terminal-pane-action.profile-chip {
+  flex: 0 1000 auto;
+  gap: 4px;
+  width: auto;
+  min-width: 28px;
+  height: 22px;
+  padding: 0 7px;
+  overflow: hidden;
+  border: 1px solid var(--border-soft);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 11px;
+  justify-content: flex-start;
+}
+
+.agent-history-drawer-head
+  > .terminal-pane-action.profile-chip:has(> .profile-chip-launch) {
+  min-width: 43px;
+}
+
+.agent-history-drawer-head > .terminal-pane-action.profile-chip > svg {
+  width: 12px;
+  height: 12px;
+}
+
+.agent-history-drawer-head > .terminal-pane-action.profile-chip.is-other {
+  color: var(--warning-text);
+}
+
+.agent-history-drawer-head > .terminal-pane-action.profile-chip:hover {
+  border-color: var(--border);
+  color: var(--text-strong);
+}
+
+.agent-history-drawer-head > .terminal-pane-action.profile-limit,
+.agent-history-drawer-head > .terminal-pane-action.profile-next {
+  width: auto;
+  height: 22px;
+  padding: 0 6px;
+  font-size: 11px;
+}
+
+.terminal-pane-action.profile-chip > span.profile-chip-account {
+  max-width: 15em;
+}
+
+/* A phone's chat header: the gauge and the running account's 5h %. */
+.terminal-pane-action.profile-chip.is-compact {
+  flex: 0 0 auto;
+  gap: 3px;
+  width: auto;
+  height: 28px;
+  padding: 0 4px;
+}
+
+.terminal-pane-action.profile-chip > span.profile-chip-usage {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The header's "signed out" and its Sign in button. */
+.profile-menu-signed-out {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.profile-menu-sign-in {
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.profile-menu-sign-in:hover {
+  background: var(--accent-hover);
+}
+
+/* A phone's chat header: beside its icons, no pill; it too gives way to
+ * the name, its 5h % going first. */
+.agent-history-drawer-head > .terminal-pane-action.profile-chip.is-compact {
+  flex: 0 1000 auto;
+  min-width: 24px;
+  margin-left: auto;
+  border: none;
+}
+
+.agent-history-drawer-head
+  > .terminal-pane-action.profile-chip.is-compact
+  + .agent-history-actions {
+  margin-left: 0;
+}
+
+/* No room for the launch mark there: the menu says it. */
+.terminal-pane-action.profile-chip.is-compact > .profile-chip-launch {
+  display: none;
+}

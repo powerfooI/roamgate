@@ -1,0 +1,37 @@
+{
+  "method": "bridge.assistant.configure_chat",
+  "family": "bridge.assistant",
+  "scope": "bridge",
+  "handler": "server/src/assistant/service.ts",
+  "params": {
+    "type": "object",
+    "properties": {
+      "provider": {
+        "type": "string"
+      },
+      "model": {
+        "type": "string"
+      },
+      "thinking_level": {},
+      "expected": {
+        "type": "object"
+      }
+    }
+  },
+  "reply": {
+    "$ref": "../../schemas/shared/assistant.schema.json#/$defs/AssistantSnapshot"
+  },
+  "status": "typed",
+  "error": {
+    "type": "object",
+    "required": ["message"],
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "code": {
+        "type": "string"
+      }
+    }
+  }
+}

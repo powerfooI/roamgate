@@ -1,0 +1,616 @@
+//! The account chain over the profiles settings: its members as the walk
+//! sees them (roamgate_accounts::chain), and the profile a session of
+//! another agent starts with.
+
+use std::collections::HashMap;
+use std::path::Path;
+
+use roamgate_accounts::chain::{
+    Chain, Crossing, Lines, Member, Move, Return, WalkOrder, crossing, default_move, limit_move,
+    return_move, walk, weekday,
+};
+use roamgate_accounts::{AuthState, UsagePoller};
+use serde_json::Value;
+
+use super::shared::{profile_agent, profile_name, profile_named, usage_key};
+use super::store::{
+    AgentCommand, SessionProfiles, account_dir_of, command_for_session_on, default_launch_profile,
+    profile_command, profile_for_session, profiles_list, profiles_of, with_launch,
+};
+
+/// The chain of a `profiles` section: its account profiles in order, their
+/// own lines, and whether it switches on its own.
+pub struct ChainSettings {
+    pub chain: Chain,
+    pub accounts: Vec<Value>,
+    pub lines: HashMap<String, Lines>,
+    pub auto_switch: bool,
+}
+
+impl ChainSettings {
+    /// The chain's account profile so named.
+    pub fn account(&self, name: &str) -> Option<&Value> {
+        self.accounts
+            .iter()
+            .find(|profile| profile_name(profile).eq_ignore_ascii_case(name))
+    }
+}
+
+/// The chain of the settings, when it names accounts.
+pub fn chain_settings(settings: Option<&Value>) -> Option<ChainSettings> {
+    let profiles = profiles_of(settings);
+    let raw = profiles.get("chain")?;
+    let list = profiles_list(&profiles);
+    let accounts: Vec<Value> = raw
+        .get("accounts")?
+        .as_array()?
+        .iter()
+        .filter_map(|name| profile_named(&list, name.as_str()))
+        .filter(|profile| usage_key(profile).is_some())
+        .collect();
+    if accounts.is_empty() {
+        return None;
+    }
+    let number = |key: &str, default: f64| raw.get(key).and_then(Value::as_f64).unwrap_or(default);
+    let text = |key: &str| raw.get(key).and_then(Value::as_str).map(str::to_owned);
+    let defaults = Lines {
+        five_hour: number("five_hour_line", 95.0),
+        weekly: number("weekly_line", 98.0),
+    };
+    let lines = raw
+        .get("lines")
+        .and_then(Value::as_object)
+        .map(|lines| {
+            lines
+                .iter()
+                .map(|(name, own)| {
+                    let line = |key: &str, default: f64| {
+                        own.get(key).and_then(Value::as_f64).unwrap_or(default)
+                    };
+                    (
+                        name.clone(),
+                        Lines {
+                            five_hour: line("five_hour", defaults.five_hour),
+                            weekly: line("weekly", defaults.weekly),
+                        },
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let chain = Chain {
+        lines: defaults,
+        walk: text("walk")
+            .as_deref()
+            .and_then(WalkOrder::from_id)
+            .unwrap_or_default(),
+        preferred: text("preferred"),
+        preferred_days: raw
+            .get("preferred_days")
+            .and_then(Value::as_array)
+            .map(|days| {
+                days.iter()
+                    .filter_map(Value::as_u64)
+                    .map(|day| day as u8)
+                    .collect()
+            })
+            .unwrap_or_default(),
+        last_resort: text("last_resort"),
+    };
+    Some(ChainSettings {
+        chain,
+        accounts,
+        lines,
+        auto_switch: raw.get("auto_switch") == Some(&Value::Bool(true)),
+    })
+}
+
+/// The chain's members, with their sign-in, last reading and history.
+pub fn members(settings: &ChainSettings, home: &Path, usage: &UsagePoller) -> Vec<Member> {
+    let board = usage.snapshot();
+    settings
+        .accounts
+        .iter()
+        .filter_map(|profile| {
+            let key = usage_key(profile)?;
+            let reading = board.iter().find(|reading| reading.key() == key);
+            let windows = reading
+                .and_then(|reading| reading.usage.as_ref())
+                .map(|usage| usage.windows.clone())
+                .unwrap_or_default();
+            let read_at = reading.and_then(|reading| reading.read_at);
+            // A profile without an account (the user's own agy) runs on
+            // the user's own sign-in: taken as signed in.
+            let signed_in = match account_dir_of(profile, home) {
+                Some((agent, dir)) => !matches!(
+                    roamgate_accounts::auth_state(agent, &dir),
+                    AuthState::SignedOut | AuthState::NeedsRelogin
+                ),
+                None => true,
+            };
+            let name = profile_name(profile).to_owned();
+            Some(Member {
+                lines: settings.lines.get(&name).copied(),
+                name,
+                agent: profile_agent(profile).to_owned(),
+                signed_in,
+                windows,
+                history: usage.history(&key),
+                read_at,
+            })
+        })
+        .collect()
+}
+
+/// Today's weekday (0 Sunday) in this machine's time zone.
+pub fn today(now_ms: i64) -> u8 {
+    let offset = jiff::tz::TimeZone::system()
+        .to_offset(jiff::Timestamp::from_millisecond(now_ms).unwrap_or_default())
+        .seconds() as i64
+        * 1000;
+    weekday(now_ms, offset)
+}
+
+/// The command a session starts with for `agent`: its own profile when it
+/// is that agent's, else the chain's first account of that agent with
+/// headroom (ready to start, on this machine's connections only), else its
+/// own (which the caller then leaves aside); with the warning the user is
+/// told when its account cannot be used.
+#[allow(clippy::too_many_arguments)]
+pub fn command_for_agent(
+    session_id: &str,
+    agent: &str,
+    settings: Option<&Value>,
+    store: Option<&SessionProfiles>,
+    home: &Path,
+    usage: Option<&UsagePoller>,
+    now_ms: i64,
+    remote: Option<&str>,
+) -> Result<(AgentCommand, Option<String>), String> {
+    let profile = profile_for_session(settings, Some(session_id), store);
+    if remote.is_none()
+        && profile_agent(&profile) != agent
+        && let Some(usage) = usage
+        && let Some(chain) = chain_settings(settings)
+    {
+        let members = members(&chain, home, usage);
+        let first = walk(
+            &chain.chain,
+            &members,
+            None,
+            Some(agent),
+            now_ms,
+            today(now_ms),
+        )
+        .first()
+        .map(|member| member.name.clone());
+        if let Some(account) = first.as_deref().and_then(|name| chain.account(name))
+            && let Ok(command) = profile_command(
+                &with_launch(account, &default_launch_profile(settings)),
+                home,
+            )
+        {
+            return Ok((command, None));
+        }
+    }
+    command_for_session_on(Some(session_id), settings, store, home, remote)
+}
+
+/// A session running now, as the chain sees it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LiveSession {
+    pub connection_id: String,
+    pub pane_id: String,
+    pub session_id: String,
+    /// Conversation mode runs it (else a terminal).
+    pub conversation: bool,
+    /// Its profile now.
+    pub profile: String,
+    pub pinned: bool,
+}
+
+/// A session the chain moves, and why.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SessionMove {
+    pub session: LiveSession,
+    pub to: String,
+    pub to_agent: String,
+    /// The account it leaves is another agent's.
+    pub cross_agent: bool,
+    pub crossing: Option<Crossing>,
+    /// A return after a reset: the reading of the account it goes back to.
+    pub returning: Option<String>,
+}
+
+fn agent_of<'m>(members: &'m [Member], name: &str) -> Option<&'m str> {
+    members
+        .iter()
+        .find(|member| member.name == name)
+        .map(|member| member.agent.as_str())
+}
+
+/// What the chain does now: where the global default goes, and which live
+/// sessions move. An unpinned session leaves an account past its lines
+/// (with the default when it moves); a pinned one only past the hard cap.
+pub fn proactive(
+    settings: &ChainSettings,
+    members: &[Member],
+    default: &str,
+    sessions: &[LiveSession],
+    now_ms: i64,
+    today: u8,
+) -> (Option<Move>, Vec<SessionMove>) {
+    let chain = &settings.chain;
+    let default_moved = members
+        .iter()
+        .any(|member| member.name == default)
+        .then(|| default_move(chain, members, default, now_ms, today))
+        .flatten();
+    let mut moves = Vec::new();
+    for session in sessions {
+        let Some(member) = members.iter().find(|member| member.name == session.profile) else {
+            continue;
+        };
+        let crossed = crossing(member, chain, now_ms, session.pinned);
+        let to = match (&default_moved, &crossed) {
+            // The default leaves for its preferred account: unpinned
+            // sessions on it follow.
+            (Some(moved), _) if !session.pinned && moved.from == session.profile => {
+                Some(moved.to.clone())
+            }
+            (_, Some(_)) => walk(chain, members, Some(&member.name), None, now_ms, today)
+                .first()
+                .map(|next| next.name.clone()),
+            _ => None,
+        };
+        let Some(to) = to.filter(|to| *to != session.profile) else {
+            continue;
+        };
+        let to_agent = agent_of(members, &to).unwrap_or("claude").to_owned();
+        moves.push(SessionMove {
+            cross_agent: to_agent != member.agent,
+            to_agent,
+            to,
+            crossing: crossed.or_else(|| {
+                default_moved
+                    .as_ref()
+                    .and_then(|moved| moved.crossing.clone())
+            }),
+            returning: None,
+            session: session.clone(),
+        });
+    }
+    (default_moved, moves)
+}
+
+/// Where a session stopped by a usage limit goes: the chain's next account
+/// (the limited one left out, pinned or not: a limit is the hard cap).
+pub fn reactive(
+    settings: &ChainSettings,
+    members: &[Member],
+    session: &LiveSession,
+    now_ms: i64,
+    today: u8,
+) -> Option<SessionMove> {
+    let member = members
+        .iter()
+        .find(|member| member.name == session.profile)?;
+    let next = limit_move(&settings.chain, members, &session.profile, now_ms, today)?;
+    Some(SessionMove {
+        session: session.clone(),
+        to: next.name.clone(),
+        to_agent: next.agent.clone(),
+        cross_agent: next.agent != member.agent,
+        crossing: None,
+        returning: None,
+    })
+}
+
+/// A live session, and when the chain moved it onto its account (None:
+/// the user put it there, or nothing says: never taken back).
+pub type MovedSession = (LiveSession, Option<i64>);
+
+/// What the chain takes back now that earlier accounts reset (the
+/// `return_after_reset` setting): the global default, when the chain moved
+/// it (`default_since`), and the unpinned sessions it moved, each back to
+/// the earliest account of the chain before its own that is ready again
+/// (roamgate_accounts::chain::return_move). A session stays with its agent
+/// unless conversation mode runs it (a terminal cannot change agent).
+pub fn returns(
+    settings: &ChainSettings,
+    members: &[Member],
+    default: &str,
+    default_since: Option<i64>,
+    sessions: &[MovedSession],
+    now_ms: i64,
+    today: u8,
+) -> (Option<Return>, Vec<SessionMove>) {
+    let chain = &settings.chain;
+    let default_back = default_since
+        .and_then(|since| return_move(chain, members, default, Some(since), now_ms, today));
+    let mut moves = Vec::new();
+    for (session, since) in sessions {
+        let Some(since) = since else { continue };
+        if session.pinned {
+            continue;
+        }
+        let Some(member) = members.iter().find(|member| member.name == session.profile) else {
+            continue;
+        };
+        let reachable: Vec<Member> = members
+            .iter()
+            .filter(|each| session.conversation || each.agent == member.agent)
+            .cloned()
+            .collect();
+        let Some(back) = return_move(
+            chain,
+            &reachable,
+            &session.profile,
+            Some(*since),
+            now_ms,
+            today,
+        ) else {
+            continue;
+        };
+        let to_agent = agent_of(members, &back.to).unwrap_or("claude").to_owned();
+        moves.push(SessionMove {
+            cross_agent: to_agent != member.agent,
+            to_agent,
+            to: back.to,
+            crossing: None,
+            returning: Some(back.reading),
+            session: session.clone(),
+        });
+    }
+    (default_back, moves)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use roamgate_accounts::{Endpoints, UsagePoller};
+    use serde_json::json;
+
+    use crate::agent_profiles::shared::normalize_profiles_settings;
+
+    fn settings() -> Value {
+        json!({"profiles": normalize_profiles_settings(Some(&json!({
+            "list": [
+                {"name": "Work", "agent": "claude", "account": {"id": "work"}},
+                {"name": "Agy", "agent": "agy", "account": {"id": "a"}},
+                {"name": "Agy 2", "agent": "agy", "account": {"id": "b"}},
+            ],
+            "default": "Work",
+            "chain": {"accounts": ["Work", "Agy 2", "Agy"], "auto_switch": true,
+                      "lines": {"Work": {"five_hour": 80}}},
+        })))})
+    }
+
+    #[test]
+    fn the_chain_reads_its_accounts_and_lines() {
+        let chain = chain_settings(Some(&settings())).unwrap();
+        assert!(chain.auto_switch);
+        let names: Vec<_> = chain.accounts.iter().map(profile_name).collect();
+        assert_eq!(names, ["Work", "Agy 2", "Agy"]);
+        assert_eq!(chain.lines["Work"].five_hour, 80.0);
+        assert_eq!(chain.lines["Work"].weekly, 98.0);
+        assert!(chain_settings(Some(&json!({"profiles": {"list": []}}))).is_none());
+    }
+
+    #[test]
+    fn a_session_of_another_agent_starts_on_the_chain_s_account_of_that_agent() {
+        if std::env::var_os("ROAMGATE_DATA_ROOT").is_some() {
+            return;
+        }
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path();
+        let usage = UsagePoller::new(home, Endpoints::default(), "agy");
+        let settings = settings();
+        let command = command_for_agent(
+            "s",
+            "agy",
+            Some(&settings),
+            None,
+            home,
+            Some(&usage),
+            0,
+            None,
+        )
+        .unwrap()
+        .0;
+        assert_eq!(command.profile, "Agy 2");
+        assert_eq!(command.agent, "agy");
+        let command = command_for_agent(
+            "s",
+            "claude",
+            Some(&settings),
+            None,
+            home,
+            Some(&usage),
+            0,
+            None,
+        )
+        .unwrap()
+        .0;
+        // Its own agent's: its own profile, the normal configuration
+        // (a default account is never taken without its choice).
+        assert_eq!(command.profile, "Claude");
+        assert!(command.plain);
+    }
+
+    fn window(label: &str, utilization: f64) -> roamgate_accounts::UsageWindow {
+        roamgate_accounts::UsageWindow {
+            label: label.into(),
+            utilization,
+            resets_at: Some(roamgate_base::log::iso_millis(3_600_000)),
+        }
+    }
+
+    fn member(name: &str, agent: &str, five: f64) -> Member {
+        Member {
+            name: name.into(),
+            agent: agent.into(),
+            signed_in: true,
+            windows: vec![window("5h", five)],
+            ..Member::default()
+        }
+    }
+
+    fn session(pane: &str, profile: &str, pinned: bool) -> LiveSession {
+        LiveSession {
+            connection_id: "c".into(),
+            pane_id: pane.into(),
+            session_id: format!("s-{pane}"),
+            conversation: true,
+            profile: profile.into(),
+            pinned,
+        }
+    }
+
+    #[test]
+    fn crossing_a_line_moves_the_default_and_unpinned_sessions_only() {
+        let chain = chain_settings(Some(&settings())).unwrap();
+        let mut members = vec![
+            member("Work", "claude", 85.0),
+            member("Agy 2", "agy", 10.0),
+            member("Agy", "agy", 10.0),
+        ];
+        members[0].lines = chain.lines.get("Work").copied();
+        let sessions = vec![
+            session("p1", "Work", false),
+            session("p2", "Work", true),
+            session("p3", "Agy", false),
+        ];
+        // Work's own line is 80.
+        let (moved, moves) = proactive(&chain, &members, "Work", &sessions, 0, 0);
+        let moved = moved.unwrap();
+        assert_eq!((moved.from.as_str(), moved.to.as_str()), ("Work", "Agy 2"));
+        assert_eq!(moves.len(), 1);
+        assert_eq!(moves[0].session.pane_id, "p1");
+        assert_eq!(moves[0].to, "Agy 2");
+        assert!(moves[0].cross_agent);
+        assert_eq!(moves[0].crossing.as_ref().unwrap().label, "5h");
+        // Past the hard cap the pinned session moves too.
+        let capped = vec![
+            member("Work", "claude", 100.0),
+            member("Agy 2", "agy", 10.0),
+            member("Agy", "agy", 10.0),
+        ];
+        let (_, moves) = proactive(&chain, &capped, "Work", &sessions, 0, 0);
+        let panes: Vec<_> = moves.iter().map(|m| m.session.pane_id.as_str()).collect();
+        assert_eq!(panes, ["p1", "p2"]);
+        // Nothing crossed: nothing moves.
+        let calm = vec![member("Work", "claude", 10.0), member("Agy 2", "agy", 10.0)];
+        let (moved, moves) = proactive(&chain, &calm, "Work", &sessions, 0, 0);
+        assert!(moved.is_none() && moves.is_empty());
+    }
+
+    #[test]
+    fn what_the_chain_moved_goes_back_once_an_earlier_account_reset() {
+        let chain = chain_settings(Some(&settings())).unwrap();
+        let ready = |name: &str, agent: &str| Member {
+            read_at: Some(0),
+            ..member(name, agent, 10.0)
+        };
+        let members = vec![
+            ready("Work", "claude"),
+            ready("Agy 2", "agy"),
+            ready("Agy", "agy"),
+        ];
+        let sessions = vec![
+            // The chain moved them (at 0, before Work's window began).
+            (session("p1", "Agy", false), Some(0)),
+            (session("p2", "Agy", true), Some(0)),
+            // The user chose it: stays.
+            (session("p3", "Agy", false), None),
+            (
+                LiveSession {
+                    conversation: false,
+                    ..session("p4", "Agy", false)
+                },
+                Some(0),
+            ),
+        ];
+        let (default, moves) = returns(&chain, &members, "Agy", Some(0), &sessions, 0, 0);
+        assert_eq!(default.unwrap().to, "Work");
+        let panes: Vec<_> = moves.iter().map(|m| m.session.pane_id.as_str()).collect();
+        // Pinned stays; a terminal goes back within its agent only.
+        assert_eq!(panes, ["p1", "p4"]);
+        assert_eq!(moves[0].to, "Work");
+        assert!(moves[0].cross_agent);
+        assert_eq!(moves[0].returning.as_deref(), Some("5h at 10.0%"));
+        assert_eq!(moves[1].to, "Agy 2");
+        assert!(!moves[1].cross_agent);
+        // The default the user chose stays.
+        let (default, _) = returns(&chain, &members, "Agy", None, &[], 0, 0);
+        assert!(default.is_none());
+    }
+
+    #[test]
+    fn a_limited_session_goes_to_the_next_account_even_pinned() {
+        let chain = chain_settings(Some(&settings())).unwrap();
+        let members = vec![
+            member("Work", "claude", 10.0),
+            member("Agy 2", "agy", 99.0),
+            member("Agy", "agy", 10.0),
+        ];
+        let moved = reactive(&chain, &members, &session("p", "Work", true), 0, 0).unwrap();
+        assert_eq!(moved.to, "Agy");
+        assert!(moved.cross_agent);
+        assert!(reactive(&chain, &members, &session("p", "Other", false), 0, 0).is_none());
+    }
+
+    /// A chain of an account and the user's own agy (a plain agy profile,
+    /// no account): its group windows count against its lines.
+    fn with_own_agy() -> Value {
+        json!({"profiles": normalize_profiles_settings(Some(&json!({
+            "list": [
+                {"name": "Work", "agent": "claude", "account": {"id": "work"}},
+                {"name": "Agy", "agent": "agy"},
+                {"name": "GLM", "agent": "claude", "env": {"ANTHROPIC_BASE_URL": "https://gw"}},
+            ],
+            "default": "Claude",
+            "chain": {"accounts": ["Work", "Agy", "GLM"], "auto_switch": true,
+                      "lines": {"Agy": {"five_hour": 70}}},
+        })))})
+    }
+
+    #[test]
+    fn the_user_s_own_agy_is_a_step_of_the_chain_and_its_groups_count() {
+        if std::env::var_os("ROAMGATE_DATA_ROOT").is_some() {
+            return;
+        }
+        let chain = chain_settings(Some(&with_own_agy())).unwrap();
+        // An endpoint profile has no usage to read: not a step.
+        let names: Vec<_> = chain.accounts.iter().map(profile_name).collect();
+        assert_eq!(names, ["Work", "Agy"]);
+        // A member without an account runs on the user's own sign-in.
+        let temp = tempfile::tempdir().unwrap();
+        let usage = UsagePoller::new(temp.path(), Endpoints::default(), "agy");
+        let members = members(&chain, temp.path(), &usage);
+        let agy = members.iter().find(|m| m.name == "Agy").unwrap();
+        assert!(agy.signed_in);
+        assert_eq!(agy.agent, "agy");
+        // A Claude session stopped by a limit goes on with agy, across
+        // agents; agy's own line (70) applies to its group windows.
+        let mut members = vec![
+            member("Work", "claude", 10.0),
+            Member {
+                windows: vec![window("5h Gemini", 20.0), window("7d Claude and GPT", 30.0)],
+                ..member("Agy", "agy", 0.0)
+            },
+        ];
+        members[1].lines = chain.lines.get("Agy").copied();
+        let moved = reactive(&chain, &members, &session("p", "Work", false), 0, 0).unwrap();
+        assert_eq!(moved.to, "Agy");
+        assert_eq!(moved.to_agent, "agy");
+        assert!(moved.cross_agent);
+        // Past its own line in a group window, agy has no headroom.
+        members[1].windows = vec![window("5h Gemini", 75.0)];
+        assert!(reactive(&chain, &members, &session("p", "Work", false), 0, 0).is_none());
+        // Moving to it starts plain agy: nothing to prepare.
+        let command = profile_command(chain.account("Agy").unwrap(), temp.path()).unwrap();
+        assert_eq!(command.program, "agy");
+        assert!(command.env.is_empty());
+    }
+}

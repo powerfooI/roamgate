@@ -1,0 +1,25 @@
+{
+  "method": "integration.list",
+  "family": "integration",
+  "scope": "connection",
+  "handler": "server/src/index.ts",
+  "herdr": "intercepted",
+  "params": {
+    "type": "object",
+    "properties": {}
+  },
+  "reply": {
+    "type": "object",
+    "properties": {
+      "integrations": {
+        "type": "array"
+      },
+      "type": {
+        "type": "string"
+      }
+    },
+    "required": ["integrations", "type"]
+  },
+  "status": "typed",
+  "x-typed-from": "parity recordings"
+}

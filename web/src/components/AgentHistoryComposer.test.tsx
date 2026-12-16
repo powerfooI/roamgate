@@ -72,6 +72,7 @@ if (process.env.ROAMGATE_HISTORY_COMPOSER_DOM_TEST !== "1") {
             onSend={send}
             onUploadImage={upload}
             onError={error}
+            vimKeys={false}
           />,
         ),
       );
@@ -109,12 +110,6 @@ if (process.env.ROAMGATE_HISTORY_COMPOSER_DOM_TEST !== "1") {
       configurable: true,
       writable: true,
     });
-    const sendAnyway = () =>
-      React.act(async () =>
-        Array.from(container.querySelectorAll("button"))
-          .find((button) => button.textContent === "Send anyway")!
-          .click(),
-      );
     try {
       // A draft started in the terminal composer appears here.
       writeTerminalComposerDraft(draftKey, "from terminal");
@@ -138,11 +133,11 @@ if (process.env.ROAMGATE_HISTORY_COMPOSER_DOM_TEST !== "1") {
       expect(warning()).toBeNull();
       expect(send).toHaveBeenCalledTimes(2);
 
-      // A working agent needs Send anyway: Enter again only keeps the warning.
-      await render("working");
+      // A blocked agent needs Send anyway: Enter again only keeps the warning.
+      await render("blocked");
       await fill("next step");
       await key("Enter");
-      expect(warning()?.textContent).toContain("codex is still working.");
+      expect(warning()?.textContent).toContain("codex is waiting on a prompt.");
       await key("Enter");
       await key("Enter");
       expect(send).toHaveBeenCalledTimes(2);
@@ -167,24 +162,25 @@ if (process.env.ROAMGATE_HISTORY_COMPOSER_DOM_TEST !== "1") {
       await key("Enter");
       expect(warning()).not.toBeNull();
       stateSeq += 1;
-      await render("working");
+      await render("blocked");
       expect(warning()).toBeNull();
-      await render("working", true);
+      await render("blocked", true);
       expect(warning()).toBeNull();
       expect(send).toHaveBeenCalledTimes(2);
 
-      // A state change drops a warning given for the previous state.
+      // A state change drops a warning given for the previous state, and a
+      // working agent queues the message without asking.
       await key("Enter");
-      await render("blocked");
+      await render("working");
       expect(warning()).toBeNull();
       await key("Enter");
-      expect(warning()?.textContent).toContain("waiting on a prompt");
-      await sendAnyway();
+      expect(warning()).toBeNull();
       expect(send).toHaveBeenCalledTimes(3);
       expect(send.mock.calls[2]?.[0]).toBe("next steps");
       expect(warning()).toBeNull();
 
       // The warning disappears once the agent is back at its prompt.
+      await render("blocked");
       await fill("approve");
       await key("Enter");
       expect(warning()).not.toBeNull();
@@ -259,7 +255,7 @@ if (process.env.ROAMGATE_HISTORY_COMPOSER_DOM_TEST !== "1") {
       await compatibilityClick("Send");
       expect(send).toHaveBeenCalledTimes(5);
 
-      await render("working");
+      await render("blocked");
       await fill("tapped anyway");
       await release("Send");
       expect(warning()).not.toBeNull();
@@ -341,12 +337,21 @@ if (process.env.ROAMGATE_HISTORY_COMPOSER_DOM_TEST !== "1") {
       expect(picker.multiple).toBe(true);
       const pickerClick = mock(() => {});
       picker.addEventListener("click", pickerClick);
+      // Attach opens its menu; Photos is the image chooser.
       await React.act(async () => {
         container
-          .querySelector<HTMLButtonElement>('[aria-label="Add images"]')!
+          .querySelector<HTMLButtonElement>('[aria-label="Attach"]')!
+          .click();
+      });
+      await React.act(async () => {
+        Array.from(
+          container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+        )
+          .find((item) => item.textContent === "Photos")!
           .click();
       });
       expect(pickerClick).toHaveBeenCalledTimes(1);
+      expect(container.querySelector('[role="menu"]')).toBeNull();
       const chooseImages = (files: File[]) =>
         React.act(async () => {
           Object.defineProperty(picker, "files", {
@@ -432,6 +437,33 @@ if (process.env.ROAMGATE_HISTORY_COMPOSER_DOM_TEST !== "1") {
       );
       expect(progress()).toBeNull();
       expect(container.querySelector(".is-uploading")).toBeNull();
+      expect(terminalComposerUploadCount(draftKey)).toBe(0);
+
+      // More images than a message takes: said at once, nothing uploaded.
+      const before = upload.mock.calls.length;
+      const many = (count: number) =>
+        Array.from(
+          { length: count },
+          (_, index) =>
+            new File(["image"], `many-${index}.png`, { type: "image/png" }),
+        );
+      await paste(many(21));
+      expect(upload.mock.calls.length).toBe(before);
+      expect(error.mock.calls[error.mock.calls.length - 1]?.[0]).toBe(
+        "A message takes at most 20 images; 21 were picked.",
+      );
+      // The images the message holds already count.
+      await fill(
+        Array.from(
+          { length: 18 },
+          (_, index) => `/tmp/roamgate-uploads-a/${index}.png`,
+        ).join(" "),
+      );
+      await paste(many(3));
+      expect(upload.mock.calls.length).toBe(before);
+      expect(error.mock.calls[error.mock.calls.length - 1]?.[0]).toBe(
+        "A message takes at most 20 images: it has 18, so 2 more fit, and 3 were picked.",
+      );
       expect(terminalComposerUploadCount(draftKey)).toBe(0);
 
       // A successful upload or a partial failure must leave IME preedit text
@@ -537,6 +569,74 @@ if (process.env.ROAMGATE_HISTORY_COMPOSER_DOM_TEST !== "1") {
         "Connection or pane changed",
       );
       expect(terminalComposerUploadCount(draftKey)).toBe(0);
+    } finally {
+      await React.act(async () => root.unmount());
+      for (const [key, descriptor] of originals) {
+        if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+        else delete (globalThis as Record<string, unknown>)[key];
+      }
+    }
+  }, 10_000);
+
+  test("the message box follows the one Vim keys setting as it changes", async () => {
+    const { Window } = await import("happy-dom");
+    const browser = new Window({ url: "http://localhost" });
+    const originals = new Map<string, PropertyDescriptor | undefined>();
+    for (const [key, value] of Object.entries({
+      window: browser,
+      document: browser.document,
+      navigator: browser.navigator,
+      localStorage: browser.localStorage,
+      sessionStorage: browser.sessionStorage,
+      HTMLElement: browser.HTMLElement,
+      Element: browser.Element,
+      Node: browser.Node,
+      Event: browser.Event,
+      MutationObserver: browser.MutationObserver,
+      getComputedStyle: browser.getComputedStyle.bind(browser),
+      requestAnimationFrame: (cb: FrameRequestCallback) =>
+        setTimeout(() => cb(0), 0),
+      cancelAnimationFrame: (id: number) => clearTimeout(id),
+      IS_REACT_ACT_ENVIRONMENT: true,
+    })) {
+      originals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+      Object.defineProperty(globalThis, key, {
+        value,
+        configurable: true,
+        writable: true,
+      });
+    }
+    const { setVimKeys } = await import("../vimKeys");
+    setVimKeys(false);
+    const { createRoot } = await import("react-dom/client");
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const settled = async () => {
+      for (let i = 0; i < 20; i += 1)
+        await React.act(() => new Promise((done) => setTimeout(done, 5)));
+    };
+    try {
+      await React.act(async () =>
+        root.render(
+          <AgentHistoryComposer
+            draftKey={terminalComposerDraftKey("local", 1, "vim-pane")}
+            agent="codex"
+            status="idle"
+            stateSeq={1}
+            onSend={async () => {}}
+            onUploadImage={async (file) => `/tmp/${file.name}`}
+            onError={() => {}}
+          />,
+        ),
+      );
+      expect(container.querySelector("textarea")).not.toBeNull();
+      await React.act(async () => setVimKeys(true));
+      await settled();
+      expect(container.querySelector("textarea")).toBeNull();
+      expect(container.querySelector(".cm-editor")).not.toBeNull();
+      await React.act(async () => setVimKeys(false));
+      expect(container.querySelector("textarea")).not.toBeNull();
     } finally {
       await React.act(async () => root.unmount());
       for (const [key, descriptor] of originals) {

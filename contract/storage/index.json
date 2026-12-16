@@ -1,0 +1,777 @@
+{
+  "description": "Files and tables the server reads or writes. data:<path> is under the data root (~/.config/roamgate, %APPDATA%\\roamgate on Windows; legacy ~/.config/herdr-gui migrated by copy); file:<name> is a file joined by name anywhere (data, an agent's own files, service definitions); sqlite:<module>:<table> is a table the module creates, its DDL in sqlite/. Private files are 0600 in 0700 directories, opened with O_NOFOLLOW and checked for one link.",
+  "entries": {
+    "data:accounts": {
+      "kind": "data",
+      "used_in": ["crates/roamgate-accounts/src/lib.rs"],
+      "format": "dir",
+      "description": "account profiles' own configuration directories, accounts/<agent>/<id>/ (0700): the agent's sign-in and identity, the rest linked to the user's own configuration. A Claude sign-in clauth manages (.roamgate/clauth.json) is always a link to clauth's credentials file: on start, each minute and before each start, a file found in its place (Claude Code's own save) is kept as .credentials.json.replaced-<YYYYMMDD-HHMMSS> and the link made again. A take-over from clauth makes it the account's own file (what it replaced kept as <name>.clauth-<YYYYMMDD-HHMMSS>, clauth's record as .roamgate/clauth.json.taken-over-<YYYYMMDD-HHMMSS>). accounts/own.json ({claude: {profile, since}, codex: {...}, linked: {claude, codex}}) names the account each agent's own sign-in follows: the user's ~/.claude/.credentials.json (~/.codex/auth.json) is kept a link to that account's sign-in, a file found in its place kept beside it as .credentials.json.replaced-<YYYYMMDD-HHMMSS> (the first one Roamgate replaces as .credentials.json.before-roamgate-<YYYYMMDD-HHMMSS>), its MCP logins and a fresher sign-in Claude Code made taken into the account. accounts/machines.json (the home: by connection, {platform, keychain, at, accounts: {<agent>/<id>: {dir, fingerprint, in_use, at}}, own: {<agent>: {id, state, said}}}) records each account given to another machine's connection: its directory there and the fingerprint of the sign-in it holds there, never a token. accounts/machine.json (another machine, written by roamgate node accounts: {written: {<file:path | keychain:service>: {fingerprint, at, owner}}}) records what the home last wrote at each place there; accounts/keychain-kept/ (0700) keeps, 0600, a Keychain item's bytes Roamgate replaced first (<service>.json.before-roamgate-<YYYYMMDD-HHMMSS>) or found garbled",
+      "status": "inventoried"
+    },
+    "data:agent-seen.json": {
+      "kind": "data",
+      "used_in": ["server/src/agent/agent-seen.ts"],
+      "format": "json",
+      "description": "the agents' seen marks per connection and pane",
+      "status": "inventoried"
+    },
+    "data:assistant": {
+      "kind": "data",
+      "used_in": ["server/src/assistant/service.ts"],
+      "format": "dir",
+      "description": "Ranger: state.json, tasks.sqlite, durable/<id>/native.json, auth.json, models.json (ROAMGATE_ASSISTANT_DIR)",
+      "status": "inventoried"
+    },
+    "data:auth-token": {
+      "kind": "data",
+      "used_in": ["server/src/config/auth-token.ts"],
+      "format": "text",
+      "description": "the generated login token (0600)",
+      "status": "inventoried"
+    },
+    "data:claude-mod-inbox.json": {
+      "kind": "data",
+      "used_in": ["server/src/index.ts"],
+      "format": "json",
+      "description": "the Claude mod hub's inbox",
+      "status": "inventoried"
+    },
+    "data:connections.json": {
+      "kind": "data",
+      "used_in": [
+        "server/src/cli/service-context.ts",
+        "server/src/connections/profiles.ts",
+        "server/src/history/area.ts"
+      ],
+      "format": "json",
+      "description": "connection profiles, version 2 (ROAMGATE_CONNECTIONS_PATH; connections.json.legacy-cleared marks a cleared legacy copy)",
+      "status": "inventoried"
+    },
+    "data:conversation-leases.json": {
+      "kind": "data",
+      "used_in": ["server/src/conversation/lease.ts"],
+      "format": "json",
+      "description": "conversation mode's pane leases, version 1; a conversation lease with holder_gone_at is one whose pane holder went away and left its pane at the shell (a host restart): kept stopped, its holder typed into that shell again by the next start asked for; one whose sessions have no transcript is dropped once stopped for a day with nothing queued",
+      "status": "inventoried"
+    },
+    "data:conversation-continuity": {
+      "kind": "data",
+      "used_in": ["crates/roamgate-conversation/src/continuity/store.rs"],
+      "format": "dir",
+      "description": "conversation mode's work sessions, kept across agent switches: <id>.json (the session, its agents' native sessions and the switch in progress, version 1) and <id>.events.jsonl (its numbered events, appended); a work session no lease names is deleted at start",
+      "status": "inventoried"
+    },
+    "data:history": {
+      "kind": "data",
+      "used_in": [
+        "crates/roamgate-history/src/repo.rs",
+        "crates/roamgate-history/src/format.rs"
+      ],
+      "format": "dir",
+      "description": "the local history, a git repository (ROAMGATE_HISTORY_DIR, settings.json history.location): FORMAT (the layout's version, 2; a newer one is refused), README.md, JSON files key-sorted, and Markdown prose: a Work item's work/items/<id>.md and a review thread's reviews/<yyyy>/<review>/<thread>.md start with YAML front matter (--- lines) holding every field but the text, readable keys first (id, kind, project, title, state, ...; by and the dates last), multi-line texts as block scalars; then the item's description, or the thread's title line and each comment's text after a <!-- comment <id> --> line, the comments' fields listed under comments: in the front matter. A text holding such a line is kept in its own body key. A FORMAT 1 repo (one-line JSON headers, <!-- roamgate:<tag> {json} -->) is rewritten once, on the first pass, in one commit, history: YAML front matter",
+      "status": "inventoried"
+    },
+    "data:home-copy": {
+      "kind": "data",
+      "used_in": ["crates/roamgate/src/node/offline.rs"],
+      "format": "dir",
+      "description": "a node's copy of its home's reads: home-copy/<sha256 prefix>.json, {key, at, value}; 4 MB per read, 256 MB in all, the least recently written dropped first",
+      "status": "typed"
+    },
+    "data:idempotency.json": {
+      "kind": "data",
+      "used_in": ["crates/roamgate/src/idempotency.rs"],
+      "format": "json",
+      "description": "the results of browser calls sent with an idempotency_key: {version, keys: {<key>: {method, at, result}}}, 30 days, at most 2000 keys",
+      "status": "typed"
+    },
+    "data:limit-resume.json": {
+      "kind": "data",
+      "used_in": ["server/src/limit-resume/store.ts"],
+      "format": "json",
+      "description": "sessions paused on a usage limit, version 1",
+      "status": "inventoried"
+    },
+    "data:mr-cache/state.json": {
+      "kind": "data",
+      "used_in": ["server/src/mr-cache/cache.ts"],
+      "format": "json",
+      "description": "the forge cache (version, entries)",
+      "status": "inventoried"
+    },
+    "data:mr-reviews/agent.json": {
+      "kind": "data",
+      "used_in": ["server/src/mr-reviews/agent.ts"],
+      "format": "json",
+      "description": "the reviews agent's session",
+      "status": "inventoried"
+    },
+    "data:mr-reviews/efforts": {
+      "kind": "data",
+      "used_in": ["server/src/mr-reviews/module.ts"],
+      "format": "dir",
+      "description": "upstreaming efforts: <id>/ledger.json, derived.json, seen.json, history.jsonl",
+      "status": "inventoried"
+    },
+    "data:mr-reviews/state.json": {
+      "kind": "data",
+      "used_in": ["server/src/mr-reviews/store.ts"],
+      "format": "json",
+      "description": "the Reviews inbox state: order, pins, overrides, marks",
+      "status": "inventoried"
+    },
+    "data:notifications.json": {
+      "kind": "data",
+      "used_in": ["server/src/notifications/notification-feed.ts"],
+      "format": "json",
+      "description": "the notification feed: version 1, last id, events (ROAMGATE_NOTIFICATIONS_PATH)",
+      "status": "inventoried"
+    },
+    "data:outbox.json": {
+      "kind": "data",
+      "used_in": ["crates/roamgate/src/node/offline.rs"],
+      "format": "json",
+      "description": "a node's writes waiting for its home, in order: {version, seq, entries: [{id, seq, method, connection_id?, params, base, target?, work_item?, label, state, error?, force?, attempts, created_at, updated_at}]}",
+      "status": "typed"
+    },
+    "data:page.json": {
+      "kind": "data",
+      "used_in": ["crates/roamgate/src/node/page.rs"],
+      "format": "json",
+      "description": "a node page's own origin and address, for its home's link (node.page): {public_origin, listen}; written by roamgate node --listen with --public-origin, removed without",
+      "status": "typed"
+    },
+    "data:phone": {
+      "kind": "data",
+      "used_in": ["crates/roamgate/src/families/standalone/phone.rs"],
+      "format": "dir",
+      "description": "phone jobs: state.json (version 1, the devices that said hello with the packages install jobs put on each, and the jobs, finished ones kept a day), apks/<sha256>.apk and files/<job>.<png|jpg|txt>, deleted a day after their jobs",
+      "status": "typed"
+    },
+    "data:profiles": {
+      "kind": "data",
+      "used_in": ["server/src/config/server-config.ts"],
+      "format": "dir",
+      "description": "CPU profiles of --profile: cpu.json and summary.txt per capture",
+      "status": "inventoried"
+    },
+    "data:rendered-storage.json": {
+      "kind": "data",
+      "used_in": ["server/src/http/rendered-storage.ts"],
+      "format": "json",
+      "description": "localStorage of listed rendered sites",
+      "status": "inventoried"
+    },
+    "data:restart-resume.json": {
+      "kind": "data",
+      "used_in": ["crates/roamgate-connections/src/limit_resume/restart.rs"],
+      "format": "json",
+      "description": "the Claude panes as the restart resume last saw them (working or not, per connection and pane), version 1",
+      "status": "inventoried"
+    },
+    "data:reviews": {
+      "kind": "data",
+      "used_in": ["server/src/history/area.ts", "server/src/review/storage.ts"],
+      "format": "dir",
+      "description": "reviews.sqlite and review images (ROAMGATE_REVIEW_DIR)",
+      "status": "inventoried"
+    },
+    "data:runtime": {
+      "kind": "data",
+      "used_in": ["crates/roamgate/src/front.rs"],
+      "format": "dir",
+      "description": "the server's runtime directory (0700): the core channel's socket (wire/core-channel.md)",
+      "status": "inventoried"
+    },
+    "data:session-profiles.json": {
+      "kind": "data",
+      "used_in": ["server/src/profiles/profiles.ts"],
+      "format": "json",
+      "description": "agent profile chosen per session, version 1: its account (profile) and launch profile (launch)",
+      "status": "inventoried"
+    },
+    "data:session-secret-*.json": {
+      "kind": "data",
+      "used_in": ["server/src/config/session-secret.ts"],
+      "format": "json",
+      "description": "the same, per settings file when ROAMGATE_SETTINGS_PATH is set: session-secret-<sha256 of its resolved path>.json",
+      "status": "inventoried"
+    },
+    "data:session-secret-*.revoked.json": {
+      "kind": "data",
+      "used_in": ["server/src/config/session-secret.ts"],
+      "format": "json",
+      "description": "the same, per settings file when ROAMGATE_SETTINGS_PATH is set",
+      "status": "inventoried"
+    },
+    "data:session-secret.json": {
+      "kind": "data",
+      "used_in": ["server/src/config/session-secret.ts"],
+      "format": "json",
+      "description": "cookie signing material, rotated when the login credentials change",
+      "status": "inventoried"
+    },
+    "data:session-secret.revoked.json": {
+      "kind": "data",
+      "used_in": ["server/src/config/session-secret.ts"],
+      "format": "json",
+      "description": "cookies ended by a logout, version 1: {version, revoked: {<sha256 of the cookie>: <its expiry, epoch seconds>}}, an entry dropped once expired, 10000 at most; 0600",
+      "status": "inventoried"
+    },
+    "data:settings.json.task-inbox.sqlite": {
+      "kind": "data",
+      "used_in": ["crates/roamgate-notify/src/inbox.rs"],
+      "format": "sqlite",
+      "description": "Shared task inbox next to ROAMGATE_SETTINGS_PATH. Keeps up to 500 entries for 24 hours.",
+      "status": "inventoried"
+    },
+    "data:settings.json": {
+      "kind": "data",
+      "used_in": [
+        "server/src/config/gui-settings.ts",
+        "server/src/history/area.ts"
+      ],
+      "format": "json",
+      "description": "GUI and server settings (ROAMGATE_SETTINGS_PATH), with the node pages `roamgate setup node` set up (node_pages); single writer per process; settings.json.bak-launch-profiles, the file of before kept once an older default launch profile was split from the default account",
+      "status": "inventoried"
+    },
+    "data:trusted-folders.json": {
+      "kind": "data",
+      "used_in": ["crates/roamgate-trust/src/list.rs"],
+      "format": "json",
+      "description": "the folders the user trusted in any agent, shared between them, version 1: {version, hosts: {<connection id>: {folders: [{path, from (claude, codex, agy, pi or roamgate), added_at (epoch ms)}], removed: [<path still to untrust in that machine's agent stores>]}}}; written by the settings family's calls and the conversation family's agent starts in the core process, one change at a time, through a rename; 0600",
+      "status": "inventoried"
+    },
+    "data:voice": {
+      "kind": "data",
+      "used_in": ["server/src/voice/voice-models.ts"],
+      "format": "dir",
+      "description": "voice models and their downloads",
+      "status": "inventoried"
+    },
+    "data:voice-gst-registry.bin": {
+      "kind": "data",
+      "used_in": ["server/src/voice/voice-helper.ts"],
+      "format": "binary",
+      "description": "the voice helper's GStreamer registry cache",
+      "status": "inventoried"
+    },
+    "data:voice.json": {
+      "kind": "data",
+      "used_in": ["server/src/voice/voice-helper.ts"],
+      "format": "json",
+      "description": "voice configuration: models, tiers, choices",
+      "status": "inventoried"
+    },
+    "data:voices": {
+      "kind": "data",
+      "used_in": ["server/src/voice/voice-library.ts"],
+      "format": "dir",
+      "description": "the voice library: voices.json and samples",
+      "status": "inventoried"
+    },
+    "data:web-push.json": {
+      "kind": "data",
+      "used_in": ["server/src/notifications/web-push.ts"],
+      "format": "json",
+      "description": "Web Push VAPID keys and device registry (ROAMGATE_WEB_PUSH_PATH)",
+      "status": "inventoried"
+    },
+    "data:work": {
+      "kind": "data",
+      "used_in": [
+        "crates/roamgate-history/src/area.rs",
+        "crates/roamgate-work/src/db.rs",
+        "crates/roamgate-work/src/store.rs"
+      ],
+      "format": "dir",
+      "description": "the Work board: work.sqlite (its projects and items, a row each written per change), history.jsonl, and work.json.migrated-<date>, the work.json of before kept as a backup once moved in; mirror.json for the boards mirrored to GitHub issues; a share.json and share/ left by the removed board sharing are not read (ROAMGATE_WORK_DIR)",
+      "status": "inventoried"
+    },
+    "file:activity.sqlite": {
+      "kind": "file",
+      "used_in": ["server/src/activity/store.ts"],
+      "description": "the activity recorder's database (<data>/activity.sqlite)",
+      "status": "inventoried"
+    },
+    "file:agent-seen.json": {
+      "kind": "file",
+      "used_in": ["server/src/agent/agent-seen.ts"],
+      "description": "see data:agent-seen.json",
+      "status": "inventoried"
+    },
+    "file:agent.json": {
+      "kind": "file",
+      "used_in": ["server/src/mr-reviews/agent.ts"],
+      "description": "see data:mr-reviews/agent.json",
+      "status": "inventoried"
+    },
+    "file:archive.sqlite": {
+      "kind": "file",
+      "used_in": ["server/src/archive/store.ts"],
+      "status": "inventoried",
+      "description": "the session archive's bookkeeping (what each raw/ file holds, when each host synced), DB_VERSION 2; search is the text repo's"
+    },
+    "file:chat_history.jsonl": {
+      "kind": "file",
+      "used_in": ["server/src/agent/grok-session.ts"],
+      "description": "Grok's chat history, read",
+      "status": "inventoried"
+    },
+    "file:claude-mod-inbox.json": {
+      "kind": "file",
+      "used_in": ["server/src/index.ts"],
+      "description": "the Claude mod hub's inbox (<data>/claude-mod-inbox.json)",
+      "status": "inventoried"
+    },
+    "file:companion-memory.json": {
+      "kind": "file",
+      "used_in": ["server/src/history/files.ts"],
+      "schema": "../schemas/server.schema.json#/$defs/MemoryFile",
+      "description": "the voice companion's memory (<data>/companion-memory.json)",
+      "status": "inventoried"
+    },
+    "file:config.json": {
+      "kind": "file",
+      "used_in": [
+        "server/src/voice/voice-library.ts",
+        "server/src/voice/voice-stock.ts"
+      ],
+      "description": "a voice library voice's configuration",
+      "status": "inventoried"
+    },
+    "file:connections.json": {
+      "kind": "file",
+      "used_in": ["server/src/archive/hosts.ts"],
+      "description": "see data:connections.json; also read on archive hosts",
+      "status": "inventoried"
+    },
+    "file:conversation-leases.json": {
+      "kind": "file",
+      "used_in": ["server/src/conversation/lease.ts"],
+      "description": "see data:conversation-leases.json",
+      "status": "inventoried"
+    },
+    "file:conversation-suspended.json": {
+      "kind": "file",
+      "used_in": ["server/src/connections/runtime.ts"],
+      "description": "conversations stopped as shell jobs, version 1 (<data>)",
+      "status": "inventoried"
+    },
+    "file:cpu.json": {
+      "kind": "file",
+      "used_in": ["server/src/utils/cpu-profile.ts"],
+      "description": "a CPU profile capture",
+      "status": "inventoried"
+    },
+    "file:derived.json": {
+      "kind": "file",
+      "used_in": ["server/src/mr-reviews/efforts.ts"],
+      "description": "an effort's derived state",
+      "status": "inventoried"
+    },
+    "file:dev.herdr.herdr-gui.plist": {
+      "kind": "file",
+      "used_in": ["server/src/config/service-definitions.ts"],
+      "description": "the legacy launchd plist, migrated",
+      "status": "inventoried"
+    },
+    "file:execution.sqlite": {
+      "kind": "file",
+      "used_in": ["crates/roamgate-assistant/src/native/history.rs"],
+      "description": "Legacy conversation history, opened read-only for Ranger imports",
+      "status": "inventoried"
+    },
+    "file:herdr-gui.env": {
+      "kind": "file",
+      "used_in": ["server/src/config/service-definitions.ts"],
+      "description": "the legacy service env file, migrated",
+      "status": "inventoried"
+    },
+    "file:herdr-gui.service": {
+      "kind": "file",
+      "used_in": ["server/src/config/service-definitions.ts"],
+      "description": "the legacy systemd unit, migrated",
+      "status": "inventoried"
+    },
+    "file:history.jsonl": {
+      "kind": "file",
+      "used_in": [
+        "server/src/history/mr-reviews.ts",
+        "server/src/history/work.ts",
+        "server/src/mr-reviews/efforts.ts",
+        "server/src/work/store.ts"
+      ],
+      "description": "append-only change history of the Work board and of efforts",
+      "status": "inventoried"
+    },
+    "file:index.sqlite": {
+      "kind": "file",
+      "used_in": ["server/src/archive/store.ts"],
+      "status": "inventoried",
+      "description": "the archive's database before DB_VERSION 2 (with FTS5 tables): read as is, migrated into archive.sqlite by a writer, then deleted"
+    },
+    "file:ledger.json": {
+      "kind": "file",
+      "used_in": [
+        "server/src/history/mr-reviews.ts",
+        "server/src/mr-reviews/efforts.ts"
+      ],
+      "schema": "../schemas/server.schema.json#/$defs/LedgerFile",
+      "description": "an effort's ledger",
+      "status": "inventoried"
+    },
+    "file:limit-resume.json": {
+      "kind": "file",
+      "used_in": ["server/src/limit-resume/store.ts"],
+      "description": "see data:limit-resume.json",
+      "status": "inventoried"
+    },
+    "file:low-gpu.json": {
+      "kind": "file",
+      "used_in": [
+        "server/src/history/files.ts",
+        "server/src/voice/voice-low-gpu.ts"
+      ],
+      "schema": "../schemas/server.schema.json#/$defs/LowGpuFile",
+      "description": "the voice low-GPU profile",
+      "status": "inventoried"
+    },
+    "file:manifest.json": {
+      "kind": "file",
+      "used_in": ["server/src/archive/text-search.ts"],
+      "description": "the archive text repository's manifest",
+      "status": "inventoried"
+    },
+    "file:mirror.json": {
+      "kind": "file",
+      "used_in": ["crates/roamgate-work/src/mirror.rs"],
+      "description": "<work>/mirror.json: each project's GitHub mirror ({version: 1, projects: {<id>: {enabled, repo? (owner/name, set only from the user's page), lastSyncAt?, error?, stoppedAt?, retryAfter?, since?, issues: {<item>: {number, url, hash, closed?}}, threads: {<thread>: {item, comment?, hash?, from?, synced: [<comment id>]}}, posted: [<GitHub comment id>], incoming: {<GitHub comment id>: {item, thread, comment, author, hash}}, labels: [<name>]}}})",
+      "status": "inventoried"
+    },
+    "file:native.json": {
+      "kind": "file",
+      "used_in": ["crates/roamgate-assistant/src/native/history.rs"],
+      "description": "Private atomic Ranger turn checkpoint and model history",
+      "status": "inventoried"
+    },
+    "file:models.json": {
+      "kind": "file",
+      "used_in": ["crates/roamgate-assistant/src/native/models.rs"],
+      "description": "Ranger model and agent connections",
+      "status": "inventoried"
+    },
+    "file:move-hosts.json": {
+      "kind": "file",
+      "used_in": ["server/src/history/files.ts"],
+      "description": "settings history: host moves",
+      "status": "inventoried"
+    },
+    "file:notifications.json": {
+      "kind": "file",
+      "used_in": ["server/src/notifications/notification-feed.ts"],
+      "description": "see data:notifications.json",
+      "status": "inventoried"
+    },
+    "file:owner.pid": {
+      "kind": "file",
+      "used_in": [
+        "server/src/bridge/ssh-master.ts",
+        "server/src/connections/ssh-profile-runtime.ts"
+      ],
+      "status": "inventoried",
+      "description": "the pid of the process that owns an SSH master"
+    },
+    "file:rendered-storage.json": {
+      "kind": "file",
+      "used_in": ["server/src/http/rendered-storage.ts"],
+      "description": "see data:rendered-storage.json",
+      "status": "inventoried"
+    },
+    "file:reviews.sqlite": {
+      "kind": "file",
+      "used_in": ["server/src/cli/history.ts", "server/src/review/storage.ts"],
+      "description": "reviews database, user_version 1",
+      "status": "inventoried"
+    },
+    "file:roamgate-herdr.service": {
+      "kind": "file",
+      "used_in": ["server/src/herdr/service.ts"],
+      "description": "the systemd user unit of the local Herdr server",
+      "status": "inventoried"
+    },
+    "file:roamgate-pass.lock": {
+      "kind": "file",
+      "used_in": ["server/src/history/repo.ts"],
+      "status": "inventoried",
+      "description": "the history repo's pass lock, in its .git"
+    },
+    "file:roamgate-status.json": {
+      "kind": "file",
+      "used_in": ["server/src/history/repo.ts"],
+      "status": "inventoried",
+      "description": "the history repo's last pass status, in its .git"
+    },
+    "file:roamgate.env": {
+      "kind": "file",
+      "used_in": ["server/src/config/service-definitions.ts"],
+      "description": "the service's environment file",
+      "status": "inventoried"
+    },
+    "file:roamgate.service": {
+      "kind": "file",
+      "used_in": ["server/src/config/service-definitions.ts"],
+      "description": "the systemd user unit of the service",
+      "status": "inventoried"
+    },
+    "file:seen.json": {
+      "kind": "file",
+      "used_in": ["server/src/mr-reviews/efforts.ts"],
+      "description": "an effort's seen marks",
+      "status": "inventoried"
+    },
+    "file:session-profiles.json": {
+      "kind": "file",
+      "used_in": [
+        "server/src/history/files.ts",
+        "server/src/profiles/profiles.ts"
+      ],
+      "description": "see data:session-profiles.json",
+      "status": "inventoried"
+    },
+    "file:settings.json": {
+      "kind": "file",
+      "used_in": [
+        "server/src/cli/activity.ts",
+        "server/src/cli/archive.ts",
+        "server/src/cli/reviews.ts"
+      ],
+      "description": "see data:settings.json (the CLI resolves it on its own)",
+      "status": "inventoried"
+    },
+    "file:snapshot.db": {
+      "kind": "file",
+      "used_in": ["server/src/archive/sync.ts"],
+      "description": "the archive's sync snapshot",
+      "status": "inventoried"
+    },
+    "file:state.db": {
+      "kind": "file",
+      "used_in": ["server/src/connections/agent-tab-title.ts"],
+      "description": "Codex's state database, read for tab titles",
+      "status": "inventoried"
+    },
+    "file:state.json": {
+      "kind": "file",
+      "used_in": [
+        "server/src/assistant/service.ts",
+        "server/src/assistant/tasks.ts",
+        "server/src/mr-cache/cache.ts",
+        "server/src/mr-reviews/store.ts"
+      ],
+      "description": "Ranger's state, the forge cache, the Reviews state",
+      "status": "inventoried"
+    },
+    "file:summary.json": {
+      "kind": "file",
+      "used_in": ["server/src/agent/grok-session.ts"],
+      "description": "Grok's session summaries, read",
+      "status": "inventoried"
+    },
+    "file:summary.txt": {
+      "kind": "file",
+      "used_in": ["server/src/utils/cpu-profile.ts"],
+      "description": "a CPU profile's summary",
+      "status": "inventoried"
+    },
+    "file:tasks.sqlite": {
+      "kind": "file",
+      "used_in": ["server/src/assistant/task-storage.ts"],
+      "description": "Ranger's scheduled tasks, user_version 3",
+      "status": "inventoried"
+    },
+    "file:taste.json": {
+      "kind": "file",
+      "used_in": ["server/src/history/files.ts"],
+      "schema": "../schemas/server.schema.json#/$defs/TasteFile",
+      "description": "the voice companion's taste",
+      "status": "inventoried"
+    },
+    "file:voice-gst-registry.bin": {
+      "kind": "file",
+      "used_in": ["server/src/voice/voice-helper.ts"],
+      "description": "see data:voice-gst-registry.bin",
+      "status": "inventoried"
+    },
+    "file:voice-waiting-answers.json": {
+      "kind": "file",
+      "used_in": ["server/src/voice/voice-waiting.ts"],
+      "description": "voice answers waiting to be heard",
+      "status": "inventoried"
+    },
+    "file:voice.json": {
+      "kind": "file",
+      "used_in": [
+        "server/src/history/files.ts",
+        "server/src/voice/voice-helper.ts"
+      ],
+      "description": "see data:voice.json",
+      "status": "inventoried"
+    },
+    "file:voices.json": {
+      "kind": "file",
+      "used_in": ["server/src/voice/voice-library.ts"],
+      "description": "the voice library's index",
+      "status": "inventoried"
+    },
+    "file:web-push.json": {
+      "kind": "file",
+      "used_in": ["server/src/notifications/web-push.ts"],
+      "description": "see data:web-push.json",
+      "status": "inventoried"
+    },
+    "file:wire.jsonl": {
+      "kind": "file",
+      "used_in": ["server/src/agent/session-resolver.ts"],
+      "description": "Kimi's session wire log, read",
+      "status": "inventoried"
+    },
+    "file:work.json": {
+      "kind": "file",
+      "used_in": [
+        "crates/roamgate-history/src/work.rs",
+        "crates/roamgate-work/src/store.rs"
+      ],
+      "description": "the Work board's store before work.sqlite: moved in once on start (a file that does not parse, or a board in both, is refused and left as it is), then renamed work.json.migrated-<date>; read by the readers that do not own the board until then",
+      "status": "inventoried"
+    },
+    "file:work.sqlite": {
+      "kind": "file",
+      "used_in": [
+        "crates/roamgate-history/src/work.rs",
+        "crates/roamgate-work/src/db.rs"
+      ],
+      "description": "the Work board's database, user_version 1",
+      "status": "inventoried"
+    },
+    "sqlite:notifications/inbox:events": {
+      "kind": "sqlite",
+      "used_in": ["crates/roamgate-notify/src/inbox.rs"],
+      "sql": "sqlite/task-inbox.sql",
+      "description": "Task receipts with read state, connection identity and optional terminal targets.",
+      "status": "inventoried"
+    },
+    "sqlite:activity/store.ts:connection_gaps": {
+      "kind": "sqlite",
+      "used_in": ["server/src/activity/store.ts"],
+      "sql": "sqlite/activity.sql",
+      "description": "a table; its DDL and PRAGMAs in the sql file",
+      "status": "inventoried"
+    },
+    "sqlite:activity/store.ts:events": {
+      "kind": "sqlite",
+      "used_in": ["server/src/activity/store.ts"],
+      "sql": "sqlite/activity.sql",
+      "description": "a table; its DDL and PRAGMAs in the sql file",
+      "status": "inventoried"
+    },
+    "sqlite:activity/store.ts:recorder_sessions": {
+      "kind": "sqlite",
+      "used_in": ["server/src/activity/store.ts"],
+      "sql": "sqlite/activity.sql",
+      "description": "a table; its DDL and PRAGMAs in the sql file",
+      "status": "inventoried"
+    },
+    "sqlite:activity/store.ts:workspaces": {
+      "kind": "sqlite",
+      "used_in": ["server/src/activity/store.ts"],
+      "sql": "sqlite/activity.sql",
+      "description": "a table; its DDL and PRAGMAs in the sql file",
+      "status": "inventoried"
+    },
+    "sqlite:archive/store.ts:files": {
+      "kind": "sqlite",
+      "used_in": ["server/src/archive/store.ts"],
+      "sql": "sqlite/archive-index.sql",
+      "description": "a table; its DDL and PRAGMAs in the sql file",
+      "status": "inventoried"
+    },
+    "sqlite:archive/store.ts:meta": {
+      "kind": "sqlite",
+      "used_in": ["server/src/archive/store.ts"],
+      "sql": "sqlite/archive-index.sql",
+      "description": "a table; its DDL and PRAGMAs in the sql file",
+      "status": "inventoried"
+    },
+    "sqlite:assistant/task-storage.ts:proposals": {
+      "kind": "sqlite",
+      "used_in": ["server/src/assistant/task-storage.ts"],
+      "sql": "sqlite/tasks.sql",
+      "description": "a table; its DDL and PRAGMAs in the sql file",
+      "status": "inventoried"
+    },
+    "sqlite:assistant/task-storage.ts:requests": {
+      "kind": "sqlite",
+      "used_in": ["server/src/assistant/task-storage.ts"],
+      "sql": "sqlite/tasks.sql",
+      "description": "a table; its DDL and PRAGMAs in the sql file",
+      "status": "inventoried"
+    },
+    "sqlite:assistant/task-storage.ts:run_notices": {
+      "kind": "sqlite",
+      "used_in": ["server/src/assistant/task-storage.ts"],
+      "sql": "sqlite/tasks.sql",
+      "description": "a table; its DDL and PRAGMAs in the sql file",
+      "status": "inventoried"
+    },
+    "sqlite:assistant/task-storage.ts:runs": {
+      "kind": "sqlite",
+      "used_in": ["server/src/assistant/task-storage.ts"],
+      "sql": "sqlite/tasks.sql",
+      "description": "a table; its DDL and PRAGMAs in the sql file",
+      "status": "inventoried"
+    },
+    "sqlite:assistant/task-storage.ts:tasks": {
+      "kind": "sqlite",
+      "used_in": ["server/src/assistant/task-storage.ts"],
+      "sql": "sqlite/tasks.sql",
+      "description": "a table; its DDL and PRAGMAs in the sql file",
+      "status": "inventoried"
+    },
+    "sqlite:review/storage.ts:sessions": {
+      "kind": "sqlite",
+      "used_in": ["server/src/review/storage.ts"],
+      "sql": "sqlite/reviews.sql",
+      "description": "a table; its DDL and PRAGMAs in the sql file",
+      "status": "inventoried"
+    },
+    "sqlite:review/storage.ts:threads": {
+      "kind": "sqlite",
+      "used_in": ["server/src/review/storage.ts"],
+      "sql": "sqlite/reviews.sql",
+      "description": "a table; its DDL and PRAGMAs in the sql file",
+      "status": "inventoried"
+    },
+    "sqlite:work/db.rs:items": {
+      "kind": "sqlite",
+      "used_in": ["crates/roamgate-work/src/db.rs"],
+      "sql": "sqlite/work.sql",
+      "description": "the Work board's items, one row each (the item as JSON, without its rank), in the board's order (seq); rank: its place in the user's order (added in place, user_version kept at 1)",
+      "status": "inventoried"
+    },
+    "sqlite:work/db.rs:meta": {
+      "kind": "sqlite",
+      "used_in": ["crates/roamgate-work/src/db.rs"],
+      "sql": "sqlite/work.sql",
+      "description": "where the board came from: migrated (the day work.json was moved in), migrated_sha256, migrated_projects, migrated_items",
+      "status": "inventoried"
+    },
+    "sqlite:work/db.rs:projects": {
+      "kind": "sqlite",
+      "used_in": ["crates/roamgate-work/src/db.rs"],
+      "sql": "sqlite/work.sql",
+      "description": "the Work board's projects, one row each (the project as JSON)",
+      "status": "inventoried"
+    }
+  }
+}

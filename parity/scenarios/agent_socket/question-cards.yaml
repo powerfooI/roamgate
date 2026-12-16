@@ -1,0 +1,131 @@
+name: an agent asks with a question card and the user's tap reaches it as their reply
+family: review
+description: >
+  The agent starts a thread whose comment carries a question card (ask
+  and answers, one per line, checked as a work item's). The user's tap
+  on an answer is their reply in the thread: the agent's watch wakes with
+  it. Too many answers, or answers with no ask, are refused.
+# On Windows the server leaves comments to the review client (typed in
+# the pane there), never its agent socket.
+platforms: [linux, macos]
+server:
+  herdr:
+    workspaces: [{ workspace_id: w1, label: repo }]
+    panes:
+      [
+        {
+          pane_id: "w1:p1",
+          workspace_id: w1,
+          cwd: "${ROOT}/repo",
+          agent: claude,
+        },
+      ]
+steps:
+  - sh: |
+      export GIT_AUTHOR_DATE=2025-12-31T12:00:00Z GIT_COMMITTER_DATE=2025-12-31T12:00:00Z
+      git init -q repo && cd repo
+      printf 'one\ntwo\n' > f.txt && git add f.txt && git commit -qm init
+      git checkout -qb feature && printf 'one\nTWO\n' > f.txt && git commit -qam change
+  - login: {}
+  - connect: {}
+  - agent: open
+    body:
+      {
+        cwd: "${ROOT}/repo",
+        agent: Claude,
+        pane: "w1:p1",
+        workspace: w1,
+        range: main..feature,
+      }
+    expect: { status: 200 }
+    save: { session: /json/session/id }
+  - agent: add
+    body:
+      {
+        cwd: "${ROOT}/repo",
+        agent: Claude,
+        session: "${session}",
+        file: f.txt,
+        line: "2",
+        text: Two ways to do it.,
+        ask: Which one?,
+        answers: "Drop the check\nKeep it per call\ndrop the check",
+      }
+    expect:
+      status: 200
+      json:
+        comments:
+          [
+            {
+              author: Claude,
+              text: Two ways to do it.,
+              ask: Which one?,
+              answers: [Drop the check, Keep it per call],
+            },
+          ]
+    save: { thread: /json/id }
+  - expect_push: review
+  - agent: add
+    body:
+      {
+        cwd: "${ROOT}/repo",
+        agent: Claude,
+        session: "${session}",
+        text: x,
+        ask: Which?,
+        answers: "1\n2\n3\n4\n5\n6\n7",
+      }
+    expect: { status: 400, json: { error: "{{contains:at most 6 answers}}" } }
+  - agent: add
+    body:
+      {
+        cwd: "${ROOT}/repo",
+        agent: Claude,
+        session: "${session}",
+        text: x,
+        answers: "A",
+      }
+    expect: { status: 400, json: { error: "{{contains:answers need an ask}}" } }
+  - agent: watch
+    no_wait: watch
+    body:
+      {
+        cwd: "${ROOT}/repo",
+        agent: Claude,
+        session: "${session}",
+        timeout: "600",
+        mode: unanswered,
+      }
+  # The tap: the answer as the user's reply in the thread.
+  - call: review.reply
+    params:
+      {
+        session_id: "${session}",
+        comment_id: "${thread}",
+        text: Keep it per call,
+      }
+    reply:
+      {
+        id: "${thread}",
+        comments:
+          [
+            { ask: Which one?, answers: [Drop the check, Keep it per call] },
+            { author: you, body: Keep it per call },
+          ],
+      }
+  - await_http: watch
+    expect:
+      status: 200
+      json:
+        outcome: unanswered
+        threads:
+          [
+            {
+              id: "${thread}",
+              comments:
+                [
+                  { author: Claude, ask: Which one? },
+                  { text: Keep it per call },
+                ],
+            },
+          ]

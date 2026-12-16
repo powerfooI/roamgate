@@ -1,0 +1,29 @@
+{
+  "method": "agent_chat.interrupt",
+  "family": "agent_chat",
+  "scope": "connection",
+  "handler": "server/src/conversation/rpc.ts",
+  "params": {
+    "type": "object",
+    "required": ["pane_id"],
+    "properties": {
+      "pane_id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      }
+    },
+    "additionalProperties": false
+  },
+  "reply": {
+    "type": "object",
+    "properties": {
+      "interrupted": {
+        "type": "boolean"
+      }
+    },
+    "required": ["interrupted"],
+    "additionalProperties": false
+  },
+  "status": "typed"
+}

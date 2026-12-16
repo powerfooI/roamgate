@@ -1,4 +1,5 @@
 .agent-history-composer {
+  position: relative;
   flex: 0 0 auto;
   display: grid;
   gap: 8px;
@@ -27,8 +28,8 @@
 }
 
 .agent-history-composer-send,
-.agent-history-composer-attach,
-.agent-history-composer-escape {
+.agent-history-composer-escape,
+.agent-history-composer-voice {
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
@@ -38,10 +39,68 @@
   font-size: 11px;
 }
 
-.agent-history-composer-attach,
-.agent-history-composer-escape {
+.agent-history-composer-escape,
+.agent-history-composer-voice {
   min-width: 36px;
   padding: 0;
+}
+
+.agent-history-composer-voice.is-unavailable {
+  opacity: 0.45;
+}
+
+/* Attach: one button on the box, first of its buttons, and over it a
+   small menu (Take photo, Photos, Files), opening toward the box. */
+.agent-history-composer-attach-menu {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+}
+
+.agent-history-composer-attach {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+.agent-history-composer-attach-options {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  right: 0;
+  z-index: 6;
+  display: grid;
+  min-width: 160px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 35%);
+}
+
+.agent-history-composer-attach-options button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+}
+
+.agent-history-composer-attach-options button:hover,
+.agent-history-composer-attach-options button:focus-visible {
+  background: color-mix(in srgb, var(--text-strong) 10%, transparent);
+}
+
+/* Files dragged over the box. */
+.agent-history-composer.is-dropping {
+  outline: 2px dashed var(--accent);
+  outline-offset: -4px;
 }
 
 .agent-history-composer-escape {
@@ -105,6 +164,23 @@
   font-size: 11px;
 }
 
+.agent-history-composer-attachments > span.is-file {
+  max-width: 220px;
+  padding-left: 8px;
+  color: var(--text);
+}
+
+.agent-history-composer-attachments > span.is-file > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-history-composer-attachments > span.is-file > svg {
+  flex: none;
+  color: var(--muted);
+}
+
 .agent-history-composer-attachments img {
   width: 40px;
   height: 40px;
@@ -126,6 +202,112 @@
 }
 
 /* A /command being typed: the matching commands above the box. */
+/* Said to someone else, by the cleaner's reading: greyed, sent on a tap. */
+/*
+ * The voice router or Ranger speaking, not the agent: its own colors, over
+ * the end of the chat rather than in it.
+ */
+.agent-history-composer-router {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 10px;
+  right: 10px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 35%);
+  padding: 6px 4px 6px 10px;
+  border: 1px solid var(--accent);
+  border-left-width: 3px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+}
+
+/* On a phone the box shares its row with the app's buttons: span the screen. */
+@media (max-width: 700px) {
+  .agent-history-composer-router {
+    right: auto;
+    width: calc(100vw - 32px);
+  }
+}
+
+.agent-history-composer-router > svg {
+  flex: none;
+  color: var(--accent);
+}
+
+/* One line: the full answer is read aloud, and Open shows where it is. */
+.agent-history-composer-router p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-history-composer-router button.agent-history-composer-router-open {
+  width: auto;
+  padding: 0 10px;
+  border: 1px solid var(--accent);
+  color: var(--accent);
+}
+
+.agent-history-composer-router strong {
+  color: var(--accent);
+}
+
+.agent-history-composer-router button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+}
+
+.agent-history-composer-held {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.agent-history-composer-held li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 4px 4px 10px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  color: var(--muted);
+  opacity: 0.75;
+}
+
+.agent-history-composer-held span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.agent-history-composer-held button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+}
+
 .agent-history-composer-commands {
   display: flex;
   flex-direction: column;
@@ -219,6 +401,298 @@
 
 .agent-history-composer-editor .cm-placeholder {
   color: var(--muted);
+}
+
+/* The box and the microphone on it, at its right edge; the text keeps
+   clear of the buttons. */
+.agent-history-composer-field {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.agent-history-composer-field > :is(textarea, .agent-history-composer-editor) {
+  flex: 1 1 auto;
+}
+
+/* The buttons on the box (Attach, the @ of Ranger's mention picker, the
+   call, the microphone), 30px each: Attach in --composer-attach (a phone
+   too narrow for it at rest sets it to 0), the others counted in
+   --composer-inline-buttons. */
+.agent-history-composer-field.has-attach {
+  --composer-attach: 1;
+}
+
+.agent-history-composer-field:is(
+    .has-attach,
+    .has-mention,
+    .has-voice,
+    .has-call
+  )
+  :is(textarea, .cm-content) {
+  padding-right: calc(
+    (var(--composer-inline-buttons, 1) + var(--composer-attach, 0)) *
+    30px +
+    6px
+  );
+}
+
+/* A predicted next message: grey text in the empty box, Tab takes it. */
+.agent-history-composer-field.has-next-prompt :is(textarea, .cm-content) {
+  padding-right: calc(
+    (var(--composer-inline-buttons, 0) + var(--composer-attach, 0)) *
+    30px +
+    44px
+  );
+}
+
+.agent-history-composer-next-key {
+  align-self: center;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 16px;
+  pointer-events: none;
+}
+
+/* On a phone: a chip above the box that fills it. */
+.agent-history-composer-next {
+  display: flex;
+  min-width: 0;
+}
+
+.agent-history-composer-next button {
+  max-width: 100%;
+  overflow: hidden;
+  padding: 4px 10px;
+  border: 1px dashed var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-history-composer-inline {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  display: flex;
+  gap: 2px;
+}
+
+.agent-history-composer-inline
+  :is(
+    .agent-history-composer-voice,
+    .agent-history-composer-mute,
+    .agent-history-composer-attach
+  ) {
+  min-width: 28px;
+  height: 28px;
+  border-color: transparent;
+  background: transparent;
+}
+
+.agent-history-composer-inline .agent-history-composer-dictate.is-listening {
+  border-color: var(--accent);
+}
+
+/* Stop, beside Send: small, there while the agent works. */
+.agent-history-composer-stop {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-bottom: 6px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--danger-text) 45%, var(--border));
+  border-radius: 6px;
+  color: var(--danger-text);
+}
+
+/*
+ * A narrow box (Ranger docked on the side, a small pane): the message box
+ * takes a few lines of height and keeps Stop, Queue and Send beside it
+ * while it has 200px; below that it takes its own line and they (and Esc)
+ * make a toolbar under it. The box is measured, not the screen: the
+ * same panel is wide when maximised. A phone's bottom bar docks the box
+ * with its own layout (`.is-mobile`).
+ */
+.agent-history-composer {
+  container: agent-composer / inline-size;
+}
+
+@container agent-composer (max-width: 719px) {
+  .agent-history-composer:not(.is-mobile) .agent-history-composer-row {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
+  .agent-history-composer:not(.is-mobile)
+    .agent-history-composer-row
+    > .agent-history-composer-field {
+    order: -1;
+    flex: 1 1 200px;
+  }
+
+  .agent-history-composer:not(.is-mobile)
+    .agent-history-composer-row
+    > textarea {
+    order: -1;
+    flex: 1 1 200px;
+  }
+
+  .agent-history-composer:not(.is-mobile)
+    .agent-history-composer-field
+    textarea {
+    min-height: 52px;
+  }
+
+  .agent-history-composer:not(.is-mobile)
+    .agent-history-composer-editor
+    .cm-editor {
+    min-height: 52px;
+  }
+
+  .agent-history-composer:not(.is-mobile)
+    .agent-history-composer-editor
+    .cm-content {
+    min-height: 38px;
+  }
+
+  /* The right group (Stop, Queue, Send) sits at the toolbar's end. */
+  .agent-history-composer:not(.is-mobile) .agent-history-composer-stop,
+  .agent-history-composer:not(.is-mobile) .agent-history-composer-queue,
+  .agent-history-composer:not(.is-mobile) .agent-history-composer-send {
+    margin-left: auto;
+  }
+
+  .agent-history-composer:not(.is-mobile)
+    :is(.agent-history-composer-stop, .agent-history-composer-queue)
+    + :is(.agent-history-composer-queue, .agent-history-composer-send) {
+    margin-left: 0;
+  }
+
+  .agent-history-composer:not(.is-mobile) .agent-history-composer-stop {
+    margin-bottom: 6px;
+  }
+}
+
+/* Too narrow for words: the icons say it, and the buttons have titles. */
+@container agent-composer (max-width: 339px) {
+  .agent-history-composer:not(.is-mobile)
+    .agent-history-composer-queue
+    .agent-history-composer-label {
+    display: none;
+  }
+
+  .agent-history-composer:not(.is-mobile) .agent-history-composer-queue {
+    min-width: 36px;
+    padding: 0;
+  }
+}
+
+@container agent-composer (max-width: 259px) {
+  .agent-history-composer:not(.is-mobile)
+    .agent-history-composer-send
+    .agent-history-composer-label {
+    display: none;
+  }
+
+  .agent-history-composer:not(.is-mobile) .agent-history-composer-send {
+    min-width: 36px;
+    padding: 0;
+  }
+}
+
+/*
+ * Shell mode: the box starts with `!` (Claude Code's bash mode). Its own
+ * colour on the box, the `!` and Run, a monospace font, and where it runs
+ * above the box.
+ */
+.agent-history-composer-shell {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  color: var(--bash-mode);
+  font-size: 11px;
+  line-height: 1.3;
+}
+
+/* Out of shell mode: nothing shown, still there to announce the next. */
+.agent-history-composer-shell:empty {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.agent-history-composer-shell-where {
+  min-width: 0;
+  color: var(--text);
+}
+
+.agent-history-composer-shell-where code {
+  padding: 0;
+  background: none;
+  color: var(--text-strong);
+  font-family: var(
+    --mono-font,
+    ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Consolas,
+    monospace
+  );
+}
+
+.agent-history-composer-shell-hint {
+  margin-left: auto;
+  color: var(--muted);
+}
+
+.agent-history-composer.is-shell
+  :is(
+    .agent-history-composer-row > textarea,
+    .agent-history-composer-field textarea
+  ),
+.agent-history-composer.is-shell .agent-history-composer-editor .cm-editor {
+  border-color: var(--bash-mode);
+  box-shadow: 0 0 0 1px var(--bash-mode);
+}
+
+.agent-history-composer.is-shell textarea,
+.agent-history-composer.is-shell .agent-history-composer-editor .cm-scroller {
+  font-family: var(
+    --mono-font,
+    ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Consolas,
+    monospace
+  );
+}
+
+.agent-history-composer.is-shell .cm-shell-bang {
+  color: var(--bash-mode);
+  font-weight: 700;
+}
+
+.agent-history-composer.is-shell .agent-history-composer-send:not(:disabled) {
+  border-color: var(--bash-mode);
+  background: var(--bash-mode);
+  color: var(--terminal-bg);
+  font-weight: 600;
 }
 
 /* Uploaded while the others still go up: not in the box yet. */

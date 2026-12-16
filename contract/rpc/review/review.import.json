@@ -1,0 +1,32 @@
+{
+  "method": "review.import",
+  "family": "review",
+  "scope": "connection",
+  "handler": "server/src/review/rpc.ts",
+  "params": {
+    "type": "object",
+    "properties": {
+      "snapshot": {
+        "type": "object"
+      }
+    },
+    "required": ["snapshot"],
+    "additionalProperties": false
+  },
+  "reply": {
+    "$ref": "../../schemas/shared/review.schema.json#/$defs/ReviewSnapshot"
+  },
+  "status": "typed",
+  "error": {
+    "type": "object",
+    "required": ["message"],
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "code": {
+        "type": "string"
+      }
+    }
+  }
+}

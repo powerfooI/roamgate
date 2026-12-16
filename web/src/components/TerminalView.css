@@ -14,7 +14,12 @@
 
 .terminal-view:has(.xterm-helper-textarea:focus),
 .terminal-shell:has(.terminal-composer-input:focus) .terminal-view,
+.terminal-shell:has(.terminal-composer-vim:focus-within) .terminal-view,
 .app:has(.mobile-bottom-bar .terminal-composer-input:focus)
+  :is(.pane-layout-cell.is-active, .workspace-terminal-surface)
+  > .terminal-shell
+  .terminal-view,
+.app:has(.mobile-bottom-bar .terminal-composer-vim:focus-within)
   :is(.pane-layout-cell.is-active, .workspace-terminal-surface)
   > .terminal-shell
   .terminal-view {
@@ -144,6 +149,19 @@
   background: var(--accent-soft);
 }
 
+/* A Claude terminal's switch to conversation mode: worded, not an icon. */
+.terminal-pane-action.is-labelled {
+  gap: 5px;
+  width: auto;
+  padding: 0 8px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.terminal-pane-action.is-labelled:disabled {
+  opacity: 0.5;
+}
+
 .terminal-pane-action.is-danger:hover:not(:disabled) {
   background: var(--danger-soft);
   color: var(--danger-text);
@@ -176,7 +194,9 @@
 /* Keep mobile styling in sync with the saved layout and URL override. */
 :where(html[data-layout="mobile"]) {
   .keyboard-open .terminal-mobile-side-shortcuts,
-  .app:has(.terminal-composer-input:focus) .terminal-mobile-side-shortcuts {
+  .app:has(.terminal-composer-input:focus) .terminal-mobile-side-shortcuts,
+  .app:has(.terminal-composer-vim:focus-within)
+    .terminal-mobile-side-shortcuts {
     visibility: hidden;
     opacity: 0;
     pointer-events: none;
@@ -417,6 +437,24 @@
     display: none;
   }
 
+  .terminal-mobile-profile {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    z-index: 4;
+  }
+
+  .terminal-mobile-profile .terminal-pane-action {
+    width: auto;
+    min-width: 40px;
+    height: 40px;
+    padding: 0 8px;
+    border: 1px solid var(--border-soft);
+    background: var(--shell-panel);
+    box-shadow: var(--shadow-lg);
+    opacity: 1;
+  }
+
   .terminal-view .xterm {
     padding: 5px 0 calc(6px + env(safe-area-inset-bottom, 0px)) 6px;
   }
@@ -621,4 +659,114 @@
 
 .terminal-main.is-chat > :not(.terminal-chat-layer) {
   visibility: hidden;
+}
+
+.terminal-pane-action.is-active {
+  color: var(--accent);
+}
+
+/* Conversation mode holds the session: the terminal shows this instead of
+   its Claude, which is not running there. */
+.terminal-conversation-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: var(--shell-panel);
+}
+
+.terminal-conversation-notice {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 420px;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.terminal-conversation-notice p {
+  margin: 0;
+  color: var(--muted);
+}
+
+/* Over a terminal-mode Claude's terminal: its switch waiting or refused,
+   or messages waiting for conversation mode. Never covers the terminal. */
+.terminal-mode-strip {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 24px);
+  padding: 5px 6px 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--shell-panel);
+  box-shadow: var(--shadow-lg);
+  font-size: 12px;
+  line-height: 1.35;
+  transform: translateX(-50%);
+}
+
+.terminal-mode-strip > svg {
+  flex: 0 0 auto;
+  color: var(--muted);
+}
+
+.terminal-mode-strip > span {
+  min-width: 0;
+}
+
+.terminal-mode-strip button {
+  flex: 0 0 auto;
+  padding: 3px 8px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.terminal-mode-strip-close {
+  display: inline-flex;
+  align-items: center;
+}
+
+.terminal-conversation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+}
+
+/* An agent conversation stopped as a job of the pane's shell (Ctrl+Z):
+   at the top, clear of the shell's prompt where fg is typed. */
+.terminal-suspended-strip {
+  top: 10px;
+  right: 12px;
+  bottom: auto;
+  left: 12px;
+  width: fit-content;
+  max-width: none;
+  margin: 0 auto;
+  transform: none;
+}
+
+.terminal-suspended-strip kbd {
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-family: var(--font-mono, monospace);
+}
+
+@media (max-width: 700px) {
+  /* Clear of the phone's keyboard button at the terminal's top right. */
+  .terminal-suspended-strip {
+    right: 64px;
+  }
 }

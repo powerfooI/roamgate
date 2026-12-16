@@ -18,6 +18,10 @@
   --accent-soft: rgba(122, 162, 247, 0.18);
   --accent-hover: rgba(122, 162, 247, 0.28);
   --accent-active: rgba(122, 162, 247, 0.45);
+  /* Words written and read in the review (comments, their editor): the
+     classic review's sans, never the diff's code font around them. */
+  --sans-font:
+    -apple-system, BlinkMacSystemFont, "Inter", system-ui, sans-serif;
   --shell-bg: var(--bg);
   --shell-panel: var(--panel);
   --shell-topbar: var(--topbar);
@@ -42,6 +46,9 @@
   --red: #ff6b6b;
   --yellow: #f0c453;
   --blue: #7aa2f7;
+  /* An agent idle with side tasks still running. */
+  --background-work: #2ac3de;
+  --background-work-text: #a8ecf7;
   --danger-border: #5a2b2b;
   --danger-text: #ffb3b3;
   --danger-soft: rgba(255, 107, 107, 0.14);
@@ -50,6 +57,8 @@
   --success-text: #9ce9b6;
   --warning-text: #ffe0a3;
   --info-text: #c2d8ff;
+  /* Shell lines (`!` in an agent's chat), pink as Claude Code's bash mode. */
+  --bash-mode: #f471b5;
   --diff-bg: #0b0d12;
   --diff-line-bg: #0f1219;
   --diff-text: #d6d9e2;
@@ -76,6 +85,29 @@
   --shadow-modal: 0 18px 48px rgba(0, 0, 0, 0.5);
   --shadow-tooltip: 0 10px 28px rgba(0, 0, 0, 0.38);
   --modal-backdrop: rgba(0, 0, 0, 0.56);
+  /* The reading column: a chat's messages, and a rendered Markdown file,
+     centred in it however wide the view. */
+  --reading-column-width: 820px;
+  /* The interface's text, which the diff views give back to their parts
+     after measuring their code column in the diff's font. */
+  --ui-font:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial,
+    sans-serif;
+  --ui-font-size: 15px;
+  /* The diff's code font (Pierre draws with it) and its reading column:
+     each side of a split diff, or a unified one, is that many columns of
+     code wide at most, plus its gutter (line numbers, markers), centred in
+     the view. Measured in the code font's ch, so it follows its size.
+     A split diff's two sides are 100 columns each (rustfmt's width): at
+     120 the pair was 258ch, about 2010px, and on a 2560px screen at 125%
+     (2048px) it filled the view edge to edge, not centred at all. */
+  --diff-code-font:
+    "SF Mono", Monaco, Consolas, "Ubuntu Mono", "Liberation Mono",
+    "Courier New", monospace;
+  --diff-code-font-size: 13px;
+  --diff-split-columns: 100;
+  --diff-unified-columns: 140;
+  --diff-gutter-columns: 9;
 }
 
 /* The black background option: the dark theme on pure black with neutral
@@ -139,6 +171,8 @@
   --red: #d03b3b;
   --yellow: #a36f00;
   --blue: #2e7de9;
+  --background-work: #007c99;
+  --background-work-text: #005a70;
   --danger-border: #d8a2a2;
   --danger-text: #852020;
   --danger-soft: rgba(208, 59, 59, 0.11);
@@ -147,6 +181,7 @@
   --success-text: #11552a;
   --warning-text: #654800;
   --info-text: #12417f;
+  --bash-mode: #b72f6c;
   --diff-bg: #f7f8fb;
   --diff-line-bg: #ffffff;
   --diff-text: #24304f;

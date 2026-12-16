@@ -1,0 +1,42 @@
+{
+  "method": "bridge.mr_reviews.links",
+  "family": "bridge.mr_reviews",
+  "scope": "bridge",
+  "handler": "server/src/mr-reviews/module.ts",
+  "params": {
+    "type": "object",
+    "properties": {
+      "keys": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "reply": {
+    "type": "object",
+    "required": ["links"],
+    "properties": {
+      "links": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "array"
+        }
+      }
+    }
+  },
+  "status": "typed",
+  "error": {
+    "type": "object",
+    "required": ["message"],
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "code": {
+        "type": "string"
+      }
+    }
+  }
+}

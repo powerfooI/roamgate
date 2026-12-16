@@ -1,0 +1,20 @@
+{
+  "method": "bridge.mr_reviews.settings.update",
+  "family": "bridge.mr_reviews",
+  "scope": "bridge",
+  "handler": "server/src/mr-reviews/rpc.ts",
+  "params": {
+    "type": "object",
+    "required": ["settings"],
+    "properties": {
+      "settings": {
+        "type": "object"
+      }
+    },
+    "additionalProperties": false
+  },
+  "reply": {
+    "$ref": "../../schemas/shared/mrReviews.schema.json#/$defs/MrReviewsSettings"
+  },
+  "status": "typed"
+}

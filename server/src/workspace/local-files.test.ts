@@ -8,6 +8,7 @@ import {
   listLocalFiles,
   readLocalFile,
   resolveLocalFilePaths,
+  statLocalFile,
   uploadLocalFile,
 } from "./local-files";
 
@@ -61,6 +62,24 @@ describe("local workspace file operations", () => {
       } finally {
         await rm(outside, { force: true });
       }
+    });
+  });
+
+  test("a file that is not there is said plainly, not as the system's ENOENT", async () => {
+    await withTempDir(async (root) => {
+      // Another repository's file, its checkout gone: by its absolute path.
+      const elsewhere = join(root, "..", `gone-${Date.now()}`, "rfcs", "a.md");
+      const absolute = await readLocalFile(root, elsewhere).catch(
+        (error: Error) => error.message,
+      );
+      expect(absolute).toBe(
+        `${elsewhere} was not found: no such file on this host (or its repository is not checked out at this path).`,
+      );
+      expect(absolute).not.toContain("ENOENT");
+      const relative = await readLocalFile(root, "rfcs/a.md").catch(
+        (error: Error) => error.message,
+      );
+      expect(relative).toMatch(/^rfcs\/a\.md is not in this checkout \(/);
     });
   });
 
@@ -149,5 +168,20 @@ describe("local workspace file operations", () => {
         uploadLocalFile(root, "..", "x", Buffer.from("")),
       ).rejects.toThrow("file explorer path escaped the workspace checkout");
     });
+  });
+});
+
+test("a file's stat gives what its read gave, and stays in the checkout", async () => {
+  await withTempDir(async (root) => {
+    await writeFile(join(root, "notes.md"), "# Notes\n");
+    const read = await readLocalFile(root, "notes.md");
+    expect(await statLocalFile(root, "notes.md")).toEqual({
+      type: "file",
+      size: read.size,
+      mtime_ms: read.mtime_ms,
+    });
+    await writeFile(join(root, "notes.md"), "# Notes, longer now\n");
+    expect((await statLocalFile(root, "notes.md")).size).not.toBe(read.size);
+    await expect(statLocalFile(root, "../outside.md")).rejects.toThrow();
   });
 });

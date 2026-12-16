@@ -16,7 +16,9 @@ import {
   noticeAutoDismissDelay,
   numberedCreatedTabRename,
   parseHerdrTaskNotification,
+  parseTaskNotificationPreferences,
   reconcileConnectionCatalogSessions,
+  serializeTaskNotificationPreferences,
   stabilizeRefreshPatch,
   type ServerSessionState,
   type State,
@@ -32,6 +34,13 @@ import {
 import { setShowAllConnections } from "./showAllConnections";
 import type { GitStatusSummary, Pane, Tab } from "./types";
 import { __resetTabPinsForTests, setTabPinned } from "./tabPins";
+import {
+  __resetOverlayTabsForTests,
+  overlayTabIdFor,
+  overlayWasShown,
+  rememberOverlayShown,
+  setOverlayTab,
+} from "./overlayTabs";
 import {
   activateTerminalComposerDraftScope,
   readTerminalComposerDraft,
@@ -370,6 +379,51 @@ describe("automatic update check preference", () => {
   });
 });
 
+describe("task notification preferences", () => {
+  test("finished work is off by default and on a stored object from before the choice", () => {
+    const needsYou = { completed: false, blocked: true };
+    expect(parseTaskNotificationPreferences(null)).toEqual(needsYou);
+    expect(parseTaskNotificationPreferences("not json")).toEqual(needsYou);
+    // Saved whole by another toggle before completedChosen existed.
+    expect(
+      parseTaskNotificationPreferences(
+        JSON.stringify({ completed: true, blocked: true }),
+      ),
+    ).toEqual(needsYou);
+    expect(
+      parseTaskNotificationPreferences(
+        JSON.stringify({
+          completed: true,
+          blocked: false,
+          quietWithAndroidApp: true,
+        }),
+      ),
+    ).toEqual({ completed: false, blocked: false, quietWithAndroidApp: true });
+  });
+
+  test("finished work the user turned on stays on", () => {
+    const saved = serializeTaskNotificationPreferences(
+      { completed: true, blocked: true },
+      true,
+    );
+    expect(JSON.parse(saved)).toEqual({
+      completed: true,
+      blocked: true,
+      completedChosen: true,
+    });
+    expect(parseTaskNotificationPreferences(saved)).toEqual({
+      completed: true,
+      blocked: true,
+    });
+    expect(
+      serializeTaskNotificationPreferences(
+        { completed: false, blocked: true },
+        false,
+      ),
+    ).toBe(JSON.stringify({ completed: false, blocked: true }));
+  });
+});
+
 describe("task notification activation", () => {
   test("closes the system notification, focuses the window, and dispatches its pane target", () => {
     const calls: string[] = [];
@@ -511,6 +565,8 @@ function partitionState(): State {
   const beta = session("beta");
   return {
     ...alpha,
+    overlayOpen: false,
+    overlayMounted: false,
     forwards: [],
     listeners: null,
     listenersBusy: false,
@@ -718,6 +774,36 @@ describe("connection-partitioned store state", () => {
       expect(__storeTesting.rearmTerminalAttachmentsAfterCatalog(true)).toBe(
         false,
       );
+    } finally {
+      bridge.call = originalCall;
+      __storeTesting.replaceState(previousState);
+    }
+  });
+
+  test("reads the catalog once when the server moved a connection's runtime", async () => {
+    const previousState = store.get();
+    const originalCall = bridge.call;
+    const snapshot = partitionState();
+    const moved = snapshot.connections.map((connection) =>
+      connection.id === "alpha" ? { ...connection, generation: 2 } : connection,
+    );
+    const calls: string[] = [];
+    bridge.call = (async (method: string) => {
+      calls.push(method);
+      return { connections: moved, default_connection_id: "alpha" };
+    }) as typeof bridge.call;
+    try {
+      __storeTesting.replaceState(snapshot);
+      // Every stale push and refused call says it: one read follows.
+      __storeTesting.followMovedRuntime();
+      __storeTesting.followMovedRuntime();
+      await __storeTesting.movedRuntimeCatalog();
+
+      expect(calls).toEqual(["connections.list"]);
+      expect(
+        store.get().connections.find((each) => each.id === "alpha")?.generation,
+      ).toBe(2);
+      expect(__storeTesting.movedRuntimeCatalog()).toBeNull();
     } finally {
       bridge.call = originalCall;
       __storeTesting.replaceState(previousState);
@@ -1112,6 +1198,22 @@ describe("connection-partitioned store state", () => {
     expect(tracker.update("alpha", [pane("alpha", "done")])).toEqual([]);
   });
 
+  test("tells how long a pane's turn ran, once it saw it start", () => {
+    const tracker = new TaskCompletionTracker();
+    // Working when first seen: its start is unknown.
+    tracker.update("alpha", [pane("alpha", "working")], 1_000);
+    expect(tracker.turnMs("alpha", "same-pane", 2_000)).toBeUndefined();
+    tracker.update("alpha", [pane("alpha", "idle")], 3_000);
+    tracker.update("alpha", [pane("alpha", "working")], 10_000);
+    expect(tracker.turnMs("alpha", "same-pane", 25_000)).toBe(15_000);
+    tracker.update("alpha", [pane("alpha", "done")], 50_000);
+    expect(tracker.turnMs("alpha", "same-pane", 51_000)).toBe(40_000);
+    // Long after it ended, that turn is not the one told.
+    expect(tracker.turnMs("alpha", "same-pane", 50_000 + 3 * 60_000)).toBe(
+      undefined,
+    );
+  });
+
   test("carries runtime identity in browser and toast activation targets", () => {
     const target = {
       connectionId: "alpha",
@@ -1232,7 +1334,10 @@ describe("connection-partitioned store state", () => {
 });
 
 describe("workspace source navigation", () => {
-  function sourceFixture(mode: "shared" | "browser-local" = "shared") {
+  function sourceFixture(
+    mode: "shared" | "browser-local" = "shared",
+    responses: Record<string, unknown> = {},
+  ) {
     const previousState = store.get();
     const originalConnection = bridge.connection;
     const originalSetActiveConnection = bridge.setActiveConnection;
@@ -1276,6 +1381,7 @@ describe("workspace source navigation", () => {
         call: async (method: string, params?: Record<string, unknown>) => {
           calls.push({ connectionId, method, params });
           if (method === "workspace.list") return list();
+          if (method in responses) return responses[method];
           if (method === "tab.list") return { tabs };
           if (method === "pane.list") return { panes: [] };
           if (method === "agent.list") return { agents: [] };
@@ -1379,6 +1485,93 @@ describe("workspace source navigation", () => {
         expect(
           await store.focusWorkspaceSource({ ...f.target, tabId: "closed" }),
         ).toBe(false);
+      } finally {
+        f.restore();
+      }
+    },
+  );
+
+  test.each(["no", "a never listed"] as const)(
+    "a first-visit browser-local source with %s session lands on its pane, not on the host's focus",
+    async (cached) => {
+      const other = {
+        ...partitionState().workspaces[0]!,
+        workspace_id: "beta-other",
+        active_tab_id: "beta-other-tab",
+        focused: true,
+      };
+      const tabs = [
+        {
+          ...session("beta").tabs[0]!,
+          tab_id: "beta-other-tab",
+          workspace_id: "beta-other",
+        },
+        {
+          ...session("beta").tabs[0]!,
+          tab_id: "beta-tab",
+          workspace_id: "beta-only",
+        },
+      ];
+      const panes = [
+        {
+          ...session("beta").panes[0]!,
+          pane_id: "beta-other-pane",
+          tab_id: "beta-other-tab",
+          workspace_id: "beta-other",
+          focused: true,
+        },
+        {
+          ...session("beta").panes[0]!,
+          pane_id: "beta-pane",
+          tab_id: "beta-tab",
+          workspace_id: "beta-only",
+          focused: true,
+        },
+      ];
+      const f = sourceFixture("browser-local", {
+        "tab.list": { tabs },
+        "pane.list": { panes },
+        "pane.get": { pane: panes[1] },
+        "pane.layout": {
+          tab_id: "beta-tab",
+          focused_pane_id: "beta-pane",
+          panes: [{ pane_id: "beta-pane" }],
+          splits: [],
+        },
+      });
+      if (cached !== "no") {
+        // The catalog can hold an empty session for a connection never shown.
+        const current = store.get();
+        __storeTesting.replaceState({
+          ...current,
+          sessionsByConnectionId: {
+            ...current.sessionsByConnectionId,
+            beta: emptyServerSessionState(1),
+          },
+        });
+      }
+      f.setList(async () => ({
+        workspaces: [other, { ...f.workspace, focused: false }],
+        navigation_mode: "browser-local",
+      }));
+      try {
+        expect(
+          await store.focusWorkspaceSource(
+            { ...f.target, paneId: "beta-pane" },
+            { fromKnownList: true },
+          ),
+        ).toBe(true);
+        expect(store.get().activeConnectionId).toBe("beta");
+        // The host's own focus stays where it is.
+        expect(
+          f.calls.filter((call) =>
+            ["workspace.focus", "tab.focus", "pane.focus"].includes(
+              call.method,
+            ),
+          ),
+        ).toEqual([]);
+        expect(store.get().browserNavigation.workspaceId).toBe("beta-only");
+        expect(store.get().selectedPaneId).toBe("beta-pane");
       } finally {
         f.restore();
       }
@@ -1746,52 +1939,6 @@ describe("all-connections topology", () => {
       expect(beta?.error).toBe("connection went away");
     } finally {
       mock.restore();
-    }
-  });
-});
-
-describe("plugin popup moves", () => {
-  test("show at once, until Herdr answers, refuses or 5 seconds pass", async () => {
-    const previousState = store.get();
-    const originalConnection = bridge.connection;
-    let release!: () => void;
-    let refuse = false;
-    bridge.connection = ((connectionId = "alpha", runtimeGeneration = 1) => ({
-      connectionId,
-      generation: 10,
-      serverRuntimeGeneration: runtimeGeneration,
-      isCurrent: () => true,
-      acceptsServerGeneration: (value: unknown) => value === runtimeGeneration,
-      call: async (method: string) => {
-        if (method === "popup.close") {
-          await new Promise<void>((resolve) => {
-            release = resolve;
-          });
-          throw new Error(refuse ? "refused" : "popup_not_open");
-        }
-        return {};
-      },
-    })) as typeof bridge.connection;
-    try {
-      __storeTesting.replaceState(partitionState());
-      // Opening shows its frame before Herdr has said anything.
-      const opening = store.togglePluginPopup("float", "toggle");
-      expect(store.get().popupMoving).toBe("opening");
-      release();
-      await opening;
-      // Invoked: the frame stays until Herdr's popup push.
-      expect(store.get().popupMoving).toBe("opening");
-
-      // Closing hides it at once; a refusal brings it back.
-      refuse = true;
-      const closing = store.closePopup();
-      expect(store.get().popupMoving).toBe("closing");
-      release();
-      await closing;
-      expect(store.get().popupMoving).toBeNull();
-    } finally {
-      bridge.connection = originalConnection;
-      __storeTesting.replaceState(previousState);
     }
   });
 });
@@ -2915,6 +3062,8 @@ test("a delayed Ranger pane lookup cannot override a newer show target", async (
   const originalConnection = bridge.connection;
   const originalPane = store.focusPane;
   const originalWorkspace = store.focusWorkspace;
+  const originalPaneNow = store.focusPaneNow;
+  const originalWorkspaceNow = store.focusWorkspaceNow;
   const pending = Promise.withResolvers<unknown>();
   const focused: string[] = [];
   bridge.connection = ((connectionId = "alpha") => ({
@@ -2929,6 +3078,10 @@ test("a delayed Ranger pane lookup cannot override a newer show target", async (
   store.focusWorkspace = async (id) => {
     focused.push(`workspace:${id}`);
   };
+  // Past the focus guard, the jump focuses through the guard-free variants.
+  store.focusPaneNow = store.focusPane as typeof store.focusPaneNow;
+  store.focusWorkspaceNow =
+    store.focusWorkspace as typeof store.focusWorkspaceNow;
   try {
     __storeTesting.replaceState(partitionState());
     const first = store.jumpToConnectionWorkspace(
@@ -2944,6 +3097,8 @@ test("a delayed Ranger pane lookup cannot override a newer show target", async (
     bridge.connection = originalConnection;
     store.focusPane = originalPane;
     store.focusWorkspace = originalWorkspace;
+    store.focusPaneNow = originalPaneNow;
+    store.focusWorkspaceNow = originalWorkspaceNow;
   }
 });
 
@@ -3067,4 +3222,490 @@ test("a port confirmation cannot open on a replacement connection", async () => 
     bridge.connection = originalConnection;
     __storeTesting.replaceState(previous);
   }
+});
+
+describe("jumping to another connection while it changes again", () => {
+  test("focuses nothing when the connection's runtime changes while its workspaces load", async () => {
+    const previousState = store.get();
+    const previousConnection = bridge.connection;
+    const calls: string[] = [];
+    bridge.connection = (connectionId = "alpha") => ({
+      connectionId,
+      generation: store.get().connectionGeneration,
+      serverRuntimeGeneration: 1,
+      isCurrent: () => true,
+      acceptsServerGeneration: () => true,
+      call: (async (method: string) => {
+        calls.push(`${connectionId}:${method}`);
+        if (method === "workspace.list") {
+          // The connection is reopened on a new runtime meanwhile.
+          __storeTesting.replaceState({
+            ...store.get(),
+            activeConnectionId: "alpha",
+            connectionGeneration: store.get().connectionGeneration + 1,
+          });
+          return { workspaces: session("alpha").workspaces };
+        }
+        if (method === "tab.list") return { tabs: session("alpha").tabs };
+        if (method === "pane.list") return { panes: session("alpha").panes };
+        return {};
+      }) as ConnectionClient["call"],
+    });
+    try {
+      __storeTesting.replaceState({
+        ...partitionState(),
+        activeConnectionId: "beta",
+      });
+      await store.jumpToConnectionWorkspaceNow("alpha", "same-workspace");
+      await Promise.resolve();
+      expect(calls.filter((call) => call.endsWith(".focus"))).toEqual([]);
+      expect(calls).toContain("alpha:workspace.list");
+
+      __storeTesting.replaceState({
+        ...partitionState(),
+        activeConnectionId: "beta",
+      });
+      calls.length = 0;
+      await store.jumpToConnectionPaneNow("alpha", "same-pane");
+      await Promise.resolve();
+      expect(calls.filter((call) => call.endsWith(".focus"))).toEqual([]);
+      expect(calls).toContain("alpha:workspace.list");
+    } finally {
+      bridge.connection = previousConnection;
+      __storeTesting.replaceState(previousState);
+    }
+  });
+});
+
+describe("overlay tab", () => {
+  const overlayTab = {
+    tab_id: "float-tab",
+    workspace_id: "same-workspace",
+    number: 2,
+    label: "Float terminal",
+    focused: false,
+    pane_count: 1,
+    agent_status: "unknown",
+  };
+  const overlayPane: Pane = {
+    pane_id: "float-pane",
+    terminal_id: "float-terminal",
+    workspace_id: "same-workspace",
+    tab_id: "float-tab",
+    focused: false,
+    cwd: "/work/root",
+    agent_status: "unknown",
+    revision: 1,
+  };
+  const overlayLayout = {
+    workspace_id: "same-workspace",
+    tab_id: "float-tab",
+    zoomed: false,
+    area: { x: 0, y: 0, width: 100, height: 40 },
+    focused_pane_id: "float-pane",
+    panes: [
+      {
+        pane_id: "float-pane",
+        focused: true,
+        rect: { x: 0, y: 0, width: 100, height: 40 },
+      },
+    ],
+    splits: [],
+  };
+
+  function fixture(options: { withOverlay: boolean; listed?: boolean }) {
+    const previousState = store.get();
+    const originalConnection = bridge.connection;
+    const calls: { method: string; params: Record<string, unknown> }[] = [];
+    let created = false;
+    bridge.connection = ((connectionId = "alpha", runtimeGeneration = 1) => ({
+      connectionId,
+      generation: 10,
+      serverRuntimeGeneration: runtimeGeneration,
+      isCurrent: () => true,
+      acceptsServerGeneration: (value: unknown) => value === runtimeGeneration,
+      call: async (method: string, params: Record<string, unknown> = {}) => {
+        calls.push({ method, params });
+        const base = session("alpha");
+        const listed = options.withOverlay || options.listed || created;
+        if (method === "workspace.list")
+          return {
+            workspaces: base.workspaces.map((workspace) => ({
+              ...workspace,
+              tab_count: listed ? 2 : 1,
+              pane_count: listed ? 2 : 1,
+            })),
+          };
+        if (method === "tab.list")
+          return { tabs: [...base.tabs, ...(listed ? [overlayTab] : [])] };
+        if (method === "pane.list")
+          return { panes: [...base.panes, ...(listed ? [overlayPane] : [])] };
+        if (method === "pane.layout")
+          return params.pane_id === "float-pane"
+            ? { layout: overlayLayout }
+            : { layout: null };
+        if (method === "tab.create") {
+          created = true;
+          return {
+            type: "tab_created",
+            tab: overlayTab,
+            root_pane: overlayPane,
+          };
+        }
+        return {};
+      },
+    })) as typeof bridge.connection;
+    __resetOverlayTabsForTests();
+    if (options.withOverlay)
+      setOverlayTab("alpha", "same-workspace", "float-tab");
+    const state = partitionState();
+    __storeTesting.replaceState({
+      ...state,
+      overlayTabs: options.withOverlay ? [overlayTab] : [],
+      overlayPanes: options.withOverlay ? [overlayPane] : [],
+    });
+    return {
+      calls,
+      restore() {
+        bridge.connection = originalConnection;
+        __resetOverlayTabsForTests();
+        __storeTesting.replaceState(previousState);
+      },
+    };
+  }
+
+  test("shows and hides an existing overlay tab without creating one", async () => {
+    const f = fixture({ withOverlay: true });
+    try {
+      await store.toggleOverlay();
+      expect(store.get().overlayOpen).toBe(true);
+      expect(store.get().overlayMounted).toBe(true);
+      expect(store.get().overlayLayout?.tab_id).toBe("float-tab");
+      expect(store.get().overlaySelectedPaneId).toBe("float-pane");
+      await store.toggleOverlay();
+      expect(store.get().overlayOpen).toBe(false);
+      // Hidden, it stays mounted so its terminal stays attached.
+      expect(store.get().overlayMounted).toBe(true);
+      expect(f.calls.some((call) => call.method === "tab.create")).toBe(false);
+    } finally {
+      f.restore();
+    }
+  });
+
+  test("creates, marks and shows a shell tab in a Space without one", async () => {
+    const f = fixture({ withOverlay: false });
+    try {
+      await store.showOverlay();
+      const create = f.calls.find((call) => call.method === "tab.create");
+      expect(create?.params).toMatchObject({
+        workspace_id: "same-workspace",
+        focus: false,
+        label: "Float terminal",
+      });
+      expect(overlayTabIdFor("alpha", "same-workspace")).toBe("float-tab");
+      for (let i = 0; i < 20 && !store.get().overlayTabs.length; i++)
+        await Bun.sleep(5);
+      expect(store.get().overlayOpen).toBe(true);
+      expect(store.get().overlayTabs.map((tab) => tab.tab_id)).toEqual([
+        "float-tab",
+      ]);
+      // Never listed with the strip's tabs.
+      expect(store.get().tabs.map((tab) => tab.tab_id)).toEqual(["same-tab"]);
+      expect(store.get().workspaces[0]?.tab_count).toBe(1);
+    } finally {
+      f.restore();
+    }
+  });
+
+  test("an overlay pane takes focus inside the overlay, not as the tab", async () => {
+    const f = fixture({ withOverlay: true });
+    try {
+      await store.showOverlay();
+      const navigation = store.get().browserNavigation;
+      await store.focusPane("float-pane");
+      expect(store.get().overlaySelectedPaneId).toBe("float-pane");
+      expect(store.get().selectedPaneId).toBe("same-pane");
+      expect(store.get().browserNavigation).toBe(navigation);
+      expect(f.calls.some((call) => call.method === "pane.focus")).toBe(false);
+    } finally {
+      f.restore();
+    }
+  });
+
+  function withMemoryStorage<T>(run: () => Promise<T>) {
+    const previous = globalThis.localStorage;
+    const values = new Map<string, string>();
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: {
+        get length() {
+          return values.size;
+        },
+        key: (index: number) => [...values.keys()][index] ?? null,
+        getItem: (key: string) => values.get(key) ?? null,
+        setItem: (key: string, value: string) => values.set(key, value),
+        removeItem: (key: string) => values.delete(key),
+        clear: () => values.clear(),
+      },
+    });
+    return run().finally(() =>
+      Object.defineProperty(globalThis, "localStorage", {
+        configurable: true,
+        value: previous,
+      }),
+    );
+  }
+
+  /** A reload: the page starts with nothing listed, then reads the lists. */
+  async function reload() {
+    __storeTesting.replaceState({
+      ...store.get(),
+      workspaces: [],
+      overlayOpen: false,
+      overlayMounted: false,
+      overlayLayout: null,
+    });
+    await store.refresh();
+  }
+
+  test("a reload shows the overlay again where this browser left it shown", () =>
+    withMemoryStorage(async () => {
+      const f = fixture({ withOverlay: true });
+      try {
+        await store.showOverlay();
+        expect(overlayWasShown("alpha", "same-workspace")).toBe(true);
+        // The page reloads: the overlay starts hidden and comes back.
+        await reload();
+        expect(store.get().overlayOpen).toBe(true);
+        expect(store.get().overlayLayout?.tab_id).toBe("float-tab");
+        // Hidden, a reload leaves it hidden.
+        await store.hideOverlay();
+        expect(overlayWasShown("alpha", "same-workspace")).toBe(false);
+        await reload();
+        expect(store.get().overlayOpen).toBe(false);
+      } finally {
+        f.restore();
+      }
+    }));
+
+  test("a reload opens no overlay for another Space than the one left shown", () =>
+    withMemoryStorage(async () => {
+      const f = fixture({ withOverlay: true });
+      try {
+        rememberOverlayShown("alpha", "other-workspace", true);
+        await reload();
+        expect(store.get().overlayOpen).toBe(false);
+      } finally {
+        f.restore();
+      }
+    }));
+
+  test("a reload waits for the server's mark of the overlay tab", () =>
+    withMemoryStorage(async () => {
+      // Herdr lists the tab; the mark is not known yet.
+      const f = fixture({ withOverlay: false, listed: true });
+      try {
+        rememberOverlayShown("alpha", "same-workspace", true);
+        await reload();
+        expect(store.get().overlayOpen).toBe(false);
+        // The mark arrives with the interface settings; the next list read
+        // moves the tab to the overlay.
+        setOverlayTab("alpha", "same-workspace", "float-tab");
+        await store.refresh();
+        expect(store.get().overlayOpen).toBe(true);
+        expect(store.get().overlayLayout?.tab_id).toBe("float-tab");
+      } finally {
+        f.restore();
+      }
+    }));
+
+  /** Two Spaces shown by this browser alone, each with its overlay tab. */
+  function spacesFixture() {
+    const previousState = store.get();
+    const originalConnection = bridge.connection;
+    const space = (id: string, number: number) => ({
+      workspace: {
+        workspace_id: id,
+        number,
+        label: id,
+        focused: false,
+        pane_count: 2,
+        tab_count: 2,
+        active_tab_id: `${id}-tab`,
+        agent_status: "idle",
+      },
+      tabs: [
+        {
+          tab_id: `${id}-tab`,
+          workspace_id: id,
+          number: 1,
+          label: "1",
+          focused: true,
+          pane_count: 1,
+          agent_status: "idle",
+        },
+        { ...overlayTab, tab_id: `${id}-float`, workspace_id: id },
+      ],
+      panes: [
+        {
+          ...overlayPane,
+          pane_id: `${id}-pane`,
+          terminal_id: `${id}-terminal`,
+          tab_id: `${id}-tab`,
+          workspace_id: id,
+        },
+        {
+          ...overlayPane,
+          pane_id: `${id}-float-pane`,
+          terminal_id: `${id}-float-terminal`,
+          tab_id: `${id}-float`,
+          workspace_id: id,
+        },
+      ],
+    });
+    const spaces = [space("space-a", 1), space("space-b", 2)];
+    bridge.connection = ((connectionId = "alpha", runtimeGeneration = 1) => ({
+      connectionId,
+      generation: 10,
+      serverRuntimeGeneration: runtimeGeneration,
+      isCurrent: () => true,
+      acceptsServerGeneration: (value: unknown) => value === runtimeGeneration,
+      call: async (method: string, params: Record<string, unknown> = {}) => {
+        // A host round trip: the switch shows before any answer.
+        await new Promise((resolve) => setTimeout(resolve, 1));
+        if (method === "workspace.list")
+          return {
+            navigation_mode: "browser-local",
+            workspaces: spaces.map((each) => each.workspace),
+          };
+        if (method === "tab.list")
+          return { tabs: spaces.flatMap((each) => each.tabs) };
+        if (method === "pane.list")
+          return { panes: spaces.flatMap((each) => each.panes) };
+        if (method === "pane.layout") {
+          const pane = spaces
+            .flatMap((each) => each.panes)
+            .find((each) => each.pane_id === params.pane_id);
+          return pane
+            ? {
+                layout: {
+                  ...overlayLayout,
+                  workspace_id: pane.workspace_id,
+                  tab_id: pane.tab_id,
+                  focused_pane_id: pane.pane_id,
+                  panes: [
+                    { ...overlayLayout.panes[0]!, pane_id: pane.pane_id },
+                  ],
+                },
+              }
+            : { layout: null };
+        }
+        return {};
+      },
+    })) as typeof bridge.connection;
+    __resetOverlayTabsForTests();
+    setOverlayTab("alpha", "space-a", "space-a-float");
+    setOverlayTab("alpha", "space-b", "space-b-float");
+    __storeTesting.replaceState({
+      ...partitionState(),
+      navigationMode: "browser-local",
+    });
+    // What every emit put on screen: the displayed Space and its overlay.
+    const shown: { space: string | undefined; open: boolean }[] = [];
+    const unsubscribe = store.subscribe(() => {
+      const state = store.get();
+      shown.push({
+        space: state.workspaces.find((each) => each.focused)?.workspace_id,
+        open: state.overlayOpen,
+      });
+    });
+    return {
+      shown,
+      async settle() {
+        for (let i = 0; i < 5; i++) await store.refresh();
+      },
+      restore() {
+        unsubscribe();
+        bridge.connection = originalConnection;
+        __resetOverlayTabsForTests();
+        __storeTesting.replaceState(previousState);
+      },
+    };
+  }
+
+  test("a Space switch brings back that Space's own overlay and never hides it afterwards", () =>
+    withMemoryStorage(async () => {
+      const f = spacesFixture();
+      try {
+        await store.refresh();
+        await store.focusWorkspace("space-a");
+        await store.showOverlay();
+        await store.focusWorkspace("space-b");
+        await store.showOverlay();
+        await f.settle();
+        expect(store.get().overlayOpen).toBe(true);
+        // Back to A, whose overlay was left shown: it shows at once and stays
+        // shown through every later step of the switch.
+        f.shown.length = 0;
+        const switching = store.focusWorkspace("space-a");
+        expect(f.shown[0]).toEqual({ space: "space-a", open: true });
+        await switching;
+        await f.settle();
+        expect(
+          f.shown.filter((each) => each.space === "space-a" && !each.open),
+        ).toEqual([]);
+        expect(store.get().overlayOpen).toBe(true);
+        expect(store.get().overlayLayout?.tab_id).toBe("space-a-float");
+        expect(overlayWasShown("alpha", "space-a")).toBe(true);
+        expect(overlayWasShown("alpha", "space-b")).toBe(true);
+      } finally {
+        f.restore();
+      }
+    }));
+
+  test("a Space switch shows only the displayed Space's overlay, as it was left", () =>
+    withMemoryStorage(async () => {
+      const f = spacesFixture();
+      try {
+        await store.refresh();
+        await store.focusWorkspace("space-a");
+        await store.showOverlay();
+        // B's overlay was never shown: A's state does not carry over to it.
+        f.shown.length = 0;
+        const switching = store.focusWorkspace("space-b");
+        expect(f.shown[0]).toEqual({ space: "space-b", open: false });
+        await switching;
+        await f.settle();
+        expect(f.shown.some((each) => each.open)).toBe(false);
+        // The switch did not hide A's: it is back with A.
+        expect(overlayWasShown("alpha", "space-a")).toBe(true);
+        await store.focusWorkspace("space-a");
+        await f.settle();
+        expect(store.get().overlayOpen).toBe(true);
+        expect(store.get().overlayLayout?.tab_id).toBe("space-a-float");
+        // Only an explicit hide hides it, and for its Space alone.
+        await store.hideOverlay();
+        await store.focusWorkspace("space-b");
+        await store.focusWorkspace("space-a");
+        await f.settle();
+        expect(store.get().overlayOpen).toBe(false);
+      } finally {
+        f.restore();
+      }
+    }));
+
+  test("back to tabs unmarks the tab and hides the overlay", async () => {
+    const f = fixture({ withOverlay: true });
+    try {
+      await store.showOverlay();
+      await store.unmarkOverlayTab("float-tab");
+      expect(store.get().overlayOpen).toBe(false);
+      expect(overlayTabIdFor("alpha", "same-workspace")).toBeNull();
+      expect(store.get().tabs.some((tab) => tab.tab_id === "float-tab")).toBe(
+        true,
+      );
+    } finally {
+      f.restore();
+    }
+  });
 });

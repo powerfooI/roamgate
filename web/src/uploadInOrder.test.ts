@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 import {
+  MAX_MESSAGE_IMAGES,
+  tooManyImagesMessage,
   type UploadProgress,
   uploadedPaths,
   uploadFailureMessage,
@@ -156,4 +158,16 @@ test("names every failed file, and the fallback for a reasonless error", async (
   expect(
     uploadFailureMessage(await uploadInOrder(files(2), async () => "/ok")),
   ).toBeNull();
+});
+
+test("says before uploading when a message would take too many images", () => {
+  expect(MAX_MESSAGE_IMAGES).toBe(20);
+  expect(tooManyImagesMessage(20, 0)).toBeNull();
+  expect(tooManyImagesMessage(21, 0)).toBe(
+    "A message takes at most 20 images; 21 were picked.",
+  );
+  expect(tooManyImagesMessage(5, 18)).toBe(
+    "A message takes at most 20 images: it has 18, so 2 more fit, and 5 were picked.",
+  );
+  expect(tooManyImagesMessage(2, 18)).toBeNull();
 });

@@ -1,0 +1,20 @@
+{
+  "method": "bridge.work.update",
+  "family": "bridge.work",
+  "scope": "bridge",
+  "handler": "server/src/work/rpc.ts",
+  "params": {
+    "type": "object"
+  },
+  "reply": {
+    "type": "object",
+    "required": ["item"],
+    "properties": {
+      "item": {
+        "$ref": "../../schemas/shared/work.schema.json#/$defs/WorkItem"
+      }
+    },
+    "additionalProperties": false
+  },
+  "status": "typed"
+}

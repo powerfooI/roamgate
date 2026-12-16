@@ -1,0 +1,36 @@
+{
+  "method": "terminal.link.resolve",
+  "family": "terminal",
+  "scope": "connection",
+  "handler": "server/src/bridge/terminal-bridge.ts",
+  "params": {
+    "type": "object",
+    "properties": {
+      "col": {
+        "type": "number"
+      },
+      "frame": {
+        "type": "string"
+      },
+      "row": {
+        "type": "number"
+      },
+      "terminal_id": {
+        "type": "string"
+      }
+    },
+    "required": ["col", "frame", "row", "terminal_id"]
+  },
+  "reply": {},
+  "status": "typed",
+  "error": {
+    "type": "object",
+    "properties": {
+      "message": {
+        "type": "string"
+      }
+    },
+    "required": ["message"]
+  },
+  "x-typed-from": "parity recordings"
+}

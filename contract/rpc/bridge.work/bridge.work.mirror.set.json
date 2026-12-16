@@ -1,0 +1,86 @@
+{
+  "method": "bridge.work.mirror.set",
+  "family": "bridge.work",
+  "scope": "bridge",
+  "handler": "crates/roamgate-work/src/mirror.rs",
+  "params": {
+    "type": "object",
+    "properties": {
+      "project": {
+        "type": "string"
+      },
+      "enabled": {
+        "type": "boolean"
+      },
+      "repo": {
+        "type": ["string", "null"]
+      },
+      "by": {
+        "type": "string"
+      }
+    },
+    "required": ["project"],
+    "additionalProperties": false
+  },
+  "reply": {
+    "type": "object",
+    "properties": {
+      "mirror": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "repo": {
+            "type": ["string", "null"]
+          },
+          "lastSyncAt": {
+            "type": ["string", "null"]
+          },
+          "error": {
+            "type": ["string", "null"]
+          },
+          "stoppedAt": {
+            "type": ["string", "null"]
+          },
+          "retryAfter": {
+            "type": ["string", "null"]
+          },
+          "issues": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "number": {
+                  "type": "integer"
+                },
+                "url": {
+                  "type": "string"
+                }
+              },
+              "required": ["number", "url"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "project",
+          "enabled",
+          "repo",
+          "lastSyncAt",
+          "error",
+          "stoppedAt",
+          "retryAfter",
+          "issues"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": ["mirror"],
+    "additionalProperties": false
+  },
+  "status": "typed"
+}

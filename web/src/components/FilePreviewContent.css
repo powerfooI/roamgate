@@ -41,30 +41,22 @@
   background: var(--viewer-header-bg);
 }
 
+/* The name, then the controls at the row's end (an OverflowRow: what has
+   no room goes behind its ⋮). */
 .file-preview-title-row {
   min-width: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  gap: 6px;
 }
 
-.file-preview-title {
+.overflow-row.file-preview-title-row > .file-preview-title {
   flex: 1 1 auto;
-  min-width: 0;
+  min-width: 5em;
   overflow: hidden;
   color: var(--text-strong);
   font-size: 13px;
   font-weight: 700;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.file-preview-head-actions {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
 }
 
 .file-preview-back {
@@ -177,6 +169,48 @@
   overflow: hidden;
 }
 
+/* The threads on no line (FileThreads' DetachedFileThreads): a section
+   folded under its count, open while there are a couple. In a Markdown
+   document it is the document's first block, in its scroll, as wide as
+   the threads under its blocks. */
+.file-preview-detached > .file-preview-detached-summary {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.file-preview-detached > .file-preview-detached-summary:hover {
+  color: var(--text-strong);
+}
+
+.file-preview-detached-hint {
+  margin-left: 8px;
+  font-weight: 400;
+}
+
+.file-preview-detached:not([open]) {
+  gap: 0;
+}
+
+.md-lead-slot > .file-preview-detached {
+  margin-bottom: 18px;
+  padding-inline: 0;
+}
+
+/* Above a page in a frame or the source, which scroll on their own: at
+   most part of the height once opened, so the page under it keeps the
+   rest. Unbounded, a long list took the whole column (it does not shrink,
+   the page's frame does) and was clipped with no way to scroll: on a
+   phone the page was gone. */
+.file-preview-file-content > .file-preview-detached {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 40%;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
 .file-preview-pdf {
   flex: 1 1 auto;
   width: 100%;
@@ -192,6 +226,22 @@
 .file-preview-audio audio {
   display: block;
   width: 100%;
+}
+
+.file-preview-video {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.file-preview-video video {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  background: black;
 }
 
 .file-preview-html {
@@ -253,6 +303,70 @@
   background: color-mix(in srgb, var(--accent) 9%, transparent);
 }
 
+/* The lines a thread is on, in the comments' color, as the diff marks them. */
+.file-preview-code .cm-line[data-review-threaded="true"] {
+  background: color-mix(in srgb, var(--chat-comment) 10%, transparent);
+}
+
+/* A thread's cards under the last line it is on (sourceThreads.tsx): a
+   block widget in the editor's content, drawn as the diff draws them. */
+.file-preview-code .cm-source-threads {
+  /* As wide as the view (the content is as wide as its longest line),
+     kept in sight past the gutters when the file is scrolled sideways. */
+  position: sticky;
+  left: var(--cm-gutters-width, 0px);
+  width: min(640px, var(--cm-visible-width, 100%));
+  box-sizing: border-box;
+  padding: 4px 8px 4px 12px;
+  font-family: var(--sans-font);
+  font-size: 13px;
+  line-height: 1.4;
+  white-space: normal;
+  cursor: default;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.file-preview-code .cm-source-threads .chat-thread {
+  margin: 4px 0;
+}
+
+/* A comment being written, under the block or line it is on, as wide as
+   its column (FileDraftCard): what it is on above its box. */
+.file-draft {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.file-draft-title {
+  overflow: hidden;
+  color: var(--text-strong);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-draft-quote {
+  max-height: 140px;
+  margin: 0;
+  overflow: auto;
+  padding: 6px 8px;
+  border-left: 2px solid var(--accent);
+  background: var(--viewer-code-bg);
+  color: var(--text-code);
+  font: 10px / 1.45 var(--mono-font);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.file-draft .chat-thread-editor,
+.file-draft .cm-editor {
+  width: 100%;
+  min-width: 0;
+}
+
 .file-preview-mermaid {
   flex: 1 1 auto;
   min-height: 0;
@@ -277,4 +391,214 @@
   .file-preview {
     min-height: 220px;
   }
+}
+
+.file-preview-with-threads {
+  flex: 1 1 auto;
+  display: flex;
+  min-height: 0;
+  min-width: 0;
+}
+
+.file-preview-with-threads > :first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.file-preview-threads {
+  flex: 0 0 min(340px, 40%);
+  border-left: 1px solid var(--viewer-border);
+  overflow: auto;
+}
+
+.file-preview-threads-chip {
+  font: inherit;
+  font-size: 12px;
+}
+
+.file-preview-copy.is-on,
+.file-preview-refresh.is-on,
+.file-preview-zen-hint .is-on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.file-thread-snapshot {
+  display: block;
+  max-width: 100%;
+  max-height: 220px;
+  margin: 4px 0;
+  border-radius: 4px;
+  border: 1px solid var(--viewer-border);
+}
+
+.file-preview-pointing-box {
+  position: fixed;
+  z-index: 1300;
+  border: 2px dashed var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  pointer-events: none;
+}
+
+.file-preview.is-zen {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  border: 0;
+  border-radius: 0;
+}
+
+.file-preview.is-zen .file-preview-head {
+  display: none;
+}
+
+/* Review only's one bar, at the top in the preview's flow so the file starts
+   below it: the page's banner at its start, then its controls, then Zen's
+   way out when the app is in Zen (ZenDock). */
+.file-preview-zen-hint {
+  order: -1;
+  flex: none;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: calc(4px + env(safe-area-inset-top, 0px)) 8px 4px 12px;
+  border-bottom: 1px solid var(--viewer-border);
+  background: var(--viewer-header-bg);
+  white-space: nowrap;
+}
+
+.file-preview-zen-hint > * {
+  flex: none;
+}
+
+/* The banner's place: it takes the room left, so the controls stay at the
+   end, and is cut short with the whole of it in its tooltip. */
+.file-preview-zen-hint > .file-preview-zen-banner-slot {
+  flex: 1 1 auto;
+  display: flex;
+  min-width: 0;
+}
+
+.file-preview-zen-banner {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+}
+
+/* On a phone it wraps rather than pushing Show all off the left edge. */
+:where(html[data-layout="mobile"]) .file-preview-zen-hint {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.file-preview-changed {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.file-preview-url {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.file-preview-url input {
+  flex: 1;
+  font: inherit;
+  font-size: 12px;
+  padding: 3px 6px;
+}
+
+body:has(.file-preview.is-zen) .topbar {
+  visibility: hidden;
+}
+
+/* The file's reviewed tick in the checkout's review. */
+.file-preview-copy.file-preview-reviewed.is-reviewed {
+  color: var(--git-added, #3fb950);
+}
+
+/* A binary file: what it is, then the way to get it whole. */
+.file-preview-state.is-binary {
+  flex-direction: column;
+}
+
+.file-preview-download {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+}
+
+.file-preview-download > span:not(.file-preview-download-size) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-preview-download-size {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.file-preview-banner-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.file-preview-banner-link:hover:not(:disabled) {
+  background: none;
+}
+
+/* Comments on their way to the review store, or refused by it. */
+.file-preview-unsaved {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel-2);
+  font-size: 12px;
+}
+
+.file-preview-unsaved-comment {
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-preview-unsaved .rc-failed {
+  color: var(--danger-text);
+}
+
+/* A rendered page that showed nothing or went wrong: its first error. */
+.file-preview-banner.rendered-frame-problem {
+  background: var(--danger-soft);
+  overflow: hidden;
+  color: var(--danger-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-preview-zen-banner > .rendered-frame-problem {
+  color: var(--danger-text);
 }

@@ -1,0 +1,33 @@
+{
+  "method": "pane.send_keys",
+  "family": "pane",
+  "scope": "connection",
+  "handler": "server/src/index.ts",
+  "herdr": "intercepted",
+  "params": {
+    "type": "object",
+    "properties": {
+      "keys": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "pane_id": {
+        "type": "string"
+      }
+    },
+    "required": ["keys", "pane_id"]
+  },
+  "reply": {
+    "type": "object",
+    "properties": {
+      "type": {
+        "type": "string"
+      }
+    },
+    "required": ["type"]
+  },
+  "status": "typed",
+  "x-typed-from": "parity recordings"
+}

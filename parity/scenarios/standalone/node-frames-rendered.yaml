@@ -1,0 +1,38 @@
+name: a node's page may frame the home's rendered pages
+family: standalone
+description: >
+  A rendered page's token is the home's (review.rendered.page is a review
+  call), so a node's page frames it from the home. Its policy's
+  frame-ancestors names the node origins besides 'self'; without them the
+  frame was refused and the Files preview stayed blank.
+covers:
+  - env:ROAMGATE_NODE_ORIGINS
+server:
+  env:
+    ROAMGATE_NODE_ORIGINS: "https://mac.example.ts.net"
+  herdr:
+    workspaces: [{ workspace_id: w1, label: site }]
+    panes: [{ pane_id: "w1:p1", workspace_id: w1, cwd: "${ROOT}/site" }]
+steps:
+  - sh: |
+      mkdir -p site
+      printf '<!doctype html><title>Home</title><p>Home page</p>\n' > site/index.html
+  - login: {}
+  - connect: {}
+  - call: review.open
+    params:
+      { workspace_id: w1, target: { kind: rendered }, file: "${ROOT}/site/" }
+    save: { home: /result/session/id }
+  - call: review.rendered.page
+    params: { session_id: "${home}" }
+    reply: { src: "{{re:^/rendered/}}" }
+    save: { src: /result/src }
+  - http: GET ${src}
+    cookie: false
+    expect:
+      status: 200
+      text_contains: Home page
+      headers:
+        {
+          content-security-policy: "{{contains:frame-ancestors 'self' https://mac.example.ts.net}}",
+        }

@@ -25,10 +25,19 @@ const base = {
   "inspector.toggle": ["Ctrl+Alt+Shift+B"],
   "inspector.expand": ["Ctrl+Alt+Shift+Enter"],
   "annotations.toggle": ["Ctrl+Alt+A"],
+  "review.toggle": ["Ctrl+Alt+R"],
+  "reviews.list": ["Ctrl+Alt+Shift+R"],
   "assistant.toggle": ["Ctrl+Alt+Shift+A"],
+  "companion.call": ["Ctrl+Alt+V"],
+  "companion.ask": ["Ctrl+Alt+Shift+V"],
+  "activity.open": ["Alt+A"],
+  "usage.open": ["Alt+U"],
+  "reviews.inbox": ["Alt+M"],
+  "work.board": ["Alt+W"],
   "zen.toggle": ["Ctrl+Alt+Z"],
   "panes.recent": ["Ctrl+Alt+J"],
-  "plugin.herdrFloat.toggle": ["Ctrl+Alt+F"],
+  "overlay.toggle": ["Alt+O"],
+  "overlay.fullscreen": ["Alt+Shift+O"],
   "panes.search": ["Alt+K"],
   "tab.create": ["Ctrl+Alt+T"],
   "tab.close": ["Ctrl+Alt+W"],
@@ -46,8 +55,13 @@ const base = {
   "pane.splitDown": ["Ctrl+Alt+Shift+D"],
   "pane.zoom": ["Ctrl+Alt+Enter"],
   "pane.chat": ["Ctrl+Alt+M"],
+  "pane.tasks": ["Ctrl+Alt+Shift+M"],
+  "subagent.previous": ["Alt+BracketLeft"],
+  "subagent.next": ["Alt+BracketRight"],
+  "subagent.parent": ["Alt+Shift+BracketLeft"],
+  "subagent.tree": ["Alt+S"],
   "workspaces.open": ["Ctrl+Alt+O"],
-  "files.toggle": ["Ctrl+Alt+E"],
+  "files.toggle": ["Alt+F", "Ctrl+Alt+E"],
   "diff.toggle": ["Ctrl+Alt+G"],
   "terminal.focus": ["Ctrl+Backquote"],
   "terminal.history": ["Ctrl+Alt+H"],
@@ -112,12 +126,13 @@ export function defaultShortcutBindings(
       "inspector.toggle": ["Meta+Shift+B"],
       "inspector.expand": ["Alt+Meta+Enter"],
       "annotations.toggle": ["Alt+Meta+A"],
+      "review.toggle": ["Alt+R"],
+      "reviews.list": ["Alt+Shift+R"],
       "assistant.toggle": ["Alt+Meta+Shift+A"],
+      "companion.call": ["Alt+Meta+V"],
+      "companion.ask": ["Alt+Meta+Shift+V"],
       "zen.toggle": ["Meta+Shift+Z"],
       "panes.recent": ["Ctrl+Tab", "Ctrl+Shift+Tab"],
-      // Meta+F is the system Find shortcut on macOS; use the Ctrl+Meta
-      // chord already used for pane.left/right/up/down instead.
-      "plugin.herdrFloat.toggle": ["Ctrl+Meta+F"],
       "tab.create": ["Meta+T"],
       "tab.close": ["Meta+W"],
       "tab.previous": ["Alt+Meta+ArrowLeft"],
@@ -134,8 +149,9 @@ export function defaultShortcutBindings(
       "pane.splitDown": ["Meta+Shift+D"],
       "pane.zoom": ["Meta+Shift+Enter"],
       "pane.chat": ["Ctrl+Meta+M"],
+      "pane.tasks": ["Ctrl+Meta+T"],
       "workspaces.open": ["Ctrl+Shift+W"],
-      "files.toggle": ["Meta+Shift+E"],
+      "files.toggle": ["Alt+F", "Meta+Shift+E"],
       "diff.toggle": ["Ctrl+Shift+G"],
       "terminal.history": ["Meta+Shift+H"],
       "terminal.lineStart": ["Meta+ArrowLeft", "Meta+ArrowUp"],
@@ -225,13 +241,18 @@ export type ShortcutEvent = Pick<
       "code" | "isComposing" | "keyCode" | "type" | "getModifierState"
     >
   >;
-export function shortcutFromEvent(event: ShortcutEvent): string | null {
+export function shortcutFromEvent(
+  event: ShortcutEvent,
+  platform: ShortcutPlatform = detectShortcutPlatform(),
+): string | null {
   if (event.isComposing || event.keyCode === 229) return null;
   if (event.type && !["keydown", "keyup"].includes(event.type)) return null;
   // Chromium on Windows AltGr layouts reports AltGraph for plain Ctrl+Alt, so
   // only treat AltGraph as text input when it yields an alternate character
   // (AltGr+2 → "@"), not for named keys or code-matching letters (Ctrl+Alt+K).
-  if (event.getModifierState?.("AltGraph")) {
+  // Firefox on macOS reports Option as AltGraph, but a Mac has no AltGr:
+  // Option+letter is a shortcut there even though it would type "®".
+  if (event.getModifierState?.("AltGraph") && platform !== "mac") {
     const codeKey =
       event.code && /^(Key[A-Z]|Digit[0-9])$/.test(event.code)
         ? event.code.replace(/^(Key|Digit)/, "")
@@ -267,8 +288,9 @@ export function matchesShortcut(
   event: ShortcutEvent,
   id: ShortcutId,
   bindings: ShortcutBindings,
+  platform?: ShortcutPlatform,
 ): boolean {
-  const key = shortcutFromEvent(event);
+  const key = shortcutFromEvent(event, platform);
   return key !== null && bindings[id].includes(key);
 }
 

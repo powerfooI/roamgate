@@ -1,0 +1,33 @@
+{
+  "method": "bridge.work.link_target",
+  "family": "bridge.work",
+  "scope": "bridge",
+  "handler": "server/src/work/rpc.ts",
+  "params": {
+    "type": "object"
+  },
+  "reply": {
+    "type": "object",
+    "required": ["target"],
+    "properties": {
+      "target": {
+        "type": "object",
+        "required": ["connectionId", "root"],
+        "properties": {
+          "connectionId": {
+            "type": ["string", "null"]
+          },
+          "root": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "additionalProperties": false
+  },
+  "status": "typed"
+}

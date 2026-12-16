@@ -1,0 +1,49 @@
+{
+  "method": "agent_profile.account.own",
+  "family": "agent_profile",
+  "scope": "connection",
+  "handler": "crates/roamgate/src/families/agent_profiles.rs",
+  "description": "Sets the account profile the user's own sign-in of an agent follows (null: none). The sign-in becomes the link to that account's at once.",
+  "params": {
+    "type": "object",
+    "properties": {
+      "agent": {
+        "enum": ["claude", "codex"]
+      },
+      "profile": {
+        "type": ["string", "null"]
+      }
+    },
+    "required": ["agent"]
+  },
+  "reply": {
+    "type": "object",
+    "properties": {
+      "own": {
+        "type": "object",
+        "description": "the account profile each agent's own sign-in (~/.claude/.credentials.json, ~/.codex/auth.json) follows: a link to that account's sign-in (null: none, left as it is)",
+        "properties": {
+          "claude": {
+            "type": ["string", "null"]
+          },
+          "codex": {
+            "type": ["string", "null"]
+          }
+        },
+        "required": ["claude", "codex"]
+      }
+    },
+    "required": ["own"]
+  },
+  "error": {
+    "type": "object",
+    "properties": {
+      "message": {
+        "type": "string"
+      }
+    },
+    "required": ["message"]
+  },
+  "status": "typed",
+  "x-typed-from": "crates/roamgate/src/families/agent_profiles.rs"
+}

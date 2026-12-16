@@ -1,0 +1,29 @@
+{
+  "method": "agent_profile.retry",
+  "family": "agent_profile",
+  "scope": "connection",
+  "handler": "server/src/index.ts",
+  "params": {
+    "type": "object",
+    "properties": {
+      "pane_id": {
+        "type": "string"
+      }
+    },
+    "required": ["pane_id"]
+  },
+  "reply": {
+    "type": "object",
+    "properties": {
+      "at": {
+        "type": "number"
+      },
+      "ok": {
+        "type": "boolean"
+      }
+    },
+    "required": ["at", "ok"]
+  },
+  "status": "typed",
+  "x-typed-from": "parity recordings"
+}

@@ -17,7 +17,8 @@
     "server/herdr-gui*",
     "server/roamgate*",
     "server/public/**",
-    "server/src/public-files.gen.ts",
+    "contract/assets/**",
+    "server/claude-mod/hooks/catalog.gen.ts",
     "web/dist/**",
     "web/node_modules/**",
     "server/node_modules/**"
@@ -182,6 +183,11 @@
         "self": "readonly",
         "URL": "readonly"
       }
+    },
+    {
+      "files": ["crates/roamgate-http/src/node_preferences_frame.js"],
+      "globals": { "__ORIGINS__": "readonly" },
+      "env": { "browser": true, "es2024": true }
     },
     {
       "files": ["site/**/*.js"],

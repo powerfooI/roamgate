@@ -1,0 +1,13 @@
+{
+  "connection_id": "legacy-default",
+  "connection_generation": 1,
+  "result": {
+    "found": {
+      "{{id}}": {
+        "review": "{{id}}",
+        "thread": "{{id}}",
+        "comment": "{{id}}"
+      }
+    }
+  }
+}
