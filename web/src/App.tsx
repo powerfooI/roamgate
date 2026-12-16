@@ -4124,6 +4124,19 @@ export default function App() {
           if (choice.kind === "home") {
             const from = inspectorStateRef.current;
             if (from) goBack(from, shown);
+            if (choice.gone) {
+              // Its folder gone: the toggle finds the workspace's own
+              // review next time, not this one again.
+              unpinChangesReview(choice.sessionId);
+              const { forgetLastReview } = await import("./reviewOpen");
+              forgetLastReview(choice.sessionId);
+              store.notify({
+                kind: "info",
+                message: choice.reason,
+                autoDismissMs: 6000,
+              });
+              return;
+            }
             store.notify({
               kind: "info",
               message: choice.reason,
@@ -4236,6 +4249,7 @@ export default function App() {
       reviewState.summaries,
       setInspectorExpanded,
       showReviewHome,
+      unpinChangesReview,
     ],
   );
   toggleReviewInChangesRef.current = toggleReviewInChanges;

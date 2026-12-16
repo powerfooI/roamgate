@@ -6,6 +6,17 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.129
+
+inventory: f790c8c4837e586cc24df96dc953958a7350c2f192207a1a0681d60a75d9e5a1
+
+- rpc `review.diff`'s params name what the browser already sends:
+  `summary`, `first`, `commit`, and `base`, `head` and `files` for files
+  read whole. No behaviour change. A comparison (`compare`) is its two
+  trees' diff, two versions with no ancestry between them included, and
+  lists no commit: `first` answers all its changes (`view: null`).
+  Family: review.
+
 ## 1.128
 
 inventory: f790c8c4837e586cc24df96dc953958a7350c2f192207a1a0681d60a75d9e5a1
