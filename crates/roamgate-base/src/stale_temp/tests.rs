@@ -53,8 +53,11 @@ fn a_directory_without_its_process_goes_once_a_few_hours_old() {
         .unwrap()
         .modified()
         .unwrap();
-    let old = filetime::FileTime::from_system_time(now - UNOWNED_GRACE - Duration::from_secs(60));
-    filetime::set_file_mtime(root.path().join("rt-old"), old).unwrap();
+    let old = now - UNOWNED_GRACE - Duration::from_secs(60);
+    crate::lock::open_dir(&root.path().join("rt-old"))
+        .unwrap()
+        .set_modified(old)
+        .unwrap();
     sweep_at("rt-", root.path(), now);
     assert_eq!(names(root.path()), vec!["rt-X-y", "rt-new"]);
 }

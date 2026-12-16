@@ -36,7 +36,12 @@ fn json(response: &Response) -> serde_json::Value {
 
 fn age(path: &Path, hours: u64) {
     let old = std::time::SystemTime::now() - Duration::from_secs(hours * 3600);
-    filetime::set_file_mtime(path, filetime::FileTime::from_system_time(old)).unwrap();
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_modified(old)
+        .unwrap();
 }
 
 fn listing(path: &Path) -> Vec<String> {

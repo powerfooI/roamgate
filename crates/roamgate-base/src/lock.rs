@@ -67,7 +67,7 @@ fn real_now() -> SystemTime {
     SystemTime::now()
 }
 
-fn open_dir(path: &Path) -> io::Result<std::fs::File> {
+pub(crate) fn open_dir(path: &Path) -> io::Result<std::fs::File> {
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;

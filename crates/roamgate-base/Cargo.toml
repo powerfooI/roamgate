@@ -50,6 +50,5 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Securit
 
 [dev-dependencies]
 # Ages files and directories alike, Windows included.
-filetime = "0.2"
 roamgate-protocol = { path = "../roamgate-protocol", features = ["vectors"] }
 tokio = { version = "1", features = ["full", "test-util"] }
