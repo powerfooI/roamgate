@@ -2703,8 +2703,8 @@ them fzf-style and Enter or a tap shows one. A project with a
 coordinator also brings its coordinator's pane forward behind the board
 (its server, workspace and tab), the board staying open on that project
 (on a phone the board stays the screen); with no coordinator the board
-alone shows, and with one not running or on a server offline, the board
-and a note saying it cannot be reached. The choice is remembered for the workspace it is shown in; a
+alone shows, and when its pane is gone or its machine is not connected,
+the board and a note saying which. The choice is remembered for the workspace it is shown in; a
 page with no workspace in a project shows the last choice. The search box (`/`) takes words, an owner (`owner:desktop/w36:p2` keeps
 that session's items, its subagents' too), and tags as
 `#voice` or `tag:voice` (each one named, all of them): typing `#` offers
