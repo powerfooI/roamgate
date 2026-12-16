@@ -785,12 +785,11 @@ describe("file preview tabs", () => {
   });
 
   test("keeps a sibling checkout's file absolute through reloads, in any workspace", () => {
-    const sibling =
-      "/Volumes/data/tasks/areglos-casa/planos-3d/out/casa-monroe-3d.html";
+    const sibling = "/Volumes/data/tasks/garden/plans-3d/out/shed-3d.html";
     const storage = memoryStorage();
     const checkout = resourceScopeForWorkspace(
       "local",
-      workspace("w1", "/Volumes/data/tasks/areglos-casa/instalador"),
+      workspace("w1", "/Volumes/data/tasks/garden/installer"),
     );
     const plain = resourceScopeForWorkspace("local", workspace("w1F"));
     for (const scope of [checkout, plain]) {

@@ -556,7 +556,7 @@ async fn agent_session_get_carries_the_rename_name_else_claude_s_title() {
 
 #[tokio::test]
 async fn finds_the_pane_running_a_session_following_a_claude_session_that_went_on_under_a_new_id() {
-    let first = "362be254-14eb-4390-a96c-25032526572a";
+    let first = "ab268205-e4e7-4609-9ac3-d6480fd5dbfc";
     let next = "9f1c2d3e-5a6b-4c7d-8e9f-0a1b2c3d4e5f";
     let agents = json!([
         { "pane_id": "w1:p3", "agent": "claude", "agent_session": { "kind": "id", "value": "another-session" } },

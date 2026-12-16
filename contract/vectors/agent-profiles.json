@@ -11,7 +11,7 @@
           "args": [
             [
               {
-                "name": "Igalia GLM",
+                "name": "Team GLM",
                 "agent": "claude",
                 "env": {
                   "ANTHROPIC_BASE_URL": "https://ai.example",
@@ -26,7 +26,7 @@
           "result": [
             { "name": "Claude", "agent": "claude" },
             {
-              "name": "Igalia GLM",
+              "name": "Team GLM",
               "agent": "claude",
               "env": {
                 "ANTHROPIC_BASE_URL": "https://ai.example",
@@ -47,7 +47,7 @@
           "fn": "agentProfiles.isPlainProfile",
           "args": [
             {
-              "name": "Igalia GLM",
+              "name": "Team GLM",
               "agent": "claude",
               "env": {
                 "ANTHROPIC_BASE_URL": "https://ai.example",
@@ -65,7 +65,7 @@
           "args": [
             [
               {
-                "name": "Igalia GLM",
+                "name": "Team GLM",
                 "agent": "claude",
                 "env": {
                   "ANTHROPIC_BASE_URL": "https://ai.example",
@@ -76,10 +76,10 @@
                 }
               }
             ],
-            "igalia glm"
+            "team glm"
           ],
           "result": {
-            "name": "Igalia GLM",
+            "name": "Team GLM",
             "agent": "claude",
             "env": {
               "ANTHROPIC_BASE_URL": "https://ai.example",
@@ -141,7 +141,7 @@
             {
               "list": [
                 {
-                  "name": "Igalia GLM",
+                  "name": "Team GLM",
                   "agent": "claude",
                   "env": {
                     "ANTHROPIC_BASE_URL": "https://ai.example",
@@ -152,7 +152,7 @@
                   }
                 },
                 {
-                  "name": "Igalia GLM",
+                  "name": "Team GLM",
                   "agent": "claude",
                   "env": {
                     "ANTHROPIC_BASE_URL": "https://ai.example",
@@ -166,7 +166,7 @@
               "default": "Claude"
             }
           ],
-          "result": "Two profiles are named Igalia GLM"
+          "result": "Two profiles are named Team GLM"
         },
         {
           "fn": "agentProfiles.profilesSettingsError",
@@ -174,7 +174,7 @@
             {
               "list": [
                 {
-                  "name": "Igalia GLM",
+                  "name": "Team GLM",
                   "agent": "claude",
                   "env": {
                     "ANTHROPIC_BASE_URL": "https://ai.example",
@@ -196,7 +196,7 @@
             {
               "list": [
                 {
-                  "name": "Igalia GLM",
+                  "name": "Team GLM",
                   "agent": "claude",
                   "env": {
                     "ANTHROPIC_BASE_URL": "https://ai.example",
@@ -207,7 +207,7 @@
                   }
                 }
               ],
-              "default": "Igalia GLM"
+              "default": "Team GLM"
             }
           ],
           "result": null
@@ -224,7 +224,7 @@
             {
               "list": [
                 {
-                  "name": "Igalia GLM",
+                  "name": "Team GLM",
                   "agent": "claude",
                   "env": {
                     "ANTHROPIC_BASE_URL": "https://ai.example",
@@ -243,7 +243,7 @@
           "result": {
             "list": [
               {
-                "name": "Igalia GLM",
+                "name": "Team GLM",
                 "agent": "claude",
                 "env": {
                   "ANTHROPIC_BASE_URL": "https://ai.example",
@@ -277,7 +277,7 @@
           "fn": "agentProfiles.profileUnset",
           "args": [
             {
-              "name": "Igalia GLM",
+              "name": "Team GLM",
               "agent": "claude",
               "env": {
                 "ANTHROPIC_BASE_URL": "https://ai.example",
@@ -310,7 +310,7 @@
           "fn": "agentProfiles.profileView",
           "args": [
             {
-              "name": "Igalia GLM",
+              "name": "Team GLM",
               "agent": "claude",
               "env": {
                 "ANTHROPIC_BASE_URL": "https://ai.example",
@@ -322,7 +322,7 @@
             }
           ],
           "result": {
-            "name": "Igalia GLM",
+            "name": "Team GLM",
             "agent": "claude",
             "builtin": false,
             "env": [
@@ -346,7 +346,7 @@
           "fn": "agentProfiles.profileModelLabel",
           "args": [
             {
-              "name": "Igalia GLM",
+              "name": "Team GLM",
               "agent": "claude",
               "env": {
                 "ANTHROPIC_BASE_URL": "https://ai.example",
@@ -374,12 +374,12 @@
           "fn": "agentProfiles.profileModelLabel",
           "args": [
             {
-              "name": "Igalia",
+              "name": "Team",
               "agent": "claude",
-              "env": { "ANTHROPIC_MODEL": "igalia/glm-5p3" }
+              "env": { "ANTHROPIC_MODEL": "team/glm-5p3" }
             }
           ],
-          "result": "igalia · GLM 5p3"
+          "result": "team · GLM 5p3"
         },
         {
           "fn": "agentProfiles.profileModelLabel",
@@ -395,15 +395,15 @@
         {
           "fn": "agentProfiles.parseUsageLimit",
           "args": [
-            "You've hit your 5-hour limit · resets 5:20pm (America/Santiago)",
+            "You've hit your 5-hour limit · resets 5:20pm (America/Sao_Paulo)",
             1793901600000
           ],
           "result": {
             "kind": "5-hour",
-            "resets": "5:20pm (America/Santiago)",
+            "resets": "5:20pm (America/Sao_Paulo)",
             "resets_at": 1793910000000,
-            "zone": "America/Santiago",
-            "message": "You've hit your 5-hour limit · resets 5:20pm (America/Santiago)"
+            "zone": "America/Sao_Paulo",
+            "message": "You've hit your 5-hour limit · resets 5:20pm (America/Sao_Paulo)"
           }
         }
       ]
@@ -414,7 +414,7 @@
       "calls": [
         {
           "fn": "agentProfiles.parseResetTime",
-          "args": ["9am (America/Santiago)", 1793901600000],
+          "args": ["9am (America/Sao_Paulo)", 1793901600000],
           "result": 1793966400000
         }
       ]
@@ -426,15 +426,15 @@
         {
           "fn": "agentProfiles.parseUsageLimit",
           "args": [
-            "You've hit your weekly limit · resets Nov 9 at 8am (America/Santiago)",
+            "You've hit your weekly limit · resets Nov 9 at 8am (America/Sao_Paulo)",
             1793901600000
           ],
           "result": {
             "kind": "weekly",
-            "resets": "Nov 9 at 8am (America/Santiago)",
+            "resets": "Nov 9 at 8am (America/Sao_Paulo)",
             "resets_at": 1794222000000,
-            "zone": "America/Santiago",
-            "message": "You've hit your weekly limit · resets Nov 9 at 8am (America/Santiago)"
+            "zone": "America/Sao_Paulo",
+            "message": "You've hit your weekly limit · resets Nov 9 at 8am (America/Sao_Paulo)"
           }
         }
       ]
@@ -493,22 +493,22 @@
         {
           "fn": "agentProfiles.latestUsageLimit",
           "args": [
-            "{\"type\":\"assistant\",\"isApiErrorMessage\":true,\"timestamp\":\"2026-11-05T17:00:00.000Z\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"You've hit your session limit · resets 5:20pm (America/Santiago)\"}]}}",
+            "{\"type\":\"assistant\",\"isApiErrorMessage\":true,\"timestamp\":\"2026-11-05T17:00:00.000Z\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"You've hit your session limit · resets 5:20pm (America/Sao_Paulo)\"}]}}",
             1793901600000
           ],
           "result": {
             "kind": "session",
-            "resets": "5:20pm (America/Santiago)",
+            "resets": "5:20pm (America/Sao_Paulo)",
             "resets_at": 1793910000000,
-            "zone": "America/Santiago",
-            "message": "You've hit your session limit · resets 5:20pm (America/Santiago)",
+            "zone": "America/Sao_Paulo",
+            "message": "You've hit your session limit · resets 5:20pm (America/Sao_Paulo)",
             "at": 1793898000000
           }
         },
         {
           "fn": "agentProfiles.latestUsageLimit",
           "args": [
-            "{\"type\":\"assistant\",\"isApiErrorMessage\":true,\"timestamp\":\"2026-11-05T17:00:00.000Z\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"You've hit your session limit · resets 5:20pm (America/Santiago)\"}]}}",
+            "{\"type\":\"assistant\",\"isApiErrorMessage\":true,\"timestamp\":\"2026-11-05T17:00:00.000Z\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"You've hit your session limit · resets 5:20pm (America/Sao_Paulo)\"}]}}",
             1793910060000
           ],
           "result": null
@@ -516,7 +516,7 @@
         {
           "fn": "agentProfiles.latestUsageLimit",
           "args": [
-            "{\"type\":\"assistant\",\"isApiErrorMessage\":true,\"timestamp\":\"2026-11-04T17:00:00.000Z\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"You've hit your session limit · resets 5:20pm (America/Santiago)\"}]}}",
+            "{\"type\":\"assistant\",\"isApiErrorMessage\":true,\"timestamp\":\"2026-11-04T17:00:00.000Z\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"You've hit your session limit · resets 5:20pm (America/Sao_Paulo)\"}]}}",
             1793901600000
           ],
           "result": null
@@ -530,21 +530,21 @@
         {
           "fn": "agentProfiles.latestUsageLimit",
           "args": [
-            "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Done.\"}]}}\n{\"type\":\"assistant\",\"isApiErrorMessage\":true,\"error\":\"rate_limit\",\"message\":{\"model\":\"<synthetic>\",\"content\":[{\"type\":\"text\",\"text\":\"You've hit your 5-hour limit · resets 5:20pm (America/Santiago)\"}]}}\n{\"type\":\"user\",\"message\":{\"content\":\"hi\"}}",
+            "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Done.\"}]}}\n{\"type\":\"assistant\",\"isApiErrorMessage\":true,\"error\":\"rate_limit\",\"message\":{\"model\":\"<synthetic>\",\"content\":[{\"type\":\"text\",\"text\":\"You've hit your 5-hour limit · resets 5:20pm (America/Sao_Paulo)\"}]}}\n{\"type\":\"user\",\"message\":{\"content\":\"hi\"}}",
             1793901600000
           ],
           "result": {
             "kind": "5-hour",
-            "resets": "5:20pm (America/Santiago)",
+            "resets": "5:20pm (America/Sao_Paulo)",
             "resets_at": 1793910000000,
-            "zone": "America/Santiago",
-            "message": "You've hit your 5-hour limit · resets 5:20pm (America/Santiago)"
+            "zone": "America/Sao_Paulo",
+            "message": "You've hit your 5-hour limit · resets 5:20pm (America/Sao_Paulo)"
           }
         },
         {
           "fn": "agentProfiles.latestUsageLimit",
           "args": [
-            "{\"type\":\"assistant\",\"isApiErrorMessage\":true,\"error\":\"rate_limit\",\"message\":{\"model\":\"<synthetic>\",\"content\":[{\"type\":\"text\",\"text\":\"You've hit your 5-hour limit · resets 5:20pm (America/Santiago)\"}]}}\n{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Done.\"}]}}",
+            "{\"type\":\"assistant\",\"isApiErrorMessage\":true,\"error\":\"rate_limit\",\"message\":{\"model\":\"<synthetic>\",\"content\":[{\"type\":\"text\",\"text\":\"You've hit your 5-hour limit · resets 5:20pm (America/Sao_Paulo)\"}]}}\n{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Done.\"}]}}",
             1793901600000
           ],
           "result": null
@@ -552,15 +552,15 @@
         {
           "fn": "agentProfiles.latestUsageLimit",
           "args": [
-            "pe\":\"x\"}\n{\"type\":\"assistant\",\"isApiErrorMessage\":true,\"error\":\"rate_limit\",\"message\":{\"model\":\"<synthetic>\",\"content\":[{\"type\":\"text\",\"text\":\"You've hit your 5-hour limit · resets 5:20pm (America/Santiago)\"}]}}\n",
+            "pe\":\"x\"}\n{\"type\":\"assistant\",\"isApiErrorMessage\":true,\"error\":\"rate_limit\",\"message\":{\"model\":\"<synthetic>\",\"content\":[{\"type\":\"text\",\"text\":\"You've hit your 5-hour limit · resets 5:20pm (America/Sao_Paulo)\"}]}}\n",
             1793901600000
           ],
           "result": {
             "kind": "5-hour",
-            "resets": "5:20pm (America/Santiago)",
+            "resets": "5:20pm (America/Sao_Paulo)",
             "resets_at": 1793910000000,
-            "zone": "America/Santiago",
-            "message": "You've hit your 5-hour limit · resets 5:20pm (America/Santiago)"
+            "zone": "America/Sao_Paulo",
+            "message": "You've hit your 5-hour limit · resets 5:20pm (America/Sao_Paulo)"
           }
         }
       ]
@@ -1045,25 +1045,25 @@
             {
               "list": [
                 {
-                  "name": "Igalia GLM",
+                  "name": "Team GLM",
                   "agent": "claude",
                   "env": { "ANTHROPIC_BASE_URL": "https://ai.example" }
                 }
               ],
-              "default": "Igalia GLM",
+              "default": "Team GLM",
               "return_after_reset": true
             }
           ],
           "result": {
             "list": [
               {
-                "name": "Igalia GLM",
+                "name": "Team GLM",
                 "agent": "claude",
                 "env": { "ANTHROPIC_BASE_URL": "https://ai.example" }
               }
             ],
             "default": "Claude",
-            "launch": "Igalia GLM",
+            "launch": "Team GLM",
             "return_after_reset": true
           }
         }

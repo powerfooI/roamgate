@@ -9,7 +9,7 @@ timeline works as usual and the provider's parts are hidden.
 
 ```json
 "time_report": {
-  "command": ["/path/to/olmo-reporter", "provider"],
+  "command": ["/path/to/time-reporter", "provider"],
   "timeout_seconds": 60
 }
 ```
@@ -29,7 +29,7 @@ shapes it refers to are in [`activity.schema.json`](./activity.schema.json).
 ## Running the command
 
 Roamgate runs the command once per operation with the operation appended, for
-example `olmo-reporter provider day 2026-11-02`, a JSON body on stdin and one
+example `time-reporter provider day 2026-11-02`, a JSON body on stdin and one
 JSON document read from stdout. It runs from a new empty directory with the
 user's environment; the provider holds its own credentials and Roamgate passes
 none. On a non-zero exit, stderr carries `{"error": "message", "code": "..."}`:

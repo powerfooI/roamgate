@@ -1,6 +1,6 @@
-// The user's real workspaces (labels and directories only), on the desktop
-// this browser shows and on the Mac (`local`), which it holds no session
-// for: the workspace search's tests rank against them.
+// Sample workspaces (labels and directories only), on the desktop this
+// browser shows and on the Mac (`local`), which it holds no session for:
+// the workspace search's tests rank against them.
 import type { ConnectionSummary } from "./api";
 import type { ConnectionSessionView } from "./connectionSessions";
 import {
@@ -14,9 +14,9 @@ import type { ConnectionAgentSessions } from "./useAllServerAgentSessions";
 
 type Row = [id: string, label: string, panes: [cwd: string, agent?: string][]];
 
-const D = "/var/home/thiblahute/devel";
-const T = "/Volumes/data/cloud.thibaultsaunier.com/Documents";
-const M = "/Users/thiblahute/devel";
+const D = "/home/me/devel";
+const T = "/Volumes/data/Documents";
+const M = "/Users/me/devel";
 
 const DESKTOP: Row[] = [
   [
@@ -28,8 +28,8 @@ const DESKTOP: Row[] = [
   ["wT", "misc", [[`${D}/misc`], [D], [`${D}/misc`, "claude"]]],
   [
     "wZ",
-    "cps-iga177-hdr",
-    [[`${D}/clients/sequence/cloud-project-system-iga177-hdr`, "claude"]],
+    "wp-task177-hdr",
+    [[`${D}/clients/acme/web-portal-task177-hdr`, "claude"]],
   ],
   [
     "w17",
@@ -39,11 +39,7 @@ const DESKTOP: Row[] = [
       [`${D}/gstreamer/2.0/gst2-control-task`, "claude"],
     ],
   ],
-  [
-    "w1F",
-    "sequence",
-    [[`${D}/clients/sequence/cloud-project-system-iga-183`, "claude"]],
-  ],
+  ["w1F", "portal", [[`${D}/clients/acme/web-portal-task-183`, "claude"]]],
   [
     "w1K",
     "gst2-transactions",
@@ -81,11 +77,7 @@ const DESKTOP: Row[] = [
       ],
     ],
   ],
-  [
-    "w29",
-    "cps-iga185",
-    [[`${D}/clients/sequence/cloud-project-system-iga-185`, "claude"]],
-  ],
+  ["w29", "wp-task185", [[`${D}/clients/acme/web-portal-task-185`, "claude"]]],
   [
     "w2A",
     "Reviews · OpenColorIO",
@@ -111,8 +103,8 @@ const DESKTOP: Row[] = [
   ],
   [
     "w2M",
-    "Reviews · cloud-project-system",
-    [[`${D}/clients/sequence/cloud-project-system.worktrees/review`]],
+    "Reviews · web-portal",
+    [[`${D}/clients/acme/web-portal.worktrees/review`]],
   ],
   [
     "w2N",
@@ -166,13 +158,9 @@ const DESKTOP: Row[] = [
     "gst2-doc-slides",
     [[`${D}/gstreamer/2.0/gst2-doc-slides`, "claude"]],
   ],
-  [
-    "w31",
-    "sequence",
-    [[`${D}/clients/sequence/cloud-project-system`, "claude"]],
-  ],
+  ["w31", "portal", [[`${D}/clients/acme/web-portal`, "claude"]]],
   ["w32", "gst2", [[`${D}/gstreamer/2.0`, "claude"]]],
-  ["w33", "llm", [["/var/home/thiblahute/llm", "claude"]]],
+  ["w33", "llm", [["/home/me/llm", "claude"]]],
   [
     "w34",
     "hotdoc-interface-properties",
@@ -200,19 +188,19 @@ const DESKTOP: Row[] = [
 const MAC: Row[] = [
   [
     "w11",
-    "pronote-mcp",
-    [[`${M}/misc/pronote-mcp.worktrees/initial-server`, "claude"]],
+    "notes-mcp",
+    [[`${M}/misc/notes-mcp.worktrees/initial-server`, "claude"]],
   ],
-  ["w13", "whatsapp", [[`${T}/tasks/subtasks/whatsapp`, "claude"]]],
-  ["w15", "matrix-mcp", [[`${M}/misc/matrix-mcp.worktrees/next`, "claude"]]],
-  ["w17", "youtube-mcp", [[`${M}/misc`, "claude"]]],
-  ["w18", "olmo-reporter", [[`${M}/misc`, "claude"]]],
-  ["w19", "blog", [[M, "claude"]]],
+  ["w13", "chat-export", [[`${T}/tasks/subtasks/chat-export`, "claude"]]],
   [
-    "w1A",
-    "received-payements",
-    [[`${T}/Admin/saunierSPA/banco/letters`, "claude"]],
+    "w15",
+    "calendar-mcp",
+    [[`${M}/misc/calendar-mcp.worktrees/next`, "claude"]],
   ],
+  ["w17", "media-mcp", [[`${M}/misc`, "claude"]]],
+  ["w18", "time-reporter", [[`${M}/misc`, "claude"]]],
+  ["w19", "blog", [[M, "claude"]]],
+  ["w1A", "receipts", [[`${T}/Admin/archive/letters`, "claude"]]],
   [
     "w1E",
     "GStreamer docgen templating",
@@ -220,13 +208,8 @@ const MAC: Row[] = [
   ],
   [
     "w1F",
-    "instalador AC",
-    [
-      [
-        `${T}/tasks-worktrees/areglos-casa/instalador-aire-acondicionado`,
-        "claude",
-      ],
-    ],
+    "garden shed",
+    [[`${T}/tasks-worktrees/garden/shed-plans`, "claude"]],
   ],
   [
     "w1G",
@@ -234,17 +217,13 @@ const MAC: Row[] = [
     [[`${T}/tasks/subtasks/android-auto-maker`, "claude"]],
   ],
   ["w1J", "clauth-repo", [[`${M}/misc`, "claude"]]],
-  ["w1K", "vacation", [[`${T}/tasks-worktrees/vacation`, "claude"]]],
+  ["w1K", "reading-list", [[`${T}/tasks-worktrees/reading-list`, "claude"]]],
   ["w2", "roamgate", [[`${M}/misc/roamgate`, "claude"]]],
-  ["w3", "Igalia", [["/Users/thiblahute/Documents/igalia", "claude"]]],
-  ["w6", "mentoring", [["/Users/thiblahute/Documents/igalia/mentoring", "pi"]]],
-  ["w8", "invoice", [[`${T}/Admin/saunierSPA/facturas`, "claude"]]],
-  [
-    "w9",
-    "sequence",
-    [[`${M}/clients/sequence/cloud-project-system`, "claude"]],
-  ],
-  ["wA", "talks", [[`${T}/travail/talks`, "claude"]]],
+  ["w3", "work", [["/Users/me/Documents/work", "claude"]]],
+  ["w6", "mentoring", [["/Users/me/Documents/work/mentoring", "pi"]]],
+  ["w8", "photos", [[`${T}/Admin/photos`, "claude"]]],
+  ["w9", "portal", [[`${M}/clients/acme/web-portal`, "claude"]]],
+  ["wA", "talks", [[`${T}/work/talks`, "claude"]]],
   ["wB", "misc", [[`${M}/misc`, "claude"]]],
   ["wC", "reports", [[`${M}/clients/reports`, "claude"]]],
   [
@@ -252,11 +231,11 @@ const MAC: Row[] = [
     "tasks",
     [
       [`${T}/tasks`, "claude"],
-      [`${M}/misc/matrix-mcp`, "claude"],
+      [`${M}/misc/calendar-mcp`, "claude"],
     ],
   ],
-  ["wG", "areglos-casa", [[`${T}/tasks-worktrees/areglos-casa`, "claude"]]],
-  ["wH", "paiements", [[`${T}/tasks-worktrees/paiements`, "claude"]]],
+  ["wG", "garden", [[`${T}/tasks-worktrees/garden`, "claude"]]],
+  ["wH", "recipes", [[`${T}/tasks-worktrees/recipes`, "claude"]]],
   [
     "wJ",
     "cleanup-hard-drive",
@@ -359,7 +338,7 @@ const activeOnly: ConnectionSessionView[] = [
  * Where the user has been lately: workspaces whose directories hold the
  * words searched for, as they do in real use.
  */
-export const realHistory = {
+export const sampleHistory = {
   activeConnectionId: "desktop",
   keys: [
     ["desktop", "w35"],
@@ -379,14 +358,14 @@ export const realHistory = {
 };
 
 /** The phone's workspace search over the desktop and the Mac. */
-export function searchRealWorkspaces(query: string): PaneJumpEntry[] {
+export function searchSampleWorkspaces(query: string): PaneJumpEntry[] {
   return paneSearchEntries(
     desktopSnapshot,
     query,
     "w35:p1",
     activeOnly,
     "workspaces",
-    realHistory,
+    sampleHistory,
     undefined,
     serverSessionPaneEntries(connections, [macSessions], "desktop"),
   );

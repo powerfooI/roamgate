@@ -60,14 +60,14 @@ describe("answers on a call", () => {
       at: 0,
     });
     noteAgentAnswer({
-      agent: "IGA-184 video",
+      agent: "TASK-184 video",
       text: "y".repeat(2000),
       ids: ["b"],
       at: 0,
     });
-    expect(findAnswer()?.agent).toBe("IGA-184 video");
+    expect(findAnswer()?.agent).toBe("TASK-184 video");
     expect(findAnswer("roamgate")?.text).toBe("Deployed.");
-    expect(findAnswer("iga 184")?.ids).toEqual(["b"]);
+    expect(findAnswer("task 184")?.ids).toEqual(["b"]);
     expect(findAnswer("ranger")).toBeNull();
     const context = answersContext(60_000);
     expect(context).toContain("- Roamgate, 1 min ago: Deployed.");

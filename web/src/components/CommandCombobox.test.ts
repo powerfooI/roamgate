@@ -61,7 +61,13 @@ describe("command combobox search helpers", () => {
   test("finds the one Activity entry by its words, the hours included", () => {
     const value = `${ACTIVITY_ENTRY.title} ${ACTIVITY_ENTRY.detail}`;
     const keywords = ACTIVITY_ENTRY.keywords;
-    for (const search of ["activity", "timeline", "report", "hours", "olmo"])
+    for (const search of [
+      "activity",
+      "timeline",
+      "report",
+      "hours",
+      "reporter",
+    ])
       expect(commandFilter(value, search, keywords)).toBeGreaterThan(0);
     // "Hours" is no entry of its own: searching for it opens Activity on
     // its Hours tab, anything else on the timeline.

@@ -16,7 +16,7 @@
           ]
         },
         {
-          "name": "SaunierSPA",
+          "name": "Acme",
           "read_ago": 1,
           "windows": [
             { "label": "5h", "utilization": 0 },
@@ -48,7 +48,7 @@
           "windows": [{ "label": "5h", "utilization": 92, "resets_in": 60 }]
         },
         {
-          "name": "SaunierSPA",
+          "name": "Acme",
           "read_ago": 1,
           "windows": [{ "label": "5h", "utilization": 20, "resets_in": 180 }]
         },
@@ -57,7 +57,7 @@
       "current": "perso",
       "since_ago": 30,
       "today": 4,
-      "result": { "to": "SaunierSPA", "reading": "5h at 20.0%" }
+      "result": { "to": "Acme", "reading": "5h at 20.0%" }
     },
     {
       "name": "just under its line without a reset is not enough: no flapping",
@@ -119,7 +119,7 @@
           "windows": [{ "label": "5h", "utilization": 0 }]
         },
         {
-          "name": "SaunierSPA",
+          "name": "Acme",
           "read_ago": 2,
           "windows": [{ "label": "5h", "utilization": 10, "resets_in": 200 }]
         },
@@ -128,7 +128,7 @@
       "current": "perso",
       "since_ago": 600,
       "today": 4,
-      "result": { "to": "SaunierSPA", "reading": "5h reset, at 10.0%" }
+      "result": { "to": "Acme", "reading": "5h reset, at 10.0%" }
     },
     {
       "name": "a signed-out account and the last resort are never returned to",

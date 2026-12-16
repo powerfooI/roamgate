@@ -976,7 +976,7 @@ or under `profiles` in `settings.json`:
   "profiles": {
     "list": [
       {
-        "name": "Igalia GLM",
+        "name": "Team GLM",
         "agent": "claude",
         "env": {
           "ANTHROPIC_BASE_URL": "https://ai.example.com",
@@ -1739,13 +1739,13 @@ B 0.71`), each stretch's scores with `ROAMGATE_VOICE_DEBUG`, and the
 label, route and any name given of each turn in the voice debug log.
 
 Voice profiles: the voices heard often are kept across calls, so the
-companion knows you and the people around you by name: `[Thibault (you) 0.91]`, `[Simon 0.84]`,
-`[voice C, maybe Simon 0.52]`, `[voice C, unknown]`, `[mixed: you +
-Simon]`, with every score behind the label beside it. Your own profile
+companion knows you and the people around you by name: `[Alex (you) 0.91]`, `[Theo 0.84]`,
+`[voice C, maybe Theo 0.52]`, `[voice C, unknown]`, `[mixed: you +
+Theo]`, with every score behind the label beside it. Your own profile
 makes your voice "you" from your first words on a call, and is told to the
 helper so that only your voice cuts a reply from the start. Names come
-from the conversation: "c'est Simon qui parle", "that was my daughter Elo",
-"moi c'est Thibault"; saying a name is wrong ("non, c'est Oli") corrects
+from the conversation: "c'est Theo qui parle", "that was my daughter Lou",
+"moi c'est Alex"; saying a name is wrong ("non, c'est Ben") corrects
 it, and what the wrong person learnt from that call is undone. A voice no
 one is, heard for a while on several calls, is kept unnamed, and the
 companion asks once who it is.
@@ -1761,7 +1761,7 @@ Voice prints are biometric data. They stay on this machine, are never
 sent anywhere but to the local voice helper, and are only learnt from
 utterances of one voice, unmixed, that are surely that person's.
 
-To forget a person, delete their file (`grep -l '"name":"Simon"'
+To forget a person, delete their file (`grep -l '"name":"Theo"'
 ~/.config/roamgate/voice-profiles/*.json` finds it); to forget every voice,
 delete the directory. A file deleted while the server runs stays deleted:
 the next call reads the directory again and nothing is written back.
@@ -2214,7 +2214,7 @@ the helper's 127.0.0.1 candidates at that address, set in `voice.json`
 `tailscale --socket=<path> ip -4`):
 
 ```json
-"call_ice_address": "100.71.231.65"
+"call_ice_address": "100.100.1.20"
 ```
 
 Nothing else changes in Tailscale (no `tailscale serve` entry, no ACL for
@@ -2228,7 +2228,7 @@ those addresses. A helper built from source needs the GStreamer bundle's
 
 With `ROAMGATE_VOICE_DEBUG`, the trace says, for each call, the ICE path
 each way took (`call 7: microphone: ICE host udp ... -> host udp
-100.71.231.65:40012, not relayed`, the same for `replies`: candidate
+100.100.1.20:40012, not relayed`, the same for `replies`: candidate
 types, UDP or TCP, relayed or not), every 15 s the microphone's
 `echoReturnLoss` and `echoReturnLossEnhancement` as the browser reports
 them (or that it reports none), once a voice chat which microphone

@@ -83,7 +83,7 @@ fn setup(models: Option<Value>) -> Setup {
     std::fs::write(base.join("speech_tokenizer").join("model.safetensors"), "").unwrap();
     let elsewhere = root.join("elsewhere");
     std::fs::create_dir(&elsewhere).unwrap();
-    for name in ["papa-fr", "papa"] {
+    for name in ["narrator-fr", "narrator"] {
         std::fs::write(elsewhere.join(format!("{name}.json")), "{}").unwrap();
     }
     let config_path = root.join("voice.json");
@@ -92,14 +92,14 @@ fn setup(models: Option<Value>) -> Setup {
             {
                 "model": "qwen3-tts",
                 "path": text(&base),
-                "voice_embedding": text(&elsewhere.join("papa-fr.json")),
+                "voice_embedding": text(&elsewhere.join("narrator-fr.json")),
                 "languages": "fr",
                 "temperature": 0.7,
             },
             {
                 "model": "qwen3-tts",
                 "path": text(&base),
-                "voice_embedding": text(&elsewhere.join("papa.json")),
+                "voice_embedding": text(&elsewhere.join("narrator.json")),
             },
             {"model": "kokoro", "path": "/models/Kokoro-82M"},
         ])
@@ -192,18 +192,21 @@ async fn the_voices_voice_json_reads_with_are_listed_and_stay_listed() {
         .collect();
     assert_eq!(
         listed,
-        [("papa-fr".to_owned(), false), ("papa".to_owned(), false)]
+        [
+            ("narrator-fr".to_owned(), false),
+            ("narrator".to_owned(), false)
+        ]
     );
     assert_eq!(state["voices"][0]["languages"], json!(["fr"]));
     assert_eq!(
         state["assignments"],
-        assignments("papa", json!({"fr": "papa-fr"}))
+        assignments("narrator", json!({"fr": "narrator-fr"}))
     );
     assert_eq!(state["kokoro"], true);
     assert_eq!(state["can_clone"], true);
     // Once Kokoro reads, they are still there to choose again.
     t.library.assign(Some(KOKORO), &Value::Null).await.unwrap();
-    assert_eq!(t.ids(), ["papa-fr", "papa"]);
+    assert_eq!(t.ids(), ["narrator-fr", "narrator"]);
     assert_eq!(t.state()["assignments"], assignments(KOKORO, json!({})));
 }
 
@@ -252,7 +255,7 @@ async fn a_recording_becomes_a_voice_with_the_text_shown_when_read() {
         .create("Léa", "fr", READING_TEXTS[1].1[0], "/tmp/rec2.wav")
         .await;
     assert_eq!(second.voice["id"], "lea-2");
-    assert_eq!(t.ids(), ["papa-fr", "papa", "lea", "lea-2"]);
+    assert_eq!(t.ids(), ["narrator-fr", "narrator", "lea", "lea-2"]);
 }
 
 fn prompt_text(voice: &Value) -> Value {
@@ -282,7 +285,7 @@ async fn a_recording_cut_mid_speech_keeps_only_what_it_says() {
     let created = t
         .library
         .create(CreateInput {
-            name: json!("Oli"),
+            name: json!("Ben"),
             language: json!("en"),
             text: json!(shown),
             audio: "/tmp/rec.wav".into(),
@@ -358,7 +361,7 @@ async fn a_language_gets_a_voice_of_its_own_and_gives_it_back() {
         .unwrap();
     assert_eq!(
         t.state()["assignments"],
-        assignments("papa", json!({"fr": "papa-fr", "en": "pirate"}))
+        assignments("narrator", json!({"fr": "narrator-fr", "en": "pirate"}))
     );
     // The French entry keeps its temperature; languages first, then all.
     let kept: Vec<(Value, Value)> = t.read_config()["tts_models"]
@@ -384,10 +387,13 @@ async fn a_language_gets_a_voice_of_its_own_and_gives_it_back() {
     t.library.assign(None, &json!("en")).await.unwrap();
     assert_eq!(
         t.state()["assignments"]["languages"],
-        json!({"fr": "papa-fr"})
+        json!({"fr": "narrator-fr"})
     );
     // The voice of all languages for a language: nothing of its own.
-    t.library.assign(Some("papa"), &json!("fr")).await.unwrap();
+    t.library
+        .assign(Some("narrator"), &json!("fr"))
+        .await
+        .unwrap();
     assert_eq!(t.state()["assignments"]["languages"], json!({}));
 }
 
@@ -421,9 +427,9 @@ fn values(models: Vec<TtsModel>) -> Value {
 fn a_voice_to_hear_reads_everything_before_kokoro() {
     let t = setup(None);
     assert_eq!(
-        values(t.library.sample_models("papa-fr").unwrap()),
+        values(t.library.sample_models("narrator-fr").unwrap()),
         json!([
-            {"model": "qwen3-tts", "path": text(&t.base), "voice_embedding": text(&t.elsewhere.join("papa-fr.json"))},
+            {"model": "qwen3-tts", "path": text(&t.base), "voice_embedding": text(&t.elsewhere.join("narrator-fr.json"))},
             {"model": "kokoro", "path": "/models/Kokoro-82M"},
         ])
     );
@@ -456,13 +462,13 @@ async fn renaming_keeps_the_files_deleting_removes_only_recorded_ones() {
     assert!(!path.exists());
     assert!(!reference.exists());
     // In use: choose another first.
-    let error = t.library.delete("papa").unwrap_err();
+    let error = t.library.delete("narrator").unwrap_err();
     assert!(error.message.contains("choose another voice"), "{error}");
     t.library.assign(Some(KOKORO), &Value::Null).await.unwrap();
-    t.library.delete("papa").unwrap();
+    t.library.delete("narrator").unwrap();
     // Made elsewhere: forgotten, not deleted.
-    assert!(t.elsewhere.join("papa.json").exists());
-    assert_eq!(t.ids(), ["papa-fr"]);
+    assert!(t.elsewhere.join("narrator.json").exists());
+    assert_eq!(t.ids(), ["narrator-fr"]);
 }
 
 #[test]
@@ -527,9 +533,12 @@ async fn is_kept_in_voice_json_and_choosing_a_voice_turns_it_off() {
         .iter()
         .map(|voice| voice["id"].clone())
         .collect();
-    assert_eq!(picked, [json!("papa-fr"), json!("papa")]);
+    assert_eq!(picked, [json!("narrator-fr"), json!("narrator")]);
     // Who reads every language: Surprise off.
-    t.library.assign(Some("papa"), &json!("fr")).await.unwrap();
+    t.library
+        .assign(Some("narrator"), &json!("fr"))
+        .await
+        .unwrap();
     assert_eq!(t.read_config().get("voice_surprise"), None);
     t.library.set_surprise(true).unwrap();
     t.library.assign(None, &json!("fr")).await.unwrap();
@@ -623,26 +632,29 @@ async fn read_every_language_or_one_and_the_cloned_voices_still_can() {
     // French in a cloned voice, the rest in Ryan's.
     let state = t
         .library
-        .assign(Some("papa-fr"), &json!("fr"))
+        .assign(Some("narrator-fr"), &json!("fr"))
         .await
         .unwrap();
     assert_eq!(
         state["assignments"],
-        assignments("qwen3-tts:ryan", json!({"fr": "papa-fr"}))
+        assignments("qwen3-tts:ryan", json!({"fr": "narrator-fr"}))
     );
     assert_eq!(
         t.read_config()["tts_models"],
         json!([
-            {"model": "qwen3-tts", "path": text(&t.base), "voice_embedding": text(&t.elsewhere.join("papa-fr.json")), "languages": "fr"},
+            {"model": "qwen3-tts", "path": text(&t.base), "voice_embedding": text(&t.elsewhere.join("narrator-fr.json")), "languages": "fr"},
             {"model": "qwen3-tts", "path": text(&custom), "voice": "ryan"},
             {"model": "kokoro", "path": "/models/Kokoro-82M"},
         ])
     );
     // Back to a cloned voice for everything: the stock model stays known.
-    t.library.assign(Some("papa"), &Value::Null).await.unwrap();
+    t.library
+        .assign(Some("narrator"), &Value::Null)
+        .await
+        .unwrap();
     assert_eq!(
         t.read_config()["tts_models"][0],
-        json!({"model": "qwen3-tts", "path": text(&t.base), "voice_embedding": text(&t.elsewhere.join("papa.json"))})
+        json!({"model": "qwen3-tts", "path": text(&t.base), "voice_embedding": text(&t.elsewhere.join("narrator.json"))})
     );
     assert_eq!(t.read_config()["stock_model"], json!(text(&custom)));
     assert_eq!(t.state()["stock"].as_array().unwrap().len(), 3);

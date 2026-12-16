@@ -98,7 +98,7 @@ test("AskUserQuestion's menu: choices with descriptions, waiting on Enter", () =
     "─".repeat(56),
     "←  ☐ Account  ☐ Login  ☐ Data  ☐ Deploy  ✔ Submit  →",
     "",
-    "Which kind of Pronote account will this use?",
+    "Which kind of school portal account will this use?",
     "",
     "❯ 1. Parent, several kids",
     "     Espace parents with child selection per tool call",
@@ -139,7 +139,7 @@ test("AskUserQuestion's menu: choices with descriptions, waiting on Enter", () =
     { key: "5", label: "Chat about this", input: "5" },
   ]);
   expect(prompt.lines[prompt.lines.length - 1]).toBe(
-    "Which kind of Pronote account will this use?",
+    "Which kind of school portal account will this use?",
   );
 });
 

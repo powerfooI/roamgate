@@ -398,17 +398,17 @@ mod tests {
     fn suggests_agy_command_rules_including_env_prefixes() {
         assert_eq!(
             suggest_allow_rule(&json!({
-                "CommandLine": "/var/home/thiblahute/devel/misc/roamgate.worktrees/tools/deploy-dogfood.sh"
+                "CommandLine": "/repo/tools/deploy.sh"
             }))
             .as_deref(),
-            Some("command(/var/home/thiblahute/devel/misc/roamgate.worktrees/tools/deploy-dogfood.sh)")
+            Some("command(/repo/tools/deploy.sh)")
         );
         assert_eq!(
             suggest_allow_rule(&json!({
-                "CommandLine": "DEPLOY_DOGFOOD_PROBE=0 DEPLOY_DOGFOOD_MAC_NODE=0 /var/home/thiblahute/devel/misc/roamgate.worktrees/tools/deploy-dogfood.sh"
+                "CommandLine": "DEPLOY_PROBE=0 DEPLOY_MAC_NODE=0 /repo/tools/deploy.sh"
             }))
             .as_deref(),
-            Some("command(DEPLOY_DOGFOOD_PROBE=0 DEPLOY_DOGFOOD_MAC_NODE=0 /var/home/thiblahute/devel/misc/roamgate.worktrees/tools/deploy-dogfood.sh)")
+            Some("command(DEPLOY_PROBE=0 DEPLOY_MAC_NODE=0 /repo/tools/deploy.sh)")
         );
         assert_eq!(
             suggest_allow_rule(&json!({"cmd": "cargo test -p roamgate-agy"})).as_deref(),
@@ -421,7 +421,7 @@ mod tests {
         );
         assert_eq!(
             suggest_allow_rule(&json!({
-                "CommandLine": "git -C /repo push thiblahute rust/main:refs/heads/ci/x"
+                "CommandLine": "git -C /repo push fork main:refs/heads/ci/x"
             }))
             .as_deref(),
             Some("command(git -C /repo push)")
@@ -497,18 +497,18 @@ mod tests {
 
     #[test]
     fn session_fallback_matches_prefix_and_rejects_chaining_or_force_or_bare_env() {
-        let deploy = "command(/opt/tools/deploy-dogfood.sh)";
+        let deploy = "command(/opt/tools/deploy.sh)";
         assert!(matches_command_rule(
             deploy,
-            &json!({"CommandLine": "/opt/tools/deploy-dogfood.sh"})
+            &json!({"CommandLine": "/opt/tools/deploy.sh"})
         ));
         assert!(matches_command_rule(
             deploy,
-            &json!({"CommandLine": "/opt/tools/deploy-dogfood.sh --check"})
+            &json!({"CommandLine": "/opt/tools/deploy.sh --check"})
         ));
         assert!(!matches_command_rule(
             deploy,
-            &json!({"CommandLine": "/opt/tools/deploy-dogfood.sh && rm -rf /"})
+            &json!({"CommandLine": "/opt/tools/deploy.sh && rm -rf /"})
         ));
         assert!(!matches_command_rule(
             "command(FOO=1)",

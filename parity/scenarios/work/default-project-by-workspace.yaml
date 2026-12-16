@@ -20,9 +20,13 @@ server:
       endpoint: true
       workspaces:
         - { workspace_id: wb, label: banque }
-        - { workspace_id: wm, label: matrix-mcp }
+        - { workspace_id: wm, label: calendar-mcp }
       panes:
-        - { pane_id: wb:p1, workspace_id: wb, cwd: "${ROOT}/mac/banco/letters" }
+        - {
+            pane_id: wb:p1,
+            workspace_id: wb,
+            cwd: "${ROOT}/mac/archive/letters",
+          }
         - {
             pane_id: wm:p1,
             workspace_id: wm,
@@ -136,7 +140,7 @@ steps:
                       [
                         {
                           connectionId: mac,
-                          path: "${ROOT}/mac/banco/letters",
+                          path: "${ROOT}/mac/archive/letters",
                           auto: true,
                         },
                       ],

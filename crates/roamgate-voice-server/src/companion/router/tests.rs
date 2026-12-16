@@ -23,12 +23,12 @@ fn reads_each_kind_of_answer() {
     );
     assert_eq!(
         parse_voice_route(
-            r#"{"to": "send", "pane": "desktop/w1J:p1", "say": "IGA-184"}"#,
+            r#"{"to": "send", "pane": "desktop/w1J:p1", "say": "TASK-184"}"#,
             &ids()
         ),
         VoiceRoute::Send {
             pane: "desktop/w1J:p1".into(),
-            say: "IGA-184".into()
+            say: "TASK-184".into()
         }
     );
     assert_eq!(
@@ -76,12 +76,12 @@ fn anything_unclear_goes_to_the_agent_on_screen() {
 fn reads_an_answer_given_as_a_tool_call() {
     assert_eq!(
         parse_voice_route(
-            "<invoke name=\"open\">\n<parameter name=\"pane\">desktop/w1J:p1</parameter>\n<parameter name=\"say\">IGA-184</parameter>\n</invoke>",
+            "<invoke name=\"open\">\n<parameter name=\"pane\">desktop/w1J:p1</parameter>\n<parameter name=\"say\">TASK-184</parameter>\n</invoke>",
             &ids()
         ),
         VoiceRoute::Open {
             pane: "desktop/w1J:p1".into(),
-            say: "IGA-184".into()
+            say: "TASK-184".into()
         }
     );
 }
@@ -101,9 +101,9 @@ pub(crate) fn sessions() -> Vec<VoiceSessionInfo> {
         VoiceSessionInfo {
             id: "desktop/w1J:p1".into(),
             machine: "desktop".into(),
-            workspace: "iga-184".into(),
-            title: "IGA-184 video direction".into(),
-            folder: "/src/cps-iga-184".into(),
+            workspace: "task-184".into(),
+            title: "TASK-184 video direction".into(),
+            folder: "/src/wp-task-184".into(),
             agent: "claude".into(),
             status: "idle".into(),
             ..VoiceSessionInfo::default()
@@ -163,7 +163,7 @@ async fn the_words_come_with_who_said_them_when_the_voices_are_told_apart() {
 #[tokio::test]
 async fn a_new_background_session_gets_the_list_again() {
     let claude = fake::Claude::new(|_| {
-        r#"{"to": "open", "pane": "desktop/w1J:p1", "say": "IGA-184"}"#.into()
+        r#"{"to": "open", "pane": "desktop/w1J:p1", "say": "TASK-184"}"#.into()
     });
     let router = VoiceRouter::new(claude.spawn());
     router.route(request("Go to 184.", sessions())).await;
@@ -176,7 +176,7 @@ async fn a_new_background_session_gets_the_list_again() {
         router.route(request("Go to 184.", sessions())).await,
         VoiceRoute::Open {
             pane: "desktop/w1J:p1".into(),
-            say: "IGA-184".into()
+            say: "TASK-184".into()
         }
     );
     assert!(claude.written(1)[0].starts_with("Sessions:\n"));

@@ -4296,16 +4296,20 @@ async fn an_import_waits_out_the_limit_on_an_agent_s_new_items() {
 }
 
 /// Workspaces on the Mac: the bank's letters folder, under no project,
-/// and the matrix checkout, under two nested roots.
+/// and the calendar checkout, under two nested roots.
 async fn mac() -> Kit {
     let kit = setup_with(|fake| {
         fake.sessions = Some(vec!["mac/w1A:p1".into(), "mac/w14:p1".into()]);
         fake.panes = Some(Mutex::new(vec![
-            pane("w1A:p1", Some("w1A"), Some("/Users/me/Admin/banco/letters")),
+            pane(
+                "w1A:p1",
+                Some("w1A"),
+                Some("/Users/me/Admin/archive/letters"),
+            ),
             pane(
                 "w14:p1",
                 Some("w14"),
-                Some("/Users/me/devel/matrix-mcp/src"),
+                Some("/Users/me/devel/calendar-mcp/src"),
             ),
         ]));
         let workspace = |id: &str, label: &str| Workspace {
@@ -4316,12 +4320,12 @@ async fn mac() -> Kit {
         };
         fake.workspaces = Some(vec![
             workspace("w1A", "banque"),
-            workspace("w14", "matrix-mcp"),
+            workspace("w14", "calendar-mcp"),
         ]);
     });
     for (name, root) in [
         ("devel", "/Users/me/devel"),
-        ("matrix", "/Users/me/devel/matrix-mcp"),
+        ("calendar", "/Users/me/devel/calendar-mcp"),
     ] {
         kit.service
             .project_set(
@@ -4342,12 +4346,12 @@ async fn an_agent_naming_no_project_adds_to_its_workspace_s_board_on_any_connect
         &kit,
         "work_add",
         json!({"title": "Answer the sync question"}),
-        "Claude in matrix-mcp",
+        "Claude in calendar-mcp",
         Some("mac/w14:p1"),
     )
     .await
     .unwrap();
-    assert_eq!(held["item"]["project"], "matrix");
+    assert_eq!(held["item"]["project"], "calendar");
     // Under none: a project named after its workspace, made with it.
     let made = tool(
         &kit,
@@ -4364,7 +4368,7 @@ async fn an_agent_naming_no_project_adds_to_its_workspace_s_board_on_any_connect
         .read(|store| store.project("banque").cloned())
         .unwrap();
     assert_eq!(banque.roots[0].connection_id, "mac");
-    assert_eq!(banque.roots[0].path, "/Users/me/Admin/banco/letters");
+    assert_eq!(banque.roots[0].path, "/Users/me/Admin/archive/letters");
     assert_eq!(
         banque.coordinator.map(|coordinator| coordinator.session),
         Some("mac/w1A:p1".to_owned())
@@ -4378,7 +4382,7 @@ async fn an_agent_naming_no_project_adds_to_its_workspace_s_board_on_any_connect
         )
         .await
         .unwrap();
-    assert_eq!(untagged.project, "matrix");
+    assert_eq!(untagged.project, "calendar");
     assert!(!has_ws_tag(&untagged));
     assert!(
         kit.service
@@ -4553,7 +4557,7 @@ async fn the_sweep_gives_live_items_of_removed_folders_to_their_coordinator_and_
     let kit = setup_with(|fake| {
         fake.panes = Some(Mutex::new(vec![
             removed("w17:pJ", "/gst/2.0/gst2-control-task"),
-            removed("w1F:p2", "/clients/iga-183"),
+            removed("w1F:p2", "/clients/task-183"),
             pane("w32:p1", None, Some("/gst/2.0")),
             pane("w36:p1", None, Some("/gst/2.0/gst2-video")),
         ]))
@@ -4567,7 +4571,7 @@ async fn the_sweep_gives_live_items_of_removed_folders_to_their_coordinator_and_
         .await
         .unwrap();
     service
-        .project_set(&p(json!({"name": "sequence"})), &user())
+        .project_set(&p(json!({"name": "acme"})), &user())
         .await
         .unwrap();
     let add = |title: &str, project: &str, owner: &str| {
@@ -4591,7 +4595,7 @@ async fn the_sweep_gives_live_items_of_removed_folders_to_their_coordinator_and_
         .unwrap();
     // No coordinator to give it to: it stays.
     let orphan = service
-        .add(&add("IGA-183", "sequence", "desktop/w1F:p2"), &user())
+        .add(&add("TASK-183", "acme", "desktop/w1F:p2"), &user())
         .await
         .unwrap();
     let moved = service.sweep_removed_owners().await;

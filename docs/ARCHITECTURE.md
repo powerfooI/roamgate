@@ -3705,7 +3705,7 @@ is the user's from the routes of the turns (taken up or left to nobody)
 and the front's `voice` verdict, and keeps it as their profile once sure.
 The front names voices with `voice_name`, `voice_id` and `voice_role` in
 its JSON. Each utterance is labelled for the front and the router (`Said
-[Simon 0.84]: "..."`), the front also getting every score (`Voices:`), and
+[Theo 0.84]: "..."`), the front also getting every score (`Voices:`), and
 each listen_start sends `user_voice`: the user's voice on the call once
 known, and their kept prints (a new call's start carries only those).
 While the gate holds, an utterance then says nothing (no `speech_start`,

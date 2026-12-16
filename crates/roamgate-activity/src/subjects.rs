@@ -464,34 +464,31 @@ mod tests {
     fn the_first_folder_under_a_root_is_the_subject_on_any_hosts_home() {
         let subject_of = resolver();
         assert_eq!(
-            subject_of.subject_of(ws(
-                "local",
-                Some("/Users/me/devel/clients/sequence/cloud-project-system")
-            )),
+            subject_of.subject_of(ws("local", Some("/Users/me/devel/clients/acme/web-portal"))),
             json!({
-                "id": "dir:~/devel/clients/sequence",
-                "label": "sequence",
+                "id": "dir:~/devel/clients/acme",
+                "label": "acme",
                 "source": "directory",
-                "path": "/Users/me/devel/clients/sequence",
+                "path": "/Users/me/devel/clients/acme",
                 "groups": [
                     {"id": "dir:~/devel/clients", "label": "clients"},
-                    {"id": "dir:~/devel/clients/sequence", "label": "sequence"},
+                    {"id": "dir:~/devel/clients/acme", "label": "acme"},
                 ],
             })
         );
         let remote = subject_of.subject_of(ws(
             "desktop",
-            Some("/var/home/me/devel/clients/sequence/cps-iga-184"),
+            Some("/var/home/me/devel/clients/acme/wp-task-184"),
         ));
-        assert_eq!(remote["id"], "dir:~/devel/clients/sequence");
-        assert_eq!(remote["path"], "/var/home/me/devel/clients/sequence");
+        assert_eq!(remote["id"], "dir:~/devel/clients/acme");
+        assert_eq!(remote["path"], "/var/home/me/devel/clients/acme");
         assert_eq!(
             subject_of.subject_of(ws("box", Some("/home/me/devel/gstreamer/2.0/gst2")))["label"],
             "2.0"
         );
         assert_eq!(
-            subject_of.subject_of(ws("box", Some("/srv/work/olmo")))["id"],
-            "dir:/srv/work/olmo"
+            subject_of.subject_of(ws("box", Some("/srv/work/reporter")))["id"],
+            "dir:/srv/work/reporter"
         );
     }
 
@@ -543,8 +540,8 @@ mod tests {
             Some("/Users/me"),
         );
         assert_eq!(
-            nested.subject_of(ws("local", Some("/Users/me/devel/clients/sequence")))["label"],
-            "sequence"
+            nested.subject_of(ws("local", Some("/Users/me/devel/clients/acme")))["label"],
+            "acme"
         );
         assert_eq!(
             nested.subject_of(ws("local", Some("/Users/me/devel/misc/roamgate")))["label"],

@@ -1376,7 +1376,7 @@
                 "timestamp": "2026-10-31T16:00:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "u1-prompt",
@@ -1389,7 +1389,7 @@
                 "timestamp": "2026-10-31T16:00:05.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -1405,14 +1405,14 @@
                 "timestamp": "2026-10-31T16:00:06.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "system",
                 "subtype": "turn_duration"
               },
               {
                 "type": "last-prompt",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "lastPrompt": "Let's see",
                 "leafUuid": "s1"
               },
@@ -1423,7 +1423,7 @@
                 "timestamp": "2026-10-31T16:07:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "u2-prompt",
@@ -1436,7 +1436,7 @@
                 "timestamp": "2026-10-31T16:07:35.161Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -1465,7 +1465,7 @@
                 "timestamp": "2026-10-31T16:07:35.483Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "message": {
@@ -1487,7 +1487,7 @@
                   "isAsync": true,
                   "status": "async_launched",
                   "agentId": "a2ad3ca23f343e44c",
-                  "outputFile": "/private/tmp/claude-501/x/362be254-14eb-4390-a96c-25032526572a/tasks/a2ad3ca23f343e44c.output"
+                  "outputFile": "/private/tmp/claude-501/x/ab268205-e4e7-4609-9ac3-d6480fd5dbfc/tasks/a2ad3ca23f343e44c.output"
                 },
                 "sourceToolAssistantUUID": "c2"
               },
@@ -1498,7 +1498,7 @@
                 "timestamp": "2026-10-31T16:07:40.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -1514,14 +1514,14 @@
                 "timestamp": "2026-10-31T16:07:41.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "system",
                 "subtype": "turn_duration"
               },
               {
                 "type": "last-prompt",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "leafUuid": "s1",
                 "explicit": true,
                 "rewound": true,
@@ -1534,7 +1534,7 @@
                 "timestamp": "2026-10-31T16:10:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "u3-prompt",
@@ -1547,7 +1547,7 @@
                 "timestamp": "2026-10-31T16:10:05.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -1571,7 +1571,7 @@
                 "timestamp": "2026-10-31T16:00:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "u1-prompt",
@@ -1584,7 +1584,7 @@
                 "timestamp": "2026-10-31T16:00:05.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -1600,14 +1600,14 @@
                 "timestamp": "2026-10-31T16:00:06.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "system",
                 "subtype": "turn_duration"
               },
               {
                 "type": "last-prompt",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "lastPrompt": "Let's see",
                 "leafUuid": "s1"
               },
@@ -1618,7 +1618,7 @@
                 "timestamp": "2026-10-31T16:07:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "u2-prompt",
@@ -1631,7 +1631,7 @@
                 "timestamp": "2026-10-31T16:07:35.161Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -1660,7 +1660,7 @@
                 "timestamp": "2026-10-31T16:07:35.483Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "message": {
@@ -1682,7 +1682,7 @@
                   "isAsync": true,
                   "status": "async_launched",
                   "agentId": "a2ad3ca23f343e44c",
-                  "outputFile": "/private/tmp/claude-501/x/362be254-14eb-4390-a96c-25032526572a/tasks/a2ad3ca23f343e44c.output"
+                  "outputFile": "/private/tmp/claude-501/x/ab268205-e4e7-4609-9ac3-d6480fd5dbfc/tasks/a2ad3ca23f343e44c.output"
                 },
                 "sourceToolAssistantUUID": "c2"
               },
@@ -1693,7 +1693,7 @@
                 "timestamp": "2026-10-31T16:07:40.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -1709,14 +1709,14 @@
                 "timestamp": "2026-10-31T16:07:41.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "system",
                 "subtype": "turn_duration"
               },
               {
                 "type": "last-prompt",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "leafUuid": "s1",
                 "explicit": true,
                 "rewound": true,
@@ -1729,7 +1729,7 @@
                 "timestamp": "2026-10-31T16:10:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "u3-prompt",
@@ -1742,7 +1742,7 @@
                 "timestamp": "2026-10-31T16:10:05.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -1763,7 +1763,7 @@
               "startedAt": "2026-10-31T16:07:35.161Z",
               "rewound": true,
               "agentId": "a2ad3ca23f343e44c",
-              "outputFile": "/private/tmp/claude-501/x/362be254-14eb-4390-a96c-25032526572a/tasks/a2ad3ca23f343e44c.output"
+              "outputFile": "/private/tmp/claude-501/x/ab268205-e4e7-4609-9ac3-d6480fd5dbfc/tasks/a2ad3ca23f343e44c.output"
             }
           ]
         }
@@ -1784,7 +1784,7 @@
                 "timestamp": "2026-10-31T16:00:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "u1-prompt",
@@ -1797,7 +1797,7 @@
                 "timestamp": "2026-10-31T16:00:05.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -1813,14 +1813,14 @@
                 "timestamp": "2026-10-31T16:00:06.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "system",
                 "subtype": "turn_duration"
               },
               {
                 "type": "last-prompt",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "lastPrompt": "Let's see",
                 "leafUuid": "s1"
               },
@@ -1831,7 +1831,7 @@
                 "timestamp": "2026-10-31T16:07:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "u2-prompt",
@@ -1844,7 +1844,7 @@
                 "timestamp": "2026-10-31T16:07:35.161Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -1873,7 +1873,7 @@
                 "timestamp": "2026-10-31T16:07:35.483Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "message": {
@@ -1895,7 +1895,7 @@
                   "isAsync": true,
                   "status": "async_launched",
                   "agentId": "a2ad3ca23f343e44c",
-                  "outputFile": "/private/tmp/claude-501/x/362be254-14eb-4390-a96c-25032526572a/tasks/a2ad3ca23f343e44c.output"
+                  "outputFile": "/private/tmp/claude-501/x/ab268205-e4e7-4609-9ac3-d6480fd5dbfc/tasks/a2ad3ca23f343e44c.output"
                 },
                 "sourceToolAssistantUUID": "c2"
               },
@@ -1906,7 +1906,7 @@
                 "timestamp": "2026-10-31T16:07:40.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -1922,14 +1922,14 @@
                 "timestamp": "2026-10-31T16:07:41.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "system",
                 "subtype": "turn_duration"
               },
               {
                 "type": "last-prompt",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "leafUuid": "s1",
                 "explicit": true,
                 "rewound": true,
@@ -1942,7 +1942,7 @@
                 "timestamp": "2026-10-31T16:10:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "u3-prompt",
@@ -1955,7 +1955,7 @@
                 "timestamp": "2026-10-31T16:10:05.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -1971,13 +1971,13 @@
                 "timestamp": "2026-10-31T16:35:17.060Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "n1-prompt",
                 "message": {
                   "role": "user",
-                  "content": "<task-notification>\n<task-id>a2ad3ca23f343e44c</task-id>\n<tool-use-id>toolu_0154ikGxTsuGRZr77UMQ6jrb</tool-use-id>\n<output-file>/private/tmp/claude-501/x/362be254-14eb-4390-a96c-25032526572a/tasks/a2ad3ca23f343e44c.output</output-file>\n<status>completed</status>\n<summary>Agent \"Make rewind degrade without checkpoints\" finished</summary>\n</task-notification>"
+                  "content": "<task-notification>\n<task-id>a2ad3ca23f343e44c</task-id>\n<tool-use-id>toolu_0154ikGxTsuGRZr77UMQ6jrb</tool-use-id>\n<output-file>/private/tmp/claude-501/x/ab268205-e4e7-4609-9ac3-d6480fd5dbfc/tasks/a2ad3ca23f343e44c.output</output-file>\n<status>completed</status>\n<summary>Agent \"Make rewind degrade without checkpoints\" finished</summary>\n</task-notification>"
                 },
                 "origin": {
                   "kind": "task-notification",
@@ -2000,7 +2000,7 @@
                 "timestamp": "2026-10-31T16:00:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "u1-prompt",
@@ -2013,7 +2013,7 @@
                 "timestamp": "2026-10-31T16:00:05.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -2029,14 +2029,14 @@
                 "timestamp": "2026-10-31T16:00:06.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "system",
                 "subtype": "turn_duration"
               },
               {
                 "type": "last-prompt",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "lastPrompt": "Let's see",
                 "leafUuid": "s1"
               },
@@ -2047,7 +2047,7 @@
                 "timestamp": "2026-10-31T16:07:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "u2-prompt",
@@ -2060,7 +2060,7 @@
                 "timestamp": "2026-10-31T16:07:35.161Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -2089,7 +2089,7 @@
                 "timestamp": "2026-10-31T16:07:35.483Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "message": {
@@ -2111,7 +2111,7 @@
                   "isAsync": true,
                   "status": "async_launched",
                   "agentId": "a2ad3ca23f343e44c",
-                  "outputFile": "/private/tmp/claude-501/x/362be254-14eb-4390-a96c-25032526572a/tasks/a2ad3ca23f343e44c.output"
+                  "outputFile": "/private/tmp/claude-501/x/ab268205-e4e7-4609-9ac3-d6480fd5dbfc/tasks/a2ad3ca23f343e44c.output"
                 },
                 "sourceToolAssistantUUID": "c2"
               },
@@ -2122,7 +2122,7 @@
                 "timestamp": "2026-10-31T16:07:40.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -2138,14 +2138,14 @@
                 "timestamp": "2026-10-31T16:07:41.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "system",
                 "subtype": "turn_duration"
               },
               {
                 "type": "last-prompt",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "leafUuid": "s1",
                 "explicit": true,
                 "rewound": true,
@@ -2158,7 +2158,7 @@
                 "timestamp": "2026-10-31T16:10:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "u3-prompt",
@@ -2171,7 +2171,7 @@
                 "timestamp": "2026-10-31T16:10:05.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -2187,13 +2187,13 @@
                 "timestamp": "2026-10-31T16:35:17.060Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "n1-prompt",
                 "message": {
                   "role": "user",
-                  "content": "<task-notification>\n<task-id>a2ad3ca23f343e44c</task-id>\n<tool-use-id>toolu_0154ikGxTsuGRZr77UMQ6jrb</tool-use-id>\n<output-file>/private/tmp/claude-501/x/362be254-14eb-4390-a96c-25032526572a/tasks/a2ad3ca23f343e44c.output</output-file>\n<status>completed</status>\n<summary>Agent \"Make rewind degrade without checkpoints\" finished</summary>\n</task-notification>"
+                  "content": "<task-notification>\n<task-id>a2ad3ca23f343e44c</task-id>\n<tool-use-id>toolu_0154ikGxTsuGRZr77UMQ6jrb</tool-use-id>\n<output-file>/private/tmp/claude-501/x/ab268205-e4e7-4609-9ac3-d6480fd5dbfc/tasks/a2ad3ca23f343e44c.output</output-file>\n<status>completed</status>\n<summary>Agent \"Make rewind degrade without checkpoints\" finished</summary>\n</task-notification>"
                 },
                 "origin": {
                   "kind": "task-notification",
@@ -2217,7 +2217,7 @@
                 "timestamp": "2026-10-31T16:00:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "u1-prompt",
@@ -2230,7 +2230,7 @@
                 "timestamp": "2026-10-31T16:00:05.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -2246,14 +2246,14 @@
                 "timestamp": "2026-10-31T16:00:06.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "system",
                 "subtype": "turn_duration"
               },
               {
                 "type": "last-prompt",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "lastPrompt": "Let's see",
                 "leafUuid": "s1"
               },
@@ -2264,7 +2264,7 @@
                 "timestamp": "2026-10-31T16:07:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "u2-prompt",
@@ -2277,7 +2277,7 @@
                 "timestamp": "2026-10-31T16:07:35.161Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -2306,7 +2306,7 @@
                 "timestamp": "2026-10-31T16:07:35.483Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "message": {
@@ -2328,7 +2328,7 @@
                   "isAsync": true,
                   "status": "async_launched",
                   "agentId": "a2ad3ca23f343e44c",
-                  "outputFile": "/private/tmp/claude-501/x/362be254-14eb-4390-a96c-25032526572a/tasks/a2ad3ca23f343e44c.output"
+                  "outputFile": "/private/tmp/claude-501/x/ab268205-e4e7-4609-9ac3-d6480fd5dbfc/tasks/a2ad3ca23f343e44c.output"
                 },
                 "sourceToolAssistantUUID": "c2"
               },
@@ -2339,7 +2339,7 @@
                 "timestamp": "2026-10-31T16:07:40.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -2355,14 +2355,14 @@
                 "timestamp": "2026-10-31T16:07:41.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "system",
                 "subtype": "turn_duration"
               },
               {
                 "type": "last-prompt",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "leafUuid": "s1",
                 "explicit": true,
                 "rewound": true,
@@ -2375,7 +2375,7 @@
                 "timestamp": "2026-10-31T16:10:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "u3-prompt",
@@ -2388,7 +2388,7 @@
                 "timestamp": "2026-10-31T16:10:05.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -2404,13 +2404,13 @@
                 "timestamp": "2026-10-31T16:35:17.060Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "n1-prompt",
                 "message": {
                   "role": "user",
-                  "content": "<task-notification>\n<task-id>a2ad3ca23f343e44c</task-id>\n<tool-use-id></tool-use-id>\n<output-file>/private/tmp/claude-501/x/362be254-14eb-4390-a96c-25032526572a/tasks/a2ad3ca23f343e44c.output</output-file>\n<status>completed</status>\n<summary>Agent \"Make rewind degrade without checkpoints\" finished</summary>\n</task-notification>"
+                  "content": "<task-notification>\n<task-id>a2ad3ca23f343e44c</task-id>\n<tool-use-id></tool-use-id>\n<output-file>/private/tmp/claude-501/x/ab268205-e4e7-4609-9ac3-d6480fd5dbfc/tasks/a2ad3ca23f343e44c.output</output-file>\n<status>completed</status>\n<summary>Agent \"Make rewind degrade without checkpoints\" finished</summary>\n</task-notification>"
                 },
                 "origin": {
                   "kind": "task-notification",
@@ -2433,7 +2433,7 @@
                 "timestamp": "2026-10-31T16:00:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "u1-prompt",
@@ -2446,7 +2446,7 @@
                 "timestamp": "2026-10-31T16:00:05.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -2462,14 +2462,14 @@
                 "timestamp": "2026-10-31T16:00:06.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "system",
                 "subtype": "turn_duration"
               },
               {
                 "type": "last-prompt",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "lastPrompt": "Let's see",
                 "leafUuid": "s1"
               },
@@ -2480,7 +2480,7 @@
                 "timestamp": "2026-10-31T16:07:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "u2-prompt",
@@ -2493,7 +2493,7 @@
                 "timestamp": "2026-10-31T16:07:35.161Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -2522,7 +2522,7 @@
                 "timestamp": "2026-10-31T16:07:35.483Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "message": {
@@ -2544,7 +2544,7 @@
                   "isAsync": true,
                   "status": "async_launched",
                   "agentId": "a2ad3ca23f343e44c",
-                  "outputFile": "/private/tmp/claude-501/x/362be254-14eb-4390-a96c-25032526572a/tasks/a2ad3ca23f343e44c.output"
+                  "outputFile": "/private/tmp/claude-501/x/ab268205-e4e7-4609-9ac3-d6480fd5dbfc/tasks/a2ad3ca23f343e44c.output"
                 },
                 "sourceToolAssistantUUID": "c2"
               },
@@ -2555,7 +2555,7 @@
                 "timestamp": "2026-10-31T16:07:40.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -2571,14 +2571,14 @@
                 "timestamp": "2026-10-31T16:07:41.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "system",
                 "subtype": "turn_duration"
               },
               {
                 "type": "last-prompt",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "leafUuid": "s1",
                 "explicit": true,
                 "rewound": true,
@@ -2591,7 +2591,7 @@
                 "timestamp": "2026-10-31T16:10:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "u3-prompt",
@@ -2604,7 +2604,7 @@
                 "timestamp": "2026-10-31T16:10:05.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -2620,13 +2620,13 @@
                 "timestamp": "2026-10-31T16:35:17.060Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "n1-prompt",
                 "message": {
                   "role": "user",
-                  "content": "<task-notification>\n<task-id>a2ad3ca23f343e44c</task-id>\n<tool-use-id></tool-use-id>\n<output-file>/private/tmp/claude-501/x/362be254-14eb-4390-a96c-25032526572a/tasks/a2ad3ca23f343e44c.output</output-file>\n<status>completed</status>\n<summary>Agent \"Make rewind degrade without checkpoints\" finished</summary>\n</task-notification>"
+                  "content": "<task-notification>\n<task-id>a2ad3ca23f343e44c</task-id>\n<tool-use-id></tool-use-id>\n<output-file>/private/tmp/claude-501/x/ab268205-e4e7-4609-9ac3-d6480fd5dbfc/tasks/a2ad3ca23f343e44c.output</output-file>\n<status>completed</status>\n<summary>Agent \"Make rewind degrade without checkpoints\" finished</summary>\n</task-notification>"
                 },
                 "origin": {
                   "kind": "task-notification",
@@ -2656,7 +2656,7 @@
                 "timestamp": "2026-10-31T16:00:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "u1-prompt",
@@ -2669,7 +2669,7 @@
                 "timestamp": "2026-10-31T16:00:05.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -2685,14 +2685,14 @@
                 "timestamp": "2026-10-31T16:00:06.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "system",
                 "subtype": "turn_duration"
               },
               {
                 "type": "last-prompt",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "lastPrompt": "Let's see",
                 "leafUuid": "s1"
               },
@@ -2703,7 +2703,7 @@
                 "timestamp": "2026-10-31T16:07:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "u2-prompt",
@@ -2716,7 +2716,7 @@
                 "timestamp": "2026-10-31T16:07:35.161Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -2745,7 +2745,7 @@
                 "timestamp": "2026-10-31T16:07:35.483Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "message": {
@@ -2767,7 +2767,7 @@
                   "isAsync": true,
                   "status": "async_launched",
                   "agentId": "a2ad3ca23f343e44c",
-                  "outputFile": "/private/tmp/claude-501/x/362be254-14eb-4390-a96c-25032526572a/tasks/a2ad3ca23f343e44c.output"
+                  "outputFile": "/private/tmp/claude-501/x/ab268205-e4e7-4609-9ac3-d6480fd5dbfc/tasks/a2ad3ca23f343e44c.output"
                 },
                 "sourceToolAssistantUUID": "c2"
               },
@@ -2778,7 +2778,7 @@
                 "timestamp": "2026-10-31T16:07:40.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -2794,14 +2794,14 @@
                 "timestamp": "2026-10-31T16:07:41.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "system",
                 "subtype": "turn_duration"
               },
               {
                 "type": "last-prompt",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "leafUuid": "s1",
                 "explicit": true,
                 "rewound": true,
@@ -2814,7 +2814,7 @@
                 "timestamp": "2026-10-31T16:10:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "u3-prompt",
@@ -2827,7 +2827,7 @@
                 "timestamp": "2026-10-31T16:10:05.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -2843,7 +2843,7 @@
                 "timestamp": "2026-11-01T17:00:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -2867,7 +2867,7 @@
                 "timestamp": "2026-10-31T16:00:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "u1-prompt",
@@ -2880,7 +2880,7 @@
                 "timestamp": "2026-10-31T16:00:05.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -2896,14 +2896,14 @@
                 "timestamp": "2026-10-31T16:00:06.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "system",
                 "subtype": "turn_duration"
               },
               {
                 "type": "last-prompt",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "lastPrompt": "Let's see",
                 "leafUuid": "s1"
               },
@@ -2914,7 +2914,7 @@
                 "timestamp": "2026-10-31T16:07:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "u2-prompt",
@@ -2927,7 +2927,7 @@
                 "timestamp": "2026-10-31T16:07:35.161Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -2956,7 +2956,7 @@
                 "timestamp": "2026-10-31T16:07:35.483Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "message": {
@@ -2978,7 +2978,7 @@
                   "isAsync": true,
                   "status": "async_launched",
                   "agentId": "a2ad3ca23f343e44c",
-                  "outputFile": "/private/tmp/claude-501/x/362be254-14eb-4390-a96c-25032526572a/tasks/a2ad3ca23f343e44c.output"
+                  "outputFile": "/private/tmp/claude-501/x/ab268205-e4e7-4609-9ac3-d6480fd5dbfc/tasks/a2ad3ca23f343e44c.output"
                 },
                 "sourceToolAssistantUUID": "c2"
               },
@@ -2989,7 +2989,7 @@
                 "timestamp": "2026-10-31T16:07:40.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -3005,14 +3005,14 @@
                 "timestamp": "2026-10-31T16:07:41.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "system",
                 "subtype": "turn_duration"
               },
               {
                 "type": "last-prompt",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "leafUuid": "s1",
                 "explicit": true,
                 "rewound": true,
@@ -3025,7 +3025,7 @@
                 "timestamp": "2026-10-31T16:10:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "u3-prompt",
@@ -3038,7 +3038,7 @@
                 "timestamp": "2026-10-31T16:10:05.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -3054,7 +3054,7 @@
                 "timestamp": "2026-11-01T17:00:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -3085,7 +3085,7 @@
                 "timestamp": "2026-10-31T16:00:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "u1-prompt",
@@ -3098,7 +3098,7 @@
                 "timestamp": "2026-10-31T16:00:05.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -3114,14 +3114,14 @@
                 "timestamp": "2026-10-31T16:00:06.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "system",
                 "subtype": "turn_duration"
               },
               {
                 "type": "last-prompt",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "lastPrompt": "Let's see",
                 "leafUuid": "s1"
               },
@@ -3132,7 +3132,7 @@
                 "timestamp": "2026-10-31T16:07:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "u2-prompt",
@@ -3145,7 +3145,7 @@
                 "timestamp": "2026-10-31T16:07:35.161Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -3174,7 +3174,7 @@
                 "timestamp": "2026-10-31T16:07:35.483Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "message": {
@@ -3196,7 +3196,7 @@
                   "isAsync": true,
                   "status": "async_launched",
                   "agentId": "a2ad3ca23f343e44c",
-                  "outputFile": "/private/tmp/claude-501/x/362be254-14eb-4390-a96c-25032526572a/tasks/a2ad3ca23f343e44c.output"
+                  "outputFile": "/private/tmp/claude-501/x/ab268205-e4e7-4609-9ac3-d6480fd5dbfc/tasks/a2ad3ca23f343e44c.output"
                 },
                 "sourceToolAssistantUUID": "c2"
               },
@@ -3207,7 +3207,7 @@
                 "timestamp": "2026-10-31T16:07:40.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -3223,14 +3223,14 @@
                 "timestamp": "2026-10-31T16:07:41.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "system",
                 "subtype": "turn_duration"
               },
               {
                 "type": "last-prompt",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "leafUuid": "s1",
                 "explicit": true,
                 "rewound": true,
@@ -3243,7 +3243,7 @@
                 "timestamp": "2026-10-31T16:10:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "u3-prompt",
@@ -3256,7 +3256,7 @@
                 "timestamp": "2026-10-31T16:10:05.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -3272,7 +3272,7 @@
                 "timestamp": "2026-10-31T16:11:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -3301,7 +3301,7 @@
                 "timestamp": "2026-10-31T16:11:01.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "message": {
@@ -3329,7 +3329,7 @@
                 "timestamp": "2026-10-31T16:12:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -3358,7 +3358,7 @@
                 "timestamp": "2026-10-31T16:12:01.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "message": {
@@ -3390,13 +3390,13 @@
                 "timestamp": "2026-10-31T16:20:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "n5-prompt",
                 "message": {
                   "role": "user",
-                  "content": "<task-notification>\n<task-id>adone</task-id>\n<tool-use-id>toolu_done</tool-use-id>\n<output-file>/private/tmp/claude-501/x/362be254-14eb-4390-a96c-25032526572a/tasks/adone.output</output-file>\n<status>completed</status>\n<summary>Agent \"Make rewind degrade without checkpoints\" finished</summary>\n</task-notification>"
+                  "content": "<task-notification>\n<task-id>adone</task-id>\n<tool-use-id>toolu_done</tool-use-id>\n<output-file>/private/tmp/claude-501/x/ab268205-e4e7-4609-9ac3-d6480fd5dbfc/tasks/adone.output</output-file>\n<status>completed</status>\n<summary>Agent \"Make rewind degrade without checkpoints\" finished</summary>\n</task-notification>"
                 },
                 "origin": {
                   "kind": "task-notification",
@@ -3419,7 +3419,7 @@
                 "timestamp": "2026-10-31T16:00:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "u1-prompt",
@@ -3432,7 +3432,7 @@
                 "timestamp": "2026-10-31T16:00:05.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -3448,14 +3448,14 @@
                 "timestamp": "2026-10-31T16:00:06.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "system",
                 "subtype": "turn_duration"
               },
               {
                 "type": "last-prompt",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "lastPrompt": "Let's see",
                 "leafUuid": "s1"
               },
@@ -3466,7 +3466,7 @@
                 "timestamp": "2026-10-31T16:07:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "u2-prompt",
@@ -3479,7 +3479,7 @@
                 "timestamp": "2026-10-31T16:07:35.161Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -3508,7 +3508,7 @@
                 "timestamp": "2026-10-31T16:07:35.483Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "message": {
@@ -3530,7 +3530,7 @@
                   "isAsync": true,
                   "status": "async_launched",
                   "agentId": "a2ad3ca23f343e44c",
-                  "outputFile": "/private/tmp/claude-501/x/362be254-14eb-4390-a96c-25032526572a/tasks/a2ad3ca23f343e44c.output"
+                  "outputFile": "/private/tmp/claude-501/x/ab268205-e4e7-4609-9ac3-d6480fd5dbfc/tasks/a2ad3ca23f343e44c.output"
                 },
                 "sourceToolAssistantUUID": "c2"
               },
@@ -3541,7 +3541,7 @@
                 "timestamp": "2026-10-31T16:07:40.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -3557,14 +3557,14 @@
                 "timestamp": "2026-10-31T16:07:41.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "system",
                 "subtype": "turn_duration"
               },
               {
                 "type": "last-prompt",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "leafUuid": "s1",
                 "explicit": true,
                 "rewound": true,
@@ -3577,7 +3577,7 @@
                 "timestamp": "2026-10-31T16:10:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "u3-prompt",
@@ -3590,7 +3590,7 @@
                 "timestamp": "2026-10-31T16:10:05.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -3606,7 +3606,7 @@
                 "timestamp": "2026-10-31T16:11:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -3635,7 +3635,7 @@
                 "timestamp": "2026-10-31T16:11:01.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "message": {
@@ -3663,7 +3663,7 @@
                 "timestamp": "2026-10-31T16:12:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -3692,7 +3692,7 @@
                 "timestamp": "2026-10-31T16:12:01.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "message": {
@@ -3724,13 +3724,13 @@
                 "timestamp": "2026-10-31T16:20:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "n5-prompt",
                 "message": {
                   "role": "user",
-                  "content": "<task-notification>\n<task-id>adone</task-id>\n<tool-use-id>toolu_done</tool-use-id>\n<output-file>/private/tmp/claude-501/x/362be254-14eb-4390-a96c-25032526572a/tasks/adone.output</output-file>\n<status>completed</status>\n<summary>Agent \"Make rewind degrade without checkpoints\" finished</summary>\n</task-notification>"
+                  "content": "<task-notification>\n<task-id>adone</task-id>\n<tool-use-id>toolu_done</tool-use-id>\n<output-file>/private/tmp/claude-501/x/ab268205-e4e7-4609-9ac3-d6480fd5dbfc/tasks/adone.output</output-file>\n<status>completed</status>\n<summary>Agent \"Make rewind degrade without checkpoints\" finished</summary>\n</task-notification>"
                 },
                 "origin": {
                   "kind": "task-notification",
@@ -3749,7 +3749,7 @@
               "status": "completed",
               "startedAt": "2026-10-31T16:12:00.000Z",
               "agentId": "adone",
-              "outputFile": "/private/tmp/claude-501/x/362be254-14eb-4390-a96c-25032526572a/tasks/adone.output",
+              "outputFile": "/private/tmp/claude-501/x/ab268205-e4e7-4609-9ac3-d6480fd5dbfc/tasks/adone.output",
               "summary": "Agent \"Make rewind degrade without checkpoints\" finished",
               "endedAt": "2026-10-31T16:20:00.000Z"
             },
@@ -3770,7 +3770,7 @@
               "startedAt": "2026-10-31T16:07:35.161Z",
               "rewound": true,
               "agentId": "a2ad3ca23f343e44c",
-              "outputFile": "/private/tmp/claude-501/x/362be254-14eb-4390-a96c-25032526572a/tasks/a2ad3ca23f343e44c.output"
+              "outputFile": "/private/tmp/claude-501/x/ab268205-e4e7-4609-9ac3-d6480fd5dbfc/tasks/a2ad3ca23f343e44c.output"
             }
           ]
         },
@@ -3785,7 +3785,7 @@
                 "timestamp": "2026-10-31T16:00:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "u1-prompt",
@@ -3798,7 +3798,7 @@
                 "timestamp": "2026-10-31T16:00:05.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -3814,20 +3814,20 @@
                 "timestamp": "2026-10-31T16:00:06.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "system",
                 "subtype": "turn_duration"
               },
               {
                 "type": "last-prompt",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "lastPrompt": "Let's see",
                 "leafUuid": "s1"
               },
               {
                 "type": "last-prompt",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "leafUuid": "s1",
                 "explicit": true,
                 "rewound": true,
@@ -3840,7 +3840,7 @@
                 "timestamp": "2026-10-31T16:10:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "u3-prompt",
@@ -3853,7 +3853,7 @@
                 "timestamp": "2026-10-31T16:10:05.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -3869,7 +3869,7 @@
                 "timestamp": "2026-10-31T16:11:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -3898,7 +3898,7 @@
                 "timestamp": "2026-10-31T16:11:01.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "message": {
@@ -3926,7 +3926,7 @@
                 "timestamp": "2026-10-31T16:12:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -3955,7 +3955,7 @@
                 "timestamp": "2026-10-31T16:12:01.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "message": {
@@ -3987,13 +3987,13 @@
                 "timestamp": "2026-10-31T16:20:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "n5-prompt",
                 "message": {
                   "role": "user",
-                  "content": "<task-notification>\n<task-id>adone</task-id>\n<tool-use-id>toolu_done</tool-use-id>\n<output-file>/private/tmp/claude-501/x/362be254-14eb-4390-a96c-25032526572a/tasks/adone.output</output-file>\n<status>completed</status>\n<summary>Agent \"Make rewind degrade without checkpoints\" finished</summary>\n</task-notification>"
+                  "content": "<task-notification>\n<task-id>adone</task-id>\n<tool-use-id>toolu_done</tool-use-id>\n<output-file>/private/tmp/claude-501/x/ab268205-e4e7-4609-9ac3-d6480fd5dbfc/tasks/adone.output</output-file>\n<status>completed</status>\n<summary>Agent \"Make rewind degrade without checkpoints\" finished</summary>\n</task-notification>"
                 },
                 "origin": {
                   "kind": "task-notification",
@@ -4016,7 +4016,7 @@
                 "timestamp": "2026-10-31T16:00:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "u1-prompt",
@@ -4029,7 +4029,7 @@
                 "timestamp": "2026-10-31T16:00:05.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -4045,20 +4045,20 @@
                 "timestamp": "2026-10-31T16:00:06.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "system",
                 "subtype": "turn_duration"
               },
               {
                 "type": "last-prompt",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "lastPrompt": "Let's see",
                 "leafUuid": "s1"
               },
               {
                 "type": "last-prompt",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "leafUuid": "s1",
                 "explicit": true,
                 "rewound": true,
@@ -4071,7 +4071,7 @@
                 "timestamp": "2026-10-31T16:10:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "u3-prompt",
@@ -4084,7 +4084,7 @@
                 "timestamp": "2026-10-31T16:10:05.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -4100,7 +4100,7 @@
                 "timestamp": "2026-10-31T16:11:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -4129,7 +4129,7 @@
                 "timestamp": "2026-10-31T16:11:01.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "message": {
@@ -4157,7 +4157,7 @@
                 "timestamp": "2026-10-31T16:12:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -4186,7 +4186,7 @@
                 "timestamp": "2026-10-31T16:12:01.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "message": {
@@ -4218,13 +4218,13 @@
                 "timestamp": "2026-10-31T16:20:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "n5-prompt",
                 "message": {
                   "role": "user",
-                  "content": "<task-notification>\n<task-id>adone</task-id>\n<tool-use-id>toolu_done</tool-use-id>\n<output-file>/private/tmp/claude-501/x/362be254-14eb-4390-a96c-25032526572a/tasks/adone.output</output-file>\n<status>completed</status>\n<summary>Agent \"Make rewind degrade without checkpoints\" finished</summary>\n</task-notification>"
+                  "content": "<task-notification>\n<task-id>adone</task-id>\n<tool-use-id>toolu_done</tool-use-id>\n<output-file>/private/tmp/claude-501/x/ab268205-e4e7-4609-9ac3-d6480fd5dbfc/tasks/adone.output</output-file>\n<status>completed</status>\n<summary>Agent \"Make rewind degrade without checkpoints\" finished</summary>\n</task-notification>"
                 },
                 "origin": {
                   "kind": "task-notification",
@@ -4243,7 +4243,7 @@
               "status": "completed",
               "startedAt": "2026-10-31T16:12:00.000Z",
               "agentId": "adone",
-              "outputFile": "/private/tmp/claude-501/x/362be254-14eb-4390-a96c-25032526572a/tasks/adone.output",
+              "outputFile": "/private/tmp/claude-501/x/ab268205-e4e7-4609-9ac3-d6480fd5dbfc/tasks/adone.output",
               "summary": "Agent \"Make rewind degrade without checkpoints\" finished",
               "endedAt": "2026-10-31T16:20:00.000Z"
             },
@@ -4275,7 +4275,7 @@
                 "timestamp": "2026-10-31T16:00:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "u1-prompt",
@@ -4288,7 +4288,7 @@
                 "timestamp": "2026-10-31T16:00:05.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -4304,14 +4304,14 @@
                 "timestamp": "2026-10-31T16:00:06.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "system",
                 "subtype": "turn_duration"
               },
               {
                 "type": "last-prompt",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "lastPrompt": "Let's see",
                 "leafUuid": "s1"
               },
@@ -4322,7 +4322,7 @@
                 "timestamp": "2026-10-31T16:07:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "u2-prompt",
@@ -4335,7 +4335,7 @@
                 "timestamp": "2026-10-31T16:07:35.161Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -4365,7 +4365,7 @@
                 "timestamp": "2026-10-31T16:07:35.483Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "message": {
@@ -4387,7 +4387,7 @@
                   "isAsync": true,
                   "status": "teammate_spawned",
                   "agentId": "a2ad3ca23f343e44c",
-                  "outputFile": "/private/tmp/claude-501/x/362be254-14eb-4390-a96c-25032526572a/tasks/a2ad3ca23f343e44c.output"
+                  "outputFile": "/private/tmp/claude-501/x/ab268205-e4e7-4609-9ac3-d6480fd5dbfc/tasks/a2ad3ca23f343e44c.output"
                 },
                 "sourceToolAssistantUUID": "c2"
               },
@@ -4398,7 +4398,7 @@
                 "timestamp": "2026-10-31T16:07:40.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -4414,14 +4414,14 @@
                 "timestamp": "2026-10-31T16:07:41.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "system",
                 "subtype": "turn_duration"
               },
               {
                 "type": "last-prompt",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "leafUuid": "s1",
                 "explicit": true,
                 "rewound": true,
@@ -4434,7 +4434,7 @@
                 "timestamp": "2026-10-31T16:10:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "u3-prompt",
@@ -4447,7 +4447,7 @@
                 "timestamp": "2026-10-31T16:10:05.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -4463,7 +4463,7 @@
                 "timestamp": "2026-10-31T16:30:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "i1-prompt",
@@ -4487,7 +4487,7 @@
                 "timestamp": "2026-10-31T16:00:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "u1-prompt",
@@ -4500,7 +4500,7 @@
                 "timestamp": "2026-10-31T16:00:05.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -4516,14 +4516,14 @@
                 "timestamp": "2026-10-31T16:00:06.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "system",
                 "subtype": "turn_duration"
               },
               {
                 "type": "last-prompt",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "lastPrompt": "Let's see",
                 "leafUuid": "s1"
               },
@@ -4534,7 +4534,7 @@
                 "timestamp": "2026-10-31T16:07:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "u2-prompt",
@@ -4547,7 +4547,7 @@
                 "timestamp": "2026-10-31T16:07:35.161Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -4577,7 +4577,7 @@
                 "timestamp": "2026-10-31T16:07:35.483Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "message": {
@@ -4599,7 +4599,7 @@
                   "isAsync": true,
                   "status": "teammate_spawned",
                   "agentId": "a2ad3ca23f343e44c",
-                  "outputFile": "/private/tmp/claude-501/x/362be254-14eb-4390-a96c-25032526572a/tasks/a2ad3ca23f343e44c.output"
+                  "outputFile": "/private/tmp/claude-501/x/ab268205-e4e7-4609-9ac3-d6480fd5dbfc/tasks/a2ad3ca23f343e44c.output"
                 },
                 "sourceToolAssistantUUID": "c2"
               },
@@ -4610,7 +4610,7 @@
                 "timestamp": "2026-10-31T16:07:40.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -4626,14 +4626,14 @@
                 "timestamp": "2026-10-31T16:07:41.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "system",
                 "subtype": "turn_duration"
               },
               {
                 "type": "last-prompt",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "leafUuid": "s1",
                 "explicit": true,
                 "rewound": true,
@@ -4646,7 +4646,7 @@
                 "timestamp": "2026-10-31T16:10:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "u3-prompt",
@@ -4659,7 +4659,7 @@
                 "timestamp": "2026-10-31T16:10:05.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -4675,7 +4675,7 @@
                 "timestamp": "2026-10-31T16:30:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "i1-prompt",
@@ -4697,7 +4697,7 @@
               "startedAt": "2026-10-31T16:07:35.161Z",
               "rewound": true,
               "agentId": "a2ad3ca23f343e44c",
-              "outputFile": "/private/tmp/claude-501/x/362be254-14eb-4390-a96c-25032526572a/tasks/a2ad3ca23f343e44c.output",
+              "outputFile": "/private/tmp/claude-501/x/ab268205-e4e7-4609-9ac3-d6480fd5dbfc/tasks/a2ad3ca23f343e44c.output",
               "endedAt": "2026-10-31T16:30:00.000Z",
               "summary": "Rebased the stack."
             }
@@ -4714,7 +4714,7 @@
                 "timestamp": "2026-10-31T16:00:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "u1-prompt",
@@ -4727,7 +4727,7 @@
                 "timestamp": "2026-10-31T16:00:05.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -4743,14 +4743,14 @@
                 "timestamp": "2026-10-31T16:00:06.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "system",
                 "subtype": "turn_duration"
               },
               {
                 "type": "last-prompt",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "lastPrompt": "Let's see",
                 "leafUuid": "s1"
               },
@@ -4761,7 +4761,7 @@
                 "timestamp": "2026-10-31T16:07:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "u2-prompt",
@@ -4774,7 +4774,7 @@
                 "timestamp": "2026-10-31T16:07:35.161Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -4804,7 +4804,7 @@
                 "timestamp": "2026-10-31T16:07:35.483Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "message": {
@@ -4826,7 +4826,7 @@
                   "isAsync": true,
                   "status": "teammate_spawned",
                   "agentId": "a2ad3ca23f343e44c",
-                  "outputFile": "/private/tmp/claude-501/x/362be254-14eb-4390-a96c-25032526572a/tasks/a2ad3ca23f343e44c.output"
+                  "outputFile": "/private/tmp/claude-501/x/ab268205-e4e7-4609-9ac3-d6480fd5dbfc/tasks/a2ad3ca23f343e44c.output"
                 },
                 "sourceToolAssistantUUID": "c2"
               },
@@ -4837,7 +4837,7 @@
                 "timestamp": "2026-10-31T16:07:40.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -4853,14 +4853,14 @@
                 "timestamp": "2026-10-31T16:07:41.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "system",
                 "subtype": "turn_duration"
               },
               {
                 "type": "last-prompt",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "leafUuid": "s1",
                 "explicit": true,
                 "rewound": true,
@@ -4873,7 +4873,7 @@
                 "timestamp": "2026-10-31T16:10:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "u3-prompt",
@@ -4886,7 +4886,7 @@
                 "timestamp": "2026-10-31T16:10:05.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -4902,7 +4902,7 @@
                 "timestamp": "2026-10-31T16:30:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "i1-prompt",
@@ -4918,13 +4918,13 @@
                 "timestamp": "2026-10-31T16:35:17.060Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "n1-prompt",
                 "message": {
                   "role": "user",
-                  "content": "<task-notification>\n<task-id>a2ad3ca23f343e44c</task-id>\n<tool-use-id>toolu_0154ikGxTsuGRZr77UMQ6jrb</tool-use-id>\n<output-file>/private/tmp/claude-501/x/362be254-14eb-4390-a96c-25032526572a/tasks/a2ad3ca23f343e44c.output</output-file>\n<status>completed</status>\n<summary>Agent \"Make rewind degrade without checkpoints\" finished</summary>\n</task-notification>"
+                  "content": "<task-notification>\n<task-id>a2ad3ca23f343e44c</task-id>\n<tool-use-id>toolu_0154ikGxTsuGRZr77UMQ6jrb</tool-use-id>\n<output-file>/private/tmp/claude-501/x/ab268205-e4e7-4609-9ac3-d6480fd5dbfc/tasks/a2ad3ca23f343e44c.output</output-file>\n<status>completed</status>\n<summary>Agent \"Make rewind degrade without checkpoints\" finished</summary>\n</task-notification>"
                 },
                 "origin": {
                   "kind": "task-notification",
@@ -4947,7 +4947,7 @@
                 "timestamp": "2026-10-31T16:00:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "u1-prompt",
@@ -4960,7 +4960,7 @@
                 "timestamp": "2026-10-31T16:00:05.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -4976,14 +4976,14 @@
                 "timestamp": "2026-10-31T16:00:06.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "system",
                 "subtype": "turn_duration"
               },
               {
                 "type": "last-prompt",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "lastPrompt": "Let's see",
                 "leafUuid": "s1"
               },
@@ -4994,7 +4994,7 @@
                 "timestamp": "2026-10-31T16:07:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "u2-prompt",
@@ -5007,7 +5007,7 @@
                 "timestamp": "2026-10-31T16:07:35.161Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -5037,7 +5037,7 @@
                 "timestamp": "2026-10-31T16:07:35.483Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "message": {
@@ -5059,7 +5059,7 @@
                   "isAsync": true,
                   "status": "teammate_spawned",
                   "agentId": "a2ad3ca23f343e44c",
-                  "outputFile": "/private/tmp/claude-501/x/362be254-14eb-4390-a96c-25032526572a/tasks/a2ad3ca23f343e44c.output"
+                  "outputFile": "/private/tmp/claude-501/x/ab268205-e4e7-4609-9ac3-d6480fd5dbfc/tasks/a2ad3ca23f343e44c.output"
                 },
                 "sourceToolAssistantUUID": "c2"
               },
@@ -5070,7 +5070,7 @@
                 "timestamp": "2026-10-31T16:07:40.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -5086,14 +5086,14 @@
                 "timestamp": "2026-10-31T16:07:41.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "system",
                 "subtype": "turn_duration"
               },
               {
                 "type": "last-prompt",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "leafUuid": "s1",
                 "explicit": true,
                 "rewound": true,
@@ -5106,7 +5106,7 @@
                 "timestamp": "2026-10-31T16:10:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "u3-prompt",
@@ -5119,7 +5119,7 @@
                 "timestamp": "2026-10-31T16:10:05.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "assistant",
                 "message": {
@@ -5135,7 +5135,7 @@
                 "timestamp": "2026-10-31T16:30:00.000Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "i1-prompt",
@@ -5151,13 +5151,13 @@
                 "timestamp": "2026-10-31T16:35:17.060Z",
                 "userType": "external",
                 "entrypoint": "sdk-cli",
-                "sessionId": "362be254-14eb-4390-a96c-25032526572a",
+                "sessionId": "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
                 "version": "2.1.316",
                 "type": "user",
                 "promptId": "n1-prompt",
                 "message": {
                   "role": "user",
-                  "content": "<task-notification>\n<task-id>a2ad3ca23f343e44c</task-id>\n<tool-use-id>toolu_0154ikGxTsuGRZr77UMQ6jrb</tool-use-id>\n<output-file>/private/tmp/claude-501/x/362be254-14eb-4390-a96c-25032526572a/tasks/a2ad3ca23f343e44c.output</output-file>\n<status>completed</status>\n<summary>Agent \"Make rewind degrade without checkpoints\" finished</summary>\n</task-notification>"
+                  "content": "<task-notification>\n<task-id>a2ad3ca23f343e44c</task-id>\n<tool-use-id>toolu_0154ikGxTsuGRZr77UMQ6jrb</tool-use-id>\n<output-file>/private/tmp/claude-501/x/ab268205-e4e7-4609-9ac3-d6480fd5dbfc/tasks/a2ad3ca23f343e44c.output</output-file>\n<status>completed</status>\n<summary>Agent \"Make rewind degrade without checkpoints\" finished</summary>\n</task-notification>"
                 },
                 "origin": {
                   "kind": "task-notification",

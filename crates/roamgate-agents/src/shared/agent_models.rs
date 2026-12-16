@@ -195,7 +195,7 @@ fn capitalized(word: &str) -> String {
 pub const MODEL_PROVIDER_SEPARATOR: &str = " \u{b7} ";
 
 /// A model's short, readable name for a chip ("Opus 5.5" from
-/// claude-opus-5-5, "igalia . GLM 5p3" from igalia/glm-5p3).
+/// claude-opus-5-5, "team . GLM 5p3" from team/glm-5p3).
 pub fn short_model_name(model: &str) -> String {
     let (provider, name) = short_model_parts(model);
     match provider {

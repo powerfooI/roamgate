@@ -36,10 +36,8 @@ describe("fuzzyMatch", () => {
   });
 
   test("drops letters scattered with nothing to anchor them", () => {
-    expect(
-      fuzzyMatch("video", "/var/home/thiblahute/devel/gstreamer/2.0"),
-    ).toBeNull();
-    expect(fuzzyMatch("pi", "cps-iga177-hdr")).toBeNull();
+    expect(fuzzyMatch("video", "/var/home/me/devel/gstreamer/2.0")).toBeNull();
+    expect(fuzzyMatch("pi", "wp-task177-hdr")).toBeNull();
   });
 
   test("always keeps a plain substring, even inside a word", () => {

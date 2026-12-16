@@ -862,7 +862,7 @@ Inspector state is scoped to each checkout; see
   to it, and asks briefly when unsure. Only your voice cuts a reply. The
   voices heard often are kept across calls on this machine, as voice
   prints, never audio: you are known from your first words, and the people
-  around you by the names you give them on a call ("c'est Simon qui
+  around you by the names you give them on a call ("c'est Theo qui
   parle"), corrected the same way (voice profiles in
   [deployment](docs/DEPLOYMENT.md#voice-chat): where they are kept and how
   to delete them). For
@@ -899,10 +899,10 @@ Inspector state is scoped to each checkout; see
   With a router set up, voice chat reaches every agent session: each thing
   said goes to the agent on screen unless it asks for another session, by
   what it is about ("go to the tracer session in gst-plugins-rs", "tell
-  IGA-184 to build the image"), on any connection. Roamgate says "Switched
+  TASK-184 to build the image"), on any connection. Roamgate says "Switched
   to …", shows that session's chat, sends it the words if they were for it,
   reads its answer and keeps listening there. When two sessions fit, it
-  asks which one. A question about your sessions ("what is IGA-184 up to?",
+  asks which one. A question about your sessions ("what is TASK-184 up to?",
   "which ones wait on me?", "has its merge request been merged?") goes to
   [Ranger](#ranger), which reads them and answers aloud, in its own chat,
   without switching. Talk about Roamgate itself goes to the session working on
@@ -1055,7 +1055,7 @@ Inspector state is scoped to each checkout; see
   reply with one of your recorded voices at random, never the same one twice
   in a row: a whole reply in one voice, whatever its language (a voice
   recorded in French reads English with its own timbre). The voice call says
-  who speaks ("Éloïse is speaking"); choosing a voice with **Use** turns it
+  who speaks ("Anaïs is speaking"); choosing a voice with **Use** turns it
   off. Every browser keeps it.
   **Music under a call**: with `call_background` set in `voice.json` (such
   as what the Spotify app plays on the Mac), a voice call can hear it under

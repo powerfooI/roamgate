@@ -25,7 +25,7 @@
 }
 
 /*
- * A model label with its provider ("igalia . GLM 5p3"): when the chip is
+ * A model label with its provider ("team . GLM 5p3"): when the chip is
  * too narrow the provider gives way first, the model's name last.
  */
 .model-label.has-provider {

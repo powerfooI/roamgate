@@ -14,8 +14,8 @@ describe("Changes' scope line", () => {
     expect(changesScopeChoice("working", "x", undefined)).toBe(
       "Working tree: uncommitted changes",
     );
-    expect(changesScopeChoice("branch-main", "iga-185", "origin/main")).toBe(
-      "branch iga-185 vs origin/main",
+    expect(changesScopeChoice("branch-main", "task-185", "origin/main")).toBe(
+      "branch task-185 vs origin/main",
     );
     // A base picked is named as a branch, not a ref.
     expect(

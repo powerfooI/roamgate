@@ -273,7 +273,7 @@ const MONTHS: [&str; 12] = [
     "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
 ];
 
-/// When "5:20pm (America/Santiago)" or "Oct 5 at 8am (America/Santiago)"
+/// When "5:20pm (America/Sao_Paulo)" or "Oct 5 at 8am (America/Sao_Paulo)"
 /// comes next after `now`; None when the words are not a time.
 pub fn parse_reset_time(words: &str, now: i64) -> Option<i64> {
     static RE: LazyLock<Regex> = LazyLock::new(|| {

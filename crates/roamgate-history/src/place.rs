@@ -234,10 +234,10 @@ mod tests {
     #[test]
     fn in_a_toolbox_the_host_s_name_is_the_machine_s() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("hostname"), "amd-desktop\n").unwrap();
+        std::fs::write(dir.path().join("hostname"), "my-desktop\n").unwrap();
         assert_eq!(
             history_host_of(true, &dir.path().join("hostname")),
-            "amd-desktop"
+            "my-desktop"
         );
         assert_eq!(
             history_host_of(true, &dir.path().join("missing")),

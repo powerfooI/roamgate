@@ -50,27 +50,27 @@ fn canned_calls() -> Vec<GatheredCall> {
         call(
             "top",
             json!({"kind": "artists", "time_range": "short_term", "limit": 20}),
-            json!({"items": [artist("Juste Shani", &["french hip hop", "afro"]), artist("Nils Frahm", &["neoclassical"])]}),
+            json!({"items": [artist("Lune Rouge", &["french hip hop", "afro"]), artist("Quiet Harbor", &["neoclassical"])]}),
         ),
         call(
             "top",
             json!({"kind": "artists", "time_range": "medium_term", "limit": 20}),
-            json!({"items": [artist("Nils Frahm", &["neoclassical", "ambient"])]}),
+            json!({"items": [artist("Quiet Harbor", &["neoclassical", "ambient"])]}),
         ),
         call(
             "top",
             json!({"kind": "artists", "time_range": "long_term", "limit": 20}),
-            json!({"items": [artist("Radiohead", &["alternative rock"])]}),
+            json!({"items": [artist("Static Orchard", &["alternative rock"])]}),
         ),
         call(
             "top",
             json!({"kind": "tracks", "time_range": "short_term", "limit": 20}),
-            tracks(&[("Says", "Nils Frahm"), ("Y'A QUOI", "Juste Shani")]),
+            tracks(&[("Drift", "Quiet Harbor"), ("C'EST QUOI", "Lune Rouge")]),
         ),
         call(
             "top",
             json!({"kind": "tracks", "time_range": "medium_term", "limit": 20}),
-            tracks(&[("Says", "Nils Frahm"), ("Reckoner", "Radiohead")]),
+            tracks(&[("Drift", "Quiet Harbor"), ("Lantern", "Static Orchard")]),
         ),
         call(
             "recently_played",
@@ -78,14 +78,14 @@ fn canned_calls() -> Vec<GatheredCall> {
             json!({"items": [
                 {
                     "played_at": "2026-11-21T09:10:00Z",
-                    "track": {"name": "Says", "artists": ["Nils Frahm"], "uri": "spotify:track:Says"},
+                    "track": {"name": "Drift", "artists": ["Quiet Harbor"], "uri": "spotify:track:Drift"},
                     "context": {"type": "playlist", "name": "Focus", "uri": "spotify:playlist:focus"},
                 },
                 {
                     "played_at": "2026-11-21T09:40:00Z",
-                    "name": "Ambre",
-                    "artists": ["Nils Frahm"],
-                    "uri": "spotify:track:Ambre",
+                    "name": "Amber",
+                    "artists": ["Quiet Harbor"],
+                    "uri": "spotify:track:Amber",
                     "context": {"type": "playlist", "name": "Focus", "uri": "spotify:playlist:focus"},
                 },
                 {"played_at": "2026-11-01T21:00:00Z", "track": {"name": "Old", "artists": ["Someone"]}},
@@ -100,10 +100,10 @@ fn canned_calls() -> Vec<GatheredCall> {
             "my_playlists",
             json!({"limit": 50}),
             json!({"items": [
-                {"items": 0, "name": "Empty", "owner": "Thibault", "uri": "spotify:playlist:e"},
+                {"items": 0, "name": "Empty", "owner": "Alex", "uri": "spotify:playlist:e"},
                 {"items": 166, "name": "Pride Party", "owner": "Topsify", "uri": "spotify:playlist:p"},
-                {"items": 8, "name": "Focus", "owner": "Thibault", "uri": "spotify:playlist:focus"},
-                {"items": 12, "name": "Run", "owner": "Thibault", "uri": "spotify:playlist:run"},
+                {"items": 8, "name": "Focus", "owner": "Alex", "uri": "spotify:playlist:focus"},
+                {"items": 12, "name": "Run", "owner": "Alex", "uri": "spotify:playlist:run"},
             ]}),
         ),
     ]
@@ -144,12 +144,12 @@ fn a_full_answer_gives_a_small_bounded_profile() {
     assert_eq!(
         profile.artists,
         TopArtists {
-            short: vec!["Juste Shani".into(), "Nils Frahm".into()],
-            medium: vec!["Nils Frahm".into()],
-            long: vec!["Radiohead".into()],
+            short: vec!["Lune Rouge".into(), "Quiet Harbor".into()],
+            medium: vec!["Quiet Harbor".into()],
+            long: vec!["Static Orchard".into()],
         }
     );
-    // Neoclassical: Nils Frahm in two ranges, the heaviest.
+    // Neoclassical: Quiet Harbor in two ranges, the heaviest.
     assert_eq!(
         profile.genres[0],
         Genre {
@@ -165,7 +165,7 @@ fn a_full_answer_gives_a_small_bounded_profile() {
             .iter()
             .map(|t| t.name.as_str())
             .collect::<Vec<_>>(),
-        ["Says", "Y'A QUOI", "Reckoner"]
+        ["Drift", "C'EST QUOI", "Lantern"]
     );
     // The user's own playlists first; an empty one is left out.
     let playlist = |name: &str, uri: &str, own| Playlist {
@@ -198,7 +198,7 @@ fn a_full_answer_gives_a_small_bounded_profile() {
             .iter()
             .map(|t| t.name.as_str())
             .collect::<Vec<_>>(),
-        ["Says", "Ambre"]
+        ["Drift", "Amber"]
     );
     assert!(!profile.hours.is_empty());
     assert!(serde_json::to_string(&profile).unwrap().len() < 2500);
@@ -262,7 +262,7 @@ fn turning_down_a_pick() {
     ] {
         assert!(turns_down(said), "{said}");
     }
-    for said in ["mets Nils Frahm", "pause", "c'est parfait"] {
+    for said in ["mets Quiet Harbor", "pause", "c'est parfait"] {
         assert!(!turns_down(said), "{said}");
     }
 }
@@ -317,7 +317,7 @@ async fn refreshed_when_missing_then_after_a_day() {
     } = setup();
     assert!(taste.due());
     taste.refresh(gathered(canned_calls())).await;
-    assert_eq!(taste.profile().unwrap().artists.long, ["Radiohead"]);
+    assert_eq!(taste.profile().unwrap().artists.long, ["Static Orchard"]);
     assert!(!taste.due());
     clock.advance(TASTE_MAX_AGE_MS as u64 - 1).await;
     assert!(!taste.due());
@@ -381,7 +381,7 @@ async fn nothing_coming_keeps_the_stale_profile() {
     taste
         .refresh(|| async { Err("Spotify unreachable".to_owned()) }.boxed())
         .await;
-    assert_eq!(taste.profile().unwrap().artists.long, ["Radiohead"]);
+    assert_eq!(taste.profile().unwrap().artists.long, ["Static Orchard"]);
     assert!(!taste.due());
     clock.advance(TASTE_RETRY_MS as u64).await;
     assert!(taste.due());
@@ -410,13 +410,13 @@ async fn the_prompts_block_playlists_first_picks_and_avoids_as_data() {
         r#"Their playlists: "Focus" spotify:playlist:focus; "Run" spotify:playlist:run"#
     ));
     assert!(block.contains(r#"Playlists they follow: "Pride Party""#));
-    assert!(block.contains(r#"Top artists, all time: "Radiohead""#));
+    assert!(block.contains(r#"Top artists, all time: "Static Orchard""#));
     assert!(block.contains(
         r#"Picked lately (do not pick again): "Ta playlist Run (spotify:playlist:run)""#
     ));
     assert!(!block.contains("Never pick"));
     assert!(js::len16(&block) < 2500);
-    assert!(taste.state_line().contains(r#""Juste Shani""#));
+    assert!(taste.state_line().contains(r#""Lune Rouge""#));
 }
 
 #[tokio::test]

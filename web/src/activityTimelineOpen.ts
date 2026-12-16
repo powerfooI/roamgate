@@ -21,12 +21,12 @@ export const ACTIVITY_ENTRY = {
     "report",
     "hours",
     "timesheet",
-    "olmo",
+    "reporter",
     "submit",
   ],
 };
 
-const HOURS_WORDS = ["hours", "timesheet", "olmo", "submit"];
+const HOURS_WORDS = ["hours", "timesheet", "reporter", "submit"];
 
 /** The view a command-menu search means: asking for the hours opens Hours. */
 export function activityViewForSearch(search: string): ActivityView {

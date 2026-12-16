@@ -1225,8 +1225,8 @@ describe("a node page's site", () => {
     expect(sharesSiteWithHome(PAGE, HOME)).toBe(true);
     expect(
       sharesSiteWithHome(
-        "https://mac-roamgate.sailfish-powan.ts.net",
-        "https://roamgate.sailfish-powan.ts.net",
+        "https://mac-roamgate.example-tailnet.ts.net",
+        "https://roamgate.example-tailnet.ts.net",
       ),
     ).toBe(true);
     expect(sharesSiteWithHome(HOME, HOME)).toBe(true);
