@@ -58,6 +58,38 @@ if (
     return { container, root };
   };
 
+  test("empty usage offers account setup without inactive period filters", async () => {
+    let opened = false;
+    const { container, root } = await mount(
+      <UsageViewBody
+        data={{
+          ...usageFixture(Date.now()),
+          profiles: [],
+          chain: undefined,
+          own: undefined,
+          switches: [],
+        }}
+        actions={{
+          onPeriod: () => {},
+          onMakeDefault: () => {},
+          onOpenSession: () => {},
+          onOpenSettings: () => {
+            opened = true;
+          },
+        }}
+      />,
+    );
+    try {
+      expect(container.querySelector(".usage-period")).toBeNull();
+      const button = container.querySelector("button")!;
+      expect(button.textContent).toBe("Open profiles & accounts");
+      button.click();
+      expect(opened).toBe(true);
+    } finally {
+      await React.act(async () => root.unmount());
+    }
+  });
+
   test("one card per account, its meters, its sessions by name, the chain and its switches", async () => {
     const now = Date.parse("2026-11-27T12:00:00Z");
     const data = usageFixture(now);

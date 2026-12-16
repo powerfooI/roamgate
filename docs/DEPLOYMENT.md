@@ -802,7 +802,7 @@ Roamgate, it returns at once.
 
 ### Starting claude in conversation mode
 
-**Configuration > Integrations > Start claude in conversation mode** (the
+**Preferences > Sessions > Start Claude in conversation mode** (the
 `claude_start_mode` key of `settings.json`: `terminal`, the default, or
 `conversation`) makes a `claude` started by hand in a Herdr pane go to
 conversation mode once it is up. Nothing is set up by hand: once the
@@ -880,7 +880,7 @@ its own mods keeps it from loading; Roamgate then types as before.
 
 ### Stopping idle conversations
 
-**Configuration > Integrations > Stop idle conversations** (the
+**Preferences > Sessions > Stop idle conversations** (the
 `conversation.idle_stop_minutes` key of `settings.json`, a whole number of
 minutes from 0 to 1440, 30 by default, 0 for never) stops the headless
 claude of a conversation-mode session that sat idle that long, checked once
@@ -899,7 +899,7 @@ another session's message reached it in the last 10 minutes.
 
 ### Denying unanswered permissions
 
-**Configuration > Integrations > Deny unanswered permissions** (the
+**Preferences > Permissions & trust > Deny unanswered permissions** (the
 `conversation.permission_timeout_seconds` key of `settings.json`, a whole
 number of seconds from 0 to 86400, 900 by default, 0 for never) is how long
 a permission a conversation-mode agent (Claude or AGY) asks for waits in the
@@ -928,7 +928,7 @@ and `bypassPermissions` modes.
 When a Claude session stops on a usage limit (the 5-hour or the weekly
 one), in a terminal or in conversation mode, on any connection, Roamgate
 resumes it once the limit resets. Set it in
-**Configuration > Integrations > Resume sessions after a usage limit**, or
+**Preferences > Sessions > Resume sessions after a usage limit**, or
 under `limit_resume` in `settings.json`:
 
 ```json
@@ -968,7 +968,7 @@ A profile says how Roamgate starts Claude Code: mostly the environment it
 starts with (another endpoint, its token, the models of Claude Code's model
 slots), and optionally another program. The built-in **Claude** profile is
 plain `claude`; with no other profile, every agent starts exactly as it
-always did. Edit them in **Configuration > Integrations > Agent profiles**,
+always did. Edit them in **Preferences > Profiles & accounts**,
 or under `profiles` in `settings.json`:
 
 ```json
@@ -1050,7 +1050,10 @@ a `--model` the pane's Claude was started with gives way to it.
 ### Account profiles
 
 An account profile is one sign-in of its agent, so that several Claude,
-Codex or Antigravity accounts can be used side by side. It adds
+Codex or Antigravity accounts can be used side by side. Choose
+**Preferences > Profiles & accounts > Add account** and enter a name,
+agent and unique account ID. **Add profile** also supports a launch
+configuration without a separate sign-in. An account profile adds
 `"account": {"id": "<id>"}` (1 to 40 lower-case letters, digits, `-` or
 `_`; two profiles cannot share one) to a profile, which may still set
 `command`, `env` and `unset`:
@@ -1142,7 +1145,7 @@ account (see "Your own sign-in").
 
 #### Signing in
 
-**Configuration > Integrations > Agent profiles** shows each account's
+**Preferences > Profiles & accounts** shows each account's
 sign-in (`settings.profiles.get`: its directory and `auth`) with **Sign
 in** (again) and **Sign out** buttons; the profile editor's **Account**
 field makes a profile an account profile. Wherever an account is said to
@@ -1411,8 +1414,7 @@ none. agy accounts stay on the machine that holds them.
 
 #### Moving from clauth
 
-When `~/.clauth` is there, **Configuration > Integrations > Agent
-profiles** offers its accounts (`agent_profile.import.scan`): "clauth
+When `~/.clauth` is there, **Preferences > Profiles & accounts** offers its accounts (`agent_profile.import.scan`): "clauth
 accounts found: import them?", a checklist of its Claude and Codex
 profiles (API key profiles are not accounts and are left out), and your
 own agy when `~/.gemini/antigravity-cli` is there. **Import**
@@ -2503,7 +2505,7 @@ after the first). Nothing is pushed anywhere: it does not survive the loss
 of the disk.
 
 - **Where**: `~/.config/roamgate/history` (`%APPDATA%\roamgate\history` on
-  Windows). Configuration, Instance, **History and backup** shows its status
+  Windows). **Preferences > History & backup** shows its status
   (last commit, size, files per area, what was kept out or failed) and sets
   another location (an absolute path; `~` works) or turns it off; this is
   `history: {"location": "...", "enabled": false}` in `settings.json`. A new

@@ -107,7 +107,7 @@ export function ClaudeStartSettings() {
         <div className="config-item-copy">
           <div className="configuration-setting-label">
             <strong id="claude-start-label">
-              Start claude in conversation mode
+              Start Claude in conversation mode
             </strong>
             <Popover>
               <PopoverTrigger asChild>
@@ -138,8 +138,8 @@ export function ClaudeStartSettings() {
                   ? "Unavailable"
                   : "Loading..."
                 : enabled
-                  ? "A claude started in a pane opens in the chat"
-                  : "A claude started in a pane stays in the terminal"}
+                  ? "New Claude sessions open in chat"
+                  : "New Claude sessions open in the terminal"}
           </span>
         </div>
         <button

@@ -50,7 +50,7 @@ export function foldersOf(result: unknown): TrustedFolder[] {
   return folders.filter(isFolder).sort((a, b) => a.path.localeCompare(b.path));
 }
 
-/** Configuration > Integrations: folders trusted in one agent, shared. */
+/** Preferences > Permissions & trust: folders trusted in one agent, shared. */
 export function TrustedFoldersSettings() {
   const client = useConnectionClient();
   const ready = useConnectionReady(client);

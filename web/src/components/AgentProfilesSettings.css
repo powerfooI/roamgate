@@ -5,23 +5,52 @@
 
 .agent-profiles-list {
   display: grid;
-  gap: 4px;
+  gap: 6px;
   margin: 0;
-  padding: 0 0 0 30px;
+  padding: 0;
   list-style: none;
 }
 
+.agent-profiles-group-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.agent-profiles-group-header button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+}
+
 .agent-profiles-group-title {
-  margin: 8px 0 4px;
-  padding: 0 0 0 30px;
-  font-size: 12px;
+  margin: 0;
+  font-size: 14px;
   font-weight: 600;
 }
 
-.agent-profiles-group-title small {
-  margin-left: 6px;
+.agent-profiles-group {
+  padding: 16px;
+  border-radius: 8px;
+  border: 1px solid var(--border-soft);
+}
+
+.agent-profiles-group-title small,
+.agent-profiles-return small {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
   font-weight: 400;
-  opacity: 0.7;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.agent-profiles-list > li:has(> :only-child) {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .agent-profiles-list li {
@@ -62,23 +91,60 @@
   display: flex;
   gap: 6px;
   align-items: flex-start;
-  padding-left: 30px;
+  padding: 10px 16px;
   font-size: 13px;
 }
 
 .agent-profiles-editor {
   display: grid;
   gap: 8px;
-  margin-left: 30px;
-  padding: 10px;
+  scroll-margin-top: 16px;
+  padding: 16px;
   border: 1px solid var(--border);
   border-radius: 8px;
 }
 
-.agent-profiles-editor label {
+.agent-profiles-editor .configuration-advanced {
+  margin: 6px 0;
+  padding-inline: 10px;
+}
+
+.agent-profiles-editor .configuration-advanced > :not(summary) {
+  margin-bottom: 10px;
+}
+
+.agent-profiles-editor summary {
+  padding-inline: 0;
+}
+
+.agent-profiles-editor :is(input, select, fieldset),
+.agent-profiles > * {
+  min-width: 0;
+}
+
+.agent-profiles-editor label,
+.agent-profiles-agent {
   display: grid;
-  gap: 2px;
-  font-size: 12px;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.agent-profiles-agent .themed-select-trigger {
+  min-height: 36px;
+  padding-inline: 10px;
+}
+
+.agent-profiles-editor-actions button[type="submit"]:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+@media (pointer: coarse) {
+  .agent-profiles-group-header button,
+  .agent-profiles-editor-actions button,
+  .agent-profiles-agent .themed-select-trigger {
+    min-height: 44px;
+  }
 }
 
 .agent-profiles-editor fieldset {

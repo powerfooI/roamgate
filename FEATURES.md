@@ -37,7 +37,7 @@ A Web/PWA client for a running [Herdr](https://herdr.dev) server.
   When a view with its own header fills the top of the screen (the expanded
   inspector, the review, a pane's chat, a file's Review only bar), those two
   buttons sit at the end of that header instead of hanging over it.
-- **Preferences > Integrations > Automatic tab renaming** names default tabs
+- **Preferences > Sessions > Automatic tab renaming** names default tabs
   from the focused agent's bound session title, or its own terminal title.
   Existing custom labels are preserved. After a bridge restart, previously named
   tabs are also preserved rather than adopted again. The setting is shared by
@@ -776,7 +776,7 @@ Inspector state is scoped to each checkout; see
   (Esc, or `d` on a permission card) puts either away unanswered: the agent
   is told the user dismissed it and goes on, and its chat shows the step as
   _Dismissed_. In conversation mode (Claude and AGY), a permission nobody
-  answers in time (15 minutes by default; **Preferences > Integrations >
+  answers in time (15 minutes by default; **Preferences > Permissions & trust >
   Deny unanswered permissions**, or never) is denied: its card goes, and the
   agent is told nobody answered, to do the work another way if it can, and
   otherwise to say in the chat what it needs and go on with the rest. A
@@ -1154,7 +1154,7 @@ Inspector state is scoped to each checkout; see
   table once it is complete, a code block announced once its fence closes;
   speaking up while Claude only writes interrupts the turn and starts the
   next one, while it runs a tool steers that turn, and "stop" interrupts it.
-  **Start claude in conversation mode** (Preferences > Integrations, off
+  **Start Claude in conversation mode** (Preferences > Sessions, off
   by default): a `claude` you start by hand in a Herdr pane, here or on an
   SSH host, goes to conversation mode as soon as it is up, with the flags
   it was started with (`--model`, `--permission-mode`, `-c`, `--resume`);
@@ -1163,7 +1163,7 @@ Inspector state is scoped to each checkout; see
   `ROAMGATE_CLAUDE_START=terminal claude`, and for a session just handed
   back. See [Starting claude in conversation
 mode](docs/DEPLOYMENT.md#starting-claude-in-conversation-mode).
-  **Agent profiles** (Preferences > Integrations): run Claude Code
+  **Agent profiles** (Preferences > Profiles & accounts): run Claude Code
   against another backend (an Anthropic-compatible gateway, its models in
   each of Claude Code's model slots, its token in a secret file), picked
   from the gateway's own model list. The default profile starts new
@@ -1247,7 +1247,7 @@ profiles](docs/DEPLOYMENT.md#account-profiles).
   it already. **Resume now** sends it at once; **Don't resume** leaves that
   session to you (**Resume at the reset** undoes it). Ranger sees the pause
   too. The switch, the margin and the message are in Preferences >
-  Integrations; see [Resuming after a usage
+  Sessions. See [Resuming after a usage
 limit](docs/DEPLOYMENT.md#resuming-after-a-usage-limit).
   A message queued in a Claude chat can be taken back before the agent
   reads it (the cross beside **Queued**) or into the box to edit (the
@@ -1257,7 +1257,7 @@ limit](docs/DEPLOYMENT.md#resuming-after-a-usage-limit).
   conversation process** and why, with **Recover**, which ends that process
   and resumes the session in a new one with the queued messages; messages
   that wait 30 seconds with Claude not at work show the same warning.
-  **Stop idle conversations** (Preferences > Integrations, after 30
+  **Stop idle conversations** (Preferences > Sessions, after 30
   minutes by default): a conversation idle that long has its headless
   Claude stopped to free its memory, the pane and its chat staying as they
   are. The next message of any kind (typed, spoken, a review comment, the
@@ -1276,13 +1276,13 @@ limit](docs/DEPLOYMENT.md#resuming-after-a-usage-limit).
   its own terminal flags. An agent the session's host does not have is
   shown as **Not installed on** that host and cannot be picked; the
   running agent is never stopped for it. **Share trusted folders between
-  agents** (Preferences > Integrations, on by default): a folder you
+  agents** (Preferences > Permissions & trust, on by default): a folder you
   trusted in Claude, Codex, AGY or Pi (or a folder above it, or a
   worktree's main repository) is marked trusted in the agent Roamgate starts
   or switches to there, so it does not ask again, on every machine; the
   list of each machine's trusted folders is there too, and **Remove**
   untrusts one in every agent of that machine. **At a usage limit** (Preferences >
-  Integrations, **Wait** by default): a conversation that hits its usage
+  Sessions, **Wait** by default): a conversation that hits its usage
   limit continues on the agent chosen there instead of waiting for the
   reset, which is then not resumed (an agent the host does not have is
   skipped). In an AGY conversation Roamgate answers
@@ -2764,10 +2764,17 @@ tags or state.
 
 ## Preferences
 
-Open **Menu > Preferences** to edit settings. Select a category in the left
-sidebar or use the category picker at the top on narrow screens. Use **Back to
-workspace**, Esc, or browser Back to return to your session. Save any pending
-edits before switching categories.
+Open **Menu** for **Work**, **Reviews** and **Search past sessions** under
+**Workspace**, or **Activity** and **Usage** under **Insights**. Expand
+**Help & updates** for the changelog, reload and updates. **Connection details**
+shows the server version, protocol, address and socket.
+
+In **Menu > Preferences**, search the sidebar or the category picker on narrow
+screens. Search matches controls as well as categories. For example, search
+for `idle` to find **Sessions** or `trusted folders` for **Permissions & trust**.
+Filtering keeps the current page open. Save pending edits before switching
+categories. Esc clears a sidebar search first. **Back to workspace**, Esc or
+browser Back returns to your session.
 
 ## Mobile and PWA
 
@@ -2873,7 +2880,7 @@ file whose `git log` is its history (who changed what, when), review threads
 with their comments and screenshots, settings without secrets, connections,
 the Reviews' state, the companion's memories and the voice settings. It is
 on by default and commits a few seconds after a change; secrets never go
-in. Configuration, Instance, **History and backup** shows the last commit,
+in. **Preferences > History & backup** shows the last commit,
 the size and anything kept out, moves it, or commits now; `roamgate history
 status|commit` does the same from a terminal
 ([deployment](docs/DEPLOYMENT.md#local-history)).

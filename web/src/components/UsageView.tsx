@@ -1,4 +1,11 @@
-import { ChevronDown, ChevronRight, RefreshCw, Settings2 } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  Gauge,
+  RefreshCw,
+  Settings2,
+} from "lucide-react";
+import { PanelEmptyState } from "./PanelEmptyState";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AccountChain } from "../../../shared/agentProfiles";
 import {
@@ -399,6 +406,27 @@ export function UsageViewBody({
 }) {
   const accounts = data.profiles.filter(hasUsage);
   const chain = data.chain;
+  if (
+    !accounts.length &&
+    !chain?.accounts.length &&
+    !data.switches.length &&
+    !data.own?.claude &&
+    !data.own?.codex
+  ) {
+    return (
+      <div className="usage-body">
+        <PanelEmptyState
+          icon={Gauge}
+          title="No accounts to track yet"
+          description="Add an account to see its usage limits, reset times and sessions here."
+        >
+          <button type="button" onClick={actions.onOpenSettings}>
+            Open profiles &amp; accounts
+          </button>
+        </PanelEmptyState>
+      </div>
+    );
+  }
   const next = nextInChain(
     chain,
     data.profiles,
@@ -448,7 +476,7 @@ export function UsageViewBody({
             ) : null}
           </>
         ) : (
-          <p>No account chain: sessions stay on the account they start on.</p>
+          <p>Sessions stay on the account they start on.</p>
         )}
         <p>
           Default: <strong>{data.defaultName}</strong>
@@ -556,8 +584,7 @@ export function UsageViewBody({
         </div>
       ) : (
         <p className="usage-note">
-          No account profile yet: add one in Configuration, Integrations, Agent
-          profiles.
+          Add an account in Profiles &amp; accounts to see its usage.
         </p>
       )}
       <section className="usage-switches" aria-label="Recent switches">
@@ -937,7 +964,7 @@ export function UsageView({ onClose }: { onClose: () => void }) {
     },
     onOpenSettings: () => {
       onClose();
-      openConfiguration("Integrations");
+      openConfiguration("Profiles & accounts");
     },
   };
 
@@ -959,7 +986,7 @@ export function UsageView({ onClose }: { onClose: () => void }) {
         <div className="modal-head">
           <div>
             <h2>Usage</h2>
-            <p>Accounts, the account chain, and the sessions that spent them</p>
+            <p>Account limits, reset times and session usage</p>
           </div>
           <CloseButton onClick={onClose} />
         </div>

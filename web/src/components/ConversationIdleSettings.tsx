@@ -150,8 +150,12 @@ export function permissionTimeoutOptions(
   }));
 }
 
-/** Configuration > Integrations: when an idle conversation's process stops. */
-export function ConversationIdleSettings() {
+/** Sessions and permissions share the same connection-scoped settings API. */
+export function ConversationIdleSettings({
+  panel,
+}: {
+  panel: "sessions" | "permissions";
+}) {
   const client = useConnectionClient();
   const ready = useConnectionReady(client);
   const [minutes, setMinutes] = useState<number | null>(null);
@@ -419,58 +423,104 @@ export function ConversationIdleSettings() {
     }
   };
 
+  const problem = error ? (
+    <div className="configuration-error" role="alert">
+      {error}
+    </div>
+  ) : null;
+
+  if (panel === "sessions")
+    return (
+      <>
+        <div className="config-preference-row">
+          <span className="config-item-icon">
+            <Moon size={15} />
+          </span>
+          <div className="config-item-copy">
+            <div className="configuration-setting-label">
+              <strong id="idle-stop-label">Stop idle conversations</strong>
+              <Popover>
+                <PopoverTrigger asChild>
+                  <button
+                    type="button"
+                    className="configuration-help"
+                    aria-label="About stopping idle conversations"
+                    title={IDLE_STOP_DESCRIPTION}
+                  >
+                    <Info size={14} aria-hidden="true" />
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent
+                  className="configuration-help-content"
+                  aria-label="About stopping idle conversations"
+                  collisionPadding={12}
+                >
+                  {IDLE_STOP_DESCRIPTION}
+                </PopoverContent>
+              </Popover>
+            </div>
+            <span role="status">
+              {saving
+                ? "Saving..."
+                : minutes === null
+                  ? error
+                    ? "Unavailable"
+                    : "Loading..."
+                  : minutes === 0
+                    ? "Claude keeps running in idle conversations"
+                    : `Claude stops after ${minutes} idle minute${minutes === 1 ? "" : "s"}; a message wakes it`}
+            </span>
+          </div>
+          <ThemedSelect
+            aria-label="Stop idle conversations"
+            value={minutes === null ? "" : String(minutes)}
+            options={idleStopOptions(minutes)}
+            disabled={minutes === null || saving || !client.isCurrent()}
+            onChange={(value) => {
+              const next = Number(value);
+              if (isIdleStopMinutes(next) && next !== minutes) void save(next);
+            }}
+          />
+        </div>
+        <div className="config-preference-row">
+          <span className="config-item-icon">
+            <ArrowLeftRight size={15} />
+          </span>
+          <div className="config-item-copy">
+            <div className="configuration-setting-label">
+              <strong id="fallback-agent-label">At a usage limit</strong>
+            </div>
+            <span role="status">
+              {fallbackAgent
+                ? `A conversation that hits its usage limit continues on ${agentDisplayName(fallbackAgent)}`
+                : "Wait for the limit to reset before continuing"}
+            </span>
+          </div>
+          <ThemedSelect
+            aria-label="At a usage limit"
+            value={fallbackAgent ?? "none"}
+            options={[
+              { value: "none", label: "Wait", detail: "Wait for the reset" },
+              ...CONVERSATION_AGENTS.map((agent) => ({
+                value: agent,
+                label: agentDisplayName(agent),
+                detail: `Continue with ${agentDisplayName(agent)}`,
+              })),
+            ]}
+            disabled={minutes === null || saving || !client.isCurrent()}
+            onChange={(value) => {
+              const next =
+                value === "none" ? null : (value as ConversationAgent);
+              if (next !== fallbackAgent) void saveFallback(next);
+            }}
+          />
+        </div>
+        {problem}
+      </>
+    );
+
   return (
     <>
-      <div className="config-preference-row">
-        <span className="config-item-icon">
-          <Moon size={15} />
-        </span>
-        <div className="config-item-copy">
-          <div className="configuration-setting-label">
-            <strong id="idle-stop-label">Stop idle conversations</strong>
-            <Popover>
-              <PopoverTrigger asChild>
-                <button
-                  type="button"
-                  className="configuration-help"
-                  aria-label="About stopping idle conversations"
-                  title={IDLE_STOP_DESCRIPTION}
-                >
-                  <Info size={14} aria-hidden="true" />
-                </button>
-              </PopoverTrigger>
-              <PopoverContent
-                className="configuration-help-content"
-                aria-label="About stopping idle conversations"
-                collisionPadding={12}
-              >
-                {IDLE_STOP_DESCRIPTION}
-              </PopoverContent>
-            </Popover>
-          </div>
-          <span role="status">
-            {saving
-              ? "Saving..."
-              : minutes === null
-                ? error
-                  ? "Unavailable"
-                  : "Loading..."
-                : minutes === 0
-                  ? "Claude keeps running in idle conversations"
-                  : `Claude stops after ${minutes} idle minute${minutes === 1 ? "" : "s"}; a message wakes it`}
-          </span>
-        </div>
-        <ThemedSelect
-          aria-label="Stop idle conversations"
-          value={minutes === null ? "" : String(minutes)}
-          options={idleStopOptions(minutes)}
-          disabled={minutes === null || saving || !client.isCurrent()}
-          onChange={(value) => {
-            const next = Number(value);
-            if (isIdleStopMinutes(next) && next !== minutes) void save(next);
-          }}
-        />
-      </div>
       <div className="config-preference-row">
         <span className="config-item-icon">
           <ShieldAlert size={15} />
@@ -507,7 +557,7 @@ export function ConversationIdleSettings() {
                 : "Unavailable"
               : permissionSeconds === 0
                 ? "A permission request waits until you answer it"
-                : `${permissionTimeoutLabel(permissionSeconds)} unanswered, a permission is denied and the agent works around it`}
+                : "Deny requests if you do not respond in time"}
           </span>
         </div>
         <ThemedSelect
@@ -557,7 +607,7 @@ export function ConversationIdleSettings() {
                 ? ""
                 : "Unavailable"
               : reviewer
-                ? "A reviewer model approves routine work first; you are asked when it does not"
+                ? "A model approves routine actions and asks you about the rest"
                 : "Every permission request asks you"}
           </span>
         </div>
@@ -578,9 +628,9 @@ export function ConversationIdleSettings() {
         </button>
       </div>
       {reviewer && rules ? (
-        <div className="config-preference-row">
-          <span className="config-item-icon" />
-          <div className="config-item-copy">
+        <details className="configuration-advanced">
+          <summary>Custom review rules</summary>
+          <div className="configuration-advanced-fields">
             {REVIEWER_RULE_SLOTS.map(({ slot, label, hint }) => (
               <label className="form-field" key={slot}>
                 <span>{label}</span>
@@ -604,45 +654,9 @@ export function ConversationIdleSettings() {
               </label>
             ))}
           </div>
-        </div>
+        </details>
       ) : null}
-      <div className="config-preference-row">
-        <span className="config-item-icon">
-          <ArrowLeftRight size={15} />
-        </span>
-        <div className="config-item-copy">
-          <div className="configuration-setting-label">
-            <strong id="fallback-agent-label">At a usage limit</strong>
-          </div>
-          <span role="status">
-            {fallbackAgent
-              ? `A conversation that hits its usage limit continues on ${agentDisplayName(fallbackAgent)}`
-              : "A conversation that hits its usage limit waits for the reset"}
-          </span>
-        </div>
-        <ThemedSelect
-          aria-label="At a usage limit"
-          value={fallbackAgent ?? "none"}
-          options={[
-            { value: "none", label: "Wait", detail: "Wait for the reset" },
-            ...CONVERSATION_AGENTS.map((agent) => ({
-              value: agent,
-              label: agentDisplayName(agent),
-              detail: `Continue with ${agentDisplayName(agent)}`,
-            })),
-          ]}
-          disabled={minutes === null || saving || !client.isCurrent()}
-          onChange={(value) => {
-            const next = value === "none" ? null : (value as ConversationAgent);
-            if (next !== fallbackAgent) void saveFallback(next);
-          }}
-        />
-      </div>
-      {error ? (
-        <div className="configuration-error" role="alert">
-          <span>{error}</span>
-        </div>
-      ) : null}
+      {problem}
     </>
   );
 }

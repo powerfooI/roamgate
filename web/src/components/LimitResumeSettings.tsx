@@ -51,7 +51,7 @@ function parseSettings(value: unknown): Settings {
   };
 }
 
-/** Configuration > Integrations: resuming sessions after a usage limit. */
+/** Preferences > Sessions: resuming sessions after a usage limit. */
 export function LimitResumeSettings() {
   const client = useConnectionClient();
   const ready = useConnectionReady(client);
@@ -159,7 +159,7 @@ export function LimitResumeSettings() {
                   ? "Unavailable"
                   : "Loading..."
                 : settings.enabled
-                  ? `Resumed ${settings.margin_seconds} s after the limit resets`
+                  ? `Resume Claude ${settings.margin_seconds} s after the limit resets`
                   : "Paused sessions wait for you"}
           </span>
         </div>
@@ -183,9 +183,7 @@ export function LimitResumeSettings() {
         </span>
         <div className="config-item-copy">
           <div className="configuration-setting-label">
-            <strong id="restart-resume-label">
-              Continue sessions a restart cut mid-turn
-            </strong>
+            <strong id="restart-resume-label">Resume after a restart</strong>
             <Popover>
               <PopoverTrigger asChild>
                 <button
@@ -210,8 +208,8 @@ export function LimitResumeSettings() {
             {settings === null
               ? ""
               : settings.after_restart
-                ? "After a Herdr restart or a reboot"
-                : "Sessions a restart stopped wait for you"}
+                ? "Continue interrupted Claude sessions after Herdr or this computer restarts"
+                : "Resume interrupted sessions manually"}
           </span>
         </div>
         <button
@@ -229,77 +227,80 @@ export function LimitResumeSettings() {
         </button>
       </div>
       {settings ? (
-        <div className="limit-resume-settings">
-          <label className="form-field">
-            <span>Seconds after the reset</span>
-            <input
-              type="number"
-              min={0}
-              max={MAX_LIMIT_RESUME_MARGIN_SECONDS}
-              step={1}
-              defaultValue={settings.margin_seconds}
-              key={`margin-${settings.margin_seconds}`}
-              disabled={disabled}
-              onBlur={(event) => {
-                const seconds = Number(event.target.value);
-                if (
-                  Number.isInteger(seconds) &&
-                  seconds >= 0 &&
-                  seconds <= MAX_LIMIT_RESUME_MARGIN_SECONDS &&
-                  seconds !== settings.margin_seconds
-                )
-                  void save({ margin_seconds: seconds });
-              }}
-            />
-          </label>
-          <label className="form-field">
-            <span>Message sent to the session</span>
-            <textarea
-              rows={3}
-              value={draft}
-              maxLength={MAX_LIMIT_RESUME_MESSAGE_LENGTH}
-              disabled={disabled}
-              onChange={(event) => setDraft(event.target.value)}
-              onBlur={() => {
-                if (draft.trim() && draft.trim() !== settings.message)
-                  void save({ message: draft });
-                else setDraft(settings.message);
-              }}
-            />
-          </label>
-          {settings.after_restart ? (
+        <details className="configuration-advanced">
+          <summary>Resume delay and messages</summary>
+          <div className="limit-resume-settings">
             <label className="form-field">
-              <span>Message sent after a restart</span>
-              <textarea
-                rows={2}
-                value={restartDraft}
-                maxLength={MAX_LIMIT_RESUME_MESSAGE_LENGTH}
+              <span>Seconds after the reset</span>
+              <input
+                type="number"
+                min={0}
+                max={MAX_LIMIT_RESUME_MARGIN_SECONDS}
+                step={1}
+                defaultValue={settings.margin_seconds}
+                key={`margin-${settings.margin_seconds}`}
                 disabled={disabled}
-                onChange={(event) => setRestartDraft(event.target.value)}
-                onBlur={() => {
+                onBlur={(event) => {
+                  const seconds = Number(event.target.value);
                   if (
-                    restartDraft.trim() &&
-                    restartDraft.trim() !== settings.restart_message
+                    Number.isInteger(seconds) &&
+                    seconds >= 0 &&
+                    seconds <= MAX_LIMIT_RESUME_MARGIN_SECONDS &&
+                    seconds !== settings.margin_seconds
                   )
-                    void save({ restart_message: restartDraft });
-                  else setRestartDraft(settings.restart_message);
+                    void save({ margin_seconds: seconds });
                 }}
               />
             </label>
-          ) : null}
-          {settings.message !== DEFAULT_LIMIT_RESUME_MESSAGE ? (
-            <button
-              type="button"
-              className="limit-resume-default"
-              disabled={disabled}
-              onClick={() =>
-                void save({ message: DEFAULT_LIMIT_RESUME_MESSAGE })
-              }
-            >
-              Use the default message
-            </button>
-          ) : null}
-        </div>
+            <label className="form-field">
+              <span>Message sent after a limit resets</span>
+              <textarea
+                rows={3}
+                value={draft}
+                maxLength={MAX_LIMIT_RESUME_MESSAGE_LENGTH}
+                disabled={disabled}
+                onChange={(event) => setDraft(event.target.value)}
+                onBlur={() => {
+                  if (draft.trim() && draft.trim() !== settings.message)
+                    void save({ message: draft });
+                  else setDraft(settings.message);
+                }}
+              />
+            </label>
+            {settings.after_restart ? (
+              <label className="form-field">
+                <span>Message sent after a restart</span>
+                <textarea
+                  rows={2}
+                  value={restartDraft}
+                  maxLength={MAX_LIMIT_RESUME_MESSAGE_LENGTH}
+                  disabled={disabled}
+                  onChange={(event) => setRestartDraft(event.target.value)}
+                  onBlur={() => {
+                    if (
+                      restartDraft.trim() &&
+                      restartDraft.trim() !== settings.restart_message
+                    )
+                      void save({ restart_message: restartDraft });
+                    else setRestartDraft(settings.restart_message);
+                  }}
+                />
+              </label>
+            ) : null}
+            {settings.message !== DEFAULT_LIMIT_RESUME_MESSAGE ? (
+              <button
+                type="button"
+                className="limit-resume-default"
+                disabled={disabled}
+                onClick={() =>
+                  void save({ message: DEFAULT_LIMIT_RESUME_MESSAGE })
+                }
+              >
+                Use the default message
+              </button>
+            ) : null}
+          </div>
+        </details>
       ) : null}
       {error ? (
         <div className="configuration-error" role="alert">

@@ -107,18 +107,19 @@ async function registerDomTests() {
     };
   }
 
-  const input = () => container.querySelector("input")!;
+  const input = () =>
+    container.querySelector<HTMLInputElement>("#instance-title-suffix")!;
   const button = (label: string) =>
     [...container.querySelectorAll("button")].find(
       (item) => item.textContent === label,
     )!;
-  const edit = async (value: string) => {
+  const edit = async (value: string, field = input()) => {
     await act(async () => {
       Object.getOwnPropertyDescriptor(
         browser.HTMLInputElement.prototype,
         "value",
-      )!.set!.call(input(), value);
-      input().dispatchEvent(new Event("input", { bubbles: true }));
+      )!.set!.call(field, value);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
     });
   };
   const click = async (label: string) => {
@@ -319,6 +320,61 @@ async function registerDomTests() {
     expect(document.title).toBe("Roamgate \u00b7 Work");
   });
 
+  test("settings search matches controls and groups without changing the open page", async () => {
+    const { PreferenceNavigation } = await import("./PreferenceNavigation");
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    const selections: string[] = [];
+    await act(async () =>
+      root?.render(
+        h(PreferenceNavigation, {
+          section: "Instance",
+          onSelect: (name) => selections.push(name),
+          onClose: () => {
+            throw new Error("Unexpected close");
+          },
+        }),
+      ),
+    );
+    const search = container.querySelector<HTMLInputElement>(
+      '[aria-label="Search settings"]',
+    )!;
+    const categories = () =>
+      [...container.querySelectorAll("nav button")].map((b) => b.textContent);
+    const key = async (value: string) => {
+      await act(async () => {
+        search.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: value,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      });
+    };
+    await edit("idle", search);
+    expect(categories()).toEqual(["Sessions"]);
+    await edit("TRUSTED  folders", search);
+    expect(categories()).toEqual(["Permissions & trust"]);
+    await edit("Ranger", search);
+    expect(categories()).toEqual(["Models & credentials", "Workspace access"]);
+    await edit("no-such-setting", search);
+    expect(categories()).toHaveLength(0);
+    expect(container.querySelector('[role="status"]')?.textContent).toBe(
+      "No matching settings",
+    );
+    await key("Enter");
+    await key("Escape");
+    expect(search.value).toBe("");
+    expect(button("Instance").getAttribute("aria-current")).toBe("page");
+    expect(selections).toEqual([]);
+    await edit("QUOTA", search);
+    await key("Enter");
+    expect(selections).toEqual(["Profiles & accounts"]);
+    expect(search.value).toBe("");
+  });
+
   test("Preferences keeps instance scope separate and discards an unsaved draft on section change", async () => {
     const { ConfigurationPage } = await import("./ConfigurationPage");
     const {
@@ -380,6 +436,22 @@ async function registerDomTests() {
       expect(panel.textContent).not.toContain("Saved in this browser");
       expect(panel.textContent).toContain("Use Save");
       await edit("Unsaved");
+      const search = container.querySelector<HTMLInputElement>(
+        '[aria-label="Search settings"]',
+      )!;
+      await edit("idle", search);
+      await act(async () => {
+        search.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Escape",
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      });
+      expect(closed).toBe(false);
+      expect(search.value).toBe("");
+      expect(input().value).toBe("Unsaved");
       // Browser navigation shortcuts must not switch sections or discard edits.
       const back = new KeyboardEvent("keydown", {
         key: "ArrowLeft",
