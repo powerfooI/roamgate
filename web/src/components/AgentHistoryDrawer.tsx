@@ -3606,7 +3606,9 @@ export function AgentHistoryDrawer({
     paneChat && unavailable ? (
       <div className="agent-chat-waiting" role="status">
         <span className="agent-chat-activity-mark" aria-hidden="true" />
-        <span>{answered ? "No conversation yet" : "Loading the conversation..."}</span>
+        <span>
+          {answered ? "No conversation yet" : "Loading the conversation..."}
+        </span>
         {unavailableLasted ? <small>{unavailableDetail}</small> : null}
       </div>
     ) : null;
