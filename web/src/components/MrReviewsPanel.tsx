@@ -7,6 +7,7 @@ import {
   EllipsisVertical,
   EyeOff,
   ExternalLink,
+  GitPullRequest,
   GripVertical,
   House,
   HousePlus,
@@ -18,6 +19,7 @@ import {
   RefreshCw,
   Settings,
 } from "lucide-react";
+import { PanelEmptyState } from "./PanelEmptyState";
 import { CopyAge } from "./NodeHomeStatus";
 import {
   type CSSProperties,
@@ -2023,12 +2025,21 @@ export function MrReviewsPanel({
     setSelected(firstLocal);
   }, [initialLocal, firstLocal]);
 
+  const efforts = inbox?.efforts ?? [];
+  const emptyInbox =
+    !!inbox?.refreshedAt &&
+    !entries.length &&
+    !localShown &&
+    !efforts.length &&
+    inbox.curation.state !== "running";
   /** The sections drawn: an empty Suggested takes no column on the board. */
-  const drawnSections = board
-    ? visibleSections.filter(
-        (section) => section !== "suggested" || shown.suggested.length,
-      )
-    : visibleSections;
+  const drawnSections = emptyInbox
+    ? []
+    : board
+      ? visibleSections.filter(
+          (section) => section !== "suggested" || shown.suggested.length,
+        )
+      : visibleSections;
   /** The board's columns, left to right, with the rows each shows. */
   const columns: MrInboxEntry[][] = board
     ? drawnSections.flatMap((section) =>
@@ -2796,7 +2807,6 @@ export function MrReviewsPanel({
     id: string;
     name: string;
   } | null>(null);
-  const efforts = inbox?.efforts ?? [];
   const openEffort = (id: string) => {
     setDetail(null);
     setDeclaring(false);
@@ -4481,9 +4491,27 @@ export function MrReviewsPanel({
                 : null}
               <div
                 ref={boardRef}
-                className={board ? "mr-reviews-board" : "mr-reviews-sections"}
+                className={
+                  board && !emptyInbox
+                    ? "mr-reviews-board"
+                    : "mr-reviews-sections"
+                }
               >
                 {localLane}
+                {emptyInbox ? (
+                  <PanelEmptyState
+                    icon={GitPullRequest}
+                    title="No reviews yet"
+                    description="Add a pull or merge request by URL, or follow projects to get suggestions."
+                  >
+                    <button type="button" onClick={() => setAddText("")}>
+                      Add by URL
+                    </button>
+                    <button type="button" onClick={() => setView("settings")}>
+                      Manage projects
+                    </button>
+                  </PanelEmptyState>
+                ) : null}
                 {drawnSections.map((section) => (
                   <section
                     key={section}
@@ -4641,13 +4669,9 @@ export function MrReviewsPanel({
                   </FoldLane>
                 ) : null}
               </div>
-              {!mobile ? (
+              {!mobile && !emptyInbox ? (
                 <p className="assistant-hint mr-reviews-keys">
-                  j/k move · Enter its review in its home, else review · gH a
-                  home · i details · e set next step, who is it on · w workspace
-                  · P pin · f all, to review, mine · za fold (a lane, Merged /
-                  closed) · c Claude · o on the forge · J/K reorder · / search ·
-                  : command · p add by URL · dd remove · ? all keys
+                  j/k Navigate · Enter Open · / Search · ? All shortcuts
                 </p>
               ) : null}
               {toast}

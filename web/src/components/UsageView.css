@@ -7,6 +7,14 @@
   overflow: hidden;
 }
 
+.usage-view:has(.panel-empty-state) {
+  width: min(480px, 100%);
+}
+
+.usage-view:has(.panel-empty-state) .modal-head p {
+  display: none;
+}
+
 .usage-view .modal-head {
   flex-shrink: 0;
   margin-bottom: 0;

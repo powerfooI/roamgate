@@ -30,6 +30,7 @@ import {
   ArrowUpToLine,
   X,
 } from "lucide-react";
+import { PanelEmptyState } from "./PanelEmptyState";
 import {
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
@@ -2491,11 +2492,30 @@ export function useWorkMode({
       ) : (
         <>
           {data && !items.length ? (
-            <p className="assistant-hint">
-              {projectItems.length
-                ? "Nothing matches the filter."
-                : "No work item yet: a (or the + button) adds one; agents add theirs with work_add."}
-            </p>
+            projectItems.length ? (
+              <p className="assistant-hint">Nothing matches the filter.</p>
+            ) : (
+              <PanelEmptyState
+                icon={ListChecks}
+                title="No work items yet"
+                description={
+                  addProject
+                    ? "Track a task or decision here and follow its progress with your agents."
+                    : "Choose a workspace with a project to add a work item."
+                }
+              >
+                <button
+                  type="button"
+                  onClick={() => (addProject ? openAdd() : switchWorkspace())}
+                >
+                  {addProject
+                    ? addHasDraft
+                      ? "Continue draft"
+                      : "Add work item"
+                    : "Choose workspace"}
+                </button>
+              </PanelEmptyState>
+            )
           ) : null}
           {linksWrap(
             layout === "lanes" ? (

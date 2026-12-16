@@ -41,6 +41,7 @@ export function ThemedSelect({
   placeholder,
   disabled = false,
   searchPlaceholder,
+  filter,
   emptyText = "No models found",
   side,
   contentClassName,
@@ -59,6 +60,7 @@ export function ThemedSelect({
   placeholder?: string;
   disabled?: boolean;
   searchPlaceholder?: string;
+  filter?: (value: string, query: string) => number;
   emptyText?: string;
   side?: "top" | "bottom";
   contentClassName?: string;
@@ -142,6 +144,7 @@ export function ThemedSelect({
         <Command
           loop
           shouldFilter={!!searchPlaceholder}
+          filter={filter}
           tabIndex={-1}
           value={highlighted}
           onValueChange={setHighlighted}

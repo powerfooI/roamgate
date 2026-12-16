@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -30,6 +30,7 @@ import {
   sourceWords,
 } from "../usageView";
 import { AUTH_WORDS, AccountLogin } from "./AccountSignIn";
+import { ThemedSelect } from "./ThemedSelect";
 import "./AgentProfilesSettings.css";
 
 /** A profile as settings.profiles.get shows it: secret files by path. */
@@ -139,7 +140,7 @@ function blankProfile(): ProfileRow {
   return { name: "", agent: "claude", builtin: false, env: [], unset: [] };
 }
 
-/** Configuration > Integrations: the agent profiles and their default. */
+/** Preferences > Profiles & accounts. */
 export function AgentProfilesSettings() {
   const client = useConnectionClient();
   const ready = useConnectionReady(client);
@@ -148,6 +149,7 @@ export function AgentProfilesSettings() {
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState<{
     index: number | null;
+    newAccount?: boolean;
     draft: ProfileRow;
   } | null>(null);
   const [signingIn, setSigningIn] = useState<string | null>(null);
@@ -200,31 +202,6 @@ export function AgentProfilesSettings() {
 
   return (
     <section className="agent-profiles" aria-label="Agent profiles">
-      <div className="config-preference-row">
-        <span className="config-item-icon">
-          <Gauge size={15} />
-        </span>
-        <div className="config-item-copy">
-          <strong>Agent profiles</strong>
-          <span>
-            Two choices for each session. Its launch profile is how the agent
-            starts (its command and environment: Claude as installed, through a
-            proxy...); its account is whose sign-in it runs on. The default
-            launch profile runs new sessions, conversation mode and Roamgate's
-            helpers; a session runs on your own sign-in (the one the account
-            chain moves) unless you start or move it on an account. Any session
-            can change either from its menu.
-          </span>
-        </div>
-        <button
-          type="button"
-          className="ghost"
-          disabled={saving || !!editing}
-          onClick={() => setEditing({ index: null, draft: blankProfile() })}
-        >
-          <Plus size={14} aria-hidden="true" /> Add
-        </button>
-      </div>
       <ClauthImport onImported={() => void load()} />
       {state.profiles.some((each) => each.account?.clauth) ? (
         <div className="config-preference-row agent-profiles-take-over">
@@ -269,7 +246,7 @@ export function AgentProfilesSettings() {
         {
           key: "launch",
           title: "Launch profiles",
-          words: "How the agent starts, whatever its account.",
+          words: "The command and environment used to start the agent.",
           rows: state.profiles
             .map((profile, index) => ({ profile, index }))
             .filter(({ profile }) => !tracksUsage(profile)),
@@ -277,17 +254,32 @@ export function AgentProfilesSettings() {
         {
           key: "accounts",
           title: "Accounts",
-          words:
-            "Whose sign-in a session runs on. The account chain moves your own sign-in among them.",
+          words: "Choose the sign-in to use for new sessions.",
           rows: state.profiles
             .map((profile, index) => ({ profile, index }))
             .filter(({ profile }) => tracksUsage(profile)),
         },
       ].map((group) => (
         <div key={group.key} className="agent-profiles-group">
-          <h4 className="agent-profiles-group-title">
-            {group.title} <small>{group.words}</small>
-          </h4>
+          <div className="agent-profiles-group-header">
+            <h2 className="agent-profiles-group-title">
+              {group.title} <small>{group.words}</small>
+            </h2>
+            <button
+              type="button"
+              disabled={saving || !!editing}
+              onClick={() =>
+                setEditing({
+                  index: null,
+                  draft: blankProfile(),
+                  newAccount: group.key === "accounts",
+                })
+              }
+            >
+              <Plus size={14} aria-hidden="true" />
+              {group.key === "accounts" ? "Add account" : "Add profile"}
+            </button>
+          </div>
           <ul className="agent-profiles-list" aria-label={group.title}>
             {group.key === "accounts" ? (
               <li key="own-sign-in">
@@ -308,7 +300,7 @@ export function AgentProfilesSettings() {
                   />
                   <span>
                     <strong>Your own sign-in</strong>
-                    <small>The account the chain picks</small>
+                    <small>Follows the account chain</small>
                   </span>
                 </label>
               </li>
@@ -542,13 +534,18 @@ export function AgentProfilesSettings() {
             void save({ ...state, return_after_reset: event.target.checked })
           }
         />
-        Go back once a limit resets: a session a usage limit sent to another
-        profile returns to the default, and what the account chain moved returns
-        to an earlier account of the chain as soon as its 5-hour window resets
+        <span>
+          <strong>Go back once a limit resets</strong>
+          <small>
+            Return to the default profile or an earlier account in the chain
+            when its five-hour limit resets.
+          </small>
+        </span>
       </label>
       {editing ? (
         <ProfileEditor
           draft={editing.draft}
+          newAccount={editing.newAccount}
           saving={saving}
           onCancel={() => setEditing(null)}
           onSave={async (draft) => {
@@ -1111,11 +1108,13 @@ function AccountUsageRow({
 
 function ProfileEditor({
   draft: initial,
+  newAccount = false,
   saving,
   onCancel,
   onSave,
 }: {
   draft: ProfileRow;
+  newAccount?: boolean;
   saving: boolean;
   onCancel: () => void;
   onSave: (draft: ProfileRow) => void;
@@ -1126,6 +1125,16 @@ function ProfileEditor({
   const [models, setModels] = useState<Models | null>(null);
   const [modelsBusy, setModelsBusy] = useState(false);
   const saved = initial.name;
+  const title = saved
+    ? "Edit " + saved
+    : newAccount
+      ? "New account"
+      : "New profile";
+  const nameRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    nameRef.current?.focus({ preventScroll: true });
+    nameRef.current?.form?.scrollIntoView({ block: "start" });
+  }, []);
 
   const loadModels = useCallback(
     async (refresh: boolean) => {
@@ -1168,7 +1177,7 @@ function ProfileEditor({
   return (
     <form
       className="agent-profiles-editor"
-      aria-label={saved ? `Edit ${saved}` : "New profile"}
+      aria-label={title}
       onSubmit={(event) => {
         event.preventDefault();
         onSave({
@@ -1178,42 +1187,39 @@ function ProfileEditor({
         });
       }}
     >
+      <h2 className="agent-profiles-group-title">{title}</h2>
       <label>
         Name
         <input
+          ref={nameRef}
           value={draft.name}
           required
           maxLength={40}
           onChange={(event) => setDraft({ ...draft, name: event.target.value })}
         />
       </label>
-      <label>
+      <div className="agent-profiles-agent">
         Agent
-        <select
+        <ThemedSelect
+          aria-label="Agent"
           value={draft.agent}
-          onChange={(event) =>
-            setDraft({ ...draft, agent: event.target.value })
-          }
-        >
-          <option value="claude">Claude Code</option>
-          <option value="codex">Codex</option>
-          <option value="agy">Antigravity</option>
-        </select>
-      </label>
-      <label>
-        Program <small>(empty: claude)</small>
-        <input
-          value={draft.command ?? ""}
-          placeholder="claude"
-          spellCheck={false}
-          onChange={(event) =>
-            setDraft({ ...draft, command: event.target.value || undefined })
-          }
+          options={[
+            { value: "claude", label: "Claude Code" },
+            { value: "codex", label: "Codex" },
+            { value: "agy", label: "Antigravity" },
+          ]}
+          onChange={(agent) => setDraft({ ...draft, agent })}
         />
-      </label>
+      </div>
       <label>
-        Account <small>(an id: its own sign-in; empty: none)</small>
+        Account ID{newAccount ? "" : " (optional)"}
+        <small>
+          {newAccount
+            ? "Use up to 40 lowercase letters, digits, hyphens or underscores. Start with a letter or digit."
+            : "Enter an ID to use a separate sign-in."}
+        </small>
         <input
+          required={newAccount}
           value={draft.account?.id ?? ""}
           placeholder="work"
           pattern="[a-z0-9][a-z0-9_\-]{0,39}"
@@ -1229,159 +1235,175 @@ function ProfileEditor({
           }
         />
       </label>
-      <fieldset>
-        <legend>
-          Models{" "}
-          {saved ? (
-            <button
-              type="button"
-              className="ghost"
-              aria-label="Refresh the model list"
-              title={
-                models?.source === "aliases"
-                  ? "Claude's own aliases"
-                  : "Ask the profile's server for its models again"
-              }
-              disabled={modelsBusy}
-              onClick={() => void loadModels(true)}
-            >
-              <RefreshCw size={12} aria-hidden="true" />
-            </button>
-          ) : (
-            <small>(save once to list the server's models)</small>
-          )}
-        </legend>
-        <datalist id={listId}>
-          {(models?.models ?? []).map((model) => (
-            <option key={model} value={model} />
-          ))}
-        </datalist>
-        {models?.error ? <em role="alert">{models.error}</em> : null}
-        {models?.missing.length ? (
-          <em role="alert">
-            Not offered by the server any more:{" "}
-            {models.missing.map((each) => each.model).join(", ")}
-          </em>
-        ) : null}
-        {MODEL_SLOTS.map((slot) => (
-          <label key={slot.env}>
-            {slot.label} <small>{slot.env}</small>
-            <input
-              list={listId}
-              spellCheck={false}
-              value={envValue(slot.env)?.value ?? ""}
-              onChange={(event) =>
-                setEnv(
-                  slot.env,
-                  event.target.value
-                    ? { name: slot.env, value: event.target.value }
-                    : null,
-                )
-              }
-            />
-          </label>
-        ))}
-      </fieldset>
-      <fieldset>
-        <legend>Environment</legend>
-        <small>
-          A secret (a token) belongs in a file only you can read (chmod 600):
-          choose File and give its path; Roamgate reads it when it starts the
-          agent and never shows it.
-        </small>
-        {others.map((row, at) => (
-          <div className="agent-profiles-env-row" key={at}>
-            <input
-              aria-label="Variable"
-              value={row.name}
-              spellCheck={false}
-              onChange={(event) => {
-                const name = event.target.value;
-                setDraft((current) => ({
-                  ...current,
-                  env: current.env.map((each) =>
-                    each === row ? { ...each, name } : each,
-                  ),
-                }));
-              }}
-            />
-            <select
-              aria-label={`${row.name} kind`}
-              value={row.file !== undefined ? "file" : "text"}
-              onChange={(event) =>
-                setEnv(
-                  row.name,
-                  event.target.value === "file"
-                    ? { name: row.name, file: "" }
-                    : { name: row.name, value: "" },
-                )
-              }
-            >
-              <option value="text">Text</option>
-              <option value="file">File</option>
-            </select>
-            <input
-              aria-label={`${row.name} value`}
-              type={
-                row.file === undefined && SECRET_NAME.test(row.name)
-                  ? "password"
-                  : "text"
-              }
-              spellCheck={false}
-              placeholder={
-                row.file !== undefined ? "~/.config/roamgate/secrets/token" : ""
-              }
-              value={row.file ?? row.value ?? ""}
-              onChange={(event) =>
-                setEnv(
-                  row.name,
-                  row.file !== undefined
-                    ? { name: row.name, file: event.target.value }
-                    : { name: row.name, value: event.target.value },
-                )
-              }
-            />
-            {row.problem ? <em role="alert">{row.problem}</em> : null}
-            <button
-              type="button"
-              className="ghost"
-              aria-label={`Remove ${row.name}`}
-              onClick={() => setEnv(row.name, null)}
-            >
-              <Trash2 size={12} aria-hidden="true" />
-            </button>
-          </div>
-        ))}
-        <button
-          type="button"
-          className="ghost"
-          onClick={() =>
-            setDraft((current) => ({
-              ...current,
-              env: [
-                ...current.env,
-                { name: `VAR_${current.env.length + 1}`, value: "" },
-              ],
-            }))
-          }
-        >
-          <Plus size={12} aria-hidden="true" /> Variable
-        </button>
+      <details className="configuration-advanced" open={!!saved}>
+        <summary>Program, models and environment</summary>
         <label>
-          Also remove <small>(variable names, comma separated)</small>
+          Program <small>(empty: claude)</small>
           <input
+            value={draft.command ?? ""}
+            placeholder="claude"
             spellCheck={false}
-            value={unsetText}
-            onChange={(event) => {
-              setUnsetText(event.target.value);
-              setDraft({
-                ...draft,
-                unset: event.target.value.split(/[,\s]+/).filter(Boolean),
-              });
-            }}
+            onChange={(event) =>
+              setDraft({ ...draft, command: event.target.value || undefined })
+            }
           />
         </label>
-      </fieldset>
+        <fieldset>
+          <legend>
+            Models{" "}
+            {saved ? (
+              <button
+                type="button"
+                className="ghost"
+                aria-label="Refresh the model list"
+                title={
+                  models?.source === "aliases"
+                    ? "Claude's own aliases"
+                    : "Ask the profile's server for its models again"
+                }
+                disabled={modelsBusy}
+                onClick={() => void loadModels(true)}
+              >
+                <RefreshCw size={12} aria-hidden="true" />
+              </button>
+            ) : (
+              <small>(save once to list the server's models)</small>
+            )}
+          </legend>
+          <datalist id={listId}>
+            {(models?.models ?? []).map((model) => (
+              <option key={model} value={model} />
+            ))}
+          </datalist>
+          {models?.error ? <em role="alert">{models.error}</em> : null}
+          {models?.missing.length ? (
+            <em role="alert">
+              Not offered by the server any more:{" "}
+              {models.missing.map((each) => each.model).join(", ")}
+            </em>
+          ) : null}
+          {MODEL_SLOTS.map((slot) => (
+            <label key={slot.env}>
+              {slot.label} <small>{slot.env}</small>
+              <input
+                list={listId}
+                spellCheck={false}
+                value={envValue(slot.env)?.value ?? ""}
+                onChange={(event) =>
+                  setEnv(
+                    slot.env,
+                    event.target.value
+                      ? { name: slot.env, value: event.target.value }
+                      : null,
+                  )
+                }
+              />
+            </label>
+          ))}
+        </fieldset>
+        <fieldset>
+          <legend>Environment</legend>
+          <small>
+            A secret (a token) belongs in a file only you can read (chmod 600):
+            choose File and give its path; Roamgate reads it when it starts the
+            agent and never shows it.
+          </small>
+          {others.map((row, at) => (
+            <div className="agent-profiles-env-row" key={at}>
+              <input
+                aria-label="Variable"
+                value={row.name}
+                spellCheck={false}
+                onChange={(event) => {
+                  const name = event.target.value;
+                  setDraft((current) => ({
+                    ...current,
+                    env: current.env.map((each) =>
+                      each === row ? { ...each, name } : each,
+                    ),
+                  }));
+                }}
+              />
+              <select
+                aria-label={`${row.name} kind`}
+                value={row.file !== undefined ? "file" : "text"}
+                onChange={(event) =>
+                  setEnv(
+                    row.name,
+                    event.target.value === "file"
+                      ? { name: row.name, file: "" }
+                      : { name: row.name, value: "" },
+                  )
+                }
+              >
+                <option value="text">Text</option>
+                <option value="file">File</option>
+              </select>
+              <input
+                aria-label={`${row.name} value`}
+                type={
+                  row.file === undefined && SECRET_NAME.test(row.name)
+                    ? "password"
+                    : "text"
+                }
+                spellCheck={false}
+                placeholder={
+                  row.file !== undefined
+                    ? "~/.config/roamgate/secrets/token"
+                    : ""
+                }
+                value={row.file ?? row.value ?? ""}
+                onChange={(event) =>
+                  setEnv(
+                    row.name,
+                    row.file !== undefined
+                      ? { name: row.name, file: event.target.value }
+                      : { name: row.name, value: event.target.value },
+                  )
+                }
+              />
+              {row.problem ? <em role="alert">{row.problem}</em> : null}
+              <button
+                type="button"
+                className="ghost"
+                aria-label={`Remove ${row.name}`}
+                onClick={() => setEnv(row.name, null)}
+              >
+                <Trash2 size={12} aria-hidden="true" />
+              </button>
+            </div>
+          ))}
+          <button
+            type="button"
+            className="ghost"
+            onClick={() =>
+              setDraft((current) => ({
+                ...current,
+                env: [
+                  ...current.env,
+                  { name: `VAR_${current.env.length + 1}`, value: "" },
+                ],
+              }))
+            }
+          >
+            <Plus size={12} aria-hidden="true" /> Variable
+          </button>
+          <label>
+            Also remove <small>(variable names, comma separated)</small>
+            <input
+              spellCheck={false}
+              value={unsetText}
+              onChange={(event) => {
+                setUnsetText(event.target.value);
+                setDraft({
+                  ...draft,
+                  unset: event.target.value.split(/[,\s]+/).filter(Boolean),
+                });
+              }}
+            />
+          </label>
+        </fieldset>
+      </details>
       <div className="agent-profiles-editor-actions">
         <button type="button" onClick={onCancel}>
           Cancel

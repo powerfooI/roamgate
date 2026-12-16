@@ -83,9 +83,9 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 38px;
+  min-height: 30px;
   width: 100%;
-  padding: 8px 12px;
+  padding: 5px 12px;
   background: transparent;
   border: none;
   font-weight: 500;
@@ -99,7 +99,7 @@
 .configuration-sidebar .configuration-back {
   flex-shrink: 0;
   width: auto;
-  margin: 14px;
+  margin: 10px 14px;
   color: color-mix(in srgb, var(--text) 45%, var(--muted));
 }
 
@@ -113,21 +113,64 @@
 }
 
 .configuration-nav {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-top: 1px solid var(--border-soft);
+  padding: 16px 0 0;
+}
+
+.configuration-sections {
   overflow-y: auto;
   overscroll-behavior: contain;
-  border-top: 1px solid var(--border-soft);
-  padding: 24px 14px calc(24px + env(safe-area-inset-bottom, 0px));
+  padding: 0 14px calc(20px + env(safe-area-inset-bottom, 0px));
+  scroll-padding: 8px;
+}
+
+.configuration-sections p {
+  margin: 16px 12px;
+  color: var(--muted);
+}
+
+.configuration-search {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  margin: 12px 20px 6px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--input-bg);
+  color: var(--muted);
+}
+
+.configuration-search:focus-within {
+  border-color: var(--accent);
+}
+
+.configuration-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  height: 34px;
+  border: none;
+  outline: none;
+  box-shadow: none;
+  background: transparent;
+  font-size: 13px;
+  color: var(--text);
 }
 
 .configuration-nav h2 {
-  margin: 0 12px;
+  margin: 0 26px;
   font-size: 19px;
   color: var(--text-strong);
   letter-spacing: -0.02em;
 }
 
 .configuration-group {
-  margin: 24px 12px 6px;
+  margin: 10px 12px 3px;
   font-size: 11px;
   font-weight: 600;
   text-transform: uppercase;
@@ -229,6 +272,37 @@
 .configuration-content .config-item-copy span {
   color: color-mix(in srgb, var(--muted) 75%, var(--text));
   font-size: 13px;
+}
+
+.configuration-advanced {
+  margin: 0 8px 16px 45px;
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+}
+
+.configuration-advanced summary {
+  cursor: pointer;
+  padding: 10px 12px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.configuration-advanced summary::marker {
+  color: var(--muted);
+}
+
+.configuration-advanced summary:hover {
+  color: var(--accent);
+}
+
+.configuration-advanced-fields,
+.configuration-advanced .limit-resume-settings {
+  padding: 0 14px 14px;
+  margin: 0;
+}
+
+.configuration-advanced-fields textarea {
+  resize: vertical;
 }
 
 .config-scale-control {
@@ -350,6 +424,10 @@
 }
 
 @container (max-width: 480px) {
+  .configuration-advanced {
+    margin-inline: 8px;
+  }
+
   .configuration-content .config-preference-row {
     grid-template-columns: minmax(0, 1fr) auto;
   }

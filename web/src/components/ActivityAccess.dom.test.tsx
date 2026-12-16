@@ -91,6 +91,20 @@ if (
       (document.querySelector(".menu-button") as HTMLButtonElement).click();
     });
     expect(menu()).not.toBeNull();
+    const groupLabels = (name: string) =>
+      [
+        ...menu()!.querySelectorAll(
+          `[role="group"][aria-label="${name}"] .config-menu-item strong`,
+        ),
+      ].map((label) => label.textContent);
+    expect(groupLabels("Workspace")).toEqual([
+      "Work",
+      "Reviews",
+      "Search past sessions",
+    ]);
+    expect(groupLabels("Insights")).toEqual(["Activity", "Usage"]);
+    expect(groupLabels("Application")).toContain("Preferences");
+    expect(menu()!.querySelector("details[open]")).toBeNull();
     expect(labels().filter((label) => label === "Activity")).toHaveLength(1);
     expect(labels()).not.toContain("Hours");
     expect(labels()).not.toContain("Activity timeline");
@@ -98,7 +112,9 @@ if (
       (item) => item.querySelector("strong")?.textContent === "Activity",
     );
     expect(shortcutLabel("activity.open")).toBe("Alt+A");
-    expect(activity?.textContent).toContain(shortcutLabel("activity.open"));
+    expect(activity?.querySelector("kbd")?.textContent).toBe(
+      shortcutLabel("activity.open"),
+    );
     await act(async () => {
       (document.querySelector(".menu-button") as HTMLButtonElement).click();
     });

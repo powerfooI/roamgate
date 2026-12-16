@@ -1,19 +1,9 @@
 import { Suspense, useEffect, useRef, useState } from "react";
+import { ChevronRight, Smartphone } from "lucide-react";
 import {
-  ArrowLeft,
-  Compass,
-  GitBranch,
-  Keyboard,
-  LayoutDashboard,
-  Palette,
-  Plug,
-  Server,
-  ShieldCheck,
-  SlidersHorizontal,
-  Smartphone,
-  SquareTerminal,
-  Wifi,
-} from "lucide-react";
+  PreferenceNavigation,
+  type ConfigurationSection,
+} from "./PreferenceNavigation";
 import { lazyWithReload } from "../lazyWithReload";
 import type {
   MobileTerminalShortcutRows,
@@ -42,7 +32,6 @@ import { HistorySettings } from "./HistorySettings";
 import { NodeRedirectSettings } from "./NodeRedirectSettings";
 import { SitesWeWorkOnSettings } from "./SitesWeWorkOnSettings";
 import { SpeechSettings } from "./SpeechSettings";
-import { ChevronRight, Mic } from "lucide-react";
 import { AgentIntegrationsSettings } from "./AgentIntegrationsSettings";
 import { AgentAutoRenameSettings } from "./AgentAutoRenameSettings";
 import { AutoSyncRepositoriesSettings } from "./AutoSyncRepositoriesSettings";
@@ -55,7 +44,6 @@ import { AssistantSettings, isAssistantSection } from "./AssistantSettings";
 import { TerminalTransportSettings } from "./TerminalTransportSettings";
 import { LayoutSettings } from "./LayoutSettings";
 import { InstanceNameSettings } from "./InstanceNameSettings";
-import { ThemedSelect } from "./ThemedSelect";
 import { WorktreeCommandSettings } from "./WorktreeCommandSettings";
 import "./ConfigMenu.css";
 import "./ConfigurationPage.css";
@@ -86,39 +74,7 @@ const VoiceSetup = lazyWithReload("voice-setup", () =>
     default: module.VoiceSetup,
   })),
 );
-const sections = [
-  { name: "Appearance", icon: Palette, group: "General" },
-  { name: "Layout", icon: LayoutDashboard },
-  { name: "Terminal", icon: SquareTerminal },
-  { name: "Behavior", icon: SlidersHorizontal },
-  { name: "Speech", icon: Mic },
-  { name: "Keyboard shortcuts", icon: Keyboard, group: "Input" },
-  { name: "Mobile terminal shortcuts", icon: Smartphone },
-  { name: "Models & credentials", icon: Compass, group: "Ranger" },
-  { name: "Workspace access", icon: ShieldCheck },
-  { name: "Instance", icon: Server, group: "Server" },
-  { name: "Connection", icon: Wifi },
-  { name: "Automatic branch updates", icon: GitBranch },
-  { name: "Integrations", icon: Plug },
-] as const;
-export type ConfigurationSection = (typeof sections)[number]["name"];
-
-function sectionIndexForKey(key: string, index: number) {
-  switch (key) {
-    case "ArrowDown":
-    case "ArrowRight":
-      return (index + 1) % sections.length;
-    case "ArrowUp":
-    case "ArrowLeft":
-      return (index + sections.length - 1) % sections.length;
-    case "Home":
-      return 0;
-    case "End":
-      return sections.length - 1;
-    default:
-      return null;
-  }
-}
+export type { ConfigurationSection } from "./PreferenceNavigation";
 
 type ConfigurationProps = AppearanceSettingsProps & {
   initialSection: ConfigurationSection;
@@ -210,6 +166,14 @@ export function ConfigurationPage({
     Instance: "Use Save to apply each change to this Roamgate instance.",
     Connection: `These settings apply to ${connectionLabel} and are shared by its viewers.`,
     "Automatic branch updates": `Saved configurations on ${connectionLabel} run while their workspaces are open.`,
+    Sessions:
+      "Choose how agents start, handle idle time and resume interrupted work.",
+    "Permissions & trust":
+      "Control approvals, timeouts and which folders agents trust.",
+    "Profiles & accounts":
+      "Manage agent sign-ins and switch accounts when usage limits are reached.",
+    "History & backup":
+      "Manage the local Git history of your settings, reviews and work items.",
     Integrations:
       "Installing, updating or removing an agent integration requires confirmation.",
   };
@@ -240,13 +204,14 @@ export function ConfigurationPage({
       case "Models & credentials":
       case "Workspace access":
         return <AssistantSettings section={section} />;
+      case "History & backup":
+        return <HistorySettings />;
       case "Instance":
         return (
           <>
             <InstanceNameSettings />
             <WorktreeCommandSettings />
             <SitesWeWorkOnSettings />
-            <HistorySettings />
             <HomeCopySettings />
             <NodeRedirectSettings />
           </>
@@ -276,33 +241,45 @@ export function ConfigurationPage({
             <TerminalTransportSettings key={scope} />
           </>
         );
+      case "Sessions":
+      case "Permissions & trust":
+      case "Profiles & accounts":
       case "Integrations":
         if (nodeHome !== null && nodeHome.reach !== "ok")
           return (
             <p className="muted" role="status">
               {nodeHome.reach === "connecting"
-                ? "Connecting to the desktop for integration settings..."
-                : "Connect to the desktop to edit integration settings."}
+                ? "Connecting to the desktop for agent settings..."
+                : "Connect to the desktop to edit agent settings."}
             </p>
           );
+        if (section === "Sessions")
+          return (
+            <div key={scope}>
+              <AgentAutoRenameSettings />
+              <ClaudeStartSettings />
+              <ConversationIdleSettings panel="sessions" />
+              <LimitResumeSettings />
+            </div>
+          );
+        if (section === "Permissions & trust")
+          return (
+            <div key={scope}>
+              <ConversationIdleSettings panel="permissions" />
+              <TrustedFoldersSettings />
+            </div>
+          );
+        if (section === "Profiles & accounts")
+          return <AgentProfilesSettings key={scope} />;
         return (
-          <>
-            <AgentAutoRenameSettings key={`auto-rename-${scope}`} />
-            <AgyPluginSettings key={`AgyPluginSettings-${scope}`} />
-            <ClaudeModSettings key={`ClaudeModSettings-${scope}`} />
-            <ClaudeStartSettings key={`ClaudeStartSettings-${scope}`} />
-            <ConversationIdleSettings
-              key={`ConversationIdleSettings-${scope}`}
-            />
-            <TrustedFoldersSettings key={`TrustedFoldersSettings-${scope}`} />
-            <LimitResumeSettings key={`LimitResumeSettings-${scope}`} />
-            <AgentProfilesSettings key={`AgentProfilesSettings-${scope}`} />
+          <div key={scope}>
+            <AgyPluginSettings />
+            <ClaudeModSettings />
             <AgentIntegrationsSettings
-              key={scope}
               connectionLabel={connectionLabel}
               sshDestination={connection?.ssh_destination}
             />
-          </>
+          </div>
         );
       case "Keyboard shortcuts":
         return <KeyboardShortcutSettings />;
@@ -338,67 +315,11 @@ export function ConfigurationPage({
   return (
     <div className="configuration-page" ref={pageRef} tabIndex={-1}>
       <div className="configuration-layout">
-        <aside className="configuration-sidebar">
-          <button
-            className="configuration-back"
-            type="button"
-            onClick={onClose}
-            aria-label="Back to workspace"
-          >
-            <ArrowLeft size={16} aria-hidden="true" />
-            <span>Back to workspace</span>
-            <kbd aria-hidden="true">Esc</kbd>
-          </button>
-          <nav className="configuration-nav" aria-label="Preferences">
-            <h2>Preferences</h2>
-            {sections.map((item, index) => {
-              const { name, icon: Icon } = item;
-              return (
-                <div key={name}>
-                  {"group" in item ? (
-                    <div className="configuration-group">{item.group}</div>
-                  ) : null}
-                  <button
-                    type="button"
-                    aria-current={section === name ? "page" : undefined}
-                    onClick={() => setSection(name)}
-                    onKeyDown={(event) => {
-                      if (
-                        event.altKey ||
-                        event.metaKey ||
-                        event.ctrlKey ||
-                        event.shiftKey
-                      )
-                        return;
-                      const next = sectionIndexForKey(event.key, index);
-                      if (next === null) return;
-                      event.preventDefault();
-                      setSection(sections[next].name);
-                      const buttons = event.currentTarget
-                        .closest("nav")
-                        ?.querySelectorAll("button");
-                      buttons?.[next]?.focus();
-                    }}
-                  >
-                    <Icon size={16} aria-hidden="true" />
-                    {name}
-                  </button>
-                </div>
-              );
-            })}
-          </nav>
-          <ThemedSelect
-            className="configuration-picker"
-            contentClassName="configuration-options"
-            aria-label="Preference categories"
-            options={sections.map(({ name }) => ({
-              value: name,
-              label: isAssistantSection(name) ? `Ranger · ${name}` : name,
-            }))}
-            value={section}
-            onChange={(name) => setSection(name as ConfigurationSection)}
-          />
-        </aside>
+        <PreferenceNavigation
+          section={section}
+          onSelect={setSection}
+          onClose={onClose}
+        />
         <main
           key={isAssistantSection(section) ? "Ranger" : section}
           className="configuration-main"

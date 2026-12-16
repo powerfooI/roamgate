@@ -9,7 +9,7 @@ import {
   FileSearch,
   MessageCircleQuestionMark,
   PhoneCall,
-  ChevronDown,
+  CircleHelp,
   ChevronRight,
   Download,
   ExternalLink,
@@ -128,6 +128,7 @@ export function ConfigMenu({
   const connectionClient = useConnectionClient();
   const layout = useLayoutPreferences();
   useShortcutPreferences();
+  const showCompanion = voiceFronting();
   const updateAvailable = !!s.updateInfo?.update_available;
   const canInstallUpdate = updateAvailable && s.updateInfo?.can_auto_update;
   const updateVersion = s.updateInfo?.latest_version;
@@ -170,7 +171,6 @@ export function ConfigMenu({
     window.addEventListener(OPEN_APP_MENU, show);
     return () => window.removeEventListener(OPEN_APP_MENU, show);
   }, [triggerRef]);
-  const [connectionDetailsOpen, setConnectionDetailsOpen] = useState(false);
   const [health, setHealth] = useState<{
     socket?: string;
     auth_required?: boolean;
@@ -195,6 +195,10 @@ export function ConfigMenu({
       else triggerRef.current?.focus();
     });
   }, [triggerRef]);
+  const run = (action: () => void) => () => {
+    setOpen(false);
+    action();
+  };
   const closeMenu = () => {
     setOpen(false);
     refocus();
@@ -327,211 +331,196 @@ export function ConfigMenu({
               <div className="config-summary">
                 <div>
                   <strong>Roamgate</strong>
-                  <span>Version {APP_VERSION}</span>
+                  <span>v{APP_VERSION}</span>
                 </div>
                 <span
                   className={`config-connection-summary status-${s.connectionPaused ? "paused" : s.status}`}
                 >
                   <span className="status-dot" />
-                  {s.connectionPaused ? "Paused" : s.status}
+                  {s.connectionPaused
+                    ? "Paused"
+                    : s.status.charAt(0).toUpperCase() + s.status.slice(1)}
                   {typeof clientCount === "number"
                     ? ` · ${clientCount} client${clientCount === 1 ? "" : "s"}`
                     : ""}
                 </span>
               </div>
-              <div className="config-section">
+              <MenuGroup title="Workspace">
                 <ConfigMenuItem
-                  icon={<Settings size={15} />}
-                  label="Preferences"
-                  description="Appearance, behavior, connections, and agent integrations"
-                  className="config-menu-item-row"
-                  onClick={() => {
-                    setOpen(false);
-                    onOpenConfiguration("Appearance");
-                  }}
-                />
-                {voiceFronting() ? (
-                  <ConfigMenuItem
-                    icon={<PhoneCall size={15} />}
-                    label="Call the companion"
-                    description={`Talk with the one agent in charge of your sessions${layout.mobile ? "" : ` \u00b7 ${shortcutLabel("companion.call")}`}`}
-                    className="config-menu-item-row"
-                    onClick={() => {
-                      setOpen(false);
-                      callCompanion();
-                    }}
-                  />
-                ) : null}
-                {voiceFronting() ? (
-                  <ConfigMenuItem
-                    icon={<MessageCircleQuestionMark size={15} />}
-                    label="Ask the companion"
-                    description={`Type a question, no call: the answer is written${layout.mobile ? "" : ` \u00b7 ${shortcutLabel("companion.ask")}`}`}
-                    className="config-menu-item-row"
-                    onClick={() => {
-                      setOpen(false);
-                      askCompanion();
-                    }}
-                  />
-                ) : null}
-                <ConfigMenuItem
-                  icon={<ChartGantt size={15} />}
-                  label={ACTIVITY_ENTRY.title}
-                  description={`${ACTIVITY_ENTRY.detail}${layout.mobile ? "" : ` \u00b7 ${shortcutLabel("activity.open")}`}`}
-                  className="config-menu-item-row"
-                  onClick={() => {
-                    setOpen(false);
-                    openActivityTimeline();
-                  }}
-                />
-                <ConfigMenuItem
-                  icon={<Gauge size={15} />}
-                  label={USAGE_ENTRY.title}
-                  description={`${USAGE_ENTRY.detail}${layout.mobile ? "" : ` \u00b7 ${shortcutLabel("usage.open")}`}`}
-                  className="config-menu-item-row"
-                  onClick={() => {
-                    setOpen(false);
-                    openUsageView();
-                  }}
-                />
-                <ConfigMenuItem
-                  icon={<FileSearch size={15} />}
-                  label={ARCHIVE_SEARCH_ENTRY.title}
-                  description={ARCHIVE_SEARCH_ENTRY.detail}
-                  className="config-menu-item-row"
-                  onClick={() => {
-                    setOpen(false);
-                    openArchiveSearch();
-                  }}
-                />
-                <ConfigMenuItem
-                  icon={<GitPullRequest size={15} />}
-                  label={MR_REVIEWS_ENTRY.title}
-                  description={`${MR_REVIEWS_ENTRY.detail}${layout.mobile ? "" : ` \u00b7 ${shortcutLabel("reviews.inbox")}`}`}
-                  className="config-menu-item-row"
-                  onClick={() => {
-                    setOpen(false);
-                    openMrReviews();
-                  }}
-                />
-                <ConfigMenuItem
-                  icon={<ClipboardList size={15} />}
+                  icon={<ClipboardList size={16} />}
                   label={WORK_ENTRY.title}
-                  description={`${WORK_ENTRY.detail}${layout.mobile ? "" : ` \u00b7 ${shortcutLabel("work.board")}`}`}
-                  className="config-menu-item-row"
-                  onClick={() => {
-                    setOpen(false);
-                    openWork();
-                  }}
+                  description="Track tasks and decisions"
+                  shortcut={shortcutLabel("work.board")}
+                  onClick={run(openWork)}
+                />
+                <ConfigMenuItem
+                  icon={<GitPullRequest size={16} />}
+                  label={MR_REVIEWS_ENTRY.title}
+                  description="Review pull and merge requests"
+                  shortcut={shortcutLabel("reviews.inbox")}
+                  onClick={run(openMrReviews)}
+                />
+                <ConfigMenuItem
+                  icon={<FileSearch size={16} />}
+                  label={ARCHIVE_SEARCH_ENTRY.title}
+                  description="Find archived conversations"
+                  onClick={run(openArchiveSearch)}
+                />
+              </MenuGroup>
+              {showCompanion ? (
+                <MenuGroup title="Companion">
+                  <ConfigMenuItem
+                    icon={<MessageCircleQuestionMark size={16} />}
+                    label="Ask the companion"
+                    description="Start a text chat"
+                    shortcut={shortcutLabel("companion.ask")}
+                    onClick={run(askCompanion)}
+                  />
+                  <ConfigMenuItem
+                    icon={<PhoneCall size={16} />}
+                    label="Call the companion"
+                    description="Start a voice call"
+                    shortcut={shortcutLabel("companion.call")}
+                    onClick={run(callCompanion)}
+                  />
+                </MenuGroup>
+              ) : null}
+              <MenuGroup title="Insights">
+                <ConfigMenuItem
+                  icon={<ChartGantt size={16} />}
+                  label={ACTIVITY_ENTRY.title}
+                  description="Time spent in each workspace"
+                  shortcut={shortcutLabel("activity.open")}
+                  onClick={run(openActivityTimeline)}
+                />
+                <ConfigMenuItem
+                  icon={<Gauge size={16} />}
+                  label={USAGE_ENTRY.title}
+                  description="Account limits and reset times"
+                  shortcut={shortcutLabel("usage.open")}
+                  onClick={run(openUsageView)}
+                />
+              </MenuGroup>
+              <MenuGroup title="Application">
+                <ConfigMenuItem
+                  icon={<Settings size={16} />}
+                  label="Preferences"
+                  onClick={run(() => onOpenConfiguration("Appearance"))}
                 />
                 {layout.mobile ? null : (
                   <ConfigMenuItem
-                    icon={<Keyboard size={15} />}
+                    icon={<Keyboard size={16} />}
                     label="Shortcut cheat sheet"
-                    description={`Read-only overview \u00b7 ${shortcutLabel("shortcuts.show")}`}
-                    className="config-menu-item-row"
-                    onClick={() => {
-                      setOpen(false);
-                      onShowShortcuts();
-                    }}
+                    shortcut={shortcutLabel("shortcuts.show")}
+                    onClick={run(onShowShortcuts)}
                   />
                 )}
-                <div className="config-preference-row">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-label="Zen mode"
+                  aria-checked={zenMode}
+                  className="config-menu-item config-zen"
+                  onClick={run(() => onZenModeChange(!zenMode))}
+                >
                   <span className="config-item-icon">
-                    <Focus size={15} />
+                    <Focus size={16} />
                   </span>
-                  <div className="config-item-copy">
+                  <span className="config-item-copy">
                     <strong>Zen mode</strong>
-                    <span>
-                      {zenMode ? "Enabled" : "Disabled"}
-                      {layout.mobile
-                        ? " · only the pane and its message box"
-                        : ` · ${shortcutLabel("zen.toggle")}`}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-label="Zen mode"
-                    aria-checked={zenMode}
-                    className={"settings-switch" + (zenMode ? " is-on" : "")}
-                    onClick={() => {
-                      onZenModeChange(!zenMode);
-                      setOpen(false);
-                    }}
+                  </span>
+                  <MenuShortcut label={shortcutLabel("zen.toggle")} />
+                  <span
+                    className={`settings-switch${zenMode ? " is-on" : ""}`}
+                    aria-hidden="true"
                   >
                     <span />
-                  </button>
-                </div>
-              </div>
-              <div className="config-section">
-                <div className="config-title">Help & updates</div>
-                <ConfigMenuItem
-                  icon={<ExternalLink size={15} />}
-                  label="Changelog"
-                  description="Recent changes on GitHub"
-                  onClick={() => {
-                    setOpen(false);
-                    window.open(RELEASES_URL, "_blank", "noopener,noreferrer");
-                  }}
-                />
-                <ConfigMenuItem
-                  icon={<RefreshCw size={15} />}
-                  label="Reload page"
-                  description="Refresh the application"
-                  onClick={() => {
-                    setOpen(false);
-                    reloadApplicationPage();
-                  }}
-                />
-                <ConfigMenuItem
-                  icon={<Download size={15} />}
-                  label={
-                    canInstallUpdate
-                      ? s.updateInstalling
-                        ? "Updating..."
-                        : `Update to ${updateVersion}`
-                      : updateAvailable
-                        ? `Version ${updateVersion} available`
-                        : "Check for updates"
-                  }
-                  description={
-                    canInstallUpdate
-                      ? "Install and restart"
-                      : updateAvailable
-                        ? "Automatic install unavailable"
-                        : "Check the release server"
-                  }
-                  primary={canInstallUpdate}
-                  disabled={s.updateInstalling}
-                  onClick={() => {
-                    setOpen(false);
-                    void store.updateOrCheck();
-                  }}
-                />
-              </div>
-              <div className="config-section">
-                <div className="config-title">Runtime</div>
-                <div className="config-runtime-row">
-                  <span className="config-item-icon">
-                    <Server size={15} />
                   </span>
-                  <div className="config-item-copy">
-                    <strong>Herdr server</strong>
-                    <span>
-                      {herdrInfo?.version
-                        ? `Version ${herdrInfo.version}`
-                        : herdrUnavailable
-                          ? "Unavailable"
-                          : "Loading server information"}
+                </button>
+              </MenuGroup>
+              <div className="config-section config-utilities">
+                <MenuDetails
+                  label="Help & updates"
+                  icon={<CircleHelp size={16} />}
+                  attention={updateAvailable}
+                >
+                  <ConfigMenuItem
+                    icon={<ExternalLink size={15} />}
+                    label="Changelog"
+                    description="Recent changes on GitHub"
+                    onClick={() => {
+                      setOpen(false);
+                      window.open(
+                        RELEASES_URL,
+                        "_blank",
+                        "noopener,noreferrer",
+                      );
+                    }}
+                  />
+                  <ConfigMenuItem
+                    icon={<RefreshCw size={15} />}
+                    label="Reload page"
+                    description="Refresh the application"
+                    onClick={() => {
+                      setOpen(false);
+                      reloadApplicationPage();
+                    }}
+                  />
+                  <ConfigMenuItem
+                    icon={<Download size={15} />}
+                    label={
+                      canInstallUpdate
+                        ? s.updateInstalling
+                          ? "Updating..."
+                          : `Update to ${updateVersion}`
+                        : updateAvailable
+                          ? `Version ${updateVersion} available`
+                          : "Check for updates"
+                    }
+                    description={
+                      canInstallUpdate
+                        ? "Install and restart"
+                        : updateAvailable
+                          ? "Automatic install unavailable"
+                          : "Check the release server"
+                    }
+                    primary={canInstallUpdate}
+                    disabled={s.updateInstalling}
+                    onClick={() => {
+                      setOpen(false);
+                      void store.updateOrCheck();
+                    }}
+                  />
+                </MenuDetails>
+                <MenuDetails
+                  label="Connection details"
+                  icon={<Wifi size={16} />}
+                >
+                  <div className="config-runtime-row">
+                    <span className="config-item-icon">
+                      <Server size={15} />
                     </span>
+                    <div className="config-item-copy">
+                      <strong>Herdr server</strong>
+                      <span>
+                        {herdrInfo?.version
+                          ? `Version ${herdrInfo.version}`
+                          : herdrUnavailable
+                            ? "Unavailable"
+                            : "Loading server information"}
+                      </span>
+                    </div>
+                    <code>
+                      {typeof herdrInfo?.protocol === "number"
+                        ? `Protocol ${herdrInfo.protocol}`
+                        : "-"}
+                    </code>
                   </div>
-                  <code>
-                    {typeof herdrInfo?.protocol === "number"
-                      ? `Protocol ${herdrInfo.protocol}`
-                      : "-"}
-                  </code>
-                </div>
+                  <div className="config-details">
+                    <ConfigRow label="URL" value={window.location.origin} />
+                    <ConfigRow label="Socket" value={health?.socket ?? "-"} />
+                  </div>
+                </MenuDetails>
                 {herdrUnavailable ? (
                   <HerdrSetupCard
                     key={connectionClient.connectionId}
@@ -542,28 +531,6 @@ export function ConfigMenu({
                     compact
                   />
                 ) : null}
-                <button
-                  type="button"
-                  className="config-details-toggle"
-                  aria-expanded={connectionDetailsOpen}
-                  onClick={() => setConnectionDetailsOpen((value) => !value)}
-                >
-                  <span className="config-item-icon">
-                    <Wifi size={15} />
-                  </span>
-                  <span>Connection details</span>
-                  {connectionDetailsOpen ? (
-                    <ChevronDown size={15} />
-                  ) : (
-                    <ChevronRight size={15} />
-                  )}
-                </button>
-                {connectionDetailsOpen ? (
-                  <div className="config-details">
-                    <ConfigRow label="URL" value={location.origin} />
-                    <ConfigRow label="Socket" value={health?.socket ?? "-"} />
-                  </div>
-                ) : null}
               </div>
               {health?.auth_required ? (
                 <div className="config-section">
@@ -571,7 +538,6 @@ export function ConfigMenu({
                     icon={<LogOut size={15} />}
                     label={loggingOut ? "Logging out..." : "Log out"}
                     description="End this browser session only"
-                    className="config-menu-item-row"
                     disabled={loggingOut}
                     onClick={async () => {
                       setLoggingOut(true);
@@ -629,6 +595,61 @@ export function ConfigMenu({
   );
 }
 
+function MenuGroup({
+  title,
+  children,
+}: {
+  title: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="config-section" role="group" aria-label={title}>
+      <div className="config-title">{title}</div>
+      {children}
+    </div>
+  );
+}
+
+function MenuShortcut({ label }: { label: string }) {
+  return label !== "Unassigned" ? (
+    <kbd className="config-shortcut" aria-hidden="true">
+      {label}
+    </kbd>
+  ) : null;
+}
+
+function MenuDetails({
+  icon,
+  label,
+  attention,
+  children,
+}: {
+  icon: ReactNode;
+  label: string;
+  attention?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <details
+      className="config-disclosure"
+      onToggle={(event) => {
+        if (event.currentTarget.open)
+          event.currentTarget.scrollIntoView({ block: "nearest" });
+      }}
+    >
+      <summary className="config-menu-item">
+        <span className="config-item-icon">{icon}</span>
+        <span className="config-item-copy">
+          <strong>{label}</strong>
+          {attention ? <span>Update available</span> : null}
+        </span>
+        <ChevronRight size={15} aria-hidden="true" />
+      </summary>
+      {children}
+    </details>
+  );
+}
+
 function ConfigMenuItem({
   icon,
   label,
@@ -636,7 +657,7 @@ function ConfigMenuItem({
   onClick,
   disabled = false,
   primary = false,
-  className,
+  shortcut,
 }: {
   icon: ReactNode;
   label: string;
@@ -644,12 +665,12 @@ function ConfigMenuItem({
   onClick: () => void;
   disabled?: boolean;
   primary?: boolean;
-  className?: string;
+  shortcut?: string;
 }) {
   return (
     <button
       type="button"
-      className={`config-menu-item${primary ? " is-primary" : ""}${className ? ` ${className}` : ""}`}
+      className={`config-menu-item${primary ? " is-primary" : ""}`}
       onClick={onClick}
       disabled={disabled}
     >
@@ -658,7 +679,8 @@ function ConfigMenuItem({
         <strong>{label}</strong>
         {description ? <span>{description}</span> : null}
       </span>
-      <ChevronRight size={15} />
+      {shortcut ? <MenuShortcut label={shortcut} /> : null}
+      <ChevronRight size={15} aria-hidden="true" />
     </button>
   );
 }
