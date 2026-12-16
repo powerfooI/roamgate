@@ -106,7 +106,7 @@ function inUse(state: VoiceLibraryState, id: string) {
  * one, choose who reads, record a new one (read a short text aloud, give it
  * a name), rename or delete them; Surprise (each reply read by one of them
  * at random); which voice reads a given language, and the reading speed.
- * Shown in the Configuration dialog's Speech section: Surprise and the
+ * Shown in the Preferences page's Speech section: Surprise and the
  * voices are set only there, not on the voice card.
  */
 export function VoiceSettings() {

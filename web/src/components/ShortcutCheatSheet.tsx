@@ -14,8 +14,8 @@ const CATALOG_IDS = new Set<string>(SHORTCUT_CATALOG.map((item) => item.id));
 
 /**
  * The app's shortcuts of the active preset, in the views' shortcut help:
- * searched, and run (as their keys pressed where the focus was). Editing
- * stays in Preferences.
+ * searched, and run (as their keys pressed where the focus was). Edit
+ * bindings in Preferences.
  */
 export function ShortcutCheatSheet({ onClose }: { onClose: () => void }) {
   const { preferences, preset, platform } = useShortcutPreferences();
