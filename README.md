@@ -241,7 +241,7 @@ the address bar. Log in to Roamgate, then install:
 
 ## Development
 
-Use Bun 1.4.4 or newer, a stable Rust toolchain and a running Herdr server:
+Use Bun 1.4.5 or newer, a stable Rust toolchain and a running Herdr server:
 
 ```bash
 bun install --frozen-lockfile
