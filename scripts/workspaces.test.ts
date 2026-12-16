@@ -74,25 +74,6 @@ test("CI keeps the complete non-browser validation gate", () => {
   );
   expect(scripts["test:browser"]).toBeUndefined();
   expect(Object.keys(workflow.jobs)).toEqual(["validate"]);
-  const windows = Bun.YAML.parse(
-    readFileSync(
-      new URL(".github/workflows/windows-installers.yml", root),
-      "utf8",
-    ),
-  ) as {
-    on: { pull_request: { paths: string[] }; push: { paths: string[] } };
-    jobs: typeof workflow.jobs;
-  };
-  expect(windows.on.pull_request.paths).toContain("scripts/install-*.ps1");
-  expect(windows.on.push.paths).toEqual(windows.on.pull_request.paths);
-  expect(
-    windows.jobs["windows-scripts"].steps.flatMap((step) =>
-      step.run ? [step.run] : [],
-    ),
-  ).toEqual([
-    "bun install --frozen-lockfile",
-    "bun test scripts/install-plugin.windows.test.ts scripts/install-roamgate.windows.test.ts",
-  ]);
   expect(workflow.jobs.validate.if).toBeUndefined();
   expect(
     workflow.jobs.validate.steps.flatMap((step) =>
@@ -113,12 +94,7 @@ test("CI keeps the complete non-browser validation gate", () => {
 });
 
 test("CI and release jobs install once from the workspace root", () => {
-  for (const file of [
-    "ci.yml",
-    "windows-installers.yml",
-    "prepare-release.yml",
-    "release.yml",
-  ]) {
+  for (const file of ["ci.yml", "prepare-release.yml", "release.yml"]) {
     const workflow = Bun.YAML.parse(
       readFileSync(new URL(`.github/workflows/${file}`, root), "utf8"),
     ) as {

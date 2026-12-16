@@ -66,8 +66,8 @@ removed by the next run once that process is gone.
 Bun CI runs format, lint, types, the site build and the full `test:quick` suite.
 PRs changing only Rust source in `crates/`, `parity/` or `xtask/` skip this job.
 Mixed PRs and pushes to `main` keep it.
-PowerShell installer changes also run on Windows x64, with ARM64 on pushes to
-`main` and manual runs of **Windows installers**.
+The PowerShell installer tests run locally on Windows with
+`bun test scripts/install-plugin.windows.test.ts scripts/install-roamgate.windows.test.ts`.
 
 For Rust changes, Linux CI runs rustfmt and Clippy in parallel with tests for
 changed crates, their transitive dependents and the strict parity gates.
