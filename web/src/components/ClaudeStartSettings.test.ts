@@ -56,12 +56,14 @@ if (process.env.ROAMGATE_CLAUDE_START_DOM_TEST !== "1") {
     const root = createRoot(container);
     const toggle = () =>
       container.querySelector<HTMLButtonElement>('[role="switch"]')!;
+    const status = () =>
+      container.querySelector('[role="status"]')?.textContent;
     try {
       await act(async () => root.render(h(ClaudeStartSettings)));
       expect(requests[0]!.method).toBe("settings.claude_start.get");
       await act(async () => requests[0]!.resolve({ mode: "terminal" }));
       expect(toggle().getAttribute("aria-checked")).toBe("false");
-      expect(container.textContent).toContain("stays in the terminal");
+      expect(status()).toBe("New Claude sessions open in the terminal");
       await act(async () => toggle().click());
       expect(requests[1]).toMatchObject({
         method: "settings.claude_start.update",
@@ -69,7 +71,7 @@ if (process.env.ROAMGATE_CLAUDE_START_DOM_TEST !== "1") {
       });
       await act(async () => requests[1]!.resolve({ mode: "conversation" }));
       expect(toggle().getAttribute("aria-checked")).toBe("true");
-      expect(container.textContent).toContain("opens in the chat");
+      expect(status()).toBe("New Claude sessions open in chat");
       await act(async () => toggle().click());
       expect(requests[2]!.params).toEqual({ mode: "terminal" });
     } finally {
