@@ -14,9 +14,9 @@
     "url": "https://github.com/powerfooI/roamgate/issues"
   },
   "engines": {
-    "bun": ">=1.4.4"
+    "bun": ">=1.4.5"
   },
-  "packageManager": "bun@1.4.4",
+  "packageManager": "bun@1.4.5",
   "workspaces": [
     "web",
     "server"

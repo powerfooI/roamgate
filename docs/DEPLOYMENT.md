@@ -10,7 +10,7 @@ remote access, see the [tutorial](./TUTORIAL.md#networking).
   `herdr-client.sock`; named pipes under `%APPDATA%\herdr\` on Windows).
 - Release binaries need nothing else: `roamgate` is one native (Rust)
   executable with the web app and Ranger model clients embedded. Source builds need
-  [Bun](https://bun.sh) 1.4.4+ (the web app) and a stable Rust toolchain.
+  [Bun](https://bun.sh) 1.4.5+ (the web app) and a stable Rust toolchain.
 - On Windows, local Git features and conversation mode's `!` shell lines need
   [Git for Windows](https://gitforwindows.org/): its Bash is found from Git on
   PATH or a standard Program Files or per-user install.
