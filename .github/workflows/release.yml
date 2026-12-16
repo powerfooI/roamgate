@@ -85,7 +85,7 @@ jobs:
       - run: bun run precommit
 
   # The Rust workspace's checks on Linux, macOS and Windows, as the Rust
-  # workflow runs them on pull requests: a tag never publishes untested.
+  # workflow runs them nightly. A tag never publishes untested.
   checks:
     name: Rust checks
     needs: validate
