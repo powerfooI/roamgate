@@ -151,4 +151,45 @@ if (process.env.ROAMGATE_APP_WORK_PHONE_TEST !== "1") {
       await app.unmount();
     }
   });
+
+  test("a project picked on the board changes the workspace behind it: the board stays the phone's screen", async () => {
+    const { followWorkBoard } = await import("./workOpen");
+    const { pendingBoardOpen } = await import("./mrReviewsOpen");
+    const app = await mountAppWithReviews({ reviews: [] });
+    try {
+      await app.settle(50);
+      await app.click(
+        app.container.querySelector<HTMLButtonElement>(
+          'button[aria-label="More options"][aria-controls="mobile-more-options"]',
+        )!,
+      );
+      const work = [
+        ...app.container.querySelectorAll<HTMLButtonElement>(
+          '[aria-label="Workspace view switcher"] button',
+        ),
+      ].find((button) =>
+        button
+          .querySelector(".mobile-nav-label")
+          ?.textContent?.startsWith("Work"),
+      )!;
+      await app.click(work);
+      await app.settle(100);
+      expect(app.inspectorProps().visible).toBe(true);
+      await React.act(async () =>
+        followWorkBoard({
+          connectionId: "local",
+          workspaceId: "w2",
+          project: "gim",
+        }),
+      );
+      await app.focusWorkspace("w2");
+      await app.settle(100);
+      expect(app.inspector()).toMatchObject({ open: true, view: "work" });
+      expect(app.inspector()?.scope.workspaceId).toBe("w2");
+      expect(app.inspectorProps().visible).toBe(true);
+      expect(pendingBoardOpen()?.project).toBe("gim");
+    } finally {
+      await app.unmount();
+    }
+  });
 }

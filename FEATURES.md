@@ -2699,9 +2699,13 @@ and For you counts, and picking one opens that workspace on its Work tab
 the counts to open the project picker. It lists **All projects** first (each card then
 says its project), with their open and For you counts, for a parent
 project's whole board or a project with no workspace open; typing searches
-them fzf-style and Enter or a tap shows one. The choice is remembered for
-the workspace; a page with no workspace in a project shows the last
-choice. The search box (`/`) takes words, an owner (`owner:desktop/w36:p2` keeps
+them fzf-style and Enter or a tap shows one. A project with a
+coordinator also brings its coordinator's pane forward behind the board
+(its server, workspace and tab), the board staying open on that project
+(on a phone the board stays the screen); with no coordinator the board
+alone shows, and with one not running or on a server offline, the board
+and a note saying it cannot be reached. The choice is remembered for the workspace it is shown in; a
+page with no workspace in a project shows the last choice. The search box (`/`) takes words, an owner (`owner:desktop/w36:p2` keeps
 that session's items, its subagents' too), and tags as
 `#voice` or `tag:voice` (each one named, all of them): typing `#` offers
 the scope's tags, most used first, narrowed as you type (Tab, the arrows

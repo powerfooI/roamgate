@@ -77,6 +77,8 @@ import {
 import {
   handleWorkShortcut,
   openWork,
+  WORK_FOLLOW_EVENT,
+  type WorkFollow,
   WORKSPACES_OPEN_EVENT,
   watchWorkHash,
 } from "./workOpen";
@@ -1952,10 +1954,14 @@ export default function App() {
    * workspaces with their boards, and a pick opens one's Work tab.
    */
   const [paneJumpWork, setPaneJumpWork] = useState(false);
-  /** The workspace a Work board pick goes to: its Work tab, once there. */
+  /**
+   * The workspace a Work board pick goes to: its Work tab, once there (on
+   * `project` when a project was picked, its coordinator's workspace).
+   */
   const workJumpRef = useRef<{
     connectionId: string;
     workspaceId: string;
+    project?: string;
   } | null>(null);
   // Pane search also lists agents on the other ready servers.
   const searchServerPanes = useAllServerAgentSessions(
@@ -5002,8 +5008,19 @@ export default function App() {
     )
       return;
     workJumpRef.current = null;
-    openWork();
+    openWork(wanted.project ? { project: wanted.project } : undefined);
   }, [s.activeConnectionId, activeWorkspaceId]);
+  // A project picked on the Work board: its coordinator's workspace, being
+  // shown, keeps the Work tab on that project.
+  useEffect(() => {
+    const follow = (event: Event) => {
+      const detail = (event as CustomEvent<WorkFollow>).detail;
+      if (detail?.connectionId && detail.workspaceId && detail.project)
+        workJumpRef.current = { ...detail };
+    };
+    window.addEventListener(WORK_FOLLOW_EVENT, follow);
+    return () => window.removeEventListener(WORK_FOLLOW_EVENT, follow);
+  }, []);
   // The phone's workspace list searches the way the switcher does.
   const [workspaceSearch, setWorkspaceSearch] = useState("");
   // It opens on the recent list, the switcher's, or on the whole tree when
@@ -5353,6 +5370,15 @@ export default function App() {
     const switched = inspectorFollowedRef.current !== followed;
     inspectorFollowedRef.current = followed;
     const current = inspectorStateRef.current;
+    // Shown for a project picked on the Work board: its Work tab is asked
+    // for once there, whatever this workspace had shown.
+    const jump = workJumpRef.current;
+    if (
+      jump?.project &&
+      jump.connectionId === connectionClient.connectionId &&
+      jump.workspaceId === focusedWorkspace.workspace_id
+    )
+      return;
     if (current?.open) {
       const routedWorkspace = resolveWorkspaceForScope(
         current.scope,
