@@ -1214,7 +1214,7 @@ export async function mountChangesReview(
     };
   const elementProto = HTMLElement.prototype;
   const clientHeight = Object.getOwnPropertyDescriptor(
-    Element.prototype,
+    elementProto,
     "clientHeight",
   );
   Object.defineProperty(elementProto, "clientHeight", {
@@ -1228,7 +1228,9 @@ export async function mountChangesReview(
     },
   });
   const restoreLayout = () => {
-    Reflect.deleteProperty(elementProto, "clientHeight");
+    if (clientHeight)
+      Object.defineProperty(elementProto, "clientHeight", clientHeight);
+    else Reflect.deleteProperty(elementProto, "clientHeight");
     proto.getBoundingClientRect = rect;
     virtualized.getLinePosition = linePosition;
   };
