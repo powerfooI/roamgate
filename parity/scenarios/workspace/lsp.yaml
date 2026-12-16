@@ -8,6 +8,9 @@ description: >
   a file with no language server, a path outside the checkout and a
   missing position are refused. Once lspmux is configured and not
   running, the server fails with that reason and is not started directly.
+# The fake rust-analyzer is a Python script, which Windows does not start
+# as a program.
+platforms: [linux, macos]
 server:
   env: { ROAMGATE_LSP_PATH: "${ROOT}/lspbin" }
   herdr:
