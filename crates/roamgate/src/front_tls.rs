@@ -23,7 +23,10 @@ pub fn server_config(cert: &[u8], key: &[u8]) -> Result<rustls::ServerConfig, St
         .map_err(|error| format!("invalid TLS certificate: {error}"))?;
     let key =
         PrivateKeyDer::from_pem_slice(key).map_err(|error| format!("invalid TLS key: {error}"))?;
-    rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+    // Keep the existing ring provider; changing TLS algorithms is a separate change.
+    #[allow(deprecated)]
+    let provider = rustls::crypto::ring::default_provider();
+    rustls::ServerConfig::builder_with_provider(Arc::new(provider))
         .with_safe_default_protocol_versions()
         .map_err(|error| error.to_string())?
         .with_no_client_auth()
