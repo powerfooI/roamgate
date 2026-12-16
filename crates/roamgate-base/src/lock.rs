@@ -68,7 +68,6 @@ fn real_now() -> SystemTime {
 }
 
 /// Open a directory handle suitable for setting its timestamps.
-
 pub fn open_dir(path: &Path) -> io::Result<std::fs::File> {
     #[cfg(windows)]
     {
