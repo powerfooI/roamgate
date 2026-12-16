@@ -73,6 +73,21 @@ export type WorkProject = {
    * its parent's board too, each card naming its subproject.
    */
   parent?: string;
+  /**
+   * The workspaces pinned to it: their board is its, whatever their
+   * folder, repository or name.
+   */
+  workspaces?: WorkPin[];
+};
+
+/**
+ * A workspace pinned to a project: on its connection, by its id, its
+ * label when the id is no longer known (Herdr gave it a new one).
+ */
+export type WorkPin = {
+  connectionId: string;
+  workspaceId: string;
+  label: string;
 };
 
 /** Who works on an item: a session, or one of its background subagents. */
@@ -484,6 +499,8 @@ export function workTagLabel(tag: string): string {
 /** A workspace, as the board places it: where it is, and its panes. */
 export type WorkPlace = {
   connectionId: string;
+  /** Its Herdr id, for the project it is pinned to. */
+  workspaceId?: string;
   /** Its name, as Herdr shows it. */
   label: string;
   /**
@@ -587,7 +604,7 @@ export function workPlaceScope<T extends WorkProject>(
   projects: readonly T[],
 ): { project: T; tag: string | null; coordinator: boolean } | null {
   const tag = workWorkspaceTag(place.label);
-  const coordinating = projects.find((project) => {
+  const coordinates = (project: T) => {
     const address = project.coordinator
       ? parseAgentAddress(project.coordinator.session)
       : null;
@@ -596,10 +613,39 @@ export function workPlaceScope<T extends WorkProject>(
       address.connectionId === place.connectionId &&
       place.paneIds.includes(address.paneId)
     );
-  });
+  };
+  const pinned = workPinnedProject(place, projects);
+  if (pinned) return { project: pinned, tag, coordinator: coordinates(pinned) };
+  const coordinating = projects.find(coordinates);
   if (coordinating) return { project: coordinating, tag, coordinator: true };
   const project = workFolderProject(projects, place.connectionId, place.paths);
   return project ? { project, tag, coordinator: false } : null;
+}
+
+/**
+ * The project a workspace is pinned to, by its id on its connection, else
+ * by its label there (Herdr may have given it a new id). A pin wins over
+ * every other way of placing it.
+ */
+export function workPinnedProject<T extends WorkProject>(
+  place: WorkPlace,
+  projects: readonly T[],
+): T | null {
+  const pinned = (matches: (pin: WorkPin) => boolean) =>
+    projects.find((project) =>
+      (project.workspaces ?? []).some(
+        (pin) => pin.connectionId === place.connectionId && matches(pin),
+      ),
+    );
+  return (
+    (place.workspaceId
+      ? pinned((pin) => pin.workspaceId === place.workspaceId)
+      : undefined) ??
+    (place.label
+      ? pinned((pin) => !!pin.label && pin.label === place.label)
+      : undefined) ??
+    null
+  );
 }
 
 function trimmedPath(path: string): string {

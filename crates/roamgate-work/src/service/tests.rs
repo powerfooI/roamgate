@@ -3398,6 +3398,116 @@ async fn a_workspace_joins_the_project_its_name_belongs_to() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_workspace_pinned_to_a_project_gets_its_board_whatever_its_folder() {
+    let kit = tasks().await;
+    let service = &kit.service;
+    // misc's folder is /u/devel: no project holds it, its board is new.
+    assert!(board_of(&kit, "w3").await.unwrap().new);
+    service
+        .project_set(
+            &p(json!({"name": "gstreamer", "pin_workspace": "desktop/w3"})),
+            &user(),
+        )
+        .await
+        .unwrap();
+    let board = board_of(&kit, "w3").await.unwrap();
+    assert_eq!((board.project.id.as_str(), board.new), ("gstreamer", false));
+    // The pin wins over a folder a project holds, and keeps its label.
+    let pinned = service
+        .project_set(
+            &p(json!({"name": "gstreamer", "pin_workspace": "w1"})),
+            &user(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(pinned.workspaces[1].label, "tasks");
+    assert_eq!(board_of(&kit, "w1").await.unwrap().project.id, "gstreamer");
+    // Pinned elsewhere, it leaves its first project.
+    service
+        .project_set(
+            &p(json!({"name": "tasks", "pin_workspace": "desktop/w3"})),
+            &user(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(board_of(&kit, "w3").await.unwrap().project.id, "tasks");
+    let gstreamer = service.read(|store| store.project("gstreamer").cloned().unwrap());
+    assert_eq!(gstreamer.workspaces.len(), 1);
+    let text = tool(&kit, "work_list", json!({"boards": true}), "Claude", None)
+        .await
+        .unwrap();
+    let misc = text["boards"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|each| each["workspace_id"] == "w3")
+        .unwrap()
+        .clone();
+    assert_eq!(
+        (misc["project"].clone(), misc["pinned"].clone()),
+        (json!("tasks"), json!(true))
+    );
+    // Unpinned, its folder decides again.
+    service
+        .project_set(
+            &p(json!({"name": "tasks", "unpin_workspace": "desktop/w3"})),
+            &user(),
+        )
+        .await
+        .unwrap();
+    assert!(board_of(&kit, "w3").await.unwrap().new);
+    let unknown = service
+        .project_set(
+            &p(json!({"name": "tasks", "pin_workspace": "desktop/w9"})),
+            &user(),
+        )
+        .await
+        .unwrap_err();
+    assert!(unknown.to_string().contains("no workspace w9"), "{unknown}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn only_an_empty_project_with_no_subprojects_is_deleted() {
+    let kit = tasks().await;
+    let service = &kit.service;
+    service
+        .project_set(&p(json!({"name": "empty"})), &user())
+        .await
+        .unwrap();
+    service
+        .project_set(&p(json!({"name": "part", "parent": "empty"})), &user())
+        .await
+        .unwrap();
+    let refused = service
+        .project_set(&p(json!({"name": "empty", "delete": true})), &user())
+        .await
+        .unwrap_err();
+    assert!(
+        refused.to_string().contains("subprojects (part)"),
+        "{refused}"
+    );
+    service
+        .add(&p(json!({"project": "part", "title": "Keep me"})), &user())
+        .await
+        .unwrap();
+    let refused = service
+        .project_set(&p(json!({"name": "part", "delete": true})), &user())
+        .await
+        .unwrap_err();
+    assert!(refused.to_string().contains("has 1 item"), "{refused}");
+    service
+        .project_set(&p(json!({"name": "part", "parent": null})), &user())
+        .await
+        .unwrap();
+    let deleted = service
+        .project_set(&p(json!({"name": "empty", "delete": true})), &user())
+        .await
+        .unwrap();
+    assert_eq!(deleted.id, "empty");
+    assert!(service.read(|store| store.project("empty").is_none()));
+}
+
+#[tokio::test(start_paused = true)]
 async fn the_boards_list_every_workspace_with_its_board_and_counts() {
     let kit = tasks().await;
     let service = &kit.service;
@@ -3468,6 +3578,7 @@ fn a_board_counts_its_subprojects_live_items() {
         tags: None,
         coordinator: None,
         parent: parent.map(str::to_owned),
+        workspaces: Vec::new(),
     };
     let projects = [
         project("a", None),

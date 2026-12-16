@@ -1195,7 +1195,7 @@ export const MOD_TOOLS: readonly {
   {
     "name": "work_project",
     "command": "work",
-    "description": "Declare or change a project of the Work board, only when the user asked: its name, the checkouts it spans (roots: paths, or {connectionId, path}), its done rule ({kind: deployed}: this Roamgate's running build holds the commit; {kind: branch, root, branch}: the commit is reachable from that branch in that checkout), suggested tags, its coordinator (the session, CONNECTION/PANE, that takes and is told of the items nobody owns; null clears it), its parent (the project it is part of: a subproject's items show on its parent's board too; null: its own; the closest root decides which project holds a checkout).",
+    "description": "Declare or change a project of the Work board, only when the user asked: its name, the checkouts it spans (roots: paths, or {connectionId, path}), its done rule ({kind: deployed}: this Roamgate's running build holds the commit; {kind: branch, root, branch}: the commit is reachable from that branch in that checkout), suggested tags, its coordinator (the session, CONNECTION/PANE, that takes and is told of the items nobody owns; null clears it), its parent (the project it is part of: a subproject's items show on its parent's board too; null: its own; the closest root decides which project holds a checkout), a workspace pinned to it (pin_workspace, CONNECTION/WORKSPACE as agent_sessions lists it: its board is this project's whatever its folder; unpin_workspace undoes it), or delete: true (an empty project with no subprojects only).",
     "deferred": true,
     "inputSchema": {
       "type": "object",
@@ -1272,6 +1272,15 @@ export const MOD_TOOLS: readonly {
             "string",
             "null"
           ]
+        },
+        "pin_workspace": {
+          "type": "string"
+        },
+        "unpin_workspace": {
+          "type": "string"
+        },
+        "delete": {
+          "type": "boolean"
         }
       },
       "required": [

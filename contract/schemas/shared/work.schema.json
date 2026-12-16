@@ -530,11 +530,32 @@
       "additionalProperties": false,
       "description": "Who works on an item: a session, or one of its background subagents."
     },
+    "WorkPin": {
+      "type": "object",
+      "properties": {
+        "connectionId": {
+          "type": "string"
+        },
+        "workspaceId": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": ["connectionId", "workspaceId", "label"],
+      "additionalProperties": false,
+      "description": "A workspace pinned to a project: on its connection, by its id, its label when the id is no longer known (Herdr gave it a new one)."
+    },
     "WorkPlace": {
       "type": "object",
       "properties": {
         "connectionId": {
           "type": "string"
+        },
+        "workspaceId": {
+          "type": "string",
+          "description": "Its Herdr id, for the project it is pinned to."
         },
         "label": {
           "type": "string",
@@ -599,6 +620,13 @@
         "parent": {
           "type": "string",
           "description": "The project it is a part of (its id): a subproject's items show on its parent's board too, each card naming its subproject."
+        },
+        "workspaces": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WorkPin"
+          },
+          "description": "The workspaces pinned to it: their board is its, whatever their folder, repository or name."
         }
       },
       "required": ["id", "name", "roots", "done"],

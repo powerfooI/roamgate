@@ -404,6 +404,7 @@ shared/work.test.ts	a rank between two: before the first, after the last, betwee
 shared/work.test.ts	ranks between two, spread evenly and in order	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
 shared/work.test.ts	the user's order: ranked items first by rank, never-moved ones after, the last changed first	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
 shared/work.test.ts	a feature's steps in the user's order, the never-moved ones after in the board's order	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
+shared/work.test.ts	a workspace pinned to a project: by its id, else its label, over its coordinator's project and its folder	vector:contract/vectors/work.json	S5 vectors, read by bun test and the Rust crate
 shared/workspaceTree.test.ts	moves a workspace into another, across connections	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
 shared/workspaceTree.test.ts	groups nest at any depth and order their children	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate
 shared/workspaceTree.test.ts	moving out returns a workspace to its usual place	vector:contract/vectors/workspace-tree.json	S5 vectors, read by bun test and the Rust crate

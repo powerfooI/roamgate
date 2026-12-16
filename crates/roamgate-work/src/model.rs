@@ -104,6 +104,21 @@ pub struct WorkProject {
     pub coordinator: Option<WorkCoordinator>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,
+    /// The workspaces pinned to it: their board is its, whatever their
+    /// folder, repository or name.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub workspaces: Vec<WorkPin>,
+}
+
+/// A workspace pinned to a project: on its connection, by its id, its
+/// label when the id is no longer known (Herdr gave it a new one).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct WorkPin {
+    #[serde(rename = "connectionId")]
+    pub connection_id: String,
+    #[serde(rename = "workspaceId")]
+    pub workspace_id: String,
+    pub label: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

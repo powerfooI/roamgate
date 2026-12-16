@@ -6,6 +6,28 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.135
+
+inventory: 9ed855976f72d628ea61c17ca7249ecaa199a50c14dda43ce96f6818baa1e8e9
+
+A workspace pinned to a project, and an empty project deleted. Same
+inventory.
+
+- tool `work_project` takes `pin_workspace` (`CONNECTION/WORKSPACE`): that
+  workspace's board is the project's whatever its folder, repository or
+  name, a pin winning over the coordinator's project and the folder's. A
+  workspace is pinned to one project: pinning it elsewhere unpins it.
+  `unpin_workspace` undoes it. The connection must know the workspace
+  then: its label is kept, and matches when Herdr gives it a new id.
+  Family: work.
+- storage `data:work` projects gain `workspaces`:
+  `[{connectionId, workspaceId, label}]`, absent when empty. Family: work.
+- tool `work_project` takes `delete: true`: an empty project with no
+  subprojects is removed; one with items or subprojects is refused
+  (`conflict`). Family: work.
+- `work_list {boards: true}` marks a pinned workspace's board `pinned`,
+  and a project line lists its `pinned` workspaces. Family: work.
+
 ## 1.134
 
 inventory: 9ed855976f72d628ea61c17ca7249ecaa199a50c14dda43ce96f6818baa1e8e9

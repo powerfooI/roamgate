@@ -1,0 +1,126 @@
+name: a workspace pinned to a project gets its board whatever its folder, and an empty project is deleted
+family: work
+description: >
+  Two workspaces whose folder is a shared parent directory (/u/misc):
+  without a pin, each would get a board of its own. work_project pins one
+  of them to the mcps project, whose root is elsewhere. Its board becomes
+  mcps's, and work_list boards marks it pinned. Unpinned, its folder decides
+  its board again. An empty project is deleted. One with an item or a
+  subproject is refused, and a workspace its connection does not know cannot
+  be pinned.
+server:
+  herdr:
+    workspaces:
+      - { workspace_id: w1, label: video-mcp }
+      - { workspace_id: w2, label: notes }
+    panes:
+      - { pane_id: w1:p1, workspace_id: w1, cwd: /u/misc }
+      - { pane_id: w2:p1, workspace_id: w2, cwd: /u/misc }
+steps:
+  - login: {}
+  - connect: {}
+  - agent: work
+    body:
+      tool: work_project
+      params: '{"name": "mcps", "roots": ["/u/mcps"]}'
+    expect: { status: 200, json: { result: { project: { id: mcps } } } }
+  - agent: work
+    body:
+      tool: work_project
+      params: '{"name": "mcps", "pin_workspace": "legacy-default/w1"}'
+    expect:
+      status: 200
+      json:
+        result:
+          project:
+            id: mcps
+            pinned: ["legacy-default/w1 (video-mcp)"]
+  - agent: work
+    body: { tool: work_list, params: '{"boards": true}' }
+    expect:
+      status: 200
+      json:
+        result:
+          count: 2
+          boards:
+            - workspace: video-mcp
+              workspace_id: w1
+              project: mcps
+              pinned: true
+              new: "{{absent}}"
+            - workspace: notes
+              workspace_id: w2
+              project: notes
+              pinned: "{{absent}}"
+              new: true
+  - assert_rows:
+      db: .config/roamgate/work/work.sqlite
+      sql: select data from projects where id = 'mcps'
+      json: data
+      rows:
+        - data:
+            id: mcps
+            workspaces:
+              [
+                {
+                  connectionId: legacy-default,
+                  workspaceId: w1,
+                  label: video-mcp,
+                },
+              ]
+  - agent: work
+    body:
+      tool: work_project
+      params: '{"name": "mcps", "pin_workspace": "legacy-default/w9"}'
+    expect: { status: 404, json: { error: "{{contains:no workspace w9}}" } }
+  - agent: work
+    body:
+      tool: work_project
+      params: '{"name": "mcps", "unpin_workspace": "legacy-default/w1"}'
+    expect: { status: 200 }
+  - agent: work
+    body: { tool: work_list, params: '{"boards": true}' }
+    expect:
+      status: 200
+      json:
+        result:
+          boards:
+            - workspace: video-mcp
+              project: video-mcp
+              new: true
+            - workspace: notes
+  - agent: work
+    body: { tool: work_project, params: '{"name": "spare"}' }
+    expect: { status: 200 }
+  - agent: work
+    body: { tool: work_project, params: '{"name": "part", "parent": "spare"}' }
+    expect: { status: 200 }
+  - agent: work
+    body:
+      tool: work_project
+      params: '{"name": "spare", "delete": true}'
+    expect: { status: 400, json: { error: "{{contains:subprojects (part)}}" } }
+  - agent: work
+    body:
+      tool: work_add
+      params: '{"project": "part", "title": "Keep me"}'
+    expect: { status: 200 }
+  - agent: work
+    body:
+      tool: work_project
+      params: '{"name": "part", "delete": true}'
+    expect: { status: 400, json: { error: "{{contains:has 1 item}}" } }
+  - agent: work
+    body:
+      tool: work_project
+      params: '{"name": "part", "parent": null}'
+    expect: { status: 200 }
+  - agent: work
+    body:
+      tool: work_project
+      params: '{"name": "spare", "delete": true}'
+    expect: { status: 200, json: { result: { project: { id: spare } } } }
+  - assert_rows:
+      db: .config/roamgate/work/work.sqlite
+      sql: select count(*) as n from projects where id = 'spare'
+      rows: [{ n: 0 }]

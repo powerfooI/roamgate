@@ -20,8 +20,8 @@ use roamgate_base::paths::DataContext;
 
 use crate::db::{BoardRows, WorkDb};
 use crate::model::{
-    By, WORK_LINK_KINDS, WorkCoordinator, WorkDoneRule, WorkItem, WorkLink, WorkOwner, WorkProject,
-    WorkRoot, is_work_state, limits,
+    By, WORK_LINK_KINDS, WorkCoordinator, WorkDoneRule, WorkItem, WorkLink, WorkOwner, WorkPin,
+    WorkProject, WorkRoot, is_work_state, limits,
 };
 use crate::shared::{
     is_absolute_work_path, is_work_id, is_work_rank, normalize_work_answers, normalize_work_tags,
@@ -611,6 +611,26 @@ pub fn normal_project(raw: &Value) -> Option<WorkProject> {
             .map(|_| normalize_work_tags(&strings_of(raw.get("tags")))),
         coordinator,
         parent,
+        workspaces: raw
+            .get("workspaces")
+            .and_then(Value::as_array)
+            .map(|pins| {
+                pins.iter()
+                    .filter_map(|pin| {
+                        let connection_id = pin.get("connectionId")?.as_str()?;
+                        let workspace_id = pin.get("workspaceId")?.as_str()?;
+                        (!connection_id.is_empty() && !workspace_id.is_empty()).then(|| WorkPin {
+                            connection_id: slice_utf16(connection_id, 200).to_owned(),
+                            workspace_id: slice_utf16(workspace_id, 64).to_owned(),
+                            label: one_line(
+                                pin.get("label").and_then(Value::as_str).unwrap_or(""),
+                                200,
+                            ),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
     })
 }
 
@@ -994,6 +1014,15 @@ impl WorkStore {
         Ok(())
     }
 
+    /// Removes a project (its items and subprojects are the caller's to
+    /// move first).
+    pub fn remove_project(&mut self, id: &str) -> WorkResult<()> {
+        self.write_row(|db| db.delete_project(id))?;
+        self.projects.retain(|each| each.id != id);
+        self.sink.changed("work", None);
+        Ok(())
+    }
+
     /// Writes an item; `change` is what changed (a line of the history),
     /// `actor` who changed it (else the item's `by`).
     pub fn save_item(
@@ -1255,6 +1284,7 @@ mod tests {
                     session: "desktop/w35:p1".into(),
                 }),
                 parent: None,
+                workspaces: Vec::new(),
             })
             .unwrap();
         let mut made = item("0123456789abcdef", "roamgate", &["reviews"], "open");

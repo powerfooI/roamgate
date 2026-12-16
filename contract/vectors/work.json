@@ -2631,6 +2631,400 @@
       ]
     },
     {
+      "name": "a workspace pinned to a project: by its id, else its label, over its coordinator's project and its folder",
+      "calls": [
+        {
+          "fn": "work.workPlaceScope",
+          "args": [
+            {
+              "connectionId": "mac",
+              "workspaceId": "w17",
+              "label": "video-mcp",
+              "paths": ["/u/misc"],
+              "paneIds": ["w17:p1"]
+            },
+            [
+              {
+                "id": "blog",
+                "name": "blog",
+                "roots": [
+                  {
+                    "connectionId": "mac",
+                    "path": "/u"
+                  }
+                ],
+                "done": {
+                  "kind": "deployed"
+                }
+              },
+              {
+                "id": "mcps",
+                "name": "mcps",
+                "roots": [
+                  {
+                    "connectionId": "mac",
+                    "path": "/u/mcps"
+                  }
+                ],
+                "done": {
+                  "kind": "deployed"
+                },
+                "workspaces": [
+                  {
+                    "connectionId": "mac",
+                    "workspaceId": "w17",
+                    "label": "video-mcp"
+                  }
+                ]
+              },
+              {
+                "id": "misc",
+                "name": "misc",
+                "roots": [
+                  {
+                    "connectionId": "mac",
+                    "path": "/u/misc",
+                    "auto": true
+                  }
+                ],
+                "done": {
+                  "kind": "deployed"
+                },
+                "coordinator": {
+                  "session": "mac/w17:p1"
+                }
+              }
+            ]
+          ],
+          "result": {
+            "project": {
+              "id": "mcps",
+              "name": "mcps",
+              "roots": [
+                {
+                  "connectionId": "mac",
+                  "path": "/u/mcps"
+                }
+              ],
+              "done": {
+                "kind": "deployed"
+              },
+              "workspaces": [
+                {
+                  "connectionId": "mac",
+                  "workspaceId": "w17",
+                  "label": "video-mcp"
+                }
+              ]
+            },
+            "tag": "ws:video-mcp",
+            "coordinator": false
+          }
+        },
+        {
+          "fn": "work.workPinnedProject",
+          "args": [
+            {
+              "connectionId": "mac",
+              "workspaceId": "w23",
+              "label": "video-mcp",
+              "paths": ["/u/misc"],
+              "paneIds": ["w23:p1"]
+            },
+            [
+              {
+                "id": "blog",
+                "name": "blog",
+                "roots": [
+                  {
+                    "connectionId": "mac",
+                    "path": "/u"
+                  }
+                ],
+                "done": {
+                  "kind": "deployed"
+                }
+              },
+              {
+                "id": "mcps",
+                "name": "mcps",
+                "roots": [
+                  {
+                    "connectionId": "mac",
+                    "path": "/u/mcps"
+                  }
+                ],
+                "done": {
+                  "kind": "deployed"
+                },
+                "workspaces": [
+                  {
+                    "connectionId": "mac",
+                    "workspaceId": "w17",
+                    "label": "video-mcp"
+                  }
+                ]
+              },
+              {
+                "id": "misc",
+                "name": "misc",
+                "roots": [
+                  {
+                    "connectionId": "mac",
+                    "path": "/u/misc",
+                    "auto": true
+                  }
+                ],
+                "done": {
+                  "kind": "deployed"
+                },
+                "coordinator": {
+                  "session": "mac/w17:p1"
+                }
+              }
+            ]
+          ],
+          "result": {
+            "id": "mcps",
+            "name": "mcps",
+            "roots": [
+              {
+                "connectionId": "mac",
+                "path": "/u/mcps"
+              }
+            ],
+            "done": {
+              "kind": "deployed"
+            },
+            "workspaces": [
+              {
+                "connectionId": "mac",
+                "workspaceId": "w17",
+                "label": "video-mcp"
+              }
+            ]
+          }
+        },
+        {
+          "fn": "work.workPinnedProject",
+          "args": [
+            {
+              "connectionId": "desktop",
+              "workspaceId": "w17",
+              "label": "video-mcp",
+              "paths": ["/u/misc"],
+              "paneIds": ["w17:p1"]
+            },
+            [
+              {
+                "id": "blog",
+                "name": "blog",
+                "roots": [
+                  {
+                    "connectionId": "mac",
+                    "path": "/u"
+                  }
+                ],
+                "done": {
+                  "kind": "deployed"
+                }
+              },
+              {
+                "id": "mcps",
+                "name": "mcps",
+                "roots": [
+                  {
+                    "connectionId": "mac",
+                    "path": "/u/mcps"
+                  }
+                ],
+                "done": {
+                  "kind": "deployed"
+                },
+                "workspaces": [
+                  {
+                    "connectionId": "mac",
+                    "workspaceId": "w17",
+                    "label": "video-mcp"
+                  }
+                ]
+              },
+              {
+                "id": "misc",
+                "name": "misc",
+                "roots": [
+                  {
+                    "connectionId": "mac",
+                    "path": "/u/misc",
+                    "auto": true
+                  }
+                ],
+                "done": {
+                  "kind": "deployed"
+                },
+                "coordinator": {
+                  "session": "mac/w17:p1"
+                }
+              }
+            ]
+          ],
+          "result": null
+        },
+        {
+          "fn": "work.workPlaceScope",
+          "args": [
+            {
+              "connectionId": "mac",
+              "workspaceId": "w9",
+              "label": "notes",
+              "paths": ["/u/misc"],
+              "paneIds": ["w9:p1"]
+            },
+            [
+              {
+                "id": "blog",
+                "name": "blog",
+                "roots": [
+                  {
+                    "connectionId": "mac",
+                    "path": "/u"
+                  }
+                ],
+                "done": {
+                  "kind": "deployed"
+                }
+              },
+              {
+                "id": "mcps",
+                "name": "mcps",
+                "roots": [
+                  {
+                    "connectionId": "mac",
+                    "path": "/u/mcps"
+                  }
+                ],
+                "done": {
+                  "kind": "deployed"
+                },
+                "workspaces": [
+                  {
+                    "connectionId": "mac",
+                    "workspaceId": "w17",
+                    "label": "video-mcp"
+                  }
+                ]
+              },
+              {
+                "id": "misc",
+                "name": "misc",
+                "roots": [
+                  {
+                    "connectionId": "mac",
+                    "path": "/u/misc",
+                    "auto": true
+                  }
+                ],
+                "done": {
+                  "kind": "deployed"
+                },
+                "coordinator": {
+                  "session": "mac/w17:p1"
+                }
+              }
+            ]
+          ],
+          "result": {
+            "project": {
+              "id": "misc",
+              "name": "misc",
+              "roots": [
+                {
+                  "connectionId": "mac",
+                  "path": "/u/misc",
+                  "auto": true
+                }
+              ],
+              "done": {
+                "kind": "deployed"
+              },
+              "coordinator": {
+                "session": "mac/w17:p1"
+              }
+            },
+            "tag": "ws:notes",
+            "coordinator": false
+          }
+        },
+        {
+          "fn": "work.workPlaceScope",
+          "args": [
+            {
+              "connectionId": "mac",
+              "workspaceId": "w17",
+              "label": "video-mcp",
+              "paths": ["/u/misc"],
+              "paneIds": ["w17:p1"]
+            },
+            [
+              {
+                "id": "blog",
+                "name": "blog",
+                "roots": [
+                  {
+                    "connectionId": "mac",
+                    "path": "/u"
+                  }
+                ],
+                "done": {
+                  "kind": "deployed"
+                }
+              },
+              {
+                "id": "mcps",
+                "name": "mcps",
+                "roots": [],
+                "done": {
+                  "kind": "deployed"
+                },
+                "coordinator": {
+                  "session": "mac/w17:p1"
+                },
+                "workspaces": [
+                  {
+                    "connectionId": "mac",
+                    "workspaceId": "w17",
+                    "label": "video-mcp"
+                  }
+                ]
+              }
+            ]
+          ],
+          "result": {
+            "project": {
+              "id": "mcps",
+              "name": "mcps",
+              "roots": [],
+              "done": {
+                "kind": "deployed"
+              },
+              "coordinator": {
+                "session": "mac/w17:p1"
+              },
+              "workspaces": [
+                {
+                  "connectionId": "mac",
+                  "workspaceId": "w17",
+                  "label": "video-mcp"
+                }
+              ]
+            },
+            "tag": "ws:video-mcp",
+            "coordinator": true
+          }
+        }
+      ]
+    },
+    {
       "name": "a filter by a project's tree",
       "calls": [
         {
