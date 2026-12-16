@@ -67,7 +67,9 @@ fn real_now() -> SystemTime {
     SystemTime::now()
 }
 
-pub(crate) fn open_dir(path: &Path) -> io::Result<std::fs::File> {
+/// Open a directory handle suitable for setting its timestamps.
+
+pub fn open_dir(path: &Path) -> io::Result<std::fs::File> {
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
