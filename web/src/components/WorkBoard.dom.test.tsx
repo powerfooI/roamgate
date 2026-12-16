@@ -135,8 +135,12 @@ if (
   let addFails: string | null = null;
   /** Where the sessions run, as `session_target` answers, by address. */
   let sessionTargets: Record<string, unknown> = {};
+  /** Answers given first, one per call, by address (then the targets'). */
+  let sessionAnswers: Record<string, unknown[]> = {};
   /** The page's connections, when a test says (the real store's else). */
-  let pageConnections: { id: string; generation: number }[] | null = null;
+  let pageConnections:
+    | { id: string; label: string; state: string; generation: number }[]
+    | null = null;
   const workModule = await import("../work");
   mock.module("../work", () => ({
     ...workModule,
@@ -202,8 +206,13 @@ if (
           },
         };
       }
-      if (method === "session_target")
-        return { target: sessionTargets[String(params.session)] ?? null };
+      if (method === "session_target") {
+        const session = String(params.session);
+        const queued = sessionAnswers[session]?.shift();
+        if (queued) return queued;
+        const target = sessionTargets[session];
+        return target ? { target } : { target: null, reason: "gone" };
+      }
       if (method === "place") return placeAnswer;
       if (method !== "add") return {};
       if (addFails) {
@@ -1541,7 +1550,10 @@ if (
       repoRoot: null,
       panes: [{ pane_id: "w5:p1" }],
     };
-    pageConnections = [{ id: "desktop", generation: 1 }];
+    pageConnections = [
+      { id: "desktop", label: "desktop", state: "ready", generation: 1 },
+      { id: "local", label: "mac", state: "ready", generation: 1 },
+    ];
     sessionTargets = { "desktop/w32:p1": coordinator };
     const targetCalls = () =>
       calls.filter(([method]) => method === "session_target").length;
@@ -1583,24 +1595,75 @@ if (
       expect(view.text(".work-scope-name")).toBe("roamgate");
       expect(targetCalls()).toBe(asked);
       expect(activated).toHaveLength(1);
-      // Its coordinator gone: the board, and a quiet note.
+      // Its pane gone: the board, and a note saying so.
       sessionTargets = {};
       await pickProject(view.panel, "gst2");
       await settle();
       expect(view.text(".work-scope-name")).toBe("gst2");
-      expect(view.text(".work-notice")).toContain("not reachable");
+      expect(view.text(".work-notice span")).toBe(
+        "No pane is open for the gst2 coordinator (desktop/w32:p1) on desktop anymore: only its board shows.",
+      );
       expect(activated).toHaveLength(1);
-      // Its server offline (not among the page's connections): the same.
+      // The server's runtime generation not the page's: the pane is the
+      // place, shown on the runtime the page knows.
       sessionTargets = {
-        "desktop/w32:p1": { ...coordinator, connectionId: "mac" },
+        "desktop/w32:p1": { ...coordinator, runtimeGeneration: 7 },
       };
       await pickProject(view.panel, "roamgate");
       expect(view.text(".work-notice")).toBeNull();
       await pickProject(view.panel, "gst2");
       await settle();
-      expect(view.text(".work-notice")).toContain("not reachable");
-      expect(activated).toHaveLength(1);
-      expect(followed).toHaveLength(1);
+      expect(view.text(".work-notice")).toBeNull();
+      expect(activated).toEqual([coordinator, coordinator]);
+      // The server just connecting to its machine while the page has it
+      // ready: asked again a moment later, then shown.
+      sessionAnswers = {
+        "desktop/w32:p1": [{ target: null, reason: "offline" }],
+      };
+      sessionTargets = { "desktop/w32:p1": coordinator };
+      await pickProject(view.panel, "roamgate");
+      await pickProject(view.panel, "gst2");
+      await settle(1700);
+      expect(view.text(".work-notice")).toBeNull();
+      expect(activated).toHaveLength(3);
+      // Its machine not connected on the page either: said so.
+      pageConnections = [
+        {
+          id: "desktop",
+          label: "desktop",
+          state: "reconnecting",
+          generation: 1,
+        },
+      ];
+      sessionAnswers = {
+        "desktop/w32:p1": [
+          { target: null, reason: "offline" },
+          { target: null, reason: "offline" },
+        ],
+      };
+      await pickProject(view.panel, "roamgate");
+      await pickProject(view.panel, "gst2");
+      await settle();
+      expect(view.text(".work-notice span")).toBe(
+        "desktop is not connected, so the gst2 coordinator (desktop/w32:p1) can't be shown: only its board shows.",
+      );
+      expect(activated).toHaveLength(3);
+      // A connection this page does not have: said so.
+      pageConnections = [
+        { id: "desktop", label: "desktop", state: "ready", generation: 1 },
+      ];
+      sessionAnswers = {};
+      sessionTargets = {
+        "desktop/w32:p1": { ...coordinator, connectionId: "mac" },
+      };
+      await pickProject(view.panel, "roamgate");
+      await pickProject(view.panel, "gst2");
+      await settle();
+      expect(view.text(".work-notice")).toContain(
+        "This page has no connection to mac",
+      );
+      expect(activated).toHaveLength(3);
+      expect(followed).toHaveLength(3);
     } finally {
       await view.unmount();
     }
@@ -1614,8 +1677,9 @@ if (
       await pickProject(own.panel, "roamgate");
       await pickProject(own.panel, "gst2");
       await settle();
-      expect(activated).toEqual([coordinator, coordinator]);
-      expect(followed).toHaveLength(1);
+      expect(activated).toHaveLength(4);
+      expect(activated[3]).toEqual(coordinator);
+      expect(followed).toHaveLength(3);
     } finally {
       await own.unmount();
     }
@@ -1631,8 +1695,9 @@ if (
       workspace = before;
       pageConnections = null;
       sessionTargets = {};
+      sessionAnswers = {};
     }
-  });
+  }, 20_000);
 
   test("a workspace no project holds shows its board as the server places it, named after it, and its first item goes there", async () => {
     localStorage.clear();

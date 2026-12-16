@@ -90,7 +90,7 @@ steps:
       }
   - call: bridge.work.session_target
     params: { session: legacy-default/nope }
-    reply: { target: null }
+    reply: { target: null, reason: gone }
   - call: bridge.work.session_target
     params: {}
     error: { message: "{{contains:session must be}}" }

@@ -103,7 +103,6 @@ import {
 import {
   store,
   TASK_NOTIFICATION_ACTIVATE_EVENT,
-  taskNotificationTargetIsCurrent,
   useStoreSelector,
 } from "../store";
 import { useSystemBack } from "../systemBack";
@@ -111,6 +110,7 @@ import { useInspectorCommands } from "../useInspectorCommands";
 import { formatUiDateTime } from "../uiLocale";
 import {
   openWorkChat,
+  placeWorkSession,
   showWorkSession,
   useWorkBoard,
   useWorkPlaceProject,
@@ -120,7 +120,8 @@ import {
   workCall,
   workFileOpen,
   workFileWorkspace,
-  type WorkSessionTarget,
+  type WorkSessionAnswer,
+  workSessionMissText,
 } from "../work";
 import { showWorkBoardScope, useWorkWorkspace } from "../workBadge";
 import {
@@ -1360,26 +1361,56 @@ export function useWorkMode({
   /**
    * A project picked: its coordinator's pane shown behind the board (its
    * connection, workspace, tab), the board staying open on the project.
-   * Not reachable (gone, its server offline): the board alone, a note.
+   * Not shown (its pane gone, its machine not connected): the board
+   * alone, and a note saying why.
    */
   const followCoordinator = async (next: WorkScope) => {
     const seq = ++followSeq.current;
     const coordinator = coordinatorOf(next);
     if (!next || !coordinator) return;
-    const target = await workCall<{ target: WorkSessionTarget | null }>(
-      "session_target",
-      { session: coordinator.session },
-    ).then(
-      (answer) => answer.target,
-      () => null,
-    );
-    if (seq !== followSeq.current) return;
-    if (!target || !taskNotificationTargetIsCurrent(store.get(), target)) {
+    const connectionId = parseAgentAddress(coordinator.session)?.connectionId;
+    const ask = () =>
+      workCall<WorkSessionAnswer>("session_target", {
+        session: coordinator.session,
+      });
+    const connections = () => store.get().connections;
+    const words = { project: projectName(next), session: coordinator.session };
+    let placed: ReturnType<typeof placeWorkSession>;
+    try {
+      let answer = await ask();
+      // Its machine just connecting on the server while the page has it
+      // ready (a restart): asked once more, a moment later.
+      if (
+        !answer.target &&
+        answer.reason === "offline" &&
+        connections().some(
+          (each) => each.id === connectionId && each.state === "ready",
+        )
+      ) {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        if (seq !== followSeq.current) return;
+        answer = await ask();
+      }
+      placed = placeWorkSession(answer, connections(), connectionId ?? "");
+    } catch (cause) {
+      if (seq !== followSeq.current) return;
       setNotice(
-        `${projectName(next)}'s coordinator (${coordinator.session}) is not reachable: its board only`,
+        workSessionMissText("failed", {
+          ...words,
+          label: connectionId ?? "",
+          error: cause instanceof Error ? cause.message : String(cause),
+        }),
       );
       return;
     }
+    if (seq !== followSeq.current) return;
+    if (!("target" in placed)) {
+      setNotice(
+        workSessionMissText(placed.miss, { ...words, label: placed.label }),
+      );
+      return;
+    }
+    const { target } = placed;
     if (
       !workspace ||
       target.connectionId !== workspace.connectionId ||

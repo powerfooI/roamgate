@@ -70,9 +70,10 @@ pub async fn handle_work_rpc(
         "bridge.work.owner_target" => {
             json!({"target": service.owner_target(params).await?.map(|target| target.to_json())})
         }
-        "bridge.work.session_target" => {
-            json!({"target": service.session_target(params).await?.map(|target| target.to_json())})
-        }
+        "bridge.work.session_target" => match service.session_target(params).await? {
+            Ok(target) => json!({"target": target.to_json()}),
+            Err(miss) => json!({"target": null, "reason": miss.as_str()}),
+        },
         "bridge.work.link_target" => {
             json!({"target": service.link_target(params).await?.to_json()})
         }

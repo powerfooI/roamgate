@@ -237,6 +237,69 @@ export type WorkSessionTarget = {
   task?: string;
 };
 
+/** Why the server knows no pane for a session (session_target). */
+export type WorkSessionMiss = "address" | "offline" | "gone";
+
+/** session_target's answer: the session's place, or why there is none. */
+export type WorkSessionAnswer = {
+  target: WorkSessionTarget | null;
+  reason?: WorkSessionMiss;
+};
+
+/** A connection as this page knows it, for placing a session on it. */
+export type WorkPageConnection = {
+  id: string;
+  label: string;
+  state: string;
+  generation: number;
+};
+
+/**
+ * Where the page shows a session: the server's target on the page's own
+ * runtime of that connection (the pane is the place; the page focuses on
+ * the runtime it knows), or why it cannot, with the connection's name.
+ */
+export function placeWorkSession(
+  answer: WorkSessionAnswer,
+  connections: readonly WorkPageConnection[],
+  connectionId: string,
+):
+  | { target: WorkSessionTarget }
+  | { miss: WorkSessionMiss | "unknown" | "elsewhere"; label: string } {
+  const connection = connections.find((each) => each.id === connectionId);
+  const label = connection?.label || connectionId;
+  const { target } = answer;
+  if (!target) return { miss: answer.reason ?? "unknown", label };
+  const at = connections.find((each) => each.id === target.connectionId);
+  if (!at) return { miss: "elsewhere", label: target.connectionId };
+  if (at.state !== "ready")
+    return { miss: "offline", label: at.label || at.id };
+  return { target: { ...target, runtimeGeneration: at.generation } };
+}
+
+/** Why a project's coordinator is not shown, in the user's words. */
+export function workSessionMissText(
+  miss: WorkSessionMiss | "unknown" | "elsewhere" | "failed",
+  where: { project: string; session: string; label: string; error?: string },
+): string {
+  const who = `the ${where.project} coordinator (${where.session})`;
+  const board = "only its board shows";
+  switch (miss) {
+    case "gone":
+      return `No pane is open for ${who} on ${where.label} anymore: ${board}.`;
+    case "offline":
+      return `${where.label} is not connected, so ${who} can't be shown: ${board}.`;
+    case "address":
+      return `${where.session} is not a session's address, so the ${where.project} coordinator can't be shown: ${board}.`;
+    case "elsewhere":
+      return `This page has no connection to ${where.label}, where ${who} runs: ${board}.`;
+    case "failed":
+      return `Could not ask where ${who} runs${where.error ? ` (${where.error})` : ""}: ${board}.`;
+    default:
+      return `${who[0]!.toUpperCase()}${who.slice(1)} was not found on ${where.label}: ${board}.`;
+  }
+}
+
 /** Shows a session's pane (its chat), as a notification's link does. */
 export function showWorkSession(target: WorkSessionTarget) {
   window.dispatchEvent(

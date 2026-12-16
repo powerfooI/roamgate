@@ -548,6 +548,27 @@ impl AddressTarget {
     }
 }
 
+/// Why no pane is known for an agent's address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TargetMiss {
+    /// Not an address (`connection/pane`).
+    Address,
+    /// Its connection is not ready (its machine offline or connecting).
+    Offline,
+    /// Its connection lists no such pane.
+    Gone,
+}
+
+impl TargetMiss {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Address => "address",
+            Self::Offline => "offline",
+            Self::Gone => "gone",
+        }
+    }
+}
+
 /// What `check` did.
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize)]
 pub struct WorkChecked {
@@ -2706,29 +2727,39 @@ impl WorkService {
         let _ = self.commit(Some(&current), next, &meta, &change, "took");
     }
 
-    async fn address_target(&self, address: &str) -> Option<AddressTarget> {
-        let at = parse_agent_address(address)?;
-        let generation = self.deps().generation(&at.connection_id).await?;
-        let panes = self
+    /// Where an agent's address runs: its pane's place, or why none is
+    /// known (`address`, `offline`, `gone`). The connection's panes as
+    /// Herdr lists them, whatever the agent in the pane does (a stopped
+    /// conversation's pane is still its pane); a connection that is not
+    /// ready is offline, not gone.
+    async fn address_lookup(&self, address: &str) -> Result<AddressTarget, TargetMiss> {
+        let at = parse_agent_address(address).ok_or(TargetMiss::Address)?;
+        let generation = self
             .deps()
-            .panes(&at.connection_id)
+            .generation(&at.connection_id)
             .await
-            .unwrap_or_default();
+            .ok_or(TargetMiss::Offline)?;
+        let panes = match self.deps().ready_panes(&at.connection_id).await {
+            Ok(Some(panes)) => panes,
+            Ok(None) | Err(_) => return Err(TargetMiss::Offline),
+        };
         let workspace_id = panes
             .iter()
             .find(|pane| pane.pane_id == at.pane_id)
             .and_then(|pane| pane.workspace_id.clone())
-            .unwrap_or_default();
-        if workspace_id.is_empty() {
-            return None;
-        }
-        Some(AddressTarget {
+            .filter(|workspace| !workspace.is_empty())
+            .ok_or(TargetMiss::Gone)?;
+        Ok(AddressTarget {
             connection_id: at.connection_id,
             runtime_generation: generation,
             workspace_id,
             pane_id: at.pane_id,
             task: None,
         })
+    }
+
+    async fn address_target(&self, address: &str) -> Option<AddressTarget> {
+        self.address_lookup(address).await.ok()
     }
 
     /// Where the owner is, for the page to open its chat or its task.
@@ -2746,12 +2777,16 @@ impl WorkService {
             }))
     }
 
-    /// Where a session runs (a chat link's).
-    pub async fn session_target(&self, params: &Params) -> WorkResult<Option<AddressTarget>> {
+    /// Where a session runs (a chat link's, a project's coordinator's), or
+    /// why it is not known.
+    pub async fn session_target(
+        &self,
+        params: &Params,
+    ) -> WorkResult<Result<AddressTarget, TargetMiss>> {
         let Some(session) = str_param(params, "session").filter(|s| !s.is_empty()) else {
             return Err(WorkError::invalid("session must be a session's address"));
         };
-        Ok(self.address_target(session).await)
+        Ok(self.address_lookup(session).await)
     }
 
     /// A review thread becomes an item that adopts it.
