@@ -1158,8 +1158,12 @@ impl Inner {
         }
         // An agent the host does not have is refused before the running
         // one is stopped.
-        if self.agent_installed(pane_id, target_agent).await == Some(false) {
-            let text = self.not_installed_text(target_agent, &from_agent);
+        // The host is asked again: a "missing" kept from earlier may be
+        // out of date (the user installed it since).
+        if let Some(super::agents::Probe::Missing { looked }) =
+            self.agent_probe(pane_id, target_agent, true).await
+        {
+            let text = self.not_installed_text(target_agent, &from_agent, &looked);
             return self.switch_refused(pane_id, &from_agent, target_agent, reason, text, true);
         }
 
@@ -1473,14 +1477,24 @@ impl Inner {
             self.sessions.lock().unwrap().remove(pane_id);
             replacement.dispose(false);
             self.roll_back_switch(pane_id, &ws, generation, previous);
-            let missing = super::agents::refusal_says_missing(&error);
-            let text = if missing {
-                self.note_agent_missing(pane_id, target_agent);
-                self.not_installed_text(target_agent, &from_agent)
+            let program = self.agent_program(pane_id, target_agent);
+            let missing = if super::agents::refusal_says_missing(&error, &program) {
+                self.missing_start_text(pane_id, target_agent, &from_agent)
+                    .await
             } else {
-                self.start_failure_text(target_agent, &from_agent, &error)
+                None
             };
-            return self.switch_refused(pane_id, &from_agent, target_agent, reason, text, missing);
+            let not_installed = missing.is_some();
+            let text = missing
+                .unwrap_or_else(|| self.start_failure_text(target_agent, &from_agent, &error));
+            return self.switch_refused(
+                pane_id,
+                &from_agent,
+                target_agent,
+                reason,
+                text,
+                not_installed,
+            );
         }
         // The subagents that ran start again right away, the incoming
         // agent's own, from where they stopped.
