@@ -1699,9 +1699,12 @@ impl ConversationSession {
             Wait(Starting),
             WaitExit(Waiter),
             Have(Proc),
-            Start,
+            Started(Starting, oneshot::Sender<()>),
         }
         loop {
+            // Seeing that nothing runs and claiming the start happen under
+            // one lock: two callers at once (a takeover's warm-up, a message
+            // on another worker) start one process, the second waits for it.
             let step = self.with(|st, _| {
                 if st.disposed {
                     return Err("The conversation is closed".to_owned());
@@ -1713,7 +1716,8 @@ impl ConversationSession {
                     return Ok(Step::Wait(starting.clone()));
                 }
                 let Some(proc) = st.proc.clone() else {
-                    return Ok(Step::Start);
+                    let (starting, go) = self.claim_start(st, attach_only);
+                    return Ok(Step::Started(starting, go));
                 };
                 if !st.ending || attach_only {
                     return Ok(Step::Have(proc));
@@ -1737,39 +1741,43 @@ impl ConversationSession {
                 }
                 Step::WaitExit(exited) => exited.await,
                 Step::Have(proc) => return Ok(Some(proc)),
-                Step::Start => break,
+                Step::Started(starting, go) => {
+                    let _ = go.send(());
+                    let started = starting.await;
+                    self.with(|st, fx| {
+                        st.queued_on_start = st.proc.is_some() && !st.queue.is_empty();
+                        self.push_status(st, fx);
+                    });
+                    return started;
+                }
             }
         }
+    }
+
+    /// Records a start of the process, run on a task of its own once the
+    /// returned sender says the state's lock is released.
+    fn claim_start(&self, st: &mut St, attach_only: bool) -> (Starting, oneshot::Sender<()>) {
         let (go, gate) = oneshot::channel::<()>();
         let session = self.clone();
-        let starting = self.with(|st, _| {
-            st.starts += 1;
-            let number = st.starts;
-            let token = CancellationToken::new();
-            st.spawn_abort = Some((number, token.clone()));
-            let resumed = st.session_id.clone();
-            // Asleep: this start wakes it.
-            st.waking = st.asleep && !attach_only;
-            let task = tokio::spawn(async move {
-                let _ = gate.await;
-                session.start(number, resumed, attach_only, token).await
-            });
-            let starting: Starting = async move {
-                task.await
-                    .unwrap_or_else(|error| Err(format!("the start failed: {error}")))
-            }
-            .boxed()
-            .shared();
-            st.starting = Some((number, starting.clone()));
-            starting
+        st.starts += 1;
+        let number = st.starts;
+        let token = CancellationToken::new();
+        st.spawn_abort = Some((number, token.clone()));
+        let resumed = st.session_id.clone();
+        // Asleep: this start wakes it.
+        st.waking = st.asleep && !attach_only;
+        let task = tokio::spawn(async move {
+            let _ = gate.await;
+            session.start(number, resumed, attach_only, token).await
         });
-        let _ = go.send(());
-        let started = starting.await;
-        self.with(|st, fx| {
-            st.queued_on_start = st.proc.is_some() && !st.queue.is_empty();
-            self.push_status(st, fx);
-        });
-        started
+        let starting: Starting = async move {
+            task.await
+                .unwrap_or_else(|error| Err(format!("the start failed: {error}")))
+        }
+        .boxed()
+        .shared();
+        st.starting = Some((number, starting.clone()));
+        (starting, go)
     }
 
     async fn start(
