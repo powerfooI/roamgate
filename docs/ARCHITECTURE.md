@@ -153,7 +153,7 @@ sockets (`web/src/routedBridge.ts`, each an ordinary `Bridge`):
   served as usual. `?stay=home` keeps a browser on the home for its session
   (a session cookie, `roamgate_stay_home`, and the address again without
   it); the node page's "Open on the desktop" link opens the same page on the
-  home that way. The interface setting `nodePageRedirect` (Configuration,
+  home that way. The interface setting `nodePageRedirect` (Preferences,
   Instance) turns it off for every browser.
 - The page looks and behaves like the home's page in the same browser: the
   appearance and behaviour preferences a page keeps in its browser storage
