@@ -1,7 +1,8 @@
 name: Rust
 
-# The Cargo workspace: format, lints and tests (with the parity suite against
-# this checkout's server), then every release target of targets.toml built,
+# Pull requests run the Linux checks and a few server scenarios.
+# On main and manual runs, check all three operating systems and the full
+# parity suite, with every release target of targets.toml built,
 # packaged and verified (cargo xtask), run on a runner of its own platform,
 # and installed through the last published release's `roamgate update`
 # where the updater serves that platform. The packages are CI artifacts
@@ -28,14 +29,15 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # rustfmt, then clippy, nextest and the parity suite on Linux, macOS and
-  # Windows (the Release workflow runs the same before it publishes).
   checks:
     name: Checks
     uses: ./.github/workflows/rust-checks.yml
+    with:
+      quick: ${{ github.event_name == 'pull_request' }}
 
   targets:
     name: Targets
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
