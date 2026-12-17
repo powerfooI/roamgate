@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use roamgate_base::sqlite::SqliteError;
 use roamgate_connections::profiles::connection_recovery_fingerprint;
-use roamgate_notify::inbox::Inbox;
+use roamgate_notify::inbox::SharedInbox;
 use serde_json::{Value, json};
 
 use super::{
@@ -75,7 +75,7 @@ async fn handle(
     let summary = query_param(&request.url, "summary").as_deref() == Some("1");
     let host = host.clone();
     let result = tokio::task::spawn_blocking(move || -> Result<_, SqliteError> {
-        let inbox = Inbox::open()?;
+        let inbox = SharedInbox::server();
         if let Some(id) = id {
             inbox.mark_read(id, now)?;
             return Ok(None);
