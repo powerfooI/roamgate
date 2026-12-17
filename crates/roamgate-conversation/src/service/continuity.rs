@@ -70,6 +70,7 @@ struct Reopened {
     held: usize,
     appended: usize,
     path: String,
+    bytes: Vec<u8>,
 }
 
 /// A converted session the incoming agent was started on, until its
@@ -683,12 +684,8 @@ impl Inner {
     ) -> Option<Reopened> {
         use roamgate_agents::session_convert::{WriteContext, append, writer};
         writer(target_agent)?;
-        let (Some(read), Some(replace)) = (
-            self.options.read_native_session.clone(),
-            self.options.replace_session.clone(),
-        ) else {
-            return None;
-        };
+        let read = self.options.read_native_session.clone()?;
+        self.options.replace_session.as_ref()?;
         let exec = snapshot.latest_resyncable_execution(target_agent)?.clone();
         let not_reopened = |why: String| {
             self.log(
@@ -777,21 +774,9 @@ impl Inner {
                 return None;
             }
         };
-        let written = tokio::time::timeout(
-            std::time::Duration::from_millis(CONVERSION_WRITE_MS),
-            replace(file.path.clone(), bytes),
-        )
-        .await;
-        match written {
-            Ok(Ok(_)) => {}
-            Ok(Err(error)) => {
-                not_reopened(error);
-                return None;
-            }
-            Err(_) => {
-                not_reopened("writing the session took too long".into());
-                return None;
-            }
+        if bytes.len() > roamgate_agents::session_convert::MAX_SESSION_BYTES {
+            not_reopened("the appended session exceeds the native session size limit".into());
+            return None;
         }
         Some(Reopened {
             execution_id: exec.id,
@@ -800,6 +785,7 @@ impl Inner {
             held: holds,
             appended,
             path: file.path,
+            bytes,
         })
     }
 
@@ -1322,7 +1308,7 @@ impl Inner {
         // as a new session of its own, where it can be written: it
         // resumes that, told only what it cannot hold.
         let outgoing = self.read_outgoing(pane_id, target_agent).await;
-        let reopened = if fresh_session {
+        let mut reopened = if fresh_session {
             None
         } else {
             self.reopen_for_switch(pane_id, &snapshot, target_agent, outgoing.as_ref())
@@ -1365,6 +1351,42 @@ impl Inner {
             self.set_lease_handoff_phase(pane_id, None);
             self.requeue(pane_id, None, &queued);
             return fail(error);
+        }
+        // Persist the replacement reservation first. A crash or failure
+        // with the outgoing lease still active marks this reused execution
+        // unsafe to append to again.
+        if let Some(reopened) = reopened.as_mut() {
+            let replace = self
+                .options
+                .replace_session
+                .as_ref()
+                .expect("reopen checked writer");
+            let result = match self.continuity.save_replacement(&ws, generation) {
+                Ok(()) => match tokio::time::timeout(
+                    std::time::Duration::from_millis(CONVERSION_WRITE_MS),
+                    replace(reopened.path.clone(), std::mem::take(&mut reopened.bytes)),
+                )
+                .await
+                {
+                    Ok(result) => result.map(|_| ()),
+                    Err(_) => Err("writing the session took too long".into()),
+                },
+                Err(error) => Err(error),
+            };
+            if let Err(error) = result {
+                let queued = self.continuity.abort_switch(&ws, generation);
+                self.set_lease_handoff_phase(pane_id, None);
+                self.requeue(pane_id, None, &queued);
+                let detail = self.start_failure_text(target_agent, &from_agent, &error);
+                return self.switch_refused(
+                    pane_id,
+                    &from_agent,
+                    target_agent,
+                    reason,
+                    detail,
+                    false,
+                );
+            }
         }
         let previous = {
             let _guard = self.lease_lock.lock().unwrap();

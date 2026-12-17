@@ -75,17 +75,20 @@ if (
     const { AssistantMessageActivity } = await import("./AssistantPanel");
     const { createRoot } = await import("react-dom/client");
     const calls: [string, unknown][] = [];
+    let pendingPage: Promise<unknown> | undefined;
     const call = spyOn(bridge, "call").mockImplementation((async (
       method: string,
       params: unknown,
     ) => {
       calls.push([method, params]);
       if (method === "bridge.assistant.messages")
-        return {
-          session_id: "11111111-1111-4111-8111-111111111111",
-          messages: [message("m1"), message("m2")],
-          earlier_messages: 1,
-        };
+        return (
+          pendingPage ?? {
+            session_id: "11111111-1111-4111-8111-111111111111",
+            messages: [message("m1"), message("m2")],
+            earlier_messages: 1,
+          }
+        );
       if (method === "bridge.assistant.tool")
         return {
           tool: {
@@ -152,6 +155,28 @@ if (
       "Text m5",
     ]);
     expect(held!.earlier_messages).toBe(1);
+
+    // A page for an old anchor must not appear before a disjoint live window.
+    let finishPage!: (page: unknown) => void;
+    pendingPage = new Promise((resolve) => {
+      finishPage = resolve;
+    });
+    let loading!: Promise<void>;
+    await React.act(async () => {
+      loading = load();
+    });
+    await React.act(async () =>
+      root.render(
+        <Chat snapshot={state([message("m20"), message("m21")], 20)} />,
+      ),
+    );
+    await React.act(async () => {
+      finishPage({ messages: [message("m0")] });
+      await loading;
+    });
+    pendingPage = undefined;
+    expect(texts()).toEqual(["Text m20", "Text m21"]);
+    expect(held!.earlier_messages).toBe(20);
 
     // Another chat starts from its own window.
     await React.act(async () =>

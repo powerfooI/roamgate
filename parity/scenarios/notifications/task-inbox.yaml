@@ -1,0 +1,136 @@
+name: an agent finishing goes into the task inbox, shared by every client, marked read once, kept across a restart
+family: notifications
+description: >
+  The task inbox (/api/notifications/inbox) keeps the task events of the
+  last day in a private SQLite file next to settings.json, with where each
+  goes (its connection, workspace, pane and terminal) while that connection
+  is ready, and a read state shared by every client. Marking read needs
+  the inbox header, a same-site request and JSON.
+server:
+  env: { ROAMGATE_NOTIFICATION_SOURCE: status }
+  herdr:
+    workspaces: [{ workspace_id: w1, label: work }]
+    panes:
+      [
+        {
+          pane_id: p1,
+          workspace_id: w1,
+          terminal_id: term-1,
+          cwd: /work,
+          agent: claude,
+          agent_status: working,
+        },
+      ]
+contract_exceptions:
+  - surface: http
+    name: POST /api/notifications/inbox
+    kind: mismatch
+    reason: "ID 0 deliberately violates the positive integer constraint and must return 400."
+steps:
+  - http: GET /api/notifications/inbox
+    cookie: false
+    expect: { status: 401 }
+  - login: {}
+  - http: GET /api/notifications/inbox
+    expect:
+      {
+        status: 200,
+        headers: { cache-control: no-store },
+        json: { entries: [], unreadCount: 0, $exact: true },
+      }
+  - connect: { name: feed, path: /api/notifications/ws }
+  - send:
+      {
+        op: hello,
+        since: null,
+        client: android,
+        preferences: { completed: true, blocked: true },
+      }
+    socket: feed
+  - expect_push: "event:ready"
+    socket: feed
+  - herdr_calls: { method: events.subscribe, min: 2, within_ms: 10000 }
+  - herdr_emit:
+      {
+        event: pane_agent_status_changed,
+        data:
+          {
+            type: pane_agent_status_changed,
+            pane_id: p1,
+            workspace_id: w1,
+            terminal_id: term-1,
+            agent_status: working,
+            agent: claude,
+          },
+      }
+  - herdr_emit:
+      {
+        event: pane_agent_status_changed,
+        data:
+          {
+            type: pane_agent_status_changed,
+            pane_id: p1,
+            workspace_id: w1,
+            terminal_id: term-1,
+            agent_status: idle,
+            agent: claude,
+          },
+      }
+  - expect_push: "event:notification"
+    socket: feed
+    message: { event: notification, id: 1, kind: completed }
+  - connect: {}
+  - call: bridge.notifications.status
+  # The receipt is committed before the workspace label is read from Herdr.
+  - http: GET /api/notifications/inbox
+    retry: 10000
+    expect:
+      status: 200
+      headers: { cache-control: no-store }
+      json:
+        entries:
+          - id: 1
+            receivedAt: "{{integer}}"
+            kind: completed
+            agent: claude
+            title: null
+            connectionLabel: "{{string}}"
+            workspaceLabel: work
+            read: false
+            target:
+              {
+                connectionId: "{{string}}",
+                runtimeGeneration: "{{integer}}",
+                workspaceId: w1,
+                paneId: p1,
+                terminalId: term-1,
+                $exact: true,
+              }
+        unreadCount: 1
+  - http: GET /api/notifications/inbox?summary=1
+    expect: { status: 200, json: { unreadCount: 1, $exact: true } }
+  - http: POST /api/notifications/inbox
+    body: { id: 1 }
+    expect: { status: 403, json: { error: Forbidden } }
+  - http: POST /api/notifications/inbox
+    headers: { x-roamgate-inbox: "1", sec-fetch-site: cross-site }
+    body: { id: 1 }
+    expect: { status: 403, json: { error: Forbidden } }
+  - http: POST /api/notifications/inbox
+    headers: { x-roamgate-inbox: "1" }
+    body: { id: 0 }
+    expect: { status: 400, json: { error: Invalid task event ID } }
+  - http: POST /api/notifications/inbox
+    headers: { x-roamgate-inbox: "1" }
+    body: { id: 1 }
+    expect: { status: 204, headers: { cache-control: no-store } }
+  - http: GET /api/notifications/inbox?summary=1
+    expect: { status: 200, json: { unreadCount: 0 } }
+  - restart: {}
+  - login: {}
+  - http: GET /api/notifications/inbox
+    expect:
+      status: 200
+      json:
+        entries: [{ id: 1, kind: completed, read: true }]
+        unreadCount: 0
