@@ -136,9 +136,9 @@ pub struct AgentSeenStore {
     save_delay_ms: f64,
     /// When the pending write is due; None: nothing pending.
     due: Option<f64>,
-    /// Held by each write: a write handed out of the store's lock and one
-    /// made here go one after the other, in the order they were made.
-    writing: Arc<Mutex<()>>,
+    write_version: u64,
+    /// Latest persisted snapshot, guarded for the duration of a disk write.
+    written_version: Arc<Mutex<u64>>,
 }
 
 /// The pending marks, taken out of the store to be written without its
@@ -147,17 +147,26 @@ pub struct SeenWrite {
     path: PathBuf,
     data: DataContext,
     text: String,
-    writing: Arc<Mutex<()>>,
+    version: u64,
+    written_version: Arc<Mutex<u64>>,
 }
 
 impl SeenWrite {
     /// Writes the marks; kept in memory on failure, lost only with a
     /// restart.
     pub fn write(self) {
-        let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
-        let _ = self
-            .data
-            .replace_data_file(&self.path, self.text.as_bytes(), 0o600);
+        let mut written = self
+            .written_version
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if self.version > *written
+            && self
+                .data
+                .replace_data_file(&self.path, self.text.as_bytes(), 0o600)
+                .is_ok()
+        {
+            *written = self.version;
+        }
     }
 }
 
@@ -180,7 +189,8 @@ impl AgentSeenStore {
             now,
             save_delay_ms,
             due: None,
-            writing: Arc::default(),
+            write_version: 0,
+            written_version: Arc::default(),
         }
     }
 
@@ -239,11 +249,13 @@ impl AgentSeenStore {
 
     fn take_pending(&mut self) -> Option<SeenWrite> {
         self.due.take()?;
+        self.write_version += 1;
         Some(SeenWrite {
             path: self.path.clone(),
             data: self.data.clone(),
             text: format!("{}\n", js::stringify(&Value::Object(self.saved.clone()))),
-            writing: self.writing.clone(),
+            version: self.write_version,
+            written_version: self.written_version.clone(),
         })
     }
 
@@ -854,6 +866,22 @@ mod tests {
         assert_eq!(open(&f).seen("local", "w1:p2", "t2"), None);
         store.poll(10_000.0);
         assert_eq!(open(&f).seen("local", "w1:p2", "t2"), Some(2.0));
+    }
+
+    #[test]
+    fn delayed_poll_cannot_overwrite_a_newer_flush() {
+        let f = fixture();
+        let (at, now) = clock();
+        let mut store = AgentSeenStore::open(f.path.clone(), f.data.clone(), now);
+        store.mark("local", "w1:p1", "t1", Some(1.0), None);
+        let delayed = store.take_due(2000.0).expect("due");
+        at.store(2500, Ordering::SeqCst);
+        store.mark("local", "w1:p2", "t2", Some(2.0), None);
+        store.flush();
+        delayed.write();
+        let reopened = open(&f);
+        assert_eq!(reopened.seen("local", "w1:p1", "t1"), Some(1.0));
+        assert_eq!(reopened.seen("local", "w1:p2", "t2"), Some(2.0));
     }
 
     #[test]
