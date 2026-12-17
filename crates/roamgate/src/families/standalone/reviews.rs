@@ -15,8 +15,8 @@ use roamgate_channel::protocol::RpcError;
 use roamgate_conversation::pane_child::{Form, parse_holder_status};
 use roamgate_conversation::suspended::{parse_holder_shell, parse_suspended_spec};
 use roamgate_forge::review::gitlab::{
-    read_commit_diff, read_merge_request_commits, read_merge_request_diff,
-    read_merge_request_known, read_raw_file,
+    read_commit_diff, read_merge_request, read_merge_request_commits, read_merge_request_diff,
+    read_raw_file,
 };
 use roamgate_forge::review::{ForgeContext, MergeRequestForge};
 use roamgate_git::review::Target;
@@ -960,30 +960,14 @@ where
     }
 }
 
-/// The merge request's record for its review's loads: the one last read
-/// at once, read again in the background (kept with the reviews, so a
-/// restarted server has them too).
-async fn mr_record(
-    context: &ForgeContext,
-    url: &str,
-) -> Result<roamgate_forge::review::gitlab::MergeRequestInfo, String> {
-    static PERSIST: std::sync::Once = std::sync::Once::new();
-    PERSIST.call_once(|| {
-        let env = roamgate_base::env::ProcessEnv;
-        let root = roamgate_base::paths::DataContext::from_env(&env).data_root();
-        roamgate_forge::review::known::persist_at(
-            &root.join("reviews").join("merge-requests.json"),
-        );
-    });
-    read_merge_request_known(context, url).await
-}
-
 async fn forge_commit_diff(
     context: &ForgeContext,
     url: &str,
     commit: &str,
 ) -> Result<Value, RpcError> {
-    let mr = mr_record(context, url).await.map_err(RpcError::new)?;
+    let mr = read_merge_request(context, url)
+        .await
+        .map_err(RpcError::new)?;
     let listed = read_merge_request_commits(context, &mr)
         .await
         .map_err(RpcError::new)?;
@@ -1038,7 +1022,9 @@ async fn host(layer: &Arc<Layer>, cx: &FamilyContext, args: &Value) -> Result<Va
                 return Ok(json!([]));
             };
             let context = glab_context(layer, &lease, &root);
-            let mr = mr_record(&context, &url).await.map_err(RpcError::new)?;
+            let mr = read_merge_request(&context, &url)
+                .await
+                .map_err(RpcError::new)?;
             let local =
                 read_with_request_commits(&git, &root, &url, &[&mr.base_sha, &mr.head_sha], || {
                     read_review_commits(&git, &root, &mr.base_sha, &mr.head_sha)
@@ -1099,7 +1085,9 @@ async fn host(layer: &Arc<Layer>, cx: &FamilyContext, args: &Value) -> Result<Va
             // A merge request: its files from the checkout when it has its
             // commits, else the forge's whole diff.
             let context = glab_context(layer, &lease, &root);
-            let mr = mr_record(&context, &url).await.map_err(RpcError::new)?;
+            let mr = read_merge_request(&context, &url)
+                .await
+                .map_err(RpcError::new)?;
             let of = SummaryOf::Target(Target::range(&mr.base_sha, &mr.head_sha));
             let local =
                 read_with_request_commits(&git, &root, &url, &[&mr.base_sha, &mr.head_sha], || {
@@ -1178,7 +1166,9 @@ async fn host(layer: &Arc<Layer>, cx: &FamilyContext, args: &Value) -> Result<Va
             // A merge request: its commits diffed locally when the
             // checkout has them (one host command), else the forge's diff.
             let context = glab_context(layer, &lease, &root);
-            let mr = mr_record(&context, &url).await.map_err(RpcError::new)?;
+            let mr = read_merge_request(&context, &url)
+                .await
+                .map_err(RpcError::new)?;
             let range = Target::range(&mr.base_sha, &mr.head_sha);
             let local =
                 read_with_request_commits(&git, &root, &url, &[&mr.base_sha, &mr.head_sha], || {
@@ -1200,11 +1190,15 @@ async fn host(layer: &Arc<Layer>, cx: &FamilyContext, args: &Value) -> Result<Va
         }
         "loadState" => {
             if let Some(url) = mr_url(&raw) {
-                // What the merge request was last read at: moves when a
-                // background read finds it pushed.
-                return Ok(json!(
-                    roamgate_forge::review::known::state_of(&url).unwrap_or_default()
-                ));
+                let lease = runtime_of(layer, &session_connection)?;
+                let context = glab_context(layer, &lease, &root);
+                let mr = read_merge_request(&context, &url)
+                    .await
+                    .map_err(RpcError::new)?;
+                return Ok(json!(format!(
+                    "mr:{}:{}:{}",
+                    mr.base_sha, mr.start_sha, mr.head_sha
+                )));
             }
             runtime_of(layer, &session_connection)?;
             let git = git_of(&session_connection)?;
@@ -1244,7 +1238,9 @@ async fn host(layer: &Arc<Layer>, cx: &FamilyContext, args: &Value) -> Result<Va
                         return Err(git_error(error));
                     };
                     let context = glab_context(layer, &lease, &root);
-                    let mr = mr_record(&context, &url).await.map_err(RpcError::new)?;
+                    let mr = read_merge_request(&context, &url)
+                        .await
+                        .map_err(RpcError::new)?;
                     Ok(json!(
                         read_raw_file(&context, &mr, &path, &rev)
                             .await

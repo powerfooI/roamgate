@@ -460,15 +460,10 @@ patches, each cut at 512 KB. The files near the reader are read, a block
 ahead of them, two requests at a time; large and generated files wait to be
 asked for. Nothing caps the whole change. A merge request (or pull request)
 is read with Git too: its base and head come from the forge's record of it.
-The review opens on the record last read (`read_merge_request_known`,
-`crates/roamgate-forge/src/review/known.rs`, kept in
-`reviews/merge-requests.json` of the data directory so a restarted server
-has it), with no forge call before its diff; a record older than 30 s is
-read again behind it, one read at a time, shared by the loads in flight
-(`read_merge_request_shared`; the comments' poll reads it afresh and
-updates it too). A merge request's `review.state` is that record's base,
-start and head: when a read finds them moved, the view reads the new head
-at once and says so. When the
+Read that record with the active forge credentials before opening a diff
+or reporting its state. Do not use an earlier record as proof of access.
+The base, start and head form the review state; when they move, the view
+reads the new head and says so. When the
 checkout lacks its commits, its head ref (`refs/merge-requests/<iid>/head`,
 `refs/pull/<n>/head`) is fetched from the checkout's remote for its project
 (`crates/roamgate-git/src/review_fetch.rs`: no branch, tag or FETCH_HEAD is
@@ -705,24 +700,21 @@ or stylesheet, 5 MiB per image/font, 64 resources and 10 MiB per preview
 `lsp.status`, `lsp.definition`, `lsp.references`, `lsp.hover` and
 `lsp.symbols` are routed by the workspace family
 (`crates/roamgate-workspace/src/lsp.rs`). Each names a file and authorizes
-it as `file.read` does; the file must also be inside the checkout (realpath
-locally, lexically over SSH), and a location the server answers outside it
-comes back as an absolute path with `inside: false`, without its line text.
-A node's methods go to the node's own server like its other file calls, so
-the language server always runs on the machine holding the checkout.
+it as `file.read` does; the file must also be inside a checkout explicitly
+allowed by the server operator. SSH workspaces do not launch analyzers.
+A node can allow its own local checkouts independently. An out-of-checkout
+location comes back as an absolute path with `inside: false`, without its line text.
 
 The relay picks the server from the file's extension and the project
 markers above it, up to the checkout (`lsp/pick.rs`): the outermost Cargo
 `[workspace]`, `package.json` / `tsconfig.json`, `pyproject.toml`,
 `go.mod`, and for C and C++ a `compile_commands.json` (the checkout's
 `build`, `builddir`, `_build` or `out` directory is passed to clangd). One
-probe per host and checkout (a local `PATH` search, or one `sh` script over
-SSH) finds the programs, `ROAMGATE_LSP_PATH` first, then `PATH`,
+probe per checkout (a local `PATH` search) finds the programs, `ROAMGATE_LSP_PATH` first, then `PATH`,
 `~/.local/bin` and `~/.cargo/bin`, and whether lspmux is configured
 (`~/.config/lspmux/config.toml`); the answer is kept two minutes.
 
-A server is one session per host, program and root, spawned in its root
-(over SSH as `cd ROOT && exec ARGV`), wrapped in `lspmux client
+A server is one session per host, program and root, spawned in its root, wrapped in `lspmux client
 --server-path PROGRAM -- ARGS` when lspmux is configured, and then only
 through it: a session that fails is started again through lspmux after 20
 seconds, and an lspmux not installed or whose `connect` socket is missing

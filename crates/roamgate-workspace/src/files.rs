@@ -799,13 +799,29 @@ impl Files {
         Ok((workspace_id, workspace, checkout, path))
     }
 
-    /// An `lsp.*` call: the file authorized as file.read authorizes it,
-    /// and inside the checkout.
+    /// File access is not consent to start a host process.
     async fn lsp(&self, conn: &WorkspaceConnection, method: &str, params: &Value) -> RpcResult {
+        let unavailable = |reason| {
+            if method == "lsp.status" {
+                Ok(json!({ "state": "unavailable", "reason": reason }))
+            } else {
+                Err(WorkspaceError::new(reason))
+            }
+        };
+        if conn.ssh_host().is_some() {
+            return unavailable("language servers are not enabled over SSH");
+        }
+        let Some(allowlist) = self.env.var(crate::lsp::LSP_TRUSTED_CHECKOUTS_ENV) else {
+            return unavailable("language servers are not enabled for this checkout");
+        };
         let (_, _, checkout, path) = self.file_target(conn, params, method).await?;
-        let target = match conn.ssh_host() {
-            Some(_) => crate::lsp::remote_target(&checkout, &path)?,
-            None => blocking(move || crate::lsp::local_target(&checkout, &path)).await?,
+        let permitted = blocking(move || {
+            let target = crate::lsp::local_target(&checkout, &path)?;
+            Ok(crate::lsp::trusted_local_checkout(&allowlist, &target.checkout).then_some(target))
+        })
+        .await?;
+        let Some(target) = permitted else {
+            return unavailable("language servers are not enabled for this checkout");
         };
         let env = crate::lsp::ProbeEnv {
             extra_path: self.env.var(crate::lsp::LSP_PATH_ENV),

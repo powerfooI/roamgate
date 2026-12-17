@@ -9,10 +9,9 @@
 //! the failure shown) or directly on a host without lspmux, and stopped
 //! after [`IDLE_TIMEOUT`] without a request.
 //!
-//! Every call is authorized as `file.read` is: the workspace's checkout,
-//! and only a file inside it; the server runs from a project root inside
-//! it. A location the server answers outside the checkout comes as an
-//! absolute path, which `file.read` previews as it previews any.
+//! The browser handler also requires explicit operator trust for each
+//! local checkout before making any request to this relay. File access
+//! alone does not grant permission to run a language server.
 
 pub mod pick;
 pub mod session;
@@ -65,6 +64,9 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(15);
 /// `ROAMGATE_LSP_PATH`: directories searched for language servers before
 /// `PATH` (tests point it at a fake server).
 pub const LSP_PATH_ENV: &str = "ROAMGATE_LSP_PATH";
+
+/// Exact local checkouts authorized to run language servers.
+pub const LSP_TRUSTED_CHECKOUTS_ENV: &str = "ROAMGATE_LSP_TRUSTED_CHECKOUTS";
 
 /// Starts a server's process for a [`Choice`] on a host (None: here).
 pub trait Spawner: Send + Sync {
@@ -251,6 +253,14 @@ pub fn local_target(checkout: &str, requested: &str) -> Result<Target, Workspace
         checkout: text(&root),
         file: text(&file),
     })
+}
+
+/// Resolve the operator's absolute paths, but do not inherit trust from a parent checkout.
+pub(crate) fn trusted_local_checkout(allowlist: &str, checkout: &str) -> bool {
+    std::env::split_paths(allowlist)
+        .filter(|path| path.is_absolute())
+        .filter_map(|path| std::fs::canonicalize(path).ok())
+        .any(|path| path.to_string_lossy().replace('\\', "/") == checkout)
 }
 
 /// [`local_target`] on an SSH host: by the path's words alone (a sanitized

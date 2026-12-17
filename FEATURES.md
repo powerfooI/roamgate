@@ -1612,8 +1612,10 @@ A source file in the Files view knows its definitions, references and
 symbols, from the language server of its language: rust-analyzer, clangd,
 typescript-language-server, pyright (or basedpyright, pylsp) and gopls.
 
-- The server runs on the machine that holds the checkout (this one, an SSH
-  host or a node), on the project the file belongs to (the Cargo workspace,
+- Language servers are off by default. The server operator must explicitly
+  allow the checkout (see [deployment](docs/DEPLOYMENT.md#language-servers)).
+  They run on the machine that holds the local checkout (this one or a node),
+  not over SSH, on the project the file belongs to (the Cargo workspace,
   the `package.json` / `go.mod` / `pyproject.toml` directory, the checkout
   for C with a `compile_commands.json` in `build/`, `builddir/`, `_build/`
   or `out/`). When lspmux is set up there (`~/.config/lspmux/config.toml`)
