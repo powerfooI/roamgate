@@ -1031,7 +1031,8 @@ html:not([data-layout="mobile"])
     .mobile-view-files,
     .mobile-view-changes,
     .mobile-view-commits,
-    .mobile-view-history
+    .mobile-view-history,
+    .mobile-view-activity
   ) {
     .workspace-terminal-surface {
       display: none;

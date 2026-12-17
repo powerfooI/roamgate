@@ -1,0 +1,107 @@
+/* Keep the dialog header visible while its content scrolls. */
+.modal.panel-dialog {
+  --dialog-inset: 18px;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh / var(--ui-scale, 1) - 36px);
+  padding: 0;
+  overflow: hidden;
+  background: var(--viewer-content-bg);
+}
+
+.panel-dialog > .modal-head {
+  flex: none;
+  margin-bottom: 0;
+  padding: 14px var(--dialog-inset);
+  border-bottom: 1px solid var(--border);
+  background: var(--shell-panel);
+}
+
+.panel-dialog-body {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: var(--dialog-inset);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.panel-dialog-body > * {
+  flex-shrink: 0;
+}
+
+.panel-dialog:has(.panel-empty-state) {
+  width: min(480px, 100%);
+}
+
+.panel-segments {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-self: flex-start;
+  min-width: 0;
+  margin: 0;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--panel);
+}
+
+.panel-segments label {
+  position: relative;
+  display: inline-flex;
+  flex: 1 0 auto;
+}
+
+.panel-segments input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.panel-segments label span {
+  flex: 1;
+  padding: 6px 12px;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: center;
+  cursor: pointer;
+}
+
+.panel-segments label:hover span {
+  color: var(--text-strong);
+}
+
+.panel-segments input:checked + span {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.panel-segments input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+@media (forced-colors: active) {
+  .panel-segments input:checked + span {
+    outline: 1px solid Highlight;
+  }
+}
+
+:where(html[data-layout="mobile"]) {
+  .modal.panel-dialog {
+    --dialog-inset: 12px;
+  }
+
+  .panel-dialog .close-button {
+    width: 44px;
+    height: 44px;
+  }
+
+  .panel-segments label span {
+    padding: 11px 9px;
+  }
+}

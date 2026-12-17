@@ -1,4 +1,3 @@
-import { importWithReload } from "./lazyWithReload";
 import type { ShortcutEvent } from "./shortcutBindings";
 import { shortcutMatches } from "./shortcutPreferences";
 
@@ -40,24 +39,27 @@ export function activityViewForSearch(search: string): ActivityView {
     : "timeline";
 }
 
-function loadRoot() {
-  return importWithReload(
-    "activity-timeline",
-    () => import("./components/ActivityTimelineRoot"),
+export const ACTIVITY_INSPECTOR_EVENT = "roamgate:activity-inspector";
+export type ActivityInspectorRequest = {
+  view: ActivityView;
+  toggle: boolean;
+};
+
+function requestActivity(view: ActivityView, toggle: boolean) {
+  window.dispatchEvent(
+    new CustomEvent<ActivityInspectorRequest>(ACTIVITY_INSPECTOR_EVENT, {
+      detail: { view, toggle },
+    }),
   );
 }
 
-/**
- * Opens the activity timeline (components/ActivityTimelineRoot.tsx), loaded
- * on first use: from the command menu, the application menu and its shortcut.
- */
+/** Open the inspector from either menu, including a search for Hours. */
 export function openActivityTimeline(view: ActivityView = "timeline") {
-  void loadRoot().then((module) => module.showActivityTimeline(view));
+  requestActivity(view, false);
 }
 
-/** Opens the timeline, or closes it when it is already open. */
 export function toggleActivityTimeline() {
-  void loadRoot().then((module) => module.toggleActivityTimeline());
+  requestActivity("timeline", true);
 }
 
 /**
