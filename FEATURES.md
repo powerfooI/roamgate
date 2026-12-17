@@ -38,8 +38,9 @@ A Web/PWA client for a running [Herdr](https://herdr.dev) server.
 - Drag a pane's handle onto another tab to move the pane there, or onto **+**
   to give it a tab of its own. Hold it over a tab to open that tab, then drop
   it on a pane's edge to place it on that side. Running programs keep going.
-- The command menu searches workspaces, worktrees, files, tabs, panes, and
-  agents, and opens typed file paths.
+- Select the magnifying glass in the top bar to open the command menu.
+  Search workspaces, worktrees, files, tabs, panes, and agents, or type a file
+  path to open it.
 - Desktop **Zen mode** hides app chrome so the terminal fills the window. The
   small tab at the top edge exits Zen or opens the application menu in place.
   When a view with its own header fills the top of the screen (the expanded
@@ -118,7 +119,7 @@ connection you are on.
 
 ### Workspace Scope
 
-**Switch between workspaces** in Menu → Configuration → Behavior turns the
+**Switch between workspaces** in Menu → Preferences → Behavior turns the
 switcher into a workspace switcher: one entry per workspace, most recently used
 first across every connection, landing on the pane you last used there. One
 press returns to the workspace you were on just before; each extra press while
@@ -573,6 +574,11 @@ Inspector state is scoped to each checkout; see
   server; extra tabs fold into +N). Hovering a row on a desktop shows a card
   with its full name, server, branch, path, changes, ahead and behind, and
   panes.
+- In **Workspace view options**, set **Tab display** to **Expanded** to list
+  tabs without an agent beneath their workspace. Click a row to open that tab
+  on its server. **Inline** keeps the numbered tabs in the workspace row.
+  Compact always uses Inline. Returning to Nested or Separate restores your
+  browser's saved choice.
 - Switch **Current / All servers** in the **Workspaces** heading in any agent
   layout. **All servers** marks the other servers' workspaces with their dot,
   preserving the existing worktree nesting and indentation. **Nested** also
@@ -862,7 +868,7 @@ Inspector state is scoped to each checkout; see
   to it, and asks briefly when unsure. Only your voice cuts a reply. The
   voices heard often are kept across calls on this machine, as voice
   prints, never audio: you are known from your first words, and the people
-  around you by the names you give them on a call ("c'est Simon qui
+  around you by the names you give them on a call ("c'est Theo qui
   parle"), corrected the same way (voice profiles in
   [deployment](docs/DEPLOYMENT.md#voice-chat): where they are kept and how
   to delete them). For
@@ -899,10 +905,10 @@ Inspector state is scoped to each checkout; see
   With a router set up, voice chat reaches every agent session: each thing
   said goes to the agent on screen unless it asks for another session, by
   what it is about ("go to the tracer session in gst-plugins-rs", "tell
-  IGA-184 to build the image"), on any connection. Roamgate says "Switched
+  TASK-184 to build the image"), on any connection. Roamgate says "Switched
   to …", shows that session's chat, sends it the words if they were for it,
   reads its answer and keeps listening there. When two sessions fit, it
-  asks which one. A question about your sessions ("what is IGA-184 up to?",
+  asks which one. A question about your sessions ("what is TASK-184 up to?",
   "which ones wait on me?", "has its merge request been merged?") goes to
   [Ranger](#ranger), which reads them and answers aloud, in its own chat,
   without switching. Talk about Roamgate itself goes to the session working on
@@ -1055,7 +1061,7 @@ Inspector state is scoped to each checkout; see
   reply with one of your recorded voices at random, never the same one twice
   in a row: a whole reply in one voice, whatever its language (a voice
   recorded in French reads English with its own timbre). The voice call says
-  who speaks ("Éloïse is speaking"); choosing a voice with **Use** turns it
+  who speaks ("Anaïs is speaking"); choosing a voice with **Use** turns it
   off. Every browser keeps it.
   **Music under a call**: with `call_background` set in `voice.json` (such
   as what the Spotify app plays on the Mac), a voice call can hear it under
@@ -1702,7 +1708,7 @@ again, and comments follow their code or show as outdated.
 - Vim-style keys throughout: counts, `gg`/`G`, Ctrl-d/u/f/b, `{`/`}` hunks, `]`/`[`
   files, word motions, `*`/`#` and `/`/`?` search, `:` commands, `zo`/`zO`/`zR`
   to show more context. Comments are written in a Vim editor (`:novim`, as
-  Configuration's **Vim keys** switch off, on every device, makes it a plain
+  Preferences' **Vim keys** switch off, on every device, makes it a plain
   one, the other keys stay);
   on touch screens its **Esc** button stands in for the missing key.
   `j`/`k` stop on each message under a line as on a line, so `r`, `e` and `dd`
@@ -2784,7 +2790,8 @@ screens. Search matches controls as well as categories. For example, search
 for `idle` to find **Sessions** or `trusted folders` for **Permissions & trust**.
 Filtering keeps the current page open. Save pending edits before switching
 categories. Esc clears a sidebar search first. **Back to workspace**, Esc or
-browser Back returns to your session.
+browser Back returns to your session. **Preferences > Speech** holds
+dictation, read-aloud and the server's voices.
 
 ## Mobile and PWA
 

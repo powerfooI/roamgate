@@ -72,7 +72,7 @@ if (
   } {
     const board = new Map<string, AccountUsage>(
       [
-        reading("claude", "saunier", [
+        reading("claude", "acme", [
           ["5h", 34, 2],
           ["7d", 61, 70],
         ]),
@@ -144,11 +144,11 @@ if (
           account: { id: "draft", auth: "not_ready" },
         },
         {
-          name: "SaunierSPA",
+          name: "Acme",
           agent: "claude",
-          label: "SaunierSPA",
+          label: "Acme",
           default: false,
-          account: { id: "saunier", auth: "signed_in" },
+          account: { id: "acme", auth: "signed_in" },
         },
         {
           name: "codex",
@@ -165,7 +165,7 @@ if (
       pane_id: "p1",
       session_id: data.session_id!,
       agent: "claude",
-      account: "SaunierSPA",
+      account: "Acme",
       via: "clauth",
     };
     return { data, board, account };
@@ -263,11 +263,11 @@ if (
       const head = container.querySelector(".context-menu-header")!;
       expect(head.querySelector("strong")!.textContent).toBe("Running now");
       expect(head.querySelector("small")!.textContent).toBe(
-        "Claude on SaunierSPA (chosen by clauth)",
+        "Claude on Acme (chosen by clauth)",
       );
       expect(meters(head)).toEqual([
-        { label: "SaunierSPA 5h", now: "34", level: "ok" },
-        { label: "SaunierSPA 7d", now: "61", level: "ok" },
+        { label: "Acme 5h", now: "34", level: "ok" },
+        { label: "Acme 7d", now: "61", level: "ok" },
       ]);
       expect(head.querySelector(".usage-meter-reset")!.textContent).toMatch(
         /^resets /,
@@ -282,16 +282,16 @@ if (
         ...continueGroup.querySelectorAll(".context-menu-item-label"),
       ].map((el) => el.textContent);
       expect(continueLabels).toEqual([
-        "SaunierSPA",
+        "Acme",
         "work",
         "perso",
         "capped",
         "draft",
-        "Keep this conversation on SaunierSPA",
+        "Keep this conversation on Acme",
       ]);
 
       // Current account: bullet, "current", compact "34% · 61%", disabled.
-      const currentRow = row("SaunierSPA", continueGroup);
+      const currentRow = row("Acme", continueGroup);
       expect(currentRow.disabled).toBe(true);
       expect(currentRow.querySelector(".profile-menu-dot")!.textContent).toBe(
         "●",
@@ -358,7 +358,7 @@ if (
       expect(currentRow.querySelector(".profile-menu-item-sub")).toBeNull();
 
       // Pin toggle below the account list.
-      const pinRow = row("Keep this conversation on SaunierSPA", continueGroup);
+      const pinRow = row("Keep this conversation on Acme", continueGroup);
       expect(pinRow.disabled).toBe(false);
       expect(pinRow.querySelector(".profile-menu-item-sub")!.textContent).toBe(
         "Automatic switching won't move it.",
@@ -405,7 +405,7 @@ if (
         "perso",
         "capped",
         "draft",
-        "SaunierSPA",
+        "Acme",
         "codex",
         "Agy",
       ]);

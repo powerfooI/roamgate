@@ -269,7 +269,7 @@ test("the gap holding a line", () => {
 });
 
 test("the commit picker: all changes first, then commits found by name", () => {
-  const commit = (sha: string, subject: string, author = "Thibault") => ({
+  const commit = (sha: string, subject: string, author = "Alex") => ({
     sha,
     parent: null,
     author,

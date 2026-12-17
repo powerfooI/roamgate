@@ -235,28 +235,28 @@ mod tests {
     fn the_client_is_the_proxy_s_last_forwarded_address() {
         let ip = |text: &str| text.parse::<IpAddr>().unwrap();
         assert_eq!(
-            client_address(Some("127.0.0.1"), Some("100.106.195.58")),
-            Some(ip("100.106.195.58"))
+            client_address(Some("127.0.0.1"), Some("100.100.1.10")),
+            Some(ip("100.100.1.10"))
         );
         // A forged entry first, the proxy's last.
         assert_eq!(
-            client_address(Some("127.0.0.1"), Some("100.64.0.1, 100.106.195.58")),
-            Some(ip("100.106.195.58"))
+            client_address(Some("127.0.0.1"), Some("100.64.0.1, 100.100.1.10")),
+            Some(ip("100.100.1.10"))
         );
         // Only a proxy on this machine is believed.
         assert_eq!(
-            client_address(Some("192.168.1.82"), Some("100.106.195.58")),
-            Some(ip("192.168.1.82"))
+            client_address(Some("192.168.1.10"), Some("100.100.1.10")),
+            Some(ip("192.168.1.10"))
         );
         assert_eq!(
             client_address(Some("::ffff:127.0.0.1"), None),
             Some(ip("127.0.0.1"))
         );
         assert_eq!(
-            client_address(Some("::ffff:192.168.1.82"), None),
-            Some(ip("192.168.1.82"))
+            client_address(Some("::ffff:192.168.1.10"), None),
+            Some(ip("192.168.1.10"))
         );
-        assert_eq!(client_address(None, Some("100.106.195.58")), None);
+        assert_eq!(client_address(None, Some("100.100.1.10")), None);
         assert_eq!(parse_address("[fd7a::1]:443"), Some(ip("fd7a::1")));
         assert_eq!(parse_address("100.64.0.1:80"), Some(ip("100.64.0.1")));
         assert_eq!(parse_address("unknown"), None);

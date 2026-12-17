@@ -42,34 +42,34 @@ fn none() -> HashSet<String> {
 
 #[test]
 fn sure_above_the_threshold_with_a_margin_over_the_next() {
-    let simon = profile(&[(person(0), 1.0)], "simon");
-    let elo = profile(&[(person(1), 1.0)], "elo");
+    let theo = profile(&[(person(0), 1.0)], "theo");
+    let lou = profile(&[(person(1), 1.0)], "lou");
     let found = match_print(
         &between(&person(0), &person(3), 0.7),
-        &[&simon, &elo],
+        &[&theo, &lou],
         None,
         &none(),
     );
     assert!(found.sure);
     let (id, score) = found.best.unwrap();
-    assert_eq!(id, "simon");
+    assert_eq!(id, "theo");
     assert!((score - 0.7).abs() < 0.005);
 }
 
 #[test]
 fn two_close_people_not_sure_without_the_margin_only_maybe() {
-    let elo = profile(&[(person(1), 1.0)], "elo");
-    let oli = profile(&[(between(&person(1), &person(2), 0.6), 1.0)], "oli");
+    let lou = profile(&[(person(1), 1.0)], "lou");
+    let ben = profile(&[(between(&person(1), &person(2), 0.6), 1.0)], "ben");
     let heard = unit(
-        &elo.prints[0]
+        &lou.prints[0]
             .print
             .iter()
-            .zip(&oli.prints[0].print)
+            .zip(&ben.prints[0].print)
             .map(|(a, b)| a + b)
             .collect::<Vec<_>>(),
     )
     .unwrap();
-    let found = match_print(&heard, &[&elo, &oli], None, &none());
+    let found = match_print(&heard, &[&lou, &ben], None, &none());
     let best = found.best.as_ref().unwrap().1;
     assert!(best > 0.6);
     assert!(best - found.second < 0.15);
@@ -79,17 +79,17 @@ fn two_close_people_not_sure_without_the_margin_only_maybe() {
 
 #[test]
 fn below_the_threshold_maybe_then_nobody() {
-    let simon = profile(&[(person(0), 1.0)], "simon");
+    let theo = profile(&[(person(0), 1.0)], "theo");
     let close = match_print(
         &between(&person(0), &person(3), 0.5),
-        &[&simon],
+        &[&theo],
         None,
         &none(),
     );
     assert!(!close.sure && close.maybe);
     let far = match_print(
         &between(&person(0), &person(3), 0.3),
-        &[&simon],
+        &[&theo],
         None,
         &none(),
     );
@@ -98,16 +98,16 @@ fn below_the_threshold_maybe_then_nobody() {
 
 #[test]
 fn the_call_s_own_print_and_rejected_people_do_not_count() {
-    let simon = profile(&[(person(0), 5.0)], "simon");
+    let theo = profile(&[(person(0), 5.0)], "theo");
     assert!(
-        match_print(&person(0), &[&simon], Some(5.0), &none())
+        match_print(&person(0), &[&theo], Some(5.0), &none())
             .best
             .is_none()
     );
-    assert!(match_print(&person(0), &[&simon], Some(6.0), &none()).sure);
-    let rejected: HashSet<String> = ["simon".to_owned()].into();
+    assert!(match_print(&person(0), &[&theo], Some(6.0), &none()).sure);
+    let rejected: HashSet<String> = ["theo".to_owned()].into();
     assert!(
-        match_print(&person(0), &[&simon], Some(6.0), &rejected)
+        match_print(&person(0), &[&theo], Some(6.0), &rejected)
             .best
             .is_none()
     );
@@ -116,18 +116,18 @@ fn the_call_s_own_print_and_rejected_people_do_not_count() {
 #[test]
 fn a_person_s_closest_print_counts_one_per_microphone() {
     let phone = between(&person(0), &person(4), 0.4);
-    let simon = profile(&[(person(0), 1.0), (phone.clone(), 2.0)], "simon");
-    assert!(match_print(&near(&phone, 0.02, 3), &[&simon], None, &none()).sure);
+    let theo = profile(&[(person(0), 1.0), (phone.clone(), 2.0)], "theo");
+    assert!(match_print(&near(&phone, 0.02, 3), &[&theo], None, &none()).sure);
 }
 
 #[test]
 fn keeps_one_print_per_call_replaced_as_the_call_goes() {
     let (_root, mut voices) = library();
-    let simon = voices.create(Some("Simon"), VoiceRole::Family);
-    voices.learn(&simon, 1.0, person(0), 4.0);
-    voices.learn(&simon, 1.0, near(&person(0), 0.02, 1), 9.0);
-    voices.learn(&simon, 2.0, near(&person(0), 0.02, 2), 5.0);
-    let kept = voices.get(&simon).unwrap().clone();
+    let theo = voices.create(Some("Theo"), VoiceRole::Family);
+    voices.learn(&theo, 1.0, person(0), 4.0);
+    voices.learn(&theo, 1.0, near(&person(0), 0.02, 1), 9.0);
+    voices.learn(&theo, 2.0, near(&person(0), 0.02, 2), 5.0);
+    let kept = voices.get(&theo).unwrap().clone();
     assert_eq!(
         kept.prints
             .iter()
@@ -142,16 +142,16 @@ fn keeps_one_print_per_call_replaced_as_the_call_goes() {
 #[test]
 fn keeps_a_bounded_set_of_prints_merging_the_closest_the_call_s_own_kept() {
     let (_root, mut voices) = library();
-    let simon = voices.create(Some("Simon"), VoiceRole::Family);
+    let theo = voices.create(Some("Theo"), VoiceRole::Family);
     for call in 1..=(MAX_PRINTS as u64 + 4) {
         let base = if call % 2 == 1 {
             person(0)
         } else {
             between(&person(0), &person(5), 0.5)
         };
-        voices.learn(&simon, call as f64, near(&base, 0.02, call), 5.0);
+        voices.learn(&theo, call as f64, near(&base, 0.02, call), 5.0);
     }
-    let kept = voices.get(&simon).unwrap().clone();
+    let kept = voices.get(&theo).unwrap().clone();
     assert_eq!(kept.prints.len(), MAX_PRINTS);
     assert!(
         kept.prints
@@ -171,13 +171,13 @@ fn keeps_a_bounded_set_of_prints_merging_the_closest_the_call_s_own_kept() {
 #[test]
 fn is_kept_in_private_files_read_back_prints_only_no_audio() {
     let (_root, mut voices) = library();
-    let simon = voices.create(Some("Simon"), VoiceRole::Family);
-    voices.learn(&simon, 1.0, person(0), 6.0);
+    let theo = voices.create(Some("Theo"), VoiceRole::Family);
+    voices.learn(&theo, 1.0, person(0), 6.0);
     let files: Vec<String> = fs::read_dir(&voices.dir)
         .unwrap()
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
-    assert_eq!(files, vec![format!("{simon}.json")]);
+    assert_eq!(files, vec![format!("{theo}.json")]);
     let file = voices.dir.join(&files[0]);
     assert_eq!(
         fs::metadata(&file).unwrap().permissions().mode() & 0o777,
@@ -197,9 +197,9 @@ fn is_kept_in_private_files_read_back_prints_only_no_audio() {
         ]
     );
     let mut again = VoiceProfiles::new(voices.dir.clone());
-    let read = again.by_name("simon").unwrap().clone();
-    assert_eq!(read.id, simon);
-    assert_eq!(read.name.as_deref(), Some("Simon"));
+    let read = again.by_name("theo").unwrap().clone();
+    assert_eq!(read.id, theo);
+    assert_eq!(read.name.as_deref(), Some("Theo"));
     assert_eq!(read.role, VoiceRole::Family);
     assert!(cosine(&read.prints[0].print, &person(0)) > 0.9999);
 }
@@ -207,13 +207,13 @@ fn is_kept_in_private_files_read_back_prints_only_no_audio() {
 #[test]
 fn a_file_deleted_stays_deleted_a_file_it_cannot_read_is_skipped() {
     let (_root, mut voices) = library();
-    let simon = voices.create(Some("Simon"), VoiceRole::Family);
-    voices.learn(&simon, 1.0, person(0), 6.0);
+    let theo = voices.create(Some("Theo"), VoiceRole::Family);
+    voices.learn(&theo, 1.0, person(0), 6.0);
     fs::write(voices.dir.join("0123456789abcdef.json"), "{not json").unwrap();
-    fs::remove_file(voices.dir.join(format!("{simon}.json"))).unwrap();
-    voices.learn(&simon, 1.0, person(0), 8.0);
-    assert!(!voices.dir.join(format!("{simon}.json")).exists());
-    assert!(voices.by_name("Simon").is_none());
+    fs::remove_file(voices.dir.join(format!("{theo}.json"))).unwrap();
+    voices.learn(&theo, 1.0, person(0), 8.0);
+    assert!(!voices.dir.join(format!("{theo}.json")).exists());
+    assert!(voices.by_name("Theo").is_none());
     voices.reload();
     assert!(voices.profiles().is_empty());
 }
@@ -221,11 +221,11 @@ fn a_file_deleted_stays_deleted_a_file_it_cannot_read_is_skipped() {
 #[test]
 fn a_call_s_print_is_undone_an_unnamed_voice_left_empty_goes() {
     let (_root, mut voices) = library();
-    let simon = voices.create(Some("Simon"), VoiceRole::Family);
-    voices.learn(&simon, 1.0, person(0), 6.0);
-    voices.learn(&simon, 2.0, person(1), 4.0);
-    voices.forget_call(&simon, 2.0);
-    let kept = voices.get(&simon).unwrap().clone();
+    let theo = voices.create(Some("Theo"), VoiceRole::Family);
+    voices.learn(&theo, 1.0, person(0), 6.0);
+    voices.learn(&theo, 2.0, person(1), 4.0);
+    voices.forget_call(&theo, 2.0);
+    let kept = voices.get(&theo).unwrap().clone();
     assert_eq!(
         kept.prints.iter().map(|each| each.call).collect::<Vec<_>>(),
         vec![1.0]
@@ -244,9 +244,9 @@ fn an_unnamed_voice_given_a_name_moves_its_prints_over() {
     let stranger = voices.create(None, VoiceRole::Unknown);
     voices.learn(&stranger, 1.0, person(2), 30.0);
     voices.learn(&stranger, 2.0, person(2), 25.0);
-    let oli = voices.create(Some("Oli"), VoiceRole::Family);
-    voices.absorb(&oli, &stranger);
-    let kept = voices.get(&oli).unwrap().clone();
+    let ben = voices.create(Some("Ben"), VoiceRole::Family);
+    voices.absorb(&ben, &stranger);
+    let kept = voices.get(&ben).unwrap().clone();
     assert_eq!(kept.prints.len(), 2);
     assert_eq!((kept.seconds, kept.calls), (55.0, 2.0));
     assert!(voices.get(&stranger).is_none());
@@ -282,7 +282,7 @@ fn one_user_few_unnamed_voices() {
 #[test]
 fn names_are_kept_short_and_printable() {
     let (_root, mut voices) = library();
-    let elo = voices.create(Some("  Élodie <b>\n"), VoiceRole::Family);
-    assert_eq!(voices.get(&elo).unwrap().name.as_deref(), Some("Élodie b"));
-    assert_eq!(voices.by_name("élodie b").unwrap().id, elo);
+    let lou = voices.create(Some("  Zoé <b>\n"), VoiceRole::Family);
+    assert_eq!(voices.get(&lou).unwrap().name.as_deref(), Some("Zoé b"));
+    assert_eq!(voices.by_name("zoé b").unwrap().id, lou);
 }

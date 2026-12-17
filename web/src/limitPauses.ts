@@ -184,8 +184,8 @@ export function limitPauseWords(
     case "off":
       return {
         short: `Paused · ${resets}`,
-        text: `Paused by the usage limit until ${resets}; resuming is off in Configuration`,
-        status: "Resuming is off in Configuration",
+        text: `Paused by the usage limit until ${resets}; resuming is off in Preferences`,
+        status: "Resuming is off in Preferences",
         detail,
       };
     case "resumed": {

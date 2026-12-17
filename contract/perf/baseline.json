@@ -48,7 +48,6 @@
       "finished": "2026-11-22T22:36:35.325Z",
       "quick": false,
       "machine": {
-        "hostname": "Thibaults-MacBook-Pro.local",
         "platform": "darwin",
         "kernel": "25.6.0",
         "cpu": "Apple M2 Max",
@@ -56,7 +55,7 @@
         "memory_gb": 32,
         "bun": "1.4.4",
         "herdr": "herdr 0.9.0",
-        "server_command": "/Users/thiblahute/.claude/tmp/s7/bun-1.4.4/bun ./server/src/index.ts",
+        "server_command": "~/.bun/bin/bun ./server/src/index.ts",
         "source_commit": "a03085873b17d45e2de126e5638045894a9559e1",
         "source_dirty": false,
         "fixture": "v0.8.15",
@@ -721,7 +720,6 @@
       "finished": "2026-11-23T10:11:22.450Z",
       "quick": false,
       "machine": {
-        "hostname": "toolbx",
         "platform": "linux",
         "kernel": "7.2.15-200.fc44.x86_64",
         "cpu": "AMD Ryzen 9 3950X 16-Core Processor",
@@ -729,7 +727,7 @@
         "memory_gb": 62.7,
         "bun": "1.4.4",
         "herdr": "herdr 0.9.5",
-        "server_command": "/var/home/thiblahute/.bun/bin/bun ./server/src/index.ts",
+        "server_command": "~/.bun/bin/bun ./server/src/index.ts",
         "source_commit": "5d7bf5ce5118cb8ef7a739baaa0c087dd0501efc",
         "source_dirty": false,
         "fixture": "v0.8.15"
@@ -1567,7 +1565,6 @@
           "finished": "2026-11-23T10:30:12.143Z",
           "quick": false,
           "machine": {
-            "hostname": "toolbx",
             "platform": "linux",
             "kernel": "7.2.15-200.fc44.x86_64",
             "cpu": "AMD Ryzen 9 3950X 16-Core Processor",
@@ -1575,7 +1572,7 @@
             "memory_gb": 62.7,
             "bun": "1.4.4",
             "herdr": "herdr 0.9.5",
-            "server_command": "/var/home/thiblahute/.bun/bin/bun ./server/src/index.ts",
+            "server_command": "~/.bun/bin/bun ./server/src/index.ts",
             "source_commit": "d04fbf449dd24b2d9e48933b948f6a46dad68d87",
             "source_dirty": false,
             "fixture": "v0.8.15",

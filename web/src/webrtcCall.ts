@@ -2551,8 +2551,8 @@ function entries(stats: Stats): Record<string, unknown>[] {
 }
 
 /**
- * The selected candidate pair of `stats`, said: "host udp 100.76.190.105:
- * 50123 (vpn) -> host 100.71.231.65:40012, not relayed".
+ * The selected candidate pair of `stats`, said: "host udp 100.100.1.30:
+ * 50123 (vpn) -> host 100.100.1.20:40012, not relayed".
  */
 export function describePath(stats: Stats): string | null {
   const all = entries(stats);
@@ -2591,7 +2591,7 @@ export function describePath(stats: Stats): string | null {
   return `${String(local.candidateType)} ${String(local.protocol)} ${where(local)}${network} -> ${String(remote.candidateType)} ${String(remote.protocol ?? local.protocol)} ${where(remote)}, ${relay ? `relayed${over}` : "not relayed"}`;
 }
 
-/** A candidate, said: "host udp 100.76.190.105:50123 (vpn)". */
+/** A candidate, said: "host udp 100.100.1.30:50123 (vpn)". */
 function describeCandidate(candidate: Record<string, unknown>): string {
   const address = candidate.address ?? candidate.ip;
   const where = address

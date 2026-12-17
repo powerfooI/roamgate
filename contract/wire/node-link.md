@@ -150,7 +150,7 @@ The result is
 
 ```json
 {
-  "addresses": ["100.106.195.58", "192.168.1.82"],
+  "addresses": ["100.100.1.10", "192.168.1.10"],
   "page": { "public_origin": "https://mac.example.ts.net" }
 }
 ```

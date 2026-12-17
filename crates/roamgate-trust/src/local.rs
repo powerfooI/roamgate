@@ -254,7 +254,9 @@ pub fn sync(
     let texts = read(&layout);
     let host = list.host(connection_id);
     let start = start.map(|request| {
-        let real = std::fs::canonicalize(&request.cwd)
+        // Without Windows' `\\?\` in front: the agents' stores name a
+        // folder as `C:\...`.
+        let real = roamgate_base::paths::realpath(Path::new(&request.cwd))
             .ok()
             .map(|path| path.to_string_lossy().into_owned());
         let repo = repo_of(Path::new(real.as_deref().unwrap_or(&request.cwd)));

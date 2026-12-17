@@ -608,7 +608,7 @@ export function profileView(
 export type UsageLimit = {
   /** "5-hour", "weekly", "session", "Opus"...; "usage" when not said. */
   kind: string;
-  /** The message's own reset words ("5:20pm (America/Santiago)"). */
+  /** The message's own reset words ("5:20pm (America/Sao_Paulo)"). */
   resets: string | null;
   /** When it resets, if the message says (epoch ms). */
   resets_at: number | null;
@@ -704,7 +704,7 @@ function zoneDate(at: number, timeZone: string | null) {
 }
 
 /**
- * When "5:20pm (America/Santiago)" or "Oct 5 at 8am (America/Santiago)"
+ * When "5:20pm (America/Sao_Paulo)" or "Oct 5 at 8am (America/Sao_Paulo)"
  * comes next after `now`; null when the words are not a time.
  */
 export function parseResetTime(words: string, now: number): number | null {
@@ -749,7 +749,7 @@ export function parseResetTime(words: string, now: number): number | null {
 
 /**
  * The usage limit a message reports, or null. Claude Code says "You've
- * hit your 5-hour limit · resets 5:20pm (America/Santiago)" (older:
+ * hit your 5-hour limit · resets 5:20pm (America/Sao_Paulo)" (older:
  * "Claude AI usage limit reached|<epoch seconds>"); an API 429 says
  * rate_limit_error.
  */

@@ -41,7 +41,7 @@ const card = `
           <div class="rc-text rich">
             <div class="rc-part" data-part="0">
               <p>Done, with one catch: there is no session open on the Spotify MCP repo
-              (<code>/Users/thiblahute/devel/misc/spotify-mcp-rs</code> on the Mac), see
+              (<code>/Users/me/devel/misc/music-mcp</code> on the Mac), see
               <a href="https://example.test/a/very/long/path/that/never/breaks">the notes</a>.</p>
             </div>
             <pre class="note-code">const scopes = ["user-read-recently-played", "user-top-read"];</pre>

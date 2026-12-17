@@ -2,7 +2,7 @@
  * The Roamgate Android app shows this page in its own WebView and adds a
  * bridge, `window.RoamgateApp`. When the bridge has `openSettings`, the page
  * can send the user to the app's own settings (server, password, language,
- * dictation bubble): the Configuration dialog offers it, and nothing else
+ * dictation bubble): the Preferences page offers it, and nothing else
  * does. In a browser there is no bridge and the entry is not shown.
  */
 export type AppSettingsOpener = () => void;

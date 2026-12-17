@@ -182,7 +182,7 @@ export function WorkMirrorDialog({
                     current ? { ...current, repo } : current,
                   );
                 }}
-                placeholder="thiblahute/gstreamer2"
+                placeholder="owner/repo"
               />
             </label>
             <label className="form-field work-mirror-toggle">

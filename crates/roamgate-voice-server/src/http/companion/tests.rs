@@ -686,7 +686,7 @@ async fn the_front_sees_every_voice_score_and_names_a_voice_for_later_calls() {
     let library = VoiceProfiles::new(root.path().join("voice-profiles"));
     let speakers = Arc::new(Mutex::new(SpeakerTracker::new(Some(library))));
     let front = FakeFront::new(
-        json!({"to": "self", "reply": "Salut Simon !", "naming": {"name": "Simon", "role": "family"}}),
+        json!({"to": "self", "reply": "Salut Theo !", "naming": {"name": "Theo", "role": "family"}}),
     );
     let kit = kit(CompanionOptions {
         router: unused(),
@@ -720,8 +720,8 @@ async fn the_front_sees_every_voice_score_and_names_a_voice_for_later_calls() {
     };
     // The naming is not passed on to the page.
     assert_eq!(
-        ask("C'est Simon !").await,
-        json!({"to": "self", "reply": "Salut Simon !"})
+        ask("C'est Theo !").await,
+        json!({"to": "self", "reply": "Salut Theo !"})
     );
     let turns = front.turns();
     assert_eq!(turns[0].voice.as_deref(), Some("voice C"));
@@ -735,20 +735,20 @@ async fn the_front_sees_every_voice_score_and_names_a_voice_for_later_calls() {
             .unwrap()
             .library()
             .unwrap()
-            .by_name("Simon")
+            .by_name("Theo")
             .map(|p| p.role),
         Some(VoiceRole::Family)
     );
     front.reply(json!({"to": "self", "reply": "Oui ?"}));
     ask("Tu m'entends ?").await;
     let turns = front.turns();
-    assert!(turns[1].voice.as_deref().unwrap().starts_with("Simon"));
+    assert!(turns[1].voice.as_deref().unwrap().starts_with("Theo"));
     assert!(
         turns[1]
             .voices
             .as_deref()
             .unwrap()
-            .contains("C 100% is Simon")
+            .contains("C 100% is Theo")
     );
 }
 

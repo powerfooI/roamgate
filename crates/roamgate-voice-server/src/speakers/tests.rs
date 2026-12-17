@@ -228,11 +228,11 @@ fn starts_with_score(label: &str, prefix: &str) -> bool {
 #[test]
 fn the_user_s_profile_makes_their_voice_you_from_the_first_utterance() {
     let (_root, mut speakers) = with_library();
-    let me = lib(&mut speakers).create(Some("Thibault"), VoiceRole::User);
+    let me = lib(&mut speakers).create(Some("Alex"), VoiceRole::User);
     lib(&mut speakers).learn(&me, 1.0, person(0), 30.0);
     let mut first = spoken(2.0, "A", near(&person(0), 0.02, 1));
     speakers.observe(Some(&mut first));
-    assert_eq!(speakers.label(Some(&first)), "Thibault (you) 0.70");
+    assert_eq!(speakers.label(Some(&first)), "Alex (you) 0.70");
     let user = speakers.user().unwrap();
     assert_eq!((user.voices, user.id.as_deref()), (Some(2.0), Some("A")));
     assert_eq!(user.prints.unwrap().len(), 2);
@@ -246,15 +246,15 @@ fn the_user_s_profile_makes_their_voice_you_from_the_first_utterance() {
 #[test]
 fn known_people_are_named_others_unknown_or_maybe_someone() {
     let (_root, mut speakers) = with_library();
-    let simon = lib(&mut speakers).create(Some("Simon"), VoiceRole::Family);
-    lib(&mut speakers).learn(&simon, 1.0, person(1), 30.0);
-    let me = lib(&mut speakers).create(Some("Thibault"), VoiceRole::User);
+    let theo = lib(&mut speakers).create(Some("Theo"), VoiceRole::Family);
+    lib(&mut speakers).learn(&theo, 1.0, person(1), 30.0);
+    let me = lib(&mut speakers).create(Some("Alex"), VoiceRole::User);
     lib(&mut speakers).learn(&me, 1.0, person(0), 30.0);
     let mut simon_says = spoken(2.0, "B", near(&person(1), 0.02, 2));
     speakers.observe(Some(&mut simon_says));
     assert!(starts_with_score(
         &speakers.label(Some(&simon_says)),
-        "Simon"
+        "Theo"
     ));
     assert!(speakers.is_other(Some(&simon_says)));
     let mut stranger = spoken(2.0, "C", person(3));
@@ -262,20 +262,20 @@ fn known_people_are_named_others_unknown_or_maybe_someone() {
     assert_eq!(speakers.label(Some(&stranger)), "voice C, unknown");
     let mut close = spoken(2.0, "D", between(&person(1), &person(4), 0.5));
     speakers.observe(Some(&mut close));
-    assert_eq!(speakers.label(Some(&close)), "voice D, maybe Simon 0.50");
+    assert_eq!(speakers.label(Some(&close)), "voice D, maybe Theo 0.50");
     let mut me2 = spoken(2.0, "A", near(&person(0), 0.02, 3));
     speakers.observe(Some(&mut me2));
     let mut both = spoken(2.0, "A", near(&person(0), 0.02, 4));
     both.mixed = true;
     both.mix = mix(&[("B", 0.5), ("A", 0.5)]);
-    assert_eq!(speakers.label(Some(&both)), "mixed: Thibault (you) + Simon");
+    assert_eq!(speakers.label(Some(&both)), "mixed: Alex (you) + Theo");
 }
 
 #[test]
 fn profiles_learn_only_from_confident_unmixed_utterances() {
     let (_root, mut speakers) = with_library();
-    let simon = lib(&mut speakers).create(Some("Simon"), VoiceRole::Family);
-    lib(&mut speakers).learn(&simon, 1.0, person(1), 30.0);
+    let theo = lib(&mut speakers).create(Some("Theo"), VoiceRole::Family);
+    lib(&mut speakers).learn(&theo, 1.0, person(1), 30.0);
     let print = near(&person(1), 0.02, 5);
     let mut mixed = spoken(2.0, "B", print.clone());
     mixed.mixed = true;
@@ -289,7 +289,7 @@ fn profiles_learn_only_from_confident_unmixed_utterances() {
     let mut far = spoken(2.0, "B", print.clone());
     far.similarity = [("B".to_owned(), 0.2)].into_iter().collect();
     speakers.observe(Some(&mut far));
-    let kept = |speakers: &mut SpeakerTracker| lib(speakers).get(&simon).unwrap().prints.clone();
+    let kept = |speakers: &mut SpeakerTracker| lib(speakers).get(&theo).unwrap().prints.clone();
     assert_eq!(
         kept(&mut speakers)
             .iter()
@@ -355,44 +355,44 @@ fn the_companion_names_a_voice_it_is_known_on_the_next_call() {
     let mut tag = spoken(2.0, "C", person(2));
     speakers.observe(Some(&mut tag));
     let naming = VoiceNaming {
-        name: "Simon".into(),
+        name: "Theo".into(),
         role: Some(VoiceRole::Family),
         voice: None,
     };
     assert_eq!(
         speakers.name(Some(&mut tag), &naming).as_deref(),
-        Some("voice C is Simon (family)")
+        Some("voice C is Theo (family)")
     );
-    assert!(speakers.label(Some(&tag)).starts_with("Simon"));
-    assert_eq!(lib(&mut speakers).by_name("simon").unwrap().prints.len(), 1);
+    assert!(speakers.label(Some(&tag)).starts_with("Theo"));
+    assert_eq!(lib(&mut speakers).by_name("theo").unwrap().prints.len(), 1);
     let dir = lib(&mut speakers).dir.clone();
     let mut again = SpeakerTracker::new(Some(VoiceProfiles::new(dir)));
     let mut next = spoken(3.0, "A", near(&person(2), 0.02, 8));
     again.observe(Some(&mut next));
-    assert!(starts_with_score(&again.label(Some(&next)), "Simon"));
+    assert!(starts_with_score(&again.label(Some(&next)), "Theo"));
 }
 
 #[test]
 fn a_wrong_name_is_corrected_the_first_person_unlearns_this_call() {
     let (_root, mut speakers) = with_library();
-    let elo = lib(&mut speakers).create(Some("Elo"), VoiceRole::Family);
-    lib(&mut speakers).learn(&elo, 1.0, person(1), 30.0);
+    let lou = lib(&mut speakers).create(Some("Lou"), VoiceRole::Family);
+    lib(&mut speakers).learn(&lou, 1.0, person(1), 30.0);
     let mut tag = spoken(2.0, "B", near(&person(1), 0.05, 9));
     speakers.observe(Some(&mut tag));
-    assert!(speakers.label(Some(&tag)).starts_with("Elo"));
-    assert_eq!(lib(&mut speakers).get(&elo).unwrap().prints.len(), 2);
+    assert!(speakers.label(Some(&tag)).starts_with("Lou"));
+    assert_eq!(lib(&mut speakers).get(&lou).unwrap().prints.len(), 2);
     let naming = VoiceNaming {
         voice: Some("B".into()),
-        name: "Oli".into(),
+        name: "Ben".into(),
         role: Some(VoiceRole::Family),
     };
     assert_eq!(
         speakers.name(Some(&mut tag), &naming).as_deref(),
-        Some("voice B is Oli (family), was Elo")
+        Some("voice B is Ben (family), was Lou")
     );
     assert_eq!(
         lib(&mut speakers)
-            .get(&elo)
+            .get(&lou)
             .unwrap()
             .prints
             .iter()
@@ -400,9 +400,9 @@ fn a_wrong_name_is_corrected_the_first_person_unlearns_this_call() {
             .collect::<Vec<_>>(),
         vec![1.0]
     );
-    assert_eq!(lib(&mut speakers).by_name("Oli").unwrap().prints.len(), 1);
+    assert_eq!(lib(&mut speakers).by_name("Ben").unwrap().prints.len(), 1);
     speakers.observe(Some(&mut tag));
-    assert!(speakers.label(Some(&tag)).starts_with("Oli"));
+    assert!(speakers.label(Some(&tag)).starts_with("Ben"));
 }
 
 #[test]
@@ -413,17 +413,17 @@ fn naming_the_user_s_voice_names_their_profile() {
     speakers.name(
         Some(&mut tag),
         &VoiceNaming {
-            name: "Thibault".into(),
+            name: "Alex".into(),
             role: Some(VoiceRole::User),
             voice: None,
         },
     );
     assert_eq!(
         lib(&mut speakers).user().unwrap().name.as_deref(),
-        Some("Thibault")
+        Some("Alex")
     );
     assert_eq!(speakers.user().unwrap().id.as_deref(), Some("A"));
-    assert_eq!(speakers.label(Some(&tag)), "Thibault (you) 0.70");
+    assert_eq!(speakers.label(Some(&tag)), "Alex (you) 0.70");
 }
 
 #[test]
@@ -471,9 +471,9 @@ fn a_voice_heard_long_and_often_is_kept_unnamed_offered_for_naming_once() {
 #[test]
 fn the_companion_gets_every_score_behind_the_label() {
     let (_root, mut speakers) = with_library();
-    let simon = lib(&mut speakers).create(Some("Simon"), VoiceRole::Family);
-    lib(&mut speakers).learn(&simon, 1.0, person(1), 30.0);
-    let me = lib(&mut speakers).create(Some("Thibault"), VoiceRole::User);
+    let theo = lib(&mut speakers).create(Some("Theo"), VoiceRole::Family);
+    lib(&mut speakers).learn(&theo, 1.0, person(1), 30.0);
+    let me = lib(&mut speakers).create(Some("Alex"), VoiceRole::User);
     lib(&mut speakers).learn(&me, 1.0, person(0), 30.0);
     speakers.observe(Some(&mut spoken(2.0, "A", person(0))));
     let mut tag = spoken(2.0, "B", near(&person(1), 0.02, 11));
@@ -483,7 +483,7 @@ fn the_companion_gets_every_score_behind_the_label() {
     speakers.observe(Some(&mut tag));
     let detail = speakers.detail(Some(&without_prints(&tag)), false);
     let pattern = Regex::new(
-        r"^voices in it: B 100% is Simon \(closest: Simon 0\.9\d, Thibault \(you\) 0\.1\d\) \| the words against people known: Simon 0\.9\d, Thibault \(you\) 0\.1\d \| against this call's voices: B 0\.71, A 0\.05$",
+        r"^voices in it: B 100% is Theo \(closest: Theo 0\.9\d, Alex \(you\) 0\.1\d\) \| the words against people known: Theo 0\.9\d, Alex \(you\) 0\.1\d \| against this call's voices: B 0\.71, A 0\.05$",
     )
     .unwrap();
     assert!(pattern.is_match(&detail), "{detail}");

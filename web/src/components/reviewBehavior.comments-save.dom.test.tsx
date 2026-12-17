@@ -281,7 +281,7 @@ if (process.env.ROAMGATE_REVIEW_BEHAVIOR_DOM_TEST !== "1") {
         await plain.unmount();
       });
 
-      test("Vim keys turned off elsewhere (Configuration, another device) make the open review's next comment plain", async () => {
+      test("Vim keys turned off elsewhere (Preferences, another device) make the open review's next comment plain", async () => {
         const review = await mount({ files: [code()] });
         (await import("../vimKeys")).setVimKeys(false);
         await settle();

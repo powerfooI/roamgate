@@ -43,14 +43,14 @@ if (
   const pause = {
     connection_id: "local",
     pane_id: "w1:p1",
-    session_id: "362be254-14eb-4390-a96c-25032526572a",
+    session_id: "ab268205-e4e7-4609-9ac3-d6480fd5dbfc",
     owner: "conversation" as const,
     kind: "five_hour",
     resets_at: resetsAt,
     resume_at: resetsAt + 60_000,
     stopped_at: Date.now() - 60_000,
     state: "scheduled" as const,
-    message: "You've hit your 5-hour limit · resets 1:40am (America/Santiago)",
+    message: "You've hit your 5-hour limit · resets 1:40am (America/Sao_Paulo)",
   };
   const calls: { method: string; params: unknown }[] = [];
   const client = {

@@ -147,7 +147,7 @@ function useTopZenDock() {
 
 /**
  * Zen's way out and the application menu, opened without leaving Zen, so
- * what lives there (Activity, Configuration...) is one click away instead of
+ * what lives there (Activity, Preferences...) is one click away instead of
  * a hover on the tab and a trip to the hidden top bar's far end. A header at
  * the top of the screen holds them as its own buttons (ZenDock); without
  * one they hang as a tab from the top edge (or sit in the call's strip).

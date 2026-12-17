@@ -406,12 +406,12 @@ impl DataContext {
     /// Publishes a complete private file without replacing a concurrent
     /// winner.
     pub fn publish_data_file(&self, path: &Path, contents: &[u8], mode: u32) -> io::Result<()> {
-        self.write_data_file(path, contents, mode, false)
+        off_the_workers(|| self.write_data_file(path, contents, mode, false))
     }
 
     /// Atomically replaces a private file (publish never overwrites).
     pub fn replace_data_file(&self, path: &Path, contents: &[u8], mode: u32) -> io::Result<()> {
-        self.write_data_file(path, contents, mode, true)
+        off_the_workers(|| self.write_data_file(path, contents, mode, true))
     }
 
     /// [`Self::replace_data_file`] off the async runtime's threads: a file
@@ -496,6 +496,20 @@ impl DataContext {
             None
         };
         self.migrate_data_file(&path, &legacy_root.join(file.name()), validate)
+    }
+}
+
+/// Runs a synced write called on a runtime worker as blocking: on a busy
+/// disk the sync takes seconds, and the tasks queued on that worker (the
+/// one it woke last above all) move to another one meanwhile instead of
+/// waiting it out. Elsewhere (a blocking thread, a current-thread runtime,
+/// no runtime) it just runs.
+fn off_the_workers<T>(write: impl FnOnce() -> T) -> T {
+    match tokio::runtime::Handle::try_current() {
+        Ok(handle) if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => {
+            tokio::task::block_in_place(write)
+        }
+        _ => write(),
     }
 }
 

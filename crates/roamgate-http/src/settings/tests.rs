@@ -641,7 +641,7 @@ async fn agent_profiles_listed_with_the_built_in_secrets_by_path_validated_on_up
     assert!(!path.exists() || file(&path).get("profiles").is_none());
     let profiles = profiles_update(&json!({
         "list": [{
-            "name": "Igalia GLM",
+            "name": "Team GLM",
             "agent": "claude",
             "env": [
                 {"name": "ANTHROPIC_MODEL", "value": "glm-5p3"},
@@ -650,7 +650,7 @@ async fn agent_profiles_listed_with_the_built_in_secrets_by_path_validated_on_up
             "unset": [],
         }],
         "default": "Claude",
-        "launch": "igalia glm",
+        "launch": "team glm",
         "return_after_reset": true,
     }))
     .unwrap();
@@ -661,10 +661,10 @@ async fn agent_profiles_listed_with_the_built_in_secrets_by_path_validated_on_up
     let result = profiles_reply(&written.settings, home.path());
     assert_eq!(result["default"], "Claude");
     // The default launch profile, by its own name.
-    assert_eq!(result["launch"], "Igalia GLM");
+    assert_eq!(result["launch"], "Team GLM");
     assert_eq!(result["return_after_reset"], true);
     let glm = &result["profiles"][1];
-    assert_eq!(glm["name"], "Igalia GLM");
+    assert_eq!(glm["name"], "Team GLM");
     assert_eq!(glm["label"], "GLM 5p3");
     assert_eq!(
         glm["env"][0],

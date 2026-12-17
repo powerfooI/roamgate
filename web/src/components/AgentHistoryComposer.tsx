@@ -197,7 +197,7 @@ export function AgentHistoryComposer({
   onUploadFile?: (file: File) => Promise<string>;
   /** The agent's /commands, offered while one is being typed. */
   commands?: AgentCommandWithArgs[];
-  /** Vim keys in the box; the one Vim keys setting by default. */
+  /** Vim keys in the box; the one Vim keys setting in Preferences by default. */
   vimKeys?: boolean;
   onError: (message: string) => void;
   /**

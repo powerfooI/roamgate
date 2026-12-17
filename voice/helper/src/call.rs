@@ -1480,7 +1480,7 @@ mod tests {
 
     #[test]
     fn ice_addresses_given_empty_are_the_interfaces() {
-        let interfaces = || vec!["192.168.1.86".to_string(), "127.0.0.1".to_string()];
+        let interfaces = || vec!["192.168.1.20".to_string(), "127.0.0.1".to_string()];
         // systemd-run -E passes an unset name as set and empty.
         assert_eq!(
             addresses_from(Some(String::new()), interfaces),

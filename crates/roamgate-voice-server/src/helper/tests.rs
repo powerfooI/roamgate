@@ -485,7 +485,7 @@ async fn finals_say_whose_voice_they_are_and_the_helper_is_told_the_user_s() {
 async fn finals_prints_stay_on_the_server_a_new_call_is_told_the_user_s_kept_prints() {
     let root = tempfile::tempdir().unwrap();
     let mut library = VoiceProfiles::new(root.path().join("voice-profiles"));
-    let me = library.create(Some("Thibault"), VoiceRole::User);
+    let me = library.create(Some("Alex"), VoiceRole::User);
     library.learn(&me, 1.0, person(0), 30.0);
     let fake = Fake::silent();
     let helper = VoiceHelper::new(source(config(json!({}))), fake.spawn());
@@ -526,7 +526,7 @@ async fn finals_prints_stay_on_the_server_a_new_call_is_told_the_user_s_kept_pri
     assert!(voice.get("print").is_none() && voice.get("prints").is_none());
     assert_eq!(voice["utterance"], json!(1));
     let tag = parse_voice_tag(&voice).unwrap();
-    assert_eq!(helper.speakers().label(Some(&tag)), "Thibault (you) 0.70");
+    assert_eq!(helper.speakers().label(Some(&tag)), "Alex (you) 0.70");
     let next = helper
         .listen(Arc::new(|_| {}), ListenOptions::default())
         .unwrap();

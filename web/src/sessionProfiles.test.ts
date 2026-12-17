@@ -38,7 +38,7 @@ const GET = {
   default: "Claude",
   profiles: [
     { name: "Claude", agent: "claude", label: "Claude", default: true },
-    { name: "Igalia GLM", agent: "claude", label: "GLM 5p3", default: false },
+    { name: "Team GLM", agent: "claude", label: "GLM 5p3", default: false },
   ],
   limit: null,
 };
@@ -50,14 +50,14 @@ describe("session profiles", () => {
     );
     await refreshSessionProfile(c, "p1");
     expect(sessionProfileOf("c-profiles", "p1").data?.session_id).toBe("s-1");
-    expect(await switchSessionProfile(c, "p1", "Igalia GLM", 1234)).toEqual({
+    expect(await switchSessionProfile(c, "p1", "Team GLM", 1234)).toEqual({
       ok: true,
     });
     expect(calls[1]).toEqual([
       "agent_profile.switch",
       {
         pane_id: "p1",
-        profile: "Igalia GLM",
+        profile: "Team GLM",
         session_id: "s-1",
         resets_at: 1234,
       },
@@ -72,7 +72,7 @@ describe("session profiles", () => {
         ? GET
         : { ok: false, reason: "Claude is working" },
     );
-    expect(await switchSessionProfile(c, "p2", "Igalia GLM")).toEqual({
+    expect(await switchSessionProfile(c, "p2", "Team GLM")).toEqual({
       ok: false,
       reason: "Claude is working",
     });
@@ -161,11 +161,12 @@ describe("session profiles", () => {
 describe("usage limit notice", () => {
   const limit = {
     kind: "session",
-    resets: "5:20pm (America/Santiago)",
+    resets: "5:20pm (America/Sao_Paulo)",
     resets_at: Date.UTC(2026, 10, 5, 20, 20),
-    zone: "America/Santiago",
+    zone: "America/Sao_Paulo",
     at: Date.UTC(2026, 10, 5, 17, 0),
-    message: "You've hit your session limit · resets 5:20pm (America/Santiago)",
+    message:
+      "You've hit your session limit · resets 5:20pm (America/Sao_Paulo)",
   };
   const now = Date.UTC(2026, 10, 5, 18, 0);
 
@@ -181,9 +182,9 @@ describe("usage limit notice", () => {
   });
 
   test("the reset in local time, its zone only when another", () => {
-    const local = resetTime(limit, now, "America/Santiago");
-    expect(local).not.toContain("Santiago");
-    expect(resetTime(limit, now, "Europe/Paris")).toContain("(Santiago time)");
+    const local = resetTime(limit, now, "America/Sao_Paulo");
+    expect(local).not.toContain("Sao Paulo");
+    expect(resetTime(limit, now, "Europe/Paris")).toContain("(Sao Paulo time)");
     expect(resetTime({ ...limit, resets_at: null, resets: "soon" }, now)).toBe(
       "soon",
     );

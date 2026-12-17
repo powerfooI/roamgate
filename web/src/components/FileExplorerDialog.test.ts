@@ -320,15 +320,15 @@ describe("connection-scoped file previews", () => {
 });
 
 test("the tree finds a file kept by its absolute path only under its root", () => {
-  const root = "/Volumes/data/tasks/areglos-casa/planos-3d";
+  const root = "/Volumes/data/tasks/garden/plans-3d";
   expect(treeRelativePath(`${root}/out/casa.html`, root)).toBe("out/casa.html");
   expect(treeRelativePath(`${root}/out/casa.html`, `${root}/`)).toBe(
     "out/casa.html",
   );
   // A sibling checkout's file is never named relative to this root.
-  const sibling = "/Volumes/data/tasks/areglos-casa/planos-3d/out/casa.html";
+  const sibling = "/Volumes/data/tasks/garden/plans-3d/out/shed.html";
   expect(
-    treeRelativePath(sibling, "/Volumes/data/tasks/areglos-casa/instalador"),
+    treeRelativePath(sibling, "/Volumes/data/tasks/garden/installer"),
   ).toBe(sibling);
   expect(treeRelativePath(root, root)).toBe(root);
   expect(treeRelativePath("out/casa.html", root)).toBe("out/casa.html");

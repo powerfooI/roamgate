@@ -551,8 +551,8 @@
       "calls": [
         {
           "fn": "agentModels.shortModelName",
-          "args": ["igalia/glm-5p3"],
-          "result": "igalia · GLM 5p3"
+          "args": ["team/glm-5p3"],
+          "result": "team · GLM 5p3"
         },
         {
           "fn": "agentModels.shortModelName",
@@ -571,13 +571,13 @@
         },
         {
           "fn": "agentModels.shortModelName",
-          "args": ["igalia/glm-5p3[1m]"],
-          "result": "igalia · GLM 5p3 1M"
+          "args": ["team/glm-5p3[1m]"],
+          "result": "team · GLM 5p3 1M"
         },
         {
           "fn": "agentModels.shortModelParts",
-          "args": ["igalia/glm-5p3"],
-          "result": { "provider": "igalia", "name": "GLM 5p3" }
+          "args": ["team/glm-5p3"],
+          "result": { "provider": "team", "name": "GLM 5p3" }
         }
       ]
     },

@@ -27,7 +27,7 @@ if (
   const commits = Array.from({ length: 96 }, (_, index) => ({
     sha: `${String(index).padStart(2, "0")}${"c420f7b1".repeat(5)}`,
     parent: null,
-    author: "Thibault Saunier",
+    author: "Alex Doe",
     date: "2026-11-04T20:53:38-03:00",
     subject: `${subject} ${index + 1}`,
     body: "",
@@ -94,10 +94,10 @@ if (
     expect(row.title).toBe(`78/96 77c420f7 ${subject} 78`);
     const meta = row.querySelector(".diff-commit-choice-meta")!;
     expect(meta.getAttribute("title")).toBe(
-      "Thibault Saunier, 2026-11-04T20:53:38-03:00",
+      "Alex Doe, 2026-11-04T20:53:38-03:00",
     );
     expect(meta.querySelector(".diff-commit-choice-author")!.textContent).toBe(
-      "Thibault Saunier",
+      "Alex Doe",
     );
     // Short: month, day and time, the year only when not this one.
     expect(meta.querySelector(".diff-commit-choice-date")!.textContent).toMatch(

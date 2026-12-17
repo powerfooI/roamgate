@@ -99,17 +99,17 @@ export function BehaviorSettings() {
           <Keyboard size={15} />
         </span>
         <div className="config-item-copy">
-          <strong>Vim keys in agent chats</strong>
+          <strong>Vim keys</strong>
           <span>
             {composerVim
-              ? "Message boxes start in insert mode; :w sends"
-              : "Message boxes are plain text boxes"}
+              ? "In agent chats, the review, comments and previews; :w sends"
+              : "Plain text boxes and the arrows, on every device"}
           </span>
         </div>
         <button
           type="button"
           role="switch"
-          aria-label="Vim keys in agent chats"
+          aria-label="Vim keys"
           aria-checked={composerVim}
           className={"settings-switch" + (composerVim ? " is-on" : "")}
           onClick={() => setVimKeys(!composerVim)}

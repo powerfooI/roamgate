@@ -5,7 +5,9 @@ use std::sync::Arc;
 use super::*;
 
 fn voices() -> Vec<String> {
-    ["elo", "oli", "tib2", "papa"].map(String::from).to_vec()
+    ["lou", "ben", "ref2", "narrator"]
+        .map(String::from)
+        .to_vec()
 }
 
 /// Picks in turn the first, second, ... of the choices offered.
@@ -21,11 +23,11 @@ fn last() -> f64 {
 fn any_voice_may_read_a_reply() {
     assert_eq!(
         pick_surprise_voice(&voices(), None, &first).as_deref(),
-        Some("elo")
+        Some("lou")
     );
     assert_eq!(
         pick_surprise_voice(&voices(), None, &last).as_deref(),
-        Some("papa")
+        Some("narrator")
     );
     assert_eq!(pick_surprise_voice(&[], None, &first), None);
 }
@@ -33,13 +35,13 @@ fn any_voice_may_read_a_reply() {
 #[test]
 fn never_the_same_voice_twice_in_a_row_when_another_may_read() {
     assert_eq!(
-        pick_surprise_voice(&voices(), Some("elo"), &first).as_deref(),
-        Some("oli")
+        pick_surprise_voice(&voices(), Some("lou"), &first).as_deref(),
+        Some("ben")
     );
     // The only one there is reads again.
     assert_eq!(
-        pick_surprise_voice(&voices()[..1], Some("elo"), &first).as_deref(),
-        Some("elo")
+        pick_surprise_voice(&voices()[..1], Some("lou"), &first).as_deref(),
+        Some("lou")
     );
     let random = math_random();
     let mut previous: Option<String> = None;
@@ -53,14 +55,14 @@ fn never_the_same_voice_twice_in_a_row_when_another_may_read() {
 #[test]
 fn a_reply_keeps_its_voice_from_one_sentence_to_the_next() {
     let mut picker = SurprisePicker::new(Arc::new(first));
-    assert_eq!(picker.pick(&voices(), Some("r1")).as_deref(), Some("elo"));
-    assert_eq!(picker.pick(&voices(), Some("r1")).as_deref(), Some("elo"));
+    assert_eq!(picker.pick(&voices(), Some("r1")).as_deref(), Some("lou"));
+    assert_eq!(picker.pick(&voices(), Some("r1")).as_deref(), Some("lou"));
     // The next reply is someone else.
-    assert_eq!(picker.pick(&voices(), Some("r2")).as_deref(), Some("oli"));
+    assert_eq!(picker.pick(&voices(), Some("r2")).as_deref(), Some("ben"));
     // A voice deleted meanwhile is picked again.
     let without: Vec<String> = voices()
         .into_iter()
-        .filter(|voice| voice != "elo")
+        .filter(|voice| voice != "lou")
         .collect();
-    assert_eq!(picker.pick(&without, Some("r1")).as_deref(), Some("tib2"));
+    assert_eq!(picker.pick(&without, Some("r1")).as_deref(), Some("ref2"));
 }

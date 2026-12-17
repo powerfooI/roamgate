@@ -320,8 +320,8 @@ mod tests {
         let native = Fake {
             name: "native",
             catalog: Some(json!({
-                "providers": [{"id": "igalia", "label": "Igalia", "methods": [], "configured": true}],
-                "models": [{"provider": "igalia", "id": "ember-1", "label": "ember-1", "thinking_levels": []}],
+                "providers": [{"id": "team", "label": "Team", "methods": [], "configured": true}],
+                "models": [{"provider": "team", "id": "ember-1", "label": "ember-1", "thinking_levels": []}],
             })),
             fails: native_fails,
             steers: true,
@@ -390,7 +390,7 @@ mod tests {
             .catalog("native")
             .await
             .unwrap();
-        assert_eq!(ids(&catalog), [CLAUDE_CODE_PROVIDER, "igalia"]);
+        assert_eq!(ids(&catalog), [CLAUDE_CODE_PROVIDER, "team"]);
     }
 
     #[tokio::test]
@@ -422,11 +422,11 @@ mod tests {
             .await
             .unwrap();
         driver
-            .run(input("igalia", vec![native_pointer()]), token())
+            .run(input("team", vec![native_pointer()]), token())
             .await
             .unwrap();
         driver
-            .run(input("igalia", vec![claude_pointer()]), token())
+            .run(input("team", vec![claude_pointer()]), token())
             .await
             .unwrap();
         assert_eq!(
@@ -456,7 +456,7 @@ mod tests {
             steer("idle").await.unwrap_err().message(),
             "Ranger is not running"
         );
-        let pi_turn = tokio::spawn(driver.run(input("igalia", vec![]), CancellationToken::new()));
+        let pi_turn = tokio::spawn(driver.run(input("team", vec![]), CancellationToken::new()));
         steer("to native").await.unwrap();
         native_gate.notify_one();
         pi_turn.await.unwrap().unwrap();

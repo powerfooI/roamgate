@@ -98,19 +98,19 @@ function chatThread(id: string, anchor: ReviewThread["anchor"]): ReviewThread {
 const fixed = said(
   "1a9478df77f7ec28f3f658da:0",
   [
-    "IGA-186 is fixed and committed on this branch. I used Brian's proposed change, confirmed with a local reproduction. Nothing is pushed.",
+    "TASK-186 is fixed and committed on this branch. I used the change proposed on the issue, confirmed with a local reproduction. Nothing is pushed.",
     "",
     "| Commit | What |",
     "| --- | --- |",
-    "| `6c34c00b8` | uridecodepool: forward **user seeks** to nested timeline sources |",
+    "| `6c34c00b8` | session: retry **token refreshes** in nested requests |",
     "",
-    "- **Double seek**: when a cut-crossing seek activates a nested source, the inner composition may now be positioned twice. The result is correct, but it could cost some skimming speed.",
+    "- **Double refresh**: when a retried request starts a nested one, the token may now be refreshed twice. The result is correct, but it could cost some latency.",
   ].join("\n"),
   "2026-11-05T13:43:28.354Z",
 );
 const skipped = said(
   "985c71717ffaa79a450e1a67:0",
-  "All 8 skipped tests are the `validate.nle.*` scenarios, and one is `uridecodepoolsrc_new_stack_no_seek`, which matters here. Why are they skipped?",
+  "All 8 skipped tests are the `auth.session.*` scenarios, and one is `session_nested_request_no_retry`, which matters here. Why are they skipped?",
   "2026-11-04T12:27:27.882Z",
 );
 
@@ -122,9 +122,9 @@ test("a comment finds its message again when its id changed", () => {
       {
         entry: "3b559b567aad313200110017:0",
         quote:
-          "Double seek: when a cut-crossing seek activates a nested source, the inner composition may now be positioned twice.",
+          "Double refresh: when a retried request starts a nested one, the token may now be refreshed twice.",
         at: "2026-11-05T13:43:28.354Z",
-        excerpt: "IGA 186 is fixed and committed on this branch.",
+        excerpt: "TASK 186 is fixed and committed on this branch.",
       },
       entries,
     ),
@@ -135,7 +135,7 @@ test("a comment finds its message again when its id changed", () => {
       {
         entry: "bf6d64342e352355298c5139:0",
         quote:
-          "All 8 skipped tests are the validate.nle.* scenarios, and one is uridecodepoolsrc_new_stack_no_seek, which matters here.",
+          "All 8 skipped tests are the auth.session.* scenarios, and one is session_nested_request_no_retry, which matters here.",
       },
       entries,
     ),
@@ -145,14 +145,14 @@ test("a comment finds its message again when its id changed", () => {
     chatPartEntry(
       {
         entry: "gone:0",
-        quote: "6c34c00b8uridecodepool: forward user seeks to nested",
+        quote: "6c34c00b8session: retry token refreshes in nested",
       },
       entries,
     ),
   ).toBe(fixed.id);
   // Its own id first.
   expect(
-    chatPartEntry({ entry: skipped.id, quote: "Double seek" }, entries),
+    chatPartEntry({ entry: skipped.id, quote: "Double refresh" }, entries),
   ).toBe(skipped.id);
   // Neither its time nor its words: not shown.
   expect(
@@ -182,7 +182,7 @@ test("every thread is drawn on its message or listed as away", () => {
     chatThread("t1", {
       chat: {
         entry: "3b559b567aad313200110017:0",
-        quote: "IGA-186 is fixed and committed on this branch.",
+        quote: "TASK-186 is fixed and committed on this branch.",
         at: "2026-11-05T13:43:28.354Z",
       },
     }),
@@ -215,7 +215,7 @@ test("every thread is drawn on its message or listed as away", () => {
 
 test("the same places are kept, so messages read draw nothing again", () => {
   const thread = chatThread("t1", {
-    chat: { entry: fixed.id, quote: "IGA-186 is fixed" },
+    chat: { entry: fixed.id, quote: "TASK-186 is fixed" },
   });
   const before = placeChatThreads([thread], [fixed]);
   // An older page read: the thread stays where it was.

@@ -153,7 +153,7 @@ sockets (`web/src/routedBridge.ts`, each an ordinary `Bridge`):
   served as usual. `?stay=home` keeps a browser on the home for its session
   (a session cookie, `roamgate_stay_home`, and the address again without
   it); the node page's "Open on the desktop" link opens the same page on the
-  home that way. The interface setting `nodePageRedirect` (Configuration,
+  home that way. The interface setting `nodePageRedirect` (Preferences,
   Instance) turns it off for every browser.
 - The page looks and behaves like the home's page in the same browser: the
   appearance and behaviour preferences a page keeps in its browser storage
@@ -3705,7 +3705,7 @@ is the user's from the routes of the turns (taken up or left to nobody)
 and the front's `voice` verdict, and keeps it as their profile once sure.
 The front names voices with `voice_name`, `voice_id` and `voice_role` in
 its JSON. Each utterance is labelled for the front and the router (`Said
-[Simon 0.84]: "..."`), the front also getting every score (`Voices:`), and
+[Theo 0.84]: "..."`), the front also getting every score (`Voices:`), and
 each listen_start sends `user_voice`: the user's voice on the call once
 known, and their kept prints (a new call's start carries only those).
 While the gate holds, an utterance then says nothing (no `speech_start`,

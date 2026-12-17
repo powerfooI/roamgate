@@ -171,8 +171,8 @@ repository (a worktree is not grouped with its main checkout):
    so they survive renames.
 2. **Else a folder under a root** (`source: "directory"`): the first directory
    level under an `activity.subject_roots` entry, so with the root
-   `~/devel/clients`, `~/devel/clients/sequence/cps-184` belongs to `sequence`,
-   with the groups `clients` and `sequence`. A root under `~` matches that
+   `~/devel/clients`, `~/devel/clients/acme/wp-184` belongs to `acme`,
+   with the groups `clients` and `acme`. A root under `~` matches that
    folder in any user's home, on every connection. The deepest root wins. Ids
    are `dir:`, the root as configured, `/` and the folder.
 

@@ -729,10 +729,10 @@ mod tests {
 
     #[test]
     fn origins_compare_however_written() {
-        let one = same_origin("git@github.com:thiblahute/roamgate.git");
-        assert_eq!(one, "github.com/thiblahute/roamgate");
-        assert_eq!(same_origin("https://github.com/thiblahute/roamgate/"), one);
-        assert_eq!(same_origin("ssh://git@github.com/thiblahute/roamgate"), one);
+        let one = same_origin("git@github.com:owner/roamgate.git");
+        assert_eq!(one, "github.com/owner/roamgate");
+        assert_eq!(same_origin("https://github.com/owner/roamgate/"), one);
+        assert_eq!(same_origin("ssh://git@github.com/owner/roamgate"), one);
         assert_ne!(same_origin("/srv/git/roamgate"), one);
     }
 

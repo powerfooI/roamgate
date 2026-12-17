@@ -128,9 +128,9 @@ impl FakeLibrary {
             fail: None,
             surprise: Mutex::new(Some(on)),
             voices: json!([
-                {"id": "elo", "name": "Éloïse", "languages": ["fr"]},
-                {"id": "oli", "name": "Oli", "languages": ["fr"]},
-                {"id": "tib2", "name": "tib2", "languages": ["en"]},
+                {"id": "lou", "name": "Anaïs", "languages": ["fr"]},
+                {"id": "ben", "name": "Ben", "languages": ["fr"]},
+                {"id": "ref2", "name": "ref2", "languages": ["en"]},
             ]),
         })
     }
@@ -673,7 +673,7 @@ async fn a_reply_is_read_by_one_voice_the_next_by_another() {
     let (routes, speaker) = surprising(true);
     let first = say(&routes, "Bonjour, je suis là.", Some("r1")).await;
     let name = decode_uri_component(first.get("x-voice-name").unwrap()).unwrap();
-    let ids = [("elo", "Éloïse"), ("oli", "Oli"), ("tib2", "tib2")];
+    let ids = [("lou", "Anaïs"), ("ben", "Ben"), ("ref2", "ref2")];
     // Any of the voices, whatever the reply's language.
     let (id, _) = ids.iter().find(|(_, each)| *each == name).unwrap();
     assert_eq!(

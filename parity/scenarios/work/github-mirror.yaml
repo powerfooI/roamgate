@@ -18,33 +18,27 @@ server:
   fakes:
     gh:
       rules:
-        - args_match: "^api --hostname github.com --method GET repos/thiblahute/gstreamer2$"
-          stdout_json: { full_name: thiblahute/gstreamer2, private: true }
-        - args_match: "--method GET repos/thiblahute/gstreamer2/labels\\?"
+        - args_match: "^api --hostname github.com --method GET repos/owner/project$"
+          stdout_json: { full_name: owner/project, private: true }
+        - args_match: "--method GET repos/owner/project/labels\\?"
           stdout_json: [{ name: rfc }]
-        - args_match: "--method GET repos/thiblahute/gstreamer2/issues/comments\\?"
+        - args_match: "--method GET repos/owner/project/issues/comments\\?"
           stdout_json: []
-        - args_match: "--method POST repos/thiblahute/gstreamer2/labels --input -$"
+        - args_match: "--method POST repos/owner/project/labels --input -$"
           stdin_match: "."
           stdout_json: {}
-        - args_match: "--method POST repos/thiblahute/gstreamer2/issues --input -$"
+        - args_match: "--method POST repos/owner/project/issues --input -$"
           stdin_match: "Video elements"
           stdout_json:
-            {
-              number: 1,
-              html_url: "https://github.com/thiblahute/gstreamer2/issues/1",
-            }
-        - args_match: "--method POST repos/thiblahute/gstreamer2/issues --input -$"
+            { number: 1, html_url: "https://github.com/owner/project/issues/1" }
+        - args_match: "--method POST repos/owner/project/issues --input -$"
           stdin_match: "RFC-0054"
           stdout_json:
-            {
-              number: 2,
-              html_url: "https://github.com/thiblahute/gstreamer2/issues/2",
-            }
-        - args_match: "--method POST repos/thiblahute/gstreamer2/issues/2/comments --input -$"
+            { number: 2, html_url: "https://github.com/owner/project/issues/2" }
+        - args_match: "--method POST repos/owner/project/issues/2/comments --input -$"
           stdin_match: "Question"
           stdout_json: { id: 501 }
-        - args_match: "--method POST repos/thiblahute/gstreamer2/issues/[0-9]+/comments --input -$"
+        - args_match: "--method POST repos/owner/project/issues/[0-9]+/comments --input -$"
           stdin_match: "."
           stdout_json: { id: 777 }
         - args_match: "--method PATCH "
@@ -87,8 +81,8 @@ steps:
     params: { project: gst2, enabled: true }
     error: { message: "{{contains:repository}}" }
   - call: bridge.work.mirror.set
-    params: { project: gst2, repo: thiblahute/gstreamer2, enabled: true }
-    reply: { mirror: { enabled: true, repo: thiblahute/gstreamer2 } }
+    params: { project: gst2, repo: owner/project, enabled: true }
+    reply: { mirror: { enabled: true, repo: owner/project } }
 
   # A run: the labels missing, an issue per item, the question's comment.
   - call: bridge.work.mirror.sync
@@ -103,19 +97,19 @@ steps:
       text_contains:
         [
           '"${video}": {',
-          '"url": "https://github.com/thiblahute/gstreamer2/issues/1"',
+          '"url": "https://github.com/owner/project/issues/1"',
           '"${rfc}": {',
           '"number": 2',
-          "thiblahute/gstreamer2",
+          "owner/project",
         ]
   - fake_calls:
       program: gh
-      argv_match: "--method POST repos/thiblahute/gstreamer2/labels "
+      argv_match: "--method POST repos/owner/project/labels "
       where: { stdin: '{{re:"name":"(doing|video|for-you|rfc-0054)"}}' }
       count: 4
   - fake_calls:
       program: gh
-      argv_match: "--method POST repos/thiblahute/gstreamer2/issues "
+      argv_match: "--method POST repos/owner/project/issues "
       index: 0
       text_contains:
         [
@@ -126,7 +120,7 @@ steps:
       text_lacks: ["w32:p1"]
   - fake_calls:
       program: gh
-      argv_match: "--method POST repos/thiblahute/gstreamer2/issues/2/comments "
+      argv_match: "--method POST repos/owner/project/issues/2/comments "
       index: 0
       text_contains:
         ["**Question** `thread-", "> D1. First codec.", "quote this comment"]
@@ -138,9 +132,9 @@ steps:
       argv = [" ".join(c["argv"]) for c in calls]
       assert calls, "no gh call"
       for i, line in enumerate(argv):
-          assert " repos/thiblahute/gstreamer2" in line and line.startswith("api --hostname github.com "), line
+          assert " repos/owner/project" in line and line.startswith("api --hostname github.com "), line
           if " --method GET " not in line:
-              assert argv[i - 1].endswith("--method GET repos/thiblahute/gstreamer2"), (argv[i - 1], line)
+              assert argv[i - 1].endswith("--method GET repos/owner/project"), (argv[i - 1], line)
       EOF
   - sh: "! grep -q '${ROOT}' '${ROOT}/fakes/calls.jsonl'"
 
@@ -152,7 +146,7 @@ steps:
     reply: { report: { created: 0, updated: 1 } }
   - fake_calls:
       program: gh
-      argv_match: "--method PATCH repos/thiblahute/gstreamer2/issues/1 "
+      argv_match: "--method PATCH repos/owner/project/issues/1 "
       index: 0
       text_contains: ['\"state\":\"closed\"']
   - call: bridge.work.reopen
@@ -162,7 +156,7 @@ steps:
     reply: { report: { updated: 1 } }
   - fake_calls:
       program: gh
-      argv_match: "--method PATCH repos/thiblahute/gstreamer2/issues/1 "
+      argv_match: "--method PATCH repos/owner/project/issues/1 "
       index: 1
       text_contains: ['\"state\":\"open\"']
 
@@ -181,14 +175,14 @@ steps:
       tag = re.search(r"thread-[0-9a-f]{8}", posted[0]["stdin"]).group(0)
       comments = [
           {"id": 9001, "body": "Why H.264 first?", "user": {"login": "octo"},
-           "issue_url": "https://api.github.com/repos/thiblahute/gstreamer2/issues/2",
-           "html_url": "https://github.com/thiblahute/gstreamer2/issues/2#issuecomment-9001",
+           "issue_url": "https://api.github.com/repos/owner/project/issues/2",
+           "html_url": "https://github.com/owner/project/issues/2#issuecomment-9001",
            "updated_at": "2026-12-10T12:00:00Z"},
           {"id": 9002, "body": "> **Question** `%s`\n> D1\n\nAV1 please" % tag, "user": {"login": "octo"},
-           "issue_url": "https://api.github.com/repos/thiblahute/gstreamer2/issues/2",
+           "issue_url": "https://api.github.com/repos/owner/project/issues/2",
            "updated_at": "2026-12-10T12:01:00Z"},
-          {"id": 501, "body": "the mirror's own", "user": {"login": "thiblahute"},
-           "issue_url": "https://api.github.com/repos/thiblahute/gstreamer2/issues/2",
+          {"id": 501, "body": "the mirror's own", "user": {"login": "owner"},
+           "issue_url": "https://api.github.com/repos/owner/project/issues/2",
            "updated_at": "2026-12-10T12:02:00Z"},
       ]
       for rule in script["rules"]:
@@ -272,7 +266,7 @@ steps:
     reply: { report: { comments: 2, incoming: 0 } }
   - fake_calls:
       program: gh
-      argv_match: "--method POST repos/thiblahute/gstreamer2/issues/2/comments "
+      argv_match: "--method POST repos/owner/project/issues/2/comments "
       where:
         {
           stdin: "{{contains:(agent) H.264 decodes everywhere; see rfcs/0054-demux.md}}",
@@ -280,7 +274,7 @@ steps:
       calls: [{ stdin: "{{contains:to octo:*}}" }]
   - fake_calls:
       program: gh
-      argv_match: "--method POST repos/thiblahute/gstreamer2/issues/2/comments "
+      argv_match: "--method POST repos/owner/project/issues/2/comments "
       where: { stdin: "{{contains:AV1 then.}}" }
       calls:
         [
@@ -290,7 +284,7 @@ steps:
         ]
   - fake_calls:
       program: gh
-      argv_match: "--method PATCH repos/thiblahute/gstreamer2/issues/comments/501 "
+      argv_match: "--method PATCH repos/owner/project/issues/comments/501 "
       calls:
         [
           {
