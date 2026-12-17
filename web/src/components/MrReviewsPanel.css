@@ -30,7 +30,25 @@
 }
 
 .board-tools .panel-heading {
+  flex: none;
   margin-right: auto;
+}
+.board-tools .work-context {
+  flex: 1 1 auto;
+}
+.is-board .board-tools .board-search {
+  flex: 1 0 262px;
+}
+.mr-reviews-panel:not(.is-board) .board-tools {
+  flex-wrap: wrap;
+}
+.mr-reviews-panel:not(.is-board) .board-tools .work-context {
+  flex-basis: 100%;
+}
+@container workspace-inspector (min-width: 370px) {
+  .mr-reviews-panel:not(.is-board) .work-context .work-status {
+    margin-left: auto;
+  }
 }
 
 .board-search {

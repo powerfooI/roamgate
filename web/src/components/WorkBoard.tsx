@@ -31,6 +31,7 @@ import {
   ArrowUpToLine,
   X,
 } from "lucide-react";
+import { useInInspectorHeader } from "./inspectorHeaderSlot";
 import { PanelEmptyState } from "./PanelEmptyState";
 import {
   type CSSProperties,
@@ -667,7 +668,7 @@ export type WorkModeOptions = {
 };
 
 export type WorkMode = {
-  /** The head's second line: the scope and the counts. */
+  /** The project, workspace filter and counts next to the search. */
   meta: ReactNode;
   /**
    * The head's own buttons: add, read again; on a phone, Back from an
@@ -723,6 +724,7 @@ export function useWorkMode({
   initialAdd,
 }: WorkModeOptions): WorkMode {
   const { board: data, error, reload } = useWorkBoard();
+  const inInspector = useInInspectorHeader();
   const reviews = useReviewState();
   const workspace = useWorkWorkspace();
   const activeConnectionId = useStoreSelector(
@@ -903,6 +905,9 @@ export function useWorkMode({
   };
   /** The head's project picker shows (its button). */
   const [picking, setPicking] = useState(false);
+  // A suggested project is created with its first item. The mirror API
+  // can only read projects that already exist.
+  const mirrorProject = declared.find((project) => project.id === scope);
   /** The project's GitHub mirror settings, open. */
   const [mirroring, setMirroring] = useState(false);
   /** Nested (steps in their feature's card) or By feature (swimlanes). */
@@ -1070,16 +1075,6 @@ export function useWorkMode({
   const forYouAll = workCounts(boardItems).forYou;
   const projectName = (id: string) =>
     projects.find((each) => each.id === id)?.name ?? id;
-  /** The scope's name in the head: the workspace's when it is its project. */
-  const scopeName = !data
-    ? null
-    : scope === null
-      ? projects.length > 1
-        ? "All projects"
-        : null
-      : workspace && ownProject?.id === scope
-        ? workspace.label
-        : projectName(scope);
   const status = data
     ? `${forYou} for you · ${openCount} open${scope && forYouAll > forYou ? ` · ${forYouAll} for you in all` : ""}`
     : error
@@ -1856,9 +1851,24 @@ export function useWorkMode({
   );
   const doneNote = doneRule?.note;
   const inner = adding || !!detailItem;
+  // When the workspace has its own filter, the picker names the project.
+  const scopeName = !data
+    ? null
+    : scope === null
+      ? projects.length > 1
+        ? "All projects"
+        : null
+      : workspace &&
+          ownProject?.id === scope &&
+          !(inInspector && workspaceFilter && !inner)
+        ? workspace.label
+        : projectName(scope);
   const scopeTitle = scope
     ? `${projectName(scope)}${workspace && ownProject?.id === scope ? `: the project of ${workspace.label}` : ""}`
     : "Every project";
+  const sameName =
+    inInspector &&
+    scopeName?.toLowerCase() === workspaceFilter?.label.toLowerCase();
   const meta = (
     <>
       {scopeName && projects.length > 1 ? (
@@ -1893,7 +1903,7 @@ export function useWorkMode({
             }}
           >
             <PanelTop size={12} aria-hidden="true" />
-            <span>{workspaceFilter.label}</span>
+            <span>{sameName ? "This workspace" : workspaceFilter.label}</span>
             <X size={11} aria-hidden="true" />
           </button>
         ) : (
@@ -1908,11 +1918,13 @@ export function useWorkMode({
             }}
           >
             <PanelTop size={12} aria-hidden="true" />
-            <span>Only {workspaceFilter.label}</span>
+            <span>
+              Only {sameName ? "this workspace" : workspaceFilter.label}
+            </span>
           </button>
         )
       ) : null}
-      {mobile && data ? (
+      {mobile && data && !inInspector ? (
         // A phone's row: the counts alone (For you, open), the words in
         // the tooltip and read out.
         <span
@@ -1928,10 +1940,22 @@ export function useWorkMode({
           {openCount}
         </span>
       ) : (
-        <span className="assistant-panel-status work-status" role="status">
+        <span
+          className={
+            inInspector ? "work-status" : "assistant-panel-status work-status"
+          }
+          role="status"
+        >
           {status}
         </span>
       )}
+      <CopyAge
+        methods={
+          detailItem && !adding
+            ? ["bridge.work.board", "bridge.work.threads"]
+            : ["bridge.work.board"]
+        }
+      />
     </>
   );
   /** The list's cards, in order: the one selected, of how many. */
@@ -2207,6 +2231,7 @@ export function useWorkMode({
           ? "Add an item (a): what you started writing is kept"
           : "Add an item (a)"
       }
+      data-overflow-keep
       aria-pressed={adding}
       onClick={() => openAdd()}
     >
@@ -2220,6 +2245,7 @@ export function useWorkMode({
         <button
           type="button"
           className="assistant-icon-button work-head-back"
+          data-overflow-keep
           aria-label="Back to the list"
           title="Back to the list (Esc)"
           onClick={closeDetail}
@@ -2229,7 +2255,7 @@ export function useWorkMode({
       ) : null}
       {mobile && showsDetail ? (
         // The item's threads: its detail draws their control here.
-        <span className="work-nav-slot" ref={setNavSlot} />
+        <span className="work-nav-slot" data-overflow-keep ref={setNavSlot} />
       ) : null}
       {!addInToolbar && addButton}
       {adding ? null : (
@@ -2238,6 +2264,7 @@ export function useWorkMode({
         <button
           type="button"
           className="assistant-icon-button work-head-workspaces"
+          data-overflow-priority="3"
           aria-label="Switch workspace"
           title="Switch workspace: its board"
           onClick={switchWorkspace}
@@ -2245,13 +2272,6 @@ export function useWorkMode({
           <PanelTop size={16} />
         </button>
       )}
-      <CopyAge
-        methods={
-          showsDetail
-            ? ["bridge.work.board", "bridge.work.threads"]
-            : ["bridge.work.board"]
-        }
-      />
       {!inner && !mobile ? (
         <>
           <button
@@ -2280,28 +2300,24 @@ export function useWorkMode({
           </button>
         </>
       ) : null}
-      {scope ? (
+      {mirrorProject ? (
         <button
           type="button"
           className="assistant-icon-button"
-          aria-label={`Mirror ${projectName(scope)} to GitHub issues`}
-          title={`Mirror ${projectName(scope)}'s items to issues of a private GitHub repository`}
+          data-overflow-priority="-1"
+          aria-label="Mirror to GitHub issues"
+          title={`Mirror ${mirrorProject.name}'s items to issues of a private GitHub repository`}
           aria-pressed={mirroring}
           onClick={() => setMirroring(true)}
         >
           <CloudUpload size={16} />
         </button>
       ) : null}
-      <WorkMirrorDialog
-        open={mirroring}
-        project={scope}
-        projectName={scope ? projectName(scope) : ""}
-        onClose={() => setMirroring(false)}
-      />
       {mobile ? null : (
         <button
           type="button"
           className="assistant-icon-button"
+          data-overflow-priority="2"
           aria-label="Read again (r)"
           title="Read again (r)"
           onClick={() => void reload()}
@@ -2349,6 +2365,21 @@ export function useWorkMode({
     );
   const body = !enabled ? null : (
     <WorkRelationsContext.Provider value={relationsView}>
+      {mirroring &&
+        mirrorProject &&
+        createPortal(
+          <WorkMirrorDialog
+            key={mirrorProject.id}
+            open
+            project={mirrorProject.id}
+            projectName={mirrorProject.name}
+            onClose={() => {
+              setMirroring(false);
+              back();
+            }}
+          />,
+          document.body,
+        )}
       {notice ? (
         <div className="work-notice" role="status">
           <span>{notice}</span>

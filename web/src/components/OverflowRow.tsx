@@ -413,20 +413,39 @@ export function OverflowRow({
     };
   }, [open, place]);
 
+  const closeAfterPick = () => {
+    // A toggle stays mounted but hidden after the list closes. Return focus
+    // before hiding it, unless the action already moved focus elsewhere.
+    const row = rowRef.current;
+    const active = row?.ownerDocument.activeElement;
+    if (
+      active &&
+      row?.contains(active) &&
+      active.closest("[data-overflowed], .overflow-row-panel")
+    )
+      moreRef.current?.focus({ preventScroll: true });
+    setOpen(false);
+  };
+
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (!open) return;
     const target = event.target;
     if (
       !(target instanceof Element) ||
-      !target.closest("[data-overflowed], .overflow-row-panel")
+      !target.closest(
+        "[data-overflowed], .overflow-row-panel, .overflow-row-more",
+      )
     )
       return;
-    if (target.closest(".overflow-row-menu")) {
-      // The menu's rows: arrows (j k) move, as in a review's menus; other
-      // letters are not the review's keys while it is open.
+    // The overflow buttons and the menu entries form one keyboard list.
+    if (
+      target.closest(
+        ".overflow-row-menu, button[data-overflowed], .overflow-row-more",
+      )
+    ) {
       const rows = Array.from(
         rowRef.current?.querySelectorAll<HTMLButtonElement>(
-          ".overflow-row-menu [role^='menuitem']:not(:disabled)",
+          "button[data-overflowed]:not(:disabled), .overflow-row-menu [role^='menuitem']:not(:disabled)",
         ) ?? [],
       );
       const at = rows.indexOf(target as HTMLButtonElement);
@@ -439,7 +458,13 @@ export function OverflowRow({
       if (step) {
         event.preventDefault();
         event.stopPropagation();
-        rows[(at + step + rows.length) % rows.length]?.focus();
+        const next =
+          at < 0
+            ? step > 0
+              ? 0
+              : rows.length - 1
+            : (at + step + rows.length) % rows.length;
+        rows[next]?.focus();
         return;
       }
       if (event.key.length === 1 && event.key !== " ") {
@@ -473,7 +498,7 @@ export function OverflowRow({
           control.hasAttribute("aria-haspopup")
         )
           return;
-        setOpen(false);
+        closeAfterPick();
       }}
     >
       <OverflowMenuContext.Provider value={menu ? registerGroup : null}>
@@ -550,7 +575,7 @@ export function OverflowRow({
                   <ReviewMenuEntries
                     items={group}
                     onPick={(item) => {
-                      setOpen(false);
+                      closeAfterPick();
                       // The entry as it is now: its action reads the
                       // latest state.
                       const latest = [

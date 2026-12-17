@@ -30,8 +30,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 40px;
-  padding: 3px 8px 3px 11px;
+  min-height: 44px;
+  padding: 4px 8px 4px 11px;
   border-bottom: 1px solid var(--viewer-border);
   background: var(--viewer-header-bg);
 }
@@ -87,9 +87,16 @@
   gap: 2px;
 }
 
+/* Recess the view switcher as one group. Actions belong to the active
+   view and stay on the other side of the available space. */
 .workspace-inspector-tabs {
   padding: 2px;
-  border-radius: 8px;
+  border: 1px solid var(--viewer-border);
+  border-radius: 9px;
+  background: var(--viewer-content-bg);
+}
+.workspace-inspector-tabs button {
+  border-radius: 6px;
 }
 
 .workspace-inspector-tabs button,
@@ -112,7 +119,6 @@
 }
 
 .workspace-inspector-tabs button:hover,
-.workspace-inspector-tabs button.is-active,
 .workspace-inspector-actions button:hover {
   border-color: transparent;
   background: var(--accent-soft);
@@ -120,6 +126,7 @@
 }
 
 .workspace-inspector-tabs button.is-active {
+  background: var(--accent-soft);
   color: var(--accent);
 }
 
@@ -189,22 +196,71 @@
   background: transparent;
 }
 
-/* Work and Reviews: the board's status, then its few icon buttons. */
-.inspector-view-head.assistant-panel-head > div {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
+/* Board actions use the same overflow menu as the other views. Keep
+   menu entries outside the icon sizing rules. */
+.inspector-view-head.mr-reviews-head > .overflow-row {
+  flex: 1 1 0;
+  justify-content: flex-end;
+  gap: 3px;
 }
-
-.inspector-view-head.assistant-panel-head .assistant-icon-button {
+.mr-reviews-head .assistant-icon-button:not([data-overflowed]),
+.mr-reviews-head .overflow-row-more {
   width: 28px;
   height: 28px;
   min-height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
 }
-
-.inspector-view-head.assistant-panel-head .assistant-icon-button svg {
+.mr-reviews-head .overflow-row > button:hover:not(:disabled),
+.mr-reviews-head
+  .overflow-row
+  > button:is([aria-pressed="true"], [aria-expanded="true"]) {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.mr-reviews-head .assistant-icon-button svg {
   width: 15px;
   height: 15px;
+  flex: none;
+}
+.mr-reviews-head .assistant-panel-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding-inline: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.mr-reviews-head .assistant-panel-status.is-busy {
+  color: var(--accent);
+}
+.mr-reviews-head .assistant-primary-nav {
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--viewer-content-bg);
+}
+.mr-reviews-head .assistant-primary-nav button {
+  font-size: 12px;
+  min-height: 26px;
+  padding-inline: 8px;
+  border: 0;
+  border-radius: 5px;
+}
+.mr-reviews-head .overflow-row.is-open .assistant-icon-button[data-overflowed] {
+  height: 28px;
+  min-height: 28px;
+  font-size: 13px;
+  color: var(--text);
+}
+.mr-reviews-head
+  .overflow-row.is-open
+  .assistant-icon-button[data-overflowed]::after {
+  font-weight: 500;
 }
 
 /* Commits: the checkout's request, a chip at the row's end. */
@@ -548,6 +604,14 @@
 .workspace-inspector.is-compact .workspace-inspector-tabs button {
   padding: 0 6px;
 }
+@container workspace-inspector (max-width: 450px) {
+  .workspace-inspector.is-compact
+    .workspace-inspector-tabs
+    button:has(.workspace-inspector-count) {
+    gap: 2px;
+    padding-inline: 3px;
+  }
+}
 
 .workspace-inspector.is-compact .workspace-inspector-view-controls {
   overflow-x: auto;
@@ -583,21 +647,10 @@
   flex: 1 1 0;
 }
 
-/* A compact row's words go to the tooltips: the counts stay, and the
-   Work board's project picker, its name shortened. */
 .workspace-inspector.is-compact
   .inspector-view-head
-  :is(
-    .diff-head-word,
-    .changes-scope-facts,
-    .changes-scope-hint,
-    .work-scope-name:not(.work-scope-trigger)
-  ) {
+  :is(.diff-head-word, .changes-scope-facts, .changes-scope-hint) {
   display: none;
-}
-
-.workspace-inspector.is-compact .inspector-view-head .work-scope-trigger {
-  max-width: 9em;
 }
 
 .workspace-inspector.is-compact
@@ -646,48 +699,58 @@
   }
 }
 
+/* Folded tab switcher on short rows and phones. */
+.workspace-inspector-views {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+}
+.workspace-inspector-views .rv-menu-button {
+  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 6px;
+  border: 1px solid var(--viewer-border);
+  border-radius: 8px;
+  background: var(--viewer-content-bg);
+  color: var(--text-strong);
+}
+.workspace-inspector-views .workspace-inspector-tab-label {
+  font-size: 12px;
+  font-weight: 600;
+}
+.workspace-inspector-views-dot {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
 /* Keep mobile styling in sync with the saved layout and URL override. */
 :where(html[data-layout="mobile"]) {
   .workspace-inspector-actions .workspace-inspector-expand-action {
     display: none;
   }
 
-  /* The views on a phone: one button, the view shown (its icon), that
-     opens the list of views; the row is the view's controls'. */
-  .workspace-inspector-views {
-    position: relative;
-    flex: none;
-    display: inline-flex;
-  }
   .workspace-inspector-views .rv-menu-button {
-    min-height: 34px;
-    display: inline-flex;
-    align-items: center;
     gap: 2px;
-    padding: 0 6px;
-    border: 1px solid var(--viewer-border);
-    border-radius: 8px;
-    background: var(--viewer-content-bg);
-    color: var(--text-strong);
+    min-height: 34px;
   }
   .workspace-inspector-views .workspace-inspector-tab-label {
     display: none;
-  }
-  .workspace-inspector-views-dot {
-    position: absolute;
-    top: 3px;
-    right: 3px;
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--accent);
   }
   /* Its one row, close to its controls: the screen is the view's. */
   .workspace-inspector.is-compact .workspace-inspector-head {
     min-height: 0;
     padding: 2px 4px;
   }
-  .workspace-inspector-view-controls .inspector-view-head :is(button, select) {
+  .workspace-inspector-view-controls
+    .inspector-view-head
+    :is(button, select):not([data-overflowed]) {
     min-height: 32px;
   }
 }
