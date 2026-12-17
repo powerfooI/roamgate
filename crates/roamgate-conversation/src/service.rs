@@ -72,6 +72,63 @@ pub type PaneTranscript =
 /// transcript of a pane's session as its lease names it; None: none found.
 pub type PaneMessages =
     Arc<dyn Fn(String) -> BoxFuture<'static, Result<Option<Vec<Value>>, String>> + Send + Sync>;
+/// The conversation of a pane's session as its whole transcript tells it
+/// (the lease's agent and session): its agent and turns; None: no
+/// transcript.
+pub type PaneConversation = Arc<
+    dyn Fn(
+            String,
+        ) -> BoxFuture<
+            'static,
+            Result<Option<(String, roamgate_agents::session_convert::Transcript)>, String>,
+        > + Send
+        + Sync,
+>;
+/// The subagents the pane's agent has in its session as its lease names
+/// it, each with its whole transcript
+/// ([`roamgate_agents::handlers::AgentSessionHandlers::read_subagents`]).
+pub type PaneSubagents = Arc<
+    dyn Fn(
+            String,
+        ) -> BoxFuture<
+            'static,
+            Result<Vec<roamgate_agents::subagent_handover::SubagentSnapshot>, String>,
+        > + Send
+        + Sync,
+>;
+/// Writes a converted session on the pane's host, new (an agent's
+/// session Roamgate made, [`roamgate_agents::session_convert`]): the
+/// agent, the environment its start sets (a profile's), the file under
+/// the agent's sessions root and its bytes; the path written.
+pub type WriteSession = Arc<
+    dyn Fn(
+            String,
+            Vec<(String, String)>,
+            String,
+            Vec<u8>,
+        ) -> BoxFuture<'static, Result<String, String>>
+        + Send
+        + Sync,
+>;
+/// An earlier session of an agent's own on the pane's host (agent,
+/// session id, working directory), for a switch back to it: its file;
+/// None: no transcript.
+pub type ReadNativeSession = Arc<
+    dyn Fn(
+            String,
+            String,
+            String,
+        ) -> BoxFuture<
+            'static,
+            Result<Option<roamgate_agents::handlers::NativeSessionFile>, String>,
+        > + Send
+        + Sync,
+>;
+/// Replaces an agent's session file on the pane's host (the path
+/// [`ReadNativeSession`] gave) with its bytes, whole and at once; the
+/// path written.
+pub type ReplaceSession =
+    Arc<dyn Fn(String, Vec<u8>) -> BoxFuture<'static, Result<String, String>> + Send + Sync>;
 /// The sessions an agent kept for a working directory on the connection's
 /// host (agent, cwd), newest first: `{agent, session_id, title, prompt,
 /// updated_at, size}` each (/resume).
@@ -130,6 +187,22 @@ pub struct ServiceOptions {
     /// Reads what a conversation said before its work session began, at
     /// its first switch to another agent.
     pub read_messages: Option<PaneMessages>,
+    /// Reads a conversation whole at a switch, to be written as the
+    /// incoming agent's own session; None: the switch tells it the
+    /// history in a message instead.
+    pub read_conversation: Option<PaneConversation>,
+    /// Writes that session on the pane's host.
+    pub write_session: Option<WriteSession>,
+    /// Reads the outgoing agent's subagents at a switch, to hand them over
+    /// (their transcripts written with `write_session`, next to the
+    /// converted session); None: a switch hands none over.
+    pub read_subagents: Option<PaneSubagents>,
+    /// Reads an agent's earlier session at a switch back to it, to be
+    /// resumed with what was said since appended; None: the switch
+    /// converts the conversation instead.
+    pub read_native_session: Option<ReadNativeSession>,
+    /// Writes that session back.
+    pub replace_session: Option<ReplaceSession>,
     /// Lists the sessions a chat's /resume picks from; None: no list.
     pub list_sessions: Option<ListSessions>,
     pub send: SendFn,
@@ -261,6 +334,11 @@ impl ServiceOptions {
             host_label: None,
             read_transcript: None,
             read_messages: None,
+            read_conversation: None,
+            write_session: None,
+            read_subagents: None,
+            read_native_session: None,
+            replace_session: None,
             list_sessions: None,
             send,
             holder_command,
@@ -635,6 +713,36 @@ impl Inner {
             event.insert("interrupted".into(), now_interrupted.unwrap_or(Value::Null));
             self.emit(pane_id, event);
         }
+    }
+
+    /// Keeps on the pane's lease the usage limit its agent's provider
+    /// stopped the last turn on (`limit_stop`, which `owned_panes` lists
+    /// for the usage limit resumer), or drops it once a turn ends without.
+    pub(crate) fn set_limit_stop(&self, pane_id: &str, stop: Option<Obj>) {
+        // Nothing kept and nothing to keep (every turn of every agent
+        // that ends well): the lease is not touched.
+        let kept = |lease: &Lease| lease.contains_key("limit_stop");
+        if self.closed() || (stop.is_none() && !self.lease(pane_id).is_some_and(|l| kept(&l))) {
+            return;
+        }
+        let _guard = self.lease_lock.lock().unwrap();
+        let Some(current) = self.lease(pane_id) else {
+            return;
+        };
+        if lease_str(&current, "phase") != Some("conversation") {
+            return;
+        }
+        let mut next = current.clone();
+        match stop {
+            Some(stop) => {
+                next.insert("limit_stop".into(), Value::Object(stop));
+            }
+            None if next.contains_key("limit_stop") => {
+                next.shift_remove("limit_stop");
+            }
+            None => return,
+        }
+        self.set_lease(next);
     }
 
     /// Tells the pane's chat (and the log) that the session's account
@@ -1114,6 +1222,15 @@ impl Inner {
         {
             let me = me.clone();
             let pane = pane.clone();
+            options.on_limit = Some(Arc::new(move |stop: Option<Obj>| {
+                if let Some(me) = me.upgrade() {
+                    me.set_limit_stop(&pane, stop);
+                }
+            }));
+        }
+        {
+            let me = me.clone();
+            let pane = pane.clone();
             options.on_process = Some(Arc::new(move |pid: Option<u32>, resumed: Option<&str>| {
                 let Some(me) = me.upgrade() else { return };
                 if me.closed() {
@@ -1161,10 +1278,13 @@ impl Inner {
             tweak(&mut options);
         }
         let session = ConversationSession::new(options);
-        self.sessions
-            .lock()
-            .unwrap()
-            .insert(pane_id.to_owned(), session.clone());
+        // Made by two callers at once (a takeover's warm-up, a message on
+        // another thread): the first one kept is the pane's only session.
+        let mut sessions = self.sessions.lock().unwrap();
+        if let Some(made) = sessions.get(pane_id) {
+            return Ok(made.clone());
+        }
+        sessions.insert(pane_id.to_owned(), session.clone());
         Ok(session)
     }
 
@@ -1266,14 +1386,18 @@ impl Inner {
     }
 
     /// Warms the process for the next turn; a failure shows on that turn.
+    /// The pane's session is made before this returns, so a message sent
+    /// right after a takeover reaches the session whose process is
+    /// starting, never one of its own that would start a second.
     pub(crate) fn warm(&self, pane_id: &str) {
         if self.closed() {
             return;
         }
         let me = self.me();
         let pane = pane_id.to_owned();
+        let session = self.session_for(pane_id);
         tokio::spawn(async move {
-            let result = match me.session_for(&pane) {
+            let result = match session {
                 Ok(session) => session.warm().await,
                 Err(error) => Err(error),
             };
@@ -1595,6 +1719,17 @@ impl Inner {
         self.warm(pane_id);
         self.emit_lease(pane_id);
         result
+    }
+
+    /// The pane's running conversation when its agent's protocol can take
+    /// its subagents' messages itself (maki's ACP task control), whether
+    /// or not this version of the agent offers it.
+    pub(crate) fn subagent_session(&self, pane_id: &str) -> Option<ConversationSession> {
+        if self.closed() || !self.owns(pane_id) {
+            return None;
+        }
+        self.session(pane_id)
+            .filter(|session| session.task_control().is_some())
     }
 
     /// Resolves whether `pane_id` belongs to an AGY session (active lease,
@@ -2520,19 +2655,35 @@ impl ConversationService {
             return Err(not_owned_reason(&lease));
         };
         let protocol = inner.driver_of(pane_id).protocol;
-        if protocol.models().is_none() {
+        let Some(model_driver) = protocol.models() else {
             return Err(format!("{} cannot switch models", protocol.display_name()));
-        }
-        let session = inner.session(pane_id);
+        };
+        // The profile's models are Claude's: an agent that names its own
+        // (maki's `provider/model`) is asked, started if need be, and
+        // offers only those, as it cannot run the profile's.
+        let lists_own = model_driver.lists_own();
+        let session = if lists_own {
+            inner.session_for(pane_id).ok()
+        } else {
+            inner.session(pane_id)
+        };
         let session_id = lease_str(&lease, "session_id").unwrap_or("").to_owned();
-        let known = session.as_ref().and_then(|session| session.model());
         let agent = match &session {
             Some(session) => session.list_models().await,
             None => None,
         };
+        let known = session.as_ref().and_then(|session| session.model());
+        let own_list = lists_own
+            || (protocol.agent() != "claude" && agent.as_ref().is_some_and(|a| !a.is_empty()));
+        if lists_own && agent.as_ref().is_none_or(Vec::is_empty) {
+            return Err(format!(
+                "{} did not list its models; try again once it has started",
+                protocol.display_name()
+            ));
+        }
         let offered = match &inner.options.models {
-            Some(models) => Some((models.offered)(session_id.clone()).await),
-            None => None,
+            Some(models) if !own_list => Some((models.offered)(session_id.clone()).await),
+            _ => None,
         };
         let last = match (
             &known,
@@ -2651,27 +2802,43 @@ impl ConversationService {
         value
     }
 
+    /// A direct message to a subagent of the pane's agent: to the
+    /// subagent of the pane's running conversation when its process takes
+    /// them itself (maki's task control), else to the AGY subagent runner
+    /// Roamgate starts for it.
     pub async fn send_task(&self, pane_id: &str, agent_id: &str, text: &str) -> Value {
         let inner = &self.inner;
         if inner.closed() {
             return json!({"ok": false, "error": "The connection is closing"});
         }
-        let launch = match inner.resolve_agy_subagent_launch(pane_id, agent_id).await {
-            Ok(Some(launch)) => launch,
-            Ok(None) => {
-                return json!({
-                    "ok": false,
-                    "error": "Direct subagent messaging is only supported for AGY sessions",
-                });
-            }
-            Err(error) => return json!({"ok": false, "error": error}),
+        let (agent, sent) = if let Some(session) = inner.subagent_session(pane_id) {
+            (
+                session.agent_name().to_owned(),
+                session.send_subagent(agent_id, text).await,
+            )
+        } else {
+            let launch = match inner.resolve_agy_subagent_launch(pane_id, agent_id).await {
+                Ok(Some(launch)) => launch,
+                Ok(None) => {
+                    return json!({
+                        "ok": false,
+                        "error": "Direct subagent messaging is only supported for AGY sessions and Maki conversations",
+                    });
+                }
+                Err(error) => return json!({"ok": false, "error": error}),
+            };
+            (
+                "AGY".to_owned(),
+                inner.agy_subagents.send(agent_id, text, launch).await,
+            )
         };
-        match inner.agy_subagents.send(agent_id, text, launch).await {
+        match sent {
             Ok(sent) => {
                 inner.log(
-                    "conversation agy subagent message dispatched",
+                    "conversation subagent message dispatched",
                     json!({
                         "pane": pane_id,
+                        "agent": agent,
                         "agent_id": agent_id,
                         "queued": sent.queued,
                         "queued_count": sent.queued_count,
@@ -2686,33 +2853,69 @@ impl ConversationService {
             }
             Err(error) => {
                 inner.log(
-                    "conversation agy subagent message failed",
-                    json!({"pane": pane_id, "agent_id": agent_id, "error": error}),
+                    "conversation subagent message failed",
+                    json!({"pane": pane_id, "agent": agent, "agent_id": agent_id, "error": error}),
                 );
                 json!({"ok": false, "error": error})
             }
         }
     }
 
-    pub fn task_state(&self, _pane_id: &str, agent_id: &str) -> Value {
-        let state = self.inner.agy_subagents.state(agent_id);
-        json!({
+    /// A subagent's live state ([`ConversationService::send_task`]'s).
+    /// A subagent the agent relays (maki's) also answers with what it
+    /// relayed of it, `entries`, its view's live part; its state is the
+    /// last the agent said, asked only when it said none.
+    pub async fn task_state(&self, pane_id: &str, agent_id: &str) -> Value {
+        let (state, entries) = match self.inner.subagent_session(pane_id) {
+            Some(session) => {
+                // Maki's answer is the state now (a message just sent
+                // waits in its inbox, which no notification says); what
+                // it relayed stands in when it cannot answer.
+                let (said, entries) = session.live_subagent(agent_id);
+                let state = match (session.subagent_state(agent_id).await, said) {
+                    (Ok(state), _) | (Err(_), Some(state)) => state,
+                    (Err(error), None) => return json!({"ok": false, "error": error}),
+                };
+                (state, entries)
+            }
+            None => (self.inner.agy_subagents.state(agent_id), Vec::new()),
+        };
+        let mut reply = json!({
             "ok": true,
             "active": state.active,
             "running": state.running,
             "queued": state.queued,
             "error": state.error,
-        })
+        });
+        if !entries.is_empty() {
+            reply["entries"] = Value::Array(entries);
+        }
+        reply
     }
 
     pub async fn stop_task(&self, pane_id: &str, task_id: &str) -> Value {
         let inner = &self.inner;
-        if !inner.closed() && inner.agy_subagents.stop(task_id) {
-            inner.log(
-                "conversation agy subagent stopped",
-                json!({"pane": pane_id, "task": task_id, "ok": true}),
-            );
-            return json!({"ok": true});
+        let stopped = if inner.closed() {
+            None
+        } else if inner.agy_subagents.stop(task_id) {
+            Some(("AGY".to_owned(), Ok(())))
+        } else if let Some(session) = inner.subagent_session(pane_id) {
+            let agent = session.agent_name().to_owned();
+            Some((agent, session.stop_subagent(task_id).await))
+        } else {
+            None
+        };
+        if let Some((agent, result)) = stopped {
+            let mut fields =
+                json!({"pane": pane_id, "agent": agent, "task": task_id, "ok": result.is_ok()});
+            if let Err(reason) = &result {
+                fields["reason"] = json!(reason);
+            }
+            inner.log("conversation subagent stopped", fields);
+            return match result {
+                Ok(()) => json!({"ok": true}),
+                Err(reason) => fail(reason),
+            };
         }
         let session = inner.session(pane_id);
         let Some(session) = session.filter(|_| !inner.closed() && inner.owns(pane_id)) else {
@@ -3033,6 +3236,7 @@ impl ConversationService {
                     "agent": inner.options.drivers.of(lease_str(lease, "agent")).terminal.herdr_agent(),
                     "agent_status": agent_status,
                     "holder_gone": recover::holder_gone_lease(lease),
+                    "limit_stop": lease.get("limit_stop").filter(|stop| stop.is_object()),
                 }))
             })
             .collect()

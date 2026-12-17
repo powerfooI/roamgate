@@ -958,10 +958,10 @@ fn claude_start(env: &Env, transport: &dyn Transport, stdin: Stdin) -> Outcome {
 
 /// `roamgate-review ARGS`, as the process: prints, and gives the code.
 pub fn main(args: &[String]) -> i32 {
-    // Not in the Python client's commands: AGY's MCP server and Stop hook
+    // Not in the Python client's commands: the MCP server and AGY's Stop hook
     // run only where this binary is.
     match args.first().map(String::as_str) {
-        Some("mcp") => return crate::mcp::main(),
+        Some("mcp") => return crate::mcp::main(&args[1..]),
         Some("agy-hook") => return crate::agy_hook::main(&args[1..]),
         _ => {}
     }

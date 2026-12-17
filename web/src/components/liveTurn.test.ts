@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentChatEvent } from "../../../shared/agentChat";
 import type { HistoryEntry } from "./agentHistory";
-import { groupHistoryChatItems } from "./agentHistoryView";
+import { groupHistoryChatItems, pairToolSteps } from "./agentHistoryView";
 import {
   applyLiveEvent,
   EMPTY_LIVE_TURN,
@@ -45,6 +45,54 @@ describe("the live turn", () => {
     const ended = { ...turn, endedAt: 1000 };
     expect(
       reconcileLiveTurn(ended, [], 1000 + LIVE_ITEM_GRACE_MS + 1).items,
+    ).toHaveLength(0);
+  });
+
+  test("a failed turn's notice is an error entry that stays until a later turn shows", () => {
+    const text = "Codex usage limit reached (via proxy) with gpt-6.1-sol";
+    const turn = play([
+      { type: "notice", kind: "usage_limit", text },
+      {
+        type: "notice",
+        kind: "turn_failed",
+        text: "Maki ended the turn without answering",
+      },
+      {
+        type: "result",
+        subtype: "error",
+        is_error: true,
+        interrupted: false,
+        text: "",
+      },
+    ]);
+    expect(liveTurnEntries(turn)).toEqual([
+      expect.objectContaining({ role: "assistant", kind: "error", text }),
+      expect.objectContaining({
+        role: "assistant",
+        kind: "error",
+        text: "Maki ended the turn without answering",
+      }),
+    ]);
+    // Past the grace: still there, no transcript having a later turn.
+    expect(
+      reconcileLiveTurn(turn, [], 1000 + LIVE_ITEM_GRACE_MS + 1).items,
+    ).toHaveLength(2);
+    // A later turn the transcript shows: gone.
+    const later = play(
+      [
+        { type: "block_start", message_id: "m2", index: 0, block: "text" },
+        { type: "delta", message_id: "m2", index: 0, text: "Back." },
+      ],
+      turn,
+      5000,
+    );
+    const shown = [
+      entry({ id: "m2", text: "Back.", message_id: "m2", block_index: 0 }),
+    ];
+    expect(
+      reconcileLiveTurn(later, shown, 6000).items.filter(
+        (item) => item.kind === "notice",
+      ),
     ).toHaveLength(0);
   });
 
@@ -119,6 +167,32 @@ describe("the live turn", () => {
         text: "ok",
       }),
     ]);
+  });
+
+  test("a result after the reviewer's notice still names its call's tool", () => {
+    const turn = play([
+      {
+        type: "tool_use",
+        tool_use_id: "c1",
+        name: "bash",
+        input: { command: "ssh mac true" },
+        message_id: "maki-msg-1",
+        index: 0,
+      },
+      { type: "notice", kind: "reviewer", text: "Auto-approved by reviewer" },
+      { type: "tool_result", tool_use_id: "c1", is_error: false, text: "ok" },
+    ]);
+    const entries = liveTurnEntries(turn);
+    const result = entries[entries.length - 1]!;
+    expect(result).toEqual(
+      expect.objectContaining({
+        kind: "tool_result",
+        tool_name: "bash",
+        source_call_id: "c1",
+      }),
+    );
+    // Grouped apart from its call, the result alone reads as bash.
+    expect(pairToolSteps([result]).map((step) => step.name)).toEqual(["bash"]);
   });
 
   test("the replayed user message shows, once", () => {

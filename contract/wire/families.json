@@ -127,7 +127,7 @@
       ]
     },
     "review": {
-      "rpc": ["review.", "claude_mod.", "agy_plugin."],
+      "rpc": ["review.", "claude_mod.", "agy_plugin.", "maki_integration."],
       "http": ["/api/review/image"],
       "files": ["data:reviews", "data:claude-mod-inbox.json"]
     },

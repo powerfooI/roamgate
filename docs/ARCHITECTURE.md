@@ -980,6 +980,7 @@ session, and how to read its records:
 | codex                   | `${CODEX_HOME:-~/.codex}/sessions/YYYY/MM/DD/rollout-*-<uuid>.jsonl`    | yes                                                                                           | not restored                         |
 | pi                      | `${PI_CODING_AGENT_DIR:-~/.pi/agent}/sessions/--<cwd>--/*.jsonl`        | yes                                                                                           | restore, then `pi --session <id>`    |
 | grok, muse, antigravity | their session directories                                               | archived raw only (stubs); sqlite files are snapshotted with `VACUUM INTO`, never copied live | no                                   |
+| maki                    | `${XDG_STATE_HOME:-~/.local/state}/maki/sessions/<id>.jsonl`            | archived raw only (stub); maki rewrites a session whole when it compacts                      | no                                   |
 
 Only agents listed in `archive.agents` are archived (default claude, codex,
 pi); unknown directories are never guessed. Retention: Claude Code deletes
@@ -1312,6 +1313,95 @@ two things AGY takes: MCP servers and plugins.
   and adds `mcp(roamgate/*)` to `permissions.allow` of AGY's
   `settings.json` with the trusted folders' compare-and-swap write.
   `agy_plugin.uninstall` undoes both. This machine only.
+
+## maki sessions
+
+maki keeps each session in one JSONL file,
+`${XDG_STATE_HOME:-~/.local/state}/maki/sessions/<id>.jsonl` (`~/.maki` on
+Windows), read by `roamgate-agents`' `maki` module. Its records are
+`{"t": ...}`: a `header` first (`id`, `model` as `provider/model`, `cwd`,
+`created_at` in seconds), `msg` (one message in Anthropic's shape, without
+an id or a time: the trajectory gives them the header's time, a
+millisecond apart), `out` (a tool call's display output), `sub_msg` (a
+subagent's messages) and `meta`, written again after every append, whose
+last one is the session's title, running token usage and mode. A server's
+tool, `server__tool` in maki, reads as `mcp__server__tool`, as the other
+agents name it. maki appends, but rewrites a session whole when it
+compacts, so its history is answered whole on a change, as AGY's.
+
+maki writes some messages into the user's role that the user never
+typed: `kind: context_update` (its model changed: a `context` notice,
+"Model: provider/model"), `kind: observation` with `settles: {task,
+end}` (a background task ended: a `task` notice, its result a tap away),
+and receipts or empty nudges (left out). A `task` call (alone or in a
+`batch`) is an `agent` task (`maki::parse_maki_session_tasks`): its
+`agentId` is the `sub_msg` stream maki records for it (the meta's
+`subagents` name it, by call id or, in 0.4, by title), and its own chat
+(`agent_task.get`) reads that stream from the parent's file, addressed
+as `<session>.jsonl#<id>`; a subagent `maki acp` ran records none, and
+its chat is then its prompt and result.
+
+Herdr recognises a maki pane from its screen (its status bar's spinner and
+mode label) and reports no session for it. A running maki holds its live
+session open (the TUI its log, `maki acp` 0.7 its `sessions/locks/<id>`;
+0.7 locks a new session before it has a log, and such a lock is passed
+over), so the resolver first asks Herdr for the pane's processes and reads their
+open files (`/proc/<pid>/fd`, else `lsof`; the same reading conversation
+mode's handover uses): two maki panes of one directory, or a resumed
+session, read as their own. A maki that has no message yet holds none: the
+resolver then takes the directory's session, the newer of the one
+`sessions/cwd_latest.json` names and the newest whose header names the
+directory (`source: maki-local` either way). Only on this machine: a
+remote maki pane says it is not supported yet.
+
+## Codex subagents
+
+A Codex subagent is a thread of its own, with its own rollout under the
+same sessions (its `session_meta` names its `parent_thread_id` and its
+`agent_path`, `/root/<task name>`). Its parent records it two ways,
+by Codex's multi-agent version, both read as `agent` tasks
+(`roamgate-agents`' `codex_tasks`): the collaboration tools write
+`SubAgentActivity` items (`started` with the call's id, the thread and
+the path; `completed` and the other ends) and the subagent's final
+answer as an `agent_message` from its path; the first multi-agent tools
+a `spawn_agent` call whose output is `{agent_id, nickname}` and
+`wait_agent` / `close_agent` outputs with each agent's status. The
+task's `agentId` is the thread's id: `agent_task.get` finds its rollout by
+id and pages it as its chat, leaving out the parent's history Codex forks
+into it (from its second `session_meta` through the `spawn_agent` call)
+and reading its task (an `agent_message` `NEW_TASK`, its prompt
+encrypted) as the user's message. In conversation mode the app server
+streams a subagent's own turns and items on the same connection, under
+its thread's id: the codec keeps them out of the parent's chat, the
+spawn a `spawn_agent` row its end answers.
+
+## maki integration
+
+maki takes MCP servers too, from its own configuration, and no plugin
+folder, so the same server reaches it through four entries Roamgate writes
+in maki's configuration directory (`$XDG_CONFIG_HOME/maki`, else
+`~/.config/maki`; `roamgate-agent-client`'s `maki_integration` module).
+
+- `roamgate-review mcp --agent maki` is the server above for maki: its
+  requests carry `via: maki-mcp` (the agent socket names them `Maki`), and
+  its instructions map the delivered names `mcp__roamgate__<name>` to
+  maki's own `roamgate__<name>`. The MCP client agents, their `via`, name
+  and tool prefix are one table (`roamgate_base::assets::MCP_CLIENTS`).
+  The session it runs for is `ROAMGATE_AGENT_SESSION` (else AGY's older
+  `ROAMGATE_AGY_SESSION`).
+- `maki_integration.install` adds `[mcp.roamgate]` to `mcp.toml` (that
+  command, `ROAMGATE_MCP_RULES=1`, `always_load = true` so the tools are
+  loaded without maki's tool search), `default = "allow"` under
+  `[mcp.roamgate]` in `permissions.toml`, the review skill as
+  `skills/roamgate-review/SKILL.md`, and the mod's rules as a block of
+  `AGENTS.md` between `<!-- roamgate: begin ... -->` and `<!-- roamgate:
+  end -->` (maki 0.4 reads no MCP server's instructions). Each file is
+  edited in place with `toml_edit` or as text, every other entry kept,
+  and written with the trusted folders' compare-and-swap.
+  `maki_integration.uninstall` takes out only those. This machine only.
+- Conversation mode passes the server in ACP's `session/new` for maki
+  too, unless `mcp.toml` already has it.
+- maki has no hook that keeps a turn going, so it gets no Stop reminder.
 
 ## Ranger
 
@@ -3215,7 +3305,16 @@ starts.
 picker rows: aliases, the default, a gateway's custom slots, with the model
 id each stands for) briefly, and adds the models the session's profile
 offers that no row covers (`profileModels`: a gateway's `/v1/models`, else
-Claude's aliases); nothing is started for it. `agent_chat.model` (and a
+Claude's aliases); nothing is started for it. An agent that names its own
+models (maki's `provider/model` configuration option) is started to be
+asked, and offers only its own: the profile's are never offered to it, as
+it cannot run them, and a list it does not give is an error the picker
+shows. An ACP agent knows no session until its `session/new` or
+`session/load` is answered (a long session takes a while to load), so a
+control request asked before (a model's switch or list, a subagent's
+message) waits in the codec and goes once the session is open; an ACP
+refusal says its `data` too (maki's "Invalid params: model must be in
+'provider/model' format"). `agent_chat.model` (and a
 `/model <name>` sent as a message) starts the child if none runs and sends
 `set_model`, which applies from the next turn and answers the model id it
 runs then, or Claude Code's refusal. A switch writes nothing to the
@@ -3323,7 +3422,36 @@ Conversation mode's core (`crates/roamgate-conversation`: session, service,
 handover, holder, continuity) is the same for every agent; it reaches the
 agent only through its drivers: Claude Code's in
 `crates/roamgate-claude/src/conversation`, the Antigravity CLI's (`agy`) in
-`crates/roamgate-agy`; the server composes them, Claude's first. The
+`crates/roamgate-agy`, maki's in `crates/roamgate-maki`, Codex's in
+`crates/roamgate-codex`; the server composes them, Claude's first. Codex
+speaks its own app server protocol (`codex app-server`, JSON-RPC on
+stdio, its v2 API): `initialize`, then `thread/resume` of the pane's
+thread (else `thread/start`, which names a new one), a `turn/start` per
+message (`turn/steer` while a turn runs, `turn/interrupt` for Stop),
+items streamed (`item/started`, deltas, `item/completed`: agent messages
+as text blocks, commands as `Bash`, file changes as `apply_patch` with the
+patch Codex's own tool reads, MCP calls as `mcp__<server>__<tool>`, the
+turn's plan as `update_plan`), approvals and questions as requests to the
+client (`item/commandExecution/requestApproval`,
+`item/fileChange/requestApproval`, `item/permissions/requestApproval`,
+`item/tool/requestUserInput`; "always" is Codex's own: the execpolicy
+amendment it proposes, else acceptance for the session), and the turn's
+last message as its result. The app server takes a turn's model, effort,
+approval policy and sandbox with the `turn/start` that runs it, so
+`/model`, `/effort` and `/mode` keep their change for the next turn,
+answered by `model/list` (which tells whether the model or effort
+exists); `/compact` is `thread/compact/start`. The TUI's kept flags
+(`-m`, `-s`, `-a`, `-c`, `--enable`, `--search`...) become the app
+server's `-c` overrides; Roamgate's tools reach Codex as a configuration
+override of its thread (`mcp_servers.roamgate`), its config.toml
+untouched. AGY and maki speak ACP (`agy acp --stdio`,
+`maki acp`) through one codec (`roamgate_conversation::acp`) and an
+`AcpFlavor` each: AGY switches models with `session/set_model` and has a
+reviewed `auto` mode; maki lists and switches them through its `model`
+configuration option (`session/set_config_option`) and says a tool call's
+input in the `tool_call_update`s after it, so the chat is told the tool
+again with it and maki's permission request (which names the call by id)
+shows that tool and input. The
 protocol driver says what the holder runs (`startCommand`), turns each line
 of the process into normalized events and encodes messages, interrupts,
 prompt answers and the agent's own requests (`createCodec`, its state saved
@@ -3335,13 +3463,27 @@ opened conversation back as session updates, before its answer to
 and reads a dropped message back (`parseWrittenMessage`), names a new
 native session (a session id Roamgate picks, or `new` until the agent names
 it), may rewind, and may answer slash commands itself (AGY's /usage,
-/context, /mode). The terminal driver recognizes the TUI, keeps its flags,
+/context, /mode; maki's /mode; Codex's /mode, /effort, /compact). The terminal driver recognizes the TUI, keeps its flags,
 reads its screen before an exit (`readiness`, the exit dialog, background
 work), exits it and resumes it (`resumeArgv`: `claude --resume`, `agy
---conversation`), and probes the host for the headless process and for
-other interactive writers (`agy acp`'s command line names no session: the
-holder, which ends its child before it becomes the TUI, keeps AGY to one
-writer). A lease without `agent` is Claude's. `agent_chat` state carries
+--conversation`, `maki -s`, `codex resume`), and probes the host for the headless process and for
+other interactive writers (`agy acp`'s, `maki acp`'s and `codex
+app-server`'s command lines name
+no session: the holder, which ends its child before it becomes the TUI,
+keeps them to one writer). Where Herdr names no session for a
+TUI (maki, which Herdr recognizes from its screen), the terminal driver's
+`session_probe` reads it on the pane's host: a running maki holds its live
+session's file open (the TUI `<state>/maki/sessions/<id>.jsonl` once the
+session has a message, `maki acp` `<state>/maki/sessions/locks/<id>`), so
+its process's open files (`/proc/<pid>/fd`, else `lsof -p`) name it. A
+Codex TUI resumed with `codex resume` runs Codex's SessionStart hook (what
+tells Herdr its session) only at its first message, so until then the
+rollout it holds open (the first it opened: its subagents' come after)
+names its session the same way. A TUI Herdr sees blocked on a prompt
+of its own that answering changes nothing (`dismissable_prompt`: Codex's
+"Update available", skipped with Esc for this time only) is answered
+before the exit, and the takeover goes on once its prompt box is back;
+still blocked, it is refused saying what to answer there. A lease without `agent` is Claude's. `agent_chat` state carries
 the lease's `agent` and its `capabilities` (steer, questions, "always",
 rewind, prompt suggestions, `!` lines, background tasks, images inline or
 by path, slash commands); the browser gates conversation mode on
@@ -3375,18 +3517,66 @@ writer at a time, each step saved before the next (the lease says it in
 outgoing agent's turn is interrupted, its queue kept, its process stopped
 (`quiescing`); its native session is marked as having seen every event, or
 as not to be resumed when its turn would not end, and the `!` lines'
-state is recorded (`checkpointed`); the lease names the incoming agent and a
-native session, the switch event is recorded, and the incoming agent's
-first message is a `<roamgate-continuation>` block (a one-line notice in
-the chat) with the first request, the `!` lines, what was cut off and the
-events its native session has not seen: all of them for a new one, those
-since it last ran for its earlier session, resumed; the earlier messages
-come first unless that session is the one they were read from. Within its
-budget (32,000 characters), the latest events go in whole (half of it
-when there are earlier messages too), then the latest earlier messages in
-full, the user's requests before them one line each, and the count left
-out with the native session that holds them; the switch logs what it
-carried (`bytes`, `prior_messages`, `prior_condensed`)
+state is recorded (`checkpointed`). The outgoing agent's whole transcript
+is read, as its ATIF trajectory (user and assistant messages, tool calls
+with their results, a Claude user message's images; no thinking, which is
+signed for its model), and made fit for any agent
+(`roamgate_agents::session_convert`: it starts with the user and ends with
+the assistant, roles alternate, every call has a result, ids and tool
+names are what every API takes); nothing of its content is cut, and no
+turn is left out for a model's window: each agent compacts what its window
+cannot hold, from the usage the written session records (Claude's answers'
+`usage`, a Codex `token_count` after the conversation; AGY and maki size
+it from the messages themselves).
+
+When the incoming agent already ran this conversation (its latest native
+session that can be resumed), that session is reopened: read from its file
+on the pane's host (an AGY database with a write-ahead log not yet in it
+is not), it gets what was said since it was left appended in its own
+format after its last message (Claude's records chained on its last one,
+maki's messages before its closing lines, AGY's steps after its last,
+Codex's items and a new `token_count`), from the outgoing transcript's note
+that opened the next agent's session on: each switch's first message is a
+`<roamgate-continuation from="<agent>">` note carried into every later
+session, so it is the note as many from the end as switches happened
+since the agent left, or an earlier one from that agent. The file is
+replaced whole at once (written beside it, then moved over it), and the
+agent resumes it; its first message is a note saying the conversation
+comes back from the outgoing agent, with the `!` lines and what a switch
+cut off, and the switch logs `reopened`, `path`, `held` and `appended`.
+The earlier session is not reopened, and the conversation converted
+instead, when it is gone or cannot be read, when it holds less than 90%
+of the messages the conversation had when it was left (a lossy conversion
+made it), when the transcript does not reach back to where it was left,
+or when the write fails; a switch asked for a fresh session never reopens
+one.
+
+Otherwise the conversation is written on the pane's host as a new session
+of the incoming agent's own, under its start's profile's directories,
+never over a file: Claude's JSONL (`--resume`), maki's JSONL and AGY's
+SQLite database (`session/load`), and Codex's rollout, ready for its
+driver. Past 256 MiB (what Roamgate writes at once) its oldest exchanges
+are left out and written whole as Markdown beside it
+(`<session file>.earlier.md`). The lease names the incoming agent and that
+session, the switch event is recorded, and the incoming agent's first
+message is a short `<roamgate-continuation>` block (a one-line notice in
+the chat): where the history comes from, the `!` lines, what a switch cut
+off, and the user's requests of the exchanges left out with the file and
+the session that hold them; the switch logs what it wrote (`converted`,
+`path`, `turns`, `left_out`). Should the agent open another session than
+the reopened or written one (it could not load it), the history follows
+as the message below. Without a writer for
+the agent or a transcript, or when the read or the write fails, the first
+message carries the history itself: the first request, the `!` lines,
+what was cut off and the events its native session has not seen: all of
+them for a new one, those since it last ran for its earlier session,
+resumed; the earlier messages come first unless that session is the one
+they were read from. Within its budget (32,000 characters), the latest
+events go in whole (half of it when there are earlier messages too), then
+the latest earlier messages in full, the user's requests before them one
+line each, and the count left out with the native session that holds
+them; the switch logs what it carried (`bytes`, `prior_messages`,
+`prior_condensed`)
 (`starting_replacement`); then the messages sent meanwhile follow, once,
 and browsers get `backend_switched` with the new agent's capabilities. The
 lease keeps each agent's terminal flags apart (`agent_terminal_args`). The
@@ -3396,7 +3586,40 @@ its own sessions (AGY's new one), which the state says once it has. A
 switch that fails before the incoming agent started gives the conversation
 back to the outgoing one. A restart mid-switch, before any process starts,
 gives it to the agent the lease names: undone before the lease moved,
-finished after (that agent is given the history again, first). With
+finished after (that agent is given the history again, first).
+
+A switch hands the outgoing agent's subagents over. Before the agent is
+stopped (stopping it ends them), its subagents are read as the subagent
+view reads them (`AgentSessionHandlers::read_subagents`: the session's
+agent and teammate tasks, Claude's subagent files, Codex's subagent
+threads, AGY's subtrajectories, maki's task streams, each with its own
+transcript's ATIF trajectory), and read again once it stopped for the
+steps they took meanwhile (the state stays the one before the stop unless
+a subagent finished). Each one's whole transcript (every step: messages,
+reasoning, tool calls' arguments and results in full) and an index are
+written as Markdown files on the pane's host, next to the converted
+session: `<incoming agent's sessions root>/roamgate-handover/<work
+session>/<switch>/NN-<title>-<subagent id>.md` and `index.md`, created new.
+The checkpoint keeps them (`checkpoint.subagents`), and the incoming
+agent's first message, converted or not, has a subagents section: each
+subagent, its state (finished, running, failed), its prompt, its final
+report or its last steps and the files it touched, and its transcript
+file, within 16,000 characters (the index has the rest). When some were
+still running, Roamgate sends the incoming agent a second
+`<roamgate-continuation>` turn right after the first: relaunch each one
+now with its own subagent mechanism (Claude's Agent tool, Codex's
+`spawn_agent`, maki's task tool, AGY's `invoke_subagent`), all together
+as before, each given its original prompt, an instruction to continue
+from where it stopped, its last steps, the files it touched and its
+transcript file; an agent with none does that work itself. A running
+subagent's call is then recorded as a `subagent_relaunched` event instead
+of an uncertain action (as an uncertain action when the turn could not be
+sent). A restart that finishes a cut-short switch sends that turn again
+unless it was recorded. This holds for every direction and reason
+(manual, `usage_limit` fallback, takeover), and nothing is sent without
+subagents.
+
+With
 `conversation.fallback_agent` set, a conversation the limit resumer pauses
 on a usage limit is switched to that agent and its pause skipped.
 
@@ -3456,7 +3679,33 @@ once the session is ready, before any prompt, when the mode differs from
 `currentModeId` and `availableModes` offers it (its answer is the codec's
 own; a refusal leaves the mode the session started in).
 
-In a reviewed mode (`DriverCodec::reviewed_mode`: AGY's `auto`), each
+maki has no automatic mode of its own (its `--yolo` allows everything
+unasked, `maki acp` offers `build` and `plan`), so its flavor adds one of
+Roamgate's (`AcpFlavor::LOCAL_MODES`): `auto`, maki's `build` mode with
+what it asks reviewed. A maki session starts in `auto` unless its TUI ran
+with `--yolo` (maki then asks nothing itself); `session/set_mode` carries
+the agent's mode a Roamgate mode runs in, and none is sent when maki is
+in it already. `/mode build|auto|plan` in a maki chat switches (Roamgate
+answers it, as AGY's `/mode`; the same `acp::mode_command`), and the chat
+offers `/mode` and `/model` only, refusing maki's TUI commands. In a maki
+TUI, maki's own prompts ask: `/yolo` there is maki's.
+
+Codex's modes are Roamgate's, each an approval policy and a sandbox:
+`read-only`, `default` (the workspace sandbox, every escalation asked),
+`auto` (the same, what Codex still asks reviewed) and `full-access` (no
+sandbox, nothing asked). A Codex session starts in `auto` unless its TUI
+chose its sandbox (`-s read-only`, `-s danger-full-access`,
+`--dangerously-bypass-approvals-and-sandbox`: that mode) or its approvals
+(`-a untrusted`, `-a never`: no mode, its flags kept); `thread/start` and
+`thread/resume` carry the mode's `approvalPolicy` and `sandbox`, and a
+`/mode` the next `turn/start`'s `approvalPolicy` and `sandboxPolicy`; in
+each mode `approvalsReviewer` is `user`, so what Codex asks comes to
+Roamgate (its reviewer in `auto`, the user otherwise), never to Codex's
+own reviewer a config.toml may set (`approvals_reviewer = "auto_review"`). A
+command Codex parses as reads only (`commandActions` all `read`,
+`listFiles` or `search`) is a read-only request.
+
+In a reviewed mode (`DriverCodec::reviewed_mode`: AGY's, maki's and Codex's `auto`), each
 permission request the agent still sends is reviewed as Claude Code's auto
 mode does (crates/roamgate-conversation `reviewer`). The agent's own deny
 rules apply first (it never asks for what they refuse). A read-only request
@@ -3475,12 +3724,14 @@ blocks only) and the output `<block>yes|no</block><category>...</category>
 Its prompt is the stripped transcript: the user's messages and the agent's
 tool calls (one `{"<tool>": <input>}` JSON line each, the last 40), never the
 agent's words nor tool output, then the action. Stage 1 runs without thinking
-(`MAX_THINKING_TOKENS=0`, 64 output tokens) and errs toward blocking: only a
-plain `<block>no</block>` lets the action run. Otherwise stage 2 (the same
-prompt with another final instruction, with thinking) decides: no runs it
-(with its reason), yes blocks it. It fails closed: an error, an answer that
-does not read, or no answer in 60 s (stage 1) or 120 s (stage 2) asks the
-user. An approval is reused for the same tool and input within the session.
+(`MAX_THINKING_TOKENS=0`, 512 output tokens: its answer's first `<block>`
+tag is read, a blocking answer often adds the output format's category and
+reason) and errs toward blocking: only a plain `<block>no</block>` lets the
+action run. Otherwise (a block, an answer that does not read, or an error,
+such as Claude Code's answer-past-the-cap error) stage 2 (the same prompt
+with another final instruction, with thinking) decides: no runs it (with its
+reason), yes blocks it. It fails closed: no answer from stage 1 in 60 s, or
+stage 2's error, unreadable answer or no answer in 120 s, asks the user. An approval is reused for the same tool and input within the session.
 Each decision is an `agent_chat.notice` of kind `reviewer` (the chat's live
 line "Auto-approved by reviewer[: reason]", "Reviewer blocked it (category),
 so you are asked: reason" or "Reviewer could not decide (why), so you are
@@ -4081,6 +4332,14 @@ needs-attention to blocked. The bridge relays these to Web Push and browsers
 (`roamgate.task_notification`) and advertises `herdr_task_notifications` so pages
 skip their own tracking. Servers without endpoint support fall back to the
 `status` tracker, which watches agent transitions (initial state is silent).
+A blocked agent in a pane conversation mode holds is not relayed, from either
+source: its permission prompt or question has its own notification once the
+user is asked. Herdr never says a held Claude needs attention (it sees its own
+idle claude there, over Roamgate's reports); this gives every other agent (AGY,
+maki) the same single notification. Conversation mode reports a session
+blocked only once the user is asked: while the permission reviewer or a
+session rule judges a request, it stays working, as Claude Code's own auto
+mode classifier keeps Claude working.
 
 Web Push stores private VAPID keys and subscriptions, sends to an allowlist of
 push providers with a 10-second deadline, 4 concurrent requests, and a

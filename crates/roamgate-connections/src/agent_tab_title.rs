@@ -199,6 +199,14 @@ impl AgentTabTitleReader {
             .get("agent_session")
             .filter(|session| session.is_object());
         let mut title: Option<String> = None;
+        // Herdr tells no maki session: its directory's, as the summary
+        // reads it, with the title maki gave it.
+        if session.is_none() && agent == "maki" {
+            let summary = (options.read_summary)(json!({"pane_id": pane_id}))
+                .await
+                .unwrap_or(Value::Null);
+            title = clean_title(summary.get("title"));
+        }
         if let Some(session) = session {
             let session_agent = session.get("agent");
             let same_agent = match session_agent {

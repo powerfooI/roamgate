@@ -39,11 +39,13 @@ export type AgentChatPhase =
  * The agents conversation mode drives (Herdr's agent names): each has a
  * driver on the server, a headless protocol and its terminal side.
  */
-export type ConversationAgent = "claude" | "agy";
+export type ConversationAgent = "claude" | "agy" | "maki" | "codex";
 
 export const CONVERSATION_AGENTS: readonly ConversationAgent[] = [
   "claude",
   "agy",
+  "maki",
+  "codex",
 ];
 
 /** Whether conversation mode can drive this pane's agent. */
@@ -56,11 +58,29 @@ export function isConversationAgent(
   );
 }
 
-/** An agent's name in what the user reads ("Claude", "AGY"). */
+/** How the agents Herdr names are written for the user. */
+const AGENT_DISPLAY_NAMES: Record<string, string> = {
+  claude: "Claude",
+  agy: "AGY",
+  maki: "Maki",
+  codex: "Codex",
+  pi: "Pi",
+  omp: "OMP",
+  kimi: "Kimi",
+  grok: "Grok",
+  muse: "Muse",
+  opencode: "OpenCode",
+  gemini: "Gemini",
+  cursor: "Cursor",
+  copilot: "Copilot",
+};
+
+/** An agent's name in what the user reads ("Claude", "AGY", "Maki"). */
 export function agentDisplayName(agent: string | null | undefined): string {
-  if (agent === "agy") return "AGY";
-  if (agent === "claude" || !agent) return "Claude";
-  return agent;
+  if (!agent) return "Claude";
+  const known = AGENT_DISPLAY_NAMES[agent.toLowerCase()];
+  if (known) return known;
+  return agent.charAt(0).toUpperCase() + agent.slice(1);
 }
 
 /**
@@ -169,7 +189,7 @@ export type AgentChatCapabilities = {
   /** Images go inline ("base64") or as the uploaded file's host path. */
   images: "base64" | "path";
   /** Which slash command palette the composer offers. */
-  slashCommands: "claude" | "agy" | null;
+  slashCommands: "claude" | "agy" | "maki" | "codex" | null;
   /** The running agent's model is listed and switched (/model). */
   models: boolean;
   /** The running agent's MCP servers are listed and acted on (/mcp). */
@@ -835,6 +855,13 @@ export type AgentChatEvent =
         | "permission_denied"
         | "process_exited"
         | "error"
+        /**
+         * The agent's provider stopped the turn at its subscription's usage
+         * limit ("Codex usage limit reached (via proxy)...").
+         */
+        | "usage_limit"
+        /** The agent's provider failed the turn, or it ended without a word. */
+        | "turn_failed"
         /** The account chain moved the session ("Continued on <account>"). */
         | "account"
         /**

@@ -40,6 +40,7 @@ if (process.env.ROAMGATE_SUBAGENT_VIEW_DOM_TEST !== "1") {
       DOMParser: browser.DOMParser,
       NodeFilter: browser.NodeFilter,
       ResizeObserver: browser.ResizeObserver,
+      MutationObserver: browser.MutationObserver,
       localStorage: browser.localStorage,
       sessionStorage: browser.sessionStorage,
       requestAnimationFrame: (callback: () => void) => setTimeout(callback, 0),
@@ -89,7 +90,7 @@ if (process.env.ROAMGATE_SUBAGENT_VIEW_DOM_TEST !== "1") {
         sent_at: "2026-12-05T00:00:05Z",
       },
     ];
-    const taskStateReply: Record<string, unknown> = {
+    let taskStateReply: Record<string, unknown> = {
       ok: true,
       active: true,
       running: true,
@@ -277,6 +278,15 @@ if (process.env.ROAMGATE_SUBAGENT_VIEW_DOM_TEST !== "1") {
                 onToggleSplit={() => splits.push(splits.length)}
               />
             )}
+            {!mobile ? (
+              <span
+                className="test-gives-way"
+                data-gives-way=""
+                style={{ minWidth: 43 }}
+              >
+                model
+              </span>
+            ) : null}
             <span className="test-actions">actions</span>
             {anchor && mobile ? (
               <SubagentSheet
@@ -327,6 +337,11 @@ if (process.env.ROAMGATE_SUBAGENT_VIEW_DOM_TEST !== "1") {
         if (this.dataset.probeSegment) return 150;
         if (this.dataset.probe) return probeWidths[this.dataset.probe] ?? 0;
         if (this.classList.contains("test-actions")) return 100;
+        // A pressure-sensitive model chip: the apparent width depends on
+        // whether tabs were drawn. Its fixed minimum, not this width, must
+        // determine whether the tabs fit.
+        if (this.classList.contains("test-gives-way"))
+          return container.querySelector(".subagent-tabs-list") ? 90 : 25;
         return 0;
       },
     });
@@ -504,6 +519,24 @@ if (process.env.ROAMGATE_SUBAGENT_VIEW_DOM_TEST !== "1") {
     });
     expect(selections[selections.length - 1]).toBe(null);
     expect(countButton()).not.toBeNull();
+
+    // At the boundary, the model's measured width jumps when tabs appear.
+    // Repeated resize and observer passes must not alternate layouts.
+    let headerRelayouts = 0;
+    const headerObserver = new MutationObserver(() => {
+      headerRelayouts++;
+    });
+    headerObserver.observe(container.querySelector(".test-header")!, {
+      childList: true,
+      subtree: true,
+    });
+    await resizeTo(565);
+    for (let pass = 0; pass < 5; pass++) {
+      await resizeTo(565);
+      expect(container.querySelector(".subagent-tabs-list")).toBeNull();
+    }
+    headerObserver.disconnect();
+    expect(headerRelayouts).toBeLessThanOrEqual(1);
 
     // With room for two: the parent and two tabs inline, the rest behind +2.
     const tabs = () =>
@@ -1009,11 +1042,144 @@ if (process.env.ROAMGATE_SUBAGENT_VIEW_DOM_TEST !== "1") {
 
     expect(container.textContent).toContain("Claude subagent findings here.");
     expect(container.textContent).toContain(
-      "Read-only subagent view (direct messaging is available for AGY subagents)",
+      "Read-only subagent view (this agent's subagents cannot take direct messages)",
     );
     expect(container.querySelector("textarea")).toBeNull();
     expect(calls.some((call) => call.method === "agent_chat.task.state")).toBe(
       false,
+    );
+
+    // 4. SubagentChatView (Maki with task control): its state answers, so
+    // the composer sends and stops through the same RPCs.
+    calls.length = 0;
+    taskStateReply = {
+      ok: true,
+      active: true,
+      running: true,
+      queued: 0,
+      error: null,
+      // Relayed while it runs: shown, unless its transcript has it already.
+      entries: [
+        {
+          id: "live-sub:call_1:1",
+          role: "assistant",
+          kind: "message",
+          text: "Relayed: listing hidden files",
+          sent_at: "2026-12-05T00:06:00Z",
+        },
+        {
+          id: "live-sub:call_1:2",
+          role: "assistant",
+          kind: "message",
+          text: "Claude subagent findings here.",
+          sent_at: "2026-12-05T00:06:01Z",
+        },
+      ],
+    };
+    sendReply = { ok: true, queued: false, running: true, queued_count: 0 };
+    const makiPane: Pane = {
+      ...claudePane,
+      pane_id: "pane-maki",
+      terminal_id: "term-maki",
+      agent: "maki",
+    };
+    const makiTask: AgentTask = {
+      id: "call_1",
+      kind: "agent",
+      title: "List files",
+      status: "running",
+      agentId: "call_1",
+      startedAt: nowIso,
+    };
+    await React.act(async () => {
+      root.render(
+        <SubagentChatView
+          key="maki"
+          pane={makiPane}
+          task={makiTask}
+          parentTitle="Maki Session"
+          mobile={false}
+          onClose={onClose}
+        />,
+      );
+    });
+    await settle();
+    expect(
+      calls.some(
+        (call) =>
+          call.method === "agent_chat.task.state" &&
+          call.params.pane_id === "pane-maki" &&
+          call.params.agent_id === "call_1",
+      ),
+    ).toBe(true);
+    expect(container.querySelector(".subagent-chat-readonly")).toBeNull();
+    expect(container.textContent).toContain("Relayed: listing hidden files");
+    expect(
+      container.textContent?.split("Claude subagent findings here.").length,
+    ).toBe(2);
+    const makiTextarea = container.querySelector<HTMLTextAreaElement>(
+      ".subagent-chat-composer textarea",
+    )!;
+    expect(makiTextarea).not.toBeNull();
+    await React.act(async () => {
+      setTextareaValue(makiTextarea, "Also list hidden files");
+    });
+    await React.act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('button[aria-label="Send message"]')!
+        .click();
+    });
+    await settle();
+    expect(
+      calls.find((call) => call.method === "agent_chat.task.send")?.params,
+    ).toEqual({
+      pane_id: "pane-maki",
+      agent_id: "call_1",
+      text: "Also list hidden files",
+    });
+    // A read Maki refuses after it once answered (a subagent it has not
+    // heard from yet) keeps the composer.
+    taskStateReply = { ok: false, error: "no subagent with task id call_1" };
+    await React.act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('button[aria-label="Stop subagent"]')!
+        .click();
+    });
+    await settle();
+    expect(
+      calls.find((call) => call.method === "agent_chat.task.stop")?.params,
+    ).toEqual({ pane_id: "pane-maki", task_id: "call_1" });
+    expect(
+      calls.filter((call) => call.method === "agent_chat.task.state").length,
+    ).toBeGreaterThan(1);
+    expect(container.querySelector(".subagent-chat-readonly")).toBeNull();
+    expect(
+      container.querySelector(".subagent-chat-composer textarea"),
+    ).not.toBeNull();
+
+    // 5. SubagentChatView (Maki without task control): read-only, saying why.
+    calls.length = 0;
+    taskStateReply = {
+      ok: false,
+      error:
+        "This Maki version cannot take messages for its subagents; update Maki",
+    };
+    await React.act(async () => {
+      root.render(
+        <SubagentChatView
+          key="maki-old"
+          pane={makiPane}
+          task={makiTask}
+          parentTitle="Maki Session"
+          mobile={false}
+          onClose={onClose}
+        />,
+      );
+    });
+    await settle();
+    expect(container.querySelector("textarea")).toBeNull();
+    expect(container.textContent).toContain(
+      "Read-only subagent view: This Maki version cannot take messages for its subagents; update Maki",
     );
 
     // Clean unmount stops any active timers.

@@ -283,6 +283,11 @@ impl LimitResumer {
         pane: &LimitPane,
         fresh: bool,
     ) -> Option<UsageLimitStop> {
+        // Conversation mode was told it (maki's provider): no transcript
+        // says it.
+        if pane.stop.is_some() {
+            return pane.stop.clone();
+        }
         let cache_key = key(connection.id(), &pane.pane_id);
         let known = {
             let state = self.state();

@@ -184,6 +184,7 @@ fn paused(pane_id: &str, options: Opts) -> FakePane {
             owner: options.owner,
             status: options.status.into(),
             holder_gone: false,
+            stop: None,
         },
         tail: jsonl(&records),
     }
@@ -669,6 +670,7 @@ async fn every_connection_is_looked_at_remote_ones_included() {
             owner: PaneOwner::Terminal,
             status: "idle".into(),
             holder_gone: false,
+            stop: None,
         },
         tail: jsonl(&[user_record("hi"), answer_record()]),
     };

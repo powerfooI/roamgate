@@ -291,6 +291,8 @@ pub fn shell_in_foreground(info: &PaneProcessInfo, terminal: &dyn TerminalDriver
 /// still exit, and is watched.
 struct ExitWatch {
     command: String,
+    /// The agent asked to exit, as the user reads it ("Claude").
+    name: String,
     sent_at: i64,
     /// Ended: the watch resumes nothing, and stops at its next check.
     over: AtomicBool,
@@ -515,6 +517,56 @@ impl Handover {
         }
     }
 
+    /// A TUI Herdr sees blocked on a prompt of its own that answering
+    /// changes nothing ([`TerminalDriver::dismissable_prompt`]): it is
+    /// dismissed and the pane's agent read again. Err: still there, the
+    /// refusal saying what to answer.
+    async fn dismiss_prompt(
+        &self,
+        pane_id: &str,
+        agent: Obj,
+        terminal: &dyn TerminalDriver,
+    ) -> Step<Result<Obj, Obj>> {
+        if str_of(agent.get("agent_status")) != Some("blocked") {
+            return Ok(Ok(agent));
+        }
+        let herdr = &self.deps().herdr;
+        let screen = herdr.read_detection(pane_id).await.unwrap_or_default();
+        let Some((key, what)) = terminal.dismissable_prompt(&screen) else {
+            return Ok(Ok(agent));
+        };
+        let _ = herdr.send_keys(pane_id, &key).await;
+        let after: Mutex<Option<Obj>> = Mutex::new(None);
+        let gone = self
+            .until(
+                || {
+                    Box::pin(async {
+                        let screen = herdr.read_detection(pane_id).await?;
+                        if terminal.dismissable_prompt(&screen).is_some() {
+                            return Ok(false);
+                        }
+                        let agent = herdr.agent_get(pane_id).await?;
+                        let blocked = agent
+                            .as_ref()
+                            .is_some_and(|a| str_of(a.get("agent_status")) == Some("blocked"));
+                        *after.lock().unwrap() = agent;
+                        Ok(!blocked)
+                    })
+                },
+                5000,
+                None,
+                None,
+            )
+            .await?;
+        let name = terminal.display_name();
+        match (gone, after.lock().unwrap().take()) {
+            (true, Some(agent)) => Ok(Ok(agent)),
+            _ => Ok(Err(refuse(format!(
+                "{name} is showing {what} in the terminal; answer it there, then try again"
+            )))),
+        }
+    }
+
     /// The exit found background work and asks what to do: Stay is
     /// answered, and the prompt is waited back. True when the question was
     /// there.
@@ -663,6 +715,7 @@ impl Handover {
             }
             let watch = Arc::new(ExitWatch {
                 command: terminal.exit_command().to_owned(),
+                name: terminal.display_name().to_owned(),
                 sent_at,
                 over: AtomicBool::new(false),
             });
@@ -847,9 +900,10 @@ impl Handover {
                     .exit_was_swallowed(pane_id, &watch.command, watch.sent_at)
                     .await
                 {
-                    return Ok(Exit::Refused(refuse(
-                        "Claude was already asked to exit and may still be exiting; wait for it, or cancel the switch to ask again",
-                    )));
+                    return Ok(Exit::Refused(refuse(format!(
+                        "{} was already asked to exit and may still be exiting; wait for it, or cancel the switch to ask again",
+                        watch.name
+                    ))));
                 }
                 self.end_exit_watch(pane_id);
             }
@@ -869,6 +923,10 @@ impl Handover {
             };
             let terminal = driver.terminal.clone();
             let name = terminal.display_name().to_owned();
+            let agent = match self.dismiss_prompt(pane_id, agent, &*terminal).await? {
+                Ok(agent) => agent,
+                Err(refusal) => return Ok(Exit::Refused(refusal)),
+            };
             if let Some(busy) = self.not_idle(pane_id, &agent, &name) {
                 return Ok(Exit::Refused(busy));
             }

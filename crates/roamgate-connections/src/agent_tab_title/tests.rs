@@ -238,3 +238,14 @@ async fn uses_only_this_panes_sanitized_osc_title_when_no_bound_metadata_is_avai
     *f.info.lock().unwrap() = json!({"agent": "codex", "terminal_title": "user@host: ~/work"});
     assert_eq!(f.reader.read("p").await.unwrap(), None);
 }
+
+#[tokio::test]
+async fn a_maki_pane_takes_its_directory_s_session_title_from_the_summary() {
+    let (root, _) = home();
+    let fixture = fixture("maki", None, None, env_at(root.path()));
+    *fixture.summary.lock().unwrap() = json!({"title": "Fix the login bug"});
+    assert_eq!(
+        fixture.reader.read("p").await.unwrap().as_deref(),
+        Some("Fix the login bug")
+    );
+}

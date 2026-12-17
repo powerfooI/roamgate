@@ -14,6 +14,7 @@ use crate::antigravity::{
 };
 use crate::files::{AgentEnv, SessionFiles, session_name};
 use crate::js::{self, Obj, sv};
+use crate::maki::{maki_session_title, maki_sessions_for_cwd, maki_sessions_root};
 use crate::messages::conversation_messages_from_trajectory;
 use crate::session::SessionFile;
 use crate::tail::parse_whole_lines;
@@ -127,6 +128,32 @@ async fn agy_sessions(env: &AgentEnv, cwd: &str, limit: usize) -> io::Result<Vec
     .map_err(io::Error::other)
 }
 
+/// maki keeps its sessions on this machine only.
+async fn maki_sessions(env: &AgentEnv, cwd: &str, limit: usize) -> io::Result<Vec<Value>> {
+    let (env, cwd) = (env.clone(), cwd.to_owned());
+    tokio::task::spawn_blocking(move || {
+        let mut found = maki_sessions_for_cwd(&cwd, &maki_sessions_root(&env));
+        found.truncate(limit);
+        found
+            .into_iter()
+            .filter_map(|each| {
+                let text = std::fs::read_to_string(&each.file.path).ok()?;
+                let records = crate::utils::parse_jsonl(&text);
+                let prompt = first_prompt("maki", &each.file, &records)?;
+                Some(row(
+                    "maki",
+                    &each.session_id,
+                    &each.file,
+                    maki_session_title(&records),
+                    Some(prompt),
+                ))
+            })
+            .collect()
+    })
+    .await
+    .map_err(io::Error::other)
+}
+
 /// The sessions `agent` kept for `cwd` on the host `files` reads, newest
 /// first: `{agent, session_id, title, prompt, updated_at, size}` each.
 /// An agent with no such list gives none.
@@ -143,6 +170,7 @@ pub async fn list_cwd_sessions(
     match agent {
         "claude" => claude_sessions(files, cwd, limit).await,
         "agy" if !files.remote() => agy_sessions(env, cwd, limit).await,
+        "maki" if !files.remote() => maki_sessions(env, cwd, limit).await,
         _ => Ok(Vec::new()),
     }
 }

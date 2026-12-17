@@ -220,6 +220,13 @@ button.subagent-switcher,
   min-width: 0;
 }
 
+/* Running clocks change text every second. Reserve their widest ordinary
+   minute/second label so a digit boundary cannot change which tabs fit. */
+.subagent-tabs .subagent-tree-time {
+  min-width: 7ch;
+  text-align: right;
+}
+
 .subagent-tabs-list {
   display: inline-flex;
   flex: 0 1 auto;

@@ -1,0 +1,48 @@
+{
+  "connection_id": "legacy-default",
+  "connection_generation": 1,
+  "result": {
+    "version": 1,
+    "agent": "codex",
+    "pane_id": "codex-sub",
+    "workspace_id": "w1",
+    "tab_id": "w1:t1",
+    "status": "ok",
+    "detail": "",
+    "updated_at": "{{file-stat}}",
+    "path": "$ROOT/codex/sessions/2026/12/12/rollout-2026-12-12T14-54-37-01a26b64-7ab8-7700-a2f8-3c293ce1ca7e.jsonl",
+    "session": {
+      "source": "codex",
+      "agent": "codex",
+      "kind": "id",
+      "value": "01a26b64-7ab8-7700-a2f8-3c293ce1ca7e"
+    },
+    "file": {
+      "path": "$ROOT/codex/sessions/2026/12/12/rollout-2026-12-12T14-54-37-01a26b64-7ab8-7700-a2f8-3c293ce1ca7e.jsonl",
+      "mtimeMs": "{{file-stat}}",
+      "size": 4429,
+      "identity": "{{file-stat}}",
+      "changeToken": "{{file-stat}}"
+    },
+    "messages": [
+      {
+        "id": "rollout-2026-12-12T14-54-37-01a26b64-7ab8-7700-a2f8-3c293ce1ca7e.jsonl:1",
+        "role": "user",
+        "text": "Spawn one subagent (spawn_agent) asking it to read README.md and report its first line. Wait for it, then tell me what it said in one sentence.",
+        "sent_at": "2026-12-12T17:54:39.315Z"
+      },
+      {
+        "id": "rollout-2026-12-12T14-54-37-01a26b64-7ab8-7700-a2f8-3c293ce1ca7e.jsonl:2",
+        "role": "assistant",
+        "text": "I’ll ask one subagent to read the first line of `README.md` and wait for its reply.",
+        "sent_at": "2026-12-12T17:54:43.038Z"
+      },
+      {
+        "id": "rollout-2026-12-12T14-54-37-01a26b64-7ab8-7700-a2f8-3c293ce1ca7e.jsonl:7",
+        "role": "assistant",
+        "text": "The subagent reported that the first line of `README.md` is `# probe`.",
+        "sent_at": "2026-12-12T17:54:54.717Z"
+      }
+    ]
+  }
+}

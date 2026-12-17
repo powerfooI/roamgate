@@ -129,7 +129,7 @@ if (process.env.ROAMGATE_HISTORY_DRAWER_DOM_TEST !== "1") {
       terminal_id: "term-one",
       workspace_id: "workspace",
       tab_id: "tab",
-      agent: "codex",
+      agent: "pi",
       agent_status: "idle",
       focused: true,
       revision: 1,

@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use roamgate_conversation::driver::ConversationDriver;
 
-pub use acp::{AgyAcpCodec, AgyModels, AgyProtocolDriver, agy_capabilities};
+pub use acp::{AGY_MODELS, AgyAcpCodec, AgyFlavor, AgyProtocolDriver, agy_capabilities};
 pub use memory::AgyMemoryDriver;
 pub use tui::AgyTerminalDriver;
 

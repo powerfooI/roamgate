@@ -52,6 +52,7 @@ use serde_json::{Value, json};
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 
+use crate::agy_subagent::{SubagentSendResult, SubagentState};
 use crate::driver::{
     BoxFuture, CommandContext, CommandNotice, CommandOutput, ControlAnswer, DriverCodec,
     DriverEvent, DriverImage, DriverMessage, HeadlessProcess, ModelContext, Object, ProtocolDriver,
@@ -132,6 +133,9 @@ pub struct SessionOptions {
     pub on_process: Option<ProcessFn>,
     /// A turn was written to the process (true), or ended (false).
     pub on_turn: Option<Arc<dyn Fn(bool) + Send + Sync>>,
+    /// A turn ended: the usage limit its provider stopped it on
+    /// ([`crate::turn_error::limit_stop`]), or None.
+    pub on_limit: Option<Arc<dyn Fn(Option<Obj>) + Send + Sync>>,
     /// The process said something new (not a line read again).
     pub on_output: Option<Arc<dyn Fn() + Send + Sync>>,
     /// Stopped for being idle (true), or a new process started since.
@@ -208,6 +212,7 @@ impl SessionOptions {
             on_status: None,
             on_process: None,
             on_turn: None,
+            on_limit: None,
             on_output: None,
             on_asleep: None,
             on_peer: None,
@@ -364,6 +369,11 @@ struct St {
     tools: IndexSet<String>,
     tasks: IndexSet<String>,
     prompts: IndexMap<String, (u64, CancellationToken)>,
+    /// The prompts the permission reviewer (or a session rule) judges
+    /// before the user is asked: the agent works on meanwhile, as Claude
+    /// Code's own auto mode classifier does, so the session is not blocked
+    /// (no "needs attention" from Herdr) until the user is asked.
+    reviewing: IndexSet<String>,
     prompt_ids: u64,
     asking: IndexMap<String, DriverEvent>,
     interrupts: IndexMap<String, oneshot::Sender<()>>,
@@ -398,6 +408,8 @@ struct St {
     /// memory in case the running process does not reload its settings file
     /// until restart.
     session_always_rules: Vec<String>,
+    /// What the agent relays of its subagents ([`crate::subagent_live`]).
+    subagents: crate::subagent_live::LiveSubagents,
 }
 
 struct Inner {
@@ -450,7 +462,9 @@ impl ConversationSession {
             last_block: None,
             tools: IndexSet::new(),
             tasks: IndexSet::new(),
+            subagents: Default::default(),
             prompts: IndexMap::new(),
+            reviewing: IndexSet::new(),
             prompt_ids: 0,
             asking: IndexMap::new(),
             interrupts: IndexMap::new(),
@@ -589,10 +603,10 @@ impl ConversationSession {
                 "idle"
             };
         }
-        if !st.prompts.is_empty() {
+        if st.prompts.keys().any(|id| !st.reviewing.contains(id)) {
             return "blocked";
         }
-        if st.turn || st.compacting || st.delivering > 0 {
+        if st.turn || st.compacting || st.delivering > 0 || !st.reviewing.is_empty() {
             return "working";
         }
         if st.queued_on_start && !st.queue.is_empty() {
@@ -1100,6 +1114,23 @@ impl ConversationSession {
                 }
             }
             "result" => {
+                // Why the agent's provider failed the turn, or that it said
+                // nothing: told in the chat, a usage limit to its resumer.
+                let now = self.now();
+                let turn_error = item.get("turn_error").and_then(Value::as_object);
+                if let Some(error) = turn_error {
+                    let (kind, text) = crate::turn_error::notice(&self.0.agent_name, error, now);
+                    self.log(fx, "the agent's provider failed the turn", obj(json!({"kind": kind, "text": text})));
+                    self.emit(st, fx, json!({"type": "notice", "kind": kind, "text": text}));
+                } else if item.get("silent") == Some(&Value::Bool(true)) {
+                    let text = crate::turn_error::silent_notice(&self.0.agent_name);
+                    self.log(fx, "the agent ended the turn without answering", Obj::new());
+                    self.emit(st, fx, json!({"type": "notice", "kind": "turn_failed", "text": text}));
+                }
+                if let Some(on_limit) = self.o().on_limit.clone() {
+                    let stop = turn_error.and_then(|error| crate::turn_error::limit_stop(error, now));
+                    fx.push(Box::new(move || on_limit(stop)));
+                }
                 // A message steered in while the turn ended runs as a turn
                 // of its own: still working (no handover may cut it).
                 st.turn = item.get("queued_turns").and_then(Value::as_f64).unwrap_or(0.0) > 0.0;
@@ -1179,11 +1210,35 @@ impl ConversationSession {
                     self.emit(st, fx, json!({"type": "notice", "kind": "error", "text": text}));
                 }
             }
+            // A subagent's: kept for its view, never the turn's.
+            "subagent_update" => {
+                if let Some(update) = item.get("update").and_then(Value::as_object) {
+                    let at = js::iso(self.now() as f64);
+                    st.subagents.update(s(item.get("task_id")), update, &at);
+                }
+            }
+            "subagent_state" => st.subagents.set_state(s(item.get("task_id")), &item),
+            // Background work only: a task the turn's own call waits on ends
+            // with its call, and Claude Code sends no end of it of its own.
             "task_started" => {
-                st.tasks.insert(s(item.get("task_id")).to_owned());
+                if item.get("backgrounded").and_then(Value::as_bool) != Some(false) {
+                    st.tasks.insert(s(item.get("task_id")).to_owned());
+                }
             }
             "task_ended" => {
                 st.tasks.shift_remove(s(item.get("task_id")));
+            }
+            // The agent's own list of what runs in the background now.
+            "tasks_running" => {
+                st.tasks = item
+                    .get("task_ids")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .filter(|id| !id.is_empty())
+                    .map(str::to_owned)
+                    .collect();
             }
             "prompt_suggestion" => {
                 // Only for a box with nothing on its way.
@@ -1277,16 +1332,17 @@ impl ConversationSession {
         };
         let started = self.o().clock.now();
         let (fast_ms, careful_ms) = self.o().review_timeouts_ms;
-        // One stage: its text; Err: no verdict (said why); Ok(None): off.
+        // One stage: its text; Err: no verdict (said why, and whether it
+        // was for lack of an answer in time); Ok(None): off.
         let run = |stage: Stage, timeout_ms: u64| {
             let review = review.clone();
             let prompt = crate::reviewer::prompt(&request, stage);
             let clock = self.o().clock.clone();
             async move {
                 tokio::select! {
-                    answer = review(stage, prompt) => answer.map_err(|error| format!("it failed: {error}")),
+                    answer = review(stage, prompt) => answer.map_err(|error| (format!("it failed: {error}"), false)),
                     () = crate::time::sleep_ms(&*clock, timeout_ms) => {
-                        Err(format!("it did not answer within {} s", timeout_ms.div_ceil(1000)))
+                        Err((format!("it did not answer within {} s", timeout_ms.div_ceil(1000)), true))
                     }
                 }
             }
@@ -1297,13 +1353,19 @@ impl ConversationSession {
             verdict = async {
                 match run(Stage::Fast, fast_ms).await {
                     Ok(None) => None,
-                    Err(why) => Some(Verdict::Undecided(why)),
                     Ok(Some(text)) if crate::reviewer::stage1_allows(&text) => Some(Verdict::Allow(None)),
-                    Ok(Some(_)) => {
+                    // A block, an answer that does not read, or a failure
+                    // of the fast stage (an error, an answer past its
+                    // cap): the careful stage decides; only its failure
+                    // asks the user. A fast stage that did not answer in
+                    // time asks the user rather than wait the careful
+                    // stage's time on top of it.
+                    Err((why, true)) => Some(Verdict::Undecided(why)),
+                    Ok(Some(_)) | Err((_, false)) => {
                         stages = 2;
                         Some(match run(Stage::Careful, careful_ms).await {
                             Ok(None) => return None,
-                            Err(why) => Verdict::Undecided(why),
+                            Err((why, _)) => Verdict::Undecided(why),
                             Ok(Some(text)) => crate::reviewer::parse_stage2(&text),
                         })
                     }
@@ -1377,16 +1439,19 @@ impl ConversationSession {
     async fn answer_permission(&self, item: DriverEvent) {
         let id = s(item.get("request_id")).to_owned();
         let token = CancellationToken::new();
+        let prompt = self.o().driver.prompt_of(&item);
+        let question = prompt.questions.as_ref().is_some_and(|q| !q.is_empty());
         let number = self.with(|st, fx| {
             st.prompt_ids += 1;
             let number = st.prompt_ids;
             st.prompts.insert(id.clone(), (number, token.clone()));
             st.asking.insert(id.clone(), item.clone());
+            if !question {
+                st.reviewing.insert(id.clone());
+            }
             self.push_status(st, fx);
             number
         });
-        let prompt = self.o().driver.prompt_of(&item);
-        let question = prompt.questions.as_ref().is_some_and(|q| !q.is_empty());
         let timeout_ms = if question {
             self.o().question_timeout_ms
         } else {
@@ -1405,6 +1470,12 @@ impl ConversationSession {
             self.review_permission(&item, &prompt.tool, &prompt.input, &token)
                 .await
         };
+        // Judged: the user is asked now (blocked), unless it was allowed.
+        self.with(|st, fx| {
+            if st.reviewing.shift_remove(&id) && auto_allowed.is_none() {
+                self.push_status(st, fx);
+            }
+        });
         let asked_at = self.o().clock.now();
         let asked = match auto_allowed {
             Some(answer) => Ok(Some(answer)),
@@ -1479,6 +1550,7 @@ impl ConversationSession {
             }
             st.prompts.shift_remove(&id);
             st.asking.shift_remove(&id);
+            st.reviewing.shift_remove(&id);
             let mut note = None;
             // Cancelled by the agent (an interrupt): it expects no answer.
             if !token.is_cancelled() && st.proc.is_some() {
@@ -1627,9 +1699,12 @@ impl ConversationSession {
             Wait(Starting),
             WaitExit(Waiter),
             Have(Proc),
-            Start,
+            Started(Starting, oneshot::Sender<()>),
         }
         loop {
+            // Seeing that nothing runs and claiming the start happen under
+            // one lock: two callers at once (a takeover's warm-up, a message
+            // on another worker) start one process, the second waits for it.
             let step = self.with(|st, _| {
                 if st.disposed {
                     return Err("The conversation is closed".to_owned());
@@ -1641,7 +1716,8 @@ impl ConversationSession {
                     return Ok(Step::Wait(starting.clone()));
                 }
                 let Some(proc) = st.proc.clone() else {
-                    return Ok(Step::Start);
+                    let (starting, go) = self.claim_start(st, attach_only);
+                    return Ok(Step::Started(starting, go));
                 };
                 if !st.ending || attach_only {
                     return Ok(Step::Have(proc));
@@ -1665,39 +1741,43 @@ impl ConversationSession {
                 }
                 Step::WaitExit(exited) => exited.await,
                 Step::Have(proc) => return Ok(Some(proc)),
-                Step::Start => break,
+                Step::Started(starting, go) => {
+                    let _ = go.send(());
+                    let started = starting.await;
+                    self.with(|st, fx| {
+                        st.queued_on_start = st.proc.is_some() && !st.queue.is_empty();
+                        self.push_status(st, fx);
+                    });
+                    return started;
+                }
             }
         }
+    }
+
+    /// Records a start of the process, run on a task of its own once the
+    /// returned sender says the state's lock is released.
+    fn claim_start(&self, st: &mut St, attach_only: bool) -> (Starting, oneshot::Sender<()>) {
         let (go, gate) = oneshot::channel::<()>();
         let session = self.clone();
-        let starting = self.with(|st, _| {
-            st.starts += 1;
-            let number = st.starts;
-            let token = CancellationToken::new();
-            st.spawn_abort = Some((number, token.clone()));
-            let resumed = st.session_id.clone();
-            // Asleep: this start wakes it.
-            st.waking = st.asleep && !attach_only;
-            let task = tokio::spawn(async move {
-                let _ = gate.await;
-                session.start(number, resumed, attach_only, token).await
-            });
-            let starting: Starting = async move {
-                task.await
-                    .unwrap_or_else(|error| Err(format!("the start failed: {error}")))
-            }
-            .boxed()
-            .shared();
-            st.starting = Some((number, starting.clone()));
-            starting
+        st.starts += 1;
+        let number = st.starts;
+        let token = CancellationToken::new();
+        st.spawn_abort = Some((number, token.clone()));
+        let resumed = st.session_id.clone();
+        // Asleep: this start wakes it.
+        st.waking = st.asleep && !attach_only;
+        let task = tokio::spawn(async move {
+            let _ = gate.await;
+            session.start(number, resumed, attach_only, token).await
         });
-        let _ = go.send(());
-        let started = starting.await;
-        self.with(|st, fx| {
-            st.queued_on_start = st.proc.is_some() && !st.queue.is_empty();
-            self.push_status(st, fx);
-        });
-        started
+        let starting: Starting = async move {
+            task.await
+                .unwrap_or_else(|error| Err(format!("the start failed: {error}")))
+        }
+        .boxed()
+        .shared();
+        st.starting = Some((number, starting.clone()));
+        (starting, go)
     }
 
     async fn start(
@@ -2110,6 +2190,7 @@ impl ConversationSession {
             for (_, (_, token)) in st.prompts.drain(..) {
                 token.cancel();
             }
+            st.reviewing.clear();
             st.asking.clear();
             st.deferred.clear();
             for (_, done) in st.interrupts.drain(..) {
@@ -2281,18 +2362,29 @@ impl ConversationSession {
     }
 
     /// The models the running process offers (/model's picker); None when
-    /// none runs or it cannot say.
+    /// none runs or it cannot say. An agent that names its own models
+    /// ([`crate::driver::ModelDriver::lists_own`]) is started to ask it, and answers once
+    /// its session is open.
     pub async fn list_models(&self) -> Option<Vec<Value>> {
         let driver = self.o().driver.clone();
         let models = driver.models()?;
-        let child = self.with(|st, _| {
-            if st.ending || st.stopping || st.disposed {
-                None
+        let running = self.with(|st, _| {
+            if st.ending || st.stopping || st.disposed || st.rewinding {
+                Err(())
             } else {
-                st.proc.clone()
+                Ok(st.proc.clone())
             }
-        })?;
-        let context = self.context(child, self.o().rewind_wait_ms.min(5000));
+        });
+        let (child, wait_ms) = match running {
+            Err(()) => return None,
+            Ok(Some(child)) => (child, self.o().rewind_wait_ms.min(5000)),
+            Ok(None) if models.lists_own() => {
+                let child = self.ensure_process(false).await.ok()??;
+                (child, self.o().rewind_wait_ms)
+            }
+            Ok(None) => return None,
+        };
+        let context = self.context(child, wait_ms);
         models.list(&context).await
     }
 
@@ -2480,6 +2572,163 @@ impl ConversationSession {
         }
     }
 
+    /// Whether the process takes messages for its subagents itself
+    /// ([`DriverCodec::task_control`]): None, its protocol cannot.
+    pub fn task_control(&self) -> Option<bool> {
+        self.with(|st, _| st.codec.task_control())
+    }
+
+    /// One of the process's subagent requests (`task_send`, `task_state`,
+    /// `task_stop`, [`DriverCodec::task_control`]) for its subagent
+    /// `task_id`: the agent's answer.
+    async fn subagent_request(
+        &self,
+        kind: &str,
+        task_id: &str,
+        params: Object,
+    ) -> Result<Object, String> {
+        self.subagent_call(kind, task_id, params)
+            .await
+            .map_err(|(error, _)| error)
+    }
+
+    /// [`Self::subagent_request`], its refusal with the agent's code.
+    async fn subagent_call(
+        &self,
+        kind: &str,
+        task_id: &str,
+        mut params: Object,
+    ) -> Result<Object, (String, Option<i64>)> {
+        let name = &self.0.agent_name;
+        let child = self.with(|st, _| {
+            if st.ending || st.disposed {
+                None
+            } else {
+                st.proc.clone()
+            }
+        });
+        let Some(child) = child else {
+            return Err((format!("{name} is not running"), None));
+        };
+        match self.task_control() {
+            Some(true) => {}
+            Some(false) => {
+                return Err((
+                    format!(
+                        "This {name} version cannot take messages for its subagents; update {name}"
+                    ),
+                    None,
+                ));
+            }
+            None => {
+                return Err((
+                    format!("{name} cannot take messages for its subagents"),
+                    None,
+                ));
+            }
+        }
+        params.insert("task_id".into(), Value::from(task_id));
+        let answer = self
+            .control(&child, kind, params, self.o().rewind_wait_ms.min(5000))
+            .await;
+        let Some(answer) = answer else {
+            return Err((format!("{name} did not answer"), None));
+        };
+        match answer.error {
+            Some(error) => {
+                let code = answer
+                    .response
+                    .as_ref()
+                    .and_then(|response| response.get("error_code"))
+                    .and_then(Value::as_i64);
+                Err((error, code))
+            }
+            None => Ok(answer.response.unwrap_or_default()),
+        }
+    }
+
+    /// [`Self::subagent_request`], asked again for a moment while the
+    /// agent has not heard from the subagent yet (maki's -32002: a
+    /// subagent is reachable from its first event, a breath after its
+    /// `task` call says it started).
+    async fn subagent_request_soon(
+        &self,
+        kind: &str,
+        task_id: &str,
+        params: Object,
+    ) -> Result<Object, String> {
+        const NOT_YET: i64 = -32002;
+        const TRIES: usize = 8;
+        const EVERY_MS: u64 = 250;
+        let mut tries = 0;
+        loop {
+            match self.subagent_call(kind, task_id, params.clone()).await {
+                Ok(answer) => return Ok(answer),
+                Err((_, Some(NOT_YET))) if tries + 1 < TRIES => {}
+                Err((error, _)) => return Err(error),
+            }
+            tries += 1;
+            self.sleep(EVERY_MS).await;
+        }
+    }
+
+    /// A message to the process's subagent `task_id`: queued behind its
+    /// turn, or its next one.
+    pub async fn send_subagent(
+        &self,
+        task_id: &str,
+        text: &str,
+    ) -> Result<SubagentSendResult, String> {
+        let answer = self
+            .subagent_request_soon("task_send", task_id, obj(json!({"text": text})))
+            .await?;
+        let flag = |key: &str| answer.get(key).and_then(Value::as_bool) == Some(true);
+        Ok(SubagentSendResult {
+            queued: flag("queued"),
+            running: flag("running"),
+            queued_count: answer
+                .get("queuedCount")
+                .and_then(Value::as_u64)
+                .unwrap_or(0) as usize,
+        })
+    }
+
+    /// What the agent relayed of its subagent `task_id`: its last state
+    /// said, and its entries.
+    pub fn live_subagent(&self, task_id: &str) -> (Option<SubagentState>, Vec<Value>) {
+        self.with(|st, _| st.subagents.of(task_id))
+    }
+
+    /// The subagents the agent relays as still at work, each with what it
+    /// relayed as a trajectory ([`crate::subagent_live::LiveSubagents::active`]).
+    pub fn live_subagents(&self) -> Vec<(String, Value)> {
+        self.with(|st, _| st.subagents.active())
+    }
+
+    /// The state of the process's subagent `task_id`.
+    pub async fn subagent_state(&self, task_id: &str) -> Result<SubagentState, String> {
+        let answer = self
+            .subagent_request("task_state", task_id, Object::new())
+            .await?;
+        let flag = |key: &str| answer.get(key).and_then(Value::as_bool) == Some(true);
+        Ok(SubagentState {
+            active: flag("active"),
+            running: flag("running"),
+            queued: answer.get("queued").and_then(Value::as_u64).unwrap_or(0) as usize,
+            error: answer
+                .get("error")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+        })
+    }
+
+    /// Stops the process's subagent `task_id`.
+    pub async fn stop_subagent(&self, task_id: &str) -> Result<(), String> {
+        self.subagent_request_soon("task_stop", task_id, Object::new())
+            .await
+            .map(|_| ())
+    }
+
     // ------------------------------------------------------------ rewinds
 
     fn busy_now(st: &St) -> bool {
@@ -2633,6 +2882,11 @@ impl ConversationSession {
     /// Whether both are the same session.
     pub fn same(&self, other: &ConversationSession) -> bool {
         Arc::ptr_eq(&self.0, &other.0)
+    }
+
+    /// The agent's name as the chat says it (`Maki`).
+    pub fn agent_name(&self) -> &str {
+        &self.0.agent_name
     }
 
     pub fn pane_id(&self) -> &str {

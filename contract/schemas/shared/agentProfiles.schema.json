@@ -96,6 +96,10 @@
         "account": {
           "$ref": "#/$defs/ProfileAccount",
           "description": "Set: an account profile, its own sign-in of the agent."
+        },
+        "model": {
+          "type": "string",
+          "description": "maki's model, `provider/model` (its `--model`): maki runs on its providers' keys, so a maki launch profile is the model it starts on."
         }
       },
       "required": ["name", "agent"],
@@ -153,7 +157,7 @@
     },
     "ProfileAgent": {
       "type": "string",
-      "enum": ["claude", "codex", "agy"]
+      "enum": ["claude", "codex", "agy", "maki"]
     },
     "ProfileEnvValue": {
       "anyOf": [
@@ -245,6 +249,10 @@
         "account": {
           "$ref": "#/$defs/ProfileAccountView",
           "description": "An account profile's id; the server adds its `dir` and `auth`."
+        },
+        "model": {
+          "type": "string",
+          "description": "maki's `provider/model`."
         }
       },
       "required": ["name", "agent", "builtin", "env", "unset"],

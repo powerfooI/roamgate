@@ -1,0 +1,17 @@
+[package]
+name = "roamgate-maki"
+version = "0.0.0"
+description = "Conversation mode's maki drivers: maki acp as the headless protocol (conversation mode's shared ACP codec with maki's flavor), the maki TUI for handovers and its live session, and the companion's memory, implementing roamgate-conversation's driver traits"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+regex = "1"
+roamgate-agent-client = { path = "../roamgate-agent-client" }
+roamgate-agents = { path = "../roamgate-agents" }
+roamgate-conversation = { path = "../roamgate-conversation" }
+serde_json = { version = "1", features = ["preserve_order"] }

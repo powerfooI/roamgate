@@ -13,8 +13,11 @@
 //!   thinking and a final instruction to weigh the rules, their allow
 //!   exceptions and the user's explicit intent, answering
 //!   `<block>yes|no</block><category>...</category><reason>...</reason>`.
-//! - It fails closed: an error, no answer in time, or an answer that does
-//!   not read is the user's to decide.
+//! - A stage-1 failure (an error, an answer past its output cap, an answer
+//!   that does not read) goes to stage 2 as a block does; a stage 1 with no
+//!   answer in time asks the user rather than add stage 2's time to it.
+//! - It fails closed: stage 2's error, no answer in time, or an answer
+//!   that does not read is the user's to decide.
 //!
 //! The system prompt ([`system_prompt`]) carries the rules, with the
 //! user's own environment, allow, soft deny and hard deny entries
@@ -415,6 +418,15 @@ mod tests {
         assert!(!stage1_allows("<block>yes</block>"));
         assert!(!stage1_allows("no"));
         assert!(!stage1_allows("<block>maybe</block>"));
+        // Only the first tag is read, whatever follows it (the output
+        // format's category and reason, more prose).
+        assert!(stage1_allows(
+            "<block>no</block><category>none</category><reason>runs the tests</reason>"
+        ));
+        assert!(stage1_allows("Looks local.\n<block>no</block>"));
+        assert!(!stage1_allows(
+            "<block>yes</block><category>System changes</category><reason>restarts a service</reason>\n<block>no</block>"
+        ));
     }
 
     #[test]

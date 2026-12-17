@@ -1,0 +1,371 @@
+name: a Codex pane in conversation mode runs over its app server, asks approvals in the chat, switches models, effort and modes, and goes back to its terminal
+family: agent_chat
+description: >
+  A Codex TUI whose session Herdr names is taken over: the holder runs
+  codex app-server with the TUI's flags as configuration overrides, and
+  thread/resume opens that thread (in Codex's default mode, the TUI
+  having run -a untrusted: every escalation asked). A turn streams its
+  message and a command whose approval the browser answers with Codex's
+  allow for the session; the result is the turn's last message. /model
+  lists model/list's models and switches the next turn's; /effort and
+  /mode are answered by Roamgate and go with the next turn/start. Stop
+  interrupts a turn (turn/interrupt). Handing back resumes codex resume
+  <id> in the terminal with the TUI's flags.
+# Conversation mode's pane holder is typed into the pane's POSIX shell.
+platforms: [linux, macos]
+server:
+  herdr:
+    workspaces: [{ workspace_id: w1, label: work }]
+    panes: [{ pane_id: p1, workspace_id: w1, cwd: "${ROOT}/work" }]
+    agents:
+      - pane_id: p1
+        agent: codex
+        agent_status: idle
+        cwd: "${ROOT}/work"
+        agent_session:
+          {
+            source: codex,
+            agent: codex,
+            kind: id,
+            value: 019c1111-2222-7333-8444-555555555555,
+          }
+    terminals:
+      p1:
+        {
+          program: codex,
+          args: [-m, gpt-fake-codex, -a, untrusted, --no-daemon],
+          screen: "› Ask Codex to do anything\n",
+        }
+  files:
+    "${ROOT}/work/.keep": ""
+  fakes:
+    codex:
+      models:
+        - { id: gpt-fake-codex, efforts: [low, medium, high] }
+        - { id: gpt-fake-pro, efforts: [medium, xhigh] }
+      turns:
+        - - {
+              method: item/started,
+              params:
+                {
+                  threadId: "{{thread_id}}",
+                  turnId: "{{turn_id}}",
+                  item: { type: agentMessage, id: m1, text: "" },
+                },
+            }
+          - {
+              method: item/agentMessage/delta,
+              params:
+                {
+                  threadId: "{{thread_id}}",
+                  turnId: "{{turn_id}}",
+                  itemId: m1,
+                  delta: "Checking. ",
+                },
+            }
+          - {
+              method: item/completed,
+              params:
+                {
+                  threadId: "{{thread_id}}",
+                  turnId: "{{turn_id}}",
+                  item: { type: agentMessage, id: m1, text: "Checking. " },
+                },
+            }
+          - {
+              method: item/started,
+              params:
+                {
+                  threadId: "{{thread_id}}",
+                  turnId: "{{turn_id}}",
+                  item:
+                    {
+                      type: commandExecution,
+                      id: exec-1,
+                      command: "/bin/bash -lc 'cargo check'",
+                      cwd: ".",
+                      status: inProgress,
+                      commandActions: [{ type: unknown, command: cargo check }],
+                    },
+                },
+            }
+          - {
+              method: item/commandExecution/requestApproval,
+              id: 7,
+              params:
+                {
+                  kind: command,
+                  threadId: "{{thread_id}}",
+                  turnId: "{{turn_id}}",
+                  itemId: exec-1,
+                  startedAtMs: 1,
+                  reason: Build the crate,
+                  command: "/bin/bash -lc 'cargo check'",
+                  availableDecisions: [accept, acceptForSession, decline],
+                },
+            }
+          - { $await_response: true }
+          - {
+              method: serverRequest/resolved,
+              params: { threadId: "{{thread_id}}", requestId: 7 },
+            }
+          - {
+              method: item/completed,
+              params:
+                {
+                  threadId: "{{thread_id}}",
+                  turnId: "{{turn_id}}",
+                  item:
+                    {
+                      type: commandExecution,
+                      id: exec-1,
+                      command: "/bin/bash -lc 'cargo check'",
+                      status: completed,
+                      aggregatedOutput: "{{decision}}",
+                      exitCode: 0,
+                    },
+                },
+            }
+          - {
+              method: item/completed,
+              params:
+                {
+                  threadId: "{{thread_id}}",
+                  turnId: "{{turn_id}}",
+                  item:
+                    {
+                      type: agentMessage,
+                      id: m2,
+                      text: "Build green on {{model}}.",
+                    },
+                },
+            }
+        - - {
+              method: item/completed,
+              params:
+                {
+                  threadId: "{{thread_id}}",
+                  turnId: "{{turn_id}}",
+                  item:
+                    {
+                      type: agentMessage,
+                      id: m3,
+                      text: "On {{model}} at {{effort}}, approvals {{approval}}.",
+                    },
+                },
+            }
+        - - {
+              method: item/agentMessage/delta,
+              params:
+                {
+                  threadId: "{{thread_id}}",
+                  turnId: "{{turn_id}}",
+                  itemId: m4,
+                  delta: "Working...",
+                },
+            }
+          - { $await_interrupt: true }
+steps:
+  - login: {}
+  - connect: {}
+  - expect_log:
+      { contains: "agent socket listening key=@local", within_ms: 10000 }
+  - call: agent_chat.handover
+    id: handover
+    no_wait: true
+    params: { pane_id: p1, to: conversation }
+  - await: handover
+    advance_every: 200
+    within_ms: 30000
+    reply:
+      {
+        ok: true,
+        owner: conversation,
+        session_id: 019c1111-2222-7333-8444-555555555555,
+      }
+  - call: agent_chat.subscribe
+    params: { pane_id: p1 }
+  - call: agent_chat.state
+    params: { pane_id: p1 }
+    reply:
+      {
+        owner: conversation,
+        agent: codex,
+        capabilities:
+          {
+            slashCommands: codex,
+            rewind: null,
+            models: true,
+            steer: true,
+            questions: true,
+          },
+      }
+  - call: agent_chat.send
+    params: { pane_id: p1, text: check the build, uuid: u-1 }
+    within_ms: 20000
+  - expect_push: "event:agent_chat.user"
+    within_ms: 20000
+    message: { data: { uuid: u-1, text: check the build, images: 0 } }
+  - expect_push: "event:agent_chat.tool_use"
+    within_ms: 20000
+    message:
+      {
+        data:
+          { tool_use_id: exec-1, name: Bash, input: { command: cargo check } },
+      }
+  - call: review.prompts
+    until: { prompts: [{ tool: Bash }] }
+    within_ms: 20000
+    reply:
+      { prompts: [{ paneId: p1, agent: Codex, tool: Bash, canAlways: true }] }
+    save: { permission: /result/prompts/0/id }
+  - call: review.prompt.answer
+    params: { id: "${permission}", answer: always }
+    reply: { answered: true }
+  - expect_push: "event:agent_chat.tool_result"
+    within_ms: 20000
+    message:
+      { data: { tool_use_id: exec-1, is_error: false, text: acceptForSession } }
+  - expect_push: "event:agent_chat.result"
+    within_ms: 20000
+    message:
+      {
+        data:
+          {
+            subtype: success,
+            is_error: false,
+            interrupted: false,
+            text: "Build green on gpt-fake-codex.",
+          },
+      }
+  - expect_push: "event:agent_chat.status"
+    message: { data: { status: idle } }
+  # /model offers model/list's models and switches the next turn's.
+  - call: agent_chat.models
+    params: { pane_id: p1 }
+    within_ms: 20000
+    reply:
+      {
+        models:
+          [
+            { value: gpt-fake-codex, label: gpt-fake-codex },
+            { value: gpt-fake-pro, label: gpt-fake-pro },
+          ],
+        current: gpt-fake-codex,
+        source: agent,
+      }
+  - call: agent_chat.model
+    params: { pane_id: p1, model: gpt-fake-pro }
+    within_ms: 20000
+    reply: { ok: true, model: gpt-fake-pro }
+  # /effort takes the model's efforts only.
+  - call: agent_chat.send
+    params: { pane_id: p1, text: /effort low }
+    reply: { status: sent }
+  - expect_push: "event:agent_chat.model_notice"
+    within_ms: 20000
+    message:
+      {
+        data:
+          {
+            model_notice:
+              {
+                ok: false,
+                requested: /effort low,
+                text: "Could not set the Codex effort to low: gpt-fake-pro does not take the effort low: medium, xhigh",
+              },
+          },
+      }
+  - call: agent_chat.send
+    params: { pane_id: p1, text: /effort xhigh }
+    reply: { status: sent }
+  - expect_push: "event:agent_chat.model_notice"
+    within_ms: 20000
+    message:
+      {
+        data:
+          {
+            model_notice:
+              {
+                ok: true,
+                requested: /effort xhigh,
+                text: Codex effort set to xhigh from the next turn.,
+              },
+          },
+      }
+  - call: agent_chat.send
+    params: { pane_id: p1, text: /mode full-access }
+    reply: { status: sent }
+  - expect_push: "event:agent_chat.model_notice"
+    within_ms: 20000
+    message:
+      {
+        data:
+          {
+            model_notice:
+              {
+                ok: true,
+                requested: /mode full-access,
+                text: Codex mode set to full-access.,
+              },
+          },
+      }
+  - call: agent_chat.send
+    params: { pane_id: p1, text: again, uuid: u-2 }
+    within_ms: 20000
+  - expect_push: "event:agent_chat.result"
+    within_ms: 20000
+    message:
+      {
+        data:
+          {
+            subtype: success,
+            text: "On gpt-fake-pro at xhigh, approvals never.",
+          },
+      }
+  # Stop interrupts the turn.
+  - call: agent_chat.send
+    params: { pane_id: p1, text: keep going, uuid: u-3 }
+    within_ms: 20000
+  - expect_push: "event:agent_chat.block_start"
+    within_ms: 20000
+    message: { data: { block: text } }
+  - call: agent_chat.interrupt
+    params: { pane_id: p1 }
+    within_ms: 20000
+    reply: { interrupted: true }
+  - expect_push: "event:agent_chat.result"
+    within_ms: 20000
+    message: { data: { subtype: interrupted, interrupted: true } }
+  - expect_push: "event:agent_chat.status"
+    message: { data: { status: idle } }
+  - drain: {}
+  - call: agent_chat.handover
+    id: back
+    no_wait: true
+    params: { pane_id: p1, to: terminal }
+  - await: back
+    advance_every: 200
+    within_ms: 30000
+    reply:
+      {
+        ok: true,
+        owner: terminal,
+        session_id: 019c1111-2222-7333-8444-555555555555,
+      }
+  - fake_calls:
+      {
+        program: codex,
+        argv_match: '^app-server -c model="gpt-fake-codex" -c approval_policy="untrusted"$',
+        count: 1,
+      }
+  - fake_calls:
+      {
+        program: codex,
+        argv_match: "^resume -m gpt-fake-codex -a untrusted --no-daemon 019c1111-2222-7333-8444-555555555555$",
+        count: 1,
+        within_ms: 10000,
+      }
+  - call: agent_chat.unsubscribe
+    params: { pane_id: p1 }
+    reply: { ok: true, $exact: true }

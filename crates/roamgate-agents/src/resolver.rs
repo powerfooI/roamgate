@@ -13,6 +13,7 @@ use crate::antigravity;
 use crate::files::{AgentEnv, BoxFut, SessionFiles, local_stat};
 use crate::grok;
 use crate::js::{self, Obj, sv};
+use crate::maki;
 use crate::paths::resolve;
 use crate::projection::Resolved;
 use crate::session::SessionFile;
@@ -779,6 +780,14 @@ async fn session_file_for(
         };
         return Ok(found.map(|d| d.file));
     }
+    if agent == "maki" && !files.remote() {
+        let found = if session.kind == "path" {
+            maki::describe_maki_session_path(&resolve(&session.value))
+        } else {
+            maki::find_maki_session_by_id(&session.value, &maki::maki_sessions_root(&context.env))
+        };
+        return Ok(found.map(|d| d.file));
+    }
     if agent == "agy" {
         let found = if session.kind == "path" {
             antigravity::describe_antigravity_session_path(&resolve(&session.value))
@@ -829,6 +838,60 @@ async fn session_file_for(
     }
 }
 
+/// A maki pane on this machine (Herdr tells no session for it): the
+/// session its process holds open, when one of the pane's processes holds
+/// one. Two maki panes of one directory, or a resumed session, then read
+/// as their own rather than as the directory's newest.
+async fn with_live_maki_session(
+    pane: &str,
+    info: &mut Obj,
+    herdr: &dyn HerdrCall,
+    context: &ResolverContext,
+) {
+    if normalize_agent_name(sv(info.get("agent"))) != "maki"
+        || parse_agent_session(Some(info)).is_some()
+    {
+        return;
+    }
+    let Ok(result) = herdr
+        .call(
+            "pane.process_info",
+            serde_json::json!({ "pane_id": pane }),
+            Some(5000),
+        )
+        .await
+    else {
+        return;
+    };
+    let process = result.get("process_info").unwrap_or(&result);
+    let pids: Vec<u32> = process
+        .get("foreground_processes")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|each| each.get("pid").and_then(Value::as_u64))
+        .filter_map(|pid| u32::try_from(pid).ok())
+        .collect();
+    if pids.is_empty() {
+        return;
+    }
+    let root = maki::maki_sessions_root(&context.env);
+    // maki 0.7 locks a new session before its first message: no log yet,
+    // the directory's newest is what shows.
+    let Ok(Some(session)) = tokio::task::spawn_blocking(move || {
+        maki::live_maki_session(&pids)
+            .filter(|id| maki::find_maki_session_by_id(id, &root).is_some())
+    })
+    .await
+    else {
+        return;
+    };
+    info.insert(
+        "agent_session".into(),
+        serde_json::json!({"source": "maki-local", "agent": "maki", "kind": "id", "value": session}),
+    );
+}
+
 /// The pane's session, as Herdr's `agent.get` says it.
 pub async fn resolve_agent_session(
     params: &Value,
@@ -844,7 +907,12 @@ pub async fn resolve_agent_session(
         .call("agent.get", serde_json::json!({ "target": pane }), None)
         .await
         .map_err(io::Error::other)?;
-    let agent = result.get("agent").and_then(Value::as_object).cloned();
+    let mut agent = result.get("agent").and_then(Value::as_object).cloned();
+    if let Some(info) = agent.as_mut()
+        && !files.remote()
+    {
+        with_live_maki_session(pane, info, herdr, context).await;
+    }
     let resolved = resolve_agent_session_info(params, agent.as_ref(), files, context).await?;
     // A Codex pane whose session Herdr does not know (or knows from before
     // a new thread): the session the chat's messages went to.
@@ -880,12 +948,12 @@ pub async fn resolve_agent_session_info(
         .unwrap_or("");
     let agent = normalize_agent_name(raw_agent);
     if ![
-        "codex", "claude", "kimi", "grok", "pi", "omp", "muse", "agy",
+        "codex", "claude", "kimi", "grok", "pi", "omp", "muse", "agy", "maki",
     ]
     .contains(&agent.as_str())
     {
         return Err(io::Error::other(
-            "agent session only supports codex, claude, kimi, grok, pi, omp, muse, and agy",
+            "agent session only supports codex, claude, kimi, grok, pi, omp, muse, agy, and maki",
         ));
     }
     let cwd = js::truthy(info("foreground_cwd"))
@@ -920,6 +988,13 @@ pub async fn resolve_agent_session_info(
             file = Some(found.file);
         }
     }
+    if agent == "maki" && resolved_session.is_none() && !files.remote() {
+        let root = maki::maki_sessions_root(&context.env);
+        if let Some(found) = maki::find_maki_session_for_cwd(&cwd, &root) {
+            resolved_session = Some(make("maki-local", found.session_id.clone()));
+            file = Some(found.file);
+        }
+    }
     if agent == "pi" && resolved_session.is_none() && !cwd.is_empty() {
         static ID: LazyLock<Regex> =
             LazyLock::new(|| Regex::new(r"(?:^|_)([^_]+)\.jsonl$").unwrap());
@@ -950,12 +1025,15 @@ pub async fn resolve_agent_session_info(
             "grok" => "Herdr did not report a working directory for this Grok Build pane.".to_owned(),
             "agy" if !cwd.is_empty() => format!("No local Antigravity session was found for {cwd}. Start Antigravity in this directory, then refresh Session Inspect."),
             "agy" => "Herdr did not report a working directory for this Antigravity pane.".to_owned(),
+            "maki" if files.remote() => "maki session inspection over SSH is not supported yet: maki keeps its sessions on the machine it runs on.".to_owned(),
+            "maki" if !cwd.is_empty() => format!("No maki session was found for {cwd}. Send maki a first message in this directory, then refresh Session Inspect."),
+            "maki" => "Herdr did not report a working directory for this maki pane.".to_owned(),
             "codex" => "Herdr has not received this pane's Codex session. Install the Codex integration on the agent's machine and run Codex with --no-daemon so session hooks use this pane's environment. Existing shared-server sessions must be resumed with --no-daemon.".to_owned(),
             _ => "Herdr has not received an agent session id for this pane. Install the Herdr integration for this agent and start a new agent session.".to_owned(),
         };
         base.insert("status".into(), Value::String("missing_session".into()));
         base.insert("detail".into(), Value::String(detail));
-        if agent != "grok" && agent != "muse" {
+        if !matches!(agent.as_str(), "grok" | "muse" | "maki") {
             base.insert(
                 "command".into(),
                 Value::String(integration_install_command(&agent)),

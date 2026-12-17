@@ -49,11 +49,14 @@ if (process.env.ROAMGATE_PANE_CHAT_FOCUS_DOM_TEST !== "1") {
       });
     // A new Claude session: no transcript until its first message.
     let transcript = false;
+    // A server restarting: reads fail until it is back.
+    let restarting = true;
     const client = {
       isCurrent: () => true,
       call: async (method: string) => {
         if (!method.startsWith("agent_"))
           return Promise.reject(new Error("pane closed"));
+        if (restarting) throw new Error("connection lost");
         if (!transcript)
           return {
             status: "unavailable",
@@ -133,6 +136,18 @@ if (process.env.ROAMGATE_PANE_CHAT_FOCUS_DOM_TEST !== "1") {
           />,
         );
       });
+      await settle();
+      // No answer yet: the chat is loading, not without a conversation.
+      expect(container.textContent).toContain("Loading the conversation");
+      expect(container.textContent).not.toContain("No conversation yet");
+      restarting = false;
+      await React.act(async () =>
+        container
+          .querySelector<HTMLButtonElement>(
+            'button[aria-label="Refresh session"]',
+          )!
+          .click(),
+      );
       await settle();
       expect(container.textContent).toContain("No conversation yet");
       const box = container.querySelector("textarea")!;

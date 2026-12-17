@@ -1,11 +1,12 @@
-name: a conversation older than its work session carries its earlier turns to the other agent
+name: a conversation older than its work session carries its earlier turns to an agent that cannot load the converted session
 family: agent_chat
 description: >
   A Claude conversation that began before Roamgate kept its history (its
-  transcript has turns, its work session no events) switches to AGY: the
-  switch reads Claude's transcript, and AGY's first prompt, the one
-  roamgate-continuation block, carries the earlier turns before the
-  events Roamgate kept.
+  transcript has turns, its work session no events) switches to AGY. The
+  switch writes it as AGY's own session and starts AGY on it with the
+  short note, but this AGY cannot load it and opens a new session: the
+  history then goes to it as before, a roamgate-continuation block with
+  the earlier turns read from Claude's transcript.
 # Conversation mode's pane holder is typed into the pane's POSIX shell (sh,
 # bash, zsh or fish, with job control), which a Windows pane does not have.
 platforms: [linux, macos]
@@ -94,6 +95,7 @@ server:
           }
     agy:
       session_id: 22222222-3333-4444-8555-666666666666
+      refuse_load: true
       default_turn:
         - {
             jsonrpc: "2.0",
@@ -146,8 +148,23 @@ steps:
         contains: "the conversation's earlier history was read for the switch",
         within_ms: 5000,
       }
-  # One continuation, with the earlier turns (Roamgate kept nothing
+  # The note of the converted session, then, once AGY opened another
+  # one, the continuation with the earlier turns (Roamgate kept nothing
   # since).
+  - expect_push: "event:agent_chat.user"
+    within_ms: 20000
+    message:
+      {
+        data:
+          {
+            text: "{{re:^<roamgate-continuation from=\"claude\" from-name=\"Claude\">\\nThis conversation continues here from Claude. Roamgate wrote its history into this session[\\s\\S]*</roamgate-continuation>$}}",
+          },
+      }
+  - expect_log:
+      {
+        contains: "the agent did not load the converted session; the history goes as a message",
+        within_ms: 20000,
+      }
   - expect_push: "event:agent_chat.user"
     within_ms: 20000
     message:
@@ -157,6 +174,9 @@ steps:
             text: "{{re:^<roamgate-continuation from=\"claude\" from-name=\"Claude\">\\nThis conversation continues here from Claude[\\s\\S]*First request: Plan the transactions feature\\n[\\s\\S]*Earlier in this conversation, before Roamgate kept its history \\(Claude session 11111111-2222-4333-8444-555555555555\\):\\nUser: Plan the transactions feature\\nClaude: Three commits, staged then committed\\nUser: Post the commit on the bus\\nClaude: Done at 80105a24fe\\n</roamgate-continuation>$}}",
           },
       }
+  - expect_push: "event:agent_chat.result"
+    within_ms: 20000
+    message: { data: { text: AGY answered } }
   - expect_push: "event:agent_chat.result"
     within_ms: 20000
     message: { data: { text: AGY answered } }

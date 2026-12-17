@@ -6,6 +6,176 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.123
+
+inventory: ff2ab38ce8611d0b35ea7617e1955ba5dc8cf9d30c15a2008d00ba497d18ae6e
+
+A switch of agents converts the conversation instead of summarizing it.
+
+- storage `file:converted-agent-session`: at `agent_chat.switch_agent`,
+  the outgoing agent's whole transcript is written as a new session of
+  the incoming agent's own (Claude's JSONL, maki's JSONL, AGY's SQLite;
+  Codex's rollout ready for its driver), which it resumes; its first
+  message is a short `roamgate-continuation` note (where the history
+  comes from, the jobs Roamgate runs, the calls a switch cut off, what
+  was left out for length). Without a writer or a transcript, or when
+  the write fails, the history goes as the continuation message as
+  before; so does it when the agent opens another session instead of
+  the written one. The reply's `from_seq` is 1 and `reused_session`
+  false for a converted session. Family: conversation.
+- vectors `vectors/session-convert.json`: the writers' golden files, read
+  by roamgate-agents.
+
+## 1.122
+
+inventory: 2a8293a45ceeb00b99d12f6aadacdab8fe2afa5b6384579815861848640838f1
+
+Conversation mode drives Codex.
+
+- schemas `ConversationAgent` (shared/agentChat.ts): `codex`, driven over
+  its app server (`codex app-server`, JSON-RPC on stdio: threads, turns,
+  approvals, `model/list`): `agent_chat.state`, `subscribe`, `handover`
+  leases and `switch_agent` name it; `agent_chat.agents` lists it.
+  `AgentChatCapabilities.slashCommands`: `codex` (its chat offers /model,
+  /effort and /mode). Family: conversation.
+- storage `data:settings.json`: `conversation.fallback_agent` may be
+  `codex`. Family: settings.
+
+## 1.121
+
+inventory: 2a8293a45ceeb00b99d12f6aadacdab8fe2afa5b6384579815861848640838f1
+
+maki's tool calls read in plain words.
+
+- vectors `tool-summary`: maki's `batch` says its calls, "N tools: ...",
+  each as it would read alone (its bash, read, write, edit, grep, glob,
+  web and task calls as Claude's, the others by name and argument);
+  `todo_write` reads as TodoWrite, `task` as Task. The history's tool
+  entries (`agent_history.get`, `agent_task.get`) carry these summaries.
+  Family: agent_sessions.
+
+## 1.120
+
+inventory: 2a8293a45ceeb00b99d12f6aadacdab8fe2afa5b6384579815861848640838f1
+
+maki's subagents are tasks with their own transcript, and what maki writes
+into the user's turn is not shown as the user's words.
+
+- rpc `agent_tasks.get`, `agent_task.get` and the workspace tree's task
+  summaries: a maki session's `task` calls (alone or in a `batch`) are
+  `agent` tasks, `agentId` the `sub_msg` stream maki records for each
+  (named in the meta's `subagents`, else the call's id), completed by a
+  foreground call's result or by the observation maki writes when a
+  background one ends (`settles: {task, end}`), its result the summary.
+  `agent_task.get` pages the subagent's own messages (its stream; else
+  its prompt and result). Family: agent_sessions.
+- rpc `agent_history.get` (and its stream): maki's `context_update`
+  messages are a `context` notice ("Model: provider/model"), a background
+  task's observation a `task` notice with its result, and its internal
+  receipts and empty nudges are left out; none is a user message. Times
+  are each message's own `created_at` (maki 0.7). Family: agent_sessions.
+- rpc `agent_session.get` and its kin: a maki pane's live session is the
+  one its process holds open only once that session has a log (maki 0.7
+  locks a new one first). Family: agent_sessions.
+
+## 1.119
+
+inventory: 2a8293a45ceeb00b99d12f6aadacdab8fe2afa5b6384579815861848640838f1
+
+maki runs in an auto mode, as Claude and AGY do: Roamgate's own, maki's
+build mode with each permission it asks judged by the permission reviewer
+before the user is asked.
+
+- schema `AgentChatCapabilities` (shared/agentChat.ts): `slashCommands`
+  may be `maki` (a maki chat offers `/mode` and `/model`, which Roamgate
+  answers, and refuses maki's TUI commands). Family: conversation.
+- rpc `agent_chat.send`: in a maki chat, `/mode build|auto|plan` is
+  answered by Roamgate (a `model_notice`, "Maki mode set to auto."):
+  `session/set_mode` with maki's mode (`auto` runs in `build`). A maki
+  session starts in `auto` unless its TUI ran with `--yolo`. Family:
+  conversation.
+
+## 1.118
+
+inventory: 2a8293a45ceeb00b99d12f6aadacdab8fe2afa5b6384579815861848640838f1
+
+maki panes show their session: Herdr reports a maki pane's agent and state
+from its screen, with no session id, and Roamgate reads the directory's
+newest maki session (`$XDG_STATE_HOME/maki/sessions/<id>.jsonl`).
+
+- rpc `agent_session.get`, `agent_history.get` and the history stream: the
+  agent `maki` (session `source: "maki-local"`, by the directory: the
+  newest of the session `cwd_latest.json` names and those whose header
+  names it). `agent_session.get`'s `title` is a string where the agent
+  names its session (maki's last `meta` title, Claude's), and its
+  `stats.token_usage` may carry `cached_input_tokens`. Family:
+  agent_sessions.
+- vectors `session-trajectory` (maki's records to ATIF; a server's tool
+  `server__tool` reads as `mcp__server__tool`) and `token-usage` (maki's
+  last `meta` is the running total).
+
+## 1.117
+
+inventory: da5ff941f1cec6069430fdfb96d6e3d14dbd04f4d176e157669620156f368f78
+
+Conversation mode drives maki.
+
+- schemas `ConversationAgent` (shared/agentChat.ts): `maki`, driven over
+  ACP (`maki acp`) like AGY: `agent_chat.state`, `subscribe`, `handover`
+  leases and `switch_agent` name it; `agent_chat.agents` lists it.
+  Family: conversation.
+- rpc `agent_chat.models` (conversation): an agent that lists its own
+  models (maki's `model` configuration option) offers only those, not the
+  Claude profile's. Family: conversation.
+- rpc `settings.conversation.get` and `settings.conversation.update`
+  (settings): `fallback_agent` may be `maki`. Family: settings.
+
+## 1.116
+
+inventory: da5ff941f1cec6069430fdfb96d6e3d14dbd04f4d176e157669620156f368f78
+
+A launch profile can start maki, on the provider and model it names.
+
+- schemas `AgentProfile` and `ProfileView` (shared/agentProfiles.ts):
+  `agent` may be `maki`, and a maki profile's `model` (`provider/model`,
+  one word) is the model it starts on; another agent's profile naming a
+  model, or a maki profile naming an account, is refused. Family:
+  settings.
+- rpc `agent_profile.launch`: a maki profile types `maki --model
+  <provider/model>` (its program, without a model when it names none).
+  Family: agent_profile.
+- rpc `settings.profiles.models`: a maki profile's models are what its
+  program lists (`maki --no-plugins models`, run here with the profile's
+  environment), `source: "maki"`, and `missing` names its `model` when
+  maki no longer lists it. Family: settings.
+
+## 1.115
+
+inventory: da5ff941f1cec6069430fdfb96d6e3d14dbd04f4d176e157669620156f368f78
+
+maki sessions get Roamgate's tools and rules, as AGY sessions get them from
+Roamgate's AGY plugin.
+
+- rpc `maki_integration.status` / `.install` / `.uninstall` (new,
+  connection scope, this machine only): Roamgate's maki integration, in
+  maki's configuration directory (`$XDG_CONFIG_HOME/maki`, else
+  `~/.config/maki`): `[mcp.roamgate]` in `mcp.toml` (`roamgate-review mcp
+  --agent maki`, `ROAMGATE_MCP_RULES=1`, `always_load`), `default =
+  "allow"` under `[mcp.roamgate]` in `permissions.toml`, the review skill
+  as `skills/roamgate-review/SKILL.md` and Roamgate's rules as a marked
+  block of `AGENTS.md`, every other entry kept, written with the trusted
+  folders' compare-and-swap; uninstall takes out only those. Reply:
+  `available`, `installed`, `current`, `permission`, and `maki_version`,
+  `reason` when known. Family: review (the Integrations rows).
+- agent socket: a request with `via: maki-mcp` and no `agent` (`roamgate-
+  review mcp --agent maki`) is named like the mod's, `Maki` instead of
+  `Claude`. Family: review.
+- `roamgate-review mcp`: `--agent agy|maki` (AGY without it) says whose
+  server it is (its `via`, the tool names its instructions map to); the
+  session it runs for is `ROAMGATE_AGENT_SESSION`, else the older
+  `ROAMGATE_AGY_SESSION`. Conversation mode's ACP `mcpServers` set the
+  former. Family: agent_chat.
+
 ## 1.114
 
 inventory: 3096c48a98470f3e0765e7b133be1f5ccaa38fe4539f2a77ed9f3bca43c2d28c

@@ -1,6 +1,6 @@
 //! `session-trajectory.ts`: a transcript of each of the eight agents as an
 //! ATIF trajectory (Codex, Claude, Kimi, Pi and OMP, Grok, Muse,
-//! Antigravity), the one projection every reader works from.
+//! Antigravity, maki), the one projection every reader works from.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
@@ -1868,6 +1868,209 @@ fn project_antigravity(file: &SessionFile, records: &[Obj]) -> Value {
     create_trajectory("agy", file, records, steps, false)
 }
 
+// ---------------------------------------------------------------- maki
+
+/// A maki tool's name as the other agents write it: maki names a
+/// server's tool `server__tool` (`__` is kept for MCP), Claude
+/// `mcp__server__tool`, which is what the readers know.
+fn maki_tool_name(name: &str) -> String {
+    match name {
+        "" => "tool".to_owned(),
+        name if name.contains("__") && !name.starts_with("mcp__") => format!("mcp__{name}"),
+        name => name.to_owned(),
+    }
+}
+
+/// A maki session's records: its messages in Anthropic's shape, with
+/// times in 0.7 or the next meta's time in 0.4. Its own context changes
+/// and background results are notices, not the user's words.
+fn project_maki(file: &SessionFile, records: &[Obj]) -> Value {
+    let mut steps: Vec<Step> = Vec::new();
+    let created = file.created_at_ms.unwrap_or(file.mtime_ms);
+    let times = crate::maki::record_times_from(records, created);
+    let mut model_name = file.model_name.clone();
+    for (index, record) in records.iter().enumerate() {
+        let timestamp = js::iso(times[index]);
+        match sv(record.get("t")) {
+            "header" => {
+                if let Some(model) = js::truthy(sv(record.get("model"))) {
+                    model_name = Some(model.to_owned());
+                }
+                continue;
+            }
+            "msg" => {}
+            _ => continue,
+        }
+        let Some(message) = js::rec(record.get("d")) else {
+            continue;
+        };
+        let role = sv(message.get("role"));
+        let blocks: Vec<&Obj> = match message.get("content") {
+            Some(Value::Array(items)) => items.iter().filter_map(Value::as_object).collect(),
+            _ => Vec::new(),
+        };
+        let texts = |kind: &str, key: &str| {
+            blocks
+                .iter()
+                .filter(|block| sv(block.get("type")) == kind)
+                .map(|block| sv(block.get(key)))
+                .filter(|text| !js::trim(text).is_empty())
+                .collect::<Vec<_>>()
+                .join("\n\n")
+        };
+        let raw_text = match message.get("content") {
+            Some(Value::String(text)) => text.clone(),
+            _ => texts("text", "text"),
+        };
+        let images = blocks
+            .iter()
+            .filter(|block| sv(block.get("type")) == "image")
+            .count();
+        if role == "user" {
+            // maki writes its own messages into the user's role: model
+            // changes (`context_update`), a background task's result
+            // (`observation`, with its call id in `settles`), and a
+            // process's internal notes (`display_text`, receipts).
+            // These are not words the user typed. One small notice in
+            // the parent; the task's full result lives on its task.
+            match sv(message.get("kind")) {
+                "context_update" => {
+                    let model =
+                        sv(js::rec(message.get("facts")).and_then(|facts| facts.get("model")));
+                    let label = if model.is_empty() {
+                        "Context updated".to_owned()
+                    } else {
+                        format!("Model: {model}")
+                    };
+                    steps.push(obj! {
+                        "timestamp" => timestamp,
+                        "source" => "user",
+                        "message" => label.clone(),
+                        "extra" => obj! {
+                            "record_type" => "maki-context-update",
+                            "injected" => obj! { "kind" => "context", "label" => label },
+                        },
+                    });
+                    continue;
+                }
+                "observation" => {
+                    let settles = js::rec(message.get("settles"));
+                    let id = sv(settles.and_then(|s| s.get("task")));
+                    let result = crate::maki::observation_result(&raw_text);
+                    let label = match sv(settles.and_then(|s| s.get("end"))) {
+                        "failed" | "error" => "Background task failed",
+                        "stopped" | "cancelled" | "canceled" => "Background task stopped",
+                        _ => "Background task finished",
+                    };
+                    // maki's own line names the task ("Background task
+                    // finished: List files"); else its call id.
+                    let label = match js::truthy(js::trim(sv(message.get("display_text")))) {
+                        Some(shown) => shown.to_owned(),
+                        None if id.is_empty() => label.to_owned(),
+                        None => format!("{label}: {id}"),
+                    };
+                    steps.push(obj! {
+                        "timestamp" => timestamp,
+                        "source" => "user",
+                        "message" => if result.is_empty() { label.clone() } else { result },
+                        "extra" => obj! {
+                            "record_type" => "maki-observation",
+                            "injected" => obj! { "kind" => "task", "label" => label },
+                        },
+                    });
+                    continue;
+                }
+                _ => {}
+            }
+            if message.get("receipts").is_some()
+                || message
+                    .get("display_text")
+                    .is_some_and(|text| text.as_str() == Some(""))
+            {
+                continue;
+            }
+            let extra = obj! { "record_type" => "user" };
+            if !injected(&mut steps, &raw_text, &timestamp, &extra) {
+                let text = clean_message_text(&raw_text);
+                if !text.is_empty() || images > 0 {
+                    steps.push(obj! {
+                        "timestamp" => timestamp.clone(),
+                        "source" => "user",
+                        "message" => text,
+                        "extra" => obj! {
+                            "record_type" => "user",
+                            "images" => (images > 0).then_some(images as i64),
+                        },
+                    });
+                }
+            }
+            for result in blocks
+                .iter()
+                .filter(|block| sv(block.get("type")) == "tool_result")
+            {
+                let content = tool_output_text(result.get("content"));
+                let shown = if content.is_empty() {
+                    "Tool result".to_owned()
+                } else {
+                    content
+                };
+                steps.push(obj! {
+                    "timestamp" => timestamp.clone(),
+                    "source" => "system",
+                    "message" => shown.clone(),
+                    "observation" => obj! { "results" => vec![Value::Object(obj! {
+                        "source_call_id" => sv(result.get("tool_use_id")),
+                        "content" => shown,
+                        "extra" => tool_result_extra(result),
+                    })] },
+                    "extra" => obj! { "record_type" => "tool_result" },
+                });
+            }
+            continue;
+        }
+        if role != "assistant" {
+            continue;
+        }
+        let text = clean_message_text(&raw_text);
+        let reasoning = clean_message_text(&texts("thinking", "thinking"));
+        let calls: Vec<Value> = blocks
+            .iter()
+            .filter(|block| sv(block.get("type")) == "tool_use")
+            .enumerate()
+            .map(|(call_index, call)| {
+                Value::Object(obj! {
+                    "tool_call_id" => js::truthy(sv(call.get("id"))).map(str::to_owned).unwrap_or_else(|| format!("{index}:{call_index}")),
+                    "function_name" => maki_tool_name(sv(call.get("name"))),
+                    "arguments" => tool_arguments(call.get("input")),
+                })
+            })
+            .collect();
+        if text.is_empty() && calls.is_empty() && reasoning.is_empty() {
+            continue;
+        }
+        let shown = if !text.is_empty() {
+            text
+        } else if !calls.is_empty() {
+            calls_message(&calls)
+        } else {
+            "Reasoning".to_owned()
+        };
+        steps.push(obj! {
+            "timestamp" => timestamp,
+            "source" => "agent",
+            "message" => shown,
+            "reasoning_content" => js::truthy(&reasoning),
+            "tool_calls" => (!calls.is_empty()).then_some(calls),
+            "extra" => obj! { "record_type" => "assistant", "model" => model_name.clone() },
+        });
+    }
+    let file = SessionFile {
+        model_name,
+        ..file.clone()
+    };
+    create_trajectory("maki", &file, records, steps, false)
+}
+
 /// A transcript of `agent` as an ATIF trajectory.
 pub fn project_agent_trajectory(agent: &str, file: &SessionFile, records: &[Obj]) -> Value {
     match agent {
@@ -1878,6 +2081,23 @@ pub fn project_agent_trajectory(agent: &str, file: &SessionFile, records: &[Obj]
         "pi" | "omp" => project_pi(file, records, agent),
         "muse" => project_muse(file, records),
         "agy" => project_antigravity(file, records),
+        "maki" => project_maki(file, records),
         _ => create_trajectory(agent, file, records, Vec::new(), false),
+    }
+}
+
+#[cfg(test)]
+mod maki_tests {
+    use super::maki_tool_name;
+
+    #[test]
+    fn a_maki_server_s_tool_reads_as_an_mcp_tool() {
+        assert_eq!(
+            maki_tool_name("roamgate__review_reply"),
+            "mcp__roamgate__review_reply"
+        );
+        assert_eq!(maki_tool_name("bash"), "bash");
+        assert_eq!(maki_tool_name("mcp__x__y"), "mcp__x__y");
+        assert_eq!(maki_tool_name(""), "tool");
     }
 }

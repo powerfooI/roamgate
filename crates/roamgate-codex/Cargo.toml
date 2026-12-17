@@ -1,0 +1,18 @@
+[package]
+name = "roamgate-codex"
+version = "0.0.0"
+description = "Conversation mode's Codex drivers: `codex app-server` as the headless protocol (JSON-RPC over stdio: threads, turns, approvals, models), the Codex TUI for handovers, and the companion's memory, implementing roamgate-conversation's driver traits"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+regex = "1"
+roamgate-agent-client = { path = "../roamgate-agent-client" }
+roamgate-agents = { path = "../roamgate-agents" }
+roamgate-conversation = { path = "../roamgate-conversation" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }

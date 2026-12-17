@@ -1028,6 +1028,43 @@
           "result": { "$undefined": true }
         }
       ]
+    },
+    {
+      "name": "maki's batch lists its calls, its todo_write and task read as Claude's",
+      "calls": [
+        {
+          "fn": "toolSummary.toolCallSummary",
+          "args": [
+            "batch",
+            "{\"tool_calls\": [{\"tool\": \"list\", \"parameters\": {\"path\": \"/home/u/proxy\"}}, {\"tool\": \"bash\", \"parameters\": {\"command\": \"ssh -o BatchMode=yes mac true\", \"description\": \"Check the Mac\"}}, {\"tool\": \"glob\", \"parameters\": {\"pattern\": \"**/AGENTS.md\", \"path\": \"/home/u\"}}, {\"parameters\": {\"path\": \"/home/u/a/b/c.rs\", \"limit\": 35}, \"tool\": \"read\"}]}",
+            {}
+          ],
+          "result": "4 tools: list /home/u/proxy; Check the Mac; Find **/AGENTS.md in /home/u; Read b/c.rs"
+        },
+        {
+          "fn": "toolSummary.toolCallSummary",
+          "args": ["batch", "{\"tool_calls\": []}", {}],
+          "result": "{\"tool_calls\":[]}"
+        },
+        {
+          "fn": "toolSummary.toolCallSummary",
+          "args": [
+            "todo_write",
+            "{\"todos\": [{\"content\": \"Build it\", \"status\": \"in_progress\"}]}",
+            {}
+          ],
+          "result": "Build it"
+        },
+        {
+          "fn": "toolSummary.toolCallSummary",
+          "args": [
+            "task",
+            "{\"description\": \"List files\", \"prompt\": \"List /work\", \"subagent_type\": \"research\"}",
+            {}
+          ],
+          "result": "List files"
+        }
+      ]
     }
   ]
 }

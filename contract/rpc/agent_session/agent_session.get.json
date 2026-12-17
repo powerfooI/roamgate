@@ -102,6 +102,9 @@
               "input_tokens": {
                 "type": "integer"
               },
+              "cached_input_tokens": {
+                "type": "integer"
+              },
               "output_tokens": {
                 "type": "integer"
               }
@@ -114,7 +117,7 @@
         "type": "object"
       },
       "title": {
-        "type": "null"
+        "type": ["null", "string"]
       },
       "text": {
         "type": "null"

@@ -26,6 +26,7 @@ use crate::resolver::{
     resolve_agent_session_info,
 };
 use crate::session::SessionFile;
+use crate::subagent_handover::SubagentSnapshot;
 use crate::tail::find_line_from_end;
 use crate::tasks::{
     NESTED_DEPTH, agent_ids, command_outputs_to_watch, parse_agy_session_tasks,
@@ -47,6 +48,15 @@ const NESTED_READ_REMOTE_MS: f64 = 15_000.0;
 const NESTED_KEPT_MS: f64 = 10.0 * 60.0 * 1000.0;
 const TASK_ENTRY_CHARS: usize = 4000;
 const FOREGROUND_RUNNING_MS: f64 = 2.0 * 60.0 * 60.0 * 1000.0;
+
+/// An agent's session file as a switch back to it reads it
+/// ([`AgentSessionHandlers::read_native_session`]).
+#[derive(Clone, Debug)]
+pub struct NativeSessionFile {
+    pub path: String,
+    pub bytes: Vec<u8>,
+    pub transcript: crate::session_convert::Transcript,
+}
 
 /// An error with the code the browser gets (`image_gone`).
 #[derive(Debug, Clone)]
@@ -101,6 +111,9 @@ pub struct TaskWatcher {
 
 /// Where a subagent's own transcript lives for `agent`.
 fn subagent_path(agent: &str, session_path: &str, agent_id: &str) -> String {
+    if agent == "maki" {
+        return crate::maki::subagent_path(session_path, agent_id);
+    }
     if agent == "agy" {
         let dir = std::path::Path::new(session_path)
             .parent()
@@ -198,7 +211,9 @@ impl TaskWatcher {
             read.used_at = now;
             return read.tasks.clone();
         }
-        let tasks: Vec<Value> = if agent == "agy" {
+        let tasks: Vec<Value> = if agent == "maki" {
+            Vec::new()
+        } else if agent == "agy" {
             if self.files.remote() {
                 return Vec::new();
             }
@@ -257,6 +272,11 @@ impl TaskWatcher {
         session_path: &str,
         tasks: Vec<Value>,
     ) -> Vec<Value> {
+        if agent == "maki" || agent == "codex" {
+            // maki's subagent streams are in the same session; Codex's
+            // subagents are threads found by id, theirs in their own.
+            return tasks;
+        }
         let now = (self.now)();
         let claude = agent == "claude";
         let dir = format!(
@@ -331,7 +351,13 @@ impl TaskWatcher {
         // For AGY, subagent resumes are recorded explicitly via `send_message`,
         // while SQLite checkpoints can touch a finished subagent's `.db` later.
         // Only watch running/lost AGY subagents so checkpoints never revive done ones.
-        let mut ids = subagents_to_watch(&tasks, now, 16);
+        let mut ids = if agent == "maki" || agent == "codex" {
+            // maki's subagent messages live inside the parent's log; a Codex
+            // subagent's end is written to its parent's.
+            Vec::new()
+        } else {
+            subagents_to_watch(&tasks, now, 16)
+        };
         if agent == "agy" {
             ids.retain(|id| {
                 tasks.iter().filter_map(Value::as_object).any(|t| {
@@ -604,6 +630,94 @@ impl AgentSessionHandlers {
         Ok(Some(self.cache.records(&resolved).await?))
     }
 
+    /// The pane's conversation as its whole transcript tells it, for its
+    /// move to another agent's session ([`crate::session_convert`]): its
+    /// agent and turns; None without a transcript. A Claude user
+    /// message's images come along; other agents' are left out (said in
+    /// the turn).
+    pub async fn read_conversation(
+        &self,
+        params: &Value,
+    ) -> Result<Option<(String, crate::session_convert::Transcript)>> {
+        let resolved = self.resolve(params).await?;
+        let Some(file) = resolved.file.clone() else {
+            return Ok(None);
+        };
+        let transcript = self.conversation_of(&resolved, &file).await?;
+        Ok(Some((resolved.agent.clone(), transcript)))
+    }
+
+    async fn conversation_of(
+        &self,
+        resolved: &Resolved,
+        file: &SessionFile,
+    ) -> Result<crate::session_convert::Transcript> {
+        let trajectory = self.cache.trajectory(resolved, true).await?;
+        let has_images = trajectory
+            .get("steps")
+            .and_then(Value::as_array)
+            .is_some_and(|steps| {
+                steps.iter().any(|step| {
+                    step.pointer("/extra/images")
+                        .and_then(Value::as_f64)
+                        .is_some_and(|n| n > 0.0)
+                })
+            });
+        let images = if has_images && resolved.agent == "claude" {
+            let records = crate::projection::read_jsonl_records(file, self.files.as_ref()).await?;
+            crate::session_convert::record_images(&records)
+        } else {
+            crate::session_convert::ImageMap::new()
+        };
+        Ok(crate::session_convert::Transcript::from_trajectory(
+            &trajectory,
+            &images,
+        ))
+    }
+
+    /// Session `id` of `agent`, run in `cwd`, as its file on the
+    /// connection's host holds it, for a switch back to it: its path, its
+    /// bytes and the conversation it tells; None without a transcript. An
+    /// SQLite session with writes not yet in its file (a write-ahead log
+    /// that is not empty: its agent still runs) is refused.
+    pub async fn read_native_session(
+        &self,
+        agent: &str,
+        id: &str,
+        cwd: &str,
+    ) -> Result<Option<NativeSessionFile>> {
+        let info = serde_json::json!({
+            "agent": agent,
+            "cwd": cwd,
+            "agent_session": {"agent": agent, "kind": "id", "value": id},
+        });
+        let resolved = resolve_agent_session_info(
+            &serde_json::json!({"pane_id": "-"}),
+            info.as_object(),
+            self.files.as_ref(),
+            &self.resolver,
+        )
+        .await?;
+        let Some(file) = resolved.file.clone() else {
+            return Ok(None);
+        };
+        if file.path.ends_with(".db")
+            && let Some(wal) = self.files.stat_file(&format!("{}-wal", file.path)).await?
+            && wal.size.unwrap_or(0.0) > 0.0
+        {
+            return Err(HandlerError::new(
+                "the session has writes not yet in its file",
+            ));
+        }
+        let bytes = self.files.read_download(&file.path).await?;
+        let transcript = self.conversation_of(&resolved, &file).await?;
+        Ok(Some(NativeSessionFile {
+            path: file.path,
+            bytes,
+            transcript,
+        }))
+    }
+
     /// `agent_history.older`.
     pub async fn read_older(&self, params: &Value) -> Result<Value> {
         let before = sv(params.get("before_id"));
@@ -806,6 +920,98 @@ impl AgentSessionHandlers {
         Ok(obj! { "entries" => entries, "has_more" => page.has_more })
     }
 
+    /// Where a subagent's own transcript is: a Codex subagent is a thread
+    /// of its own (None: not found), the others' are by their parent's
+    /// session.
+    async fn subagent_transcript(
+        &self,
+        agent: &str,
+        session_path: &str,
+        agent_id: &str,
+    ) -> Result<Option<String>> {
+        if agent == "codex" {
+            return Ok(self
+                .files
+                .find_codex_session_by_id(agent_id)
+                .await?
+                .map(|child| child.path));
+        }
+        Ok(Some(subagent_path(agent, session_path, agent_id)))
+    }
+
+    /// The pane's agent's subagents in its session, each with its whole
+    /// transcript, for a switch to another agent to hand them over
+    /// ([`crate::subagent_handover`]): the tasks the subagent view lists
+    /// (`agent_tasks.get`'s, the foreground ones too), read as
+    /// `agent_task.get` reads them.
+    pub async fn read_subagents(&self, params: &Value) -> Result<Vec<SubagentSnapshot>> {
+        static AGENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z0-9_-]+$").unwrap());
+        let resolved = self.resolve(params).await?;
+        let Some(file) = resolved.file.clone() else {
+            return Ok(Vec::new());
+        };
+        let projection = self.cache.get(&resolved, true).await?;
+        let tasks = self
+            .tasks
+            .with_nested(&resolved.agent, &file.path, projection.aggregates.tasks)
+            .await;
+        let tasks = self.tasks.watch(&resolved.agent, &file.path, tasks).await;
+        let mut out = Vec::new();
+        for task in tasks.iter().filter_map(Value::as_object) {
+            if !matches!(sv(task.get("kind")), "agent" | "teammate") {
+                continue;
+            }
+            let agent_id = sv(task.get("agentId"));
+            let path = if AGENT.is_match(agent_id) {
+                self.subagent_transcript(&resolved.agent, &file.path, agent_id)
+                    .await?
+            } else {
+                None
+            };
+            let trajectory = match &path {
+                Some(path) => {
+                    let stat = if resolved.agent == "maki" {
+                        // Its transcript is in its parent's file.
+                        Some(SessionFile {
+                            path: path.clone(),
+                            ..file.clone()
+                        })
+                    } else {
+                        self.files.stat_file(path).await.ok().flatten()
+                    };
+                    match stat {
+                        Some(stat) => crate::projection::read_session_projection(
+                            &resolved.agent,
+                            &stat,
+                            self.files.as_ref(),
+                            None,
+                        )
+                        .await
+                        .map(|(_, trajectory)| trajectory)
+                        .unwrap_or(Value::Null),
+                        None => Value::Null,
+                    }
+                }
+                None => Value::Null,
+            };
+            if let Some(snapshot) = SubagentSnapshot::from_task(task, path, trajectory) {
+                out.push(snapshot);
+            }
+        }
+        // In the order they started (the view lists the latest first).
+        out.sort_by(|a, b| {
+            let at = |s: &SubagentSnapshot| {
+                s.started_at
+                    .as_deref()
+                    .map_or(f64::INFINITY, js::date_parse)
+            };
+            at(a)
+                .partial_cmp(&at(b))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        Ok(out)
+    }
+
     /// `agent_task.get`.
     pub async fn read_task(&self, params: &Value) -> Result<Value> {
         static WORKFLOW: LazyLock<Regex> =
@@ -900,13 +1106,46 @@ impl AgentSessionHandlers {
             if !AGENT.is_match(&agent_id) {
                 return Err(HandlerError::new("Unknown subagent"));
             }
-            let page = self
-                .conversation(
-                    &resolved,
-                    &subagent_path(&resolved.agent, &file.path, &agent_id),
-                    params,
+            let Some(path) = self
+                .subagent_transcript(&resolved.agent, &file.path, &agent_id)
+                .await?
+            else {
+                return Ok(with(
+                    obj! { "task" => task },
+                    obj! { "entries" => Vec::<Value>::new(), "has_more" => false },
+                ));
+            };
+            let page = if resolved.agent == "maki" {
+                let (projection, _) = crate::projection::read_session_projection(
+                    "maki",
+                    &SessionFile {
+                        path,
+                        ..file.clone()
+                    },
+                    self.files.as_ref(),
+                    None,
                 )
                 .await?;
+                let limit = js::to_number(params.get("limit"));
+                let limit = if limit.is_finite() && limit > 0.0 {
+                    limit as usize
+                } else {
+                    TASK_ENTRIES as usize
+                };
+                let before = sv(params.get("before_id"));
+                let all = &projection.entries;
+                let end = if before.is_empty() {
+                    all.len()
+                } else {
+                    all.iter()
+                        .position(|entry| sv(entry.get("id")) == before)
+                        .unwrap_or(all.len())
+                };
+                let start = end.saturating_sub(limit);
+                obj! { "entries" => all[start..end].to_vec(), "has_more" => start > 0 }
+            } else {
+                self.conversation(&resolved, &path, params).await?
+            };
             return Ok(with(obj! { "task" => task }, page));
         }
         let output_file = sv(task.get("outputFile")).to_owned();

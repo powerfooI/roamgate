@@ -50,6 +50,8 @@ export type ProfileRow = {
   label?: string;
   /** An account profile's sign-in: its id, directory and state. */
   account?: ProfileAccountView;
+  /** maki's `provider/model`. */
+  model?: string;
 };
 type ProfilesState = {
   profiles: ProfileRow[];
@@ -62,7 +64,7 @@ type ProfilesState = {
 };
 type Models = {
   models: string[];
-  source: "server" | "aliases";
+  source: "server" | "aliases" | "maki";
   missing: { slot: string; model: string }[];
   error?: string;
 };
@@ -75,10 +77,11 @@ export function profilesUpdate(state: ProfilesState) {
   return {
     list: state.profiles
       .filter((each) => !each.builtin)
-      .map(({ name, agent, command, env, unset, account }) => ({
+      .map(({ name, agent, command, env, unset, account, model }) => ({
         name,
         agent,
         ...(command ? { command } : {}),
+        ...(model ? { model } : {}),
         env: env.map(({ name: key, value, file }) =>
           file !== undefined ? { name: key, file } : { name: key, value },
         ),
@@ -342,6 +345,7 @@ export function AgentProfilesSettings() {
                 </label>
                 <span className="agent-profiles-env">
                   {profile.command ? `${profile.command} ` : ""}
+                  {profile.model ? `${profile.model} ` : ""}
                   {profile.env.length
                     ? profile.env.map((each) => each.name).join(", ")
                     : profile.builtin
@@ -1171,7 +1175,15 @@ function ProfileEditor({
       const env = current.env.filter((each) => each.name !== name);
       return { ...current, env: row ? [...env, row] : env };
     });
-  const others = draft.env.filter((each) => !SLOT_NAMES.has(each.name));
+  const maki = draft.agent === "maki";
+  const program = maki
+    ? "maki"
+    : draft.agent === "codex"
+      ? "codex"
+      : draft.agent === "agy"
+        ? "agy"
+        : "claude";
+  const others = draft.env.filter((each) => maki || !SLOT_NAMES.has(each.name));
   const listId = `profile-models-${saved || "new"}`;
 
   return (
@@ -1207,41 +1219,54 @@ function ProfileEditor({
             { value: "claude", label: "Claude Code" },
             { value: "codex", label: "Codex" },
             { value: "agy", label: "Antigravity" },
+            // maki has no accounts: only a launch profile starts it.
+            ...(newAccount ? [] : [{ value: "maki", label: "maki" }]),
           ]}
-          onChange={(agent) => setDraft({ ...draft, agent })}
+          onChange={(agent) => {
+            // maki names its model and has no accounts; the others neither.
+            const { model, account, ...rest } = draft;
+            setDraft({
+              ...rest,
+              agent,
+              ...(agent === "maki" ? (model ? { model } : {}) : {}),
+              ...(agent !== "maki" && account ? { account } : {}),
+            });
+          }}
         />
       </div>
-      <label>
-        Account ID{newAccount ? "" : " (optional)"}
-        <small>
-          {newAccount
-            ? "Use up to 40 lowercase letters, digits, hyphens or underscores. Start with a letter or digit."
-            : "Enter an ID to use a separate sign-in."}
-        </small>
-        <input
-          required={newAccount}
-          value={draft.account?.id ?? ""}
-          placeholder="work"
-          pattern="[a-z0-9][a-z0-9_\-]{0,39}"
-          maxLength={40}
-          spellCheck={false}
-          onChange={(event) =>
-            setDraft({
-              ...draft,
-              account: event.target.value
-                ? { id: event.target.value }
-                : undefined,
-            })
-          }
-        />
-      </label>
-      <details className="configuration-advanced" open={!!saved}>
+      {maki ? null : (
+        <label>
+          Account ID{newAccount ? "" : " (optional)"}
+          <small>
+            {newAccount
+              ? "Use up to 40 lowercase letters, digits, hyphens or underscores. Start with a letter or digit."
+              : "Enter an ID to use a separate sign-in."}
+          </small>
+          <input
+            required={newAccount}
+            value={draft.account?.id ?? ""}
+            placeholder="work"
+            pattern="[a-z0-9][a-z0-9_\-]{0,39}"
+            maxLength={40}
+            spellCheck={false}
+            onChange={(event) =>
+              setDraft({
+                ...draft,
+                account: event.target.value
+                  ? { id: event.target.value }
+                  : undefined,
+              })
+            }
+          />
+        </label>
+      )}
+      <details className="configuration-advanced" open={!!saved || maki}>
         <summary>Program, models and environment</summary>
         <label>
-          Program <small>(empty: claude)</small>
+          Program <small>(empty: {program})</small>
           <input
             value={draft.command ?? ""}
-            placeholder="claude"
+            placeholder={program}
             spellCheck={false}
             onChange={(event) =>
               setDraft({ ...draft, command: event.target.value || undefined })
@@ -1259,7 +1284,9 @@ function ProfileEditor({
                 title={
                   models?.source === "aliases"
                     ? "Claude's own aliases"
-                    : "Ask the profile's server for its models again"
+                    : models?.source === "maki"
+                      ? "Ask maki for its models again"
+                      : "Ask the profile's server for its models again"
                 }
                 disabled={modelsBusy}
                 onClick={() => void loadModels(true)}
@@ -1282,7 +1309,25 @@ function ProfileEditor({
               {models.missing.map((each) => each.model).join(", ")}
             </em>
           ) : null}
-          {MODEL_SLOTS.map((slot) => (
+          {maki ? (
+            <label>
+              Model{" "}
+              <small>(provider/model, maki's --model; empty: its last)</small>
+              <input
+                list={listId}
+                spellCheck={false}
+                value={draft.model ?? ""}
+                placeholder="anthropic/claude-sonnet-4-6"
+                onChange={(event) =>
+                  setDraft({
+                    ...draft,
+                    model: event.target.value.trim() || undefined,
+                  })
+                }
+              />
+            </label>
+          ) : null}
+          {(maki ? [] : MODEL_SLOTS).map((slot) => (
             <label key={slot.env}>
               {slot.label} <small>{slot.env}</small>
               <input

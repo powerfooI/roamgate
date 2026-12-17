@@ -392,3 +392,22 @@ test("a sliding window hands what it lets go of to the older entries", () => {
   expect(slideOlder(slid, next, null)).toBeNull();
   expect(slideOlder(null, first, next)).toBeNull();
 });
+
+test("a transcript that cannot be read for now keeps the conversation shown", () => {
+  const shown = mergeAgentHistory(null, response([entry("1")]), null)!;
+  // A server restarting answers from a new epoch without the session yet.
+  const lost = {
+    ...response([], 1, "b"),
+    status: "missing_session" as const,
+  };
+  expect(mergeAgentHistory(shown, lost, shown.cursor)).toBe(shown);
+  // Found again: its snapshot replaces what was kept.
+  const found = mergeAgentHistory(
+    shown,
+    response([entry("1"), entry("2")], 2, "b"),
+    shown.cursor,
+  )!;
+  expect(found.messages.map((each) => each.id)).toEqual(["1", "2"]);
+  // With nothing shown yet, the empty answer still lands.
+  expect(mergeAgentHistory(null, lost, null)?.status).toBe("missing_session");
+});

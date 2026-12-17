@@ -239,6 +239,10 @@ pub fn token_usage_for_record(record: &Obj, muse_provider: &str) -> (Option<Toke
         }
         return (usage, false);
     }
+    // maki's meta record: the session's running total.
+    if js::sv(record.get("t")) == "meta" {
+        return (token_usage_from(record.get("token_usage")), true);
+    }
     let candidates = [
         record.get("usage"),
         js::rec(record.get("message")).and_then(|m| m.get("usage")),

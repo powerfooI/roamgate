@@ -57,7 +57,8 @@ describe("Workspaces list side tasks", () => {
   test("tracks side tasks for Claude and AGY panes", () => {
     expect(supportsAgentTasks("claude")).toBe(true);
     expect(supportsAgentTasks("agy")).toBe(true);
-    expect(supportsAgentTasks("codex")).toBe(false);
+    expect(supportsAgentTasks("codex")).toBe(true);
+    expect(supportsAgentTasks("pi")).toBe(false);
     expect(supportsAgentTasks(undefined)).toBe(false);
   });
 });

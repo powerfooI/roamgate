@@ -14,7 +14,7 @@ use roamgate_base::paths::{DataContext, random_uuid};
 
 use crate::continuity::model::{
     AgentExecution, CanonicalEvent, CanonicalEventKind, ExternalJob, HandoffMachine, HandoffPhase,
-    PortableCheckpoint, PriorMessage, QueuedHandoffMessage, WorkSession,
+    PortableCheckpoint, PriorMessage, QueuedHandoffMessage, SubagentsHandover, WorkSession,
 };
 use crate::time::SharedClock;
 
@@ -98,16 +98,34 @@ impl WorkSessionStore {
         Some(self.inner.dir.as_ref()?.join(format!("{id}{suffix}")))
     }
 
-    fn persist(&self, session: &WorkSession) {
+    fn save(&self, session: &WorkSession) -> Result<(), String> {
         let Some(path) = self.path(&session.work_session_id, ".json") else {
-            return;
+            return Ok(());
         };
-        if let Ok(mut bytes) = serde_json::to_vec(session) {
-            bytes.push(b'\n');
-            if let Err(error) = self.inner.data.replace_data_file(&path, &bytes, 0o600) {
-                tracing::warn!(%error, "work session not saved");
-            }
+        let mut bytes = serde_json::to_vec(session).map_err(|error| error.to_string())?;
+        bytes.push(b'\n');
+        self.inner
+            .data
+            .replace_data_file(&path, &bytes, 0o600)
+            .map_err(|error| error.to_string())
+    }
+
+    fn persist(&self, session: &WorkSession) {
+        if let Err(error) = self.save(session) {
+            tracing::warn!(%error, "work session not saved");
         }
+    }
+
+    pub(crate) fn save_replacement(&self, id: &str, generation: u64) -> Result<(), String> {
+        self.with(id, |session| {
+            if session.handoff.generation != generation
+                || session.handoff.phase != HandoffPhase::StartingReplacement
+            {
+                return Err("The switch changed before saving the next agent".into());
+            }
+            self.save(session)
+        })
+        .unwrap_or_else(|| Err("The work session is gone".into()))
     }
 
     fn append(&self, id: &str, event: &CanonicalEvent) {
@@ -441,8 +459,29 @@ impl WorkSessionStore {
                 version: session.checkpoint.version + 1,
                 at_seq: latest,
                 running_jobs,
+                subagents: Default::default(),
             };
             session.handoff.phase = HandoffPhase::Checkpointed;
+            Ok(session.clone())
+        })
+        .unwrap_or_else(|| Err("The work session is gone".into()))
+    }
+
+    /// The subagents the switch at its checkpoint hands over (see
+    /// [`crate::continuity::SubagentsHandover`]).
+    pub fn set_checkpoint_subagents(
+        &self,
+        id: &str,
+        generation: u64,
+        subagents: SubagentsHandover,
+    ) -> Result<WorkSession, String> {
+        self.mutate(id, |session| {
+            if session.handoff.generation != generation
+                || session.handoff.phase != HandoffPhase::Checkpointed
+            {
+                return Err("The switch changed before its checkpoint".into());
+            }
+            session.checkpoint.subagents = subagents;
             Ok(session.clone())
         })
         .unwrap_or_else(|| Err("The work session is gone".into()))
@@ -749,6 +788,39 @@ mod tests {
             CanonicalEventKind::BackendSwitch { .. }
         ));
         assert_eq!(again.recover(&id, "agy"), None);
+    }
+
+    #[test]
+    fn a_restart_during_native_append_disables_reusing_the_reserved_target() {
+        let tmp = tempfile::tempdir().unwrap();
+        let clock = VirtualClock::new();
+        let s = store(tmp.path(), &clock);
+        let id = s.create("w1:p1", "claude", "c1", "/repo");
+        let generation = s.begin_quiescing(&id, "agy", "manual").unwrap();
+        s.mark_checkpointed(&id, generation, true, vec![]).unwrap();
+        s.begin_starting_replacement(&id, generation, "a1", None)
+            .unwrap();
+        s.finish_switch(&id, generation).unwrap();
+
+        let old = s.get(&id).unwrap();
+        let claude = old.latest_resyncable_execution("claude").unwrap();
+        let generation = s.begin_quiescing(&id, "claude", "manual").unwrap();
+        s.mark_checkpointed(&id, generation, true, vec![]).unwrap();
+        s.begin_starting_replacement(&id, generation, "c1", Some(&claude.id))
+            .unwrap();
+        s.save_replacement(&id, generation).unwrap();
+
+        let restarted = store(tmp.path(), &clock);
+        assert!(matches!(
+            restarted.recover(&id, "agy"),
+            Some(Recovery::RolledBack {
+                phase: HandoffPhase::StartingReplacement,
+                ..
+            })
+        ));
+        let current = restarted.get(&id).unwrap();
+        assert_eq!(current.active_agent, "agy");
+        assert!(current.latest_resyncable_execution("claude").is_none());
     }
 
     #[test]

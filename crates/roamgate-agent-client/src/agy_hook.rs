@@ -8,6 +8,7 @@
 use std::io::Read;
 use std::time::Duration;
 
+use roamgate_base::assets::McpClient;
 use serde_json::{Value, json};
 
 use crate::mcp;
@@ -16,28 +17,28 @@ use crate::review::{Env, Socket, Transport, socket_path};
 
 const TIMEOUT: Duration = Duration::from_secs(8);
 
+/// AGY, as an MCP client of Roamgate's server.
+fn agy() -> &'static McpClient {
+    roamgate_base::assets::mcp_client("agy").expect("AGY is an MCP client")
+}
+
 /// How the AGY session calls Roamgate's tools in what Roamgate tells it:
 /// the names delivered prompts use (the plugin's rules say they are its
 /// MCP server's).
 pub fn tool_name(name: &str) -> String {
-    format!("{}{name}", mod_tools::CLAUDE_TOOL_PREFIX)
+    mcp::tool_name(agy(), name)
 }
 
 /// The rules the plugin and the MCP server give AGY: the mod's, and how
 /// its tool names map to AGY's.
 pub fn rules() -> String {
-    format!(
-        "{}\n- In these prompts, `{}<name>` is the `<name>` tool of the `{}` MCP server.\n",
-        mod_tools::rules_section(&tool_name),
-        mod_tools::CLAUDE_TOOL_PREFIX,
-        mcp::SERVER_NAME
-    )
+    mcp::rules(agy())
 }
 
 /// The Stop hook's answer to AGY's payload.
 pub fn stop(env: &Env, transport: &dyn Transport, payload: &Value) -> Value {
     let skip = json!({});
-    let mut identity = mcp::identity(env);
+    let mut identity = mcp::identity(env, agy());
     if identity.pane.is_empty() {
         return skip;
     }

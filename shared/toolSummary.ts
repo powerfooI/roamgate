@@ -1048,9 +1048,64 @@ function knownToolSummary(
     }
     case "AskUserQuestion":
       return questionSummary(args);
+    // maki's: its own names, Claude's arguments.
+    case "batch":
+      return batchSummary(args, context);
+    case "todo_write":
+      return todoSummary(args);
+    case "task": {
+      if (description) return firstLine(description);
+      const prompt = nonEmptyString(args.prompt);
+      return prompt ? start(prompt, 100) : undefined;
+    }
     default:
       return codexToolSummary(name, args, context);
   }
+}
+
+/** maki's tools whose arguments are Claude's, by the name they read as. */
+const MAKI_TOOL_SUMMARIES: Record<string, string> = {
+  bash: "Bash",
+  read: "Read",
+  write: "Write",
+  edit: "Edit",
+  multiedit: "MultiEdit",
+  grep: "Grep",
+  glob: "Glob",
+  webfetch: "WebFetch",
+  websearch: "WebSearch",
+  task: "Task",
+  todo_write: "TodoWrite",
+};
+
+/**
+ * maki's `batch`: its calls (`tool_calls: [{tool, parameters}]`), each
+ * named and said as it would be alone, after "N tools:".
+ */
+function batchSummary(
+  args: Record<string, unknown>,
+  context: ToolSummaryContext,
+): string | undefined {
+  const calls = Array.isArray(args.tool_calls) ? args.tool_calls : [];
+  const lines = calls.filter(isArgumentObject).map((call) => {
+    const tool = nonEmptyString(call.tool) ?? "tool";
+    const params = isArgumentObject(call.parameters)
+      ? call.parameters
+      : isArgumentObject(call.args)
+        ? call.args
+        : {};
+    const line = toolCallSummary(
+      MAKI_TOOL_SUMMARIES[tool] ?? tool,
+      JSON.stringify(params),
+      { ...context, result: undefined },
+      Number.POSITIVE_INFINITY,
+    );
+    if (!line || line === "{}") return tool;
+    // A tool read as Claude's says what it does; another, its argument.
+    return MAKI_TOOL_SUMMARIES[tool] ? line : `${tool} ${line}`;
+  });
+  if (!lines.length) return undefined;
+  return `${lines.length} ${lines.length === 1 ? "tool" : "tools"}: ${lines.join("; ")}`;
 }
 
 /**

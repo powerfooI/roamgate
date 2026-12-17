@@ -1,7 +1,9 @@
-//! `roamgate-review mcp`: Roamgate's tools of an agent session (the Claude
-//! mod's, [`crate::mod_tools`]) as a stdio MCP server, for the agents that
-//! take MCP servers rather than a mod: AGY, given it in ACP's `session/new`
-//! by Roamgate or by Roamgate's AGY plugin. Newline-delimited JSON-RPC 2.0
+//! `roamgate-review mcp [--agent <agent>]`: Roamgate's tools of an agent
+//! session (the Claude mod's, [`crate::mod_tools`]) as a stdio MCP server,
+//! for the agents that take MCP servers rather than a mod
+//! ([`roamgate_base::assets::MCP_CLIENTS`]): AGY (the default), given it in
+//! ACP's `session/new` by Roamgate or by Roamgate's AGY plugin, and maki,
+//! through Roamgate's maki integration. Newline-delimited JSON-RPC 2.0
 //! on stdin and stdout; each tool call is one request to the agent socket,
 //! with the pane the server runs in (its environment) as the mod sends it.
 //!
@@ -12,6 +14,7 @@
 use std::io::{BufRead, Write};
 use std::time::Duration;
 
+use roamgate_base::assets::{MCP_CLIENTS, McpClient, mcp_client};
 use serde_json::{Map, Value, json};
 
 use crate::mod_tools::{self, Identity, InputError};
@@ -24,11 +27,35 @@ pub const PROTOCOL_VERSION: &str = "2025-06-18";
 /// How often Roamgate is told the tools are here (the mod's
 /// `TOOLS_HELLO_MS`).
 pub const HELLO_EVERY: Duration = Duration::from_secs(4 * 60);
-/// Set by the AGY plugin, which carries the rules: delivered prompts may
-/// be short.
+/// Set by the AGY plugin and the maki integration, which carry the rules:
+/// delivered prompts may be short.
 pub const RULES_ENV: &str = "ROAMGATE_MCP_RULES";
-/// The AGY session the server runs for (conversation mode sets it).
-pub const SESSION_ENV: &str = "ROAMGATE_AGY_SESSION";
+/// The agent session the server runs for (conversation mode sets it).
+pub const SESSION_ENV: &str = "ROAMGATE_AGENT_SESSION";
+/// [`SESSION_ENV`]'s older name, which AGY processes started by an older
+/// Roamgate still carry.
+pub const AGY_SESSION_ENV: &str = "ROAMGATE_AGY_SESSION";
+
+/// The MCP client agent `--agent` names (AGY without it); None for an
+/// agent that is not one.
+pub fn client_of(args: &[String]) -> Option<&'static McpClient> {
+    let mut agent = None;
+    let mut index = 0;
+    while index < args.len() {
+        let arg = &args[index];
+        if arg == "--agent" {
+            agent = args.get(index + 1).map(String::as_str);
+            index += 1;
+        } else if let Some(value) = arg.strip_prefix("--agent=") {
+            agent = Some(value);
+        }
+        index += 1;
+    }
+    match agent {
+        None => Some(&MCP_CLIENTS[0]),
+        Some(agent) => mcp_client(agent.trim()),
+    }
+}
 
 const TOOL_TIMEOUT: Duration = Duration::from_secs(120);
 const HELLO_TIMEOUT: Duration = Duration::from_secs(10);
@@ -42,15 +69,15 @@ fn var_or(env: &Env, name: &str) -> Option<String> {
 }
 
 /// Who asks: the pane the server runs in, as the mod says it.
-pub fn identity(env: &Env) -> Identity {
+pub fn identity(env: &Env, client: &McpClient) -> Identity {
     Identity {
         pane: var_or(env, "HERDR_PANE_ID").unwrap_or_else(|| var(env, "ROAMGATE_PANE_ID")),
         workspace: var(env, "HERDR_WORKSPACE_ID"),
         herdr_socket: var_or(env, "HERDR_SOCKET_PATH")
             .unwrap_or_else(|| var(env, "ROAMGATE_HERDR_SOCKET_PATH")),
         cwd: env.cwd.clone(),
-        claude_session: var(env, SESSION_ENV),
-        via: roamgate_base::assets::AGY_MCP_VIA.to_owned(),
+        claude_session: var_or(env, SESSION_ENV).unwrap_or_else(|| var(env, AGY_SESSION_ENV)),
+        via: client.via.to_owned(),
         agent: var_or(env, "ROAMGATE_REVIEW_AGENT").map(|agent| agent.trim().to_owned()),
     }
 }
@@ -87,8 +114,8 @@ fn request(
 
 /// Tells Roamgate this pane's session has the tools (or no longer:
 /// `gone`). Nothing outside a pane; failures are ignored.
-pub fn hello(env: &Env, transport: &dyn Transport, client: &str, gone: bool) {
-    let identity = identity(env);
+pub fn hello(env: &Env, transport: &dyn Transport, agent: &McpClient, client: &str, gone: bool) {
+    let identity = identity(env, agent);
     if identity.pane.is_empty() {
         return;
     }
@@ -116,7 +143,13 @@ fn text_result(text: String, is_error: bool) -> Value {
 
 /// A tool call's result: the server's JSON as text, or the reason it
 /// failed as an error result.
-pub fn call_tool(env: &Env, transport: &dyn Transport, name: &str, arguments: &Value) -> Value {
+pub fn call_tool(
+    env: &Env,
+    transport: &dyn Transport,
+    agent: &McpClient,
+    name: &str,
+    arguments: &Value,
+) -> Value {
     let Some(tool) = mod_tools::tool(name) else {
         return text_result(format!("Unknown tool: {name}"), true);
     };
@@ -125,7 +158,7 @@ pub fn call_tool(env: &Env, transport: &dyn Transport, name: &str, arguments: &V
     } else {
         arguments.clone()
     };
-    let (command, body) = match mod_tools::tool_request(&tool, &arguments, &identity(env)) {
+    let (command, body) = match mod_tools::tool_request(&tool, &arguments, &identity(env, agent)) {
         Ok(call) => call,
         Err(InputError(error)) => return text_result(format!("{name}: {error}"), true),
     };
@@ -135,12 +168,37 @@ pub fn call_tool(env: &Env, transport: &dyn Transport, name: &str, arguments: &V
     }
 }
 
-fn instructions() -> String {
-    crate::agy_hook::rules()
+/// How `agent` calls the tool `name` of Roamgate's server.
+pub fn tool_name(agent: &McpClient, name: &str) -> String {
+    format!("{}{name}", agent.tool_prefix)
+}
+
+/// The rules the server, the AGY plugin and the maki integration give
+/// their agent: the mod's, and how the tool names delivered prompts use
+/// (Claude's) map to the agent's own.
+pub fn rules(agent: &McpClient) -> String {
+    let prefix = crate::mod_tools::CLAUDE_TOOL_PREFIX;
+    let mapping = if agent.tool_prefix == prefix {
+        format!("`{prefix}<name>` is the `<name>` tool of the `{SERVER_NAME}` MCP server.")
+    } else {
+        format!(
+            "`{prefix}<name>` is the `<name>` tool of the `{SERVER_NAME}` MCP server, which you call as `{}<name>`.",
+            agent.tool_prefix
+        )
+    };
+    format!(
+        "{}\n- In these prompts, {mapping}\n",
+        mod_tools::rules_section(&|name: &str| tool_name(agent, name))
+    )
 }
 
 /// The answer to one JSON-RPC line; None for a notification.
-pub fn handle(env: &Env, transport: &dyn Transport, line: &str) -> Option<Value> {
+pub fn handle(
+    env: &Env,
+    transport: &dyn Transport,
+    agent: &McpClient,
+    line: &str,
+) -> Option<Value> {
     let message: Value = match serde_json::from_str(line) {
         Ok(message) => message,
         Err(error) => {
@@ -162,7 +220,7 @@ pub fn handle(env: &Env, transport: &dyn Transport, line: &str) -> Option<Value>
                 .unwrap_or(PROTOCOL_VERSION),
             "capabilities": {"tools": {"listChanged": false}},
             "serverInfo": {"name": SERVER_NAME, "version": env!("CARGO_PKG_VERSION")},
-            "instructions": instructions(),
+            "instructions": rules(agent),
         }),
         "ping" => json!({}),
         "tools/list" => json!({
@@ -178,7 +236,7 @@ pub fn handle(env: &Env, transport: &dyn Transport, line: &str) -> Option<Value>
         "tools/call" => {
             let name = params.get("name").and_then(Value::as_str).unwrap_or("");
             let arguments = params.get("arguments").cloned().unwrap_or(Value::Null);
-            call_tool(env, transport, name, &arguments)
+            call_tool(env, transport, agent, name, &arguments)
         }
         _ => {
             return Some(json!({
@@ -195,6 +253,7 @@ pub fn handle(env: &Env, transport: &dyn Transport, line: &str) -> Option<Value>
 pub fn serve(
     env: &Env,
     transport: &dyn Transport,
+    agent: &McpClient,
     input: impl BufRead,
     mut output: impl Write,
 ) -> std::io::Result<()> {
@@ -203,7 +262,7 @@ pub fn serve(
         if line.trim().is_empty() {
             continue;
         }
-        if let Some(answer) = handle(env, transport, &line) {
+        if let Some(answer) = handle(env, transport, agent, &line) {
             let text = serde_json::to_string(&answer).unwrap_or_default();
             writeln!(output, "{text}")?;
             output.flush()?;
@@ -212,8 +271,16 @@ pub fn serve(
     Ok(())
 }
 
-/// `roamgate-review mcp`: serves stdio until it closes.
-pub fn main() -> i32 {
+/// `roamgate-review mcp [--agent <agent>]`: serves stdio until it closes.
+pub fn main(args: &[String]) -> i32 {
+    let Some(agent) = client_of(args) else {
+        let known: Vec<&str> = MCP_CLIENTS.iter().map(|client| client.agent).collect();
+        eprintln!(
+            "roamgate-review mcp: --agent is one of {}",
+            known.join(", ")
+        );
+        return 2;
+    };
     let env = Env::process();
     let client = uuid::Uuid::new_v4().to_string();
     let (stop, stopped) = std::sync::mpsc::channel::<()>();
@@ -221,7 +288,7 @@ pub fn main() -> i32 {
     let hellos = std::thread::spawn(move || {
         let env = Env::process();
         loop {
-            hello(&env, &Socket, &hello_client, false);
+            hello(&env, &Socket, agent, &hello_client, false);
             match stopped.recv_timeout(HELLO_EVERY) {
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
                 _ => break,
@@ -231,12 +298,13 @@ pub fn main() -> i32 {
     let served = serve(
         &env,
         &Socket,
+        agent,
         std::io::stdin().lock(),
         std::io::stdout().lock(),
     );
     let _ = stop.send(());
     let _ = hellos.join();
-    hello(&env, &Socket, &client, true);
+    hello(&env, &Socket, agent, &client, true);
     if let Err(error) = served {
         eprintln!("roamgate-review mcp: {error}");
         return 1;
@@ -317,7 +385,7 @@ mod tests {
     }
 
     fn call(env: &Env, fake: &Fake, message: Value) -> Value {
-        handle(env, fake, &message.to_string()).unwrap()
+        handle(env, fake, &MCP_CLIENTS[0], &message.to_string()).unwrap()
     }
 
     #[test]
@@ -341,6 +409,7 @@ mod tests {
             handle(
                 &env,
                 &fake,
+                &MCP_CLIENTS[0],
                 r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#
             )
             .is_none()
@@ -438,7 +507,7 @@ mod tests {
         );
         assert_eq!(unknown["error"]["code"], -32601);
         assert_eq!(
-            handle(&env, &fake, "not json").unwrap()["error"]["code"],
+            handle(&env, &fake, &MCP_CLIENTS[0], "not json").unwrap()["error"]["code"],
             -32700
         );
     }
@@ -446,10 +515,10 @@ mod tests {
     #[test]
     fn hello_says_the_pane_has_the_tools_and_when_they_go() {
         let fake = Fake::new(200, "{}");
-        hello(&pane_env(), &fake, "c-1", false);
+        hello(&pane_env(), &fake, &MCP_CLIENTS[0], "c-1", false);
         let rules = env(&[("HERDR_PANE_ID", "p1"), (RULES_ENV, "1")]);
-        hello(&rules, &fake, "c-1", true);
-        hello(&env(&[]), &fake, "c-1", false);
+        hello(&rules, &fake, &MCP_CLIENTS[0], "c-1", true);
+        hello(&env(&[]), &fake, &MCP_CLIENTS[0], "c-1", false);
         let sent = fake.sent.borrow();
         assert_eq!(sent.len(), 2);
         assert_eq!(sent[0].0, "mod_tools");
@@ -465,7 +534,7 @@ mod tests {
         let fake = Fake::new(200, "[]");
         let input = b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\n\n{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"agent_sessions\",\"arguments\":{}}}\n";
         let mut out = Vec::new();
-        serve(&pane_env(), &fake, &input[..], &mut out).unwrap();
+        serve(&pane_env(), &fake, &MCP_CLIENTS[0], &input[..], &mut out).unwrap();
         let lines: Vec<Value> = String::from_utf8(out)
             .unwrap()
             .lines()
@@ -474,5 +543,55 @@ mod tests {
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[0], json!({"jsonrpc": "2.0", "id": 1, "result": {}}));
         assert_eq!(lines[1]["result"]["content"][0]["text"], "[]");
+    }
+
+    #[test]
+    fn the_agent_flag_names_the_requests_and_the_tools() {
+        let args = |list: &[&str]| {
+            list.iter()
+                .map(|each| (*each).to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(client_of(&args(&[])).unwrap().agent, "agy");
+        let maki = client_of(&args(&["--agent", "maki"])).unwrap();
+        assert_eq!(maki.via, "maki-mcp");
+        assert_eq!(client_of(&args(&["--agent=maki"])).unwrap().agent, "maki");
+        assert!(client_of(&args(&["--agent", "pi"])).is_none());
+
+        let fake = Fake::new(200, "{}");
+        let env = env(&[
+            ("HERDR_PANE_ID", "p1"),
+            (SESSION_ENV, "m-1"),
+            (AGY_SESSION_ENV, "old"),
+        ]);
+        call_tool(&env, &fake, maki, "agent_sessions", &Value::Null);
+        let sent = fake.sent.borrow();
+        assert_eq!(sent[0].1["via"], "maki-mcp");
+        assert_eq!(sent[0].1["claude_session"], "m-1");
+        drop(sent);
+        let old = Fake::new(200, "{}");
+        call_tool(
+            &pane_env(),
+            &old,
+            &MCP_CLIENTS[0],
+            "agent_sessions",
+            &Value::Null,
+        );
+        assert_eq!(old.sent.borrow()[0].1["claude_session"], "s-1");
+
+        let rules = rules(maki);
+        assert!(rules.contains("roamgate__review_reply"));
+        assert!(!rules.contains("mcp__roamgate__review_reply comment_id"));
+        assert!(rules.ends_with(
+            "`mcp__roamgate__<name>` is the `<name>` tool of the `roamgate` MCP server, which you call as `roamgate__<name>`.\n"
+        ));
+        let init = handle(
+            &env,
+            &fake,
+            maki,
+            r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#,
+        )
+        .unwrap();
+        assert_eq!(init["result"]["instructions"], json!(rules));
     }
 }

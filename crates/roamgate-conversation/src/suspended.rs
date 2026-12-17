@@ -172,7 +172,9 @@ pub fn shell_name(process: Option<&PaneProcess>) -> String {
     word.rsplit('/').next().unwrap_or("").to_owned()
 }
 
-static SESSION_ID: LazyLock<Regex> = LazyLock::new(|| Regex::new("^(?i)[0-9a-f-]{8,64}$").unwrap());
+/// A session id: a UUID (Claude, AGY) or a nanoid (maki), a word every
+/// shell reads as it is.
+static SESSION_ID: LazyLock<Regex> = LazyLock::new(|| Regex::new("^[A-Za-z0-9_-]{8,64}$").unwrap());
 
 /// What is typed into the pane's shell to bring a stopped conversation's
 /// job back: that job by name, never the shell's current one. fish names

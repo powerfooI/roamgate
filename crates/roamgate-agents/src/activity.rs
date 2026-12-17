@@ -99,6 +99,7 @@ pub async fn enrich_agent_activity(
             if files.remote()
                 && (name == "grok"
                     || name == "agy"
+                    || name == "maki"
                     || (kind != "path" && name != "pi" && name != "codex"))
             {
                 continue;

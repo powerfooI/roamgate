@@ -9,7 +9,8 @@
   border-radius: 5px;
 }
 
-.agent-status-icon .agent-icon.is-compact svg {
+.agent-status-icon .agent-icon.is-compact svg,
+.agent-status-icon .agent-icon.is-compact img {
   width: 14px;
   height: 14px;
 }
@@ -41,13 +42,15 @@
   justify-content: center;
 }
 
-.agent-icon svg {
+.agent-icon svg,
+.agent-icon img {
   display: block;
   width: 20px;
   height: 20px;
 }
 
-.agent-icon.is-compact svg {
+.agent-icon.is-compact svg,
+.agent-icon.is-compact img {
   width: 17px;
   height: 17px;
 }

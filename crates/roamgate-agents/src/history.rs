@@ -481,9 +481,10 @@ pub fn history_epoch(
 /// Whether an agent's transcripts only grow (`appendOnlyHistory`): their
 /// revision is their size plus one, and an earlier revision is the
 /// projection of their prefix. Antigravity's SQLite store is rewritten in
-/// place: a change is a new epoch, answered whole.
+/// place, and maki rewrites its log whole when it compacts: a change is a
+/// new epoch, answered whole.
 pub fn append_only_history(agent: &str) -> bool {
-    agent != "agy"
+    !matches!(agent, "agy" | "maki")
 }
 
 /// The update from the revision the client has to the current one: an

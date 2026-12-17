@@ -4,7 +4,7 @@
 //! `session/set_mode`).
 
 use roamgate_agents::js;
-use roamgate_conversation::driver::{BoxFuture, CommandContext, CommandNotice, Object};
+use roamgate_conversation::driver::{BoxFuture, CommandContext, CommandNotice};
 use serde_json::Value;
 
 /// The modes `agy` takes (`--mode`), as ACP's `session/set_mode` names them.
@@ -70,37 +70,7 @@ async fn usage(context: &dyn CommandContext) -> CommandNotice {
 }
 
 async fn mode(arg: String, context: &dyn CommandContext) -> CommandNotice {
-    if arg.is_empty() {
-        return CommandNotice {
-            ok: true,
-            text: format!("AGY mode: use /mode <{}>.", MODES.join("|")),
-        };
-    }
-    if !MODES.contains(&arg.as_str()) {
-        return CommandNotice {
-            ok: false,
-            text: format!(
-                "Unknown AGY mode '{arg}'. Expected one of: {}.",
-                MODES.join(", ")
-            ),
-        };
-    }
-    let mut params = Object::new();
-    params.insert("mode".into(), Value::String(arg.clone()));
-    let error = match context.control("set_mode", params).await {
-        None => Some("AGY did not answer in time".to_owned()),
-        Some(answer) => answer.error.filter(|error| !error.is_empty()),
-    };
-    match error {
-        None => CommandNotice {
-            ok: true,
-            text: format!("AGY mode set to {arg}."),
-        },
-        Some(error) => CommandNotice {
-            ok: false,
-            text: format!("Could not set AGY mode to {arg}: {error}"),
-        },
-    }
+    roamgate_conversation::acp::mode_command("AGY", &MODES, &arg, context).await
 }
 
 fn format_commas(n: u64) -> String {

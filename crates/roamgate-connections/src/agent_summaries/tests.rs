@@ -414,7 +414,7 @@ async fn reads_side_tasks_of_agents_on_several_connections_in_one_batch() {
         &json!({"requests": [
             {"connection_id": "local", "pane_id": "p1", "workspace_id": "w1", "tab_id": "t1", "agent": "claude"},
             {"connection_id": "desktop", "pane_id": "p2", "agent": "agy"},
-            {"connection_id": "local", "pane_id": "p3", "agent": "codex"},
+            {"connection_id": "local", "pane_id": "p3", "agent": "pi"},
             {"connection_id": "gone", "pane_id": "p4", "agent": "claude"},
             {"pane_id": "nameless"},
         ]}),
@@ -432,7 +432,7 @@ async fn reads_side_tasks_of_agents_on_several_connections_in_one_batch() {
                 {"id": "c", "kind": "agent", "title": "Task c", "status": "failed", "startedAt": started},
                 {"id": "d", "kind": "agent", "title": "Task d", "status": "running", "startedAt": started, "rewound": true},
             ]},
-            // Only Claude and AGY sessions record side tasks: nothing is read for others.
+            // Only the agents whose sessions record side tasks are read.
             {"connection_id": "local", "pane_id": "p3", "tasks": []},
             {"connection_id": "gone", "pane_id": "p4", "error": "connection not ready"},
         ]})

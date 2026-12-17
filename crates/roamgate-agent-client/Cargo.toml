@@ -16,6 +16,7 @@ regex = "1"
 roamgate-base = { path = "../roamgate-base" }
 serde_json = { version = "1", features = ["preserve_order"] }
 tempfile = "3"
+toml_edit = "0.25"
 tokio = { version = "1", features = ["rt", "signal"] }
 uuid = { version = "1", features = ["v4"] }
 

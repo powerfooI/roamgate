@@ -22,6 +22,7 @@ fn pane(pane_id: &str, owner: PaneOwner, status: &str, records: &[Value]) -> Fak
             owner,
             status: status.into(),
             holder_gone: false,
+            stop: None,
         },
         tail: jsonl(records),
     }

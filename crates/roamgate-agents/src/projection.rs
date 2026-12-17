@@ -173,7 +173,21 @@ async fn read_records(
             &file.path,
         ));
     }
-    read_jsonl_records(file, files).await
+    if agent == "maki" {
+        let (path, sub) = crate::maki::split_subagent_path(&file.path);
+        if let Some(sub) = sub {
+            let text = files.read_text(path).await?;
+            return Ok(crate::maki::subagent_records(
+                &crate::utils::parse_jsonl(&text),
+                sub,
+            ));
+        }
+    }
+    let records = read_jsonl_records(file, files).await?;
+    if agent == "codex" {
+        return Ok(crate::codex_tasks::subagent_records(records));
+    }
+    Ok(records)
 }
 
 /// A session's whole projection and trajectory.
@@ -203,11 +217,17 @@ pub async fn read_session_projection(
             tasks::parse_session_tasks(&read, rewound.as_ref())
         } else if agent == "agy" {
             tasks::parse_agy_session_tasks(&read)
+        } else if agent == "maki" {
+            crate::maki::parse_maki_session_tasks(&read)
+        } else if agent == "codex" {
+            crate::codex_tasks::parse_codex_session_tasks(&read)
         } else {
             Vec::new()
         },
         title: if claude {
             title::parse_session_title(&records)
+        } else if agent == "maki" {
+            crate::maki::maki_session_title(&read)
         } else {
             None
         },

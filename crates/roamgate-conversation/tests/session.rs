@@ -2832,12 +2832,64 @@ async fn a_block_of_both_stages_asks_the_user_saying_why_and_is_not_kept() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_failed_or_unreadable_fast_stage_goes_to_the_careful_stage() {
+    let overflow = "API Error: Claude's response exceeded the 64 output token maximum.";
+    for fast in [
+        Some(Err(overflow.to_owned())),
+        Some(Err("claude exited 1".to_owned())),
+        said("I would block this"),
+        said(""),
+    ] {
+        let (context, seen, responses) = reviewed(
+            fast,
+            said("<block>no</block><category>none</category><reason>the user asked for this push</reason>"),
+            &["git push"],
+        )
+        .await;
+        assert!(context.prompts.lock().unwrap().is_empty());
+        assert_eq!(behavior(&responses[0]), "allow");
+        assert_eq!(
+            seen.lock()
+                .unwrap()
+                .iter()
+                .map(|(stage, _)| *stage)
+                .collect::<Vec<_>>(),
+            vec![1, 2]
+        );
+        assert_eq!(
+            notices(&context),
+            vec!["Auto-approved by reviewer: the user asked for this push".to_owned()]
+        );
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_fast_stage_that_does_not_answer_in_time_asks_the_user_without_the_careful_stage() {
+    let (context, seen, responses) = reviewed(None, said("<block>no</block>"), &["git push"]).await;
+    assert_eq!(context.prompts.lock().unwrap().len(), 1);
+    assert_eq!(behavior(&responses[0]), "deny");
+    assert_eq!(seen.lock().unwrap().len(), 1);
+    assert_eq!(
+        notices(&context),
+        vec![
+            "Reviewer could not decide (it did not answer within 60 s), so you are asked"
+                .to_owned()
+        ]
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn no_verdict_fails_closed_to_the_user() {
     for (fast, careful, line) in [
         (
             Some(Err("claude exited 1".to_owned())),
+            Some(Err("You've hit your limit".to_owned())),
+            "Reviewer could not decide (it failed: You've hit your limit), so you are asked",
+        ),
+        (
+            Some(Err("claude exited 1".to_owned())),
             None,
-            "Reviewer could not decide (it failed: claude exited 1), so you are asked",
+            "Reviewer could not decide (it did not answer within 120 s), so you are asked",
         ),
         (
             None,
@@ -2860,6 +2912,60 @@ async fn no_verdict_fails_closed_to_the_user() {
         assert_eq!(behavior(&responses[0]), "deny");
         assert_eq!(notices(&context), vec![line.to_owned()]);
     }
+}
+
+/// An agent the reviewer judges for (AGY, maki in Roamgate's auto) follows
+/// Claude's rule: Claude Code's own auto mode classifier judges inside the
+/// agent, the session working meanwhile, so it is blocked (Herdr's "needs
+/// attention", pushed to the phone) only once the user is asked. The
+/// review itself keeps the session working.
+#[tokio::test(start_paused = true)]
+async fn the_session_is_blocked_only_once_the_user_is_asked_never_while_the_reviewer_judges() {
+    // The fast stage takes its time, then lets it run: never blocked.
+    let (answer, later) = answer_later();
+    let (review, _) = reviewer(None, None);
+    let context = setup(Setup {
+        answer: Some(answer),
+        reviewer: Some(review),
+        auto_mode: true,
+        ..Setup::default()
+    });
+    context.start_turn("Run the tests").await;
+    context.proc().fake.push(permission("git push"));
+    settle().await;
+    tokio::time::sleep(Duration::from_secs(30)).await;
+    settle().await;
+    assert_eq!(context.state()["status"], "working");
+    assert!(context.prompts.lock().unwrap().is_empty());
+    // No answer in its time: the user is asked, and only now is it blocked.
+    tokio::time::sleep(Duration::from_secs(31)).await;
+    settle().await;
+    assert_eq!(context.prompts.lock().unwrap().len(), 1);
+    assert_eq!(context.state()["status"], "blocked");
+    let _ = later
+        .lock()
+        .unwrap()
+        .take()
+        .unwrap()
+        .send(Some(json!("allow")));
+    settle().await;
+    assert_eq!(context.state()["status"], "working");
+    let statuses = context.statuses();
+    let blocked = statuses
+        .iter()
+        .filter(|status| *status == "blocked")
+        .count();
+    assert_eq!(blocked, 1, "{statuses:?}");
+
+    // Allowed by the reviewer: the session never shows blocked.
+    let (context, _, responses) = reviewed(
+        said("<block>yes</block>"),
+        said("<block>no</block><category>none</category><reason>the user asked for it</reason>"),
+        &["git push"],
+    )
+    .await;
+    assert_eq!(behavior(&responses[0]), "allow");
+    assert!(!context.statuses().iter().any(|status| status == "blocked"));
 }
 
 #[tokio::test(start_paused = true)]
@@ -2913,4 +3019,35 @@ async fn outside_a_reviewed_mode_the_reviewer_is_never_asked() {
     settle().await;
     assert!(seen.lock().unwrap().is_empty());
     assert_eq!(context.prompts.lock().unwrap().len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn only_background_work_counts_and_the_agent_s_list_of_it_wins() {
+    let context = setup(Setup::default());
+    let fake = running(true);
+    fake.push(input(1, "user"));
+    // A subagent the turn's call waits on: Claude Code says no end of it.
+    fake.push(json!({"type": "system", "subtype": "task_started", "task_id": "fg", "is_backgrounded": false}));
+    fake.push(json!({"type": "system", "subtype": "task_started", "task_id": "bg1", "is_backgrounded": true}));
+    fake.push(json!({"type": "system", "subtype": "task_started", "task_id": "bg2", "is_backgrounded": true}));
+    let mut proc = Proc::of(fake.clone());
+    proc.replayed = 4;
+    proc.catch_up = 4;
+    context
+        .spawner
+        .running
+        .lock()
+        .unwrap()
+        .push_back(Arc::new(proc));
+    assert!(context.session.attach().await.unwrap());
+    settle().await;
+    assert_eq!(context.session.background_tasks(), 2);
+    // A stop can send only this.
+    fake.push(json!({"type": "system", "subtype": "task_updated", "task_id": "bg1", "patch": {"status": "killed"}}));
+    settle().await;
+    assert_eq!(context.session.background_tasks(), 1);
+    // A task whose end never came is gone once the agent's list says so.
+    fake.push(json!({"type": "system", "subtype": "background_tasks_changed", "tasks": []}));
+    settle().await;
+    assert_eq!(context.session.background_tasks(), 0);
 }

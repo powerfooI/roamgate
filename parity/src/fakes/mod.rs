@@ -6,14 +6,18 @@
 //! control and client sockets, on Herdr's own types), `http` (push
 //! services, model downloads, an OpenAI-style endpoint, update mirrors).
 
+pub mod acp;
 pub mod agent_socket;
 pub mod agy;
 pub mod claude;
+pub mod codex;
 pub mod forge;
 pub mod herdr;
 pub mod herdr_panes;
 pub mod http;
+pub mod maki;
 pub mod script;
+pub mod sessions;
 pub mod ssh;
 pub mod voice;
 
@@ -30,6 +34,8 @@ pub const COMMAND_FAKES: &[(&str, &[&str])] = &[
     ("fake-gh", &["gh"]),
     ("fake-claude", &["claude"]),
     ("fake-agy", &["agy"]),
+    ("fake-maki", &["maki"]),
+    ("fake-codex", &["codex"]),
     ("fake-voice-helper", &["roamgate-voice"]),
     ("fake-provider", &["time-report-provider"]),
     (

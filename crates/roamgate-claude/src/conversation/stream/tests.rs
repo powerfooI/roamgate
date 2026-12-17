@@ -624,8 +624,58 @@ fn tasks_start_and_end_a_subagents_too() {
         ]))),
         json!([
           { "kind": "task_started", "task_id": "b94wgcqft", "backgrounded": true },
-          { "kind": "task_started", "task_id": "agent1", "backgrounded": false },
+          { "kind": "task_started", "task_id": "agent1" },
           { "kind": "task_ended", "task_id": "b94wgcqft", "status": "completed" },
+        ])
+    );
+}
+
+#[test]
+fn a_task_s_update_and_the_background_list_say_what_runs() {
+    // Shapes measured on Claude Code 2.1.346 (a background Bash command
+    // stopped with TaskStop).
+    assert_eq!(
+        json!(parse_all(json!([
+          {
+            "type": "system",
+            "subtype": "background_tasks_changed",
+            "tasks": [{"task_id": "bai5ecg5s", "run_id": "0mxmivbhu-7cd7f081",
+                       "task_type": "local_bash", "description": "Sleep 120 seconds"}],
+          },
+          {
+            "type": "system",
+            "subtype": "task_updated",
+            "task_id": "agent2",
+            "patch": {"is_backgrounded": true},
+          },
+          {
+            "type": "system",
+            "subtype": "task_updated",
+            "task_id": "bai5ecg5s",
+            "run_id": "0mxmivbhu-7cd7f081",
+            "patch": {"status": "killed", "end_time": 1797207379332_u64},
+          },
+          {
+            "type": "system",
+            "subtype": "task_updated",
+            "task_id": "agent2",
+            "patch": {"status": "running"},
+          },
+          {"type": "system", "subtype": "background_tasks_changed", "tasks": []},
+          {
+            "type": "system",
+            "subtype": "task_started",
+            "task_id": "agent3",
+            "is_backgrounded": false,
+            "task_type": "local_agent",
+          },
+        ]))),
+        json!([
+          { "kind": "tasks_running", "task_ids": ["bai5ecg5s"] },
+          { "kind": "task_started", "task_id": "agent2", "backgrounded": true },
+          { "kind": "task_ended", "task_id": "bai5ecg5s", "status": "killed" },
+          { "kind": "tasks_running", "task_ids": [] },
+          { "kind": "task_started", "task_id": "agent3", "backgrounded": false },
         ])
     );
 }

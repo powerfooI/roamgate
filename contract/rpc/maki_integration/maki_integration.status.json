@@ -1,0 +1,49 @@
+{
+  "method": "maki_integration.status",
+  "family": "maki_integration",
+  "scope": "connection",
+  "handler": "crates/roamgate/src/families/review_socket.rs",
+  "params": {
+    "type": "object",
+    "additionalProperties": false
+  },
+  "reply": {
+    "type": "object",
+    "description": "Roamgate's maki integration on the connection's host (crates/roamgate-agent-client/src/maki_integration.rs)",
+    "properties": {
+      "available": {
+        "type": "boolean"
+      },
+      "reason": {
+        "type": "string"
+      },
+      "maki_version": {
+        "type": "string"
+      },
+      "installed": {
+        "type": "boolean"
+      },
+      "current": {
+        "type": "boolean"
+      },
+      "permission": {
+        "type": "boolean"
+      }
+    },
+    "required": ["available", "installed", "current", "permission"],
+    "additionalProperties": false
+  },
+  "status": "typed",
+  "error": {
+    "type": "object",
+    "required": ["message"],
+    "properties": {
+      "message": {
+        "type": "string"
+      },
+      "code": {
+        "type": "string"
+      }
+    }
+  }
+}

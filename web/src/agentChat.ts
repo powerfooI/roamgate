@@ -900,10 +900,10 @@ export function stopAgentChatTask(
   });
 }
 
-/** Alias for `stopAgentChatTask` (stops a task or AGY subagent by id). */
+/** Alias for `stopAgentChatTask` (stops a task or an AGY or Maki subagent by id). */
 export const stopAgentTask = stopAgentChatTask;
 
-/** Result of sending a direct message to an AGY subagent (`agent_chat.task.send`). */
+/** Result of sending a direct message to a subagent (`agent_chat.task.send`). */
 export type AgentTaskSendResult = {
   ok: boolean;
   queued?: boolean;
@@ -912,7 +912,7 @@ export type AgentTaskSendResult = {
   error?: string;
 };
 
-/** Sends a direct message to an AGY subagent. */
+/** Sends a direct message to a subagent (AGY's, or Maki's with task control). */
 export async function sendAgentTask(
   client: ConnectionClient,
   paneId: string,
@@ -933,16 +933,21 @@ export async function sendAgentTask(
   }
 }
 
-/** Result of querying an AGY subagent's live task state (`agent_chat.task.state`). */
+/** Result of querying a subagent's live task state (`agent_chat.task.state`). */
 export type AgentTaskStateResult = {
   ok: boolean;
   active?: boolean;
   running?: boolean;
   queued?: number;
   error?: string | null;
+  /**
+   * What the agent relayed of the subagent while it runs (Maki's), not yet
+   * in its stored transcript.
+   */
+  entries?: HistoryEntry[];
 };
 
-/** Queries an AGY subagent's live running/queued state. */
+/** Queries a subagent's live running/queued state (AGY's, or Maki's with task control). */
 export async function getAgentTaskState(
   client: ConnectionClient,
   paneId: string,

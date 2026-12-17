@@ -1285,10 +1285,11 @@ limit](docs/DEPLOYMENT.md#resuming-after-a-usage-limit).
   conversation goes on with the other agent, in the same chat. The outgoing
   agent's turn is stopped (a tool call it cut off is named to the incoming
   agent as one whose outcome is unknown), and the incoming agent is given
-  the conversation in one message, shown in the chat as one **Continued
-  from Claude** (or AGY) line: all of it the first time, and only what
-  happened since when that agent had the conversation before, its own
-  session resumed. Messages sent meanwhile go to it after; each agent keeps
+  the whole conversation, written as a session of its own (nothing cut:
+  the agent compacts what its model cannot hold), with a **Continued from
+  Claude** (or AGY) line in the chat. Back to an agent that had the
+  conversation before, its own session is reopened, whole, with what
+  happened since added after it. Messages sent meanwhile go to it after; each agent keeps
   its own terminal flags. An agent the session's host does not have is
   shown as **Not installed on** that host and cannot be picked; the
   running agent is never stopped for it. **Share trusted folders between
@@ -1303,6 +1304,19 @@ limit](docs/DEPLOYMENT.md#resuming-after-a-usage-limit).
   reset, which is then not resumed (an agent the host does not have is
   skipped). In an AGY conversation Roamgate answers
   /usage (the account's quota, from `agy`), /context and /mode itself.
+  A maki conversation starts in **auto**, as Claude's and AGY's do: maki
+  has no such mode of its own, so Roamgate's permission reviewer judges
+  each permission maki asks before you are asked (unless its terminal ran
+  with `--yolo`, where maki asks nothing). `/mode build` asks you again,
+  `/mode plan` is maki's plan mode, `/mode auto` goes back.
+  A Codex pane switches to conversation mode and back as Claude's does
+  (Codex's app server in the chat, `codex resume` in the terminal), its
+  approvals and questions as cards in the chat. It starts in **auto**: the
+  workspace sandbox, Roamgate's permission reviewer judging what Codex
+  still asks (unless its terminal chose its sandbox or approvals).
+  `/mode read-only|default|auto|full-access`, `/model`, `/effort` and
+  `/compact` are answered in the chat, the model and effort taking effect
+  from the next turn.
   **/resume** in a conversation (Claude or AGY) lists the earlier sessions
   of the pane's folder, newest first, the current one marked, each with its
   title or first message, date and size, searchable; picking one restarts
@@ -1415,7 +1429,9 @@ mod](docs/DEPLOYMENT.md#claude-code-mod).
   [version lookup](docs/ARCHITECTURE.md#agent-integrations).
 
 - Session inspection supports **Codex, Claude, Kimi, Grok Build, Pi, OMP, Muse
-  Code, and Antigravity CLI**. OMP sessions are discovered across local profiles
+  Code, Antigravity CLI, and maki**. Herdr reports no session for a maki pane:
+  Roamgate shows its directory's newest maki session, with the title maki gave
+  it and its token usage. OMP sessions are discovered across local profiles
   and configured roots, including `PI_CONFIG_DIR` (resolved relative to the
   user's home directory). Remote panes must report the transcript path because
   local profile discovery is never used over SSH. Transcripts must be readable
@@ -2877,7 +2893,7 @@ dictation, read-aloud and the server's voices.
   only submits if the agent binds it (oh-my-pi: `super+enter` to
   `tui.input.submit`).
 - The **Commands** button in the input toolbar offers slash commands for
-  Claude Code, Codex, Pi, Kimi Code, Grok Build, and Antigravity CLI.
+  Claude Code, Codex, Pi, Kimi Code, Grok Build, Antigravity CLI, and maki.
 - Install as a PWA for an app-style window; see
   [installation steps](README.md#install-as-a-pwa). **A PWA is not offline
   access**: Roamgate must stay reachable.

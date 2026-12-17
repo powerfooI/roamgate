@@ -31,7 +31,7 @@ pub type DriverEvent = Object;
 pub const UNNAMED_SESSION_ID: &str = "new";
 
 /// The agents conversation mode drives (`ConversationAgent`).
-pub const CONVERSATION_AGENTS: &[&str] = &["claude", "agy"];
+pub const CONVERSATION_AGENTS: &[&str] = &["claude", "agy", "maki", "codex"];
 
 /// The block a message telling the agent of a permission nobody answered
 /// is in, where its protocol's denial carries no message: the chat shows
@@ -210,6 +210,14 @@ pub trait DriverCodec: Send {
     /// permission reviewer decides a request before the user is asked
     /// (AGY's `auto`); None: the user is asked, as in every other mode.
     fn reviewed_mode(&self) -> Option<String> {
+        None
+    }
+    /// Whether the process takes messages for its subagents itself
+    /// (`request`'s `task_send`, `task_state` and `task_stop`, with
+    /// `task_id`, and `text` and `interrupt` for a message): None, the
+    /// protocol has no such thing; Some(false), this version of the agent
+    /// does not offer it.
+    fn task_control(&self) -> Option<bool> {
         None
     }
 }
@@ -400,6 +408,12 @@ pub trait ModelDriver: Send + Sync {
     /// when it cannot say.
     fn list<'a>(&'a self, context: &'a dyn ModelContext) -> BoxFuture<'a, Option<Vec<Value>>>;
     fn set<'a>(&'a self, context: &'a dyn ModelContext, model: &'a str) -> BoxFuture<'a, ModelSet>;
+    /// Whether the agent names its own models (maki's `provider/model`,
+    /// Codex's): the profile's (Claude's) are then never offered, as it
+    /// cannot run them.
+    fn lists_own(&self) -> bool {
+        false
+    }
 }
 
 pub trait McpDriver: Send + Sync {
@@ -542,6 +556,13 @@ pub trait TerminalDriver: Send + Sync {
     fn exit_command(&self) -> &str;
     /// The TUI asks before exiting: the key that stays.
     fn exit_dialog(&self, screen: &str) -> Option<String>;
+    /// A prompt of the TUI's own that answering changes nothing (Codex's
+    /// "Update available": Skip), which leaves Herdr seeing it blocked:
+    /// the key that dismisses it, and what it is in the user's words.
+    /// None: nothing such on screen.
+    fn dismissable_prompt(&self, _screen: &str) -> Option<(String, String)> {
+        None
+    }
     /// The background work the screen shows, if any.
     fn background_work(&self, screen: &str) -> Option<String>;
     /// The command line that resumes the session in the TUI.
@@ -555,6 +576,16 @@ pub trait TerminalDriver: Send + Sync {
         session_ids: &[String],
         except_pids: &[u32],
     ) -> Option<u32>;
+    /// Where Herdr names no session for the TUI: a POSIX shell script run
+    /// on the pane's host that tells the session of its process `pid`;
+    /// None: the driver cannot ask.
+    fn session_probe(&self, _pid: u32) -> Option<String> {
+        None
+    }
+    /// The session [`TerminalDriver::session_probe`]'s output names.
+    fn session_from_probe(&self, _output: &str) -> Option<String> {
+        None
+    }
 }
 
 /// How a headless background session of the agent is started around a

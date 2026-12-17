@@ -1192,8 +1192,85 @@ fn known_tool_summary(name: &str, args: &Obj, context: &ToolSummaryContext) -> O
         "TodoWrite" => Some(todo_summary(args)),
         "Skill" => non_empty(args.get("skill")).map(|s| format!("Skill: {s}")),
         "AskUserQuestion" => question_summary(args),
+        // maki's: its own names, Claude's arguments.
+        "batch" => batch_summary(args, context),
+        "todo_write" => Some(todo_summary(args)),
+        "task" => {
+            if let Some(d) = description {
+                return Some(first_line(d));
+            }
+            non_empty(args.get("prompt")).map(|p| start(p, 100))
+        }
         _ => codex_tool_summary(name, args, context),
     }
+}
+
+/// maki's tools whose arguments are Claude's, by the name they read as.
+fn maki_tool_summary_name(tool: &str) -> &str {
+    match tool {
+        "bash" => "Bash",
+        "read" => "Read",
+        "write" => "Write",
+        "edit" => "Edit",
+        "multiedit" => "MultiEdit",
+        "grep" => "Grep",
+        "glob" => "Glob",
+        "webfetch" => "WebFetch",
+        "websearch" => "WebSearch",
+        "task" => "Task",
+        "todo_write" => "TodoWrite",
+        other => other,
+    }
+}
+
+/// maki's `batch`: its calls (`tool_calls: [{tool, parameters}]`), each
+/// named and said as it would be alone, after "N tools:".
+fn batch_summary(args: &Obj, context: &ToolSummaryContext) -> Option<String> {
+    let calls = args.get("tool_calls").and_then(Value::as_array)?;
+    let inner = ToolSummaryContext {
+        result: None,
+        notes: context.notes,
+        agent_names: context.agent_names,
+        thread_labels: context.thread_labels,
+        session_names: context.session_names,
+        codex_commands: context.codex_commands,
+    };
+    let lines: Vec<String> = calls
+        .iter()
+        .filter_map(Value::as_object)
+        .map(|call| {
+            let tool = non_empty(call.get("tool")).unwrap_or("tool");
+            let params = call
+                .get("parameters")
+                .filter(|p| p.is_object())
+                .or_else(|| call.get("args").filter(|p| p.is_object()))
+                .cloned()
+                .unwrap_or_else(|| Value::Object(Obj::new()));
+            let line = tool_call_summary(
+                maki_tool_summary_name(tool),
+                &js::stringify(&params),
+                &inner,
+                usize::MAX,
+            );
+            if line.is_empty() || line == "{}" {
+                tool.to_owned()
+            } else if maki_tool_summary_name(tool) != tool {
+                // A tool read as Claude's says what it does.
+                line
+            } else {
+                format!("{tool} {line}")
+            }
+        })
+        .collect();
+    if lines.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "{} {}: {}",
+        lines.len(),
+        if lines.len() == 1 { "tool" } else { "tools" },
+        lines.join("; ")
+    ))
 }
 
 /// What a call does, in one short line.

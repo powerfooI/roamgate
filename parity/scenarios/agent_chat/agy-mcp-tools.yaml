@@ -81,7 +81,7 @@ steps:
           {
             subtype: success,
             is_error: false,
-            text: '{{re:^servers=\[\{"name":"roamgate","command":"[^"]*/\.cache/roamgate/bin/roamgate-review","args":\["mcp"\],"env":\[\{"name":"HERDR_PANE_ID","value":"p1"\},\{"name":"ROAMGATE_AGY_SESSION","value":"cccccccc-1111-4222-8333-444444444444"\}\]\}\] threads=\{"reviews":\[\]\}$}}',
+            text: '{{re:^servers=\[\{"name":"roamgate","command":"[^"]*/\.cache/roamgate/bin/roamgate-review","args":\["mcp"\],"env":\[\{"name":"HERDR_PANE_ID","value":"p1"\},\{"name":"ROAMGATE_AGENT_SESSION","value":"cccccccc-1111-4222-8333-444444444444"\}\]\}\] threads=\{"reviews":\[\]\}$}}',
           },
       }
   - call: agent_chat.unsubscribe

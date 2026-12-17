@@ -1,0 +1,21 @@
+{
+  "connection_id": "legacy-default",
+  "connection_generation": 1,
+  "result": {
+    "tasks": [
+      {
+        "id": "call_6af9aedb5c914abc96fb82eabe30c5c2",
+        "kind": "agent",
+        "title": "read_readme",
+        "detail": "gpt-6.2-sol · low",
+        "agentId": "01a26b64-9535-7521-b7d4-7b4eb017b37b",
+        "status": "completed",
+        "startedAt": "2026-12-12T17:54:43.781Z",
+        "endedAt": "2026-12-12T17:54:52.214Z",
+        "summary": "The first line of `README.md` is `# probe`."
+      }
+    ],
+    "running_now": [],
+    "session": "rollout-2026-12-12T14-54-37-01a26b64-7ab8-7700-a2f8-3c293ce1ca7e"
+  }
+}

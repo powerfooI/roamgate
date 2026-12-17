@@ -402,6 +402,19 @@ pub const DEFAULT_LIMIT_RESUME_MARGIN_SECONDS: i64 = 60;
 pub const MAX_LIMIT_RESUME_MARGIN_SECONDS: i64 = 3600;
 pub const MAX_LIMIT_RESUME_MESSAGE_LENGTH: usize = 4000;
 
+/// A usage limit's kind (its window) as said to the user ("5-hour",
+/// "weekly").
+pub fn limit_kind_label(kind: &str) -> String {
+    match kind {
+        "five_hour" => "5-hour".into(),
+        "seven_day" => "weekly".into(),
+        "seven_day_opus" => "weekly Opus".into(),
+        "seven_day_sonnet" => "weekly Sonnet".into(),
+        "usage" | "" => "usage".into(),
+        other => other.replace('_', " "),
+    }
+}
+
 const LIMIT_RESUME_KEYS: [&str; 5] = [
     "enabled",
     "message",
@@ -498,7 +511,7 @@ pub const BUILTIN_PROFILE_NAME: &str = "Claude";
 pub const MAX_PROFILES: usize = 16;
 pub const MAX_PROFILE_ENV: usize = 48;
 /// The agents a profile may name (shared/agentProfiles.ts PROFILE_AGENTS).
-pub const PROFILE_AGENTS: [&str; 3] = ["claude", "codex", "agy"];
+pub const PROFILE_AGENTS: [&str; 4] = ["claude", "codex", "agy", "maki"];
 
 /// `/^[a-z0-9][a-z0-9_-]{0,39}$/`: an account profile's id, the name of
 /// its directory under `<data>/accounts/<agent>/` (lower case, so two ids
@@ -621,6 +634,29 @@ pub fn profile_error(raw: &Value) -> Option<String> {
             return Some(format!("{name}: unset must be a list of variable names"));
         }
     }
+    if let Some(model) = raw.get("model") {
+        let valid = model.as_str().is_some_and(|model| {
+            let trimmed = js_trim(model);
+            !trimmed.is_empty()
+                && utf16_len(model) <= 200
+                && !trimmed
+                    .chars()
+                    .any(|character| control(character) || character.is_whitespace())
+        });
+        if !valid {
+            return Some(format!("{name}: the model is one word, provider/model"));
+        }
+        if raw.get("agent").and_then(Value::as_str) != Some("maki") {
+            return Some(format!(
+                "{name}: only a maki profile names its model (Claude's go in its model slots)"
+            ));
+        }
+    }
+    if raw.contains_key("account") && raw.get("agent").and_then(Value::as_str) == Some("maki") {
+        return Some(format!(
+            "{name}: maki has no accounts (it runs on its providers' keys)"
+        ));
+    }
     if let Some(account) = raw.get("account") {
         let valid = account.as_object().is_some_and(|account| {
             account.len() == 1
@@ -678,6 +714,9 @@ pub fn normalize_profile(raw: &Value) -> Option<Value> {
     }
     if let Some(id) = profile_account_id(&Value::Object(raw.clone())) {
         out.insert("account".into(), json!({ "id": id }));
+    }
+    if let Some(model) = raw.get("model").and_then(Value::as_str) {
+        out.insert("model".into(), js_trim(model).into());
     }
     Some(Value::Object(out))
 }

@@ -117,6 +117,73 @@ pub struct PortableCheckpoint {
     pub at_seq: u64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub running_jobs: Vec<ExternalJob>,
+    /// The outgoing agent's subagents, as the switch handed them over.
+    #[serde(default, skip_serializing_if = "SubagentsHandover::is_empty")]
+    pub subagents: SubagentsHandover,
+}
+
+/// The subagents a switch handed over: each one, and the index of their
+/// transcript files.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SubagentsHandover {
+    /// The agent that ran them.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub from_agent: String,
+    /// The index file, on the pane's host.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub index_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subagents: Vec<HandedSubagent>,
+}
+
+impl SubagentsHandover {
+    pub fn is_empty(&self) -> bool {
+        self.subagents.is_empty()
+    }
+
+    /// Those the incoming agent relaunches: the ones that were running.
+    pub fn to_relaunch(&self) -> impl Iterator<Item = &HandedSubagent> {
+        self.subagents.iter().filter(|s| s.state == "running")
+    }
+}
+
+/// One subagent of the outgoing agent's, as the incoming one is told it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HandedSubagent {
+    /// The task's id (the call that started it, where there is one).
+    pub id: String,
+    pub agent_id: String,
+    pub title: String,
+    /// `agent` or `teammate`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub kind: String,
+    /// Its type, model, settings, as known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// `running`, `finished` or `failed`.
+    pub state: String,
+    /// The status as the agent's session said it.
+    pub status: String,
+    /// What it was asked, whole.
+    #[serde(default)]
+    pub prompt: String,
+    /// Its final report (a finished one), or the last it said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub report: Option<String>,
+    /// Its last steps, oldest first (one stopped before its end).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub progress: Vec<String>,
+    /// The files it changed, then read.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
+    /// Its whole transcript as the switch wrote it, on the pane's host.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transcript_path: Option<String>,
+    /// Its transcript as the outgoing agent wrote it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_path: Option<String>,
 }
 
 /// A conversation event, as every agent is told it.
@@ -155,6 +222,19 @@ pub enum CanonicalEventKind {
         tool_call_id: Option<String>,
         name: String,
         summary: String,
+    },
+    /// A subagent a switch stopped while it ran, which the incoming agent
+    /// was told to start again, from where it stopped, with its own
+    /// subagent mechanism (or to do its work itself).
+    SubagentRelaunched {
+        /// The outgoing agent's task id.
+        task_id: String,
+        title: String,
+        /// The agent it ran under, and the one that relaunches it.
+        from_agent: String,
+        to_agent: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        transcript_path: Option<String>,
     },
     /// What the conversation said before Roamgate kept its history (it
     /// began before the work session), read from its agent's native

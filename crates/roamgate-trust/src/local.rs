@@ -211,7 +211,6 @@ impl Drop for PiLock {
 /// when it changed meanwhile.
 pub fn write(agent: Agent, change: &Write) -> std::io::Result<bool> {
     let given = PathBuf::from(&change.path);
-    let target = std::fs::canonicalize(&given).unwrap_or_else(|_| given.clone());
     let _lock = if agent == Agent::Pi {
         match PiLock::take(&given) {
             Some(lock) => Some(lock),
@@ -220,6 +219,14 @@ pub fn write(agent: Agent, change: &Write) -> std::io::Result<bool> {
     } else {
         None
     };
+    write_unchanged(change)
+}
+
+/// [`write`] without an agent's lock: any file Roamgate edits in place
+/// beside what its owner keeps there (the maki integration's).
+pub fn write_unchanged(change: &Write) -> std::io::Result<bool> {
+    let given = PathBuf::from(&change.path);
+    let target = std::fs::canonicalize(&given).unwrap_or_else(|_| given.clone());
     let now = std::fs::read_to_string(&target).ok();
     if now != change.old {
         return Ok(false);
