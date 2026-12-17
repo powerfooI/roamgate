@@ -696,7 +696,14 @@ fn ranger_runs_on_its_account_through_the_launch_profile_or_direct() {
     );
     settings["ranger"] = json!({"account": "Work"});
     assert!(ranger_command(Some(&settings), home, false).is_err());
-    std::fs::remove_file(dir.join(".credentials.json")).unwrap();
+    if cfg!(target_os = "macos") {
+        // The Keychain holds the sign-in there: an account whose directory
+        // cannot be prepared is the one not ready.
+        std::fs::remove_dir_all(&dir).unwrap();
+        std::fs::write(&dir, "").unwrap();
+    } else {
+        std::fs::remove_file(dir.join(".credentials.json")).unwrap();
+    }
     settings["ranger"] = json!({"account": "Perso"});
     let refused = ranger_command(Some(&settings), home, false).unwrap_err();
     assert!(

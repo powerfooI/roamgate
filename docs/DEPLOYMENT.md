@@ -1300,11 +1300,13 @@ did not choose it.
   pinned to its account (**Pin to** in its profile menu, or **Move to**
   an account) stays there until the account reaches 100 %.
 - With `auto_switch`, a session a usage limit stops goes on with the next
-  account instead of only waiting for the reset. Without a chain for it,
+  account instead of only waiting for the reset; a stop from before the
+  session's last move, or within 45 s after it (an earlier account's),
+  moves nothing. Without a chain for it,
   a conversation goes on with `conversation.fallback_agent`, as before.
 - A move to an account of the same agent resumes the same session there
-  (its transcripts are shared): a conversation's process restarts on the
-  new account once idle, a terminal's Claude exits and resumes when idle
+  (its transcripts are shared). A conversation's process restarts on the
+  new account once idle; a terminal's Claude exits and resumes when idle
   (a busy one is left, and tried again at the next minute). A move to
   another agent goes through conversation mode's handoff to that agent,
   on the chain's first account of it with headroom; a terminal session
@@ -1325,6 +1327,20 @@ did not choose it.
   Usage view's own sign-in choice) and the preferred account on its day
   stay. Each return is logged in `accounts/switches.jsonl` with `why:
   "reset"` and the reading of the account it returns to.
+- A chain step can also be a model, `model:<family>` (`model:astra`):
+  a Claude conversation launched through an endpoint that serves other
+  models too (a profile whose `env` sets `ANTHROPIC_BASE_URL`, such as
+  claude-code-proxy) stays in the same process and switches its model
+  live to the newest `gpt-<version>-<family>` that endpoint lists (its
+  `-fast` variant left out), as /model does. Its usage is your own
+  Codex sign-in's: with that spent, the step is skipped. Sessions not on
+  such an endpoint (a terminal, another agent, an endpoint without the
+  model) skip it. A session a usage limit stops is told `continue` on
+  the new model; your own sign-in's sessions take the step when no other
+  Claude account has headroom. Leaving the step (a return once the
+  account resets, a move) sets back the model the session had chosen;
+  `accounts/model-steps.json` keeps what the step replaced. A step can
+  have its own `lines`, and is never `preferred` nor `last_resort`.
 - The account your own sign-in follows moves with the chain too (see
   below).
 

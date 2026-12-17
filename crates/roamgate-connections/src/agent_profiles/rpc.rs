@@ -719,6 +719,9 @@ pub async fn handle_profile_rpc(
             model.as_deref(),
         );
         store.set_launch(&pane.session_id, launch_name.as_deref());
+        // Restart on the selected account. An active Claude process can
+        // still save a refresh for its old sign-in even after its credential
+        // storage is updated; never repoint that storage under it.
         let result = match pane.owner {
             Owner::Conversation => host.restart_process(&pane_id).await,
             Owner::Terminal => {

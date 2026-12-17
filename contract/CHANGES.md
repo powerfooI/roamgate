@@ -6,6 +6,27 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.127
+
+inventory: 40d27f0453574d91d5e409793e09db5d99e91d3fff6ec8249a9e0fa2f874237b
+
+The account chain takes model steps.
+
+- settings `profiles.chain`: `accounts` and `lines` take `model:<family>`
+  (lower case, `[a-z0-9][a-z0-9-]{0,39}`), never `preferred` nor
+  `last_resort`; the chain's error names model steps. A Claude
+  conversation whose launch profile sets `ANTHROPIC_BASE_URL`, with the
+  family among that endpoint's models, switches live to its newest
+  `gpt-<version>-<family>` there, on your own Codex usage; a usage-limit
+  move onto it sends `continue`. Logged in `accounts/switches.jsonl` with
+  `to: "model:<family>"`. Family: agent_profiles.
+- storage `data:accounts`: `accounts/model-steps.json`, the sessions on a
+  model step and the model choice each replaced. Family: agent_profiles.
+- wire `internal.conversation.set_model`: the chain's switch of a running
+  agent's model. Family: conversation.
+- vectors `vectors/agent-profiles.json`: `chainModelStep` and model steps
+  in the chain's normalization.
+
 ## 1.126
 
 inventory: 40d27f0453574d91d5e409793e09db5d99e91d3fff6ec8249a9e0fa2f874237b

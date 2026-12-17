@@ -1822,6 +1822,9 @@ async fn internal(
             service.notice(pane, str_of(params, "kind"), str_of(params, "text"));
             json!({"ok": true})
         }
+        // The account chain's model step (agent_profiles' model_step): the
+        // running agent's model, switched as /model does.
+        "set_model" => service.set_model(pane, str_of(params, "model")).await,
         "restart_process" => service.restart_process(pane).await,
         "restart_terminal" => {
             service

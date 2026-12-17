@@ -13,6 +13,7 @@ import {
 import {
   type AccountChain,
   BUILTIN_PROFILE_NAME,
+  chainModelStep,
   MODEL_SLOTS,
   type ProfileAccountView,
   tracksUsage,
@@ -768,6 +769,26 @@ function blankChain(): AccountChain {
   };
 }
 
+/** The model steps the chain editor offers (shared/agentProfiles.ts
+ * chainModelStep). */
+const MODEL_STEPS = [
+  {
+    name: "model:astra",
+    label: "Codex astra: the newest gpt-*-astra, same session",
+    title:
+      "A Claude conversation whose endpoint (a proxy) lists Codex's astra models goes on with the newest one: its model switched, no restart, the same session. Skipped for other sessions and when Codex's own limit is spent.",
+  },
+];
+
+/** What a model step of the chain does, for its row; null: an account. */
+function stepTitle(name: string): string | null {
+  if (chainModelStep(name) === null) return null;
+  return (
+    MODEL_STEPS.find((step) => step.name === name)?.title ??
+    `A Claude conversation whose endpoint lists the newest ${name.slice("model:".length)} model goes on with it, without a restart`
+  );
+}
+
 /** The account chain: its accounts in order, its lines, the preferred
  * account and its days, the last resort, the walk order, auto-switch. */
 function ChainEditor({
@@ -785,6 +806,14 @@ function ChainEditor({
   const accounts = state.profiles.filter((profile) => tracksUsage(profile));
   const outside = accounts.filter(
     (profile) => !chain.accounts.includes(profile.name),
+  );
+  // The model steps offered: a session through an endpoint that lists
+  // the family's models goes on with its newest, without a restart.
+  const steps = MODEL_STEPS.filter(
+    (step) => !chain.accounts.includes(step.name),
+  );
+  const accountsOnly = chain.accounts.filter(
+    (name) => chainModelStep(name) === null,
   );
   const set = (change: Partial<AccountChain>) =>
     onSave({ ...chain, ...change });
@@ -841,7 +870,7 @@ function ChainEditor({
       <ol>
         {chain.accounts.map((name, index) => (
           <li key={name}>
-            <span title={name}>{name}</span>
+            <span title={stepTitle(name) ?? name}>{name}</span>
             <input
               type="number"
               min={1}
@@ -897,7 +926,7 @@ function ChainEditor({
           </li>
         ))}
       </ol>
-      {outside.length ? (
+      {outside.length || steps.length ? (
         <label>
           Add
           <select
@@ -911,6 +940,11 @@ function ChainEditor({
             {outside.map((profile) => (
               <option key={profile.name} value={profile.name}>
                 {profile.name}
+              </option>
+            ))}
+            {steps.map((step) => (
+              <option key={step.name} value={step.name}>
+                {step.label}
               </option>
             ))}
           </select>
@@ -963,7 +997,7 @@ function ChainEditor({
             onChange={(event) => choice("preferred", event.target.value)}
           >
             <option value="">None</option>
-            {chain.accounts.map((name) => (
+            {accountsOnly.map((name) => (
               <option key={name}>{name}</option>
             ))}
           </select>
@@ -992,7 +1026,7 @@ function ChainEditor({
             onChange={(event) => choice("last_resort", event.target.value)}
           >
             <option value="">None</option>
-            {chain.accounts.map((name) => (
+            {accountsOnly.map((name) => (
               <option key={name}>{name}</option>
             ))}
           </select>

@@ -65,6 +65,9 @@ struct Host {
     calls: Mutex<Vec<String>>,
     launches: Mutex<Vec<(String, LaunchSpec)>>,
     settings: Mutex<Value>,
+    /// Another machine's node: its reply to the account work.
+    node: Mutex<Option<Value>>,
+    synced: Mutex<Vec<Value>>,
 }
 
 impl Host {
@@ -83,6 +86,8 @@ impl Host {
             calls: Mutex::default(),
             launches: Mutex::default(),
             settings: Mutex::new(settings(true)),
+            node: Mutex::new(None),
+            synced: Mutex::default(),
         }
     }
 
@@ -92,6 +97,41 @@ impl Host {
 }
 
 impl ProfileRpcHost for Host {
+    fn remote(&self) -> HostFuture<'_, bool> {
+        Box::pin(async { self.node.lock().unwrap().is_some() })
+    }
+    fn connection(&self) -> Option<String> {
+        self.node.lock().unwrap().is_some().then(|| "c1".to_owned())
+    }
+    /// The node takes every account given (its directory there) and
+    /// answers the swaps asked with `node`'s.
+    fn sync_accounts(&self, request: Value) -> HostFuture<'_, Result<Value, String>> {
+        Box::pin(async move {
+            self.synced.lock().unwrap().push(request.clone());
+            let node = self.node.lock().unwrap().clone().ok_or("no node")?;
+            let accounts: Vec<Value> = request["accounts"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|account| {
+                    json!({
+                        "agent": account["agent"], "id": account["id"],
+                        "dir": format!("/remote/{}", account["id"].as_str().unwrap_or("")),
+                        "state": "written", "fingerprint": account["fingerprint"],
+                    })
+                })
+                .collect();
+            let swaps = if request.get("swaps").is_some() {
+                node["swaps"].clone()
+            } else {
+                json!([])
+            };
+            Ok(
+                json!({"platform": "macos", "keychain": true, "accounts": accounts,
+                "own": [], "said": [], "swaps": if swaps.is_null() { json!([]) } else { swaps }}),
+            )
+        })
+    }
     fn read_settings(&self) -> HostFuture<'_, Result<Value, String>> {
         Box::pin(async { Ok(self.settings.lock().unwrap().clone()) })
     }
@@ -823,4 +863,127 @@ async fn a_maki_launch_profile_types_maki_on_its_model() {
     let launches = host.launches.lock().unwrap();
     assert_eq!(launches[0].1.argv, vec!["maki", "--model", "team/kimi-k3"]);
     assert_eq!(launches[0].1.agent, "maki");
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_claude_account_switch_restarts_without_repointing_credentials() {
+    if std::env::var_os("ROAMGATE_DATA_ROOT").is_some() {
+        return;
+    }
+    let host = Host::new();
+    *host.owned.lock().unwrap() = Some("s-1".into());
+    *host.settings.lock().unwrap() = json!({
+        "version": 1,
+        "profiles": normalize_profiles_settings(Some(&json!({
+            "list": [
+                {"name": "Perso", "agent": "claude", "account": {"id": "perso"}},
+                {"name": "Work", "agent": "claude", "account": {"id": "work"}},
+                {"name": "Glm", "agent": "claude", "env": {"ANTHROPIC_BASE_URL": "https://gw.example"}},
+            ],
+        }))),
+    });
+    let temp = tempfile::tempdir().unwrap();
+    let accounts = crate::agent_profiles::store::data_root_for(temp.path()).join("accounts/claude");
+    let far = system_ms() + 3_600_000;
+    for id in ["perso", "work"] {
+        let dir = accounts.join(id);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join(".credentials.json"),
+            json!({"claudeAiOauth": {
+                "accessToken": id, "refreshToken": "r", "expiresAt": far,
+                "scopes": ["user:inference"], "subscriptionType": "max",
+            }})
+            .to_string(),
+        )
+        .unwrap();
+    }
+    let context = ProfileRpcContext {
+        home: temp.path().to_path_buf(),
+        ..context(store_with(None))
+    };
+    let switch = |profile: &'static str| {
+        let context = context.clone();
+        let host = &host;
+        async move {
+            handle_profile_rpc(
+                "agent_profile.switch",
+                json!({"pane_id": "p", "profile": profile})
+                    .as_object()
+                    .unwrap(),
+                host,
+                &context,
+            )
+            .await
+            .unwrap()
+        }
+    };
+    assert_eq!(switch("Perso").await["ok"], true);
+    let moved = switch("Work").await;
+    assert_eq!(moved["profile"], "Work");
+    assert_eq!(host.calls(), vec!["process p", "process p"]);
+    for id in ["perso", "work"] {
+        let content = std::fs::read_to_string(accounts.join(id).join(".credentials.json")).unwrap();
+        let credentials: Value = serde_json::from_str(&content).unwrap();
+        assert_eq!(credentials["claudeAiOauth"]["accessToken"], id);
+    }
+}
+
+#[tokio::test]
+async fn a_claude_account_switch_restarts_on_a_remote_node_too() {
+    let host = Host::new();
+    *host.owned.lock().unwrap() = Some("s-1".into());
+    *host.settings.lock().unwrap() = json!({
+        "version": 1,
+        "profiles": normalize_profiles_settings(Some(&json!({
+            "list": [
+                {"name": "Perso", "agent": "claude", "account": {"id": "perso"}},
+                {"name": "Work", "agent": "claude", "account": {"id": "work"}},
+            ],
+        }))),
+    });
+    let temp = tempfile::tempdir().unwrap();
+    let accounts = crate::agent_profiles::store::data_root_for(temp.path()).join("accounts/claude");
+    for id in ["perso", "work"] {
+        let dir = accounts.join(id);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join(".credentials.json"),
+            json!({"claudeAiOauth": {
+                "accessToken": id, "refreshToken": format!("{id}-r"),
+                "expiresAt": system_ms() + 3_600_000,
+                "scopes": ["user:inference"], "subscriptionType": "max",
+            }})
+            .to_string(),
+        )
+        .unwrap();
+    }
+    let context = ProfileRpcContext {
+        home: temp.path().to_path_buf(),
+        ..context(store_with(None))
+    };
+    let switch = |profile: &'static str| {
+        let context = context.clone();
+        let host = &host;
+        async move {
+            handle_profile_rpc(
+                "agent_profile.switch",
+                json!({"pane_id": "p", "profile": profile})
+                    .as_object()
+                    .unwrap(),
+                host,
+                &context,
+            )
+            .await
+            .unwrap()
+        }
+    };
+    *host.node.lock().unwrap() = Some(json!({"swaps": [{"session": "s-1", "state": "swapped"}]}));
+    assert_eq!(switch("Perso").await["ok"], true);
+    assert_eq!(switch("Work").await["ok"], true);
+    assert_eq!(host.calls(), vec!["process p", "process p"]);
+    let synced = host.synced.lock().unwrap();
+    assert_eq!(synced.len(), 2);
+    assert!(synced.iter().all(|request| request.get("swaps").is_none()));
 }

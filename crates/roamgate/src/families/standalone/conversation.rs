@@ -81,7 +81,7 @@ fn pane_text(args: &Value) -> Result<(String, String), RpcError> {
 
 /// The profiles' models (profiles/models.ts `profileModels`), kept an hour
 /// on the families' clock (Bun's `Date.now`, the test clock's in a run).
-pub(super) fn discovery(cx: &FamilyContext) -> &'static ModelDiscovery {
+pub(crate) fn discovery(cx: &FamilyContext) -> &'static ModelDiscovery {
     static DISCOVERY: std::sync::OnceLock<ModelDiscovery> = std::sync::OnceLock::new();
     DISCOVERY.get_or_init(|| {
         let clock = cx.clock.clone();

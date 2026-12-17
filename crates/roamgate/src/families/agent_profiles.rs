@@ -36,6 +36,8 @@ use tokio::sync::{mpsc, watch};
 
 use super::limit_resume::scoped_logger;
 
+mod model_step;
+
 pub const FAMILY: &str = "agent_profiles";
 
 /// How often sessions due back on their default profile are looked at.
@@ -252,9 +254,10 @@ async fn live_sessions(
     store: &Arc<SessionProfiles>,
     logger: &Logger,
 ) -> Vec<roamgate_connections::agent_profiles::chain::LiveSession> {
+    use roamgate_connections::agent_profiles::chain::chain_settings;
     use roamgate_connections::agent_profiles::rpc::pane_session_of;
-    use roamgate_connections::agent_profiles::shared::profile_name;
     use roamgate_connections::agent_profiles::store::profile_for_session;
+    let chain = chain_settings(Some(settings));
     let ids = connection_ids(cx).await;
     let mut sessions = Vec::new();
     for id in ids {
@@ -273,17 +276,64 @@ async fn live_sessions(
                 continue;
             };
             let profile = profile_for_session(Some(settings), Some(&session_id), Some(store));
-            sessions.push(roamgate_connections::agent_profiles::chain::LiveSession {
-                connection_id: id.clone(),
-                pane_id: pane_id.to_owned(),
-                pinned: store.pinned(&session_id),
-                session_id,
-                conversation,
-                profile: profile_name(&profile).to_owned(),
-            });
+            sessions.push(
+                live_session(
+                    cx,
+                    chain.as_ref(),
+                    settings,
+                    store,
+                    (&id, pane_id, &session_id),
+                    conversation,
+                    &profile,
+                )
+                .await,
+            );
         }
     }
     sessions
+}
+
+/// A session running now as the chain sees it: its profile (on the user's
+/// own sign-in, the account that sign-in follows), and its model steps.
+async fn live_session(
+    cx: &FamilyContext,
+    chain: Option<&roamgate_connections::agent_profiles::chain::ChainSettings>,
+    settings: &Value,
+    store: &Arc<SessionProfiles>,
+    (connection_id, pane_id, session_id): (&str, &str, &str),
+    conversation: bool,
+    profile: &Value,
+) -> roamgate_connections::agent_profiles::chain::LiveSession {
+    use roamgate_connections::agent_profiles::shared::{profile_agent, profile_name};
+    let home = std::env::var_os("HOME")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_default();
+    let own = (profile.get("account").is_none() && profile_agent(profile) == "claude")
+        .then(|| {
+            roamgate_connections::agent_profiles::own_account::own_profile(
+                Some(settings),
+                &home,
+                roamgate_accounts::AccountAgent::Claude,
+            )
+        })
+        .flatten();
+    let (step, steps) = match chain {
+        Some(chain) => {
+            model_step::session_steps(cx, chain, store, session_id, conversation, profile).await
+        }
+        None => (None, Vec::new()),
+    };
+    roamgate_connections::agent_profiles::chain::LiveSession {
+        connection_id: connection_id.to_owned(),
+        pane_id: pane_id.to_owned(),
+        session_id: session_id.to_owned(),
+        conversation,
+        profile: profile_name(own.as_ref().unwrap_or(profile)).to_owned(),
+        pinned: store.pinned(session_id),
+        step,
+        steps,
+        own: own.is_some(),
+    }
 }
 
 /// Moves a live session to another account: the same agent's by the
@@ -299,7 +349,12 @@ async fn move_session(
     why: &str,
 ) -> Result<(), String> {
     let session = &movement.session;
-    let done = if !movement.cross_agent {
+    // Onto or off a model step: a live model switch, before any account
+    // or agent move.
+    let stepped = model_step::step_move(cx, store, movement).await;
+    let done = if let Some(done) = stepped {
+        done
+    } else if !movement.cross_agent {
         let host = ReverseHost::new(cx, Some(session.connection_id.clone()), logger.clone());
         let params = json!({"pane_id": session.pane_id, "profile": movement.to, "session_id": session.session_id});
         let context = rpc_context(cx, store.clone());
@@ -389,7 +444,10 @@ async fn move_session(
                         "connection_id": session.connection_id,
                         "pane_id": session.pane_id,
                         "kind": "account",
-                        "text": format!("Continued on {}", movement.to),
+                        "text": format!(
+                            "Continued on {}",
+                            model_step::step_model(movement).unwrap_or(&movement.to)
+                        ),
                     }),
                 );
             }
@@ -413,7 +471,9 @@ async fn move_session(
 /// past its lines (or goes back to the preferred account on its day),
 /// and the live sessions on that account go with it.
 async fn chain_tick(cx: &FamilyContext, store: &Arc<SessionProfiles>, logger: &Logger) {
-    use roamgate_connections::agent_profiles::chain::{chain_settings, members, proactive, today};
+    use roamgate_connections::agent_profiles::chain::{
+        chain_settings, members, proactive, step_members, today,
+    };
     let Ok(settings) = cx.reverse("profiles.host", json!({"op": "settings"})).await else {
         return;
     };
@@ -432,7 +492,17 @@ async fn chain_tick(cx: &FamilyContext, store: &Arc<SessionProfiles>, logger: &L
         .unwrap_or_default()
         .to_owned();
     let sessions = live_sessions(cx, &settings, store, logger).await;
-    let (moved, moves) = proactive(&chain, &members, &default, &sessions, now, today(now));
+    let steps = step_members(&chain, Some(&settings), &home, &USAGE);
+    let (moved, mut moves) = proactive(
+        &chain,
+        &members,
+        &steps,
+        &default,
+        &sessions,
+        now,
+        today(now),
+    );
+    moves.retain(model_step::session_moves);
     if let Some(moved) = &moved {
         let to = moved.to.clone();
         let written =
@@ -485,7 +555,7 @@ async fn chain_tick(cx: &FamilyContext, store: &Arc<SessionProfiles>, logger: &L
     let returning = profiles.get("return_after_reset") == Some(&Value::Bool(true));
     if returning && moved.is_none() {
         return_tick(
-            cx, store, logger, &chain, &members, &default, &sessions, &moves,
+            cx, store, logger, &chain, &members, &steps, &default, &sessions, &moves,
         )
         .await;
     }
@@ -503,6 +573,7 @@ async fn return_tick(
     logger: &Logger,
     chain: &roamgate_connections::agent_profiles::chain::ChainSettings,
     members: &[roamgate_accounts::chain::Member],
+    steps: &[roamgate_accounts::chain::Member],
     default: &str,
     sessions: &[roamgate_connections::agent_profiles::chain::LiveSession],
     moving: &[roamgate_connections::agent_profiles::chain::SessionMove],
@@ -526,20 +597,22 @@ async fn return_tick(
                     entry.kind == "session"
                         && entry.session_id.as_deref() == Some(session.session_id.as_str())
                 },
-                &session.profile,
+                session.at(),
             );
             (session.clone(), since)
         })
         .collect();
-    let (default_back, moves) = returns(
+    let (default_back, mut moves) = returns(
         chain,
         members,
+        steps,
         default,
         default_since,
         &moved,
         now,
         today(now),
     );
+    moves.retain(model_step::session_moves);
     if let Some(back) = &default_back {
         let to = back.to.clone();
         let written =
@@ -721,7 +794,7 @@ fn own_moved_at(
 /// A usage limit stopped a session on the user's own configuration: the
 /// account its sign-in follows is limited, so it moves to that agent's
 /// next account of the chain (the session itself is left to
-/// limit_resume).
+/// limit_resume). Whether it moved.
 async fn own_limited(
     cx: &FamilyContext,
     chain: &roamgate_connections::agent_profiles::chain::ChainSettings,
@@ -729,13 +802,13 @@ async fn own_limited(
     settings: &Value,
     home: &std::path::Path,
     logger: &Logger,
-) {
+) -> bool {
     use roamgate_connections::agent_profiles::chain::today;
     use roamgate_connections::agent_profiles::own_account::{own_limit_move, own_profile};
     use roamgate_connections::agent_profiles::shared::profile_name;
     let agent = roamgate_accounts::AccountAgent::Claude;
     let Some(current) = own_profile(Some(settings), home, agent) else {
-        return;
+        return false;
     };
     let current = profile_name(&current).to_owned();
     let now = cx.clock.now();
@@ -744,7 +817,7 @@ async fn own_limited(
             "accounts: your own claude account hit a usage limit, and no other has headroom",
             None,
         );
-        return;
+        return false;
     };
     let data_root = roamgate_connections::agent_profiles::store::data_root_for(home);
     let written = roamgate_accounts::own::set_own_account(&data_root, agent, Some(&to), now);
@@ -768,20 +841,29 @@ async fn own_limited(
                 None,
             );
             keep_own_linked(cx, settings, home).await;
+            true
         }
-        Err(error) => logger.warn(
-            &format!("accounts: your own claude account could not move to {to}: {error}"),
-            None,
-        ),
+        Err(error) => {
+            logger.warn(
+                &format!("accounts: your own claude account could not move to {to}: {error}"),
+                None,
+            );
+            false
+        }
     }
 }
 
-/// `internal.agent_profiles.chain_switch {connection_id, pane_id}`, from
-/// limit_resume's `fall_back`: a session stopped by a usage limit. With
-/// an account chain switching on its own that has the session, it goes
-/// on with the chain's next account (`applies`, then `ok`, `unchanged`
-/// when no account has headroom, or `reason`); otherwise `applies: false`
-/// and limit_resume keeps the conversation's fallback agent.
+/// How long after a move a usage limit is still the account it left
+/// (Claude Code's Keychain cache on macOS, a turn under way).
+const KEYCHAIN_CACHE_GRACE_MS: i64 = 45_000;
+
+/// `internal.agent_profiles.chain_switch {connection_id, pane_id,
+/// stopped_at, resets_at}`, from limit_resume's `fall_back`: a session
+/// stopped by a usage limit. With an account chain switching on its own
+/// that has the session, it goes on with the chain's next account
+/// (`applies`, then `ok`, `unchanged` when no account has headroom, or
+/// `reason`); otherwise `applies: false` and limit_resume keeps the
+/// conversation's fallback agent.
 async fn chain_switch(
     cx: &FamilyContext,
     store: &Arc<SessionProfiles>,
@@ -789,10 +871,10 @@ async fn chain_switch(
     params: &Value,
 ) -> Value {
     use roamgate_connections::agent_profiles::chain::{
-        LiveSession, chain_settings, members, reactive, today,
+        chain_settings, members, reactive, step_members, today,
     };
+    use roamgate_connections::agent_profiles::model_step::is_model_step;
     use roamgate_connections::agent_profiles::rpc::pane_session_of;
-    use roamgate_connections::agent_profiles::shared::profile_name;
     use roamgate_connections::agent_profiles::store::profile_for_session;
     let text = |key: &str| {
         params
@@ -814,17 +896,51 @@ async fn chain_switch(
             .map(std::path::PathBuf::from)
             .unwrap_or_default();
         let now = cx.clock.now();
+        // A limit said before the session moved onto the account it runs
+        // on now was another account's: the move already answered it.
+        // (Limit_resume's once-per-limit memory does not outlive a
+        // restart, which saw it again.) So is one said just after a move
+        // in place on macOS: Claude Code keeps the Keychain's sign-in it
+        // read for about 30 s (roamgate_accounts::session_dir).
+        let data_root = roamgate_connections::agent_profiles::store::data_root_for(&home);
+        if let Some(stopped_at) = params.get("stopped_at").and_then(Value::as_i64)
+            && let Some(run) = roamgate_accounts::sessions::SessionRuns::new(&data_root)
+                .moved_since(&session_id, stopped_at - KEYCHAIN_CACHE_GRACE_MS)
+        {
+            logger.info(
+                "accounts: a usage limit from before the session's last move left alone",
+                json!({"pane": pane_id, "session": session_id, "account": run.account}).as_object(),
+            );
+            return json!({"applies": true, "ok": true});
+        }
         let members = members(&chain, &home, &USAGE);
-        let session = LiveSession {
-            connection_id: connection_id.clone(),
-            pane_id: pane_id.clone(),
-            pinned: store.pinned(&session_id),
-            session_id,
+        let steps = step_members(&chain, Some(&settings), &home, &USAGE);
+        let session = live_session(
+            cx,
+            Some(&chain),
+            &settings,
+            store,
+            (&connection_id, &pane_id, &session_id),
             conversation,
-            profile: profile_name(&profile).to_owned(),
-        };
-        if chain.account(&session.profile).is_some() {
-            let Some(movement) = reactive(&chain, &members, &session, now, today(now)) else {
+            &profile,
+        )
+        .await;
+        // The same for a limit said before the session moved onto its
+        // model step: that move answered it.
+        if session.step.is_some()
+            && let Some(stopped_at) = params.get("stopped_at").and_then(Value::as_i64)
+            && model_step::stepped_at(&session_id).is_some_and(|at| at > stopped_at)
+        {
+            logger.info(
+                "accounts: a usage limit from before the session's model step left alone",
+                json!({"pane": pane_id, "session": session_id, "step": session.step}).as_object(),
+            );
+            return json!({"applies": true, "ok": true});
+        }
+        // On a model step, or on an account of its own: the chain's next.
+        if session.step.is_some() || (!session.own && chain.account(&session.profile).is_some()) {
+            let Some(movement) = reactive(&chain, &members, &steps, &session, now, today(now))
+            else {
                 logger.warn(
                     "accounts: a usage limit, and no account of the chain has headroom",
                     None,
@@ -832,21 +948,112 @@ async fn chain_switch(
                 // Nowhere to go: the pause waits for the reset.
                 return json!({"applies": true, "ok": true, "unchanged": true});
             };
-            return match move_session(cx, store, logger, &movement, "usage_limit").await {
-                Ok(()) => json!({"applies": true, "ok": true, "to": movement.to}),
-                Err(reason) => json!({"applies": true, "ok": false, "reason": reason}),
-            };
+            return limited_move(cx, store, logger, &movement).await;
         }
-        // A session on no account runs on the user's own sign-in: the
-        // account it follows moves on.
-        if profile.get("account").is_none()
-            && roamgate_connections::agent_profiles::shared::profile_agent(&profile) == "claude"
+        // A session on no account runs on the user's own sign-in, which
+        // follows `session.profile`. Whose the limit is, the readings say
+        // (the account whose full window resets then).
+        let limited = params
+            .get("resets_at")
+            .and_then(Value::as_i64)
+            .and_then(|resets_at| {
+                roamgate_accounts::chain::limited_by(&members, "claude", resets_at)
+            })
+            .map(|member| member.name.clone());
+        let elsewhere =
+            !roamgate_accounts::machines::kept_on(&data_root, &connection_id).is_empty();
+        if session.own && session.step.is_none() {
+            let stale = limited
+                .as_ref()
+                .is_some_and(|account| *account != session.profile);
+            // Another account's limit: the session runs on a sign-in it
+            // read before its own moved on (Claude Code on macOS keeps the
+            // token it read until it expires). Its own account is not
+            // limited: the session itself goes on, on an account of the
+            // chain past the limited one. So does a session on another
+            // machine whose own account is limited: its claude would not
+            // take the own sign-in's move either.
+            if stale || (elsewhere && limited.is_some()) {
+                let account = limited.clone().unwrap_or_default();
+                if !stale {
+                    own_limited(cx, &chain, &members, &settings, &home, logger).await;
+                }
+                let mut kept = session.clone();
+                kept.profile = account.clone();
+                kept.own = false;
+                logger.info(
+                    "accounts: a usage limit on the sign-in a session kept: the session itself moves on",
+                    json!({"pane": pane_id, "session": session_id, "limited": account, "own": session.profile}).as_object(),
+                );
+                let Some(movement) = reactive(&chain, &members, &steps, &kept, now, today(now))
+                else {
+                    logger.warn(
+                        "accounts: a usage limit, and no account of the chain has headroom",
+                        None,
+                    );
+                    return json!({"applies": true, "ok": true, "unchanged": true});
+                };
+                return limited_move(cx, store, logger, &movement).await;
+            }
+            // The own account moved on since the limit was said (a server
+            // restart saw it again): that move answered it.
+            if let Some(stopped_at) = params.get("stopped_at").and_then(Value::as_i64)
+                && roamgate_accounts::own::own_account(
+                    &data_root,
+                    roamgate_accounts::AccountAgent::Claude,
+                )
+                .is_some_and(|own| own.since > stopped_at - KEYCHAIN_CACHE_GRACE_MS)
+            {
+                logger.info(
+                    "accounts: a usage limit from before the own account's last move left alone",
+                    json!({"pane": pane_id, "session": session_id, "own": session.profile})
+                        .as_object(),
+                );
+                return json!({"applies": true, "ok": true});
+            }
+        }
+        // The own account's limit (or no reading says): the account the own
+        // sign-in follows moves on; with no other account left, its model
+        // step.
+        if session.own
+            && !own_limited(cx, &chain, &members, &settings, &home, logger).await
+            && let Some(movement) = reactive(&chain, &members, &steps, &session, now, today(now))
+                .filter(|movement| is_model_step(&movement.to))
         {
-            own_limited(cx, &chain, &members, &settings, &home, logger).await;
+            return limited_move(cx, store, logger, &movement).await;
         }
     }
     // No chain for this session: limit_resume's fallback agent applies.
     json!({"applies": false})
+}
+
+/// A move after a usage limit ([`chain_switch`]'s answer). A session that
+/// went on with a model step is the same process, idle after its failed
+/// turn: it is told to go on at once.
+async fn limited_move(
+    cx: &FamilyContext,
+    store: &Arc<SessionProfiles>,
+    logger: &Logger,
+    movement: &roamgate_connections::agent_profiles::chain::SessionMove,
+) -> Value {
+    use roamgate_connections::agent_profiles::model_step::is_model_step;
+    match move_session(cx, store, logger, movement, "usage_limit").await {
+        Ok(()) => {
+            if is_model_step(&movement.to) {
+                super::standalone::tell(
+                    cx,
+                    "internal.conversation.send",
+                    json!({
+                        "connection_id": movement.session.connection_id,
+                        "pane_id": movement.session.pane_id,
+                        "text": roamgate_connections::agent_profiles::rpc::RETRY_TEXT,
+                    }),
+                );
+            }
+            json!({"applies": true, "ok": true, "to": movement.to})
+        }
+        Err(reason) => json!({"applies": true, "ok": false, "reason": reason}),
+    }
 }
 
 /// `agent_profile.import.*`: moving from clauth. `scan` says what
