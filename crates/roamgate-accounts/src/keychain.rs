@@ -46,6 +46,9 @@ pub const SERVICE: &str = "Claude Code-credentials";
 /// Apple's Keychain tool.
 pub const SECURITY: &str = "/usr/bin/security";
 
+/// The tool's file name, which [`run`]'s deadline message explains.
+const SECURITY_NAME: &str = "security";
+
 /// What names another `security` (a test's fake): the Keychain is then
 /// used on any system.
 pub const PROGRAM_ENV: &str = "ROAMGATE_SECURITY_PROGRAM";
@@ -224,6 +227,25 @@ impl Keychain {
         }
     }
 
+    /// Removes the item at `service`; Ok when it was not there.
+    pub fn delete(&self, service: &str) -> Result<(), String> {
+        let output = run(
+            Command::new(&self.program).args([
+                "delete-generic-password",
+                "-s",
+                service,
+                "-a",
+                &self.account,
+            ]),
+            None,
+            self.deadline,
+        )?;
+        match output.code {
+            Some(0 | NOT_FOUND) => Ok(()),
+            _ => Err(refusal("delete", &output)),
+        }
+    }
+
     /// Puts `keys` (the sign-in) in the item at `service`, keeping
     /// whatever else it holds; garbled bytes found there are kept in
     /// `quarantine` first. The write is read back.
@@ -291,9 +313,9 @@ fn quote(text: &str) -> String {
     format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
-struct Ran {
-    code: Option<i32>,
-    stdout: Vec<u8>,
+pub(crate) struct Ran {
+    pub(crate) code: Option<i32>,
+    pub(crate) stdout: Vec<u8>,
     stderr: Vec<u8>,
 }
 
@@ -310,7 +332,15 @@ fn refusal(what: &str, output: &Ran) -> String {
 }
 
 /// Runs the tool with a deadline; both pipes drained while it runs.
-fn run(command: &mut Command, stdin: Option<&[u8]>, deadline: Duration) -> Result<Ran, String> {
+pub(crate) fn run(
+    command: &mut Command,
+    stdin: Option<&[u8]>,
+    deadline: Duration,
+) -> Result<Ran, String> {
+    let name = Path::new(command.get_program())
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
     let mut child = command
         .stdin(if stdin.is_some() {
             Stdio::piped()
@@ -320,7 +350,7 @@ fn run(command: &mut Command, stdin: Option<&[u8]>, deadline: Duration) -> Resul
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|error| format!("security could not be run: {error}"))?;
+        .map_err(|error| format!("{name} could not be run: {error}"))?;
     if let Some(bytes) = stdin {
         let written = child
             .stdin
@@ -330,7 +360,7 @@ fn run(command: &mut Command, stdin: Option<&[u8]>, deadline: Duration) -> Resul
         if let Err(error) = written {
             let _ = child.kill();
             let _ = child.wait();
-            return Err(format!("security's input could not be written: {error}"));
+            return Err(format!("{name}'s input could not be written: {error}"));
         }
     }
     let drain = |pipe: Option<Box<dyn Read + Send>>| {
@@ -367,13 +397,18 @@ fn run(command: &mut Command, stdin: Option<&[u8]>, deadline: Duration) -> Resul
             Ok(None) if Instant::now() >= until => {
                 let _ = child.kill();
                 let _ = child.wait();
+                let why = if name == SECURITY_NAME {
+                    " (a locked Keychain, or a dialog nobody answered)"
+                } else {
+                    ""
+                };
                 return Err(format!(
-                    "security did not answer within {} s (a locked Keychain, or a dialog nobody answered)",
+                    "{name} did not answer within {} s{why}",
                     deadline.as_secs()
                 ));
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(20)),
-            Err(error) => return Err(format!("security could not be waited for: {error}")),
+            Err(error) => return Err(format!("{name} could not be waited for: {error}")),
         }
     }
 }
@@ -419,6 +454,11 @@ def run(args, via="argv"):
             sys.stderr.write("security: SecKeychainSearchCopyNext: The specified item could not be found in the keychain.\n")
             return 44
         sys.stdout.write(open(p).read() + "\n")
+        return 0
+    if cmd == "delete-generic-password":
+        if not os.path.exists(p):
+            return 44
+        os.remove(p)
         return 0
     if cmd == "add-generic-password":
         value = opts["-w"]

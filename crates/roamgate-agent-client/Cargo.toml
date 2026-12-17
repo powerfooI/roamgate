@@ -13,6 +13,7 @@ workspace = true
 fancy-regex = "0.21"
 httparse = "1"
 regex = "1"
+roamgate-accounts = { path = "../roamgate-accounts" }
 roamgate-base = { path = "../roamgate-base" }
 serde_json = { version = "1", features = ["preserve_order"] }
 tempfile = "3"

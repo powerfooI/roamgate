@@ -120,6 +120,19 @@ pub fn holder_start_command(options: &StartOptions) -> HolderStartCommand {
             set.insert(key.clone(), Value::String(value.clone()));
         }
         command.insert("set".into(), Value::Object(set));
+        // On an account: the holder runs the session on a directory of its
+        // own linked to it, so a switch of account needs no restart
+        // (roamgate_accounts::session_dir).
+        if profile
+            .env
+            .iter()
+            .any(|(key, _)| key == "CLAUDE_CONFIG_DIR")
+        {
+            command.insert(
+                "account_session".into(),
+                Value::String(options.session_id.clone()),
+            );
+        }
         if !profile.unset.is_empty() {
             command.insert(
                 "unset".into(),

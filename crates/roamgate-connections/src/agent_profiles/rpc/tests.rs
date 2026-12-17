@@ -867,10 +867,11 @@ async fn a_maki_launch_profile_types_maki_on_its_model() {
 
 #[cfg(target_os = "linux")]
 #[tokio::test]
-async fn a_claude_account_switch_restarts_without_repointing_credentials() {
+async fn a_running_claude_moves_to_another_account_in_place() {
     if std::env::var_os("ROAMGATE_DATA_ROOT").is_some() {
         return;
     }
+    use roamgate_accounts::session_dir;
     let host = Host::new();
     *host.owned.lock().unwrap() = Some("s-1".into());
     *host.settings.lock().unwrap() = json!({
@@ -919,19 +920,37 @@ async fn a_claude_account_switch_restarts_without_repointing_credentials() {
             .unwrap()
         }
     };
+    // Not yet on a session directory: a restart.
     assert_eq!(switch("Perso").await["ok"], true);
+    assert_eq!(host.calls(), vec!["process p"]);
+    // The holder started it on its own directory; a process runs there.
+    let perso = accounts.join("perso");
+    let session = session_dir::session_dir_of(&perso, "s-1").unwrap();
+    session_dir::prepare(&session, &perso, None).unwrap();
+    session_dir::mark_claude_code(&session, session_dir::MIN_CLAUDE_CODE).unwrap();
+    let mut running = std::process::Command::new("sleep")
+        .arg("30")
+        .env("CLAUDE_CONFIG_DIR", &session)
+        .spawn()
+        .unwrap();
     let moved = switch("Work").await;
+    let glm = switch("Glm").await;
+    running.kill().unwrap();
+    running.wait().unwrap();
+    assert_eq!(moved["ok"], true);
     assert_eq!(moved["profile"], "Work");
+    assert_eq!(
+        std::fs::read_link(session.join(".credentials.json")).unwrap(),
+        accounts.join("work/.credentials.json"),
+        "moved in place"
+    );
+    // Off the accounts (another endpoint): restarted.
+    assert_eq!(glm["ok"], true);
     assert_eq!(host.calls(), vec!["process p", "process p"]);
-    for id in ["perso", "work"] {
-        let content = std::fs::read_to_string(accounts.join(id).join(".credentials.json")).unwrap();
-        let credentials: Value = serde_json::from_str(&content).unwrap();
-        assert_eq!(credentials["claudeAiOauth"]["accessToken"], id);
-    }
 }
 
 #[tokio::test]
-async fn a_claude_account_switch_restarts_on_a_remote_node_too() {
+async fn on_another_machine_its_node_moves_the_running_claude_in_place() {
     let host = Host::new();
     *host.owned.lock().unwrap() = Some("s-1".into());
     *host.settings.lock().unwrap() = json!({
@@ -981,9 +1000,20 @@ async fn a_claude_account_switch_restarts_on_a_remote_node_too() {
     };
     *host.node.lock().unwrap() = Some(json!({"swaps": [{"session": "s-1", "state": "swapped"}]}));
     assert_eq!(switch("Perso").await["ok"], true);
+    // Nothing to leave yet (the session was on no account): restarted.
+    assert_eq!(host.calls(), vec!["process p"]);
     assert_eq!(switch("Work").await["ok"], true);
-    assert_eq!(host.calls(), vec!["process p", "process p"]);
-    let synced = host.synced.lock().unwrap();
-    assert_eq!(synced.len(), 2);
-    assert!(synced.iter().all(|request| request.get("swaps").is_none()));
+    assert_eq!(host.calls(), vec!["process p"], "moved in place");
+    let asked = host.synced.lock().unwrap().last().cloned().unwrap();
+    assert_eq!(
+        asked["swaps"],
+        json!([{"session": "s-1", "from": "perso", "to": "work"}])
+    );
+    // A node that refuses, or one too old to know swaps: restarted.
+    *host.node.lock().unwrap() =
+        Some(json!({"swaps": [{"session": "s-1", "state": "refused", "error": "no"}]}));
+    assert_eq!(switch("Perso").await["ok"], true);
+    *host.node.lock().unwrap() = Some(json!({"accounts": []}));
+    assert_eq!(switch("Work").await["ok"], true);
+    assert_eq!(host.calls(), vec!["process p", "process p", "process p"]);
 }

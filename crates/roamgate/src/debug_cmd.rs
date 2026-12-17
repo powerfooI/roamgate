@@ -185,7 +185,12 @@ fn claude_launch(args: &[String]) -> u8 {
         api_key_answer: None,
         profile: start_profile,
     });
-    let (env, cwd, api_key) = roamgate_agent_client::hold::conversation_start_env(&start);
+    let (mut env, cwd, api_key) = roamgate_agent_client::hold::conversation_start_env(&start);
+    if args.session.is_some()
+        && let Some(event) = roamgate_agent_client::hold::run_on_session_dir(&start, &mut env)
+    {
+        eprintln!("roamgate debug claude-launch: {event}");
+    }
     let argv: Vec<String> = start
         .get("argv")
         .and_then(Value::as_array)

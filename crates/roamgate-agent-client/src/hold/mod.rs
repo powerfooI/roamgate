@@ -16,7 +16,7 @@ mod api_key;
 mod child;
 mod sys;
 
-pub use child::conversation_start_env;
+pub use child::{conversation_start_env, run_on_session_dir};
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, Read, Write};

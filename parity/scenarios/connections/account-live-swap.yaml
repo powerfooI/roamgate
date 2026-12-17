@@ -1,0 +1,294 @@
+name: a running Claude moves to another account in place, and a refresh it has in flight lands in the account it was made for
+family: agent_profile
+description: >
+  The pane holder starts a Claude conversation on the account Perso: its
+  Claude Code is 2.1.348, so it runs on a directory of its own
+  (`accounts/claude-sessions/<session>`). A fake Claude Code runs on it
+  as Claude Code 2.1.223 and later does: it refreshes under its refresh
+  locks (`.oauth_refresh.lock` in the directory, `<directory>.lock`
+  beside it), reading the sign-in it spends there, and saves the new one
+  by compare-and-swap under `.storage-write.lock` (written only over the
+  refresh token it spent). It starts a refresh of Perso's sign-in; the
+  switch to Work comes meanwhile (`roamgate node accounts`' `swaps`, as
+  the home asks a machine) and waits for it; the refresh is saved, and
+  the switch gives it to Perso before the session moves to Work: Work's
+  sign-in never holds Perso's. Its next refresh spends Work's, and the
+  next pass takes it into Work. Once with the sign-in in files (Linux),
+  once in Keychain items (macOS's way, through a fake `security`).
+# Its fake Claude Code is found running by its environment (/proc).
+platforms: [linux]
+server:
+  start: false
+  herdr: false
+  env:
+    ROAMGATE_TEST_CLAUDE_STORE: files
+    USER: me
+  files:
+    # The Claude Code the holder starts: it says its version.
+    "${ROOT}/cc/claude":
+      mode: "0755"
+      text: |
+        #!/bin/sh
+        echo '2.1.348 (Claude Code)'
+    # Claude Code (2.1.223 and later) on CLAUDE_CONFIG_DIR, driven by
+    # numbered command files in the directory it is given:
+    # `refresh-begin` takes its refresh locks and reads the refresh token
+    # it spends; `refresh-end <token>` saves the new sign-in by
+    # compare-and-swap under the store's lock, then lets the refresh
+    # locks go. Its store: the file (a new one renamed over the path), or
+    # with ROAMGATE_SECURITY_PROGRAM the directory's Keychain item.
+    "${ROOT}/claude-code.py":
+      mode: "0755"
+      text: |
+        #!/usr/bin/env python3
+        import hashlib, json, os, subprocess, sys, time
+        ctl, d = sys.argv[1], os.environ["CLAUDE_CONFIG_DIR"]
+        security = os.environ.get("ROAMGATE_SECURITY_PROGRAM")
+        service = "Claude Code-credentials-" + hashlib.sha256(d.encode()).hexdigest()[:8]
+        def lock(path):
+            while True:
+                try:
+                    os.mkdir(path)
+                    return
+                except FileExistsError:
+                    time.sleep(0.02)
+        def read():
+            if security:
+                ran = subprocess.run([security, "find-generic-password", "-s", service, "-a", "me", "-w"],
+                                     capture_output=True, text=True)
+                return json.loads(ran.stdout) if ran.returncode == 0 else {}
+            try:
+                return json.load(open(os.path.join(d, ".credentials.json")))
+            except (OSError, ValueError):
+                return {}
+        def write(store):
+            text = json.dumps(store)
+            if security:
+                subprocess.run([security, "add-generic-password", "-U", "-s", service, "-a", "me", "-w", text], check=True)
+                return
+            staged = os.path.join(d, ".credentials.json.tmp.%d" % os.getpid())
+            with open(staged, "w") as f:
+                f.write(text)
+            os.rename(staged, os.path.join(d, ".credentials.json"))
+        refresh_locks = [os.path.join(d, ".oauth_refresh.lock"), os.path.realpath(d) + ".lock"]
+        spent, n = None, 0
+        while True:
+            n += 1
+            asked = os.path.join(ctl, "%d.cmd" % n)
+            while not os.path.exists(asked):
+                time.sleep(0.02)
+            words = open(asked).read().split()
+            if words[0] == "refresh-begin":
+                for path in refresh_locks:
+                    lock(path)
+                spent = read()["claudeAiOauth"]["refreshToken"]
+                said = spent
+            else:
+                storage = os.path.join(d, ".storage-write.lock")
+                lock(storage)
+                store = read()
+                held = store.get("claudeAiOauth", {}).get("refreshToken")
+                if held in (spent, ""):
+                    store["claudeAiOauth"] = {"accessToken": words[1], "refreshToken": words[1] + "-r",
+                                              "expiresAt": 4102444900000}
+                    write(store)
+                    said = "saved"
+                else:
+                    said = "adopted " + str(held)
+                os.rmdir(storage)
+                for path in reversed(refresh_locks):
+                    os.rmdir(path)
+            with open(os.path.join(ctl, "%d.part" % n), "w") as f:
+                f.write(said)
+            os.rename(os.path.join(ctl, "%d.part" % n), os.path.join(ctl, "%d.done" % n))
+    # Apple's security as Roamgate calls it, an item per file.
+    "${ROOT}/security":
+      mode: "0755"
+      text: |
+        #!/usr/bin/env python3
+        import os, sys, shlex
+        store = os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), "keychain")
+        os.makedirs(store, exist_ok=True)
+        def run(args):
+            if args and args[0] == "-i":
+                for line in sys.stdin:
+                    code = run(shlex.split(line))
+                    if code:
+                        return code
+                return 0
+            cmd, rest, opts, i = args[0], args[1:], {}, 0
+            while i < len(rest):
+                if rest[i] in ("-s", "-a") or (rest[i] == "-w" and cmd == "add-generic-password"):
+                    opts[rest[i]] = rest[i + 1]
+                    i += 2
+                else:
+                    i += 1
+            path = os.path.join(store, opts["-s"] + "@" + opts["-a"])
+            if cmd == "find-generic-password":
+                if not os.path.exists(path):
+                    return 44
+                sys.stdout.write(open(path).read() + "\n")
+                return 0
+            if cmd == "add-generic-password":
+                with open(path, "w") as f:
+                    f.write(opts["-w"])
+                return 0
+            if cmd == "delete-generic-password":
+                if not os.path.exists(path):
+                    return 44
+                os.remove(path)
+                return 0
+            return 2
+        sys.exit(run(sys.argv[1:]))
+    # What the steps check: the account's sign-in in its own store.
+    "${ROOT}/sign-in.py":
+      mode: "0755"
+      text: |
+        #!/usr/bin/env python3
+        # sign-in.py <account dir> [keychain]: its refresh token.
+        import hashlib, json, os, sys
+        d = sys.argv[1]
+        if len(sys.argv) > 2:
+            service = "Claude Code-credentials-" + hashlib.sha256(d.encode()).hexdigest()[:8]
+            path = os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), "keychain", service + "@me")
+        else:
+            path = os.path.join(d, ".credentials.json")
+        print(json.load(open(path))["claudeAiOauth"]["refreshToken"])
+    .config/roamgate/settings.json:
+      mode: "0600"
+      json:
+        version: 1
+        profiles:
+          list:
+            - { name: Perso, agent: claude, account: { id: perso } }
+            - { name: Work, agent: claude, account: { id: work } }
+          default: Claude
+    .config/roamgate/accounts/claude/perso/.credentials.json:
+      mode: "0600"
+      json:
+        {
+          claudeAiOauth:
+            {
+              accessToken: perso,
+              refreshToken: perso-r,
+              expiresAt: 4102444800000,
+            },
+        }
+    .config/roamgate/accounts/claude/perso/.claude.json:
+      mode: "0600"
+      json: { oauthAccount: { accountUuid: u-perso } }
+    .config/roamgate/accounts/claude/work/.credentials.json:
+      mode: "0600"
+      json:
+        {
+          claudeAiOauth:
+            {
+              accessToken: work,
+              refreshToken: work-r,
+              expiresAt: 4102444800000,
+            },
+        }
+    .config/roamgate/accounts/claude/work/.claude.json:
+      mode: "0600"
+      json: { oauthAccount: { accountUuid: u-work } }
+steps:
+  # The Keychain holds the same two sign-ins, as on a Mac.
+  - sh: |
+      mkdir -p "${ROOT}/keychain"
+      for id in perso work; do
+        dir=$(cd "${HOME}/.config/roamgate/accounts/claude/$id" && pwd -P)
+        service="Claude Code-credentials-$(printf %s "$dir" | sha256sum | cut -c1-8)"
+        printf '{"claudeAiOauth":{"accessToken":"%s","refreshToken":"%s-r","expiresAt":4102444800000}}' \
+          "$id" "$id" > "${ROOT}/keychain/$service@me"
+      done
+  # The pane holder starts each conversation on Perso: on its own
+  # directory, Claude Code 2.1.348 noted there.
+  - sh: |
+      set -e
+      for store in file keychain; do
+        if [ $store = keychain ]; then export ROAMGATE_SECURITY_PROGRAM="${ROOT}/security"; fi
+        PATH="${ROOT}/cc:$PATH" "${SERVER_BIN}" debug claude-launch --profile Perso --session "s-$store" \
+          > "${ROOT}/launch-$store.json"
+        dir=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["config_dir"])' "${ROOT}/launch-$store.json")
+        [ "$dir" = "$(cd "${HOME}/.config/roamgate/accounts/claude-sessions" && pwd -P)/s-$store" ]
+        [ "$(cat "$dir/.roamgate-claude-code")" = 2.1.348 ]
+        printf %s "$dir" > "${ROOT}/dir-$store"
+        mkdir -p "${ROOT}/ctl-$store"
+      done
+  - spawn: claude-file
+    command: CLAUDE_CONFIG_DIR="$(cat "${ROOT}/dir-file")" exec python3 "${ROOT}/claude-code.py" "${ROOT}/ctl-file"
+  - spawn: claude-keychain
+    command: CLAUDE_CONFIG_DIR="$(cat "${ROOT}/dir-keychain")" exec python3 "${ROOT}/claude-code.py" "${ROOT}/ctl-keychain"
+    env: { ROAMGATE_SECURITY_PROGRAM: "${ROOT}/security" }
+  # Each starts a refresh of Perso's sign-in, then the switch to Work
+  # comes.
+  - sh: |
+      for store in file keychain; do echo refresh-begin > "${ROOT}/ctl-$store/1.cmd"; done
+  - wait_file: "${ROOT}/ctl-file/1.done"
+  - wait_file: "${ROOT}/ctl-keychain/1.done"
+  - sh: |
+      [ "$(cat "${ROOT}/ctl-file/1.done")" = perso-r ]
+      [ "$(cat "${ROOT}/ctl-keychain/1.done")" = perso-r ]
+  - spawn: swap-file
+    command: |
+      printf '%s' '{"swaps":[{"session":"s-file","from":"perso","to":"work"}]}' \
+        | "${SERVER_BIN}" node accounts > "${ROOT}/swap-file.part" \
+        && mv "${ROOT}/swap-file.part" "${ROOT}/swap-file.json"
+  - spawn: swap-keychain
+    command: |
+      printf '%s' '{"swaps":[{"session":"s-keychain","from":"perso","to":"work"}]}' \
+        | "${SERVER_BIN}" node accounts > "${ROOT}/swap-keychain.part" \
+        && mv "${ROOT}/swap-keychain.part" "${ROOT}/swap-keychain.json"
+    env: { ROAMGATE_SECURITY_PROGRAM: "${ROOT}/security" }
+  # The switches wait for the refreshes: the sessions are still on Perso.
+  - sh: |
+      sleep 1
+      [ ! -e "${ROOT}/swap-file.json" ] && [ ! -e "${ROOT}/swap-keychain.json" ]
+      for store in file keychain; do
+        [ "$(cat "$(cat "${ROOT}/dir-$store")/.roamgate-account")" = "${HOME}/.config/roamgate/accounts/claude/perso" ]
+      done
+  # The refreshes come back and are saved.
+  - sh: |
+      for store in file keychain; do echo refresh-end perso2 > "${ROOT}/ctl-$store/2.cmd"; done
+  - wait_file: "${ROOT}/ctl-file/2.done"
+  - wait_file: "${ROOT}/ctl-keychain/2.done"
+  - wait_file: "${ROOT}/swap-file.json"
+  - wait_file: "${ROOT}/swap-keychain.json"
+  # Saved before the switch, given to Perso by it; Work's sign-in is
+  # Work's; the sessions are on Work.
+  - sh: |
+      set -e
+      accounts="${HOME}/.config/roamgate/accounts/claude"
+      for store in file keychain; do
+        [ "$(cat "${ROOT}/ctl-$store/2.done")" = saved ]
+        grep -q '"state":"swapped"' "${ROOT}/swap-$store.json"
+        [ "$(cat "$(cat "${ROOT}/dir-$store")/.roamgate-account")" = "$(cd "$accounts/work" && pwd -P)" ]
+      done
+      [ "$(python3 "${ROOT}/sign-in.py" "$accounts/perso")" = perso2-r ]
+      [ "$(python3 "${ROOT}/sign-in.py" "$accounts/work")" = work-r ]
+      [ "$(python3 "${ROOT}/sign-in.py" "$(cd "$accounts/perso" && pwd -P)" keychain)" = perso2-r ]
+      [ "$(python3 "${ROOT}/sign-in.py" "$(cd "$accounts/work" && pwd -P)" keychain)" = work-r ]
+      [ "$(readlink "$(cat "${ROOT}/dir-file")/.credentials.json")" = "$(cd "$accounts/work" && pwd -P)/.credentials.json" ]
+  # Their next refresh spends Work's sign-in, and the next pass takes it
+  # into Work; Perso's stays as it was.
+  - sh: |
+      for store in file keychain; do echo refresh-begin > "${ROOT}/ctl-$store/3.cmd"; done
+  - wait_file: "${ROOT}/ctl-file/3.done"
+  - wait_file: "${ROOT}/ctl-keychain/3.done"
+  - sh: |
+      for store in file keychain; do echo refresh-end work2 > "${ROOT}/ctl-$store/4.cmd"; done
+  - wait_file: "${ROOT}/ctl-file/4.done"
+  - wait_file: "${ROOT}/ctl-keychain/4.done"
+  - sh: |
+      set -e
+      accounts="${HOME}/.config/roamgate/accounts/claude"
+      for store in file keychain; do
+        [ "$(cat "${ROOT}/ctl-$store/3.done")" = work-r ]
+        [ "$(cat "${ROOT}/ctl-$store/4.done")" = saved ]
+      done
+      printf '{}' | "${SERVER_BIN}" node accounts > /dev/null
+      printf '{}' | ROAMGATE_SECURITY_PROGRAM="${ROOT}/security" "${SERVER_BIN}" node accounts > /dev/null
+      [ "$(python3 "${ROOT}/sign-in.py" "$accounts/work")" = work2-r ]
+      [ "$(python3 "${ROOT}/sign-in.py" "$accounts/perso")" = perso2-r ]
+      [ "$(python3 "${ROOT}/sign-in.py" "$(cd "$accounts/work" && pwd -P)" keychain)" = work2-r ]
+      [ "$(python3 "${ROOT}/sign-in.py" "$(cd "$accounts/perso" && pwd -P)" keychain)" = perso2-r ]
