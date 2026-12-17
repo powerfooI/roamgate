@@ -623,6 +623,22 @@ Inspector state is scoped to each checkout; see
   a group is kept with the arrangement. A placed workspace whose server is
   down, or that is no longer open, stays where it was, greyed, with a button to
   remove it.
+- Give a group a coordinator: **Add a coordinator…** in the group's menu
+  starts an agent (any of your agent profiles) in a workspace of its own on
+  the server you pick, in the directory you pick: by default the common
+  parent of the group's workspaces, or `~/devel/<group>` (made for it) when
+  they span servers. The group maps to the Work project of the same name
+  (made when missing, with the group's workspaces as its places), whose
+  coordinator the agent becomes, and its first message lists the workspaces
+  it coordinates, their sessions and machines, with how to reach them
+  (`agent_sessions`, `agent_message`) and the board. Its workspace is not
+  listed with the others: the group's row shows it, an agent icon coloured by
+  its state (working, idle, waits on you, asks you something), and clicking
+  the row or the icon opens its agent; the chevron still folds the group, and
+  the group's sum leaves it out. It stays across server restarts, Herdr
+  restarts (found again by its directory) and group renames. **Remove
+  coordinator…**, or deleting the group, asks whether to close its workspace
+  or keep it as a workspace of its own.
 - Under a Claude agent in the **Nested** layout, a collapsed line such as
   "3 subagents · 1 running" opens onto its running subagents and workflows,
   its teammates (idle ones stay: a message wakes them), and failures you have
@@ -713,6 +729,19 @@ Inspector state is scoped to each checkout; see
   reminders, task notifications, notes on images a tool read) is not shown as
   the user's, and a compaction summary shows as one **Conversation
   compacted** line that opens the summary.
+  Your messages and the agent's read apart at a glance: yours on the right
+  in an accent-filled bubble, the agent's on the left in a neutral one, in
+  the light and dark themes alike.
+  In conversation mode you can react to any message, yours or the agent's:
+  the smiley beside it on a desktop, or a long press on a touch screen,
+  opens a row of quick emoji and **More** for the rest. A reaction shows as
+  a round chip under the bubble's corner (tap it to take it back) and is
+  kept with the conversation on the server, so it is there after a reload
+  and on every device. It never starts a turn: the agent is told with your
+  next message ("the user reacted 👍 to your message: ..."), which the chat
+  shows as a **Reactions told to the agent** line, and a reaction taken
+  back before then is never told. This goes the same way for every agent
+  with a conversation mode (Claude, Codex, AGY, maki).
   **Speak** beside an assistant message reads its full text aloud; **Stop**,
   another message, or closing/switching the chat cancels it. Two engines read
   aloud, here and in voice chat. When the server has Roamgate's voice engine
@@ -2670,9 +2699,13 @@ and For you counts, and picking one opens that workspace on its Work tab
 the counts to open the project picker. It lists **All projects** first (each card then
 says its project), with their open and For you counts, for a parent
 project's whole board or a project with no workspace open; typing searches
-them fzf-style and Enter or a tap shows one. The choice is remembered for
-the workspace; a page with no workspace in a project shows the last
-choice. The search box (`/`) takes words, an owner (`owner:desktop/w36:p2` keeps
+them fzf-style and Enter or a tap shows one. A project with a
+coordinator also brings its coordinator's pane forward behind the board
+(its server, workspace and tab), the board staying open on that project
+(on a phone the board stays the screen); with no coordinator the board
+alone shows, and when its pane is gone or its machine is not connected,
+the board and a note saying which. The choice is remembered for the workspace it is shown in; a
+page with no workspace in a project shows the last choice. The search box (`/`) takes words, an owner (`owner:desktop/w36:p2` keeps
 that session's items, its subagents' too), and tags as
 `#voice` or `tag:voice` (each one named, all of them): typing `#` offers
 the scope's tags, most used first, narrowed as you type (Tab, the arrows
@@ -2708,7 +2741,8 @@ collaborators can read and comment with
 their GitHub accounts; it posts with your own `gh` account. It is off
 until you turn it on, and only you change it there: agents cannot. Each
 item is an issue (its title, description, ask and links, labels for its
-state and tags, closed when done), each question on a part of its
+state and tags, closed when done; a done item tagged `reference` is mirrored
+too, as a closed issue), each question on a part of its
 description a comment, marked resolved with its answer. A collaborator's
 comment comes back as a thread on the item signed `github:<login>` (or an
 answer in the thread it quotes), which reaches the item's owner as yours

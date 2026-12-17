@@ -6,6 +6,54 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.132
+
+inventory: b9b3ece56503cb5bdf97d2d7685791f32ce5e10f7accce6dd30105b5d4ff93ca
+
+The Hours view's day at once.
+
+- rpc `bridge.time_report` `day`: answers with the day as last shown (this
+  server's copy, else the provider's `stored DATE`) and `checking: true`,
+  and checks it in the background: the input is built again and the
+  provider asked only when it changed. A change of the day or a mapping
+  drops the copy. Process `time_report` provider: `stored DATE`, optional.
+  Family: bridge.time_report.
+
+## 1.131
+
+inventory: b9b3ece56503cb5bdf97d2d7685791f32ce5e10f7accce6dd30105b5d4ff93ca
+
+A sidebar group's coordinator.
+
+- rpc `bridge.work.coordinator.brief`: gives a group's new coordinator its
+  first message (the workspaces it coordinates, their sessions, its Work
+  project), delivered in the background once its agent takes messages.
+  Family: bridge.work.
+- storage `settings.json` `workspace_tree`: a group node names its
+  coordinator's workspace (`coordinator`, a workspace ref), set or cleared
+  with the `set_coordinator` operation of `bridge.workspace_tree.apply`.
+  Family: bridge.workspace_tree.
+
+## 1.130
+
+inventory: 4b2cfe9f27c87f8c518d5da31269cf5e49e052004fb3d6fe9f2309315482ac6c
+
+Reactions on a conversation's messages.
+
+- rpc `agent_chat.react`: puts an emoji on a message of the pane's
+  conversation (`on`, by default) or takes it off; replies with the
+  session's reactions. Family: agent_chat.
+- push `event:agent_chat.reactions`: the session's reactions changed, all
+  of them. `AgentChatState.reactions` has them on a subscription. Family:
+  agent_chat.
+- storage `data:conversation-reactions`: one file per agent session.
+  Family: conversation.
+- The reactions not told yet go to the agent before the user's next
+  message (a turn's or one that steers it), as a `<roamgate-reactions>`
+  block that the history shows as a "reactions" notice
+  (`injectedMessage`, vectors `vectors/agent-message.json`). Family:
+  agent_sessions.
+
 ## 1.129
 
 inventory: 8b0d8d4fa516fe96f5a87cfce03239af4e1a168fe5eed46475c896c785ba2ded

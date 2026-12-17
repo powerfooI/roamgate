@@ -14,6 +14,7 @@ import {
   type AgentChatModels,
   type AgentChatOwner,
   type AgentChatQueued,
+  type AgentChatReaction,
   type AgentChatRewindCheck,
   type AgentChatRewindMode,
   type AgentChatRewindResult,
@@ -254,9 +255,20 @@ export function applyStateEvent(
               model_notice: null,
             }
           : {}),
+        ...(event.session_id !== state.session_id ? { reactions: [] } : {}),
       };
+    // Another session's messages: its reactions come with its state.
     case "session":
-      return { ...state, session_id: event.session_id, next_prompt: null };
+      return {
+        ...state,
+        session_id: event.session_id,
+        next_prompt: null,
+        ...(event.session_id !== state.session_id ? { reactions: [] } : {}),
+      };
+    case "reactions":
+      return event.session_id === state.session_id
+        ? { ...state, reactions: event.reactions }
+        : state;
     case "next_prompt":
       return { ...state, next_prompt: event.next_prompt };
     // A turn starts: the guess at it is stale.
@@ -292,6 +304,7 @@ export function applyStateEvent(
         work_session_id: event.work_session_id,
         handoff_phase: undefined,
         next_prompt: null,
+        reactions: [],
       };
     case "shell": {
       // A `!` line's progress; once Claude has it, the transcript shows it,
@@ -1143,6 +1156,32 @@ export async function resumeAgentChatSession(
       reason: error instanceof Error ? error.message : String(error),
     };
   }
+}
+
+/**
+ * Puts an emoji on a message of the conversation (`on`), or takes it off,
+ * for every browser; the agent is told with the next message. The reply
+ * has the session's reactions as they are then.
+ */
+export function reactToAgentChatMessage(
+  client: ConnectionClient,
+  paneId: string,
+  reaction: {
+    entryId: string;
+    emoji: string;
+    on: boolean;
+    role: "user" | "assistant";
+    preview: string;
+  },
+): Promise<{ reactions: AgentChatReaction[] }> {
+  return client.call("agent_chat.react", {
+    pane_id: paneId,
+    entry_id: reaction.entryId,
+    emoji: reaction.emoji,
+    on: reaction.on,
+    role: reaction.role,
+    preview: reaction.preview,
+  });
 }
 
 /** Drops what the chat says of the last /model, for every browser. */

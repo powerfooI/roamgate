@@ -207,6 +207,19 @@ import {
   type WorkspaceDragItem,
 } from "../workspaceTreeDrop";
 import { openMrDeclare } from "../mrReviewsOpen";
+import {
+  type CoordinatorMember,
+  type CoordinatorSession,
+  coordinatorState,
+  resolveGroupCoordinators,
+} from "../folderCoordinator";
+import { useCoordinatorProjects } from "../folderCoordinatorProjects";
+import {
+  CoordinatorRemovalDialog,
+  type CoordinatorRemovalTarget,
+  FolderCoordinatorDialog,
+  type FolderCoordinatorTarget,
+} from "./FolderCoordinatorDialog";
 import "./WorkspaceTree.css";
 import "./WorkspaceAutoSyncDialog.css";
 
@@ -469,6 +482,10 @@ export function WorkspaceTree({
   const [newGroupParent, setNewGroupParent] = useState<{
     parent: WorkspaceTreeTarget | null;
   } | null>(null);
+  const [coordinatorTarget, setCoordinatorTarget] =
+    useState<FolderCoordinatorTarget | null>(null);
+  const [coordinatorRemoval, setCoordinatorRemoval] =
+    useState<CoordinatorRemovalTarget | null>(null);
   const [expandedTaskLines, setExpandedTaskLines] = useState<string[]>(
     readExpandedTaskLines,
   );
@@ -989,6 +1006,16 @@ export function WorkspaceTree({
     liveWorkspaces.set(connectionId, data.workspaces.map(workspaceIdentity));
   }
   const resolved = resolveWorkspaceTree(tree, liveWorkspaces);
+  // Groups' coordinators: their workspaces show on their group's row only.
+  const coordinators = resolveGroupCoordinators(
+    tree,
+    liveWorkspaces,
+    new Set(resolved.nodeByWorkspace.keys()),
+  );
+  const isCoordinatorWorkspace = (connectionId: string, workspace: Workspace) =>
+    coordinators.byWorkspace.has(
+      liveWorkspaceKey(connectionId, workspace.workspace_id),
+    );
   const treeNodeById = new Map(tree.nodes.map((node) => [node.id, node]));
   const treeChildren = new Map<string | null, WorkspaceTreeNode[]>();
   for (const node of tree.nodes) {
@@ -1042,7 +1069,11 @@ export function WorkspaceTree({
     for (const [parent, list] of hierarchy.childrenByParent)
       childrenByParent.set(
         parent,
-        list.filter((child) => !placedByUser(connectionId, child)),
+        list.filter(
+          (child) =>
+            !placedByUser(connectionId, child) &&
+            !isCoordinatorWorkspace(connectionId, child),
+        ),
       );
     const allAgents =
       current && data.useStore
@@ -1060,9 +1091,10 @@ export function WorkspaceTree({
       topLevel: data.workspaces
         .filter(
           (workspace) =>
-            inListByUser(connectionId, workspace) ||
-            (hierarchy.topLevel.includes(workspace) &&
-              !placedByUser(connectionId, workspace)),
+            !isCoordinatorWorkspace(connectionId, workspace) &&
+            (inListByUser(connectionId, workspace) ||
+              (hierarchy.topLevel.includes(workspace) &&
+                !placedByUser(connectionId, workspace))),
         )
         .sort(
           (a, b) =>
@@ -1119,6 +1151,39 @@ export function WorkspaceTree({
     }, 2000);
     return () => clearTimeout(timer);
   }, [refreshSignature]);
+  // A coordinator's pane changes when Herdr restarts: its project follows
+  // it, unless the project's coordinator is another live session.
+  const coordinatorSessions: CoordinatorSession[] = [];
+  const livePanes: string[] = [];
+  for (const [connectionId, data] of connectionData)
+    for (const pane of data.panes)
+      livePanes.push(`${connectionId}/${pane.pane_id}`);
+  for (const node of tree.nodes) {
+    const found = coordinators.byGroup.get(node.id);
+    if (node.kind !== "group" || found?.state !== "live") continue;
+    const agent = views
+      .get(found.connectionId)
+      ?.allAgentsByWorkspace.get(found.workspaceId)?.[0];
+    if (agent)
+      coordinatorSessions.push({
+        folder: node.label,
+        connectionId: found.connectionId,
+        ...(node.coordinator?.path ? { path: node.coordinator.path } : {}),
+        address: `${found.connectionId}/${agent.pane_id}`,
+      });
+  }
+  useCoordinatorProjects(coordinatorSessions, livePanes);
+  const coordinatorRefreshSignature = JSON.stringify(coordinators.refreshes);
+  useEffect(() => {
+    const ops = JSON.parse(
+      coordinatorRefreshSignature,
+    ) as typeof coordinators.refreshes;
+    if (!workspaceTreeLoaded() || ops.length === 0) return;
+    const timer = setTimeout(() => {
+      void applyWorkspaceTreeOps(ops, { quiet: true });
+    }, 2000);
+    return () => clearTimeout(timer);
+  }, [coordinatorRefreshSignature]);
 
   // ----- subagents, and what parent rows sum up
   const taskAgents: { connectionId: string; pane: Pane }[] = [];
@@ -1440,6 +1505,92 @@ export function WorkspaceTree({
       const connection = s.connections.find((each) => each.id === connectionId);
       return !(connection?.is_default && connection.type !== "ssh");
     },
+    coordinator: (nodeId) => {
+      const node = treeNodeById.get(nodeId);
+      const found = coordinators.byGroup.get(nodeId);
+      if (!found || node?.kind !== "group" || !node.coordinator) return null;
+      const summary =
+        found.state === "live"
+          ? arrange.workspaceSummary(found.connectionId, found.workspaceId)
+          : null;
+      return {
+        resolved: found,
+        state: coordinatorState(found, summary),
+        label:
+          (found.state === "live"
+            ? views.get(found.connectionId)?.byId.get(found.workspaceId)?.label
+            : undefined) ??
+          node.coordinator.label ??
+          `${node.label} coordinator`,
+      };
+    },
+    openCoordinator: (nodeId) => {
+      const found = coordinators.byGroup.get(nodeId);
+      if (found?.state !== "live") return;
+      const view = views.get(found.connectionId);
+      const agent = view?.allAgentsByWorkspace.get(found.workspaceId)?.[0];
+      const connection = s.connections.find(
+        (each) => each.id === found.connectionId,
+      );
+      void store
+        .focusWorkspaceSource(
+          {
+            connectionId: found.connectionId,
+            runtimeGeneration: connection?.generation ?? 0,
+            workspaceId: found.workspaceId,
+            ...(agent ? { paneId: agent.pane_id } : {}),
+          },
+          { fromKnownList: true },
+        )
+        .then((opened) => {
+          if (!opened)
+            store.notify({
+              kind: "error",
+              message: "Coordinator unavailable.",
+            });
+        });
+    },
+  };
+  /** The workspaces under a group, nested groups' too, for its coordinator. */
+  const groupMembers = (groupId: string): CoordinatorMember[] => {
+    const out: CoordinatorMember[] = [];
+    const walk = (parent: string) => {
+      for (const child of treeChildren.get(parent) ?? []) {
+        if (child.kind === "group") {
+          walk(child.id);
+          continue;
+        }
+        const state = resolved.nodes.get(child.id);
+        const connectionId =
+          state?.state === "live"
+            ? state.connectionId
+            : child.ref.connection_id;
+        const view = views.get(connectionId);
+        const workspace =
+          state?.state === "live"
+            ? view?.byId.get(state.workspaceId)
+            : undefined;
+        const path = workspace
+          ? workspaceIdentity(workspace).path
+          : child.ref.path;
+        out.push({
+          label: workspace?.label ?? child.ref.label ?? path ?? "workspace",
+          connectionId,
+          connectionLabel: arrange.connectionLabel(connectionId),
+          ...(path ? { path } : {}),
+          sessions: workspace
+            ? (
+                view?.allAgentsByWorkspace.get(workspace.workspace_id) ?? []
+              ).map((pane) => ({
+                address: `${connectionId}/${pane.pane_id}`,
+                ...(pane.agent ? { agent: pane.agent } : {}),
+              }))
+            : [],
+        });
+      }
+    };
+    walk(groupId);
+    return out;
   };
   // Roots shown above the list: groups and workspaces put there, and those
   // whose place in the list is not shown here (another connection while only
@@ -1781,6 +1932,41 @@ export function WorkspaceTree({
             })
           }
           onNewGroup={(parent) => setNewGroupParent({ parent })}
+          onAddCoordinator={(node) =>
+            setCoordinatorTarget({
+              nodeId: node.id,
+              folder: node.label,
+              members: groupMembers(node.id),
+            })
+          }
+          onRemoveCoordinator={(node, deleting) => {
+            const found = coordinators.byGroup.get(node.id);
+            const live = found?.state === "live" ? found : null;
+            setCoordinatorRemoval({
+              nodeId: node.id,
+              folder: node.label,
+              deleting,
+              live: live
+                ? {
+                    connectionId: live.connectionId,
+                    workspaceId: live.workspaceId,
+                    addresses: (
+                      views
+                        .get(live.connectionId)
+                        ?.allAgentsByWorkspace.get(live.workspaceId) ?? []
+                    ).map((pane) => `${live.connectionId}/${pane.pane_id}`),
+                  }
+                : null,
+            });
+          }}
+        />
+        <FolderCoordinatorDialog
+          target={coordinatorTarget}
+          onClose={() => setCoordinatorTarget(null)}
+        />
+        <CoordinatorRemovalDialog
+          target={coordinatorRemoval}
+          onClose={() => setCoordinatorRemoval(null)}
         />
         <MoveIntoDialog
           subject={moveInto}

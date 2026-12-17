@@ -575,6 +575,22 @@ Browsers change it through `bridge.workspace_tree.get` and
 collapse or delete a group, remove a workspace, refresh), which apply in one
 settings write and refuse a move into its own subtree or a result over 512 KiB.
 Every change, whoever made it, is pushed to every socket as `workspace_tree`.
+
+A group may name its coordinator's workspace (`coordinator`, a workspace
+reference, set or cleared with the `set_coordinator` operation). That
+workspace is not a node of the tree: browsers match it after the tree's own
+workspaces, by path or label (an id alone is not enough), never list it, and
+show it on its group's row with its agent's state; they send its new id,
+label or path back with `set_coordinator`, as `refresh` does for nodes. The
+browser starts a coordinator itself (`web/src/components/FolderCoordinatorDialog.tsx`):
+`workspace.create` (and `file.mkdir` plus a `cd` for a missing last
+directory), `agent_profile.launch` typed into its pane, `set_coordinator`,
+`bridge.work.project.set` on the project named after the group (its roots
+joined by the group's workspaces and the coordinator's directory,
+`coordinator` its pane), then `bridge.work.coordinator.brief`, which answers
+at once and hands the brief to the pane as an agent message is (the
+conversation's queue, the Claude mod, else typed once its agent is idle),
+trying again for three minutes while the agent starts.
 The server places workspaces itself when it knows who asked: the `worktree.create`
 RPC and Ranger's worktree and workspace actions place the new workspace under
 the source workspace, and `roamgate-review worktree|workspace|place` under the
@@ -2966,8 +2982,9 @@ comments come back. It posts with the user's own `gh` account.
   check the repository and turn the mirror back on. The user's turning it
   off during a run stops the run's writes too.
 - **Issues.** One per live item of the project and its subprojects (a
-  done item never mirrored stays out; items the mirror raised itself stay
-  out): its title; a body that starts "Mirrored from Roamgate: comment
+  done item never mirrored stays out unless it is tagged `reference`, then
+  made as a closed issue, closed as completed; items the mirror raised
+  itself stay out): its title; a body that starts "Mirrored from Roamgate: comment
   below, edits here are replaced.", then the ask and answers of a For you
   or Verify item, the description, and the links (a `part` link reads
   "Part of #N", an `item` link "Needs #N", naming the other item's issue). Labels: the state's (`for-you`, `doing`, `verify`, `open`;
@@ -3732,6 +3749,24 @@ history; the work session left keeps its events. Only the pane's own
 agent's sessions are listed: another agent's native session cannot be
 resumed into the pane, since a switch carries the current conversation to
 the incoming agent rather than adopting one of its sessions.
+
+### Reactions
+
+`agent_chat.react` puts an emoji on a message of the pane's conversation,
+or takes it off (`on: false`), while the pane is in conversation mode. The
+reactions are kept per native session id in
+`<data>/conversation-reactions/<session>.json`
+(`crates/roamgate-conversation/src/reactions.rs`): each with its message's
+entry id, emoji, role, its first words and whether the agent was told; the
+file goes when the last one does. `agent_chat` state carries the session's
+`reactions` and each change is pushed as an `agent_chat.reactions` event.
+A reaction never starts a turn: the session's `reactions` hook gives the
+next message sent or steered a prelude, one `<roamgate-reactions>` text
+block before the user's words in the same driver path as every other
+prelude (Claude, Codex, ACP agents), and marks those reactions told once
+the message was written. The block is an injected notice
+(`shared/injectedMessage.ts`, `roamgate_agents::shared::injected`), so the
+chat shows it as a line apart from the user's words, live and in history.
 
 ### Unanswered permissions
 

@@ -81,11 +81,12 @@ export function InspectorBoard({
       {...(shown?.item ? { initialWorkItem: shown.item } : {})}
       {...(shown?.local ? { initialLocal: true } : {})}
       {...(shown?.effort ? { initialEffort: shown.effort } : {})}
-      {...(shown?.owner || shown?.add
+      {...(shown?.owner || shown?.add || shown?.project
         ? {
             initialWork: {
               ...(shown.owner ? { owner: shown.owner } : {}),
               ...(shown.add ? { add: shown.add } : {}),
+              ...(shown.project ? { project: shown.project } : {}),
             },
           }
         : {})}

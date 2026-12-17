@@ -68,7 +68,7 @@
             "const": true
           },
           "value": {
-            "description": "The provider's JSON answer (docs/time-report.schema.json)."
+            "description": "The provider's JSON answer (docs/time-report.schema.json); `day` answers with the day as last shown and `checking: true` while Roamgate checks it."
           }
         },
         "additionalProperties": false

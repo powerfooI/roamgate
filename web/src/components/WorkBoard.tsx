@@ -112,6 +112,8 @@ import { useInspectorCommands } from "../useInspectorCommands";
 import { formatUiDateTime } from "../uiLocale";
 import {
   openWorkChat,
+  placeWorkSession,
+  showWorkSession,
   useWorkBoard,
   useWorkPlaceProject,
   type WorkFileTarget,
@@ -120,9 +122,15 @@ import {
   workCall,
   workFileOpen,
   workFileWorkspace,
+  type WorkSessionAnswer,
+  workSessionMissText,
 } from "../work";
 import { showWorkBoardScope, useWorkWorkspace } from "../workBadge";
-import { openWorkspaceList, type WorkAddDraft } from "../workOpen";
+import {
+  followWorkBoard,
+  openWorkspaceList,
+  type WorkAddDraft,
+} from "../workOpen";
 import { useFlash, useHorizontalSwipe } from "../useHorizontalSwipe";
 import {
   keepWorkViewPlace,
@@ -665,6 +673,11 @@ export type WorkModeOptions = {
   initialOwner?: string;
   /** The add form started for a session (a chat's Add to Work). */
   initialAdd?: WorkAddDraft;
+  /**
+   * A project picked on another workspace's board, whose coordinator's
+   * workspace this is: shown, whatever this workspace's own scope is.
+   */
+  initialProject?: string;
 };
 
 export type WorkMode = {
@@ -722,6 +735,7 @@ export function useWorkMode({
   onOpenEffort,
   initialOwner,
   initialAdd,
+  initialProject,
 }: WorkModeOptions): WorkMode {
   const { board: data, error, reload } = useWorkBoard();
   const inInspector = useInInspectorHeader();
@@ -733,13 +747,17 @@ export function useWorkMode({
   const searchRef = useRef<HTMLInputElement>(null);
   const stateRef = useRef<HTMLSelectElement>(null);
   const tagsRef = useRef<HTMLInputElement>(null);
-  const [memory, setMemory] = useState(() => readWorkScopeMemory());
+  const [memory, setMemory] = useState(() =>
+    initialProject
+      ? rememberWorkScope(readWorkScopeMemory(), workspace, initialProject)
+      : readWorkScopeMemory(),
+  );
   /**
    * Where the board was left in this workspace: opened plainly, it shows
    * again there; opened on an item, a session's items or a form, not.
    */
   const [restored] = useState(() =>
-    initialItem || initialOwner || initialAdd
+    initialItem || initialOwner || initialAdd || initialProject
       ? null
       : readWorkViewPlace(workspace ? workspaceScopeKey(workspace) : ""),
   );
@@ -751,8 +769,11 @@ export function useWorkMode({
     key: string;
     scope: WorkScope;
   } | null>(() =>
-    initialOwner
-      ? { key: workspace ? workspaceScopeKey(workspace) : "", scope: null }
+    initialOwner || initialProject
+      ? {
+          key: workspace ? workspaceScopeKey(workspace) : "",
+          scope: initialOwner ? null : (initialProject ?? null),
+        }
       : null,
   );
   const [query, setQueryState] = useState(() =>
@@ -897,9 +918,15 @@ export function useWorkMode({
   const addHasDraft =
     !!plainAddDraft &&
     peekReviewDraft(plainAddDraft.session, plainAddDraft.key) !== undefined;
-  const choose = (next: WorkScope) => {
+  /**
+   * `follows`: the board is leaving for the project's coordinator's
+   * workspace, which keeps it; this workspace keeps its own.
+   */
+  const choose = (next: WorkScope, follows = false) => {
     setChoice({ key: workspaceKey, scope: next });
-    setMemory((current) => rememberWorkScope(current, workspace, next));
+    setMemory((current) =>
+      rememberWorkScope(current, follows ? null : workspace, next),
+    );
     setQuery("");
     setSelected(null);
   };
@@ -1310,6 +1337,90 @@ export function useWorkMode({
     },
     [stepAside],
   );
+
+  /**
+   * A project's coordinator, and whether it is in this workspace; null
+   * for every project, or a project with none.
+   */
+  const coordinatorOf = (next: WorkScope) => {
+    const session = next
+      ? projects.find((each) => each.id === next)?.coordinator?.session
+      : undefined;
+    const address = session ? parseAgentAddress(session) : null;
+    if (!session || !address) return null;
+    const here =
+      !!workspace &&
+      address.connectionId === workspace.connectionId &&
+      (workspace.paneIds ?? []).includes(address.paneId);
+    return { session, here };
+  };
+  /** The latest project picked: an earlier one's answer is dropped. */
+  const followSeq = useRef(0);
+  /**
+   * A project picked: its coordinator's pane shown behind the board (its
+   * connection, workspace, tab), the board staying open on the project.
+   * Not shown (its pane gone, its machine not connected): the board
+   * alone, and a note saying why.
+   */
+  const followCoordinator = async (next: WorkScope) => {
+    const seq = ++followSeq.current;
+    const coordinator = coordinatorOf(next);
+    if (!next || !coordinator) return;
+    const connectionId = parseAgentAddress(coordinator.session)?.connectionId;
+    const ask = () =>
+      workCall<WorkSessionAnswer>("session_target", {
+        session: coordinator.session,
+      });
+    const connections = () => store.get().connections;
+    const words = { project: projectName(next), session: coordinator.session };
+    let placed: ReturnType<typeof placeWorkSession>;
+    try {
+      let answer = await ask();
+      // Its machine just connecting on the server while the page has it
+      // ready (a restart): asked once more, a moment later.
+      if (
+        !answer.target &&
+        answer.reason === "offline" &&
+        connections().some(
+          (each) => each.id === connectionId && each.state === "ready",
+        )
+      ) {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        if (seq !== followSeq.current) return;
+        answer = await ask();
+      }
+      placed = placeWorkSession(answer, connections(), connectionId ?? "");
+    } catch (cause) {
+      if (seq !== followSeq.current) return;
+      setNotice(
+        workSessionMissText("failed", {
+          ...words,
+          label: connectionId ?? "",
+          error: cause instanceof Error ? cause.message : String(cause),
+        }),
+      );
+      return;
+    }
+    if (seq !== followSeq.current) return;
+    if (!("target" in placed)) {
+      setNotice(
+        workSessionMissText(placed.miss, { ...words, label: placed.label }),
+      );
+      return;
+    }
+    const { target } = placed;
+    if (
+      !workspace ||
+      target.connectionId !== workspace.connectionId ||
+      target.workspaceId !== workspace.workspaceId
+    )
+      followWorkBoard({
+        connectionId: target.connectionId,
+        workspaceId: target.workspaceId,
+        project: next,
+      });
+    showWorkSession(target);
+  };
 
   /** A link's action, from the item's detail. */
   const openLink = useCallback(
@@ -1880,8 +1991,11 @@ export function useWorkMode({
           open={picking}
           onOpenChange={setPicking}
           onChoose={(next) => {
-            choose(next);
+            const coordinator = coordinatorOf(next);
+            choose(next, !!coordinator && !coordinator.here);
             setDetail(null);
+            setNotice(null);
+            void followCoordinator(next);
           }}
           onDone={back}
         />

@@ -53,6 +53,13 @@ pub const MIRROR_SYNC_DELAY: Duration = Duration::from_secs(60);
 pub const MIRROR_POLL: Duration = Duration::from_secs(180);
 /// How long a run waits after GitHub's rate limit.
 const RATE_LIMIT_WAIT: Duration = Duration::from_secs(10 * 60);
+/// A done item kept for reference (tagged `reference`, as the RFCs a
+/// project keeps): mirrored as a closed issue even when it was done before
+/// the mirror started.
+fn is_reference(item: &WorkItem) -> bool {
+    item.tags.iter().any(|tag| tag == "reference")
+}
+
 /// The source of the For you item a stopped mirror raises.
 pub const MIRROR_SOURCE: &str = "github-mirror";
 /// The pages of new comments one run reads at most.
@@ -611,9 +618,15 @@ impl GitHubMirror {
 
         // The labels every issue needs, made when missing.
         let mirror = self.get(&project.id)?;
+        // Live items, done ones already mirrored, and done ones kept for
+        // reference (tagged `reference`): those are made as closed issues.
         let live: Vec<&Mirrored> = board
             .iter()
-            .filter(|each| each.item.state != "done" || mirror.issues.contains_key(&each.item.id))
+            .filter(|each| {
+                each.item.state != "done"
+                    || mirror.issues.contains_key(&each.item.id)
+                    || is_reference(&each.item)
+            })
             .collect();
         let mut wanted: BTreeSet<String> = BTreeSet::new();
         for each in &live {
@@ -692,36 +705,46 @@ impl GitHubMirror {
                         .and_then(Value::as_str)
                         .unwrap_or("")
                         .to_owned();
-                    let mut issue = MirroredIssue {
-                        number,
-                        url,
-                        hash: digest.clone(),
-                        closed: false,
-                    };
-                    if draft.closed {
-                        gh.write(
-                            "PATCH",
-                            &format!("{base}/issues/{number}"),
-                            &json!({"state": "closed"}),
-                        )
-                        .await?;
-                        issue.closed = true;
-                    }
+                    // Save the remote identity before the second network request.
+                    // A failed close can then retry against this issue, not create another.
                     self.edit(&project.id, |mirror| {
-                        mirror.issues.insert(item.id.clone(), issue);
+                        mirror.issues.insert(
+                            item.id.clone(),
+                            MirroredIssue {
+                                number,
+                                url,
+                                hash: digest.clone(),
+                                closed: false,
+                            },
+                        );
                         Ok(())
                     })?;
                     report.created += 1;
+                    if draft.closed {
+                        self.still_on(&project.id, repo)?;
+                        gh.write(
+                            "PATCH",
+                            &format!("{base}/issues/{number}"),
+                            &json!({"state": "closed", "state_reason": "completed"}),
+                        )
+                        .await?;
+                        self.edit(&project.id, |mirror| {
+                            if let Some(issue) = mirror.issues.get_mut(&item.id) {
+                                issue.closed = true;
+                            }
+                            Ok(())
+                        })?;
+                    }
                 }
-                Some(issue) if issue.hash != digest => {
+                Some(issue) if issue.hash != digest || issue.closed != draft.closed => {
                     self.still_on(&project.id, repo)?;
                     let number = issue.number;
-                    gh.write(
-                        "PATCH",
-                        &format!("{base}/issues/{number}"),
-                        &draft.json(true),
-                    )
-                    .await?;
+                    let mut patch = draft.json(true);
+                    if draft.closed && !issue.closed {
+                        patch["state_reason"] = json!("completed");
+                    }
+                    gh.write("PATCH", &format!("{base}/issues/{number}"), &patch)
+                        .await?;
                     self.edit(&project.id, |mirror| {
                         if let Some(issue) = mirror.issues.get_mut(&item.id) {
                             issue.hash = digest.clone();

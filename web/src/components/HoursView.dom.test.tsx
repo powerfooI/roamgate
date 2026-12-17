@@ -501,6 +501,58 @@ if (
     await unmount();
   });
 
+  test("a day shown from the copy is checked quietly and says when it updated", async () => {
+    reset();
+    let polls = 0;
+    answers.day = () => {
+      polls++;
+      // The copy at once, then the checked day: a newer block.
+      if (polls === 1) return { ...structuredClone(day), checking: true };
+      const next = structuredClone(day);
+      (next.blocks as { minutes: number }[])[0]!.minutes = 75;
+      return next;
+    };
+    const { container, unmount } = await mount();
+    expect(polls).toBe(1);
+    // Shown at once, usable, with no Refreshing state.
+    expect(container.querySelectorAll(".hours-block").length).toBeGreaterThan(
+      0,
+    );
+    expect(text(container.querySelector(".hours-refresh"))).toBe("Refresh");
+    expect(container.querySelector(".hours-updated")).toBeNull();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    });
+    await settle();
+    expect(polls).toBe(2);
+    expect(text(container.querySelector(".hours-updated"))).toBe(
+      "Updated with the latest activity.",
+    );
+    // Not checking any more: no more polls.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 800));
+    });
+    expect(polls).toBe(2);
+    await unmount();
+  });
+
+  test("a check that finds nothing new stays silent", async () => {
+    reset();
+    let polls = 0;
+    answers.day = () => {
+      polls++;
+      return polls === 1 ? { ...day, checking: true } : day;
+    };
+    const { container, unmount } = await mount();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    });
+    await settle();
+    expect(polls).toBe(2);
+    expect(container.querySelector(".hours-updated")).toBeNull();
+    await unmount();
+  });
+
   test("submit needs a preview, the tick and the click; nothing else sends it", async () => {
     reset();
     (day.blocks as { status: string }[])[1]!.status = "skipped";

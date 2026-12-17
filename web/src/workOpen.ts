@@ -31,10 +31,16 @@ export type WorkAddDraft = {
 
 /**
  * What the Work board opens on: an item (a notification's link), the
- * items a session owns (`owner`, a chat's count), or its add form
- * started for a session (`add`).
+ * items a session owns (`owner`, a chat's count), its add form started
+ * for a session (`add`), or a project's board (`project`, picked in
+ * another workspace's board, whatever this workspace's own is).
  */
-export type WorkOpen = { item?: string; owner?: string; add?: WorkAddDraft };
+export type WorkOpen = {
+  item?: string;
+  owner?: string;
+  add?: WorkAddDraft;
+  project?: string;
+};
 
 /**
  * Opens the inspector's Work tab, on an item, a session's items or an
@@ -63,6 +69,25 @@ export const WORKSPACES_OPEN_EVENT = "roamgate:workspaces-open";
 export function openWorkspaceList() {
   if (typeof window === "undefined") return;
   window.dispatchEvent(new CustomEvent(WORKSPACES_OPEN_EVENT));
+}
+
+/**
+ * A project picked on the Work board, whose coordinator's workspace is
+ * being shown: once the page is there, its Work tab shows that project.
+ */
+export const WORK_FOLLOW_EVENT = "roamgate:work-follow";
+export type WorkFollow = {
+  connectionId: string;
+  workspaceId: string;
+  project: string;
+};
+
+/** Asks the page to keep the board on `project` in that workspace. */
+export function followWorkBoard(follow: WorkFollow) {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(
+    new CustomEvent<WorkFollow>(WORK_FOLLOW_EVENT, { detail: follow }),
+  );
 }
 
 /** The global shortcut (Alt+W), Zen mode included. */

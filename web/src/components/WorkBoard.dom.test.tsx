@@ -133,6 +133,14 @@ if (
   let addUnread = false;
   /** While set, the next add fails with these words. */
   let addFails: string | null = null;
+  /** Where the sessions run, as `session_target` answers, by address. */
+  let sessionTargets: Record<string, unknown> = {};
+  /** Answers given first, one per call, by address (then the targets'). */
+  let sessionAnswers: Record<string, unknown[]> = {};
+  /** The page's connections, when a test says (the real store's else). */
+  let pageConnections:
+    | { id: string; label: string; state: string; generation: number }[]
+    | null = null;
   const workModule = await import("../work");
   mock.module("../work", () => ({
     ...workModule,
@@ -198,6 +206,13 @@ if (
           },
         };
       }
+      if (method === "session_target") {
+        const session = String(params.session);
+        const queued = sessionAnswers[session]?.shift();
+        if (queued) return queued;
+        const target = sessionTargets[session];
+        return target ? { target } : { target: null, reason: "gone" };
+      }
       if (method === "place") return placeAnswer;
       if (method === "mirror.get") throw new Error("Mirror unavailable");
       if (method !== "add") return {};
@@ -251,6 +266,7 @@ if (
               ...target.get(),
               activeConnectionId: workspace?.connectionId ?? "desktop",
               workspaces: pageWorkspaces(),
+              ...(pageConnections ? { connections: pageConnections } : {}),
             })
           : Reflect.get(target, key),
     }),
@@ -1503,6 +1519,186 @@ if (
       workspace = before;
     }
   });
+
+  test("a project picked shows its coordinator's pane behind the board, which stays on the project; none, gone or offline: the board alone", async () => {
+    localStorage.clear();
+    sessionStorage.clear();
+    const { TASK_NOTIFICATION_ACTIVATE_EVENT } = await import(
+      "../taskNotifications"
+    );
+    const { WORK_FOLLOW_EVENT } = await import("../workOpen");
+    const activated: unknown[] = [];
+    const followed: unknown[] = [];
+    const onActivate = (event: Event) =>
+      activated.push((event as CustomEvent).detail);
+    const onFollow = (event: Event) =>
+      followed.push((event as CustomEvent).detail);
+    window.addEventListener(TASK_NOTIFICATION_ACTIVATE_EVENT, onActivate);
+    window.addEventListener(WORK_FOLLOW_EVENT, onFollow);
+    const coordinator = {
+      connectionId: "desktop",
+      runtimeGeneration: 1,
+      workspaceId: "w1",
+      paneId: "w32:p1",
+    };
+    const before = workspace;
+    // A roamgate workspace: gst2's coordinator is elsewhere.
+    workspace = {
+      connectionId: "desktop",
+      workspaceId: "w5",
+      label: "roamgate",
+      checkoutPath: "/home/me/misc/roamgate",
+      repoRoot: null,
+      panes: [{ pane_id: "w5:p1" }],
+    };
+    pageConnections = [
+      { id: "desktop", label: "desktop", state: "ready", generation: 1 },
+      { id: "local", label: "mac", state: "ready", generation: 1 },
+    ];
+    sessionTargets = { "desktop/w32:p1": coordinator };
+    const targetCalls = () =>
+      calls.filter(([method]) => method === "session_target").length;
+    const view = await mount();
+    try {
+      await pastOpening();
+      expect(view.text(".work-scope-name")).toBe("roamgate");
+      // Enter on gst2: its coordinator's workspace and pane are shown,
+      // the board staying open on gst2 there.
+      await pickProject(view.panel, "gst2");
+      await settle();
+      expect(view.text(".work-scope-name")).toBe("gst2");
+      expect(followed).toEqual([
+        { connectionId: "desktop", workspaceId: "w1", project: "gst2" },
+      ]);
+      expect(activated).toEqual([coordinator]);
+      expect(view.closed()).toBe(0);
+      // This workspace keeps its own project; gst2 is the last chosen.
+      const memory = JSON.parse(
+        localStorage.getItem("roamgate.work.scope") ?? "{}",
+      );
+      expect(memory.last).toBe("gst2");
+      expect(Object.values(memory.byWorkspace ?? {})).not.toContain("gst2");
+      // Every project, or one with no coordinator: the board alone.
+      const asked = targetCalls();
+      await pickProject(view.panel, "All projects");
+      expect(view.text(".work-scope-name")).toBe("All projects");
+      await openProjects(view.panel);
+      const row = [
+        ...document.querySelectorAll<HTMLElement>(
+          ".work-project-picker [cmdk-item]",
+        ),
+      ].find(
+        (each) =>
+          each.querySelector(".command-item-title")?.textContent === "roamgate",
+      );
+      await view.click(row ?? null);
+      expect(projectInput()).toBeNull();
+      expect(view.text(".work-scope-name")).toBe("roamgate");
+      expect(targetCalls()).toBe(asked);
+      expect(activated).toHaveLength(1);
+      // Its pane gone: the board, and a note saying so.
+      sessionTargets = {};
+      await pickProject(view.panel, "gst2");
+      await settle();
+      expect(view.text(".work-scope-name")).toBe("gst2");
+      expect(view.text(".work-notice span")).toBe(
+        "No pane is open for the gst2 coordinator (desktop/w32:p1) on desktop anymore: only its board shows.",
+      );
+      expect(activated).toHaveLength(1);
+      // The server's runtime generation not the page's: the pane is the
+      // place, shown on the runtime the page knows.
+      sessionTargets = {
+        "desktop/w32:p1": { ...coordinator, runtimeGeneration: 7 },
+      };
+      await pickProject(view.panel, "roamgate");
+      expect(view.text(".work-notice")).toBeNull();
+      await pickProject(view.panel, "gst2");
+      await settle();
+      expect(view.text(".work-notice")).toBeNull();
+      expect(activated).toEqual([coordinator, coordinator]);
+      // The server just connecting to its machine while the page has it
+      // ready: asked again a moment later, then shown.
+      sessionAnswers = {
+        "desktop/w32:p1": [{ target: null, reason: "offline" }],
+      };
+      sessionTargets = { "desktop/w32:p1": coordinator };
+      await pickProject(view.panel, "roamgate");
+      await pickProject(view.panel, "gst2");
+      await settle(1700);
+      expect(view.text(".work-notice")).toBeNull();
+      expect(activated).toHaveLength(3);
+      // Its machine not connected on the page either: said so.
+      pageConnections = [
+        {
+          id: "desktop",
+          label: "desktop",
+          state: "reconnecting",
+          generation: 1,
+        },
+      ];
+      sessionAnswers = {
+        "desktop/w32:p1": [
+          { target: null, reason: "offline" },
+          { target: null, reason: "offline" },
+        ],
+      };
+      await pickProject(view.panel, "roamgate");
+      await pickProject(view.panel, "gst2");
+      await settle();
+      expect(view.text(".work-notice span")).toBe(
+        "desktop is not connected, so the gst2 coordinator (desktop/w32:p1) can't be shown: only its board shows.",
+      );
+      expect(activated).toHaveLength(3);
+      // A connection this page does not have: said so.
+      pageConnections = [
+        { id: "desktop", label: "desktop", state: "ready", generation: 1 },
+      ];
+      sessionAnswers = {};
+      sessionTargets = {
+        "desktop/w32:p1": { ...coordinator, connectionId: "mac" },
+      };
+      await pickProject(view.panel, "roamgate");
+      await pickProject(view.panel, "gst2");
+      await settle();
+      expect(view.text(".work-notice")).toContain(
+        "This page has no connection to mac",
+      );
+      expect(activated).toHaveLength(3);
+      expect(followed).toHaveLength(3);
+    } finally {
+      await view.unmount();
+    }
+    // In the coordinator's own workspace: its pane shown, no workspace to
+    // follow to.
+    workspace = gst2Workspace;
+    sessionTargets = { "desktop/w32:p1": coordinator };
+    const own = await mount();
+    try {
+      await pastOpening();
+      await pickProject(own.panel, "roamgate");
+      await pickProject(own.panel, "gst2");
+      await settle();
+      expect(activated).toHaveLength(4);
+      expect(activated[3]).toEqual(coordinator);
+      expect(followed).toHaveLength(3);
+    } finally {
+      await own.unmount();
+    }
+    // Arrived in the coordinator's workspace: the project picked shows,
+    // whatever that workspace's own.
+    const arrived = await mount({ initialWork: { project: "roamgate" } });
+    try {
+      expect(arrived.text(".work-scope-name")).toBe("roamgate");
+    } finally {
+      await arrived.unmount();
+      window.removeEventListener(TASK_NOTIFICATION_ACTIVATE_EVENT, onActivate);
+      window.removeEventListener(WORK_FOLLOW_EVENT, onFollow);
+      workspace = before;
+      pageConnections = null;
+      sessionTargets = {};
+      sessionAnswers = {};
+    }
+  }, 20_000);
 
   test("a workspace no project holds shows its board as the server places it, named after it, and its first item goes there", async () => {
     localStorage.clear();

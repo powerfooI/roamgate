@@ -495,6 +495,26 @@
           "properties": {
             "type": {
               "type": "string",
+              "const": "reactions"
+            },
+            "session_id": {
+              "type": "string"
+            },
+            "reactions": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/AgentChatReaction"
+              }
+            }
+          },
+          "required": ["type", "session_id", "reactions"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
               "const": "api_key_question"
             },
             "api_key_question": {
@@ -706,6 +726,7 @@
             "agent_chat.stuck",
             "agent_chat.asleep",
             "agent_chat.model_notice",
+            "agent_chat.reactions",
             "agent_chat.api_key_question",
             "agent_chat.result",
             "agent_chat.next_prompt",
@@ -1184,6 +1205,29 @@
                 }
               },
               "required": ["model_notice", "pane_id", "session_id", "type"]
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "pane_id": {
+                  "type": "string"
+                },
+                "session_id": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string",
+                  "const": "reactions"
+                },
+                "reactions": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/AgentChatReaction"
+                  }
+                }
+              },
+              "required": ["pane_id", "reactions", "session_id", "type"]
             },
             {
               "type": "object",
@@ -2043,6 +2087,21 @@
       "required": ["id", "text", "images", "queued_at"],
       "additionalProperties": false
     },
+    "AgentChatReaction": {
+      "type": "object",
+      "properties": {
+        "entry_id": {
+          "type": "string",
+          "description": "The message's history entry id."
+        },
+        "emoji": {
+          "type": "string"
+        }
+      },
+      "required": ["entry_id", "emoji"],
+      "additionalProperties": false,
+      "description": "An emoji the user put on a message of the conversation (agent_chat.react): kept with the session, told to the agent with the next message."
+    },
     "AgentChatResumeResult": {
       "anyOf": [
         {
@@ -2418,6 +2477,13 @@
             }
           ],
           "description": "What the last /model did, until the next message goes."
+        },
+        "reactions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AgentChatReaction"
+          },
+          "description": "The user's reactions to the session's messages, oldest first."
         }
       },
       "required": [
