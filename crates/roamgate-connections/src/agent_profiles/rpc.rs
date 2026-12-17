@@ -638,7 +638,6 @@ pub async fn handle_profile_rpc(
         // and `launch` change one choice each.
         let (mut account, mut launch) =
             session_choices(Some(&settings), Some(&pane.session_id), Some(store));
-        let (was_account, was_launch) = (account.clone(), launch.clone());
         let mut asked_any = false;
         if let Some(Value::String(wanted)) = params.get("profile") {
             asked_any = true;
@@ -720,30 +719,10 @@ pub async fn handle_profile_rpc(
             model.as_deref(),
         );
         store.set_launch(&pane.session_id, launch_name.as_deref());
-        // Another account through the same launch profile: the running
-        // Claude is moved onto it in place (roamgate_accounts::session_dir),
-        // no restart; anything else restarts it.
-        let was = was_account
-            .as_ref()
-            .map(|was| with_launch(was, was_launch.as_ref().unwrap_or(&default_launch)));
-        let swapped = match (&pane.owner, &was) {
-            (Owner::Conversation, Some(was)) => {
-                let swap = live_swap(host, was, &profile, &pane.session_id, context).await;
-                if let Err(why) = &swap {
-                    host.log(
-                        "account switch restarts the session",
-                        json!({"pane": pane_id, "session": pane.session_id, "why": why}),
-                    );
-                }
-                swap.is_ok()
-            }
-            _ => false,
-        };
+        // Restart on the selected account. An active Claude process can
+        // still save a refresh for its old sign-in even after its credential
+        // storage is updated; never repoint that storage under it.
         let result = match pane.owner {
-            _ if swapped => Restart {
-                ok: true,
-                reason: None,
-            },
             Owner::Conversation => host.restart_process(&pane_id).await,
             Owner::Terminal => {
                 host.restart_terminal(&pane_id, Some(&pane.session_id))
@@ -807,69 +786,6 @@ pub async fn handle_profile_rpc(
         }));
     }
     Err(err(format!("unknown method {method}")))
-}
-
-/// Moves a running Claude session from the account profile `was` onto
-/// `next` in place, as clauth's session swap does: only between two Claude
-/// accounts started the same way (the same program and environment but for
-/// the account's directory), and only for a session that runs on its own
-/// session directory on its machine: here, or another machine's node
-/// (roamgate_accounts::machine's `swaps`). Err says why it restarts
-/// instead.
-async fn live_swap(
-    host: &dyn ProfileRpcHost,
-    was: &Value,
-    next: &Value,
-    session_id: &str,
-    context: &ProfileRpcContext,
-) -> Result<(), String> {
-    use roamgate_accounts::{AccountAgent, keychain::Keychain, session_dir};
-    let home = context.home.as_path();
-    let (Some((AccountAgent::Claude, was_dir)), Some((AccountAgent::Claude, next_dir))) =
-        (account_dir_of(was, home), account_dir_of(next, home))
-    else {
-        return Err("not between two Claude accounts".into());
-    };
-    if was_dir == next_dir {
-        return Err("the same account".into());
-    }
-    let start_of = |profile: &Value| {
-        profile_command(profile, home).map(|mut command| {
-            command.env.shift_remove("CLAUDE_CONFIG_DIR");
-            (command.program, command.env, command.unset, command.model)
-        })
-    };
-    if start_of(was)? != start_of(next)? {
-        return Err("the accounts start differently".into());
-    }
-    if !host.remote().await {
-        let keychain = Keychain::of_env(&|name| std::env::var(name).ok());
-        return session_dir::switch(session_id, &was_dir, &next_dir, keychain.as_ref());
-    }
-    let id = |dir: &std::path::Path| {
-        dir.file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default()
-    };
-    let reply = host
-        .sync_accounts(json!({
-            "now_ms": (context.now)(),
-            "swaps": [{"session": session_id, "from": id(&was_dir), "to": id(&next_dir)}],
-        }))
-        .await?;
-    let swap = reply
-        .get("swaps")
-        .and_then(Value::as_array)
-        .and_then(|swaps| swaps.first())
-        .ok_or("the machine's node does not swap accounts in place (an older node)")?;
-    match swap.get("state").and_then(Value::as_str) {
-        Some("swapped") => Ok(()),
-        _ => Err(swap
-            .get("error")
-            .and_then(Value::as_str)
-            .unwrap_or("refused")
-            .to_owned()),
-    }
 }
 
 /// `agent_profile.account.*`: an account profile's sign-in. `login.start`

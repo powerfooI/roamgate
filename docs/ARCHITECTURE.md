@@ -3689,36 +3689,11 @@ unless it was recorded. This holds for every direction and reason
 (manual, `usage_limit` fallback, takeover), and nothing is sent without
 subagents.
 
-A Claude conversation whose profile sets `CLAUDE_CONFIG_DIR` to an
-account is started with `account_session` in its holder command; the
-holder points it at the session's own directory instead
-(roamgate-accounts `session_dir`, adapted from clauth's session swap):
-`<data>/accounts/claude-sessions/<session>`, every entry a link to the
-account's but `.claude.json`, a copy, and a `.roamgate-account` mark.
-`agent_profile.switch` between two Claude accounts whose start is the same
-otherwise (program, env, unset, model), for a conversation whose process
-runs on that directory (`session_dir::switch`; on another machine through
-its node, the `swaps` of `roamgate node accounts`' request, an older node
-answering none), drops `oauthAccount` from the copy and moves the
-sign-in. On Linux `.credentials.json` is repointed at the new account's
-(a temporary link renamed over it) and touched: Claude Code reads the
-credentials again when their mtime moves. On macOS the session's
-directory has its own Keychain item (`Claude Code-credentials-<hash>`):
-a sign-in Claude Code refreshed there goes back to the account's item
-first, then the new account's is written there, its MCP logins kept;
-Claude Code reads the item again after its cache (about 30 s). The
-process goes on with the new account, no restart; anything else restarts
-it. The watchdog (`logins::maintain` on this machine, each `node
-accounts` pass on another) writes a login Claude Code refreshed in the
-directory back to the account when newer (on macOS the newer of the two
-items goes to the other), keeps the copies in the `.claude.json` sync,
-and removes directories (and their items) idle for a day with no process
-on them (on macOS, their holder, noted in `.roamgate-holder`, gone). A
-chain move on a usage limit is dropped when the session left another
-account (a run of it in `accounts/sessions` ended) after 45 s before the
-stop (`stopped_at`): a stop replayed after a restart, or one Claude
-Code's Keychain cache served just after a move, does not move a session
-the chain already moved.
+An account change restarts the Claude process on the selected account
+and resumes the conversation. Each process keeps its account's credential
+storage through shutdown: a late refresh for the previous account must
+not be written into the destination account's store. Only model switches
+on the current account happen while the process is running.
 
 Whose a usage limit is, the readings say: the account whose window, at
 least 90% full, resets within 10 minutes of the limit's reset
