@@ -265,6 +265,7 @@ impl CoreFamily for NotificationsFamily {
             service.start();
         } else {
             service.stop();
+            roamgate_notify::inbox::SharedInbox::server().close();
         }
     }
 }

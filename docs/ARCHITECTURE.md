@@ -4091,8 +4091,12 @@ The task inbox stores the newest 500 received task events from the last 24
 hours in a private SQLite file next to the bridge's GUI settings file. The
 authenticated inbox endpoint shares the same history across clients, regardless
 of Web Push enrollment. The history contains event labels, routing metadata,
-and instance-wide read state. The browser refreshes the unread count while
-visible and loads full entries while the inbox is open. Opening an entry checks
+and instance-wide read state. The server keeps one connection to the file
+(synchronous FULL) from its first use until it stops. An event is committed as
+it arrives; the terminal and workspace label Herdr gives afterwards are added
+to its row only while that connection is still open. Labels are cut at 200
+UTF-16 units, as the Bun server cut them. The browser refreshes the unread
+count while visible and loads full entries while the inbox is open. Opening an entry checks
 the original connection destination and terminal ID before navigating with the
 current runtime generation. A successful open marks the entry read. Manual
 marking also works for entries whose original session is unavailable.

@@ -1,10 +1,18 @@
 //! The task inbox is shared with pre-Rust installations. Keep the original
 //! SQLite column names and never persist the notification body or a lease.
-use std::path::Path;
+//!
+//! The server holds one connection to it ([`SharedInbox::server`]), opened
+//! on first use, again after a failed open or a close, and closed when the
+//! server stops. An event's terminal and workspace label, read from Herdr
+//! after its receipt is committed, are added to its row only while the
+//! connection that kept it is still open.
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use roamgate_base::env::ProcessEnv;
 use roamgate_base::paths::DataContext;
-use roamgate_base::settings::settings_path;
+use roamgate_base::settings::{js_trim, settings_path};
 use roamgate_base::sqlite::{SqliteDb, SqliteError, SqliteSpec, Synchronous, VersionRule};
 use rusqlite::{TransactionBehavior, params};
 use serde_json::{Value, json};
@@ -14,20 +22,135 @@ const SCHEMA: &str = include_str!("../../../contract/storage/sqlite/task-inbox.s
 
 pub struct Inbox(SqliteDb);
 
+/// A label as kept: trimmed as JavaScript trims, at most 200 UTF-16 units
+/// (the Bun server's `slice(0, 200)`), None when empty.
 fn label(text: Option<&str>) -> Option<String> {
-    text.map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(|s| s.chars().take(200).collect())
+    let mut units = 0;
+    let kept: String = js_trim(text?)
+        .chars()
+        .take_while(|c| {
+            units += c.len_utf16();
+            units <= 200
+        })
+        .collect();
+    (!kept.is_empty()).then_some(kept)
+}
+
+/// `<settings.json>.task-inbox.sqlite`.
+pub fn inbox_path(context: &DataContext) -> Result<PathBuf, SqliteError> {
+    let mut path = settings_path(&ProcessEnv, context)?.into_os_string();
+    path.push(".task-inbox.sqlite");
+    Ok(PathBuf::from(path))
+}
+
+/// Where a shared inbox's file is, asked at each opening.
+pub type PathFn = Arc<dyn Fn() -> Result<PathBuf, SqliteError> + Send + Sync>;
+
+/// An event kept by a [`SharedInbox`]: its row, and which opening kept it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Receipt {
+    pub id: i64,
+    opening: u64,
+}
+
+/// One connection to the inbox for the server's life.
+pub struct SharedInbox {
+    context: DataContext,
+    path: PathFn,
+    open: Mutex<Option<(Inbox, u64)>>,
+    openings: AtomicU64,
+}
+
+impl SharedInbox {
+    pub fn new(context: DataContext, path: PathFn) -> Self {
+        Self {
+            context,
+            path,
+            open: Mutex::new(None),
+            openings: AtomicU64::new(0),
+        }
+    }
+
+    /// The server's inbox, next to its settings file.
+    pub fn server() -> &'static SharedInbox {
+        static SERVER: OnceLock<SharedInbox> = OnceLock::new();
+        SERVER.get_or_init(|| {
+            let context = DataContext::from_env(&ProcessEnv);
+            let paths = context.clone();
+            Self::new(context, Arc::new(move || inbox_path(&paths)))
+        })
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Option<(Inbox, u64)>> {
+        self.open
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn with<T>(
+        &self,
+        run: impl FnOnce(&mut Inbox, u64) -> Result<T, SqliteError>,
+    ) -> Result<T, SqliteError> {
+        let mut open = self.lock();
+        if open.is_none() {
+            let inbox = Inbox::at(&self.context, &(self.path)()?)?;
+            *open = Some((inbox, self.openings.fetch_add(1, Ordering::SeqCst) + 1));
+        }
+        let (inbox, opening) = open.as_mut().expect("opened");
+        run(inbox, *opening)
+    }
+
+    /// Keeps a task event at once; see [`Inbox::add`].
+    pub fn add(
+        &self,
+        event: &Value,
+        connection: &str,
+        fingerprint: &str,
+        name: &str,
+        now: i64,
+    ) -> Result<Receipt, SqliteError> {
+        self.with(|inbox, opening| {
+            let id = inbox.add(event, connection, fingerprint, name, now)?;
+            Ok(Receipt { id, opening })
+        })
+    }
+
+    /// Adds what Herdr said of a kept event's pane and workspace, unless the
+    /// connection that kept it was closed since.
+    pub fn enrich(
+        &self,
+        receipt: Receipt,
+        terminal: Option<&str>,
+        workspace: Option<&str>,
+    ) -> Result<(), SqliteError> {
+        match self.lock().as_ref() {
+            Some((inbox, opening)) if *opening == receipt.opening => {
+                inbox.enrich(receipt.id, terminal, workspace)
+            }
+            _ => Ok(()),
+        }
+    }
+
+    pub fn mark_read(&self, id: i64, now: i64) -> Result<(), SqliteError> {
+        self.with(|inbox, _| inbox.mark_read(id, now))
+    }
+
+    pub fn snapshot(
+        &self,
+        now: i64,
+        summary: bool,
+        generation: impl FnMut(&str, &str) -> Option<u64>,
+    ) -> Result<Value, SqliteError> {
+        self.with(|inbox, _| inbox.snapshot(now, summary, generation))
+    }
+
+    /// Closes the connection; the next use opens it again.
+    pub fn close(&self) {
+        self.lock().take();
+    }
 }
 
 impl Inbox {
-    pub fn open() -> Result<Self, SqliteError> {
-        let context = DataContext::from_env(&ProcessEnv);
-        let mut path = settings_path(&ProcessEnv, &context)?.into_os_string();
-        path.push(".task-inbox.sqlite");
-        Self::at(&context, Path::new(&path))
-    }
-
     fn at(context: &DataContext, path: &Path) -> Result<Self, SqliteError> {
         let mut db = SqliteDb::open(
             context,
@@ -36,7 +159,7 @@ impl Inbox {
                 name: "task inbox",
                 busy_timeout_ms: 1000,
                 foreign_keys: false,
-                synchronous: Synchronous::Normal,
+                synchronous: Synchronous::Full,
                 incremental_vacuum: false,
                 schema: SCHEMA,
                 user_version: 1,
@@ -183,44 +306,4 @@ fn has_read_flag(conn: &rusqlite::Connection) -> rusqlite::Result<bool> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn migrates_bun_and_preserves_read_state_and_target_identity() -> Result<(), SqliteError> {
-        let dir = tempfile::tempdir()?;
-        let path = dir.path().join("settings.json.task-inbox.sqlite");
-        let context = DataContext::from_env(&ProcessEnv);
-        let legacy = rusqlite::Connection::open(&path)?;
-        legacy.execute_batch(&SCHEMA.replace(",\n  isRead INTEGER NOT NULL DEFAULT 0", ""))?;
-        legacy.execute_batch(
-            "INSERT INTO events (receivedAt, kind, agent, connectionId,
-            fingerprint, connectionLabel) VALUES (1, 'blocked', 'Agent', 'a', 'old', 'Home')",
-        )?;
-        drop(legacy);
-        let mut db = Inbox::at(&context, &path)?;
-        db.mark_read(1, 2)?;
-        let event = json!({"kind":"completed","workspaceId":"w","paneId":"p","body":"private"});
-        let id = db.add(&event, "a", "new", "Home", 2)?;
-        db.enrich(id, Some("t"), Some(" Work "))?;
-        drop(db);
-        let db = Inbox::at(&context, &path)?;
-        let list = db.snapshot(3, false, |c, f| (c == "a" && f == "new").then_some(7))?;
-        assert_eq!(list["unreadCount"], 1);
-        assert_eq!(list["entries"][1]["read"], true);
-        let entry = &list["entries"][0];
-        assert_eq!(entry["target"]["runtimeGeneration"], 7);
-        assert_eq!(entry["workspaceLabel"], "Work");
-        assert!(entry.get("body").is_none());
-        assert!(db.snapshot(3, false, |_, _| None)?["entries"][0]["target"].is_null());
-        assert_eq!(
-            db.snapshot(DAY + 2, true, |_, _| None)?,
-            json!({"unreadCount":0})
-        );
-        assert_eq!(
-            db.snapshot(DAY + 2, false, |_, _| None)?["entries"],
-            json!([])
-        );
-        Ok(())
-    }
-}
+mod tests;
