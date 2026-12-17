@@ -21,7 +21,7 @@ use roamgate_connections::tab_auto_rename::{TabAutoRenamer, TabAutoRenamerOption
 use roamgate_herdr::control::{BeforeSend, HerdrClient};
 use roamgate_herdr::endpoint::creation::{EmptyWorkspaceCreator, assert_creation_source};
 use roamgate_http::terminal::bridge::{BridgeOptions, TerminalBridge, TerminalSink};
-use roamgate_notify::inbox::Inbox;
+use roamgate_notify::inbox::SharedInbox;
 use roamgate_notify::listener::{HerdrNotificationListener, ListenerOptions};
 use roamgate_notify::task_events::{TaskEventTracker, TaskNotificationSource};
 use serde_json::{Map, Value, json};
@@ -163,17 +163,16 @@ impl Tasks {
             .is_some_and(|generation| generation == self.herdr.generation)
     }
 
-    // Commit the receipt before asking Herdr for any missing metadata.
-    // Keep the same database handle through enrichment, including on restart.
+    // Commit the receipt before asking Herdr for any missing metadata, which
+    // is added only while the connection that kept it is still open.
     async fn record(self: Arc<Self>, event: Value, fingerprint: String, label: String, now: i64) {
         let id = self.herdr.id.clone();
         let receipt = tokio::task::spawn_blocking(move || {
-            let mut inbox = Inbox::open()?;
-            let row = inbox.add(&event, &id, &fingerprint, &label, now)?;
-            Ok::<_, roamgate_base::sqlite::SqliteError>((inbox, row, event))
+            let row = SharedInbox::server().add(&event, &id, &fingerprint, &label, now)?;
+            Ok::<_, roamgate_base::sqlite::SqliteError>((row, event))
         })
         .await;
-        let Ok(Ok((inbox, row, event))) = receipt else {
+        let Ok(Ok((row, event))) = receipt else {
             tracing::warn!("Task inbox storage failed");
             return;
         };
@@ -218,7 +217,7 @@ impl Tasks {
             return;
         }
         let result = tokio::task::spawn_blocking(move || {
-            inbox.enrich(row, terminal.as_deref(), label.as_deref())
+            SharedInbox::server().enrich(row, terminal.as_deref(), label.as_deref())
         })
         .await;
         if !matches!(result, Ok(Ok(()))) {
