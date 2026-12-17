@@ -142,7 +142,7 @@ pub fn convert_within(
             Err(error) => return Some(Err(error)),
         };
         let weight: usize = kept.turns.iter().map(Turn::weight).sum();
-        if bytes.len() <= max_bytes || kept.turns.len() <= 2 || weight == 0 {
+        if bytes.len() <= max_bytes {
             return Some(Ok(NativeSession {
                 agent: agent.to_owned(),
                 session_id: ctx.session_id.clone(),
@@ -151,6 +151,9 @@ pub fn convert_within(
                 turns: kept.turns.len(),
                 left_out,
             }));
+        }
+        if kept.turns.len() <= 2 || weight == 0 {
+            break;
         }
         // What the bytes allow, in weight, with a margin.
         let budget = (weight as f64 * max_bytes as f64 / bytes.len() as f64 * 0.9) as usize;

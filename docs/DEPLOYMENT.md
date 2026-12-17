@@ -2965,3 +2965,14 @@ it with `RUST_BACKTRACE=1`.
 For step-by-step diagnosis, see [the tutorial](./TUTORIAL.md#troubleshooting).
 
 [private-access]: ./TUTORIAL.md#networking
+
+
+## Language servers
+
+The Files viewer starts host language-server processes only for exact local
+checkout paths in `ROAMGATE_LSP_TRUSTED_CHECKOUTS`. Use absolute paths,
+separated like `PATH` on the server platform. Leave it unset to disable
+language servers. Set it on each node separately; SSH workspaces are not
+eligible. Trust only checkouts whose project files you are willing to execute:
+language servers may run project build scripts or plugins, and the allowlist
+is not a sandbox. This does not affect ordinary file preview.
