@@ -16,6 +16,7 @@ export type LayoutPreferences = {
   mobileBreakpoint: number;
   mobileSidebarOrder: SidebarOrder;
   desktopSidebarOrder: SidebarOrder;
+  desktopViewsCollapsed: boolean;
   desktopStyle: DesktopStyle;
 };
 
@@ -24,6 +25,7 @@ const defaults: LayoutPreferences = {
   mobileBreakpoint: MOBILE_BREAKPOINT_DEFAULT,
   mobileSidebarOrder: "agents-first",
   desktopSidebarOrder: "workspaces-first",
+  desktopViewsCollapsed: false,
   desktopStyle: "standard",
 };
 
@@ -54,6 +56,7 @@ export function parseLayoutPreferences(raw: string | null): LayoutPreferences {
       value.desktopSidebarOrder === "agents-first"
         ? "agents-first"
         : "workspaces-first",
+    desktopViewsCollapsed: value.desktopViewsCollapsed === true,
     desktopStyle: value.desktopStyle === "flat" ? "flat" : "standard",
   };
 }

@@ -9,7 +9,7 @@
    after this file, so rules against them carry one extra class. */
 :where(html[data-flat]) {
   /* ===== shell ===== */
-  /* Drop the 12px gutter around the sidebar and main column. */
+  /* Drop the gutter around the sidebar and main column. */
   .body {
     padding: 0;
   }
@@ -82,7 +82,7 @@
 
   /* Keep a 2px sliver so text does not touch the edge. Right stays 0 (the
      scrollbar side). */
-  .terminal-main > .terminal-view .xterm {
+  .app .workspace-terminal-surface .terminal-main > .terminal-view .xterm {
     padding: 2px 0 2px 2px;
   }
 

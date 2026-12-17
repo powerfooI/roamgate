@@ -20,10 +20,10 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 4px;
-  background: var(--shell-panel);
-  border: 1px solid var(--shell-border);
-  border-radius: 10px;
+  padding: 0 8px;
+  container: tabbar / inline-size;
+  background: var(--panel);
+  border-bottom: 1px solid var(--shell-border);
   overflow: hidden;
 }
 
@@ -67,12 +67,13 @@
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   white-space: nowrap;
-  border: 1px solid transparent;
-  border-radius: 7px;
-  padding: 5px 8px 5px 11px;
+  height: 43px;
+  max-width: 240px;
+  padding: 0 8px 0 12px;
   font-size: 13px;
+  color: var(--muted);
   background: transparent;
   cursor: pointer;
 }
@@ -120,12 +121,26 @@
 }
 
 .tabbar-tab.is-active {
-  background: var(--accent-soft);
-  border-color: var(--accent);
+  box-shadow: inset 0 -2px var(--accent);
   color: var(--text-strong);
 }
 
+.tabbar-terminal-icon {
+  flex: none;
+}
+
+.tabbar-tab.is-active .tabbar-terminal-icon {
+  color: var(--accent);
+}
+
+.tabbar-name-hit:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .tabbar-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-weight: 500;
 }
 
@@ -156,6 +171,7 @@
 }
 
 .tabbar-close {
+  flex: none;
   width: 18px;
   height: 18px;
   padding: 0;
@@ -210,7 +226,6 @@
   gap: 2px;
   padding-left: 6px;
   border-left: 1px solid var(--border-soft);
-  background: var(--shell-panel);
 }
 
 .tabbar-utilities button {
@@ -222,7 +237,7 @@
   border-color: transparent;
   background: transparent;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .tabbar-utilities button:hover,
@@ -230,4 +245,31 @@
   border-color: transparent;
   background: var(--accent-soft);
   color: var(--text-strong);
+}
+
+@media (hover: hover) {
+  .tabbar-tab:not(.is-active, :hover, :focus-within) .tabbar-close {
+    opacity: 0;
+  }
+}
+
+@container tabbar (width < 740px) {
+  .tabbar-action-label {
+    display: none;
+  }
+  .tabbar-utilities button {
+    padding-inline: 6px;
+  }
+}
+
+@container tabbar (width < 440px) {
+  .tabbar-tab {
+    max-width: 150px;
+    gap: 5px;
+    padding-inline: 6px;
+  }
+  .tabbar-utilities {
+    padding-left: 2px;
+    gap: 0;
+  }
 }

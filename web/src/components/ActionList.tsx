@@ -109,6 +109,13 @@ function actionCommandValue(action: ActionDefinition) {
 
 /** How well an action matches the search: 0 hides it. */
 export function rankAction(action: ActionDefinition, search: string) {
+  const query = normalizeSearchText(search);
+  if (!query) return 1;
+  // Match the command's name ahead of a mention in its description.
+  const title = normalizeSearchText(action.title);
+  if (title === query) return 1;
+  if (title.startsWith(query)) return 0.99;
+  if (title.includes(query)) return 0.98;
   return commandFilter(actionSearchValue(action), search, action.keywords);
 }
 
@@ -184,6 +191,7 @@ export function displayedActionGroups(
             .sort(
               (a, b) =>
                 b.score - a.score ||
+                Number(!!a.action.danger) - Number(!!b.action.danger) ||
                 a.group.localeCompare(b.group) ||
                 a.action.title.localeCompare(b.action.title),
             )

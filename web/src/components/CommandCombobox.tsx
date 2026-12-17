@@ -1324,6 +1324,11 @@ export function CommandCombobox({
               event.preventDefault();
           }}
         >
+          <Search
+            className="command-search-icon"
+            size={18}
+            aria-hidden="true"
+          />
           <ActionList
             groups={actionGroups}
             search={search}
@@ -1332,6 +1337,17 @@ export function CommandCombobox({
             placeholder="Search actions or enter file path..."
             numbered
           />
+          <div className="command-help" aria-hidden="true">
+            <span>
+              <kbd>Up</kbd> <kbd>Down</kbd> Navigate
+            </span>
+            <span>
+              <kbd>Enter</kbd> Select
+            </span>
+            <span>
+              <kbd>Esc</kbd> Close
+            </span>
+          </div>
         </PopoverContent>
       </Popover>
 

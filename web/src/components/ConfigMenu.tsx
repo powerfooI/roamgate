@@ -4,6 +4,7 @@ import type { ReactNode, RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  Menu,
   ChartGantt,
   Gauge,
   FileSearch,
@@ -304,7 +305,8 @@ export function ConfigMenu({
           aria-expanded={open}
           aria-haspopup="dialog"
         >
-          Menu{updateAvailable ? <span className="menu-update-dot" /> : null}
+          <Menu size={18} aria-hidden="true" />
+          {updateAvailable ? <span className="menu-update-dot" /> : null}
         </button>
         {open ? (
           <MenuSurface

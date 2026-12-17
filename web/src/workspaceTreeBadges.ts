@@ -75,14 +75,19 @@ export function workspaceBranchLine(
   return branch === name || branch === shownName?.trim() ? null : branch;
 }
 
+export function workspaceChangeCount(status?: GitStatusSummary): number {
+  return status && !status.error
+    ? status.staged + status.unstaged + status.untracked + status.conflicted
+    : 0;
+}
+
 /** The single change indicator a row has room for: Δn, else ↑/↓. */
 export function workspaceChangeIndicator(
   status?: GitStatusSummary,
 ): { text: string; kind: "dirty" | "ahead" | "behind" | "error" } | null {
   if (!status) return null;
   if (status.error) return { text: "git?", kind: "error" };
-  const changed =
-    status.staged + status.unstaged + status.untracked + status.conflicted;
+  const changed = workspaceChangeCount(status);
   if (changed > 0) return { text: `Δ${changed}`, kind: "dirty" };
   if (status.ahead > 0 && status.behind > 0)
     return { text: `↑${status.ahead}↓${status.behind}`, kind: "behind" };

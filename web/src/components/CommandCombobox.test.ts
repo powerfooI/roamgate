@@ -1,6 +1,7 @@
 /// <reference types="bun-types" />
 
 import { describe, expect, test } from "bun:test";
+import { displayedActionGroups } from "./ActionList";
 import { ACTIVITY_ENTRY, activityViewForSearch } from "../activityTimelineOpen";
 import {
   commandFilter,
@@ -17,6 +18,31 @@ describe("command combobox search helpers", () => {
     expect(normalizeSearchText("Open-Diff_Viewer:/Repo")).toBe(
       "open diff viewer repo",
     );
+  });
+
+  test("top results prefer command names and break ties in favor of safe actions", () => {
+    const groups = [
+      {
+        heading: "Workspaces",
+        actions: [
+          {
+            key: "activity",
+            title: "Activity",
+            detail: "Timeline by workspace",
+          },
+          { key: "close", title: "Close workspace", danger: true },
+          { key: "create", title: "Create workspace" },
+          { key: "rename", title: "Rename workspace" },
+        ],
+      },
+    ];
+    const results = (query: string) =>
+      displayedActionGroups(groups, query)[0].actions.map(
+        (action) => action.key,
+      );
+    expect(results("workspace")).toEqual(["create", "rename", "close"]);
+    expect(results("close workspace")[0]).toBe("close");
+    expect(results("timeline")[0]).toBe("activity");
   });
 
   test("uses keywords to rank synonym searches", () => {

@@ -371,14 +371,8 @@ input[type="search"]::-webkit-search-decoration {
   padding: 18px;
   border: 1px solid color-mix(in srgb, var(--shell-border) 84%, var(--text) 16%);
   border-radius: 16px;
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--shell-panel) 93%, white 7%),
-    var(--shell-panel) 96px
-  );
-  box-shadow:
-    var(--shadow-modal),
-    inset 0 1px 0 color-mix(in srgb, white 9%, transparent);
+  background: var(--panel);
+  box-shadow: var(--shadow-modal);
   outline: none;
   isolation: isolate;
   animation: modal-in 190ms cubic-bezier(0.2, 0.8, 0.2, 1);

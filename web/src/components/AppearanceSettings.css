@@ -41,17 +41,17 @@
 }
 
 .configuration-preview.is-light {
-  --preview-bg: #c4c8da;
-  --preview-panel: #e1e2e7;
+  --preview-bg: #d8dee3;
+  --preview-panel: #fff;
   --preview-terminal: #f6f7f9;
-  color: #68709a;
+  color: #616e7b;
 }
 
 .configuration-preview.is-dark {
-  --preview-bg: #161821;
-  --preview-panel: #2f3549;
+  --preview-bg: #121518;
+  --preview-panel: #242b31;
   --preview-terminal: #0b0d12;
-  color: #d5dcff;
+  color: #ced5dc;
 }
 
 html[data-black] .configuration-preview.is-dark {

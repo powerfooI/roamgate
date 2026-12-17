@@ -155,8 +155,8 @@
 
 .file-row.is-focused,
 .file-row:focus-visible {
-  outline: 1px solid var(--accent);
-  outline-offset: -2px;
+  outline: 1px solid var(--accent-hover);
+  outline-offset: -1px;
   background: var(--accent-soft);
 }
 
@@ -265,7 +265,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .file-meta {

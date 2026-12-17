@@ -165,6 +165,7 @@ async function registerDomTests() {
         rect: { x: 0, y: 0, width: 40, height: 24 },
       })),
     },
+    workspaces: [{ workspace_id: paneA.workspace_id }],
     panes: [paneA, paneB],
     tabs: [],
     selectedPaneId: "pane-a",

@@ -37,14 +37,26 @@ describe("terminalFocusBlockedByOverlay", () => {
 
   test("blocks when a navigation or resource surface owns focus", () => {
     const doc = docWithOpenPopper(false);
-    expect(
-      terminalFocusBlockedByOverlay(
-        elementMatching([
-          '[data-radix-popper-content-wrapper], .modal-backdrop, .workspace-tree-panel, .workspace-inspector, .annotation-panel, .assistant-panel, .configuration-page, .tabbar-utilities, .mobile-nav, .pane-jump-backdrop, .popup-overlay-backdrop, .pane-drag-handle, [role="dialog"], [role="menu"]',
-        ]),
-        doc,
-      ),
-    ).toBe(true);
+    const browser = new Window();
+    try {
+      for (const name of [
+        "workspace-navigation",
+        "sidebar-footer",
+        "tabbar-utilities",
+        "terminal-pane-toolbar",
+        "workspace-inspector",
+      ]) {
+        const nav = browser.document.createElement("nav");
+        nav.className = name;
+        const button = browser.document.createElement("button");
+        nav.append(button);
+        expect(
+          terminalFocusBlockedByOverlay(button as unknown as Element, doc),
+        ).toBe(true);
+      }
+    } finally {
+      void browser.happyDOM.close();
+    }
   });
 
   test("blocks Ranger focus without blocking a terminal outside the panel", () => {

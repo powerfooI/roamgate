@@ -1,9 +1,70 @@
 .command-popover {
   /* The scaled trigger can sit less than sideOffset above the topbar edge. */
   z-index: 130;
-  width: min(560px, calc(100vw / var(--ui-scale, 1) - 24px));
+  width: min(620px, calc(100vw / var(--ui-scale, 1) - 24px));
   padding: 0;
   overflow: hidden;
+}
+
+.command-popover .command-input {
+  height: 52px;
+  padding-left: 46px;
+  box-shadow: none;
+  border-color: var(--border);
+  color: var(--text-strong);
+  font-size: 16px;
+}
+
+.command-search-icon {
+  position: absolute;
+  top: 17px;
+  left: 16px;
+  color: var(--muted);
+}
+
+.command-help {
+  display: none;
+}
+
+:where(html[data-layout="desktop"]) {
+  .command-popover .command-list {
+    padding: 6px;
+    max-height: min(
+      520px,
+      calc(
+        var(--radix-popover-content-available-height) /
+        var(--ui-scale, 1) -
+        100px
+      )
+    );
+  }
+
+  .command-help {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 16px;
+    padding: 10px 14px;
+    border-top: 1px solid var(--border);
+    font-size: 11px;
+    color: var(--muted);
+  }
+}
+
+.command-popover .command-shortcut,
+.command-help kbd {
+  padding: 2px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--input-bg);
+  color: var(--muted);
+  font: 11px / 1.2 var(--ui-font);
+}
+
+.command-popover
+  .command-item[aria-selected="true"]:not(.is-danger)
+  .command-item-icon {
+  color: var(--accent);
 }
 
 .themed-select-content .command-list {

@@ -226,7 +226,7 @@
   padding: 4px;
   border: 1px solid var(--border);
   border-radius: 10px;
-  background: rgba(32, 35, 49, 0.92);
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
   box-shadow: var(--shadow-lg);
   backdrop-filter: blur(16px) saturate(160%);
   transform-origin: calc(100% - 17px) -7px;

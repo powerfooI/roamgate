@@ -1,4 +1,5 @@
 .app {
+  --sidebar-size: min(var(--sidebar-width, 284px), max(180px, 40%));
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -11,8 +12,9 @@
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 284px 8px 1fr; /* overridden inline */
-  padding: 12px;
+  grid-template-columns: var(--sidebar-size) 6px minmax(0, 1fr);
+  background: var(--shell-panel);
+  padding: 0 10px 10px 0;
   overflow: hidden;
 }
 
@@ -35,8 +37,9 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding-left: 4px;
+  background: var(--terminal-bg);
+  border: 1px solid var(--shell-border);
+  border-radius: 12px;
   overflow: hidden;
 }
 
@@ -102,8 +105,8 @@
   display: none;
 }
 
-.sidebar-hidden .main {
-  padding-left: 0;
+.sidebar-hidden .body {
+  padding-left: 10px;
 }
 
 /* Zen mode leaves only the terminal on screen: it runs flush to every side,
@@ -115,8 +118,13 @@
   position: relative;
 }
 
-/* Overrides the base .body gutter; without it Zen inherits 12px on every
-   side and never actually reaches the window edges. */
+.app.zen .main,
+:where(html[data-layout="mobile"]) .main,
+:where(html[data-flat]) .main {
+  border: none;
+  border-radius: 0;
+}
+
 .app.zen .body {
   padding: 0;
 }
@@ -533,7 +541,7 @@
 .pane-layout {
   position: relative;
   min-height: 0;
-  background: var(--terminal-bg);
+  background: var(--shell-border);
 }
 
 .pane-layout-cell {
@@ -542,11 +550,17 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: 3px;
+  padding: 1px;
 }
 
 .pane-layout-cell > .terminal-shell {
   flex: 1 1 auto;
+}
+
+:where(html[data-layout="desktop"]:not([data-flat]))
+  .pane-layout-cell.is-active
+  > .terminal-shell {
+  outline: 1px solid var(--accent);
 }
 
 .pane-resize-handle {
@@ -696,7 +710,7 @@
      surfaces inherit its remaining height; no rail/keyboard inset belongs
      on the pages themselves. App and the rail own those compensations. */
   .body {
-    grid-template-columns: 1fr !important;
+    grid-template-columns: minmax(0, 1fr);
     padding: 0;
     min-height: 0;
     overflow: hidden;
@@ -737,6 +751,12 @@
     height: min(62dvh, 440px) !important;
     flex: 0 0 min(62dvh, 440px);
     padding: 0;
+  }
+
+  :where(html[data-layout="desktop"]:not([data-flat]))
+    .pane-layout-cell.is-active
+    > .terminal-shell {
+    outline: 1px solid var(--accent);
   }
 
   .pane-resize-handle {
@@ -837,7 +857,8 @@
   min-height: 0;
 }
 
-@container workspace-stage (max-width: 999px) {
+/* Below INSPECTOR_DOCK_WIDTH the terminal and inspector no longer fit. */
+@container workspace-stage (width < 847px) {
   .workspace-inspector-resizer {
     display: none;
   }
@@ -912,7 +933,7 @@
   min-width: 0;
   min-height: 0;
   display: flex;
-  gap: var(--workspace-surfaces-gap, 8px);
+  gap: var(--workspace-surfaces-gap, 1px);
   overflow: hidden;
   container: workspace-surfaces / size;
 }

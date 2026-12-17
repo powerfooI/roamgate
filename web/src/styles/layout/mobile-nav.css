@@ -352,6 +352,7 @@
 
   /* Workspaces, Tabs and More, and Chat when it shows. */
   .mobile-bottom-bar {
+    container: mobile-input / inline-size;
     --mobile-navigation-slots: 3;
   }
 
@@ -363,6 +364,28 @@
     .mobile-bottom-bar[data-chat] {
       /* Keep four controls at 44 physical pixels when UI zoom would overlap them. */
       --mobile-control-size: calc(44px / var(--ui-scale, 1));
+    }
+  }
+
+  /* A shell can have Launch, Esc and Direct beside Message. On a
+     narrow phone the message gets a full row above those controls and
+     the app bar, even when the interface is enlarged. */
+  @media (max-width: 480px) {
+    .mobile-bottom-bar:has(.terminal-composer) {
+      --mobile-control-size: calc(44px / var(--ui-scale, 1));
+    }
+  }
+
+  @container mobile-input (width < 360px) {
+    .terminal-composer:not([data-expanded]) > .terminal-mobile-input-bar {
+      flex-wrap: wrap;
+      padding-right: 0;
+      gap: 2px;
+    }
+
+    .terminal-composer:not([data-expanded]) .terminal-mobile-message {
+      order: -1;
+      flex: 1 0 100%;
     }
   }
 
@@ -692,7 +715,7 @@
     position: absolute;
     right: calc(8px + env(safe-area-inset-right, 0px));
     /* Center 44px navigation on the 48px Message row, including when no
-       no Message editor is portalled here (for example, an empty workspace). */
+       Message editor is portalled here (for example, an empty workspace). */
     bottom: calc(
       4px +
       env(safe-area-inset-bottom, 0px) +
@@ -706,15 +729,21 @@
     align-items: center;
   }
 
+  @container mobile-input (width < 360px) {
+    .mobile-bottom-bar:has(.terminal-composer:not([data-expanded]))
+      .mobile-appbar {
+      bottom: calc(4px + env(safe-area-inset-bottom, 0px));
+    }
+  }
+
   /* The active portal owns editing state, not App's draft business state.
      Only focused multiline editing borrows the navigation slots. */
   .mobile-bottom-bar:has(.terminal-composer[data-expanded]) .mobile-appbar {
     display: none;
   }
 
-  /* The brand mark stays; its name and version make room for the app bar. */
-  .topbar .brand-title,
-  .topbar .brand-version {
+  /* Keep the mark and leave room for the current workspace. */
+  .topbar .brand-title {
     display: none;
   }
 
@@ -899,6 +928,19 @@
     box-shadow: var(--shadow-lg);
   }
 
+  body .app[data-mobile-more] .mobile-controls-stack {
+    width: min(
+      410px,
+      calc(
+        100% -
+        16px -
+        env(safe-area-inset-left, 0px) -
+        env(safe-area-inset-right, 0px)
+      )
+    );
+    container: mobile-options / inline-size;
+  }
+
   body .app .mobile-popup-head {
     position: sticky;
     top: 0;
@@ -1006,6 +1048,28 @@
     transform: none;
   }
 
+  body .app[data-mobile-more] .mobile-controls-stack .mobile-nav {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+    padding: 8px;
+  }
+
+  body .app[data-mobile-more] .mobile-controls-stack .mobile-nav button svg {
+    flex: none;
+    color: var(--muted);
+  }
+
+  body .app[data-mobile-more] .mobile-controls-stack .mobile-nav button.active,
+  body
+    .app[data-mobile-more]
+    .mobile-controls-stack
+    .mobile-nav
+    button.active
+    svg {
+    color: var(--accent);
+  }
+
   body .app[data-mobile-more] .mobile-controls-stack .mobile-nav button.active {
     background: var(--accent-soft);
   }
@@ -1016,7 +1080,14 @@
     height: auto;
     overflow: visible;
     clip: auto;
-    white-space: nowrap;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  @container mobile-options (width < 280px) {
+    body .app[data-mobile-more] .mobile-controls-stack .mobile-nav {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 
   body .app[data-mobile-more] .mobile-controls-stack .mobile-workspace-tools {
@@ -1051,7 +1122,7 @@
 
   body .app[data-mobile-more] .mobile-workspace-tools .mobile-nav-label {
     max-width: 100%;
-    font-size: clamp(10px, calc(12px / var(--ui-scale, 1)), 11px);
+    font-size: min(11px, calc(12px / var(--ui-scale, 1)));
     font-weight: 600;
     overflow-wrap: anywhere;
     text-align: center;

@@ -54,7 +54,10 @@ import {
 } from "./annotations";
 import { roamgateLocalStorage, subscribeLocalStorage } from "./browserStorage";
 import { askCompanion, callCompanion } from "./companionCallOpen";
-import { handleActivityShortcut } from "./activityTimelineOpen";
+import {
+  handleActivityShortcut,
+  openActivityTimeline,
+} from "./activityTimelineOpen";
 import { handleUsageShortcut } from "./usageViewOpen";
 import { UsageChip } from "./components/UsageChip";
 import {
@@ -143,7 +146,12 @@ import { focusShownOverlay, overlayPaneInput } from "./overlayFocus";
 import { reviewKeyRoute } from "./reviewKeys";
 import { appKeyInMessageBox } from "./messageBoxKeys";
 import {
+  Activity,
   CheckCircle2,
+  ChevronDown,
+  Focus,
+  Keyboard,
+  PanelLeft,
   CircleAlert,
   ClipboardList,
   Compass,
@@ -178,7 +186,9 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { ITheme } from "@xterm/xterm";
-import packageJson from "../package.json";
+import { WorkspaceNavigation } from "./components/WorkspaceNavigation";
+import { VIEW_TABS } from "./components/workspaceViews";
+import { workspaceDisplayName } from "./workspaceTreeBadges";
 import {
   type AccentColor,
   normalizeAccentColor,
@@ -368,6 +378,7 @@ import {
 } from "./useConnectionClient";
 import {
   INSPECTOR_MIN_BOTTOM,
+  INSPECTOR_DOCK_WIDTH,
   INSPECTOR_MIN_RIGHT,
   type InspectorDock,
   type InspectorView,
@@ -666,14 +677,6 @@ type MobileView =
   | "annotations"
   | "assistant"
   | InspectorView;
-const INSPECTOR_VIEW_LABELS: Record<InspectorView, string> = {
-  files: "Files",
-  changes: "Changes",
-  commits: "Commits",
-  history: "History",
-  work: "Work",
-  reviews: "Reviews",
-};
 type OpenInspectorOptions = {
   entry?: FileExplorerEntry;
   path?: string;
@@ -1952,9 +1955,11 @@ export default function App() {
   const workTabShownRef = useRef(false);
   /**
    * The Work items for you on the board the workspace shows, and on every
-   * board: the phone's Work entry and the Work tab wear it.
+   * board: the navigation and the Work tab show it.
    */
-  const workBadge = useWorkBadge(mobile || !!inspectorState?.open);
+  const workBadge = useWorkBadge(
+    mobile || !sidebarHidden || !!inspectorState?.open,
+  );
   const workForYou = workBadge.here;
   const resourceUiKey = connectionClientScopeKey(
     connectionClient,
@@ -2874,7 +2879,7 @@ export default function App() {
       if (!workspace) {
         store.notify({
           kind: "error",
-          message: `Cannot open ${INSPECTOR_VIEW_LABELS[view]}`,
+          message: `Cannot open ${VIEW_TABS[view].label}`,
           detail: "The target workspace is no longer open.",
         });
         return;
@@ -2914,7 +2919,7 @@ export default function App() {
           : preferences.bottomSize;
       const stageHeight = inspectorStageRef.current?.clientHeight ?? 0;
       const clampToDock =
-        (dock === "right" && stageWidth >= 1000) ||
+        (dock === "right" && stageWidth >= INSPECTOR_DOCK_WIDTH) ||
         (dock === "bottom" && stageHeight > 0);
       const size = clampToDock
         ? Math.min(
@@ -4674,7 +4679,7 @@ export default function App() {
         takeBoardOpen();
         store.notify({
           kind: "error",
-          message: `Cannot open ${INSPECTOR_VIEW_LABELS[detail.view]}`,
+          message: `Cannot open ${VIEW_TABS[detail.view].label}`,
           detail:
             "Open a workspace first: the board is one of its inspector's tabs.",
         });
@@ -6088,7 +6093,7 @@ export default function App() {
         const stage = inspectorStageRef.current;
         const size =
           stage &&
-          ((dock === "right" && stage.clientWidth >= 1000) ||
+          ((dock === "right" && stage.clientWidth >= INSPECTOR_DOCK_WIDTH) ||
             (dock === "bottom" && stage.clientHeight > 0))
             ? Math.min(
                 preferredSize,
@@ -6298,7 +6303,8 @@ export default function App() {
   const startResize = (e: React.PointerEvent) => {
     e.preventDefault();
     const startX = e.clientX;
-    const startW = sidebarWidth;
+    const startW =
+      e.currentTarget.previousElementSibling?.clientWidth || sidebarWidth;
     const onMove = (ev: PointerEvent) => {
       const w = Math.min(
         MAX_SIDEBAR,
@@ -6312,6 +6318,40 @@ export default function App() {
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
+  };
+  const showWorkspaceView = (view: InspectorView | "session") => {
+    if (
+      view === "session" ||
+      (inspectorState?.open && inspectorState.view === view)
+    ) {
+      // Keep the current tab, even if the user changed it while docked.
+      stepInspectorAside();
+      activateTerminalSurface();
+      return;
+    }
+    if (view === "history") {
+      setAgentHistoryInspectorOpen(true);
+    } else if (
+      inspectorState?.open &&
+      inspectorWorkspace?.workspace_id === focusedWorkspaceId
+    ) {
+      // Preserve the inspector's file selection and each view's expansion.
+      setInspectorView(view);
+      const next = inspectorStateRef.current;
+      if (next) {
+        inspectorReturnFocusRef.current =
+          document.activeElement instanceof HTMLElement
+            ? document.activeElement
+            : null;
+        inspectorFocusRequestRef.current = {
+          state: next,
+          source: document.activeElement,
+        };
+        requestAnimationFrame(finishInspectorFocus);
+      }
+    } else {
+      openInspector(view);
+    }
   };
   const showMobileChat = () => {
     setMobileMoreOpen(false);
@@ -6374,7 +6414,9 @@ export default function App() {
       onClick={toggleAssistant}
     >
       <Compass size={mobile ? 16 : 18} aria-hidden="true" />
-      {mobile ? <span className="mobile-nav-label">Ranger</span> : null}
+      <span className={mobile ? "mobile-nav-label" : "ranger-label"}>
+        Ranger
+      </span>
       {assistantSnapshot?.running ||
       assistantActionExecuting(assistantSnapshot) ? (
         <span className="assistant-entry-running" aria-hidden="true" />
@@ -6417,6 +6459,17 @@ export default function App() {
       />
     </Suspense>
   );
+  const viewNavigation = focusedWorkspace ? (
+    <WorkspaceNavigation
+      workspace={focusedWorkspace}
+      active={inspectorState?.open ? inspectorState.view : "session"}
+      chat={activePaneChat}
+      historyAvailable={paneHasAgentHistory(activePane)}
+      workCount={workForYou}
+      workTitle={workBadgeTitle(workBadge)}
+      onSelect={showWorkspaceView}
+    />
+  ) : null;
   // Preserve terminal surfaces, drafts and scroll positions while settings are open.
   const workspace = (
     <div
@@ -6424,6 +6477,7 @@ export default function App() {
       className={`app ${sidebarHidden && !mobile ? "sidebar-hidden" : ""} ${
         zenMode && !mobile ? "zen" : ""
       } ${zenMode && mobile ? "phone-zen" : ""} ${mobile && assistantVisible ? "assistant-view" : ""}`}
+      style={{ "--sidebar-width": sidebarWidth + "px" } as React.CSSProperties}
       data-mobile-more={mobile && mobileMoreOpen ? "open" : undefined}
     >
       <header className="topbar">
@@ -6438,9 +6492,44 @@ export default function App() {
               alt=""
             />
             <span className="brand-title">Roamgate</span>
-            <span className="brand-version">v{packageJson.version}</span>
           </div>
+          {!mobile ? (
+            <button
+              type="button"
+              className="topbar-button sidebar-toggle"
+              title={shortcutTitle("Toggle sidebar", "sidebar.toggle")}
+              aria-label={sidebarHidden ? "Show sidebar" : "Hide sidebar"}
+              aria-pressed={sidebarHidden}
+              onClick={toggleSidebar}
+            >
+              <PanelLeft size={17} />
+            </button>
+          ) : null}
+        </div>
+        <div className="topbar-context">
           <ConnectionSwitcher />
+          {focusedWorkspace ? (
+            <button
+              type="button"
+              className="topbar-button workspace-switch"
+              title={
+                mobile
+                  ? "Workspaces"
+                  : shortcutTitle("Find a pane or workspace", "panes.search")
+              }
+              onClick={
+                mobile
+                  ? mobileView === "workspaces"
+                    ? hideWorkspaceSearch
+                    : openWorkspaces
+                  : openPaneJumpSearch
+              }
+              disabled={!mobile && paneJumpOptions.length === 0}
+            >
+              <span>{workspaceDisplayName(focusedWorkspace)}</span>
+              <ChevronDown size={14} aria-hidden="true" />
+            </button>
+          ) : null}
         </div>
         <CommandCombobox
           key={`${resourceUiKey}:commands`}
@@ -6493,6 +6582,7 @@ export default function App() {
           />
         </div>
       </header>
+      {mobile && mobileView === "session" && !zenMode ? viewNavigation : null}
       {/* Zen hides the top bar: the call's chip, and Zen's way out, join
           the strip so the call stays on screen without covering anything. */}
       <CompanionStrip control={zenMode}>
@@ -6920,11 +7010,9 @@ export default function App() {
           )
         : null}
 
-      <div
-        className={`body mobile-view-${mobileView}`}
-        style={{ gridTemplateColumns: `${sidebarWidth}px 6px minmax(0, 1fr)` }}
-      >
+      <div className={`body mobile-view-${mobileView}`}>
         <div className="sidebar">
+          {!mobile ? viewNavigation : null}
           <div className="sidebar-content">
             {mobile ? (
               <div className="workspace-search">
@@ -7090,6 +7178,44 @@ export default function App() {
               />
             )}
           </div>
+          {!mobile ? (
+            <nav className="sidebar-footer" aria-label="Application">
+              <button
+                type="button"
+                onClick={() => openActivityTimeline()}
+                title={shortcutTitle("Activity", "activity.open")}
+              >
+                <Activity size={16} /> Activity
+              </button>
+              <button
+                type="button"
+                title={shortcutTitle("Enter Zen mode", "zen.toggle")}
+                aria-label="Enter Zen mode"
+                onClick={toggleZenMode}
+              >
+                <Focus size={16} />
+              </button>
+              <button
+                type="button"
+                title={shortcutTitle("Keyboard shortcuts", "shortcuts.show")}
+                aria-label="Keyboard shortcuts"
+                onClick={openShortcutCheatSheet}
+              >
+                <Keyboard size={17} />
+              </button>
+              <button
+                type="button"
+                title="Preferences"
+                aria-label="Preferences"
+                onClick={(event) => {
+                  preferencesTrigger.current = event.currentTarget;
+                  setConfiguration("Appearance");
+                }}
+              >
+                <Settings size={16} />
+              </button>
+            </nav>
+          ) : null}
         </div>
         <div
           className="resizer"

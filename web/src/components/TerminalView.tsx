@@ -36,11 +36,13 @@ import { Terminal } from "@xterm/xterm";
 import { installTerminalCompositionRepair } from "../terminalComposition";
 import {
   Columns2,
+  Folder,
   Keyboard,
   Maximize2,
   MessagesSquare,
   Minimize2,
   Rows2,
+  SquareTerminal,
   X,
 } from "lucide-react";
 import {
@@ -155,6 +157,7 @@ import {
   type TerminalFileLinkMenuState,
 } from "./TerminalFileLinkMenu";
 import { CreateWorkspaceDialog } from "./CreateWorkspaceDialog";
+import { openWorkspaceList } from "../workOpen";
 import { directoryPreviewName } from "../filesystemPaths";
 import { canForwardPorts, localForwardFor } from "../portForwarding";
 import {
@@ -447,6 +450,7 @@ export function TerminalView({
       terminalAttachEpoch: state.terminalAttachEpoch,
       endpointAvailability: state.endpointAvailability,
       navigationLoading: terminalNavigationLoading(state),
+      hasWorkspaces: state.workspaces.length > 0,
       error: state.error,
     }),
     shallowEqual,
@@ -3916,6 +3920,15 @@ export function TerminalView({
     if (composerShortcutsVisible) setMobileKeysOpen(false);
   }, [composerShortcutsVisible]);
 
+  const createWorkspaceDialog = (
+    <CreateWorkspaceDialog
+      open={workspaceDirectory !== null}
+      initialCwd={workspaceDirectory ?? ""}
+      initialName={directoryPreviewName(workspaceDirectory ?? "")}
+      onClose={() => setWorkspaceDirectory(null)}
+    />
+  );
+
   if (!pane) {
     return (
       <>
@@ -3947,6 +3960,38 @@ export function TerminalView({
                   <span>Loading terminal</span>
                 </div>
               ) : null
+            ) : s.status === "connected" &&
+              !s.connectionPaused &&
+              paneScope === "main" ? (
+              <div className="terminal-empty-stack terminal-start">
+                <SquareTerminal
+                  size={34}
+                  strokeWidth={1.5}
+                  aria-hidden="true"
+                />
+                <h2>
+                  {s.hasWorkspaces
+                    ? "Resume a session"
+                    : "Open your first terminal"}
+                </h2>
+                <p>
+                  {s.hasWorkspaces
+                    ? "Select a workspace to open its terminal."
+                    : "Create a workspace to start a shell in your project folder."}
+                </p>
+                {s.hasWorkspaces ? (
+                  <button type="button" onClick={openWorkspaceList}>
+                    Choose workspace
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setWorkspaceDirectory("")}
+                  >
+                    New workspace
+                  </button>
+                )}
+              </div>
             ) : (
               <span className="muted">
                 Select a workspace or agent to open its terminal.
@@ -3954,6 +3999,7 @@ export function TerminalView({
             )}
           </HerdrSetupCard>
         </div>
+        {createWorkspaceDialog}
         <MessageDialog
           open={!!uploadError}
           title="Upload Failed"
@@ -3964,6 +4010,7 @@ export function TerminalView({
     );
   }
 
+  const paneDirectory = pane.foreground_cwd || pane.cwd;
   const composerDraftKey = terminalComposerDraftKey(
     s.activeConnectionId,
     s.connectionGeneration,
@@ -4041,12 +4088,7 @@ export function TerminalView({
             document.body,
           )
         : null}
-      <CreateWorkspaceDialog
-        open={workspaceDirectory !== null}
-        initialCwd={workspaceDirectory ?? ""}
-        initialName={directoryPreviewName(workspaceDirectory ?? "")}
-        onClose={() => setWorkspaceDirectory(null)}
-      />
+      {createWorkspaceDialog}
       {reviewSelection &&
       !reviewSelection.composing &&
       touchHandles.length === 0
@@ -4591,6 +4633,35 @@ export function TerminalView({
           className={`terminal-pane-toolbar${chatShown ? " is-over-chat" : ""}`}
           aria-label="Pane actions"
         >
+          {paneDirectory && !chatShown && paneScope === "main" ? (
+            <button
+              type="button"
+              className="pane-directory"
+              title={"Copy working directory\n" + paneDirectory}
+              onPointerDown={preventPaneActionFocus}
+              onClick={() => {
+                void copyTextFromUserGesture(paneDirectory).then(
+                  () =>
+                    store.notify({
+                      kind: "info",
+                      message: "Working directory copied",
+                      autoDismissMs: 1800,
+                    }),
+                  (error) =>
+                    store.notify({
+                      kind: "error",
+                      message: "Copy failed",
+                      detail: String(error),
+                    }),
+                );
+              }}
+            >
+              <Folder size={14} aria-hidden="true" />
+              <span>
+                {directoryPreviewName(paneDirectory) || paneDirectory}
+              </span>
+            </button>
+          ) : null}
           {/* Over a chat, its own top row shows the terminal. A Claude
               pane's terminal offers its switch to conversation mode. */}
           {modeBound && !chatShown ? (
