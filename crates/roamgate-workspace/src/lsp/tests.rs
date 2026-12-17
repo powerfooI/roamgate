@@ -84,6 +84,7 @@ fn setup(dir: &tempfile::TempDir) -> (Files, WorkspaceConnection, Arc<FakeSpawne
     let spawner = Arc::new(FakeSpawner::default());
     let env: std::collections::HashMap<String, String> = [
         (LSP_PATH_ENV.to_owned(), bin),
+        (LSP_TRUSTED_CHECKOUTS_ENV.to_owned(), root.clone()),
         ("PATH".to_owned(), String::new()),
     ]
     .into();
@@ -473,4 +474,51 @@ fn hover_contents_of_every_shape_read_as_text() {
     );
     assert_eq!(hover_text(&json!({ "contents": [] })), None);
     assert_eq!(hover_text(&Value::Null), None);
+}
+
+#[tokio::test]
+async fn lsp_rpc_requires_trust_before_starting_a_server() {
+    let dir = checkout();
+    let (files, conn, spawner) = setup(&dir);
+    let env = std::collections::HashMap::from([(
+        LSP_PATH_ENV.to_owned(),
+        dir.path().join("bin").to_string_lossy().into_owned(),
+    )]);
+    let files = files.with_env(Arc::new(env));
+    let params = json!({
+        "workspace_id": "w1", "path": "src/lib.rs",
+        "start": true, "line": 0, "character": 8,
+    });
+    for &method in RPC_METHODS {
+        let result = call(&files, &conn, method, params.clone()).await;
+        if method == "lsp.status" {
+            assert_eq!(result.unwrap()["state"], "unavailable");
+        } else {
+            assert!(result.unwrap_err().message.contains("not enabled"));
+        }
+    }
+    assert!(spawner.spawned.lock().unwrap().is_empty());
+}
+
+#[test]
+fn language_server_trust_is_absolute_and_exact() {
+    let root = tempfile::tempdir().unwrap();
+    let child = root.path().join("another-checkout");
+    std::fs::create_dir(&child).unwrap();
+    let canonical = |path: &std::path::Path| {
+        path.canonicalize()
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/")
+    };
+    assert!(trusted_local_checkout(
+        &root.path().to_string_lossy(),
+        &canonical(root.path())
+    ));
+    assert!(!trusted_local_checkout(
+        &root.path().to_string_lossy(),
+        &canonical(&child)
+    ));
+    assert!(!trusted_local_checkout("", &canonical(root.path())));
+    assert!(!trusted_local_checkout(".", &canonical(root.path())));
 }

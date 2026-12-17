@@ -12,7 +12,9 @@ description: >
 # as a program.
 platforms: [linux, macos]
 server:
-  env: { ROAMGATE_LSP_PATH: "${ROOT}/lspbin" }
+  env:
+    ROAMGATE_LSP_PATH: "${ROOT}/lspbin"
+    ROAMGATE_LSP_TRUSTED_CHECKOUTS: "${ROOT}/repo"
   herdr:
     workspaces: [{ workspace_id: w1, label: repo }]
     panes:

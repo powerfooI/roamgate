@@ -12,7 +12,7 @@
       },
       "path": {
         "type": "string",
-        "description": "The file, relative to the checkout (or absolute inside it): the language server is picked by its language and the project markers above it."
+        "description": "The file, relative to the checkout (or absolute inside it), in an explicitly allowed local checkout: the language server is picked by its language and the project markers above it."
       },
       "query": {
         "type": "string",

@@ -19,7 +19,6 @@
 pub mod cli;
 pub mod github;
 pub mod gitlab;
-pub mod known;
 pub mod memo;
 pub mod service;
 pub mod status;
