@@ -625,7 +625,7 @@ if (
       expect(body.querySelector(".work-filter-row")).toBeNull();
       expect(body.querySelector("select")).toBeNull();
       expect(
-        body.querySelector(".mr-reviews-search")?.nextElementSibling?.className,
+        body.querySelector(".board-tools")?.nextElementSibling?.className,
       ).toBe("mr-reviews-board");
       const lanes = () =>
         [
@@ -2566,6 +2566,26 @@ if (
       await view.unmount();
     }
   });
+  test("an empty search result replaces the lanes and can be cleared in place", async () => {
+    localStorage.clear();
+    sessionStorage.clear();
+    const view = await mount();
+    try {
+      const input =
+        view.panel.querySelector<HTMLInputElement>(".mr-reviews-search")!;
+      await view.type(input, "nothing-matches-this-title");
+      expect(view.panel.querySelector(".mr-reviews-board")).toBeNull();
+      const clear = view.panel.querySelector(".panel-empty-state button");
+      expect(clear?.textContent).toBe("Clear search");
+      await view.click(clear);
+      expect(input.value).toBe("");
+      expect(document.activeElement).toBe(input);
+      expect(view.panel.querySelector(".mr-reviews-board")).not.toBeNull();
+    } finally {
+      await view.unmount();
+    }
+  });
+
   test("hidden and shown again, the board is where it was left: the search, the selection, the focused column, an item's detail, the form, the offsets; each workspace its own", async () => {
     localStorage.clear();
     sessionStorage.clear();

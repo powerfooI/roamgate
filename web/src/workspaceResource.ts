@@ -5,6 +5,7 @@ import {
 import type { TerminalReviewAnnotation } from "./annotations";
 import { getShortcutSnapshot } from "./shortcutPreferences";
 import { matchesShortcut, type ShortcutBindings } from "./shortcutBindings";
+import type { ActivityInspectorRequest } from "./activityTimelineOpen";
 import type { Workspace } from "./types";
 import { connectionStorageKey } from "./connectionStorage";
 
@@ -16,7 +17,8 @@ export type InspectorView =
   | "commits"
   | "history"
   | "work"
-  | "reviews";
+  | "reviews"
+  | "activity";
 /** The inspector's tabs that show the board: the Work board, the reviews inbox. */
 export type BoardInspectorView = Extract<InspectorView, "work" | "reviews">;
 export function isBoardInspectorView(
@@ -125,6 +127,8 @@ export interface WorkspaceInspectorState {
   returnTabId?: string;
   originPaneId?: string;
   initialDirectory?: string;
+  /** One explicit menu request, separate from the remembered tab. */
+  activityRequest?: ActivityInspectorRequest;
 }
 
 export interface InspectorPreferences {
@@ -336,7 +340,8 @@ export function readInspectorPreferences(
         value.view === "commits" ||
         value.view === "history" ||
         value.view === "work" ||
-        value.view === "reviews"
+        value.view === "reviews" ||
+        value.view === "activity"
           ? value.view
           : "files",
       dock: value.dock === "bottom" ? "bottom" : "right",

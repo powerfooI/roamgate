@@ -55,6 +55,8 @@ import {
 import { roamgateLocalStorage, subscribeLocalStorage } from "./browserStorage";
 import { askCompanion, callCompanion } from "./companionCallOpen";
 import {
+  ACTIVITY_INSPECTOR_EVENT,
+  type ActivityInspectorRequest,
   handleActivityShortcut,
   openActivityTimeline,
 } from "./activityTimelineOpen";
@@ -186,6 +188,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { ITheme } from "@xterm/xterm";
+import { ActivityPanel } from "./components/ActivityPanel";
 import { WorkspaceNavigation } from "./components/WorkspaceNavigation";
 import { VIEW_TABS } from "./components/workspaceViews";
 import { workspaceDisplayName } from "./workspaceTreeBadges";
@@ -678,6 +681,7 @@ type MobileView =
   | "assistant"
   | InspectorView;
 type OpenInspectorOptions = {
+  activityRequest?: ActivityInspectorRequest;
   entry?: FileExplorerEntry;
   path?: string;
   fragment?: string;
@@ -2952,6 +2956,7 @@ export default function App() {
         returnTabId,
         originPaneId: options.originPaneId,
         initialDirectory: options.initialDirectory,
+        activityRequest: options.activityRequest,
       };
 
       if (!workspace.focused) void store.focusWorkspace(workspace.workspace_id);
@@ -4689,23 +4694,35 @@ export default function App() {
         handleInspectorRequest,
       );
   }, [connectionClient, openInspector]);
-  /**
-   * The board's tabs asked for (Alt+W, Alt+M, a notification's item, a
-   * menu): the focused workspace's inspector on that tab; the shortcut's
-   * toggle closes it when it shows that tab already.
-   */
+  // Global entries open the same inspector tabs as the sidebar. A shortcut
+  // toggles only the currently visible tab of the focused workspace.
   const mobileViewRef = useRef(mobileView);
   mobileViewRef.current = mobileView;
+  // The recorded timeline also works before the first workspace opens.
+  const [standaloneActivity, setStandaloneActivity] =
+    useState<ActivityInspectorRequest | null>(null);
   useEffect(() => {
-    const handleBoardRequest = (event: Event) => {
-      const detail = (event as CustomEvent<BoardInspectorRequest>).detail;
-      if (!detail || !connectionClient.isCurrent()) return;
+    if (focusedWorkspaceId) setStandaloneActivity(null);
+  }, [focusedWorkspaceId]);
+  useEffect(() => {
+    const showTab = (
+      view: InspectorView,
+      toggle: boolean,
+      activityRequest?: ActivityInspectorRequest,
+    ) => {
       const workspace = store.get().workspaces.find((each) => each.focused);
       if (!workspace) {
+        if (activityRequest) {
+          setStandaloneActivity((current) =>
+            current && toggle ? null : activityRequest,
+          );
+          if (mobile) setMobileView("session");
+          return;
+        }
         takeBoardOpen();
         store.notify({
           kind: "error",
-          message: `Cannot open ${VIEW_TABS[detail.view].label}`,
+          message: `Cannot open ${VIEW_TABS[view].label}`,
           detail:
             "Open a workspace first: the board is one of its inspector's tabs.",
         });
@@ -4713,20 +4730,35 @@ export default function App() {
       }
       const current = inspectorStateRef.current;
       if (
-        detail.toggle &&
+        toggle &&
         current?.open &&
-        current.view === detail.view &&
+        current.view === view &&
         current.scope.workspaceId === workspace.workspace_id &&
-        (!mobile || mobileViewRef.current === detail.view)
+        (!mobile || mobileViewRef.current === view)
       ) {
         closeInspector();
         return;
       }
-      openInspector(detail.view, workspace.workspace_id);
+      openInspector(view, workspace.workspace_id, { activityRequest });
+    };
+    const handleActivityRequest = (event: Event) => {
+      const detail = (event as CustomEvent<ActivityInspectorRequest>).detail;
+      if (detail) showTab("activity", detail.toggle, detail);
+    };
+    const handleBoardRequest = (event: Event) => {
+      const detail = (event as CustomEvent<BoardInspectorRequest>).detail;
+      if (detail && connectionClient.isCurrent())
+        showTab(detail.view, detail.toggle);
     };
     window.addEventListener(BOARD_INSPECTOR_EVENT, handleBoardRequest);
-    return () =>
+    window.addEventListener(ACTIVITY_INSPECTOR_EVENT, handleActivityRequest);
+    return () => {
       window.removeEventListener(BOARD_INSPECTOR_EVENT, handleBoardRequest);
+      window.removeEventListener(
+        ACTIVITY_INSPECTOR_EVENT,
+        handleActivityRequest,
+      );
+    };
   }, [closeInspector, connectionClient, mobile, openInspector]);
   /**
    * The board opened a session, a workspace or a review over the inspector
@@ -6810,6 +6842,19 @@ export default function App() {
           </button>
           <button
             type="button"
+            className={mobileView === "activity" ? "active" : ""}
+            title={shortcutTitle("Activity", "activity.open")}
+            aria-label="Open activity timeline"
+            onClick={() => {
+              setMobileMoreOpen(false);
+              openActivityTimeline();
+            }}
+          >
+            <Activity size={16} />
+            <span className="mobile-nav-label">Activity</span>
+          </button>
+          <button
+            type="button"
             title={shortcutTitle("New tab", "tab.create")}
             aria-label="New tab"
             onClick={() => {
@@ -7206,13 +7251,15 @@ export default function App() {
           </div>
           {!mobile ? (
             <nav className="sidebar-footer" aria-label="Application">
-              <button
-                type="button"
-                onClick={() => openActivityTimeline()}
-                title={shortcutTitle("Activity", "activity.open")}
-              >
-                <Activity size={16} /> Activity
-              </button>
+              {!focusedWorkspace && (
+                <button
+                  type="button"
+                  onClick={() => openActivityTimeline()}
+                  title={shortcutTitle("Activity", "activity.open")}
+                >
+                  <Activity size={16} /> Activity
+                </button>
+              )}
               <button
                 type="button"
                 title={shortcutTitle("Enter Zen mode", "zen.toggle")}
@@ -7270,35 +7317,44 @@ export default function App() {
                   : ""
               } ${inspectorState?.open && inspectorState.expanded ? "is-inspector-expanded" : ""}`}
             >
-              <div className="workspace-terminal-surface">
-                <TerminalPaneLayout
-                  mobileInputTarget={
-                    historyInputPending ||
-                    assistantVisible ||
-                    (mobile && s.overlayOpen)
-                      ? null
-                      : mobileInputTarget
-                  }
-                  onActivateTerminalSurface={activateTerminalSurface}
+              {!focusedWorkspace && standaloneActivity ? (
+                <ActivityPanel
                   visible={!mobile || mobileView === "session"}
-                  terminalTheme={terminalTheme}
-                  terminalFontFamily={terminalFontFamily}
-                  terminalFontScale={terminalFontScale}
-                  mobileShortcuts={mobileTerminalShortcuts}
-                  mobileSideShortcuts={mobileTerminalSideShortcuts}
-                  composerOpen={
-                    terminalComposerOpen &&
-                    !historyInputPending &&
-                    !assistantVisible
-                  }
-                  onComposerOpenChange={setTerminalComposerOpen}
-                  agentHistoryOpen={agentHistoryOpen}
-                  onAgentHistoryOpenChange={setAgentHistoryInspectorOpen}
-                  onOpenWorkspaceFile={handleTerminalWorkspaceFile}
-                  zenMode={zenMode && !mobile}
-                  onExitZenMode={() => applyZenMode(false)}
+                  standalone
+                  request={standaloneActivity}
+                  onClose={() => setStandaloneActivity(null)}
                 />
-              </div>
+              ) : (
+                <div className="workspace-terminal-surface">
+                  <TerminalPaneLayout
+                    mobileInputTarget={
+                      historyInputPending ||
+                      assistantVisible ||
+                      (mobile && s.overlayOpen)
+                        ? null
+                        : mobileInputTarget
+                    }
+                    onActivateTerminalSurface={activateTerminalSurface}
+                    visible={!mobile || mobileView === "session"}
+                    terminalTheme={terminalTheme}
+                    terminalFontFamily={terminalFontFamily}
+                    terminalFontScale={terminalFontScale}
+                    mobileShortcuts={mobileTerminalShortcuts}
+                    mobileSideShortcuts={mobileTerminalSideShortcuts}
+                    composerOpen={
+                      terminalComposerOpen &&
+                      !historyInputPending &&
+                      !assistantVisible
+                    }
+                    onComposerOpenChange={setTerminalComposerOpen}
+                    agentHistoryOpen={agentHistoryOpen}
+                    onAgentHistoryOpenChange={setAgentHistoryInspectorOpen}
+                    onOpenWorkspaceFile={handleTerminalWorkspaceFile}
+                    zenMode={zenMode && !mobile}
+                    onExitZenMode={() => applyZenMode(false)}
+                  />
+                </div>
+              )}
               {mobile ? (
                 <OverlayTabHost
                   sheet

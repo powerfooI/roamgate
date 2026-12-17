@@ -1,3 +1,4 @@
+import { ActivityPanel } from "./ActivityPanel";
 import { VIEW_TABS } from "./workspaceViews";
 import {
   ChevronDown,
@@ -199,6 +200,7 @@ const VIEW_NOTES: Record<InspectorView, string> = {
   history: "the agent's history",
   work: "the Work board: your work items by state",
   reviews: "the reviews inbox: merge and pull requests",
+  activity: "activity across workspaces and hours to report",
 };
 const FILES_TREE_HIDDEN_KEY = "inspectorFilesTreeHidden";
 /** How long Changes waits, at most, for a review being opened. */
@@ -505,6 +507,7 @@ export function WorkspaceInspectorHost({
   const historyTabRef = useRef<HTMLButtonElement | null>(null);
   const workTabRef = useRef<HTMLButtonElement | null>(null);
   const reviewsTabRef = useRef<HTMLButtonElement | null>(null);
+  const activityTabRef = useRef<HTMLButtonElement | null>(null);
   const diffViewerRef = useRef<DiffViewerPanelHandle | null>(null);
   const splitId = useId();
   const [hostWidth, setHostWidth] = useState(0);
@@ -1141,6 +1144,7 @@ export function WorkspaceInspectorHost({
     history: false,
     work: false,
     reviews: false,
+    activity: false,
   }));
   const [commitsVisitedKey, setCommitsVisitedKey] = useState("");
   useEffect(() => {
@@ -1351,6 +1355,7 @@ export function WorkspaceInspectorHost({
   };
   const onViewKey = (event: ReactKeyboardEvent<HTMLElement>) => {
     if (
+      (event.target as Element).closest?.('[role="dialog"]') ||
       fedFirst.current.has(event.nativeEvent) ||
       commandFrame.busy ||
       event.ctrlKey ||
@@ -1382,6 +1387,11 @@ export function WorkspaceInspectorHost({
   };
 
   const handleTabKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (state.view === "activity" && event.key === "Escape") {
+      event.preventDefault();
+      onClose();
+      return;
+    }
     if (event.key === "ArrowDown" && state.view === "files") {
       const treeItem = hostRef.current?.querySelector<HTMLElement>(
         ".inspector-files-resource .file-row[role='treeitem'][tabindex='0']",
@@ -1420,6 +1430,7 @@ export function WorkspaceInspectorHost({
     history: historyTabRef,
     work: workTabRef,
     reviews: reviewsTabRef,
+    activity: activityTabRef,
   };
   const viewNames = INSPECTOR_VIEW_NAMES.filter(
     (view) => view !== "history" || historyAvailable,
@@ -1459,7 +1470,7 @@ export function WorkspaceInspectorHost({
           tabRefs[view].current?.focus({ preventScroll: true });
         },
       },
-      ...(["work", "reviews"] as const).map((view) => ({
+      ...(["work", "reviews", "activity"] as const).map((view) => ({
         name: view,
         ...(view === "reviews" ? { aliases: ["inbox"] } : {}),
         description: `the ${VIEW_TABS[view].label} tab: ${VIEW_NOTES[view]}`,
@@ -2606,6 +2617,15 @@ export function WorkspaceInspectorHost({
                 )}
               </div>
             </InspectorViewContext.Provider>
+            {state.open && (
+              <InspectorViewContext.Provider value="activity">
+                <ActivityPanel
+                  visible={visible && state.view === "activity"}
+                  request={state.activityRequest}
+                  onClose={onClose}
+                />
+              </InspectorViewContext.Provider>
+            )}
             <InspectorViewContext.Provider value={state.view}>
               <div
                 className={`workspace-inspector-resource inspector-board-resource ${

@@ -2,9 +2,11 @@ import {
   ChevronDown,
   ChevronRight,
   Gauge,
+  Users,
   RefreshCw,
   Settings2,
 } from "lucide-react";
+import { PanelHeading } from "./PanelHeading";
 import { PanelEmptyState } from "./PanelEmptyState";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AccountChain } from "../../../shared/agentProfiles";
@@ -46,6 +48,7 @@ import { AUTH_WORDS, AccountLogin, type SignInClient } from "./AccountSignIn";
 import { CloseButton } from "./CloseButton";
 import { focusDialogElement } from "./dialogFocus";
 import { UsageMeter } from "./UsageMeter";
+import "./PanelDialog.css";
 import "./UsageView.css";
 
 /** One move of the chain (agent_profile.account.switches). */
@@ -414,9 +417,9 @@ export function UsageViewBody({
     !data.own?.codex
   ) {
     return (
-      <div className="usage-body">
+      <div className="panel-dialog-body usage-body">
         <PanelEmptyState
-          icon={Gauge}
+          icon={Users}
           title="No accounts to track yet"
           description="Add an account to see its usage limits, reset times and sessions here."
         >
@@ -447,7 +450,7 @@ export function UsageViewBody({
     ...accounts.filter((profile) => !chain?.accounts.includes(profile.name)),
   ];
   return (
-    <div className="usage-body">
+    <div className="panel-dialog-body usage-body">
       <section className="usage-summary" aria-label="Account chain">
         {chain?.accounts.length ? (
           <>
@@ -550,8 +553,11 @@ export function UsageViewBody({
           <Settings2 size={14} aria-hidden="true" /> Edit the chain
         </button>
       </section>
-      <fieldset className="usage-period" aria-label="Sessions of">
-        <span className="usage-period-label">Sessions:</span>
+      <fieldset
+        className="panel-segments usage-period"
+        aria-label="Sessions of"
+      >
+        <span className="usage-period-label">Sessions</span>
         {(["today", "week"] as const).map((period) => (
           <label key={period}>
             <input
@@ -977,17 +983,18 @@ export function UsageView({ onClose }: { onClose: () => void }) {
     >
       <div
         ref={dialogRef}
-        className="modal usage-view"
+        className="modal panel-dialog usage-view"
         tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label="Usage"
       >
         <div className="modal-head">
-          <div>
-            <h2>Usage</h2>
-            <p>Account limits, reset times and session usage</p>
-          </div>
+          <PanelHeading
+            icon={Gauge}
+            title="Usage"
+            subtitle="Account limits, reset times and session usage"
+          />
           <CloseButton onClick={onClose} />
         </div>
         {error ? (

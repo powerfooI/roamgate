@@ -1,38 +1,13 @@
 .usage-view {
   width: min(1100px, 100%);
-  max-height: calc(100dvh - 36px);
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  overflow: hidden;
-}
-
-.usage-view:has(.panel-empty-state) {
-  width: min(480px, 100%);
 }
 
 .usage-view:has(.panel-empty-state) .modal-head p {
   display: none;
 }
 
-.usage-view .modal-head {
-  flex-shrink: 0;
-  margin-bottom: 0;
-}
-
-.usage-view .modal-head p {
-  margin: 4px 0 0;
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.usage-body {
-  min-height: 0;
-  overflow: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding-bottom: 4px;
+.usage-view > .usage-note {
+  padding: var(--dialog-inset);
 }
 
 .usage-summary {
@@ -42,8 +17,8 @@
   gap: 6px 16px;
   padding: 10px 12px;
   border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--panel-2);
+  border-radius: 10px;
+  background: var(--panel);
   font-size: 13px;
 }
 
@@ -95,31 +70,15 @@
   border-color: var(--accent);
 }
 
-.usage-period {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  font-size: 13px;
-}
-
 .usage-period-label {
+  padding-inline: 9px;
   color: var(--muted);
-}
-
-.usage-period label {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  cursor: pointer;
+  font-size: 12px;
 }
 
 .usage-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
   gap: 12px;
 }
 

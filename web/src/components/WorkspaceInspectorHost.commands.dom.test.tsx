@@ -267,6 +267,7 @@ if (
           "view",
           "work",
           "reviews",
+          "activity",
           "split",
           "vsplit",
           "tree",
@@ -403,6 +404,7 @@ if (
           "view commits",
           "view work",
           "view reviews",
+          "view activity",
         ]);
         await inspector.type("view c");
         expect(inspector.completions()).toEqual([
@@ -423,7 +425,7 @@ if (
         await inspector.command(inspector.tab("Changes"), "view history");
         expect(inspector.views.slice(-1)[0]).toBe("changes");
         expect(told).toEqual([
-          "Not a view here: history (files, changes, commits, work, reviews)",
+          "Not a view here: history (files, changes, commits, work, reviews, activity)",
         ]);
       } finally {
         await inspector.unmount();
@@ -545,6 +547,7 @@ if (
           ":view :v",
           ":work",
           ":reviews :inbox",
+          ":activity",
           ":split :sp",
           ":vsplit :vs",
           ":tree",
@@ -697,10 +700,13 @@ if (
         expect(inspector.views.slice(-1)[0]).toBe("reviews");
         await inspector.press(inspector.tab("Reviews"), "g");
         await inspector.press(inspector.tab("Reviews"), "t");
+        expect(inspector.views.slice(-1)[0]).toBe("activity");
+        await inspector.press(inspector.tab("Activity"), "g");
+        await inspector.press(inspector.tab("Activity"), "t");
         expect(inspector.views.slice(-1)[0]).toBe("files");
         await inspector.press(inspector.tab("Files"), "g");
         await inspector.press(inspector.tab("Files"), "T");
-        expect(inspector.views.slice(-1)[0]).toBe("reviews");
+        expect(inspector.views.slice(-1)[0]).toBe("activity");
         await inspector.press(inspector.tab("Commits"), "2");
         await inspector.press(inspector.tab("Commits"), "g");
         await inspector.press(inspector.tab("Commits"), "t");

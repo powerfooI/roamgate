@@ -172,21 +172,21 @@ Herdr 0.9.1+ resolves URLs that wrap across lines. See
 
 ## Workspace Inspector
 
-Open **Files**, **Changes**, **Commits**, **Agent History**, **Work** or
-**Reviews** from the desktop sidebar, Inspector button, shortcuts, or
+Open **Files**, **Changes**, **Commits**, **Agent History**, **Work**,
+**Reviews** or **Activity** from the desktop sidebar, Inspector button, shortcuts, or
 workspace and agent menus. Select **Terminal** or **Chat** in the sidebar
 to return to the current tab, even after switching tabs with the inspector open.
 
-- The header is the inspector's only row of chrome: the checkout, the six
+- The header is the inspector's only row of chrome: the checkout, the
   view tabs (each an icon with a tooltip naming it and its shortcut; below
   a wide inspector only the shown tab is named), the shown view's own
   controls, then Expand, **More** (dock right or bottom, expand, the
   commands; its tooltip names the checkout once the row has no room for
   it) and Close; expanded in the app's Zen, Zen's way out joins them. No
-  view has a toolbar row of its own under it; its controls are in the
-  header beside the tabs:
-  - **Work**: the board's project and counts, **+** (add, `a`), Read again
-    (`r`) and Keys (`?`);
+  view needs a separate toolbar for navigation. The header beside the tabs
+  contains the following controls.
+  - **Work** shows the project, counts, Read again (`r`) and Keys (`?`).
+    On a phone or in an item, use **+** to add an item.
   - **Reviews**: Inbox / Chat, the inbox's status, Refresh (`r`), Keys
     (`?`) and Settings (on a phone, **+** too);
   - **Changes**: the review's whole head, from the changed files and
@@ -1956,7 +1956,8 @@ keys, filtered as you type; `:help WORD` opens the list filtered:
 
 | Command                        | Does                                                                                                                        |
 | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
-| `:view NAME` (`:v`)            | the Files, Changes, Commits, History, Work or Reviews tab; the start of a name is enough (`:v c` is Changes)                |
+| `:view NAME` (`:v`)            | the Files, Changes, Commits, History, Work, Reviews or Activity tab; the start of a name is enough (`:v c` is Changes)      |
+| `:activity`                    | show the activity timeline in the inspector                                                                                 |
 | `:work`, `:reviews` (`:inbox`) | the Work or Reviews tab (in Changes, `:reviews` stays the reviews in progress: `:inbox` there)                              |
 | `:files`                       | Files, beside a file: hides or shows the file tree (its button); Changes: its changed files' tree; Commits: its commit list |
 | `:only` (`:o`)                 | Changes: Review only, the diff alone over the app; Esc, `:only` or **Show all** bring the inspector back                    |
@@ -2821,10 +2822,12 @@ a part comments on it, on a message answers its thread, `R` on a comment
 `r` an answer to the last thread). The threads go to the owner session, which answers in
 them as it does a review's (a thread on a part reaches it with the words
 quoted); a comment with no owner running waits and says so, sent once one
-runs. `a`
-(or **+**) adds an item in the view: one text box, the review comment
-editor, where you say what needs doing in your own words (paste, drop or
-add images; they are stored with the item's thread once it is added);
+runs.
+
+Press `a` or choose **New item** beside the search field. With a saved draft
+the button reads **Continue draft**. On a phone or in an item, use **+**.
+In the editor, describe the task in your own words and paste, drop or add
+images. Images are stored with the thread when you add the item.
 Cmd+Enter or **Add** adds it, open, in the board's project. Its title is
 your text's first line and its tags are read from its words (the
 project's tags it names, or a synonym of one, and the app's areas it
@@ -3135,9 +3138,11 @@ search the same way. See
   ones marked and live ones one click away; and the chain's recent
   switches with the reading behind each. Its numbers come from the
   server's usage pushes, never polled by the page.
-- **Activity** (one entry in the command menu and the application menu, or
-  `Option+A` / `Alt+A`, Zen mode included) opens the activity timeline, a day of
-  that log: a lane for you, coloured per workspace (Herdr's TUI focus hatched,
+- **Activity** opens in the [Workspace Inspector](#workspace-inspector).
+  Select it under **Views**, in either menu or with `Option+A` / `Alt+A`
+  (also in Zen mode). Dock it alongside or below the terminal, or expand it.
+  The timeline covers all workspaces and keeps its day and zoom when you
+  switch inspector tabs. Your lane is coloured per workspace (Herdr's TUI focus hatched,
   only where no browser or phone had your attention), idle time hatched grey
   and disconnects in red, then a lane per workspace with its agents' working
   (green) and blocked (red) stretches. Hover or tap a band for the workspace,
