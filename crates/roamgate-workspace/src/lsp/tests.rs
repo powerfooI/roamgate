@@ -10,15 +10,17 @@ use super::*;
 use crate::files::{Files, rpc};
 use crate::test_support::{Loopback, connection};
 
-/// Spawns the in-process fake, recording each choice it was asked for.
+/// Spawns the in-process fake, recording each choice it was asked for and
+/// the host it was for.
 #[derive(Default)]
 struct FakeSpawner {
     spawned: Mutex<Vec<Choice>>,
+    hosts: Mutex<Vec<Option<String>>>,
 }
 
 impl Spawner for FakeSpawner {
     fn spawn(&self, host: Option<&str>, choice: &Choice) -> Result<Transport, String> {
-        assert_eq!(host, None);
+        self.hosts.lock().unwrap().push(host.map(str::to_owned));
         self.spawned.lock().unwrap().push(choice.clone());
         let root = choice.root.clone();
         let (transport, _) = fake_transport(move |method, params| {
@@ -521,4 +523,219 @@ fn language_server_trust_is_absolute_and_exact() {
     ));
     assert!(!trusted_local_checkout("", &canonical(root.path())));
     assert!(!trusted_local_checkout(".", &canonical(root.path())));
+}
+
+#[test]
+fn ssh_allowlist_entries_name_their_host_and_an_absolute_path() {
+    let allowlist = " box:/srv/a ; me@box:/srv/b;box:relative;other:/srv/c;box:/srv/d:e;:/x;box";
+    assert_eq!(
+        trusted_ssh_entries(allowlist, "box"),
+        ["/srv/a", "/srv/d:e"]
+    );
+    assert_eq!(trusted_ssh_entries(allowlist, "me@box"), ["/srv/b"]);
+    assert_eq!(trusted_ssh_entries(allowlist, "other"), ["/srv/c"]);
+    assert!(trusted_ssh_entries(allowlist, "elsewhere").is_empty());
+    assert!(trusted_ssh_entries("", "box").is_empty());
+    // A local entry names no host: never an SSH host's.
+    assert!(trusted_ssh_entries("/srv/a", "box").is_empty());
+    // Not a destination Roamgate would connect to.
+    assert!(trusted_ssh_entries("-oProxyCommand=x:/srv/a", "-oProxyCommand=x").is_empty());
+}
+
+#[test]
+fn ssh_trust_is_the_resolved_checkout_exactly() {
+    let answers = |items: &[&str]| {
+        items
+            .iter()
+            .map(|item| format!("{item}\0"))
+            .collect::<String>()
+    };
+    let target = |output: &str| trusted_from_resolution(output, "src/lib.rs");
+    // Listed exactly, as resolved on the host.
+    let trusted = target(&answers(&[
+        "C/srv/repo",
+        "F/srv/repo/src/lib.rs",
+        "T/srv/repo",
+    ]))
+    .unwrap()
+    .unwrap();
+    assert_eq!(trusted.checkout, "/srv/repo");
+    assert_eq!(trusted.file, "/srv/repo/src/lib.rs");
+    // A parent or a child of the checkout is not the checkout.
+    for listed in ["T/srv", "T/srv/repo/src", "T/srv/repo2"] {
+        let answer = target(&answers(&["C/srv/repo", "F/srv/repo/src/lib.rs", listed]));
+        assert!(answer.unwrap().is_none(), "{listed}");
+    }
+    // A listed path that did not resolve is not answered: nothing trusted.
+    assert!(
+        target(&answers(&["C/srv/repo", "F/srv/repo/src/lib.rs"]))
+            .unwrap()
+            .is_none()
+    );
+    // A checkout or file that did not resolve, or a file out of it.
+    assert!(target(&answers(&["F/srv/repo/src/lib.rs", "T/srv/repo"])).is_err());
+    assert!(target(&answers(&["C/srv/repo", "T/srv/repo"])).is_err());
+    let outside = target(&answers(&[
+        "C/srv/repo",
+        "F/srv/other/lib.rs",
+        "T/srv/repo",
+    ]));
+    assert!(outside.unwrap_err().message.contains("outside"));
+    // A name holding a line break or a tag cannot pass for an answer.
+    let forged = "C/srv/repo\0F/srv/repo/a\nT/srv/repo\0";
+    assert!(target(forged).is_err());
+}
+
+#[test]
+fn the_ssh_trust_script_quotes_every_path() {
+    let target = remote_target("/srv/it's", "a $(touch x).rs").unwrap();
+    let script = trust_script(&target, &["/srv/it's".to_owned(), "/srv/`x`".to_owned()]);
+    assert!(script.contains(&shell_quote("/srv/it's")), "{script}");
+    assert!(
+        script.contains(&shell_quote("/srv/it's/a $(touch x).rs")),
+        "{script}"
+    );
+    assert!(script.contains(&shell_quote("/srv/`x`")), "{script}");
+}
+
+/// A checkout on the SSH host `lsp-host`, played by this machine: its
+/// commands run by bash here with the fake rust-analyzer on the host's
+/// PATH and a HOME of the test's own (no lspmux configuration).
+fn setup_ssh(
+    dir: &tempfile::TempDir,
+    cwd: &str,
+    allowlist: Option<String>,
+) -> (
+    Files,
+    WorkspaceConnection,
+    Arc<FakeSpawner>,
+    Arc<crate::test_support::Loopback>,
+) {
+    let root = dir.path().to_str().unwrap().to_owned();
+    let home = format!("{root}/home");
+    fs::create_dir_all(&home).unwrap();
+    let path = format!("{root}/bin:{}", std::env::var("PATH").unwrap_or_default());
+    let runner = crate::test_support::Loopback::with_env(
+        |command| command.to_owned(),
+        vec![("PATH".to_owned(), path), ("HOME".to_owned(), home)],
+    );
+    let spawner = Arc::new(FakeSpawner::default());
+    let env: std::collections::HashMap<String, String> = allowlist
+        .map(|list| (LSP_TRUSTED_SSH_CHECKOUTS_ENV.to_owned(), list))
+        .into_iter()
+        .collect();
+    let files = Files::new()
+        .with_lsp(Relay::new(spawner.clone(), IDLE_TIMEOUT))
+        .with_env(Arc::new(env));
+    let cwd = cwd.to_owned();
+    let (conn, _) = connection(
+        Some("lsp-host"),
+        runner.clone(),
+        move |method, _| match method {
+            "workspace.get" => Ok(json!({ "workspace": { "cwd": cwd } })),
+            other => Err(format!("unexpected {other}")),
+        },
+    );
+    (files, conn, spawner, runner)
+}
+
+/// What `lsp.status` with `start` answers, and the hosts servers were
+/// started for.
+async fn start_over_ssh(
+    dir: &tempfile::TempDir,
+    cwd: &str,
+    allowlist: Option<String>,
+) -> (
+    Value,
+    Vec<Option<String>>,
+    Arc<crate::test_support::Loopback>,
+) {
+    let (files, conn, spawner, runner) = setup_ssh(dir, cwd, allowlist);
+    let status = call(
+        &files,
+        &conn,
+        "lsp.status",
+        json!({ "workspace_id": "w1", "path": "src/lib.rs", "start": true }),
+    )
+    .await
+    .unwrap();
+    let hosts = spawner.hosts.lock().unwrap().clone();
+    (status, hosts, runner)
+}
+
+#[tokio::test]
+async fn a_listed_ssh_checkout_runs_its_server_on_the_host() {
+    let dir = checkout();
+    let root = dir.path().to_str().unwrap().to_owned();
+    let (files, conn, spawner, runner) =
+        setup_ssh(&dir, &root, Some(format!("other:{root};lsp-host:{root}")));
+    let at = json!({ "workspace_id": "w1", "path": "src/main.rs", "line": 1, "character": 10 });
+    let definition = call(&files, &conn, "lsp.definition", at).await.unwrap();
+    assert_eq!(definition["locations"][0]["path"], "src/lib.rs");
+    assert_eq!(definition["locations"][0]["inside"], true);
+    assert_eq!(
+        *spawner.hosts.lock().unwrap(),
+        [Some("lsp-host".to_owned())]
+    );
+    assert_eq!(spawner.spawned.lock().unwrap()[0].root, root);
+    // The trust check, the probe and the file's text, all on the host.
+    let calls = runner.calls();
+    assert!(calls.len() >= 3, "{calls:?}");
+    for request in &calls {
+        let Invocation::Ssh { destination, .. } = &request.invocation else {
+            panic!("ran here: {request:?}");
+        };
+        assert_eq!(destination, "lsp-host");
+    }
+}
+
+#[tokio::test]
+async fn an_ssh_checkout_reached_through_a_link_is_trusted_as_resolved_on_the_host() {
+    let dir = checkout();
+    let root = dir.path().to_str().unwrap().to_owned();
+    // The link lives in a directory of its own, removed even on failure.
+    let links = tempfile::tempdir().unwrap();
+    let link = links.path().join("link").to_str().unwrap().to_owned();
+    std::os::unix::fs::symlink(&root, &link).unwrap();
+    // The workspace's directory is the link, the listed path the checkout.
+    let (status, hosts, _) = start_over_ssh(&dir, &link, Some(format!("lsp-host:{root}"))).await;
+    assert_eq!(status["server"], "rust-analyzer", "{status}");
+    assert_eq!(hosts, [Some("lsp-host".to_owned())]);
+    // The listed path is the link, the workspace's directory the checkout.
+    let (status, hosts, _) = start_over_ssh(&dir, &root, Some(format!("lsp-host:{link}"))).await;
+    assert_eq!(status["server"], "rust-analyzer", "{status}");
+    assert_eq!(hosts, [Some("lsp-host".to_owned())]);
+}
+
+#[tokio::test]
+async fn an_ssh_checkout_not_listed_exactly_for_its_host_starts_nothing() {
+    let dir = checkout();
+    let root = dir.path().to_str().unwrap().to_owned();
+    let parent = dir.path().parent().unwrap().to_str().unwrap().to_owned();
+    let refused = [
+        // Nothing listed.
+        None,
+        // Its parent.
+        Some(format!("lsp-host:{parent}")),
+        // A directory inside it.
+        Some(format!("lsp-host:{root}/src")),
+        // The right path for another host.
+        Some(format!("other-host:{root}")),
+        // As a local checkout.
+        Some(root.clone()),
+        // A path the host cannot resolve.
+        Some(format!("lsp-host:{root}/missing")),
+    ];
+    for allowlist in refused {
+        let (status, hosts, _) = start_over_ssh(&dir, &root, allowlist.clone()).await;
+        assert_eq!(status["state"], "unavailable", "{allowlist:?}: {status}");
+        assert!(
+            status["reason"].as_str().unwrap().contains("not enabled"),
+            "{status}"
+        );
+        assert!(hosts.is_empty(), "{allowlist:?}");
+    }
+    // Without an entry for the host, nothing runs there at all.
+    let (_, _, runner) = start_over_ssh(&dir, &root, Some(format!("other-host:{root}"))).await;
+    assert!(runner.calls().is_empty());
 }

@@ -808,20 +808,37 @@ impl Files {
                 Err(WorkspaceError::new(reason))
             }
         };
-        if conn.ssh_host().is_some() {
-            return unavailable("language servers are not enabled over SSH");
-        }
-        let Some(allowlist) = self.env.var(crate::lsp::LSP_TRUSTED_CHECKOUTS_ENV) else {
-            return unavailable("language servers are not enabled for this checkout");
+        let not_enabled = "language servers are not enabled for this checkout";
+        let permitted = match conn.ssh_host() {
+            Some(host) => {
+                let entries = self
+                    .env
+                    .var(crate::lsp::LSP_TRUSTED_SSH_CHECKOUTS_ENV)
+                    .map(|allowlist| crate::lsp::trusted_ssh_entries(&allowlist, host))
+                    .unwrap_or_default();
+                if entries.is_empty() {
+                    return unavailable(not_enabled);
+                }
+                let (_, _, checkout, path) = self.file_target(conn, params, method).await?;
+                crate::lsp::trusted_ssh_target(conn, host, &checkout, &path, &entries).await?
+            }
+            None => {
+                let Some(allowlist) = self.env.var(crate::lsp::LSP_TRUSTED_CHECKOUTS_ENV) else {
+                    return unavailable(not_enabled);
+                };
+                let (_, _, checkout, path) = self.file_target(conn, params, method).await?;
+                blocking(move || {
+                    let target = crate::lsp::local_target(&checkout, &path)?;
+                    Ok(
+                        crate::lsp::trusted_local_checkout(&allowlist, &target.checkout)
+                            .then_some(target),
+                    )
+                })
+                .await?
+            }
         };
-        let (_, _, checkout, path) = self.file_target(conn, params, method).await?;
-        let permitted = blocking(move || {
-            let target = crate::lsp::local_target(&checkout, &path)?;
-            Ok(crate::lsp::trusted_local_checkout(&allowlist, &target.checkout).then_some(target))
-        })
-        .await?;
         let Some(target) = permitted else {
-            return unavailable("language servers are not enabled for this checkout");
+            return unavailable(not_enabled);
         };
         let env = crate::lsp::ProbeEnv {
             extra_path: self.env.var(crate::lsp::LSP_PATH_ENV),

@@ -2962,7 +2962,23 @@ For step-by-step diagnosis, see [the tutorial](./TUTORIAL.md#troubleshooting).
 The Files viewer starts host language-server processes only for exact local
 checkout paths in `ROAMGATE_LSP_TRUSTED_CHECKOUTS`. Use absolute paths,
 separated like `PATH` on the server platform. Leave it unset to disable
-language servers. Set it on each node separately; SSH workspaces are not
-eligible. Trust only checkouts whose project files you are willing to execute:
+language servers. Set it on each node separately.
+
+An SSH profile's checkouts are listed apart, in
+`ROAMGATE_LSP_TRUSTED_SSH_CHECKOUTS`, as `HOST:/absolute/path` entries
+separated by `;`. `HOST` is the profile's SSH destination exactly as written
+in it (`devbox`, `me@devbox`); a path listed for one destination does not
+count for another, and a local entry never counts for an SSH host. The
+server resolves the workspace's checkout and each listed path on that host
+(`cd -P` and `pwd -P` over the connection) and runs the language server
+there, through SSH, only when the two resolved paths are the same: a link
+to the checkout may be listed, but never its parent or a directory inside
+it. Leave it unset to keep language servers off over SSH.
+
+```sh
+ROAMGATE_LSP_TRUSTED_SSH_CHECKOUTS='devbox:/home/me/src/app;me@build:/srv/lib'
+```
+
+Trust only checkouts whose project files you are willing to execute:
 language servers may run project build scripts or plugins, and the allowlist
 is not a sandbox. This does not affect ordinary file preview.

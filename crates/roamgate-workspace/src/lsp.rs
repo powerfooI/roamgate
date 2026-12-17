@@ -10,8 +10,11 @@
 //! after [`IDLE_TIMEOUT`] without a request.
 //!
 //! The browser handler also requires explicit operator trust for each
-//! local checkout before making any request to this relay. File access
-//! alone does not grant permission to run a language server.
+//! checkout before making any request to this relay: a local checkout
+//! listed in [`LSP_TRUSTED_CHECKOUTS_ENV`], an SSH host's checkout listed
+//! for that host in [`LSP_TRUSTED_SSH_CHECKOUTS_ENV`] (both paths resolved
+//! on the host, [`trusted_ssh_target`]). File access alone does not grant
+//! permission to run a language server.
 
 pub mod pick;
 pub mod session;
@@ -67,6 +70,11 @@ pub const LSP_PATH_ENV: &str = "ROAMGATE_LSP_PATH";
 
 /// Exact local checkouts authorized to run language servers.
 pub const LSP_TRUSTED_CHECKOUTS_ENV: &str = "ROAMGATE_LSP_TRUSTED_CHECKOUTS";
+
+/// Exact SSH checkouts authorized to run language servers on their host:
+/// `HOST:/absolute/path` entries separated by `;`, `HOST` being the SSH
+/// profile's destination as written there.
+pub const LSP_TRUSTED_SSH_CHECKOUTS_ENV: &str = "ROAMGATE_LSP_TRUSTED_SSH_CHECKOUTS";
 
 /// Starts a server's process for a [`Choice`] on a host (None: here).
 pub trait Spawner: Send + Sync {
@@ -261,6 +269,110 @@ pub(crate) fn trusted_local_checkout(allowlist: &str, checkout: &str) -> bool {
         .filter(|path| path.is_absolute())
         .filter_map(|path| std::fs::canonicalize(path).ok())
         .any(|path| path.to_string_lossy().replace('\\', "/") == checkout)
+}
+
+/// The absolute paths `allowlist` ([`LSP_TRUSTED_SSH_CHECKOUTS_ENV`])
+/// lists for the SSH destination `host`, exactly as written: an entry for
+/// another destination, with a relative path, or not of the
+/// `HOST:/absolute/path` form is left out. A destination never holds a
+/// `:`, so the first one ends it.
+pub(crate) fn trusted_ssh_entries(allowlist: &str, host: &str) -> Vec<String> {
+    allowlist
+        .split(';')
+        .map(str::trim)
+        .filter_map(|entry| {
+            let (name, path) = entry.split_once(':')?;
+            let listed = name == host
+                && validate_ssh_destination(name).is_ok()
+                && path.starts_with('/')
+                && !path.contains(['\0', '\n']);
+            listed.then(|| path.to_owned())
+        })
+        .collect()
+}
+
+/// One SSH command resolving, on the host, the checkout, the file's
+/// directory and every listed path (`cd -P` then `pwd -P`: every link
+/// followed). Each answer is a tag and a path ended by NUL, so no name
+/// can pass for another answer: `C` the checkout, `F` the file (a regular
+/// file, not a link), `T` a listed path. What cannot be resolved is
+/// left out.
+pub fn trust_script(lexical: &Target, entries: &[String]) -> String {
+    let quoted: Vec<String> = entries.iter().map(|entry| shell_quote(entry)).collect();
+    let mut script = format!(
+        "real() {{ (cd -P -- \"$1\" 2>/dev/null && pwd -P); }}; \
+         c=$(real {}) && printf 'C%s\\0' \"$c\"; \
+         f={}; d=$(real \"$(dirname -- \"$f\")\") && [ -f \"$f\" ] && [ ! -L \"$f\" ] && \
+         {{ [ \"$d\" = / ] && d=; printf 'F%s/%s\\0' \"$d\" \"$(basename -- \"$f\")\"; }}; ",
+        shell_quote(&lexical.checkout),
+        shell_quote(&lexical.file),
+    );
+    if !quoted.is_empty() {
+        script.push_str(&format!(
+            "for p in {}; do t=$(real \"$p\") && printf 'T%s\\0' \"$t\"; done; ",
+            quoted.join(" ")
+        ));
+    }
+    script.push_str("true");
+    script
+}
+
+/// [`trust_script`]'s answers: the target on the host's real paths when
+/// its resolved checkout is exactly one of the resolved listed paths
+/// (None: not trusted, a parent or child of a listed path included).
+pub fn trusted_from_resolution(
+    output: &str,
+    requested: &str,
+) -> Result<Option<Target>, WorkspaceError> {
+    let (mut checkout, mut file, mut trusted) = (None, None, Vec::new());
+    for answer in output.split('\0') {
+        let (Some(tag), Some(path)) = (answer.get(..1), answer.get(1..)) else {
+            continue;
+        };
+        if !path.starts_with('/') || path.contains('\n') {
+            continue;
+        }
+        match tag {
+            "C" => checkout = Some(path.to_owned()),
+            "F" => file = Some(path.to_owned()),
+            "T" => trusted.push(path),
+            _ => {}
+        }
+    }
+    let Some(checkout) = checkout else {
+        return Err(error("cannot read the checkout"));
+    };
+    let Some(file) = file else {
+        return Err(error(format!("cannot read {requested}")));
+    };
+    if file == checkout || !file.starts_with(&format!("{}/", checkout.trim_end_matches('/'))) {
+        return Err(error("the file is outside the workspace's checkout"));
+    }
+    Ok(trusted
+        .contains(&checkout.as_str())
+        .then_some(Target { checkout, file }))
+}
+
+/// The file `requested` of the SSH host's `checkout` when that checkout is
+/// listed for the host: both resolved on the host in one SSH command,
+/// never compared by their words (None: not trusted).
+pub async fn trusted_ssh_target(
+    conn: &WorkspaceConnection,
+    host: &str,
+    checkout: &str,
+    requested: &str,
+    entries: &[String],
+) -> Result<Option<Target>, WorkspaceError> {
+    let lexical = remote_target(checkout, requested)?;
+    let ran = conn
+        .git
+        .run(
+            Invocation::ssh_read(host, &trust_script(&lexical, entries), Some("lsp")),
+            PROBE_TIMEOUT,
+        )
+        .await
+        .map_err(|e| error(e.0))?;
+    trusted_from_resolution(&ran.stdout, requested)
 }
 
 /// [`local_target`] on an SSH host: by the path's words alone (a sanitized

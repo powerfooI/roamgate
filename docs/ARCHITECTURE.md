@@ -717,8 +717,18 @@ or stylesheet, 5 MiB per image/font, 64 resources and 10 MiB per preview
 `lsp.symbols` are routed by the workspace family
 (`crates/roamgate-workspace/src/lsp.rs`). Each names a file and authorizes
 it as `file.read` does; the file must also be inside a checkout explicitly
-allowed by the server operator. SSH workspaces do not launch analyzers.
-A node can allow its own local checkouts independently. An out-of-checkout
+allowed by the server operator. A local checkout is allowed when its
+realpath is one of `ROAMGATE_LSP_TRUSTED_CHECKOUTS`'s, resolved here. An SSH
+profile's checkout is allowed by a `HOST:/path` entry of
+`ROAMGATE_LSP_TRUSTED_SSH_CHECKOUTS` whose `HOST` is the profile's SSH
+destination exactly: one SSH command (`trust_script`) resolves on the host
+the checkout, the file's directory and each path listed for it (`cd -P`,
+`pwd -P`, each answer ended by NUL), and the checkout is allowed only when
+its resolved path equals a resolved listed path, never by their words and
+never through a parent or child. The file must resolve inside the resolved
+checkout and be a regular file, not a link; the server then sees the
+resolved paths. Without an entry for the host no command runs there. A
+node can allow its own local checkouts independently. An out-of-checkout
 location comes back as an absolute path with `inside: false`, without its line text.
 
 The relay picks the server from the file's extension and the project
@@ -726,11 +736,13 @@ markers above it, up to the checkout (`lsp/pick.rs`): the outermost Cargo
 `[workspace]`, `package.json` / `tsconfig.json`, `pyproject.toml`,
 `go.mod`, and for C and C++ a `compile_commands.json` (the checkout's
 `build`, `builddir`, `_build` or `out` directory is passed to clangd). One
-probe per checkout (a local `PATH` search) finds the programs, `ROAMGATE_LSP_PATH` first, then `PATH`,
+probe per host and checkout (a local `PATH` search, or one `sh` script over
+SSH) finds the programs, `ROAMGATE_LSP_PATH` first (locally), then `PATH`,
 `~/.local/bin` and `~/.cargo/bin`, and whether lspmux is configured
 (`~/.config/lspmux/config.toml`); the answer is kept two minutes.
 
-A server is one session per host, program and root, spawned in its root, wrapped in `lspmux client
+A server is one session per host, program and root, spawned in its root
+(over SSH as `cd ROOT && exec ARGV`), wrapped in `lspmux client
 --server-path PROGRAM -- ARGS` when lspmux is configured, and then only
 through it: a session that fails is started again through lspmux after 20
 seconds, and an lspmux not installed or whose `connect` socket is missing

@@ -3,7 +3,7 @@
   "family": "lsp",
   "scope": "connection",
   "handler": "crates/roamgate-workspace/src/lsp.rs",
-  "description": "The language server of a file: which one, on which project root, and its state; start: true starts it (in the background) when it is not running and the local checkout is explicitly allowed. Untrusted and SSH checkouts report unavailable. Where lspmux is configured the server only ever runs through it: an lspmux not installed or not running is the server's failure (state failed, via lspmux, reason saying so), never a direct start.",
+  "description": "The language server of a file: which one, on which project root, and its state; start: true starts it (in the background) when it is not running and the checkout is explicitly allowed: a local one listed in ROAMGATE_LSP_TRUSTED_CHECKOUTS, an SSH one listed for its host in ROAMGATE_LSP_TRUSTED_SSH_CHECKOUTS, both resolved on their host. Untrusted checkouts report unavailable. Where lspmux is configured the server only ever runs through it: an lspmux not installed or not running is the server's failure (state failed, via lspmux, reason saying so), never a direct start.",
   "params": {
     "type": "object",
     "properties": {
