@@ -1691,6 +1691,7 @@ export function WorkspaceTree({
               <button
                 className="panel-add panel-action-icon"
                 title="New workspace"
+                aria-label="New workspace"
                 onClick={() => onCreateWorkspace(allServers)}
               >
                 <Plus size={14} />
@@ -1738,11 +1739,19 @@ export function WorkspaceTree({
                 })}
               </>
             ) : s.workspaces.length === 0 ? (
-              <p className="muted">
-                {s.status === "connected"
-                  ? "No workspaces."
-                  : "Connect to the bridge to load workspaces."}
-              </p>
+              s.status === "connected" ? (
+                <button
+                  className="workspace-create"
+                  type="button"
+                  onClick={() => onCreateWorkspace(false)}
+                >
+                  <Plus size={16} /> New workspace
+                </button>
+              ) : (
+                <p className="muted">
+                  Connect to the bridge to load workspaces.
+                </p>
+              )
             ) : null}
             {!allServers && currentView
               ? currentView.topLevel.map((w) => (
@@ -2536,7 +2545,13 @@ function WorkspaceRow({
             {collapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
           </button>
         ) : (
-          <span className="twisty" aria-hidden="true" />
+          <span
+            className="workspace-initial"
+            aria-hidden="true"
+            data-color={w.number % 6}
+          >
+            {Array.from(name.trim())[0]?.toUpperCase()}
+          </span>
         )}
         {showHostDot ? (
           <HostDot connectionId={view.connectionId} label={serverLabel} />

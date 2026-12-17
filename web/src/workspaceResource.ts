@@ -60,6 +60,9 @@ export const INSPECTOR_MIN_BOTTOM = 220;
 export const TERMINAL_MIN_WIDTH = 480;
 export const TERMINAL_MIN_HEIGHT = 240;
 export const INSPECTOR_SEPARATOR_SIZE = 7;
+// Keep the stage breakpoint in styles/layout/app.css in sync.
+export const INSPECTOR_DOCK_WIDTH =
+  TERMINAL_MIN_WIDTH + INSPECTOR_SEPARATOR_SIZE + INSPECTOR_MIN_RIGHT;
 
 export function inspectorMaximumSize(
   dock: InspectorDock,

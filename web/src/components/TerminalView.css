@@ -92,7 +92,7 @@
   padding: 3px;
   border: 1px solid var(--border-soft);
   border-radius: 8px;
-  background: rgba(32, 35, 49, 0.88);
+  background: color-mix(in srgb, var(--panel) 90%, transparent);
   box-shadow: var(--shadow-lg);
   opacity: 0.24;
   transition:
@@ -104,6 +104,98 @@
 .terminal-pane-toolbar:focus-within {
   border-color: var(--border);
   opacity: 1;
+}
+
+.pane-directory {
+  display: none;
+}
+
+/* Dock actions below the grid. Zen, overlays and short splits keep their
+   floating controls so they can use every row for terminal output. */
+:where(html[data-layout="desktop"]) .app:not(.zen) .workspace-terminal-surface {
+  .terminal-shell:not(:has(.terminal-main.is-chat)) {
+    flex-direction: column;
+    container: terminal-pane / size;
+  }
+
+  .terminal-view {
+    border-radius: 0;
+    border: none;
+    outline: none;
+    box-shadow: none;
+  }
+
+  .terminal-view .xterm {
+    padding: 14px 0 8px 16px;
+  }
+
+  .terminal-view:has(.xterm-helper-textarea:focus) {
+    outline: none;
+    box-shadow: none;
+  }
+}
+
+@container terminal-pane (min-height: 180px) and (min-width: 300px) {
+  .terminal-shell .terminal-pane-toolbar:not(.is-over-chat) {
+    position: relative;
+    inset: auto;
+    flex: none;
+    min-width: 0;
+    justify-content: flex-end;
+    padding: 4px 10px;
+    gap: 2px;
+    border: 0;
+    border-top: 1px solid var(--border-soft);
+    border-radius: 0;
+    box-shadow: none;
+    background: var(--shell-panel);
+    opacity: 1;
+  }
+
+  .terminal-pane-toolbar .pane-directory {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    margin-right: auto;
+    min-width: 0;
+    padding: 5px 6px;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .pane-directory:hover {
+    background: var(--panel-2);
+    color: var(--text-strong);
+  }
+
+  .pane-directory span {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .pane-directory svg {
+    flex: none;
+  }
+
+  .terminal-pane-toolbar .terminal-pane-action {
+    flex: none;
+    border: none;
+    color: var(--muted);
+  }
+
+  .terminal-pane-toolbar .terminal-pane-action:hover {
+    color: var(--text-strong);
+  }
+
+  .terminal-pane-toolbar .pane-move-pad {
+    top: auto;
+    bottom: calc(100% + 7px);
+    transform-origin: bottom right;
+  }
 }
 
 /* Over a chat, the pane's buttons sit in its top row, as its own icons do:
@@ -140,7 +232,7 @@
   height: 24px;
   padding: 0;
   border-radius: 6px;
-  color: #c9cdd6;
+  color: var(--text);
   background: transparent;
   touch-action: manipulation;
 }
@@ -184,6 +276,40 @@
   flex-direction: column;
   align-items: center;
   gap: 12px;
+}
+
+.terminal-start {
+  max-width: 320px;
+  color: var(--accent);
+}
+
+.terminal-start h2 {
+  margin: 4px 0 0;
+  color: var(--text-strong);
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: -0.4px;
+}
+
+.terminal-start p {
+  color: var(--muted);
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.terminal-start button {
+  margin-top: 8px;
+  padding: 0 18px;
+  min-height: max(40px, calc(44px / var(--ui-scale, 1)));
+  background: var(--accent);
+  color: var(--accent-contrast);
+  border: 0;
+  font-weight: 600;
+}
+
+.terminal-start button:hover {
+  background: color-mix(in srgb, var(--accent) 88%, var(--text-strong));
 }
 
 .terminal-mobile-keys,

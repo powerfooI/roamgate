@@ -1,32 +1,33 @@
 :root {
   color-scheme: dark;
-  --bg: #1a1b26;
-  --topbar: #202331;
-  --panel: #202331;
-  --panel-2: #24283b;
-  --input-bg: #11141b;
+  --bg: #121518;
+  --topbar: #15191d;
+  --panel: #191e23;
+  --panel-2: #242b31;
+  --input-bg: #101418;
   --terminal-bg: #0b0d12;
   --terminal-fg: #c9cdd6;
-  --border: #2f3549;
-  --border-soft: rgba(255, 255, 255, 0.07);
-  --text: #d5dcff;
-  --text-strong: #ffffff;
+  --border: #30373e;
+  --border-soft: rgb(220 236 250 / 8%);
+  --text: #ced5dc;
+  --text-strong: #f4f7fa;
   --text-code: #d6d9e2;
-  --muted: #737aa2;
-  --accent: #7aa2f7;
-  --accent-2: #3d7dff;
-  --accent-soft: rgba(122, 162, 247, 0.18);
-  --accent-hover: rgba(122, 162, 247, 0.28);
-  --accent-active: rgba(122, 162, 247, 0.45);
+  --muted: #95a1ad;
+  --accent: #74e2c4;
+  --accent-contrast: #0b1514;
+  --accent-2: #27b795;
+  --accent-soft: rgb(85 221 181 / 12%);
+  --accent-hover: rgb(85 221 181 / 20%);
+  --accent-active: rgb(85 221 181 / 32%);
   /* Words written and read in the review (comments, their editor): the
      classic review's sans, never the diff's code font around them. */
   --sans-font:
     -apple-system, BlinkMacSystemFont, "Inter", system-ui, sans-serif;
   --shell-bg: var(--bg);
-  --shell-panel: var(--panel);
+  --shell-panel: var(--topbar);
   --shell-topbar: var(--topbar);
   --shell-border: var(--border);
-  --shell-topbar-mark: transparent;
+
   --topbar-control-bg: color-mix(in srgb, var(--panel) 84%, transparent);
   --topbar-control-border: var(--border);
   --topbar-control-text: color-mix(in srgb, var(--muted) 82%, var(--text));
@@ -60,10 +61,10 @@
   /* Shell lines (`!` in an agent's chat), pink as Claude Code's bash mode. */
   --bash-mode: #f471b5;
   --diff-bg: #0b0d12;
-  --diff-line-bg: #0f1219;
+  --diff-line-bg: #101418;
   --diff-text: #d6d9e2;
-  --diff-hunk-bg: #1b2940;
-  --diff-hunk-text: #8fb7ff;
+  --diff-hunk-bg: #1a292d;
+  --diff-hunk-text: #99cecd;
   --diff-add-bg: rgba(46, 160, 67, 0.24);
   --diff-add-inline-bg: rgba(84, 209, 122, 0.46);
   --diff-add-inline-text: #e6ffef;
@@ -81,7 +82,7 @@
   --syntax-operator: #89ddff;
   --syntax-punctuation: #a9b1d6;
   --syntax-meta: #7f849c;
-  --shadow-lg: 0 18px 44px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 12px 36px rgb(0 0 0 / 32%), 0 3px 8px rgb(0 0 0 / 18%);
   --shadow-modal: 0 18px 48px rgba(0, 0, 0, 0.5);
   --shadow-tooltip: 0 10px 28px rgba(0, 0, 0, 0.38);
   --modal-backdrop: rgba(0, 0, 0, 0.56);
@@ -136,8 +137,7 @@
   --modal-backdrop: rgba(0, 0, 0, 0.7);
 }
 
-/* With the default accent, black stays free of blue too: highlights and
-   selections are light grey. */
+/* With the default accent, highlights on black are light grey. */
 :root[data-theme="dark"][data-black][data-accent="neutral"] {
   --accent: #d4d4d4;
   --accent-2: #a3a3a3;
@@ -149,24 +149,25 @@
 
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg: #e1e2e7;
-  --topbar: #d8d9e0;
-  --panel: #d8d9e0;
-  --panel-2: #c4c8da;
-  --input-bg: #f6f7f9;
+  --bg: #f1f3f5;
+  --topbar: #f6f8f9;
+  --panel: #ffffff;
+  --panel-2: #e9edef;
+  --input-bg: #f6f8f9;
   --terminal-bg: #f6f7f9;
   --terminal-fg: #2b3245;
-  --border: #b6bbd1;
-  --border-soft: rgba(31, 47, 102, 0.12);
-  --text: #1f2f66;
-  --text-strong: #101936;
+  --border: #d8dee3;
+  --border-soft: rgb(29 41 55 / 9%);
+  --text: #303942;
+  --text-strong: #11181d;
   --text-code: #26345f;
-  --muted: #68709a;
-  --accent: #2e7de9;
-  --accent-2: #1f5fd6;
-  --accent-soft: rgba(46, 125, 233, 0.14);
-  --accent-hover: rgba(46, 125, 233, 0.2);
-  --accent-active: rgba(46, 125, 233, 0.3);
+  --muted: #616e7b;
+  --accent: #086d59;
+  --accent-contrast: #fff;
+  --accent-2: #107c66;
+  --accent-soft: rgb(15 151 115 / 10%);
+  --accent-hover: rgb(15 151 115 / 17%);
+  --accent-active: rgb(15 151 115 / 26%);
   --green: #248b4c;
   --red: #d03b3b;
   --yellow: #a36f00;
@@ -210,6 +211,23 @@
   --modal-backdrop: rgba(31, 47, 102, 0.28);
 }
 
+/* Keep Blue available as an explicit choice. */
+:root[data-accent="blue"] {
+  --accent: #7aa2f7;
+  --accent-2: #3d7dff;
+  --accent-soft: rgb(122 162 247 / 18%);
+  --accent-hover: rgb(122 162 247 / 28%);
+  --accent-active: rgb(122 162 247 / 45%);
+}
+
+:root[data-theme="light"][data-accent="blue"] {
+  --accent: #1f63bf;
+  --accent-2: #1f5fd6;
+  --accent-soft: rgb(46 125 233 / 14%);
+  --accent-hover: rgb(46 125 233 / 20%);
+  --accent-active: rgb(46 125 233 / 30%);
+}
+
 :root[data-accent="teal"] {
   --accent: #2dd4bf;
   --accent-2: #14b8a6;
@@ -220,10 +238,10 @@
 
 :root[data-accent]:not([data-accent="neutral"]) {
   --shell-bg: color-mix(in srgb, var(--bg) 94%, var(--accent));
-  --shell-panel: color-mix(in srgb, var(--panel) 89%, var(--accent));
-  --shell-topbar: color-mix(in srgb, var(--topbar) 78%, var(--accent));
-  --shell-border: color-mix(in srgb, var(--border) 76%, var(--accent));
-  --shell-topbar-mark: color-mix(in srgb, var(--accent) 86%, transparent);
+  --shell-panel: color-mix(in srgb, var(--topbar) 96%, var(--accent));
+  --shell-topbar: color-mix(in srgb, var(--topbar) 96%, var(--accent));
+  --shell-border: color-mix(in srgb, var(--border) 92%, var(--accent));
+
   --topbar-control-bg: color-mix(in srgb, var(--panel-2) 82%, var(--accent));
   --topbar-control-border: color-mix(in srgb, var(--border) 64%, var(--accent));
   --topbar-control-text: color-mix(in srgb, var(--text) 82%, var(--accent));
@@ -352,7 +370,7 @@
   --viewer-header-bg: color-mix(in srgb, var(--panel) 87%, var(--accent));
   --viewer-content-bg: color-mix(in srgb, var(--input-bg) 96%, var(--accent));
   --viewer-code-bg: color-mix(in srgb, var(--input-bg) 98%, var(--accent));
-  --viewer-border: color-mix(in srgb, var(--border) 76%, var(--accent));
+  --viewer-border: color-mix(in srgb, var(--border) 92%, var(--accent));
   --diff-bg: color-mix(in srgb, var(--input-bg) 98%, var(--accent));
   --diff-line-bg: color-mix(in srgb, var(--input-bg) 95%, var(--accent));
   --diff-hunk-bg: color-mix(

@@ -6,6 +6,13 @@ A Web/PWA client for a running [Herdr](https://herdr.dev) server.
 
 ## Workspace, Tab, and Pane Navigation
 
+- On desktop, select the current workspace in the top bar to search across
+  workspaces and panes. The command menu searches actions and files, with
+  matches in command names ahead of matches in descriptions. Activity, Zen
+  mode, shortcuts and Preferences sit below the workspace list.
+- Click **Views** at the top of the desktop sidebar to collapse or expand
+  the shortcuts. The current view stays open and its name remains visible.
+  The browser remembers this setting across workspaces and reloads.
 - Create, rename, pin, reorder, switch, and close workspaces and tabs. Linked Git
   worktrees group under their repository. Pinned tabs lead the tab strip and
   cannot be closed from Roamgate. Drag-to-reorder needs Herdr 0.7.2+.
@@ -26,7 +33,8 @@ A Web/PWA client for a running [Herdr](https://herdr.dev) server.
 - New workspace paths accept absolute paths or `~/` and suggest subdirectories
   as you type. Leave the field blank to use Herdr's default directory.
 - Split, resize, focus, swap (drag the handle at a pane's top center), zoom, and
-  close panes.
+  close panes. On desktop, use the controls below the terminal to split it
+  or click the folder name to copy the working directory.
 - Drag a pane's handle onto another tab to move the pane there, or onto **+**
   to give it a tab of its own. Hold it over a tab to open that tab, then drop
   it on a pane's edge to place it on that side. Running programs keep going.
@@ -164,7 +172,9 @@ Herdr 0.9.1+ resolves URLs that wrap across lines. See
 ## Workspace Inspector
 
 Open **Files**, **Changes**, **Commits**, **Agent History**, **Work** or
-**Reviews** from the Inspector button, shortcuts, or workspace/agent menus.
+**Reviews** from the desktop sidebar, Inspector button, shortcuts, or
+workspace and agent menus. Select **Terminal** or **Chat** in the sidebar
+to return to the current tab, even after switching tabs with the inspector open.
 
 - The header is the inspector's only row of chrome: the checkout, the six
   view tabs (each an icon with a tooltip naming it and its shortcut; below
@@ -2778,6 +2788,10 @@ browser Back returns to your session.
 
 ## Mobile and PWA
 
+- Above a session, tap **Files**, **Changes**, **Commits**, **Work** or
+  **Reviews** to open that view. The row hides in Zen mode, with the
+  keyboard open and on short screens. The **More** menu groups views
+  and tools in two columns.
 - **Preferences > Layout** selects Automatic, Mobile, or Desktop
   (`?layout=mobile|desktop|auto` overrides it).
 - Agent panes have a **Chat** button immediately to the right of **Direct**

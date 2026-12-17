@@ -8,6 +8,18 @@ import {
 const defaults = parseLayoutPreferences(null);
 
 describe("layout preferences", () => {
+  test("desktop views start expanded and only collapse for an explicit boolean", () => {
+    expect(defaults.desktopViewsCollapsed).toBe(false);
+    expect(
+      parseLayoutPreferences('{"desktopViewsCollapsed":true}')
+        .desktopViewsCollapsed,
+    ).toBe(true);
+    expect(
+      parseLayoutPreferences('{"desktopViewsCollapsed":"false"}')
+        .desktopViewsCollapsed,
+    ).toBe(false);
+  });
+
   test("keeps independent sidebar orders and tolerates invalid storage", () => {
     for (const raw of [
       null,

@@ -1344,7 +1344,14 @@ export function ConnectionSwitcher() {
               type="button"
               className={`connection-switcher-trigger ${open ? "is-active" : ""} ${browserWarning ? "has-browser-warning" : ""}`}
               aria-label={`${active.label}, ${connectionTypeLabel(active)}, ${connectionLifecycleLabel(active.state)}${browserWarning ? `, ${browserWarning}` : ""}`}
-              title={browserWarning ?? undefined}
+              title={
+                browserWarning ??
+                [
+                  active.label,
+                  connectionTypeLabel(active),
+                  connectionLifecycleLabel(active.state),
+                ].join(" / ")
+              }
               aria-haspopup="menu"
               aria-expanded={open}
               onKeyDown={(event) => {

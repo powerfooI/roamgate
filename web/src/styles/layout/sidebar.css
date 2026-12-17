@@ -7,6 +7,8 @@
   min-height: 0;
   min-width: 0;
   display: flex;
+  flex-direction: column;
+  container: sidebar / size;
   overflow: hidden;
 }
 
@@ -18,14 +20,72 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 0;
   overflow: hidden;
+}
+
+.sidebar-content > .panel {
+  padding: 14px 10px 8px;
+  border: none;
+  border-radius: 0;
+}
+
+.sidebar-content > .panel + .panel {
+  border-top: 1px solid var(--shell-border);
+}
+
+.sidebar .panel-head {
+  padding: 0 5px 0 10px;
+  margin-bottom: 9px;
+}
+
+.sidebar .panel-head h2 {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.8px;
+}
+
+.sidebar .panel-actions {
+  gap: 1px;
+}
+
+.sidebar-footer {
+  display: flex;
+  align-items: center;
+  margin: 0 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--shell-border);
+}
+
+.sidebar-footer button {
+  justify-content: center;
+  padding-inline: 9px;
+}
+
+.sidebar-footer button:first-child {
+  margin-right: auto;
+}
+
+@container sidebar (width < 214px) {
+  .sidebar-footer {
+    justify-content: space-around;
+    margin-inline: 4px;
+  }
+  .sidebar-footer button:first-child {
+    margin-right: 0;
+    gap: 0;
+    font-size: 0;
+  }
+  .sidebar .panel-head {
+    padding: 0;
+  }
 }
 
 /* Keep mobile styling in sync with the saved layout and URL override. */
 :where(html[data-layout="mobile"]) {
   .sidebar {
     display: block;
+    container-type: normal;
     padding: 0;
     overflow: visible;
   }

@@ -83,7 +83,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 30px;
+  min-height: 34px;
   width: 100%;
   padding: 5px 12px;
   background: transparent;
@@ -189,7 +189,7 @@
 }
 
 .configuration-nav button[aria-current] {
-  color: var(--text-strong);
+  color: var(--accent);
   font-weight: 600;
   background: var(--accent-soft);
 }

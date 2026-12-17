@@ -29,6 +29,75 @@ if (
   const { openWork } = await import("./workOpen");
   const { pendingBoardOpen } = await import("./mrReviewsOpen");
 
+  test("collapsing Views keeps the inspector open and the workspace list available", async () => {
+    const app = await mountAppWithReviews({ reviews: [] });
+    try {
+      const toggle = app.container.querySelector<HTMLButtonElement>(
+        ".workspace-views-toggle",
+      )!;
+      const list = document.getElementById(
+        toggle.getAttribute("aria-controls")!,
+      )!;
+      expect(toggle.getAttribute("aria-expanded")).toBe("true");
+      await app.click(
+        list.querySelector<HTMLButtonElement>("button[title^='Files']")!,
+      );
+      await app.click(toggle);
+      expect(list.hidden).toBe(true);
+      expect(toggle.getAttribute("aria-expanded")).toBe("false");
+      expect(toggle.textContent).toContain("Files");
+      expect(app.inspector()).toMatchObject({ open: true, view: "files" });
+      expect(app.container.querySelector(".sidebar-hidden")).toBeNull();
+      await app.click(toggle);
+      expect(list.hidden).toBe(false);
+      expect(list.querySelector("[aria-current]")?.textContent).toContain(
+        "Files",
+      );
+    } finally {
+      await app.unmount();
+    }
+  });
+
+  test("workspace navigation switches the dock and returns to the current session without reselecting the original tab", async () => {
+    const app = await mountAppWithReviews({ reviews: [] });
+    const { store } = await import("./store");
+    const focusTab = spyOn(store, "focusTab").mockResolvedValue(undefined);
+    try {
+      const view = (label: string) =>
+        [
+          ...app.container.querySelectorAll<HTMLButtonElement>(
+            ".workspace-view-list button",
+          ),
+        ].find(
+          (button) => button.querySelector("span")?.textContent === label,
+        )!;
+      const session = app.container.querySelector<HTMLButtonElement>(
+        ".workspace-view-list button",
+      )!;
+      expect(session.getAttribute("aria-current")).toBe("page");
+      for (const label of ["Files", "Changes", "Commits", "Work", "Reviews"]) {
+        await app.click(view(label));
+        expect(app.inspector()).toMatchObject({
+          open: true,
+          view: label.toLowerCase(),
+          scope: { workspaceId: "w1" },
+        });
+        expect(view(label).getAttribute("aria-current")).toBe("page");
+        expect(session.hasAttribute("aria-current")).toBe(false);
+      }
+      await app.click(session);
+      expect(app.inspector()?.open).toBe(false);
+      expect(session.getAttribute("aria-current")).toBe("page");
+      expect(focusTab).not.toHaveBeenCalled();
+      await app.click(view("Files"));
+      await app.click(view("Files"));
+      expect(app.inspector()?.open).toBe(false);
+    } finally {
+      focusTab.mockRestore();
+      await app.unmount();
+    }
+  });
+
   test("Alt+W and Alt+M open the inspector on Work and Reviews, switch between them and close it; an item link opens Work on it", async () => {
     const app = await mountAppWithReviews({ reviews: [] });
     try {

@@ -1,14 +1,8 @@
+import { VIEW_TABS } from "./workspaceViews";
 import {
   ChevronDown,
-  ClipboardList,
   Ellipsis,
-  FileDiff,
-  FolderTree,
   GitFork,
-  GitGraph,
-  GitPullRequest,
-  History,
-  type LucideIcon,
   Maximize2,
   Minimize2,
   X,
@@ -191,26 +185,6 @@ const VIEW_NOTES: Record<InspectorView, string> = {
   history: "the agent's history",
   work: "the Work board: your work items by state",
   reviews: "the reviews inbox: merge and pull requests",
-};
-/** The tab strip: each view's name, icon and the shortcut that opens it. */
-const VIEW_TABS: Record<
-  InspectorView,
-  {
-    label: string;
-    icon: LucideIcon;
-    shortcut?: Parameters<typeof shortcutTitle>[1];
-  }
-> = {
-  files: { label: "Files", icon: FolderTree, shortcut: "files.toggle" },
-  changes: { label: "Changes", icon: FileDiff, shortcut: "diff.toggle" },
-  commits: { label: "Commits", icon: GitGraph },
-  history: { label: "History", icon: History },
-  work: { label: "Work", icon: ClipboardList, shortcut: "work.board" },
-  reviews: {
-    label: "Reviews",
-    icon: GitPullRequest,
-    shortcut: "reviews.inbox",
-  },
 };
 const FILES_TREE_HIDDEN_KEY = "inspectorFilesTreeHidden";
 /** How long Changes waits, at most, for a review being opened. */

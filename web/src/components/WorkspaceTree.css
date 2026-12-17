@@ -77,8 +77,8 @@
 }
 
 .tree-row.is-focused {
-  background: var(--accent-soft);
-  box-shadow: inset 3px 0 0 var(--accent);
+  color: var(--text-strong);
+  background: var(--panel-2);
 }
 
 .tree-row.is-focused.has-active-agent {
@@ -124,7 +124,7 @@
 
 .tree-row.is-focused .ws-label {
   color: var(--text-strong);
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .workspace-group-toggle {
@@ -187,7 +187,7 @@
   line-height: 16px;
 }
 
-@container workspace-tree (min-width: 280px) {
+@container workspace-tree (min-width: 220px) {
   .ws-sub {
     display: flex;
   }
@@ -197,8 +197,7 @@
     align-items: flex-start;
   }
 
-  .workspace-row.has-sub-line > .workspace-group-toggle,
-  .workspace-row.has-sub-line > .twisty {
+  .workspace-row.has-sub-line > .workspace-group-toggle {
     height: 18px;
   }
 
@@ -415,6 +414,71 @@
   flex: 0 0 16px;
   display: inline-block;
   color: var(--muted);
+}
+
+.workspace-create {
+  width: 100%;
+  min-height: 40px;
+  color: var(--accent);
+  border-style: dashed;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: var(--accent-soft);
+}
+
+.workspace-row {
+  gap: 10px;
+  min-height: 40px;
+  padding-block: 6px;
+  margin-bottom: 2px;
+  font-size: 13px;
+}
+
+.workspace-row .ws-label {
+  font-weight: 500;
+}
+
+.workspace-row .ws-sub {
+  font-size: 11px;
+  margin-top: 2px;
+}
+
+.workspace-initial {
+  --identity: var(--accent);
+  display: grid;
+  place-items: center;
+  flex: 0 0 24px;
+  overflow: hidden;
+  align-self: center;
+  height: 24px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--identity);
+  background: color-mix(in srgb, var(--identity) 14%, var(--panel));
+}
+
+.workspace-initial[data-color="0"] {
+  --identity: var(--blue);
+}
+.workspace-initial[data-color="2"] {
+  --identity: var(--syntax-keyword);
+}
+.workspace-initial[data-color="3"] {
+  --identity: var(--yellow);
+}
+.workspace-initial[data-color="4"] {
+  --identity: var(--background-work);
+}
+.workspace-initial[data-color="5"] {
+  --identity: var(--bash-mode);
+}
+
+:where(html[data-layout="mobile"]) .workspace-row {
+  min-height: max(48px, calc(44px / var(--ui-scale, 1)));
+  font-size: 15px;
 }
 
 /* Numbered tab chips replace the plain tab count. The chip row takes the

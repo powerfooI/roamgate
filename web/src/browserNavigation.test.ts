@@ -785,6 +785,19 @@ describe("store browser-local navigation", () => {
     });
   });
 
+  test("a connected server with no workspaces offers creation", async () => {
+    await withBrowserStore(async (_calls, topology) => {
+      topology.workspaces = [];
+      topology.tabs = [];
+      topology.panes = [];
+      await store.refresh();
+      const empty = renderTerminalSnapshot();
+      expect(empty).toContain("New workspace");
+      expect(empty).not.toContain("Choose workspace");
+      expect(empty).not.toContain("Loading terminal");
+    });
+  });
+
   test("a workspace with no panes keeps the empty prompt", async () => {
     await withBrowserStore(async (_calls, topology) => {
       topology.panes = topology.panes.filter(
@@ -793,6 +806,7 @@ describe("store browser-local navigation", () => {
       await store.focusWorkspace("b");
       const empty = renderTerminalSnapshot();
       expect(empty).toContain("Select a workspace");
+      expect(empty).toContain("Choose workspace");
       expect(empty).not.toContain("Loading terminal");
     });
   });

@@ -120,7 +120,7 @@ export function AppearanceSettings(props: AppearanceSettingsProps) {
         </span>
         <div className="config-item-copy">
           <strong>Black background</strong>
-          <span>Pure black instead of blue-grey in the dark theme</span>
+          <span>Use pure black surfaces in the dark theme</span>
         </div>
         <button
           type="button"
