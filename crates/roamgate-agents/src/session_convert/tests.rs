@@ -455,3 +455,22 @@ fn past_the_most_a_session_may_weigh_the_left_out_turns_read_whole_in_markdown()
     assert!(markdown.contains("BIG-END"));
     assert!(markdown.contains("### Tool call Bash (call_0)"));
 }
+
+#[test]
+fn oversized_single_turn_does_not_bypass_the_native_session_limit() {
+    let transcript: Transcript = serde_json::from_value(json!({
+        "turns": [{"role": "user", "text": "x".repeat(4096)}]
+    }))
+    .unwrap();
+    let ctx = WriteContext {
+        session_id: "11111111-2222-4333-8444-555555555555".into(),
+        cwd: "/work".into(),
+        now_ms: 1_765_000_000_000,
+        model: None,
+    };
+    assert!(
+        convert_within("claude", transcript, &ctx, 2048)
+            .unwrap()
+            .is_err()
+    );
+}
