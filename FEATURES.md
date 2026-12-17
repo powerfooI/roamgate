@@ -1678,6 +1678,26 @@ typescript-language-server, pyright (or basedpyright, pylsp) and gopls.
 - A file opened from a review of a commit, a branch or the staged changes
   says "definitions from the working tree": the server knows the checkout's
   files as they are on disk.
+- The [review](#review)'s diff has them too, on the new side's lines and
+  the unchanged ones: Ctrl/Cmd-click, `F12`, `gd` (`gD`, `gy`, `gi`) or
+  `:def` go to the definition, in the review when it shows that line (at
+  its hunk), else in the Files viewer; `Shift+F12` or `:refs` list the
+  references beside the diff, each opening its place the same way; a name
+  pointed at, `Alt+H` or `:hover` shows its hover; `:symbol NAME` searches
+  the project's symbols; `Ctrl+O` / `Ctrl+I` (`:back`, `:forward`) step
+  back and forward through the jumps. The review keeps its own `gr`
+  (reload) and `K` (10 lines up), so references are `Shift+F12` and the
+  hover `Alt+H` there, and there is no split to open a definition beside.
+  The server's state shows in the header of the cursor's file. It works on
+  the checkout whose files the diff's new side is: the working tree for
+  the working and staged changes, the repository the diff is of (another
+  repository of the workspace, a merge request's review worktree), at its
+  HEAD for a commit, a branch or a merge request. When the shown version is
+  not that checkout's (the staged version of a file with unstaged changes
+  too, a commit or head other than the one checked out, the last step) it
+  says "definitions from the working tree". A line the server's file has
+  another text at, or a removed line whose text is not at its place, is not
+  known to the server: the review says so rather than guess.
 
 ## Workspace threads
 
@@ -1826,7 +1846,11 @@ again, and comments follow their code or show as outdated.
   doing and for how long, until it answers there.
 - `gf` (or a file's **Open**) opens the file at the cursor line in the
   Files preview, as the checkout has it now; Option+R comes back to the
-  review. The preview moves with Vim keys too (`j`/`k`, `gg`/`G`, `/`,
+  review.
+- A source file's [language server](#language-servers) answers on the
+  diff's lines: Ctrl/Cmd-click or `gd` goes to a definition, `Shift+F12`
+  lists the references, pointing at a name shows its hover, `:symbol`
+  searches, `Ctrl+O` comes back. The preview moves with Vim keys too (`j`/`k`, `gg`/`G`, `/`,
   Ctrl-d/u...) unless `:vim` turned them off, and `:files` (or its button
   beside refresh) hides the file tree next to it, until shown again.
 - Vim-style keys throughout: counts, `gg`/`G`, Ctrl-d/u/f/b, `{`/`}` hunks, `]`/`[`
@@ -2027,6 +2051,10 @@ A source file's [language server](#language-servers):
 | `:refs` (`:references`)    | lists the references to the name at the cursor (`Shift+F12`) |
 | `:symbol` (`:sym`, `NAME`) | searches the project's symbols                               |
 | `:hover`                   | the hover of the name at the cursor (`K`, `Alt+H`)           |
+
+In a review's diff the same commands answer on the cursor's line (no
+`:vdef`: no split), with `:back` and `:forward` (`Ctrl+O`, `Ctrl+I`)
+through its jumps.
 
 The Files tree, its toolbar's:
 

@@ -598,6 +598,13 @@ export type ChangesDiffOptions = {
   ) => boolean;
   /** Called on each commit React renders of the diff (a Profiler's). */
   onRender?: () => void;
+  /** The connection's calls (default: none answered). */
+  call?: import("../api").ConnectionClient["call"];
+  /** The review's Open (Files), at a line. */
+  onOpenFile?: (
+    entry: GitDiffEntry,
+    at?: import("./DiffContentView").OpenFileAt,
+  ) => void;
 };
 
 export interface ChangesDiff {
@@ -724,7 +731,7 @@ export async function mountChangesDiff(
   roamgateLocalStorage.removeItem("reviewPlace");
   const connectionId = initial.connectionId ?? `changes-diff-${mounted}`;
   const { fakeConnection, spyStoreConnection } = await import("../testDom");
-  const client = fakeConnection(connectionId);
+  const client = fakeConnection(connectionId, initial.call);
   const spy = spyStoreConnection(store, connectionId);
   let options = initial;
   const fileOf = (each: GitDiffEntry): GitDiffFile => ({
@@ -813,6 +820,7 @@ export async function mountChangesDiff(
               ...(options.onGitAction
                 ? { onGitAction: options.onGitAction }
                 : {}),
+              ...(options.onOpenFile ? { onOpenFile: options.onOpenFile } : {}),
             }),
           ),
         ),

@@ -100,10 +100,31 @@ export function fileViewerShortcutRows(
  * The viewer's Vim-style keys (its source with Vim keys on, its rendered
  * view): they follow Vim, so they are listed, not rebound.
  */
+/** The language server's definition keys, the viewer's and the review's. */
+const LSP_DEFINITION_KEYS: ShortcutRow = [
+  "gd",
+  "go to the definition (gD declaration, gy type, gi implementation)",
+];
+
+/**
+ * The review's language server keys beside the viewer's rebindable ones:
+ * its gd, gD, gy, gi; its gr reloads and its K moves up (Shift+F12 lists
+ * the references, Alt+H shows the hover), and Ctrl/Cmd-click or a pointer
+ * resting on a name work as in the viewer.
+ */
+export const LSP_REVIEW_VIM_KEYS: readonly ShortcutRow[] = [
+  LSP_DEFINITION_KEYS,
+  [
+    "Ctrl/Cmd-click",
+    "the definition of the name clicked; a name pointed at shows its type and docs",
+    false,
+  ],
+];
+
 export const FILE_VIEWER_VIM_KEYS: readonly ShortcutRow[] = [
   [":", "command line: every command, filtered as you type", false],
   ["?", "this list (:help WORD opens it filtered, :map to change keys)", false],
-  ["gd", "go to the definition (gD declaration, gy type, gi implementation)"],
+  LSP_DEFINITION_KEYS,
   ["gr", "list the references"],
   ["K", "the type and docs of the name at the cursor"],
   ["Ctrl-o", "back to where you jumped from", false],

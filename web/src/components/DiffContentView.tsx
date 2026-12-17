@@ -235,6 +235,7 @@ import {
 } from "./useDiffCursor";
 import { notAReviewCommand, reviewCommands } from "../reviewCommands";
 import { CHANGES_REVIEW_KEYS } from "../reviewShortcuts";
+import { useReviewLsp } from "./useReviewLsp";
 import { readReviewPlace, writeReviewPlace } from "../reviewPlace";
 import { SPLIT_MIN_WIDTH } from "../reviewPrefs";
 import { setWideDiffs, useWideDiffs } from "../wideDiffs";
@@ -977,6 +978,8 @@ type DiffFileSectionProps = {
   /** Lines were opened around its changes: `onCloseContext` closes them. */
   contextOpened?: boolean;
   onCloseContext?: (key: string) => void;
+  /** The language server's state, on the cursor's file (useReviewLsp). */
+  lspChip?: ReactNode;
 };
 
 const DiffFileSection = memo(function DiffFileSection({
@@ -1010,6 +1013,7 @@ const DiffFileSection = memo(function DiffFileSection({
   onToggleReviewed,
   contextOpened = false,
   onCloseContext,
+  lspChip,
 }: DiffFileSectionProps) {
   /**
    * A commit's message is words, not a change: drawn once, one column,
@@ -1195,6 +1199,7 @@ const DiffFileSection = memo(function DiffFileSection({
               </span>
             ) : null}
           </button>
+          {lspChip}
           {reviewedFolded ? (
             <button
               type="button"
@@ -1430,7 +1435,8 @@ function areDiffFileSectionPropsEqual(
     previous.fileReviewed === next.fileReviewed &&
     previous.onToggleReviewed === next.onToggleReviewed &&
     previous.contextOpened === next.contextOpened &&
-    previous.onCloseContext === next.onCloseContext
+    previous.onCloseContext === next.onCloseContext &&
+    previous.lspChip === next.lspChip
   );
 }
 
@@ -1495,6 +1501,7 @@ function DiffContentViewInner({
   viewCommands,
   viewCommit,
   viewSingleCommit = false,
+  viewHead,
   onSearchElsewhere,
   readViewFile,
   forge: forgeView,
@@ -2981,6 +2988,11 @@ function DiffContentViewInner({
   const foldedRowsRef = useRef<ReadonlySet<number>>(new Set());
   // Unfolds what hides a row (a search's hit): set with the folds, below.
   const revealRowRef = useRef<(row: number) => void>(() => {});
+  // The language server's keys, set once its hook is (useReviewLsp, below).
+  const lspKeys = useRef<{
+    key: (key: string) => boolean;
+    shortcut: (event: KeyboardEvent) => boolean;
+  }>({ key: () => false, shortcut: () => false });
   const cursor = useDiffCursor({
     enabled: reviewCursor && !embedded,
     sections: cursorSections,
@@ -3015,11 +3027,46 @@ function DiffContentViewInner({
           threadMove: (direction: 1 | -1, count: number) =>
             reviewHandlers.current.move(direction, count),
           onMarkFile: () => reviewHandlers.current.markFile(),
+          lspKey: (key: string) => lspKeys.current.key(key),
+          onShortcut: (event: KeyboardEvent) => lspKeys.current.shortcut(event),
         }
       : {}),
   });
   const cursorHandle = useRef<DiffCursor>(cursor);
   cursorHandle.current = cursor;
+  // The language server on the review's lines: the Files viewer's, in the
+  // repository the diff is of (useReviewLsp).
+  const lspFileOf = useCallback(
+    (key: string): GitDiffFile | undefined => filesByKey[key],
+    [filesByKey],
+  );
+  const lspNotify = useCallback(
+    (message: string) =>
+      store.notify({ kind: "info", message, autoDismissMs: 3000 }),
+    [],
+  );
+  const reviewLsp = useReviewLsp({
+    enabled: reviewEditor && cursor.active,
+    client: connectionClient,
+    cursor,
+    fileOf: lspFileOf,
+    entries: visibleEntries,
+    shown: viewHead ?? forgeView?.headSha ?? null,
+    sectionRef,
+    openInFiles: (location) =>
+      openFileRef.current?.(
+        {
+          path: location.path,
+          kind: "unstaged",
+          status: "M",
+          additions: 0,
+          deletions: 0,
+        },
+        { line: location.line + 1 },
+      ),
+    notify: lspNotify,
+  });
+  lspKeys.current = { key: reviewLsp.lspKey, shortcut: reviewLsp.onShortcut };
   // The review's place: the cursor's file and line, and how far down the
   // view it stood, kept in the browser per review and back after a reload
   // or when the review shows again. Read once the review's rows are drawn,
@@ -6058,6 +6105,9 @@ function DiffContentViewInner({
                         : {}),
                       contextOpened: contextOpenedKeys.has(section.key),
                       onCloseContext,
+                      ...(reviewLsp.chipKey === section.key && reviewLsp.chip
+                        ? { lspChip: reviewLsp.chip }
+                        : {}),
                     }
                   : {}),
               }
@@ -6208,6 +6258,8 @@ function DiffContentViewInner({
       : []),
     // The review's own words.
     ...(reviewEditor ? changesReviewCommands : []),
+    // The language server's (`:def`, `:refs`, `:symbol`, `:hover`...).
+    ...reviewLsp.commands,
     ...(!reviewEditor && listedThreads.length
       ? [
           {
@@ -6232,7 +6284,9 @@ function DiffContentViewInner({
             ? {
                 shortcuts: {
                   title: "Review shortcuts",
-                  rows: CHANGES_REVIEW_KEYS,
+                  rows: reviewLsp.shortcutRows.length
+                    ? [...CHANGES_REVIEW_KEYS, ...reviewLsp.shortcutRows]
+                    : CHANGES_REVIEW_KEYS,
                 },
                 unknown: notAReviewCommand,
               }
@@ -6810,6 +6864,8 @@ function DiffContentViewInner({
             : {})}
         />
       ) : null}
+      {reviewLsp.panel}
+      {reviewLsp.hoverCard}
       {cursor.status ? (
         <div className="diff-cursor-status" aria-live="polite">
           {cursor.status}
@@ -6858,6 +6914,8 @@ type ViewProps = {
   viewCommit?: string | null;
   /** One commit: it is all the changes, its comments show on it too. */
   viewSingleCommit?: boolean;
+  /** The commit the view's new side is (its head), when known. */
+  viewHead?: string | null;
   /** A path found in no file of the view: another view's file, shown. */
   onSearchElsewhere?: (pattern: string) => Promise<string | null>;
   /** A file as the view shows it, for the lines revealed around a hunk. */
@@ -7409,6 +7467,7 @@ export function DiffContentView({
             viewSingleCommit: views.commits.length === 1 && !views.history,
           }
         : {})}
+      {...(views.active && views.headSha ? { viewHead: views.headSha } : {})}
       {...(views.active
         ? { readViewFile: views.readFile }
         : reviewScope.kind === "step" && workspaceId && root

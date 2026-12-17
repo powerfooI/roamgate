@@ -98,6 +98,7 @@ if (
     ":overall",
     ":vim",
     ":all",
+    "gd",
   ];
 
   test("the review's app shortcuts FEATURES.md names are the default bindings; its shortcut table has their rows", () => {
