@@ -637,8 +637,8 @@ pub type Saved = Map<String, Value>;
 mod tests {
     use super::*;
     use serde_json::json;
-    use std::sync::atomic::{AtomicI64, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicI64, Ordering};
 
     struct Fixture {
         _dir: tempfile::TempDir,
@@ -1006,9 +1006,11 @@ mod tests {
         );
         at.store(2000, Ordering::SeqCst);
         store.mark("local", "w1:p1", "term-w1:p1", None, None);
-        assert!(first(&store.annotate("local", &list, None))
-            .get("attention_note")
-            .is_none());
+        assert!(
+            first(&store.annotate("local", &list, None))
+                .get("attention_note")
+                .is_none()
+        );
         at.store(3000, Ordering::SeqCst);
         store.note("local", "w1:p1", "Pipeline failed", None);
         assert_eq!(
@@ -1030,9 +1032,11 @@ mod tests {
         };
         store.mark("local", "w1:p1", "term-w1:p1", Some(4.0), None);
         store.quiet_turn("local", "w1:p1", "term-w1:p1", 4.0, "idle");
-        assert!(done(&mut store, "working", 5, "w1:p1")
-            .get("seen_done")
-            .is_none());
+        assert!(
+            done(&mut store, "working", 5, "w1:p1")
+                .get("seen_done")
+                .is_none()
+        );
         assert_eq!(
             done(&mut store, "idle", 6, "w1:p1")["seen_done"],
             json!(false)
