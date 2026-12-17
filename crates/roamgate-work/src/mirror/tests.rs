@@ -363,6 +363,54 @@ async fn done_items_kept_for_reference_become_closed_issues() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn retries_a_reference_close_without_creating_a_second_issue() {
+    let close_attempts = Mutex::new(0);
+    let gh = FakeGh::new(move |args, _| match (args[4].as_str(), args[5].as_str()) {
+        ("GET", "repos/owner/project") => repo_answer(true),
+        ("GET", _) => ok(json!([])),
+        ("POST", "repos/owner/project/labels") => ok(json!({})),
+        ("POST", "repos/owner/project/issues") => ok(json!({"number": 12})),
+        ("PATCH", "repos/owner/project/issues/12") => {
+            let mut attempts = close_attempts.lock().unwrap();
+            *attempts += 1;
+            if *attempts == 1 {
+                failed("gh: Bad Gateway (HTTP 502)")
+            } else {
+                ok(json!({}))
+            }
+        }
+        _ => failed("gh: unexpected request"),
+    });
+    let kit = kit(gh, Duration::from_secs(60));
+    let project = project(&kit, "gst2").await;
+    let item = add(
+        &kit,
+        "gst2",
+        "RFC",
+        json!({"tags": ["reference"], "state": "done"}),
+    )
+    .await;
+    turn_on(&kit, "gst2");
+    assert!(kit.mirror.sync(&project).await.is_err());
+    let open = kit.mirror.get("gst2").unwrap();
+    assert_eq!(open.issues[&item.id].number, 12);
+    assert!(!open.issues[&item.id].closed);
+
+    let report = kit.mirror.sync(&project).await.unwrap();
+    assert_eq!(report.created, 0);
+    assert_eq!(report.updated, 1);
+    assert!(kit.mirror.get("gst2").unwrap().issues[&item.id].closed);
+    assert_eq!(
+        kit.gh
+            .writes()
+            .iter()
+            .filter(|call| *call == "POST repos/owner/project/issues")
+            .count(),
+        1,
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn items_become_issues_labelled_closed_when_done_and_written_again_when_changed() {
     let kit = kit(github(true), Duration::from_secs(60));
     let gst2 = project(&kit, "gst2").await;
