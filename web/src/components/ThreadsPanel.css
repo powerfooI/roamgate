@@ -182,12 +182,16 @@
   color: var(--tp-muted);
 }
 
+/* A folded thread's first words: up to three lines, never one cut short. */
 .threads-panel-first {
+  display: -webkit-box;
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow-wrap: anywhere;
 }
 
 .threads-panel-summary .threads-panel-count {
@@ -327,4 +331,117 @@
 
 .unresolved-nav-where:empty {
   display: none;
+}
+
+/* Dragged to a width of its own (kept on the device): over what it is
+   drawn on, never wider than it. */
+.threads-panel.is-sized {
+  width: min(var(--threads-panel-width), calc(100% - 16px));
+  max-width: none;
+}
+
+:where(.threads-panel) {
+  position: relative;
+}
+
+/* Its left edge widens or narrows it. */
+.threads-panel-resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 3;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+.threads-panel-resizer::before {
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: 3px;
+  width: 2px;
+  border-radius: 2px;
+  background: transparent;
+  content: "";
+  transition: background 120ms ease;
+}
+
+.threads-panel-resizer:hover::before,
+.threads-panel-resizer:focus-visible::before {
+  background: var(--tp-accent);
+}
+
+.threads-panel-resizer:focus-visible {
+  outline: none;
+}
+
+/* Where a thread is on code: the file and its lines first, plain; the
+   directory after, smaller, shortened from its start so the end shows. */
+.threads-panel-where.has-place {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-style: normal;
+}
+
+.threads-panel-file {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.threads-panel-lines {
+  color: var(--tp-accent);
+  font-weight: 600;
+}
+
+.threads-panel-scope {
+  flex: none;
+  color: var(--tp-muted);
+  font-size: 11px;
+}
+
+.threads-panel-dir {
+  flex: 1 1 0;
+  min-width: 2ch;
+  overflow: hidden;
+  color: var(--tp-muted);
+  font-size: 11px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+}
+
+.threads-panel-dir > span {
+  direction: ltr;
+  unicode-bidi: embed;
+}
+
+/* The code line it is on, as it read. */
+.threads-panel-excerpt {
+  display: block;
+  margin: 2px 0 1px;
+  overflow: hidden;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--tp-surface);
+  color: var(--tp-muted);
+  font-family: var(--mono-font, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
+/* The thread pointed at in the list, where it is drawn. */
+.chat-thread.is-panel-hover {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 6px;
 }

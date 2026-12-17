@@ -120,3 +120,29 @@ test(":view NAME takes a whole name or the start of one, in the tabs' order", ()
   expect(inspectorViewNamed(views, "history")).toBeNull();
   expect(inspectorViewNamed(views, " ")).toBeNull();
 });
+
+test("a bare `:` lists every command, each with its argument when it takes one", () => {
+  const commands: InspectorCommand[] = [
+    {
+      name: "vsplit",
+      aliases: ["vs"],
+      usage: "[file]",
+      description: "the file beside",
+      run: () => {},
+    },
+    { name: "only", description: "one side", run: () => {} },
+    {
+      name: "hidden",
+      description: "not offered",
+      listed: false,
+      run: () => {},
+    },
+  ];
+  expect(inspectorCompletions(commands, "")).toEqual([
+    ["vsplit", "the file beside", "[file]"],
+    ["only", "one side"],
+  ]);
+  expect(inspectorCompletions(commands, "v")).toEqual([
+    ["vsplit", "the file beside", "[file]"],
+  ]);
+});

@@ -27,8 +27,8 @@
       },
       "createdAt": "{{time}}",
       "updatedAt": "{{time}}",
-      "deliveredAt": "{{time}}",
-      "handoffAt": "{{time}}"
+      "handoffAt": "{{time}}",
+      "deliveredAt": "{{time}}"
     },
     "threads": [
       {
@@ -38,7 +38,8 @@
         "anchor": {
           "path": "f.txt",
           "line": 2,
-          "side": "new"
+          "side": "new",
+          "text": "TWO"
         },
         "comments": [
           {
@@ -60,7 +61,8 @@
         "anchor": {
           "path": "f.txt",
           "line": 1,
-          "side": "new"
+          "side": "new",
+          "text": "one"
         },
         "comments": [
           {

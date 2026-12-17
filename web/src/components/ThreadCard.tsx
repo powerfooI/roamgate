@@ -4,6 +4,7 @@ import {
   type ReviewComment,
   type ReviewThread,
 } from "../../../shared/review";
+import { useThreadWriteFailure } from "../threadWriteFailures";
 import { CommentAsk } from "./AskCard";
 import "./ChatThreads.css";
 import { summaryLine } from "./reviewImageUpload";
@@ -81,6 +82,9 @@ export function ThreadCard({
   onAnswer?: (text: string, id: string) => Promise<unknown>;
 }) {
   const first = thread.comments[0];
+  // A resolve, reopen or delete that failed: said, never nothing.
+  const failure = useThreadWriteFailure(thread.id);
+
   if (folded)
     return (
       <button
@@ -101,6 +105,11 @@ export function ThreadCard({
           {thread.comments.length} message
           {thread.comments.length === 1 ? "" : "s"}
         </span>
+        {failure ? (
+          <span className="chat-thread-pending is-failed" role="alert">
+            {failure}
+          </span>
+        ) : null}
       </button>
     );
   return (
@@ -156,6 +165,11 @@ export function ThreadCard({
           ) : null}
         </div>
       )}
+      {failure ? (
+        <div className="chat-thread-failure" role="alert">
+          {failure}
+        </div>
+      ) : null}
     </div>
   );
 }

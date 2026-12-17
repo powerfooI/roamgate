@@ -54,9 +54,10 @@ import {
 import { type MessageParts, NoteBody } from "./ReviewNoteBody";
 import { ThreadCard } from "./ThreadCard";
 import { type DraftPlace, ThreadEditor } from "./ThreadEditor";
-import { ThreadsPanel, useOpenOnly } from "./ThreadsPanel";
+import { codePlace, ThreadsPanel, useOpenOnly } from "./ThreadsPanel";
 import type { ThreadKeys } from "./useThreadKeys";
 import type { NavPlace } from "../unresolvedThreads";
+import { trackThreadWrite } from "../threadWriteFailures";
 import { HELD_FOR_SEND, reviewImageMarkdown } from "../workspaceFeedback";
 
 /*
@@ -110,7 +111,33 @@ export type FileThreadsApi = ThreadWrites & {
   snapshot?: ReviewSnapshot;
   /** The reviews the threads are in: the file's own, the code reviews'. */
   owners: readonly ReviewSnapshot[];
+  /**
+   * The threads written on lines no longer found in the file (outdated):
+   * the lines they were on, by thread.
+   */
+  wasOn?: ReadonlyMap<string, LinesWere>;
 };
+
+/** The lines an outdated thread was written on. */
+export type LinesWere = { line: number; endLine?: number };
+
+/**
+ * The lines a thread was written on, as its review keeps them: found in
+ * the reviews by its id (a thread on no line has none).
+ */
+export function linesWritten(
+  sessions: ReadonlyMap<string, ReviewSnapshot>,
+  thread: ReviewThread,
+): LinesWere | undefined {
+  const owner = sessions.get(thread.sessionId);
+  const kept = [...(owner?.threads ?? []), ...(owner?.shared ?? [])].find(
+    (each) => each.id === thread.id,
+  );
+  const line = kept?.anchor.line;
+  if (line === undefined) return undefined;
+  const end = kept?.anchor.endLine;
+  return end !== undefined && end !== line ? { line, endLine: end } : { line };
+}
 
 /** A review of the checkout's code: a branch, a range, its work, an MR. */
 function codeReview(snapshot: ReviewHead): boolean {
@@ -235,6 +262,16 @@ export function useFileThreads(
     const lines = source ? markdownSource(source).split("\n") : [];
     return listed.map((thread) => placedInSource(thread, lines));
   }, [snapshot, sessions, connectionId, absolute, source]);
+  // Those placed on no line though written on one: outdated, and where.
+  const wasOn = useMemo(() => {
+    const found = new Map<string, LinesWere>();
+    for (const thread of all) {
+      if (thread.anchor.line !== undefined) continue;
+      const written = linesWritten(sessions, thread);
+      if (written) found.set(thread.id, written);
+    }
+    return found;
+  }, [all, sessions]);
   const { top, nested } = useMemo(() => nestThreads(all), [all]);
   const owners = useMemo(() => {
     const ids = new Set(all.map((thread) => thread.sessionId));
@@ -276,6 +313,7 @@ export function useFileThreads(
     all,
     nested,
     owners,
+    wasOn,
     ...(snapshot ? { snapshot } : {}),
     ...writes,
   };
@@ -327,17 +365,30 @@ export function threadWrites(connectionId: string): Required<ThreadWrites> {
         new_comment_id: id,
         text,
       }),
+    // A failure is said on the thread's card (trackThreadWrite).
     resolve: (thread) =>
-      void write(thread, "review.resolve", {
-        comment_id: thread.id,
-        resolved: !thread.resolved,
-      }),
+      void trackThreadWrite(
+        thread.id,
+        thread.resolved ? "reopen" : "resolve",
+        write(thread, "review.resolve", {
+          comment_id: thread.id,
+          resolved: !thread.resolved,
+        }),
+      ),
     remove: (thread) =>
-      void write(thread, "review.delete", { comment_id: thread.id }),
+      void trackThreadWrite(
+        thread.id,
+        "delete",
+        write(thread, "review.delete", { comment_id: thread.id }),
+      ),
     edit: (thread, comment, text) =>
       write(thread, "review.edit", { comment_id: comment.id, text }),
     removeComment: (thread, comment) =>
-      void write(thread, "review.delete", { comment_id: comment.id }),
+      void trackThreadWrite(
+        thread.id,
+        "delete the comment",
+        write(thread, "review.delete", { comment_id: comment.id }),
+      ),
     restore: (thread) =>
       thread.gitlab
         ? write(thread, "review.thread.add", {
@@ -450,6 +501,7 @@ export function FileThread({
   top = false,
   placeNote,
   onMessage = false,
+  fileLines,
 }: {
   thread: ReviewThread;
   api: ThreadWrites;
@@ -464,6 +516,11 @@ export function FileThread({
   placeNote?: string;
   /** Drawn under the message it is on (a thread on the whole of it): its head says so. */
   onMessage?: boolean;
+  /**
+   * The lines of the file it is drawn on (Files), when no review look
+   * gives them: what its suggestions replace.
+   */
+  fileLines?: ReadonlyMap<number, string>;
 }) {
   const { summaries: sessions } = useReviewState();
   const close = () => {
@@ -552,6 +609,7 @@ export function FileThread({
       nested={nested}
       onMessage={onWhole}
       {...(review ? { review } : {})}
+      {...(fileLines ? { fileLines } : {})}
     />
   );
   const shownOf = (notes: readonly ReviewThread[]) =>
@@ -710,7 +768,12 @@ export function FileThread({
                     newLines: review.newLines(thread.anchor.path),
                     line: thread.anchor.endLine ?? thread.anchor.line,
                   }
-                : {})}
+                : fileLines && thread.anchor.line !== undefined
+                  ? {
+                      newLines: fileLines,
+                      line: thread.anchor.endLine ?? thread.anchor.line,
+                    }
+                  : {})}
             />
             {notesOn(message.id)}
             {view.partSelection?.comment === message.id &&
@@ -825,6 +888,7 @@ export function SlotThreads({
   where,
   nested,
   draft,
+  fileLines,
 }: {
   stops: readonly string[];
   stopOf: (line: number, quote?: string) => string | undefined;
@@ -840,6 +904,8 @@ export function SlotThreads({
    * their stop after its threads, as wide as they are.
    */
   draft?: { line: number; quote?: string; node: ReactNode };
+  /** The file's lines: what its threads' suggestions replace. */
+  fileLines?: ReadonlyMap<number, string>;
 }) {
   if (!stops.length) return null;
   const groups = new Map<string, ReviewThread[]>();
@@ -896,6 +962,7 @@ export function SlotThreads({
             view={view}
             undelivered={undelivered}
             nested={nested}
+            {...(fileLines ? { fileLines } : {})}
           />
         ))}
         {draft && stop === draftStop ? draft.node : null}
@@ -921,6 +988,43 @@ export function SlotThreads({
 /** Up to this many threads on no line, their list starts open. */
 const DETACHED_OPEN_UP_TO = 2;
 
+/** What the section's threads are: outdated, on the file, elsewhere. */
+export function detachedHint(
+  threads: readonly ReviewThread[],
+  wasOn?: ReadonlyMap<string, LinesWere>,
+): string {
+  const outdated = threads.filter((thread) => wasOn?.has(thread.id)).length;
+  const rest = threads.length - outdated;
+  if (!outdated) return "on the review, or on code not shown here";
+  const lines = `${outdated} outdated: ${outdated === 1 ? "its lines changed" : "their lines changed"}`;
+  return rest ? `${lines}; ${rest} on the review or the whole file` : lines;
+}
+
+/**
+ * Said first in a listed thread's head: where it was written. An outdated
+ * one says the lines it was on, and the words there when kept.
+ */
+export function detachedPlace(
+  thread: ReviewThread,
+  was: LinesWere | undefined,
+): string {
+  if (!was) return renderedWhere(thread.anchor);
+  const lines =
+    was.endLine !== undefined
+      ? `lines ${was.line}-${was.endLine}`
+      : `line ${was.line}`;
+  // The words it was on: those pointed at in the page, else its line's.
+  const words = (
+    thread.anchor.render?.quote ?? thread.anchor.text?.split("\n")[0]
+  )
+    ?.replace(/\s+/g, " ")
+    .trim();
+  const quoted = words
+    ? ` · "${words.length > 60 ? `${words.slice(0, 60)}...` : words}"`
+    : "";
+  return `Outdated: was on ${lines}${quoted}`;
+}
+
 /**
  * The threads of the Files preview drawn on no line: written on the whole
  * file, or whose lines are gone from it (deleted, or reworded past
@@ -937,6 +1041,7 @@ export function DetachedFileThreads({
   view,
   undelivered,
   nested,
+  wasOn,
 }: {
   threads: readonly ReviewThread[];
   api: ThreadWrites;
@@ -944,6 +1049,8 @@ export function DetachedFileThreads({
   undelivered?: Undelivered;
   /** Threads on parts of messages, by the message. */
   nested?: ReadonlyMap<string, ReviewThread[]>;
+  /** The outdated ones: the lines they were written on. */
+  wasOn?: ReadonlyMap<string, LinesWere>;
 }) {
   const shown = threads.filter(
     (thread) =>
@@ -983,7 +1090,7 @@ export function DetachedFileThreads({
           ? "1 comment not shown in the page"
           : `${shown.length} comments not shown in the page`}
         <span className="file-preview-detached-hint">
-          on the review, or on code not shown here
+          {detachedHint(shown, wasOn)}
         </span>
       </summary>
       <section className="diff-review-general-part">
@@ -995,7 +1102,7 @@ export function DetachedFileThreads({
               view={view}
               undelivered={undelivered}
               nested={nested}
-              placeNote={renderedWhere(thread.anchor)}
+              placeNote={detachedPlace(thread, wasOn?.get(thread.id))}
             />
           </div>
         ))}
@@ -1237,6 +1344,7 @@ export function fileThreadKeys({
   openOverview,
   jumpUnresolved,
   comment,
+  suggest,
 }: {
   view: FileThreadView;
   api: Pick<FileThreadsApi, "resolve" | "remove">;
@@ -1246,6 +1354,8 @@ export function fileThreadKeys({
   jumpUnresolved: (direction: 1 | -1) => void;
   /** c / Enter on a block. */
   comment: (block: HTMLElement) => boolean;
+  /** s on a block: a comment suggesting a change of its source lines. */
+  suggest?: (block: HTMLElement) => boolean;
 }): ThreadKeys {
   return {
     stops: fileStops,
@@ -1302,6 +1412,20 @@ export function fileThreadKeys({
       return true;
     },
     comment,
+    ...(suggest
+      ? {
+          otherKey: (
+            key: string,
+            { here }: { here: HTMLElement | undefined },
+          ) =>
+            key === "s" &&
+            here !== undefined &&
+            // A block of the file, not a thread or a part of its message.
+            !here.closest(".chat-thread") &&
+            here.dataset.chatStop === undefined &&
+            suggest(here),
+        }
+      : {}),
   };
 }
 
@@ -1469,8 +1593,11 @@ export function ThreadsList({
   title = "Comments",
   editor,
   whereNote,
+  onHover,
 }: {
   threads: readonly ReviewThread[];
+  /** A thread pointed at in the list (null: none), to show where it is. */
+  onHover?: (thread: ReviewThread | null) => void;
   /** Said after where a thread is (another view's: its commit). */
   whereNote?: (thread: ReviewThread) => string | undefined;
   api: Pick<FileThreadsApi, "reply" | "resolve" | "addImage">;
@@ -1497,10 +1624,26 @@ export function ThreadsList({
             ? `Terminal: ${thread.anchor.terminal.title}`
             : renderedWhere(thread.anchor);
         const note = whereNote?.(thread);
+        const anchor = thread.anchor;
+        // On code (a diff's or a file's lines): laid out to read at a
+        // glance; a comment on nothing at all is on the whole review.
+        const onCode =
+          !anchor.render &&
+          anchor.terminal === undefined &&
+          !anchor.message &&
+          !anchor.chat &&
+          !anchor.effort &&
+          !anchor.work;
+        const place = onCode
+          ? anchor.path
+            ? codePlace(anchor)
+            : { label: "Whole review" }
+          : undefined;
         return {
           id: thread.id,
           resolved: thread.resolved,
           where: note ? `${where} (${note})` : where,
+          ...(place ? { place: note ? { ...place, note } : place } : {}),
           comments: thread.comments.map((comment) => ({
             id: comment.id,
             author: comment.author === REVIEW_USER ? "You" : comment.author,
@@ -1510,6 +1653,12 @@ export function ThreadsList({
         };
       })}
       onClose={onClose}
+      {...(onHover
+        ? {
+            onHover: (id: string | null) =>
+              onHover(id ? (byId.get(id) ?? null) : null),
+          }
+        : {})}
       onGo={(id) => {
         const thread = byId.get(id);
         if (thread) onGo(thread);

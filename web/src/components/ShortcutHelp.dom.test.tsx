@@ -290,4 +290,137 @@ if (process.env.ROAMGATE_SHORTCUT_HELP_DOM_TEST !== "1") {
       view.remove();
     }
   });
+
+  test("Change keys records a shortcut's keys, warns of a conflict, resets; Vim keys stay", async () => {
+    const prefs = await import("../shortcutPreferences");
+    const { checkRecordedKey } = await import("./ShortcutRecorder");
+    const { defaultShortcutBindings } = await import("../shortcutBindings");
+    // The checks, alone: a plain letter, a key another action holds.
+    const linux = defaultShortcutBindings("linux");
+    expect(checkRecordedKey("files.hover", "D", linux).error).toContain(
+      "Add Ctrl, Alt",
+    );
+    expect(
+      checkRecordedKey("files.hover", "Shift+F12", linux).conflicts,
+    ).toEqual(["files.references"]);
+    expect(checkRecordedKey("files.hover", "Ctrl+W", linux).warning).toContain(
+      "browser",
+    );
+    expect(checkRecordedKey("files.hover", "Alt+J", linux)).toEqual({
+      key: "Alt+J",
+      error: null,
+      conflicts: [],
+      warning: null,
+    });
+
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const ran: string[] = [];
+    const render = () =>
+      act(async () =>
+        root.render(
+          h(ShortcutHelp, {
+            title: "Files viewer shortcuts",
+            groups: [
+              {
+                heading: "Files viewer",
+                rows: [
+                  ["F12", "Go to the definition", ":def", "files.definition"],
+                ],
+              },
+              { heading: "Vim keys", rows: [["gd", "go to the definition"]] },
+            ],
+            command: (text: string) => ran.push(text),
+            onClose: () => {},
+          }),
+        ),
+      );
+    const keysOf = (title: string) =>
+      [...container.querySelectorAll(".command-item")]
+        .find((row) => row.textContent?.includes(title))
+        ?.querySelectorAll("kbd");
+    const button = (label: string) =>
+      [...container.querySelectorAll("button")].find(
+        (each) => each.textContent === label,
+      ) as HTMLButtonElement | undefined;
+    const click = async (element: HTMLElement | undefined) => {
+      await act(async () => element?.click());
+      await settle();
+    };
+    try {
+      await render();
+      await settle();
+      expect(
+        prefs.getShortcutSnapshot().preset.bindings["files.definition"],
+      ).toEqual(["F12"]);
+      await click(button("Change keys"));
+      expect(button("Done")).toBeDefined();
+      // A Vim key has no keys to change: Enter there does nothing.
+      const gd = [...container.querySelectorAll(".command-item")].find((row) =>
+        row.textContent?.includes("gd"),
+      ) as HTMLElement;
+      await click(gd);
+      expect(container.querySelector(".shortcut-recorder")).toBeNull();
+      // The action's row: the recorder, which takes the keys pressed.
+      // Its row, as drawn now (its keys change with them).
+      const definitionRow = () =>
+        [...container.querySelectorAll(".command-item")].find((row) =>
+          row.textContent?.includes("Go to the definition"),
+        ) as HTMLElement;
+      await click(definitionRow());
+      const box = container.querySelector<HTMLElement>(
+        ".shortcut-recorder-box",
+      );
+      expect(box).not.toBeNull();
+      expect(document.activeElement).toBe(box);
+      await press("F12", { shiftKey: true });
+      expect(
+        container.querySelector(".shortcut-recorder-error")?.textContent,
+      ).toContain("Already used by");
+      expect(button("Use these keys")).toBeUndefined();
+      expect(button("Take it")).toBeDefined();
+      await press("d", { code: "KeyD", altKey: true });
+      expect(container.querySelector(".shortcut-recorder-error")).toBeNull();
+      await click(button("Use these keys"));
+      expect(container.querySelector(".shortcut-recorder")).toBeNull();
+      expect(
+        prefs.getShortcutSnapshot().preset.bindings["files.definition"],
+      ).toEqual(["Alt+D"]);
+      // The row shows the keys as they are now; a custom preset holds them.
+      expect(
+        [...(keysOf("Go to the definition") ?? [])].map((k) => k.textContent),
+      ).toEqual(["Alt+D"]);
+      expect(prefs.getShortcutSnapshot().preferences.active).toStartWith(
+        "custom-",
+      );
+      // Reset gives the action its default keys back.
+      await click(definitionRow());
+      await click(button("Reset"));
+      expect(
+        prefs.getShortcutSnapshot().preset.bindings["files.definition"],
+      ).toEqual(["F12"]);
+      // Reset all: the automatic preset again.
+      await click(definitionRow());
+      await press("d", { code: "KeyD", altKey: true });
+      await click(button("Use these keys"));
+      await click(button("Reset all"));
+      await click(
+        [
+          ...container.querySelectorAll(".shortcut-reset-all button"),
+        ][0] as HTMLElement,
+      );
+      expect(prefs.getShortcutSnapshot().preferences.active).toBe("auto");
+      expect(
+        prefs.getShortcutSnapshot().preset.bindings["files.definition"],
+      ).toEqual(["F12"]);
+      // Done: Enter runs the row again.
+      await click(button("Done"));
+      await click(definitionRow());
+      expect(ran).toEqual(["def"]);
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
 }

@@ -1,5 +1,5 @@
 import { inIsolatedChild } from "./testIsolated";
-import { expect, test } from "bun:test";
+import { expect, jest, test } from "bun:test";
 
 /**
  * How the review's views in Changes are read: the view remembered asked
@@ -17,6 +17,7 @@ if (
   const { mock } = await import("bun:test");
   const calls: { method: string; params: Record<string, unknown> }[] = [];
   const pending: (() => void)[] = [];
+  let reviewState = "s";
   const commits = [
     { sha: "a".repeat(40), subject: "One" },
     { sha: "b".repeat(40), subject: "Two" },
@@ -40,7 +41,7 @@ if (
                 summary: true,
                 ...(params.first ? { view: commits[0]!.sha } : {}),
               }
-            : { state: "s" };
+            : { state: reviewState };
       // Answered when the test says so: what is asked before any answer.
       return new Promise((resolve) => pending.push(() => resolve(answer)));
     },
@@ -137,5 +138,61 @@ if (
     expect(asked.map((call) => call.params.rev)).toEqual([""]);
     expect(asked[0]!.params.path).toBe("sub/dir/file.c");
     await act(async () => root.unmount());
+  });
+  test("a merge request pushed since its head was last read is read again at once", async () => {
+    jest.useFakeTimers();
+    try {
+      reviewState = `mr:${"a".repeat(40)}:${"a".repeat(40)}:${"b".repeat(40)}`;
+      writeReviewPlace("changes:desktop:/repo:mr", { commit: null });
+      const container = document.createElement("div");
+      const root = createRoot(container);
+      await act(async () =>
+        root.render(<Probe placeKey="changes:desktop:/repo:mr" />),
+      );
+      await answerAll();
+      await answerAll();
+      const commitReads = () =>
+        calls.filter((call) => call.method === "review.commits").length;
+      const before = commitReads();
+      // The record read behind the open finds a new head.
+      reviewState = `mr:${"a".repeat(40)}:${"a".repeat(40)}:${"c".repeat(40)}`;
+      await act(async () => {
+        jest.advanceTimersByTime(3000);
+      });
+      await answerAll();
+      await answerAll();
+      // Read again, not offered: no "changed" bar to click.
+      expect(commitReads()).toBe(before + 1);
+      expect(seen!.changed).toBe(false);
+      await act(async () => root.unmount());
+    } finally {
+      jest.useRealTimers();
+      reviewState = "s";
+    }
+  });
+
+  test("a checkout changed since read offers a reload", async () => {
+    jest.useFakeTimers();
+    try {
+      reviewState = "one";
+      writeReviewPlace("changes:desktop:/repo:local", { commit: null });
+      const container = document.createElement("div");
+      const root = createRoot(container);
+      await act(async () =>
+        root.render(<Probe placeKey="changes:desktop:/repo:local" />),
+      );
+      await answerAll();
+      await answerAll();
+      reviewState = "two";
+      await act(async () => {
+        jest.advanceTimersByTime(3000);
+      });
+      await answerAll();
+      expect(seen!.changed).toBe(true);
+      await act(async () => root.unmount());
+    } finally {
+      jest.useRealTimers();
+      reviewState = "s";
+    }
   });
 }

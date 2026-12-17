@@ -59,7 +59,7 @@ if (
       line,
       ...(endLine === undefined ? {} : { endLine }),
     },
-    comments: [threadComment(`${id}c`, author, `On ${id}`)],
+    comments: [threadComment(`${id}c`, author, `On ${id}`, line)],
     resolved,
     createdAt: `2026-11-10T10:00:${String(line).padStart(2, "0")}Z`,
     updatedAt: `2026-11-10T10:00:${String(line).padStart(2, "0")}Z`,
@@ -527,6 +527,48 @@ if (
     await page.unmount();
   });
 
+  test("with Vim keys, n / N go thread to thread until a search is highlighted, then walk its matches until Esc", async () => {
+    const page = await mount({ vim: true });
+    page.content.focus();
+    await page.goTo(1);
+    await page.keys("n");
+    expect(page.on()).toBe("m:t1c");
+    await page.keys("n");
+    expect(page.cursorLine()).toBe(5);
+    await page.keys("N");
+    expect(page.on()).toBe("m:t1c");
+    // A search (* on "fn"): n is Vim's next match, not the next thread.
+    await page.goTo(8);
+    await page.keys("*");
+    expect(page.cursorLine()).toBe(1);
+    // Vim highlights the matches a moment later.
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    await page.keys("n");
+    expect(page.on()).toBe("line 8");
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    // Esc ends the search: n goes thread to thread again.
+    await page.keys("Escape");
+    await page.goTo(1);
+    await page.keys("n");
+    expect(page.on()).toBe("m:t1c");
+    await page.unmount();
+  });
+
+  for (const vim of [false, true])
+    test(`g; goes to the comment written last, gl to the thread's last message (Vim keys ${vim ? "on" : "off"})`, async () => {
+      const page = await mount({ vim });
+      page.content.focus();
+      await page.goTo(1);
+      await page.keys("g", ";");
+      // t3's comment is the newest.
+      expect(page.on()).toBe("m:t3c");
+      expect(page.cursorLine()).toBe(9);
+      await page.goTo(3);
+      await page.keys("g", "l");
+      expect(page.on()).toBe("m:t1c");
+      await page.unmount();
+    });
+
   test("with Vim keys, a count or an operator pending leaves the key to Vim, and a thread's reply box keeps its own c", async () => {
     const page = await mount({ vim: true });
     page.content.focus();
@@ -573,6 +615,81 @@ if (
     expect(page.draft()).toBeNull();
     expect(document.activeElement === page.content).toBe(true);
     expect(page.cursorLine()).toBe(2);
+    await page.unmount();
+  });
+
+  for (const vim of [false, true]) {
+    test(`${vim ? "Vim keys on" : "Vim keys off"}: s starts a suggestion of the line, or of the selected lines, as they read; left unchanged it is not sent, edited it is`, async () => {
+      const page = await mount({ vim });
+      page.content.focus();
+      await page.goTo(2);
+      await page.keys("s");
+      const text = async () =>
+        EditorView.findFromDOM(await page.draftEditor())!.state.doc.toString();
+      expect(page.draft()?.querySelector("strong")?.textContent).toBe(
+        `${PATH} · line 2`,
+      );
+      expect(await text()).toBe("```suggestion:-0+0\n    let a = 1;\n```\n");
+      // The box has its Suggest button, as the diff's has.
+      expect(
+        [...page.draft()!.querySelectorAll("button")].some(
+          (button) => button.textContent === "Suggest",
+        ),
+      ).toBe(true);
+      const send = async () => {
+        await act(async () => {
+          [...page.draft()!.querySelectorAll("button")]
+            .find((button) => button.textContent === "Add comment")!
+            .click();
+          await settle();
+        });
+        await act(settle);
+      };
+      // Unchanged, it changes nothing: not sent, the box stays.
+      await send();
+      expect(page.created).toHaveLength(0);
+      expect(page.draft()).not.toBeNull();
+      await page.closeDraft();
+      // On a selection: its whole lines, counted back from the last one.
+      await page.goTo(9, 10);
+      await page.keys("s");
+      expect(page.draft()?.querySelector("strong")?.textContent).toBe(
+        `${PATH} · lines 9-10`,
+      );
+      expect(await text()).toBe("```suggestion:-1+0\n    x * 2\n}\n```\n");
+      const editor = EditorView.findFromDOM(await page.draftEditor())!;
+      await act(async () => {
+        const at = editor.state.doc.toString().indexOf("x * 2");
+        editor.dispatch({
+          changes: { from: at, to: at + "x * 2".length, insert: "x << 1" },
+        });
+        await settle();
+      });
+      await send();
+      expect(page.created).toHaveLength(1);
+      expect(page.created[0]).toMatchObject({
+        annotation: {
+          anchor: "line",
+          line: 9,
+          endLine: 10,
+          comment: "```suggestion:-1+0\n    x << 1\n}\n```",
+        },
+      });
+      await page.unmount();
+    });
+  }
+
+  test("`:suggest` is listed in the source view's prompt", async () => {
+    const page = await mount({ vim: false });
+    page.content.focus();
+    await page.goTo(4);
+    await page.keys(":");
+    const names = [
+      ...page.host.querySelectorAll(
+        ".file-preview > .review-cmdline .wild-item",
+      ),
+    ].map((item) => item.firstChild?.textContent);
+    expect(names).toContain("suggest");
     await page.unmount();
   });
 }

@@ -6,6 +6,39 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.129
+
+inventory: 8b0d8d4fa516fe96f5a87cfce03239af4e1a168fe5eed46475c896c785ba2ded
+
+- rpc `review.diff`'s params name what the browser already sends:
+  `summary`, `first`, `commit`, and `base`, `head` and `files` for files
+  read whole. No behaviour change. A comparison (`compare`) is its two
+  trees' diff, two versions with no ancestry between them included, and
+  lists no commit: `first` answers all its changes (`view: null`).
+  Family: review.
+
+## 1.128
+
+inventory: 8b0d8d4fa516fe96f5a87cfce03239af4e1a168fe5eed46475c896c785ba2ded
+
+Language servers in the Files viewer.
+
+- rpc `lsp.status`, `lsp.definition`, `lsp.references`, `lsp.hover` and
+  `lsp.symbols`: a file of a workspace (authorized as `file.read`
+  authorizes it, inside the checkout) asks the language server of its
+  language and project (rust-analyzer, clangd, typescript-language-server,
+  pyright, pylsp, gopls) in an explicitly allowed local checkout, started through
+  `lspmux client` when lspmux is configured there, else directly, and
+  stopped after 10 idle minutes. `lsp.status` gives its state
+  (`stopped`, `starting`, `indexing` with the server's progress, `ready`,
+  `failed`, `unavailable`); `start: true` starts it. Locations are
+  relative to the checkout inside it, absolute outside, with their line.
+  Routed by the workspace family (`wire/families.json`). Family: lsp.
+- env `ROAMGATE_LSP_PATH`: directories searched first for the servers.
+- env `ROAMGATE_LSP_TRUSTED_CHECKOUTS`: exact local checkouts authorized
+  by the operator to start language-server processes; unset denies all.
+- exec `program lspmux` and the servers' programs.
+
 ## 1.127
 
 inventory: 40d27f0453574d91d5e409793e09db5d99e91d3fff6ec8249a9e0fa2f874237b

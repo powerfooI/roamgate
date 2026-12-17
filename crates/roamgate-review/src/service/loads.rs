@@ -238,7 +238,7 @@ impl ReviewService {
     async fn state_of(&self, target: &ReviewSession) -> ReviewResult<Value> {
         if matches!(
             target.target,
-            ReviewTarget::Mr { .. } | ReviewTarget::Chat { .. } | ReviewTarget::Rendered { .. }
+            ReviewTarget::Chat { .. } | ReviewTarget::Rendered { .. }
         ) {
             return Ok(json!({"state": ""}));
         }

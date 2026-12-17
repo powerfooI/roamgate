@@ -458,16 +458,27 @@ step's snapshots: `crates/roamgate-git/src/review_files.rs`); then
 `review.diff` with those `base` and `head` and up to 32 `files` reads their
 patches, each cut at 512 KB. The files near the reader are read, a block
 ahead of them, two requests at a time; large and generated files wait to be
-asked for. Nothing caps the whole change. A merge request whose commits the
-checkout lacks answers GitLab's whole diff instead. Opening a review, the
+asked for. Nothing caps the whole change. A merge request (or pull request)
+is read with Git too: its base and head come from the forge's record of it.
+Read that record with the active forge credentials before opening a diff
+or reporting its state. Do not use an earlier record as proof of access.
+The base, start and head form the review state; when they move, the view
+reads the new head and says so. When the
+checkout lacks its commits, its head ref (`refs/merge-requests/<iid>/head`,
+`refs/pull/<n>/head`) is fetched from the checkout's remote for its project
+(`crates/roamgate-git/src/review_fetch.rs`: no branch, tag or FETCH_HEAD is
+written); a read waits 3 s for that fetch, which goes on by itself, then
+answers with the forge's whole diff. A failed fetch (no remote for the
+project, refused) is not tried again for 5 minutes. Opening a review, the
 view it opens on is read with its commits (`first`), not after them. A
 range base `SHA^` (or `SHA~1`) of a root commit is git's empty tree.
 The view shown is kept per review (`reviewPlace.ts`, keyed by session, or
 by checkout and base for a scope with no review yet), and followed through
 a rebase on reload (`reviewFollow.ts`). A comment written in a commit's
 view names the commit (`anchor.commit`, `commitSubject`, `commitParent`) and
-shows in that view only. `review.state` is polled while shown: a change
-offers a reload (R, gr, `:e`) beside the commit bar.
+shows in that view only. `review.state` is polled while shown (and 3 s
+after opening): a change offers a reload (R, gr, `:e`) beside the commit
+bar, a merge request's is read at once.
 
 Where a review shows (`changesReviewOpen.ts`
 `changesReviewChoice`, used by the review toggle, the board's Local
@@ -683,6 +694,42 @@ stylesheets load directly from the browser (exposing the viewer's IP); scripts,
 forms, frames, and external images/fonts are blocked. Limits: 512 KiB per HTML
 or stylesheet, 5 MiB per image/font, 64 resources and 10 MiB per preview
 (HTTP 413 beyond that).
+
+### Language servers
+
+`lsp.status`, `lsp.definition`, `lsp.references`, `lsp.hover` and
+`lsp.symbols` are routed by the workspace family
+(`crates/roamgate-workspace/src/lsp.rs`). Each names a file and authorizes
+it as `file.read` does; the file must also be inside a checkout explicitly
+allowed by the server operator. SSH workspaces do not launch analyzers.
+A node can allow its own local checkouts independently. An out-of-checkout
+location comes back as an absolute path with `inside: false`, without its line text.
+
+The relay picks the server from the file's extension and the project
+markers above it, up to the checkout (`lsp/pick.rs`): the outermost Cargo
+`[workspace]`, `package.json` / `tsconfig.json`, `pyproject.toml`,
+`go.mod`, and for C and C++ a `compile_commands.json` (the checkout's
+`build`, `builddir`, `_build` or `out` directory is passed to clangd). One
+probe per checkout (a local `PATH` search) finds the programs, `ROAMGATE_LSP_PATH` first, then `PATH`,
+`~/.local/bin` and `~/.cargo/bin`, and whether lspmux is configured
+(`~/.config/lspmux/config.toml`); the answer is kept two minutes.
+
+A server is one session per host, program and root, spawned in its root, wrapped in `lspmux client
+--server-path PROGRAM -- ARGS` when lspmux is configured, and then only
+through it: a session that fails is started again through lspmux after 20
+seconds, and an lspmux not installed or whose `connect` socket is missing
+fails the server with that reason (probed again on the next request, not
+kept two minutes) rather than starting it directly. A host without lspmux
+configured starts the server directly. The session
+speaks JSON-RPC with Content-Length framing over the process's stdio
+(`lsp/session.rs`): it answers the server's own requests (configuration,
+progress tokens, registrations) with nulls, keeps `$/progress` reports as
+the indexing state, and sends `didOpen` / `didChange` with the file as it
+is on disk before each request, so the server sees the working tree.
+Requests time out after 20 seconds and are retried while the server says it
+is still loading. A session unused for 10 minutes is shut down
+(`shutdown`, `exit`, then killed), and every session stops with the
+workspace runtime. Results are capped at 500 locations.
 
 ## Agent activity
 

@@ -6,6 +6,7 @@ import {
   MessageSquare,
 } from "lucide-react";
 import {
+  type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   useCallback,
@@ -17,9 +18,11 @@ import {
 } from "react";
 import type { ReviewThread } from "../../../shared/review";
 import { roamgateLocalStorage } from "../browserStorage";
+import { isMobileLayout } from "../layoutPreferences";
 import { workCall } from "../work";
 import { openWork } from "../workOpen";
 import "./ThreadsPanel.css";
+import { ResizeSeparator } from "./ResizeSeparator";
 import { summaryLine } from "./reviewImageUpload";
 
 /**
@@ -131,11 +134,103 @@ export function useOpenOnly(): [boolean, (on: boolean) => void] {
   return [openOnly, change];
 }
 
+/**
+ * Where a thread is on code, said so it reads at a glance: the file's name
+ * and lines first, its directory after and shortened from its start, the
+ * code it is on. `label` names a place with no line ("Whole file", "Whole
+ * review").
+ */
+export type PanelPlace = {
+  file?: string;
+  dir?: string;
+  /** ":142" or ":142-150". */
+  lines?: string;
+  label?: string;
+  /** Said after it (another view's: its commit; "outdated"). */
+  note?: string;
+  /** The code line it is on, as it read then. */
+  excerpt?: string;
+};
+
+/** A path's place: its file name, directory and lines. */
+export function codePlace(anchor: {
+  path?: string;
+  line?: number;
+  endLine?: number;
+  text?: string;
+}): PanelPlace {
+  const path = anchor.path ?? "";
+  const cut = path.lastIndexOf("/");
+  const lines = anchor.line
+    ? `:${anchor.line}${anchor.endLine && anchor.endLine !== anchor.line ? `-${anchor.endLine}` : ""}`
+    : "";
+  const excerpt = (anchor.text ?? "").split("\n")[0]?.trim();
+  return {
+    file: cut >= 0 ? path.slice(cut + 1) : path,
+    ...(cut > 0 ? { dir: path.slice(0, cut + 1) } : {}),
+    ...(lines ? { lines } : { label: "Whole file" }),
+    ...(excerpt ? { excerpt } : {}),
+  };
+}
+
+const FENCE = /^\s*(`{3,}|~{3,})\s*(\S*)/;
+
+/**
+ * A folded thread's first words: its first lines joined, a suggestion
+ * said as one ("Suggestion: its first line", or the lines it removes), a
+ * code block by its first line, images by their names.
+ */
+export function cardSummary(text: string, max = 3): string {
+  const lines = text.split("\n");
+  const out: string[] = [];
+  for (let i = 0; i < lines.length && out.length < max; i += 1) {
+    const line = lines[i] ?? "";
+    const fence = line.match(FENCE);
+    if (fence) {
+      const close = fence[1]?.[0] ?? "`";
+      let first = "";
+      let j = i + 1;
+      for (; j < lines.length; j += 1) {
+        const inner = lines[j] ?? "";
+        if (inner.trim().startsWith(close.repeat(3))) break;
+        if (!first && inner.trim()) first = inner.trim();
+      }
+      if ((fence[2] ?? "").startsWith("suggestion"))
+        out.push(
+          first ? `Suggestion: ${first}` : "Suggestion: remove the line",
+        );
+      else if (first) out.push(first);
+      i = j;
+      continue;
+    }
+    if (line.trim()) out.push(line.trim());
+  }
+  return summaryLine(out.join(" "));
+}
+
+/** Where the panel's width is kept, on this device. */
+export const PANEL_WIDTH_KEY = "threadsPanel.width";
+const PANEL_MIN_WIDTH = 260;
+
+function readPanelWidth(): number | null {
+  const width = Number(roamgateLocalStorage.getItem(PANEL_WIDTH_KEY));
+  return Number.isFinite(width) && width >= PANEL_MIN_WIDTH ? width : null;
+}
+
+/** The widest the panel goes: most of what it is drawn over. */
+function panelMaxWidth(panel: HTMLElement | null): number {
+  const over =
+    panel?.offsetParent?.getBoundingClientRect().width ?? window.innerWidth;
+  return Math.max(PANEL_MIN_WIDTH, Math.round(over * 0.8));
+}
+
 export type PanelThread = {
   id: string;
   resolved: boolean;
   /** Where it is: a file and line, or the words of a message it quotes. */
   where: string;
+  /** On code: where it is, laid out to read at a glance (`where` in full). */
+  place?: PanelPlace;
   /** More about it (its commit, its kind). */
   meta?: string;
   /** When its last message was written, as shown. */
@@ -306,6 +401,7 @@ export function ThreadsPanel({
   renderBody,
   place,
   promote = true,
+  onHover,
 }: {
   /** In the order shown: open ones first, then the latest. */
   threads: readonly PanelThread[];
@@ -322,8 +418,22 @@ export function ThreadsPanel({
   place?: ThreadsPanelPlace;
   /** Work item on each: off where the threads are already an item's. */
   promote?: boolean;
+  /** A thread pointed at or focused in the list (null: none). */
+  onHover?: (id: string | null) => void;
 }) {
   const panelRef = useRef<HTMLDivElement | null>(null);
+  /** Dragged wider or narrower: kept on this device (null: the default). */
+  const [width, setWidth] = useState<number | null>(readPanelWidth);
+  const commitWidth = (next: number | null) => {
+    setWidth(next);
+    try {
+      if (next === null) roamgateLocalStorage.removeItem(PANEL_WIDTH_KEY);
+      else roamgateLocalStorage.setItem(PANEL_WIDTH_KEY, String(next));
+    } catch {
+      /* Kept for this page only when storage is not writable. */
+    }
+  };
+  const sized = width !== null && !isMobileLayout();
   const searchRef = useRef<HTMLInputElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   const [query, setQuery] = useState(place?.query ?? "");
@@ -531,12 +641,51 @@ export function ThreadsPanel({
     // biome-ignore lint/a11y/noStaticElementInteractions: a list with keys
     <div
       ref={panelRef}
-      className={`threads-panel ${className}`}
+      className={`threads-panel ${className}${sized ? " is-sized" : ""}`}
+      style={
+        sized
+          ? ({ "--threads-panel-width": `${width}px` } as CSSProperties)
+          : undefined
+      }
       role="dialog"
       aria-label={title}
       tabIndex={-1}
       onKeyDown={onKeyDown}
     >
+      {isMobileLayout() ? null : (
+        <ResizeSeparator
+          className="threads-panel-resizer"
+          label="Resize the comments"
+          value={width ?? (panelRef.current?.offsetWidth || PANEL_MIN_WIDTH)}
+          valueMin={PANEL_MIN_WIDTH}
+          valueMax={Math.max(
+            PANEL_MIN_WIDTH,
+            Math.round(panelMaxWidth(panelRef.current)),
+          )}
+          valueNow={Math.round(
+            width ?? (panelRef.current?.offsetWidth || PANEL_MIN_WIDTH),
+          )}
+          at={(clientX) => {
+            const panel = panelRef.current;
+            const right = panel?.getBoundingClientRect().right ?? clientX;
+            return Math.min(
+              panelMaxWidth(panel),
+              Math.max(PANEL_MIN_WIDTH, Math.round(right - clientX)),
+            );
+          }}
+          step={(key, current) => {
+            const max = panelMaxWidth(panelRef.current);
+            if (key === "Home") return max;
+            if (key === "End") return PANEL_MIN_WIDTH;
+            // The handle is on the left edge: left widens.
+            const next = current + (key === "ArrowLeft" ? 24 : -24);
+            return Math.min(max, Math.max(PANEL_MIN_WIDTH, next));
+          }}
+          onChange={setWidth}
+          onCommit={commitWidth}
+          onReset={() => commitWidth(null)}
+        />
+      )}
       <div className="threads-panel-head">
         <strong>{title}</strong>
         <span className="threads-panel-count">
@@ -608,6 +757,13 @@ export function ThreadsPanel({
               key={thread.id}
               data-panel-thread={thread.id}
               className={`threads-panel-item${thread === selected ? " is-selected" : ""}${thread.resolved ? " is-resolved" : ""}`}
+              onPointerEnter={() => onHover?.(thread.id)}
+              onPointerLeave={() => onHover?.(null)}
+              onFocus={() => onHover?.(thread.id)}
+              onBlur={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget as Node))
+                  onHover?.(null);
+              }}
               onClick={(event) => {
                 setSelectedId(thread.id);
                 // The list keeps the keys, unless words are selected or the
@@ -620,21 +776,62 @@ export function ThreadsPanel({
               }}
             >
               <div className="threads-panel-top">
-                <button
-                  type="button"
-                  className="threads-panel-where"
-                  title="Go to it (Enter)"
-                  onClick={() => onGo(thread.id)}
-                >
-                  {thread.resolved ? "✓ " : ""}
-                  {thread.where}
-                </button>
+                {thread.place ? (
+                  <button
+                    type="button"
+                    className="threads-panel-where has-place"
+                    title={`${thread.where}: go to it (Enter)`}
+                    onClick={() => onGo(thread.id)}
+                  >
+                    {thread.resolved ? "✓ " : ""}
+                    {thread.place.file ? (
+                      <span className="threads-panel-file">
+                        {thread.place.file}
+                        {thread.place.lines ? (
+                          <span className="threads-panel-lines">
+                            {thread.place.lines}
+                          </span>
+                        ) : null}
+                      </span>
+                    ) : null}
+                    {thread.place.label ? (
+                      <span className="threads-panel-scope">
+                        {thread.place.label}
+                      </span>
+                    ) : null}
+                    {thread.place.note ? (
+                      <span className="threads-panel-scope">
+                        {` (${thread.place.note})`}
+                      </span>
+                    ) : null}
+                    {thread.place.dir ? (
+                      <span className="threads-panel-dir">
+                        <span>{thread.place.dir}</span>
+                      </span>
+                    ) : null}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="threads-panel-where"
+                    title="Go to it (Enter)"
+                    onClick={() => onGo(thread.id)}
+                  >
+                    {thread.resolved ? "✓ " : ""}
+                    {thread.where}
+                  </button>
+                )}
                 {thread.when ? (
                   <span className="threads-panel-when">{thread.when}</span>
                 ) : null}
               </div>
               {thread.meta ? (
                 <div className="threads-panel-meta">{thread.meta}</div>
+              ) : null}
+              {thread.place?.excerpt ? (
+                <code className="threads-panel-excerpt">
+                  {thread.place.excerpt}
+                </code>
               ) : null}
               <button
                 type="button"
@@ -645,7 +842,7 @@ export function ThreadsPanel({
               >
                 <span className="threads-panel-fold">{open ? "▾" : "▸"}</span>
                 <span className="threads-panel-first">
-                  {open ? "Fold" : summaryLine(first?.body ?? "")}
+                  {open ? "Fold" : cardSummary(first?.body ?? "")}
                 </span>
                 {open ? null : (
                   <span className="threads-panel-count">

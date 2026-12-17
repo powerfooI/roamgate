@@ -626,7 +626,9 @@ impl Runtime {
         let auto_sync = self.auto_sync.as_ref().map(AutoSync::stop);
         let turns = self.turns.clone();
         let store = self.files.last_steps().cloned();
+        let lsp = self.files.lsp_relay().stop_all();
         async move {
+            lsp.await;
             if let Some(auto_sync) = auto_sync {
                 auto_sync.await;
             }

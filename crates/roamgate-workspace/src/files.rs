@@ -90,6 +90,7 @@ pub struct Files {
     env: Arc<dyn Env>,
     remote_homes: Mutex<HashMap<String, Home>>,
     ignored: NotARepoCache,
+    lsp: crate::lsp::Relay,
 }
 
 impl Default for Files {
@@ -109,7 +110,18 @@ impl Files {
             env: Arc::new(ProcessEnv),
             remote_homes: Mutex::new(HashMap::new()),
             ignored: NotARepoCache::default(),
+            lsp: crate::lsp::Relay::default(),
         }
+    }
+
+    /// The language servers' relay (tests give a fake spawner).
+    pub fn with_lsp(mut self, relay: crate::lsp::Relay) -> Self {
+        self.lsp = relay;
+        self
+    }
+
+    pub fn lsp_relay(&self) -> &crate::lsp::Relay {
+        &self.lsp
     }
 
     /// The connection's last steps (Changes' Last step scope).
@@ -654,6 +666,12 @@ pub async fn rpc(
     params: &Value,
     client_ip: Option<&str>,
 ) -> Option<RpcResult> {
+    if crate::lsp::RPC_METHODS.contains(&method) {
+        if let Err(error) = unix_only(conn) {
+            return Some(Err(error));
+        }
+        return Some(files.lsp(conn, method, params).await);
+    }
     if !RPC_METHODS.contains(&method) {
         return None;
     }
@@ -779,6 +797,38 @@ impl Files {
             return Err(no_directory());
         }
         Ok((workspace_id, workspace, checkout, path))
+    }
+
+    /// File access is not consent to start a host process.
+    async fn lsp(&self, conn: &WorkspaceConnection, method: &str, params: &Value) -> RpcResult {
+        let unavailable = |reason| {
+            if method == "lsp.status" {
+                Ok(json!({ "state": "unavailable", "reason": reason }))
+            } else {
+                Err(WorkspaceError::new(reason))
+            }
+        };
+        if conn.ssh_host().is_some() {
+            return unavailable("language servers are not enabled over SSH");
+        }
+        let Some(allowlist) = self.env.var(crate::lsp::LSP_TRUSTED_CHECKOUTS_ENV) else {
+            return unavailable("language servers are not enabled for this checkout");
+        };
+        let (_, _, checkout, path) = self.file_target(conn, params, method).await?;
+        let permitted = blocking(move || {
+            let target = crate::lsp::local_target(&checkout, &path)?;
+            Ok(crate::lsp::trusted_local_checkout(&allowlist, &target.checkout).then_some(target))
+        })
+        .await?;
+        let Some(target) = permitted else {
+            return unavailable("language servers are not enabled for this checkout");
+        };
+        let env = crate::lsp::ProbeEnv {
+            extra_path: self.env.var(crate::lsp::LSP_PATH_ENV),
+            path: self.env.var("PATH"),
+            home: (self.local_home)(),
+        };
+        self.lsp.rpc(conn, method, params, target, &env).await
     }
 
     async fn read(&self, conn: &WorkspaceConnection, params: &Value) -> RpcResult {

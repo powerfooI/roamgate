@@ -42,7 +42,11 @@ const TABLE: [string, string, keyof ReviewActions, ...string[]][] = [
   ["diff", "side by side / unified", "split", "s", "split", "unified"],
   ["comments", "show / hide all comments", "comments", "hidecomments"],
   ["ask", "ask the agent about this line", "ask", "chat", "discuss"],
-  ["review", "agent review (:review focus)", "review"],
+  [
+    "review",
+    "the agent reviews the changes; :review [what to focus on] gives it instructions",
+    "review",
+  ],
   ["send", "send the held comments to the agent", "send", "handoff"],
   ["hold", "hold comments until :send / send as written", "hold"],
   ["overall", "write the overall comment on the review", "overall", "summary"],
@@ -80,6 +84,12 @@ const TABLE: [string, string, keyof ReviewActions, ...string[]][] = [
   ["e", "reload the diff (gr)", "reload", "edit", "reload"],
 ];
 
+/** The arguments a command takes, as the prompt's list shows them. */
+const USAGE: Record<string, string> = {
+  review: "[focus]",
+  commit: "[N | words]",
+};
+
 /** The views' words: theirs when the review has views of its commits. */
 const VIEW_WORDS = new Set(["commit", "commits", "all", "e"]);
 
@@ -95,6 +105,7 @@ export function reviewCommands(
     ([name, description, action, ...aliases]) => ({
       name,
       description,
+      ...(USAGE[name] ? { usage: USAGE[name] } : {}),
       ...(aliases.length ? { aliases } : {}),
       run: (argument) => act[action](argument),
     }),

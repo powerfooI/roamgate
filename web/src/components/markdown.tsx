@@ -12,6 +12,7 @@ import { diagramMarkdown, endsInOpenFence } from "../diagramSource";
 import { useCommentIdLinks } from "../commentIdLinks";
 import { useForgeSlots } from "../forgeSlots";
 import { useDiagramSlots } from "./DiagramSlots";
+import { useCodeHighlight } from "./markdownCodeHighlight";
 import {
   markdownBlocks,
   quoteOffset,
@@ -245,6 +246,8 @@ export function MarkdownPreview({
   // streamed stays code until it is closed.
   const openAtEnd = useMemo(() => endsInOpenFence(source), [source]);
   const diagrams = useDiagramSlots(articleRef, html, openAtEnd);
+  // The other code blocks, in their language's colors.
+  useCodeHighlight(articleRef, html);
 
   // A chat's merge and pull request references, as chips.
   const forgeChips = useForgeSlots(articleRef, html);

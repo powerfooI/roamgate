@@ -5,8 +5,8 @@ import {
   dropFramePage,
   dropRepeat,
   framePageFor,
-  historyKeyStep,
   keepScroll,
+  markPlace,
   pushPlace,
   settleFrame,
   startHistory,
@@ -99,22 +99,15 @@ test("a page kept that is gone: the place is its tab's own page, once", () => {
   expect(dropRepeat(once)).toBe(once);
 });
 
-test("Back and Forward's keys: Alt+arrows, Cmd+[ and Cmd+]", () => {
-  const key = (key: string, init = {}) => ({
-    key,
-    altKey: false,
-    ctrlKey: false,
-    metaKey: false,
-    shiftKey: false,
-    ...init,
+test("a jump marks where it left from, so Back returns to that line", () => {
+  let history = startHistory("src/a.rs");
+  history = markPlace(history, "L12C5");
+  history = pushPlace(history, { path: "src/b.rs", fragment: "L3" });
+  const back = stepHistory(history, -1)!;
+  expect(back.place).toEqual({
+    path: "src/a.rs",
+    fragment: "L12C5",
+    scroll: 0,
   });
-  expect(historyKeyStep(key("ArrowLeft", { altKey: true }))).toBe(-1);
-  expect(historyKeyStep(key("ArrowRight", { altKey: true }))).toBe(1);
-  expect(historyKeyStep(key("[", { metaKey: true }))).toBe(-1);
-  expect(historyKeyStep(key("]", { metaKey: true }))).toBe(1);
-  expect(historyKeyStep(key("ArrowLeft"))).toBe(0);
-  expect(historyKeyStep(key("[", { ctrlKey: true }))).toBe(0);
-  expect(
-    historyKeyStep(key("ArrowLeft", { altKey: true, shiftKey: true })),
-  ).toBe(0);
+  expect(markPlace(history, "L3")).toBe(history);
 });

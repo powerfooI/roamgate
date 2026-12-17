@@ -8,6 +8,7 @@ import {
 import type { ShortcutRow } from "./components/ShortcutHelp";
 import { MR_REVIEWS_KEYS, WORK_KEYS } from "./mrReviewsKeys";
 import { SHORTCUT_CATALOG } from "./shortcutCatalog";
+import { FILE_VIEWER_VIM_KEYS } from "./fileViewerShortcuts";
 import { normalizeSearchText } from "./searchText";
 
 export type CheatSheetRow = {
@@ -146,10 +147,13 @@ export function shortcutCheatSheet(
   };
   panelKeys(REVIEWS_INBOX_GROUP, "reviews-inbox", MR_REVIEWS_KEYS);
   panelKeys(WORK_BOARD_GROUP, "work-board", WORK_KEYS);
+  panelKeys(FILES_VIEWER_KEYS_GROUP, "files-viewer", FILE_VIEWER_VIM_KEYS);
   return [...groups].map(([group, rows]) => ({ group, rows }));
 }
 
 /** The cheat sheet's group of the reviews inbox's keys. */
 export const REVIEWS_INBOX_GROUP = "Reviews inbox (in the panel)";
+/** The cheat sheet's group of the Files viewer's Vim-style keys. */
+export const FILES_VIEWER_KEYS_GROUP = "Files viewer (Vim keys)";
 /** The cheat sheet's group of the Work board's keys. */
 export const WORK_BOARD_GROUP = "Work board (in the panel)";

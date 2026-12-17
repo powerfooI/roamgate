@@ -268,11 +268,15 @@ if (
           "work",
           "reviews",
           "activity",
+          "split",
+          "vsplit",
+          "tree",
           "dock",
           "expand",
           "vim",
           "set",
           "help",
+          "map",
           "q",
         ]);
         await inspector.press(inspector.prompt()!, "Escape");
@@ -544,11 +548,15 @@ if (
           ":work",
           ":reviews :inbox",
           ":activity",
+          ":split :sp",
+          ":vsplit :vs",
+          ":tree",
           ":dock",
           ":expand",
           ":vim",
           ":set",
           ":help",
+          ":map :keys",
           ":q :quit :close",
         ]);
         const filter = list()!.querySelector<HTMLInputElement>("input")!;

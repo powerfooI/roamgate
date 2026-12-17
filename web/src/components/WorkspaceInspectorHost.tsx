@@ -50,7 +50,12 @@ import {
   InspectorViewContext,
 } from "../useInspectorCommands";
 import { inspectorSettingCommands } from "../inspectorSettings";
-import { shortcutTitle, useShortcutPreferences } from "../shortcutPreferences";
+import {
+  shortcutLabel,
+  shortcutMatches,
+  shortcutTitle,
+  useShortcutPreferences,
+} from "../shortcutPreferences";
 import type { GitDiffEntry, Pane, Workspace } from "../types";
 import {
   DEFAULT_INSPECTOR_NAVIGATION_RATIO,
@@ -88,6 +93,14 @@ import {
 } from "./FilePreviewContent";
 import { FilePreviewTabs } from "./FilePreviewTabs";
 import {
+  FileSplitView,
+  splitShortcut,
+  useFilePathCompletion,
+  useFileSplit,
+} from "./FileSplitView";
+import { type FileSplitActions, fileSplitCommands } from "../fileSplitCommands";
+import { otherFileSplitSide } from "../fileSplit";
+import {
   focusContentOnArrival,
   inspectorViewContent,
   watchTabSteps,
@@ -96,6 +109,7 @@ import { workspaceInspectorLayout } from "./workspaceInspectorLayout";
 import { PullRequestCard } from "./PullRequestCard";
 import { InspectorSplitResizer } from "./InspectorSplitResizer";
 import { useInspectorCommandFrame } from "./useInspectorCommandFrame";
+import { pressedFileViewerCommand } from "../fileViewerShortcuts";
 import {
   ChangesFrameButtons,
   changesFrameCommands,
@@ -311,7 +325,13 @@ export function WorkspaceInspectorHost({
    */
   onOpenDiffFile: (
     entry: ActiveDiffSelection["entry"],
-    at?: { line?: number; rendered?: boolean; root?: string; newTab?: boolean },
+    at?: {
+      line?: number;
+      rendered?: boolean;
+      root?: string;
+      newTab?: boolean;
+      lspVersionNote?: string;
+    },
   ) => void;
   annotations: readonly ReviewAnnotation[];
   /** The threads the annotations written as comments are, by their id. */
@@ -612,6 +632,15 @@ export function WorkspaceInspectorHost({
       focusChangesDiff(180);
     rememberChangesRepo(resourceKey, other);
     setChangesRepo({ key: resourceKey, root: other });
+    // A review of another repository is not shown under this one's name:
+    // the picked repository's own scope is (a go-to to a review of it sets
+    // that review once the repository is shown).
+    setShownReview((shown) => {
+      const review = shown ? reviewSessionsRef.current.get(shown) : undefined;
+      return review && !sameRoot(review.session.root, other ?? ownRoot ?? "")
+        ? null
+        : shown;
+    });
   };
   const pickChangesRepoRef = useRef(pickChangesRepo);
   pickChangesRepoRef.current = pickChangesRepo;
@@ -657,9 +686,23 @@ export function WorkspaceInspectorHost({
   /** A repository the workspace does not hold, shown from elsewhere. */
   const [elsewhereRoot, setElsewhereRoot] = useState<string | null>(null);
   const { summaries: reviewSessions } = useReviewState();
+  const reviewSessionsRef = useRef(reviewSessions);
+  reviewSessionsRef.current = reviewSessions;
   const shownReviewSnapshot = shownReview
     ? reviewSessions.get(shownReview)
     : undefined;
+  /*
+   * The review shown and the repository named are one: a review of another
+   * of the workspace's repositories (picked in the scope picker, the one
+   * shown back after a reload) shows that repository, never under another's
+   * name with the other's tree, commits and threads.
+   */
+  const shownReviewRoot = shownReviewSnapshot?.session.root;
+  useEffect(() => {
+    if (!shownReviewRoot || !shownRoot || sameRoot(shownReviewRoot, shownRoot))
+      return;
+    pickChangesRepoRef.current(rootArg(shownReviewRoot, ownRoot));
+  }, [shownReviewRoot, shownRoot, ownRoot]);
   /*
    * A changed file opens in Files from its own repository: the shown
    * review's, or the one picked in the scope line, which need not be the
@@ -674,7 +717,7 @@ export function WorkspaceInspectorHost({
   const openDiffFile = useCallback(
     (
       entry: ActiveDiffSelection["entry"],
-      at?: { line?: number; rendered?: boolean },
+      at?: { line?: number; rendered?: boolean; lspVersionNote?: string },
     ) =>
       onOpenDiffFile(entry, diffFileRoot ? { ...at, root: diffFileRoot } : at),
     [onOpenDiffFile, diffFileRoot],
@@ -1022,14 +1065,15 @@ export function WorkspaceInspectorHost({
   const reviewCommitApart = useCallback(
     (sha: string) => {
       void import("../reviewOpen").then(async ({ openCommitReview }) => {
+        // Of the repository shown, whose commits the bar steps through.
         const sessionId = await openCommitReview(sha, {
           workspaceId: workspace?.workspace_id,
-          ...(ownRoot ? { path: ownRoot } : {}),
+          ...(shownRoot ? { path: shownRoot } : {}),
         });
         if (sessionId) setPendingGoTo({ review: sessionId, at: Date.now() });
       });
     },
-    [workspace?.workspace_id, ownRoot],
+    [workspace?.workspace_id, shownRoot],
   );
   /**
    * The review shown cannot be read, its code gone from the checkout: no
@@ -1197,6 +1241,49 @@ export function WorkspaceInspectorHost({
   // Compact layouts show the tree or the file, never both.
   const treeHideable = !compact && !!fileSelection.entry;
   const changesTreeHideable = !compact;
+  /*
+   * The Files view split in two (FileSplitView): the file shown and a
+   * second side; its button, `:split` / `:vsplit`, its shortcuts, the
+   * tree's Open beside, Ctrl/Cmd-click on a link and a file dropped.
+   */
+  const fileSplit = useFileSplit(
+    state.scope,
+    fileSelection.entry?.path ?? null,
+    onOpenDocument,
+  );
+  const fileSplitRef = useRef(fileSplit);
+  fileSplitRef.current = fileSplit;
+  const completeSplitPath = useFilePathCompletion(
+    workspace?.workspace_id,
+    connectionClient,
+  );
+  /** Splits (or not) and focuses the new side, as Vim does. */
+  const toggleFileSplit = () => {
+    const opening = !fileSplit.state.open;
+    fileSplit.toggle();
+    if (opening) fileSplit.focusSide("secondary");
+  };
+  /** A file on the split's other side; a phone shows the file view. */
+  const openBeside = (path: string) => {
+    setDrillInByView((current) => ({ ...current, files: true }));
+    fileSplit.open({ path, focus: "secondary" });
+    fileSplit.focusSide("secondary");
+  };
+  const fileSplitActions: FileSplitActions = {
+    split: (orientation, path) => {
+      const named = path.trim();
+      setDrillInByView((current) => ({ ...current, files: true }));
+      if (named) fileSplit.open({ path: named, orientation });
+      else if (fileSplit.state.open) fileSplit.setOrientation(orientation);
+      else fileSplit.open({ orientation });
+      fileSplit.focusSide("secondary");
+    },
+    only: () => fileSplit.close(otherFileSplitSide(fileSplit.state.focus)),
+    close: () => fileSplit.close(fileSplit.state.focus),
+    swap: fileSplit.swap,
+    other: () => fileSplit.focusSide(),
+  };
+  const fileSplitShown = state.view === "files" && fileSplit.state.open;
   /** Changes' tree hidden or shown (`:files`, the head's button): the keys
    * go to the diff when they were in the tree that goes. */
   const changesTreeToggle = changesTreeHideable
@@ -1364,6 +1451,7 @@ export function WorkspaceInspectorHost({
       {
         name: "view",
         aliases: ["v"],
+        usage: "NAME",
         description: `go to a view: ${viewNames.join(", ")} (the tabs)`,
         complete: () => viewNames.map((view) => [view, VIEW_NOTES[view]]),
         run: (argument) => {
@@ -1439,8 +1527,55 @@ export function WorkspaceInspectorHost({
             toggleOnly: toggleChangesOnly,
           })
         : []),
+      ...(state.view === "files"
+        ? fileSplitCommands(
+            fileSplitActions,
+            fileSplit.state.open,
+            completeSplitPath,
+          )
+        : []),
+      ...(state.view === "files"
+        ? [
+            {
+              name: "tree",
+              description: `the file tree, focused (${shortcutLabel("files.tree")})`,
+              run: () => {
+                if (filesTreeHidden) toggleFilesTree();
+                requestAnimationFrame(() =>
+                  hostRef.current
+                    ?.querySelector<HTMLElement>(
+                      ".inspector-files-resource .file-row[role='treeitem'][tabindex='0']",
+                    )
+                    ?.focus({ preventScroll: true }),
+                );
+              },
+            },
+            ...(fileTabs.paths.length > 1
+              ? (["tabnext", "tabprevious"] as const).map((name) => ({
+                  name,
+                  aliases:
+                    name === "tabnext" ? ["tabn"] : ["tabp", "tabNext", "tabN"],
+                  description: `the ${name === "tabnext" ? "next" : "previous"} file tab (${shortcutLabel(name === "tabnext" ? "files.nextTab" : "files.previousTab")})`,
+                  run: () => {
+                    const { paths, activePath } = fileTabs;
+                    const at = activePath ? paths.indexOf(activePath) : -1;
+                    const step = name === "tabnext" ? 1 : -1;
+                    const next =
+                      paths[(at + step + paths.length) % paths.length];
+                    if (!next) return;
+                    setDrillInByView((current) => ({
+                      ...current,
+                      files: true,
+                    }));
+                    onSelectFileTab(next);
+                  },
+                }))
+              : []),
+          ]
+        : []),
       {
         name: "dock",
+        usage: "[right | bottom]",
         description: "dock at right or at bottom (the dock button)",
         complete: () => [
           ["right", "dock at right"],
@@ -1467,12 +1602,15 @@ export function WorkspaceInspectorHost({
       ...inspectorSettingCommands(openShortcuts),
       {
         name: "q",
-        aliases: ["quit", "close"],
-        description: activeFileTab
-          ? "close the file's tab"
-          : "close the inspector",
+        aliases: fileSplitShown ? ["quit"] : ["quit", "close"],
+        description: fileSplitShown
+          ? "close the focused side"
+          : activeFileTab
+            ? "close the file's tab"
+            : "close the inspector",
         run: () => {
-          if (activeFileTab) onCloseFileTab(activeFileTab);
+          if (fileSplitShown) fileSplitActions.close();
+          else if (activeFileTab) onCloseFileTab(activeFileTab);
           else onClose();
         },
       },
@@ -1498,6 +1636,50 @@ export function WorkspaceInspectorHost({
     },
     "navigation",
   );
+
+  // The split's shortcuts, with the keys in the inspector showing Files.
+  const filesKeysLive = visible && state.open && state.view === "files";
+  useEffect(() => {
+    if (!filesKeysLive) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
+      const host = hostRef.current;
+      if (!host || !(event.target instanceof Node)) return;
+      if (!host.contains(event.target)) return;
+      // The viewer's shortcuts: each runs its command, where the view has
+      // it now; not while typing (a comment, a search box, the prompt).
+      if (!isTypingTarget(event.target)) {
+        const registry = commandFrame.registry;
+        const command = pressedFileViewerCommand(
+          (id) => shortcutMatches(event, id),
+          registry.has,
+        );
+        if (command) {
+          event.preventDefault();
+          event.stopPropagation();
+          registry.run(command);
+          return;
+        }
+      }
+      const toggle = shortcutMatches(event, "files.split");
+      const other = !toggle && shortcutMatches(event, "files.splitFocus");
+      if (!toggle && !other) return;
+      const split = fileSplitRef.current;
+      if (other && !split.state.open) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (other) {
+        split.focusSide();
+        return;
+      }
+      const opening = !split.state.open;
+      split.toggle();
+      if (opening) split.focusSide("secondary");
+    };
+    window.addEventListener("keydown", onKey, { capture: true });
+    return () =>
+      window.removeEventListener("keydown", onKey, { capture: true });
+  }, [filesKeysLive, commandFrame.registry]);
 
   useEffect(() => {
     const refresh = () =>
@@ -1906,6 +2088,7 @@ export function WorkspaceInspectorHost({
                     }}
                     onPinFileTab={onPinFileTab}
                     onActiveDiffEntriesChange={setFileDiffEntries}
+                    onOpenBeside={(entry) => openBeside(entry.path)}
                     reviewMarks={{
                       root: reviewFiles.root,
                       marks: reviewFiles.marks,
@@ -1929,136 +2112,177 @@ export function WorkspaceInspectorHost({
                   aria-label={fileTabs.activePath ?? "File preview"}
                   tabIndex={-1}
                 >
-                  <FilePreviewTabs
-                    tabs={fileTabs}
-                    panelId={detailIds.files}
-                    onSelect={(path) => {
-                      setDrillInByView((current) => ({
-                        ...current,
-                        files: true,
-                      }));
-                      onSelectFileTab(path);
-                    }}
-                    onPin={onPinFileTab}
-                    onClose={onCloseFileTab}
-                    onEmptyFocus={() =>
-                      (
-                        hostRef.current?.querySelector<HTMLElement>(
-                          ".inspector-files-resource .file-row[role='treeitem'][tabindex='0']",
-                        ) ?? filesTabRef.current
-                      )?.focus()
-                    }
-                  />
-                  <FilePreviewContent
-                    entry={fileSelection.entry}
-                    preview={fileSelection.preview}
-                    loading={fileSelection.loading}
-                    error={fileSelection.error}
-                    fragment={fileSelection.fragment}
-                    line={fileSelection.line}
-                    rendered={fileSelection.rendered}
-                    snippet={fileSelection.snippet}
-                    placeScope={contentResourceKey}
-                    onOpenFile={onOpenDocument}
-                    onRefresh={onRefreshFile}
-                    onToggleTree={treeHideable ? toggleFilesTree : undefined}
-                    treeHidden={filesTreeHidden}
-                    backAction={
-                      compact && drillInByView.files && fileSelection.entry
-                        ? {
-                            label: "Files",
-                            onClick: () => {
+                  {workspace ? (
+                    <FileSplitView
+                      split={fileSplit}
+                      compact={compact}
+                      workspaceId={workspace.workspace_id}
+                      connectionClient={connectionClient}
+                      placeScope={contentResourceKey}
+                      primaryPath={fileSelection.entry?.path ?? null}
+                      onOpenPrimary={onOpenDocument}
+                      previewProps={{
+                        annotations,
+                        onCreateAnnotation,
+                        ...(onAddReviewImage ? { onAddReviewImage } : {}),
+                        onShowInReview,
+                        reviewFiles,
+                        onReanchorAnnotations: onReanchorFileAnnotations,
+                      }}
+                      primary={(openFile, openBeside) => (
+                        <>
+                          <FilePreviewTabs
+                            tabs={fileTabs}
+                            panelId={detailIds.files}
+                            onSelect={(path) => {
                               setDrillInByView((current) => ({
                                 ...current,
-                                files: false,
+                                files: true,
                               }));
-                              onBack();
-                            },
-                          }
-                        : undefined
-                    }
-                    annotations={annotations}
-                    onCreateAnnotation={onCreateAnnotation}
-                    onKeepOpen={() => {
-                      const path = fileSelection.entry?.path;
-                      if (path) onPinFileTab(path);
-                    }}
-                    {...(onAddReviewImage ? { onAddReviewImage } : {})}
-                    onShowInReview={onShowInReview}
-                    reviewFiles={reviewFiles}
-                    onReanchorAnnotations={onReanchorFileAnnotations}
-                    onOpenChanges={
-                      primaryFileChangesEntry
-                        ? () => {
-                            // Never away from a review shown (Files'
-                            // selectWorkingEntries).
-                            if (shownReview) return;
-                            diffViewerRef.current?.selectWorkingEntries(
-                              fileChangesEntries,
-                            );
-                          }
-                        : undefined
-                    }
-                    changesKey={fileChangesKey || undefined}
-                    changesContent={
-                      primaryFileChangesEntry ? (
-                        <Suspense
-                          fallback={
-                            <div className="diff-content-state">
-                              <span className="file-loading-spinner" />
-                              Loading diff viewer
-                            </div>
-                          }
-                        >
-                          <DiffContentView
-                            key={`${contentResourceKey}:file-changes`}
-                            entry={
-                              fileDiffSelectionMatches
-                                ? diffSelection.entry
-                                : primaryFileChangesEntry
+                              onSelectFileTab(path);
+                            }}
+                            onPin={onPinFileTab}
+                            onClose={onCloseFileTab}
+                            onEmptyFocus={() =>
+                              (
+                                hostRef.current?.querySelector<HTMLElement>(
+                                  ".inspector-files-resource .file-row[role='treeitem'][tabindex='0']",
+                                ) ?? filesTabRef.current
+                              )?.focus()
                             }
-                            file={
-                              fileDiffSelectionMatches
-                                ? diffSelection.file
-                                : null
-                            }
-                            loading={
-                              !fileDiffSelectionMatches || diffSelection.loading
-                            }
-                            error={
-                              fileDiffSelectionMatches
-                                ? diffSelection.error
-                                : null
-                            }
-                            entries={fileChangesEntries}
-                            files={
-                              fileDiffSelectionMatches
-                                ? diffSelection.files
-                                : {}
-                            }
-                            fileErrors={
-                              fileDiffSelectionMatches
-                                ? diffSelection.fileErrors
-                                : {}
-                            }
-                            resourceKey={`${contentResourceKey}:file:${fileChangesKey}`}
-                            mobile={compact}
-                            connectionClient={connectionClient}
-                            annotations={annotations}
-                            threads={feedbackThreads}
-                            onCreateAnnotation={onCreateAnnotation}
-                            {...(onAddReviewImage ? { onAddReviewImage } : {})}
-                            onReanchorAnnotations={onReanchorDiffAnnotations}
-                            onEditAnnotation={onEditAnnotation}
-                            onSelectFile={(entry) =>
-                              diffViewerRef.current?.selectWorkingEntry(entry)
-                            }
-                            embedded
                           />
-                        </Suspense>
-                      ) : undefined
-                    }
-                  />
+                          <FilePreviewContent
+                            entry={fileSelection.entry}
+                            preview={fileSelection.preview}
+                            loading={fileSelection.loading}
+                            error={fileSelection.error}
+                            fragment={fileSelection.fragment}
+                            line={fileSelection.line}
+                            rendered={fileSelection.rendered}
+                            lspVersionNote={fileSelection.lspVersionNote}
+                            snippet={fileSelection.snippet}
+                            placeScope={contentResourceKey}
+                            onOpenFile={openFile}
+                            onOpenFileBeside={openBeside}
+                            split={{
+                              open: fileSplit.state.open,
+                              onToggle: toggleFileSplit,
+                              keys: splitShortcut("files.split"),
+                            }}
+                            onRefresh={onRefreshFile}
+                            onToggleTree={
+                              treeHideable ? toggleFilesTree : undefined
+                            }
+                            treeHidden={filesTreeHidden}
+                            backAction={
+                              compact &&
+                              drillInByView.files &&
+                              fileSelection.entry
+                                ? {
+                                    label: "Files",
+                                    onClick: () => {
+                                      setDrillInByView((current) => ({
+                                        ...current,
+                                        files: false,
+                                      }));
+                                      onBack();
+                                    },
+                                  }
+                                : undefined
+                            }
+                            annotations={annotations}
+                            onCreateAnnotation={onCreateAnnotation}
+                            onKeepOpen={() => {
+                              const path = fileSelection.entry?.path;
+                              if (path) onPinFileTab(path);
+                            }}
+                            {...(onAddReviewImage ? { onAddReviewImage } : {})}
+                            onShowInReview={onShowInReview}
+                            reviewFiles={reviewFiles}
+                            onReanchorAnnotations={onReanchorFileAnnotations}
+                            onOpenChanges={
+                              primaryFileChangesEntry
+                                ? () => {
+                                    // Never away from a review shown (Files'
+                                    // selectWorkingEntries).
+                                    if (shownReview) return;
+                                    diffViewerRef.current?.selectWorkingEntries(
+                                      fileChangesEntries,
+                                    );
+                                  }
+                                : undefined
+                            }
+                            changesKey={fileChangesKey || undefined}
+                            changesContent={
+                              primaryFileChangesEntry ? (
+                                <Suspense
+                                  fallback={
+                                    <div className="diff-content-state">
+                                      <span className="file-loading-spinner" />
+                                      Loading diff viewer
+                                    </div>
+                                  }
+                                >
+                                  <DiffContentView
+                                    key={`${contentResourceKey}:file-changes`}
+                                    entry={
+                                      fileDiffSelectionMatches
+                                        ? diffSelection.entry
+                                        : primaryFileChangesEntry
+                                    }
+                                    file={
+                                      fileDiffSelectionMatches
+                                        ? diffSelection.file
+                                        : null
+                                    }
+                                    loading={
+                                      !fileDiffSelectionMatches ||
+                                      diffSelection.loading
+                                    }
+                                    error={
+                                      fileDiffSelectionMatches
+                                        ? diffSelection.error
+                                        : null
+                                    }
+                                    entries={fileChangesEntries}
+                                    files={
+                                      fileDiffSelectionMatches
+                                        ? diffSelection.files
+                                        : {}
+                                    }
+                                    fileErrors={
+                                      fileDiffSelectionMatches
+                                        ? diffSelection.fileErrors
+                                        : {}
+                                    }
+                                    resourceKey={`${contentResourceKey}:file:${fileChangesKey}`}
+                                    mobile={compact}
+                                    connectionClient={connectionClient}
+                                    annotations={annotations}
+                                    threads={feedbackThreads}
+                                    onCreateAnnotation={onCreateAnnotation}
+                                    {...(onAddReviewImage
+                                      ? { onAddReviewImage }
+                                      : {})}
+                                    onReanchorAnnotations={
+                                      onReanchorDiffAnnotations
+                                    }
+                                    onEditAnnotation={onEditAnnotation}
+                                    onSelectFile={(entry) =>
+                                      diffViewerRef.current?.selectWorkingEntry(
+                                        entry,
+                                      )
+                                    }
+                                    embedded
+                                  />
+                                </Suspense>
+                              ) : undefined
+                            }
+                          />
+                        </>
+                      )}
+                    />
+                  ) : null}
                 </div>
               </div>
             </InspectorViewContext.Provider>

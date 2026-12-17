@@ -689,6 +689,8 @@ type OpenInspectorOptions = {
   line?: number;
   /** At that line as rendered, not in its source (Show rendered). */
   rendered?: boolean;
+  /** Opened from a review of another version than the working tree's. */
+  lspVersionNote?: string;
   initialDirectory?: string;
   originPaneId?: string;
   focusInspector?: boolean;
@@ -2813,6 +2815,7 @@ export default function App() {
       fragment?: string,
       line?: number,
       rendered?: boolean,
+      lspVersionNote?: string,
     ) => {
       const requestId = fileQuickOpenRequestRef.current + 1;
       fileQuickOpenRequestRef.current = requestId;
@@ -2823,6 +2826,7 @@ export default function App() {
         fragment,
         line,
         ...(rendered ? { rendered } : {}),
+        ...(lspVersionNote ? { lspVersionNote } : {}),
         preview: null,
         loading: !site,
         error: null,
@@ -2844,6 +2848,7 @@ export default function App() {
             fragment,
             line,
             ...(rendered ? { rendered } : {}),
+            ...(lspVersionNote ? { lspVersionNote } : {}),
             preview,
             loading: false,
             error: null,
@@ -2861,6 +2866,7 @@ export default function App() {
             fragment,
             line,
             ...(rendered ? { rendered } : {}),
+            ...(lspVersionNote ? { lspVersionNote } : {}),
             preview: null,
             loading: false,
             error: error instanceof Error ? error.message : String(error),
@@ -2984,6 +2990,7 @@ export default function App() {
         options.fragment,
         options.line,
         options.rendered,
+        options.lspVersionNote,
       );
     },
     [
@@ -4122,6 +4129,19 @@ export default function App() {
           if (choice.kind === "home") {
             const from = inspectorStateRef.current;
             if (from) goBack(from, shown);
+            if (choice.gone) {
+              // Its folder gone: the toggle finds the workspace's own
+              // review next time, not this one again.
+              unpinChangesReview(choice.sessionId);
+              const { forgetLastReview } = await import("./reviewOpen");
+              forgetLastReview(choice.sessionId);
+              store.notify({
+                kind: "info",
+                message: choice.reason,
+                autoDismissMs: 6000,
+              });
+              return;
+            }
             store.notify({
               kind: "info",
               message: choice.reason,
@@ -4234,6 +4254,7 @@ export default function App() {
       reviewState.summaries,
       setInspectorExpanded,
       showReviewHome,
+      unpinChangesReview,
     ],
   );
   toggleReviewInChangesRef.current = toggleReviewInChanges;
@@ -4380,6 +4401,7 @@ export default function App() {
         rendered?: boolean;
         root?: string;
         newTab?: boolean;
+        lspVersionNote?: string;
       },
     ) => {
       const workspace = store
@@ -4411,12 +4433,13 @@ export default function App() {
         kept === undefined ? shown : pinResourceFileTab(shown, kept),
       );
       // At the review's line, rendered, as the review's Open.
-      if (at.line !== undefined || at.rendered)
+      if (at.line !== undefined || at.rendered || at.lspVersionNote)
         openInspector("files", workspaceId, {
           entry: inspectorFileEntry(path),
           path,
           ...(at.line !== undefined ? { line: at.line } : {}),
           ...(at.rendered ? { rendered: true } : {}),
+          ...(at.lspVersionNote ? { lspVersionNote: at.lspVersionNote } : {}),
           focusInspector: true,
         });
       else openFileExplorerFile(workspaceId, inspectorFileEntry(path));
@@ -4431,6 +4454,7 @@ export default function App() {
         rendered?: boolean;
         root?: string;
         newTab?: boolean;
+        lspVersionNote?: string;
       },
     ) => {
       const current = inspectorStateRef.current;

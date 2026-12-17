@@ -61,6 +61,11 @@ export type SurfaceOptions = {
   gitlabError?: string;
   /** Threads of the checkout's other reviews shown here (rendered files). */
   shared?: ReviewThread[];
+  /**
+   * The ids of `threads` kept as the review stores them, with no Changes
+   * record: written by an agent (review_add) or another client.
+   */
+  stored?: readonly string[];
   /** The other reviews the bridge holds, by their session. */
   otherReviews?: Record<string, unknown>[];
   /**
@@ -376,7 +381,6 @@ export interface ReviewSurface {
   /** The Local / forge switch: each choice and whether it is on. */
   modeSwitch(): { label: string; on: boolean }[] | null;
   /** The agent review's focus bar: its text, or null when closed. */
-  focusBar(): string | null;
 
   // Files.
   /** A file's lines are folded away under its header. */

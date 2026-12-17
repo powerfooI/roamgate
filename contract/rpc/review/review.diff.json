@@ -23,6 +23,43 @@
       },
       "context": {
         "type": "integer"
+      },
+      "summary": {
+        "type": "boolean",
+        "description": "Each file's status and counts, its patch read later file by file."
+      },
+      "first": {
+        "type": "boolean",
+        "description": "The view a review opens on: its first commit, else all its changes (view: null). A comparison has no commit: all its changes."
+      },
+      "commit": {
+        "type": "string",
+        "description": "One commit of the review, by its sha."
+      },
+      "base": {
+        "type": "string",
+        "description": "With files: the base the summary was read at."
+      },
+      "head": {
+        "type": "string",
+        "description": "With files: the head the summary was read at."
+      },
+      "files": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "oldPath": {
+              "type": "string"
+            }
+          },
+          "required": ["path"],
+          "additionalProperties": false
+        },
+        "description": "The files whose patches to read, between base and head."
       }
     },
     "additionalProperties": false
