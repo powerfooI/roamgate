@@ -135,3 +135,60 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* A hover's contents (lspHover.ts): in the source view's tooltip and in
+   the review's hover card. */
+.cm-lsp-hover {
+  max-width: min(640px, 80vw);
+  max-height: 320px;
+  overflow: auto;
+  padding: 6px 10px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.cm-lsp-hover p {
+  margin: 4px 0;
+  white-space: pre-wrap;
+}
+
+.cm-lsp-hover .cm-lsp-hover-heading {
+  font-weight: 600;
+}
+
+.cm-lsp-hover code,
+.cm-lsp-hover-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.cm-lsp-hover-code {
+  font-size: inherit;
+  margin: 4px 0;
+  white-space: pre-wrap;
+  color: var(--text-code);
+}
+
+/* The review's hover card, over the diff at the name. */
+.lsp-hover-card {
+  position: fixed;
+  z-index: 40;
+  border: 1px solid var(--viewer-border);
+  border-radius: 6px;
+  background: var(--viewer-panel-bg);
+  color: var(--text);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.25);
+}
+
+/* The review's list beside the diff, over its right edge. */
+.diff-lsp-panel {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 6;
+  width: min(360px, 90%);
+}
+
+.diff-lsp-panel > .file-preview-lsp-panel {
+  height: 100%;
+}

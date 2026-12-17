@@ -21,23 +21,12 @@ import {
   type Tooltip,
 } from "@codemirror/view";
 import { getCM, Vim } from "@replit/codemirror-vim";
-import {
-  hoverBlocks,
-  inlineCode,
-  type DefinitionKind,
-  type LspHover,
-  type LspPosition,
-} from "../lsp";
+import type { LspPosition } from "../lsp";
+import { hoverElement, LSP_G_KEYS, type LspEditorHandlers } from "./lspHover";
 
-export type LspEditorHandlers = {
-  hover: (at: LspPosition) => Promise<LspHover | null>;
-  /** `split`: in the other pane, when there is one. */
-  definition: (
-    at: LspPosition,
-    how: { split: boolean; kind?: DefinitionKind },
-  ) => void;
-  references: (at: LspPosition) => void;
-};
+export { hoverElement };
+
+export type { LspEditorHandlers };
 
 /** A document offset as an LSP position (UTF-16 columns, as JS counts). */
 export function positionAt(view: EditorView, offset: number): LspPosition {
@@ -47,39 +36,6 @@ export function positionAt(view: EditorView, offset: number): LspPosition {
 
 export function cursorPosition(view: EditorView): LspPosition {
   return positionAt(view, view.state.selection.main.head);
-}
-
-/** A hover's contents as elements: code blocks and paragraphs. */
-export function hoverElement(hover: LspHover): HTMLElement {
-  const dom = document.createElement("div");
-  dom.className = "cm-lsp-hover";
-  for (const block of hoverBlocks(hover)) {
-    if (block.kind === "heading") {
-      const heading = document.createElement("p");
-      heading.className = "cm-lsp-hover-heading";
-      heading.textContent = block.text.replace(/`/g, "");
-      dom.append(heading);
-      continue;
-    }
-    if (block.kind === "code") {
-      const pre = document.createElement("pre");
-      pre.className = "cm-lsp-hover-code";
-      if (block.language) pre.dataset.language = block.language;
-      pre.textContent = block.text;
-      dom.append(pre);
-      continue;
-    }
-    const paragraph = document.createElement("p");
-    for (const [text, code] of inlineCode(block.text)) {
-      if (code) {
-        const element = document.createElement("code");
-        element.textContent = text;
-        paragraph.append(element);
-      } else paragraph.append(text);
-    }
-    dom.append(paragraph);
-  }
-  return dom;
 }
 
 const showCursorHover = StateEffect.define<Tooltip | null>();
@@ -209,14 +165,7 @@ export function lspExtensions(
           if (vim.pending === "" && event.key === "K")
             return take(() => void hoverAtCursor(view, current));
           if (vim.pending !== "g") return false;
-          const kinds: Record<string, DefinitionKind | "references"> = {
-            d: "definition",
-            D: "declaration",
-            y: "type_definition",
-            i: "implementation",
-            r: "references",
-          };
-          const kind = kinds[event.key];
+          const kind = LSP_G_KEYS[event.key];
           if (!kind) return false;
           return take(() => {
             vim.clear();
@@ -228,25 +177,6 @@ export function lspExtensions(
     ),
     EditorView.theme({
       [`&.${linkClass} .cm-content`]: { cursor: "pointer" },
-      ".cm-tooltip .cm-lsp-hover": {
-        maxWidth: "min(640px, 80vw)",
-        maxHeight: "320px",
-        overflow: "auto",
-        padding: "6px 10px",
-        fontSize: "12px",
-        lineHeight: "1.45",
-      },
-      ".cm-lsp-hover p": { margin: "4px 0", whiteSpace: "pre-wrap" },
-      ".cm-lsp-hover .cm-lsp-hover-heading": { fontWeight: "600" },
-      ".cm-lsp-hover code, .cm-lsp-hover-code": {
-        fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
-      },
-      ".cm-lsp-hover-code": {
-        fontSize: "inherit",
-        margin: "4px 0",
-        whiteSpace: "pre-wrap",
-        color: "var(--text-code)",
-      },
     }),
   ];
 }

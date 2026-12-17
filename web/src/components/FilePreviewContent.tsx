@@ -212,8 +212,8 @@ import {
   useInInspectorHeader,
 } from "./inspectorHeaderSlot";
 import "./FilePreviewContent.css";
-import { useFileLsp } from "./useFileLsp";
-import type { LspEditorHandlers } from "./lspCodeMirror";
+import { codeMirrorLspEditor, useFileLsp } from "./useFileLsp";
+import type { LspEditorHandlers } from "./lspHover";
 import { fragmentPosition, locationFragment } from "../lsp";
 
 export type ActiveFilePreviewSelection = {
@@ -2479,7 +2479,7 @@ export function FilePreviewContent({
     workspaceId: preview?.workspace_id,
     path: previewPath,
     enabled: sourceShown && !loading && !error && !siteUrl,
-    editorViewRef,
+    editor: codeMirrorLspEditor(editorViewRef),
     openAt: (location, from, beside) => {
       const path = pathLikeEntry(
         location.path,
