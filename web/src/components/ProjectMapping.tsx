@@ -185,7 +185,7 @@ export function ProjectMappingEditor({
 
   return (
     <div
-      className="project-mapping-backdrop"
+      className="modal-backdrop project-mapping-backdrop"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}

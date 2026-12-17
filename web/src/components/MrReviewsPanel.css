@@ -10,13 +10,100 @@
   padding: 10px 12px 0;
 }
 
-/* The Work mode's body: the search, the filter row, then the columns. */
-.mr-reviews-body.is-work > .mr-reviews-search {
-  flex: none;
+.assistant-tasks.mr-reviews-body {
+  gap: 14px;
+  background: var(--viewer-content-bg);
 }
 
-.mr-reviews-body {
-  gap: 14px;
+.is-board .assistant-tasks.mr-reviews-body {
+  padding: 16px;
+}
+
+.mr-reviews-body .assistant-task-overview {
+  background: var(--panel);
+}
+
+.board-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.board-tools .panel-heading {
+  margin-right: auto;
+}
+
+.board-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+}
+
+.is-board .board-search {
+  max-width: 360px;
+}
+
+.board-search > svg,
+.board-search > kbd {
+  position: absolute;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.board-search > svg {
+  left: 10px;
+}
+
+.board-search > kbd {
+  right: 9px;
+  padding: 1px 5px;
+  font-size: 11px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.board-search input:not(:placeholder-shown) + kbd,
+.board-search input:focus + kbd,
+.is-mobile .board-search kbd {
+  display: none;
+}
+
+.board-search .mr-reviews-search {
+  height: 36px;
+  padding-inline-start: 32px;
+  background: var(--panel);
+  font-size: 13px;
+}
+
+.board-search input:placeholder-shown:not(:focus) {
+  padding-inline-end: 30px;
+}
+
+.mr-reviews-body .assistant-task-buttons button {
+  min-height: 32px;
+  font-size: 12px;
+}
+
+.board-tools .board-add,
+.mr-reviews-body .assistant-task-buttons .primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--accent-contrast);
+  border-color: transparent;
+  background: var(--accent);
+}
+
+.board-tools .board-add:hover:not(:disabled),
+.mr-reviews-body .assistant-task-buttons .primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 88%, var(--text-strong));
 }
 
 .mr-reviews-section {
@@ -60,10 +147,10 @@
   min-width: 0;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--panel-2);
+  background: var(--panel);
   color: var(--text);
   font-size: 13px;
-  line-height: 1.2;
+  line-height: 1.4;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
   transition:
@@ -71,7 +158,7 @@
     background-color 140ms ease;
 }
 
-.mr-reviews-item > .mr-reviews-row:hover {
+.mr-reviews-item > .mr-reviews-row:hover:not(:disabled) {
   border-color: var(--accent);
 }
 
@@ -200,9 +287,9 @@
   pointer-events: auto;
 }
 
-.mr-reviews-row.is-selected {
+.mr-reviews-item > .mr-reviews-row.is-selected {
   border-color: var(--accent);
-  background: var(--accent-soft);
+  background: color-mix(in srgb, var(--accent) 8%, var(--panel));
 }
 
 .mr-reviews-row.is-unread strong {
@@ -475,7 +562,20 @@
 }
 
 .mr-reviews-filter {
+  flex-wrap: wrap;
   align-self: flex-start;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--panel);
+}
+
+.mr-reviews-filter button.ghost {
+  padding: 6px 12px;
+  border: none;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
 }
 
 .mr-reviews-filter span {
@@ -532,30 +632,52 @@
 .mr-reviews-lane-title {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 7px;
+  align-self: flex-start;
   justify-self: start;
-  padding: 2px 4px;
+  padding: 4px;
   border: 0;
   background: none;
-  color: var(--text);
-  font-size: 11px;
+  color: var(--text-strong);
+  font-size: 13px;
   font-weight: 600;
 }
 
-.mr-reviews-lane-title > span {
-  border-radius: 8px;
-  padding: 0 6px;
-  background: var(--viewer-code-bg);
+.mr-reviews-lane-title > svg:first-child {
+  order: 1;
   color: var(--muted);
-  font-weight: 400;
 }
 
-.mr-reviews-lane.is-your_move > .mr-reviews-lane-title {
-  color: var(--accent);
+.mr-reviews-lane-title::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--lane-color, var(--muted));
 }
 
-.mr-reviews-lane.is-merging > .mr-reviews-lane-title {
-  color: var(--success-text, #3fb950);
+.mr-reviews-lane-title > span {
+  border-radius: 6px;
+  padding-inline: 6px;
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 18px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.mr-reviews-lane.is-your_move {
+  --lane-color: var(--accent);
+}
+
+.mr-reviews-lane.is-merging,
+.mr-reviews-lane.is-done {
+  --lane-color: var(--green);
+}
+
+.mr-reviews-lane.is-blocked {
+  --lane-color: var(--red);
 }
 
 /* The detail's Merge line: the bot, then the scheduled merge. */
@@ -564,23 +686,26 @@
   gap: 2px;
 }
 
-.mr-reviews-lane.is-blocked > .mr-reviews-lane-title,
-.mr-reviews-lane.is-stale > .mr-reviews-lane-title,
-.mr-reviews-lane.is-done > .mr-reviews-lane-title {
-  color: var(--muted);
+.mr-reviews-lane .mr-reviews-row {
+  gap: 6px;
+  padding: 11px 12px;
 }
 
-/* Dense: reference, title and chips on one line, the next step below. */
-.mr-reviews-lane .mr-reviews-row {
-  gap: 3px;
-  padding: 7px 10px;
+.mr-reviews-row strong {
+  font-weight: 550;
+  font-size: 13px;
+  color: var(--text-strong);
+}
+
+.mr-reviews-row small {
+  font-size: 11px;
 }
 
 .mr-reviews-row > .mr-reviews-dense-head {
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: flex-start;
-  gap: 4px 8px;
+  gap: 8px;
 }
 
 .mr-reviews-dense-head > strong {
@@ -591,7 +716,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .mr-reviews-dense-chips .assistant-task-state {
@@ -693,8 +818,8 @@
 }
 
 .mr-reviews-lane > .assistant-task-list {
-  gap: 6px;
-  padding-left: 8px;
+  gap: 8px;
+  padding-left: 0;
 }
 
 .mr-reviews-lane-hint {
@@ -758,8 +883,17 @@
   gap: 2px;
 }
 
-.is-mobile .mr-reviews-lane > .assistant-task-list {
-  padding-left: 18px;
+.assistant-panel.is-mobile .assistant-tasks.mr-reviews-body {
+  padding: 10px 12px;
+  gap: 10px;
+}
+
+.is-mobile .board-search .mr-reviews-search {
+  height: 42px;
+}
+
+.is-mobile .mr-reviews-lane-title {
+  min-height: 36px;
 }
 
 /* The search's completions: keys, then values (Tab, the arrows). */
@@ -786,10 +920,6 @@
   border-color: var(--accent);
   background: var(--accent-soft);
   color: var(--accent);
-}
-
-.mr-reviews-filter {
-  flex-wrap: wrap;
 }
 
 .mr-reviews-view-chip {
@@ -928,7 +1058,7 @@
 .mr-reviews-board > .mr-reviews-section:not(.has-lanes),
 .mr-reviews-board .mr-reviews-lane {
   display: flex;
-  flex: 1 0 340px;
+  flex: 1 0 230px;
   flex-direction: column;
   gap: 6px;
   max-width: 640px;
@@ -936,8 +1066,8 @@
   margin: 0;
   padding: 8px;
   border: 1px solid var(--viewer-border);
-  border-radius: 8px;
-  background: var(--viewer-content-bg);
+  border-radius: 10px;
+  background: var(--shell-panel);
 }
 
 .mr-reviews-board .mr-reviews-lane + .mr-reviews-lane {
@@ -950,11 +1080,7 @@
   align-content: start;
   min-height: 0;
   overflow-y: auto;
-  padding-right: 2px;
-}
-
-.mr-reviews-board .mr-reviews-lane > .assistant-task-list {
-  padding-left: 0;
+  scrollbar-width: thin;
 }
 
 /* A folded lane: a narrow column with its title read sideways. */

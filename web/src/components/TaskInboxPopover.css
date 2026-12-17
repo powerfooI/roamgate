@@ -2,7 +2,7 @@
   z-index: 142;
   display: flex;
   flex-direction: column;
-  width: 392px;
+  width: min(392px, calc(100dvw / var(--ui-scale, 1) - 24px));
   max-height: min(
     432px,
     calc(
@@ -19,21 +19,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 10px 10px 10px 14px;
+  padding: 12px 10px 12px 14px;
+  background: var(--shell-panel);
   border-bottom: 1px solid var(--border-soft);
-}
-
-.task-inbox-head h2 {
-  margin: 0;
-  color: var(--text-strong);
-  font-size: 14px;
-  font-weight: 650;
-}
-
-.task-inbox-head p {
-  margin: 1px 0 0;
-  color: var(--muted);
-  font-size: 11px;
 }
 
 .task-inbox-controls {
@@ -43,6 +31,7 @@
 }
 
 .task-inbox-filter {
+  min-height: 32px;
   white-space: nowrap;
   font-size: 12px;
 }
@@ -50,18 +39,25 @@
 .task-inbox-filter[aria-pressed="true"] {
   border-color: var(--accent);
   background: var(--accent-soft);
+  color: var(--accent);
 }
 
-.task-inbox-head .close-button {
-  border: 0;
-  background: transparent;
-  box-shadow: none;
+.task-inbox-message.is-empty {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding-block: 32px;
+  font-size: 13px;
 }
 
-.task-inbox-head .close-button:hover:not(:disabled) {
-  background: var(--panel-2);
-  box-shadow: none;
-  transform: none;
+.task-inbox-message.is-empty svg {
+  color: var(--accent);
+}
+
+@media (max-width: 400px) {
+  .task-inbox-head .panel-heading > svg {
+    display: none;
+  }
 }
 
 .task-inbox-list {

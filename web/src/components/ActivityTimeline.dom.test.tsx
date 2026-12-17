@@ -127,11 +127,13 @@ if (
   const calls: { method: string; params: Record<string, unknown> }[] = [];
   let mappings: unknown[] = [];
   let provider = true;
+  let recording = true;
   mock.module("../api", () => ({
     bridge: {
       call: async (method: string, params: Record<string, unknown> = {}) => {
         calls.push({ method, params });
-        if (method === "bridge.activity.timeline") return timeline;
+        if (method === "bridge.activity.timeline")
+          return recording ? timeline : { recording: false };
         if (method !== "bridge.time_report") throw new Error(method);
         if (!provider)
           return { ok: false, error: "No provider", code: "not_configured" };
@@ -235,9 +237,30 @@ if (
     await settle();
   };
 
+  test("disabled recording shows setup guidance without inactive day controls", async () => {
+    recording = false;
+    const { container, unmount } = await mount();
+    try {
+      expect(text(container.querySelector(".panel-empty-state"))).toContain(
+        "activity.enabled",
+      );
+      expect(container.querySelector(".activity-day-controls")).toBeNull();
+      expect(container.querySelector(".timeline-zoom")).toBeNull();
+    } finally {
+      recording = true;
+      await unmount();
+    }
+  });
+
   test("grouping by subject gathers workspaces and is remembered", async () => {
     localStorage.clear();
     const { container, unmount } = await mount();
+    expect(
+      container.querySelector("section[aria-label='Activity timeline']"),
+    ).not.toBeNull();
+    expect(
+      container.querySelector('[role="dialog"], .modal-backdrop'),
+    ).toBeNull();
     // By workspace, each row names its subject.
     expect(
       [...container.querySelectorAll(".activity-subject-chip")].map(text),
@@ -446,7 +469,7 @@ if (
     expect(first.style.left).toBe("0%");
     expect(first.style.width).toBe("40%");
     await click(first);
-    expect(text(container.querySelector(".activity-timeline-tip"))).toContain(
+    expect(text(document.querySelector(".activity-timeline-tip"))).toContain(
       "09:00 to 10:00",
     );
 

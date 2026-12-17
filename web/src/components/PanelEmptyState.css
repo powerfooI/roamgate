@@ -9,6 +9,10 @@
 }
 
 .panel-empty-state > svg {
+  box-sizing: content-box;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--accent-soft);
   color: var(--accent);
   margin-bottom: 4px;
 }
@@ -43,13 +47,14 @@
 }
 
 .panel-empty-state button:first-child {
-  background: var(--accent-soft);
-  color: var(--text-strong);
-  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+  background: var(--accent);
+  color: var(--accent-contrast);
+  border-color: transparent;
+  font-weight: 600;
 }
 
 .panel-empty-state button:first-child:hover:not(:disabled) {
-  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 88%, var(--text-strong));
 }
 
 @media (pointer: coarse) {

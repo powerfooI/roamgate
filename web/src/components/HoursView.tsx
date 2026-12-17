@@ -1,3 +1,6 @@
+import { createPortal } from "react-dom";
+import { useSystemBack } from "../systemBack";
+import { focusDialogElement } from "./dialogFocus";
 import { ChevronRight, RefreshCw } from "lucide-react";
 import {
   type KeyboardEvent,
@@ -547,16 +550,19 @@ export function HoursView({
           </>
         ) : null}
       </div>
-      {submit ? (
-        <SubmitDialog
-          date={date}
-          day={day}
-          state={submit}
-          setState={setSubmit}
-          onSubmit={(preview) => void confirmSubmit(preview)}
-          onClose={() => setSubmit(null)}
-        />
-      ) : null}
+      {submit
+        ? createPortal(
+            <SubmitDialog
+              date={date}
+              day={day}
+              state={submit}
+              setState={setSubmit}
+              onSubmit={(preview) => void confirmSubmit(preview)}
+              onClose={() => setSubmit(null)}
+            />,
+            document.body,
+          )
+        : null}
     </div>
   );
 }
@@ -1694,6 +1700,15 @@ function SubmitDialog({
   onSubmit: (preview: Preview) => void;
   onClose: () => void;
 }) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useEffect(() => focusDialogElement(dialogRef.current), []);
+  useSystemBack(
+    true,
+    () => {
+      if (state.step !== "submitting") onClose();
+    },
+    "popup",
+  );
   const preview =
     state.step === "preview" ||
     state.step === "confirm" ||
@@ -1703,13 +1718,16 @@ function SubmitDialog({
   const count = preview?.changes.length ?? 0;
   return (
     <div
-      className="hours-submit-backdrop"
+      className="modal-backdrop hours-submit-backdrop"
+      onKeyDown={(event) => event.stopPropagation()}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && state.step !== "submitting")
           onClose();
       }}
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         className="hours-submit"
         role="dialog"
         aria-modal="true"

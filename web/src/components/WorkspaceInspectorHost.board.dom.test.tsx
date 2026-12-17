@@ -154,7 +154,15 @@ if (
         [...inspector.host.querySelectorAll("[role=tab]")].map(
           (each) => each.textContent,
         ),
-      ).toEqual(["Files", "Changes", "Commits", "History", "Work3", "Reviews"]);
+      ).toEqual([
+        "Files",
+        "Changes",
+        "Commits",
+        "History",
+        "Work3",
+        "Reviews",
+        "Activity",
+      ]);
       expect(inspector.tab("Work").getAttribute("aria-selected")).toBe("true");
       expect(inspector.tab("Work").title).toContain("Work");
       expect(inspector.board()?.dataset.mode).toBe("work");

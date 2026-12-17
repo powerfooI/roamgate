@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ClipboardList,
   EllipsisVertical,
   EyeOff,
   ExternalLink,
@@ -18,7 +19,9 @@ import {
   Plus,
   RefreshCw,
   Settings,
+  Search,
 } from "lucide-react";
+import { PanelHeading } from "./PanelHeading";
 import { PanelEmptyState } from "./PanelEmptyState";
 import { CopyAge } from "./NodeHomeStatus";
 import {
@@ -435,6 +438,36 @@ const FILTER_TITLE: Record<string, string> = {
 const filterTitle = (filter: MrFilter) =>
   FILTER_TITLE[filter] ?? filter.slice("view:".length);
 const FILTER_KEY = "mrReviewsFilter";
+
+function BoardTools({
+  work,
+  wide,
+  action,
+  children,
+}: {
+  work?: boolean;
+  wide: boolean;
+  action: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div className="board-tools">
+      {wide && (
+        <PanelHeading
+          icon={work ? ClipboardList : GitPullRequest}
+          title={work ? "Work" : "Reviews"}
+        />
+      )}
+      <div className="board-search">
+        <Search size={15} aria-hidden="true" />
+        {children}
+        <kbd aria-hidden="true">/</kbd>
+      </div>
+      {action}
+    </div>
+  );
+}
+
 /** The search kept for the next run (and the server's copy's time). */
 const SEARCH_KEY = "mrReviewsSearch";
 const PANEL_AT_KEY = "mrReviewsPanelAt";
@@ -3931,22 +3964,24 @@ export function MrReviewsPanel({
       {mode === "work" ? (
         <div className="assistant-tasks mr-reviews-body is-work">
           {work.inner ? null : (
-            <input
-              ref={work.searchRef}
-              type="search"
-              className="mr-reviews-search"
-              data-dictation="off"
-              aria-label="Search the items"
-              placeholder="Search (/): words, #tag, owner"
-              value={work.query}
-              role="combobox"
-              aria-expanded={work.completions.length > 0}
-              aria-controls="work-completions"
-              aria-autocomplete="list"
-              onFocus={() => work.onSearchFocus(true)}
-              onBlur={() => work.onSearchFocus(false)}
-              onChange={(event) => work.setQuery(event.target.value)}
-            />
+            <BoardTools work wide={board} action={work.addButton}>
+              <input
+                ref={work.searchRef}
+                type="search"
+                className="mr-reviews-search"
+                data-dictation="off"
+                aria-label="Search the items"
+                placeholder="Search items, #tags or owners"
+                value={work.query}
+                role="combobox"
+                aria-expanded={work.completions.length > 0}
+                aria-controls="work-completions"
+                aria-autocomplete="list"
+                onFocus={() => work.onSearchFocus(true)}
+                onBlur={() => work.onSearchFocus(false)}
+                onChange={(event) => work.setQuery(event.target.value)}
+              />
+            </BoardTools>
           )}
           {!work.inner && work.completions.length ? (
             <ul
@@ -4358,26 +4393,42 @@ export function MrReviewsPanel({
                 </p>
               ) : null}
               {entries.length ? (
-                <input
-                  ref={searchRef}
-                  type="search"
-                  className="mr-reviews-search"
-                  aria-label="Search the reviews"
-                  placeholder="Search (/): words, project:, label:, lane:, waiting:, state:..."
-                  value={query}
-                  role="combobox"
-                  aria-expanded={completions.length > 0}
-                  aria-controls="mr-reviews-completions"
-                  aria-autocomplete="list"
-                  onFocus={() => setSearchFocused(true)}
-                  onBlur={() => setSearchFocused(false)}
-                  onChange={(event) => {
-                    setQuery(event.target.value);
-                    setSelected(null);
-                    setCompletionAt(-1);
-                    setCompletionsOff(false);
-                  }}
-                />
+                <BoardTools
+                  wide={board}
+                  action={
+                    !mobile && (
+                      <button
+                        className="board-add"
+                        type="button"
+                        onClick={() => setAddText("")}
+                      >
+                        <Plus size={16} /> Add URL
+                      </button>
+                    )
+                  }
+                >
+                  <input
+                    ref={searchRef}
+                    type="search"
+                    className="mr-reviews-search"
+                    aria-label="Search the reviews"
+                    placeholder="Search reviews or paste a URL"
+                    title="Filter by project:, label:, lane:, waiting: or state:"
+                    value={query}
+                    role="combobox"
+                    aria-expanded={completions.length > 0}
+                    aria-controls="mr-reviews-completions"
+                    aria-autocomplete="list"
+                    onFocus={() => setSearchFocused(true)}
+                    onBlur={() => setSearchFocused(false)}
+                    onChange={(event) => {
+                      setQuery(event.target.value);
+                      setSelected(null);
+                      setCompletionAt(-1);
+                      setCompletionsOff(false);
+                    }}
+                  />
+                </BoardTools>
               ) : null}
               {pastedQuery && !pastedEntry ? (
                 <button

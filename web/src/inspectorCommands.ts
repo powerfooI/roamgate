@@ -190,6 +190,7 @@ export const INSPECTOR_COMMAND_WORDS: readonly string[] = [
   "v",
   "work",
   "reviews",
+  "activity",
   "inbox",
   "dock",
   "expand",
@@ -223,6 +224,7 @@ export const INSPECTOR_VIEW_NAMES = [
   "history",
   "work",
   "reviews",
+  "activity",
 ] as const;
 
 /**
