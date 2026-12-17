@@ -2395,7 +2395,7 @@ export function AgentHistoryDrawer({
     () => voiceTrace(`chat on pane ${pane.pane_id}, ${activeConnectionId}`),
     [pane.pane_id, activeConnectionId],
   );
-  // While a voice is recorded (Configuration's Speech section), the voice
+  // While a voice is recorded (Preferences' Speech section), the voice
   // conversation is muted, so what is read aloud is not sent to the agent.
   const voiceToggleMute = voice.toggleMute;
   const voiceMutedRef = useRef(voice.muted);

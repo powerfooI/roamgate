@@ -260,7 +260,7 @@
         },
         "resets": {
           "type": ["string", "null"],
-          "description": "The message's own reset words (\"5:20pm (America/Santiago)\")."
+          "description": "The message's own reset words (\"5:20pm (America/Sao_Paulo)\")."
         },
         "resets_at": {
           "type": ["number", "null"],

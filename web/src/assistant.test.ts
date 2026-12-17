@@ -1179,7 +1179,7 @@ test("a question asked aloud is sent like a typed one and answered once finished
     running: true,
     messages: [
       message("q", "user", "What waits on me?"),
-      message("a", "assistant", "IGA-184"),
+      message("a", "assistant", "TASK-184"),
     ],
   });
   await Promise.resolve();
@@ -1188,10 +1188,10 @@ test("a question asked aloud is sent like a typed one and answered once finished
     ...snapshot(2),
     messages: [
       message("q", "user", "What waits on me?"),
-      message("a", "assistant", "IGA-184 waits for its PR."),
+      message("a", "assistant", "TASK-184 waits for its PR."),
     ],
   });
-  expect(await answer).toBe("IGA-184 waits for its PR.");
+  expect(await answer).toBe("TASK-184 waits for its PR.");
 });
 
 test("only the browser that asked follows what a reply showed", async () => {

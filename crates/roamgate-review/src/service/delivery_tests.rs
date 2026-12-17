@@ -755,7 +755,7 @@ async fn a_comment_answered_in_its_thread_is_not_sent_again_after_a_restart_the_
 }
 
 /// The Claude session a chat review is about, as Herdr reports it.
-const CHAT_SESSION: &str = "362be254-14eb-4390-a96c-25032526572a";
+const CHAT_SESSION: &str = "ab268205-e4e7-4609-9ac3-d6480fd5dbfc";
 
 /// A chat's threads, begun while its Claude ran in pane w2:p2.
 fn open_chat(service: &ReviewService) -> ReviewSession {

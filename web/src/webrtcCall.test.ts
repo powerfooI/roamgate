@@ -1035,7 +1035,7 @@ describe("a call's trace", () => {
             type: "local-candidate",
             candidateType: "host",
             protocol: "udp",
-            address: "100.76.190.105",
+            address: "100.100.1.30",
             port: 50001,
             networkType: "vpn",
           },
@@ -1044,13 +1044,13 @@ describe("a call's trace", () => {
             type: "remote-candidate",
             candidateType: "host",
             protocol: "udp",
-            address: "100.91.101.22",
+            address: "100.100.1.40",
             port: 40123,
           },
         ]),
       ),
     ).toBe(
-      "here: host udp port 50000 (cellular), host udp 100.76.190.105:50001 (vpn); helper: host udp 100.91.101.22:40123; pairs: host udp 100.76.190.105:50001 (vpn) -> host udp 100.91.101.22:40123 failed, sent 9, got 0 back, heard 0; host udp port 50000 (cellular) -> host udp 100.91.101.22:40123 failed, sent 3, got 0 back, heard 0",
+      "here: host udp port 50000 (cellular), host udp 100.100.1.30:50001 (vpn); helper: host udp 100.100.1.40:40123; pairs: host udp 100.100.1.30:50001 (vpn) -> host udp 100.100.1.40:40123 failed, sent 9, got 0 back, heard 0; host udp port 50000 (cellular) -> host udp 100.100.1.40:40123 failed, sent 3, got 0 back, heard 0",
     );
     expect(describeFailure(stats([]))).toBeNull();
   });
@@ -1071,7 +1071,7 @@ describe("a call's trace", () => {
             type: "local-candidate",
             candidateType: "host",
             protocol: "udp",
-            address: "100.76.190.105",
+            address: "100.100.1.30",
             port: 50123,
             networkType: "vpn",
           },
@@ -1080,13 +1080,13 @@ describe("a call's trace", () => {
             type: "remote-candidate",
             candidateType: "host",
             protocol: "udp",
-            address: "100.71.231.65",
+            address: "100.100.1.20",
             port: 40012,
           },
         ]),
       ),
     ).toBe(
-      "host udp 100.76.190.105:50123 (vpn) -> host udp 100.71.231.65:40012, not relayed",
+      "host udp 100.100.1.30:50123 (vpn) -> host udp 100.100.1.20:40012, not relayed",
     );
     expect(describePath(stats([]))).toBeNull();
     // An address the browser keeps to itself: its port.
@@ -1112,12 +1112,12 @@ describe("a call's trace", () => {
             id: "R",
             candidateType: "host",
             protocol: "udp",
-            address: "100.71.231.65",
+            address: "100.100.1.20",
             port: 40023,
           },
         ]),
       ),
-    ).toBe("prflx udp port 49741 -> host udp 100.71.231.65:40023, not relayed");
+    ).toBe("prflx udp port 49741 -> host udp 100.100.1.20:40023, not relayed");
   });
 
   test("says how much of a reply the microphone heard back, over the reply", () => {

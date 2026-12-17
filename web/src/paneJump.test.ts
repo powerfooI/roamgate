@@ -22,7 +22,7 @@ import {
   recordWorkspaceVisit,
   workspaceHistoryKey,
 } from "./paneJump";
-import { searchRealWorkspaces, workspaceLabel } from "./paneSearch.testkit";
+import { searchSampleWorkspaces, workspaceLabel } from "./paneSearch.testkit";
 import type { Pane, Tab, Workspace } from "./types";
 import type {
   ConnectionAgentSessions,
@@ -1090,16 +1090,16 @@ describe("focusedPaneIdForSnapshot", () => {
   });
 });
 
-describe("workspace search ranking, on the user's real workspaces", () => {
+describe("workspace search ranking, on sample workspaces", () => {
   const labels = (query: string) =>
-    searchRealWorkspaces(query).map(workspaceLabel);
+    searchSampleWorkspaces(query).map(workspaceLabel);
 
   test("`tasks` puts the workspace named tasks before those whose directories hold it", () => {
     for (const query of ["tasks", "Tasks", "TASKS", " tasks "]) {
       const found = labels(query);
       expect(found[0]).toBe("Mac:tasks");
       // Those reach it through tasks/subtasks/... or tasks-worktrees/...
-      expect(found).toContain("Mac:areglos-casa");
+      expect(found).toContain("Mac:garden");
       expect(found).toContain("Mac:clauth");
     }
   });
@@ -1125,10 +1125,10 @@ describe("workspace search ranking, on the user's real workspaces", () => {
     for (const prefix of ["ocio-plugin", "ocio-ges-demo", "Mac:ocio-mac"])
       for (const inside of ["gstreamer-ocio", "ges-ocio-tests"])
         expect(at(prefix)).toBeLessThan(at(inside));
-    expect(labels("seq").slice(0, 3)).toEqual([
-      "sequence",
-      "sequence",
-      "Mac:sequence",
+    expect(labels("por").slice(0, 3)).toEqual([
+      "portal",
+      "portal",
+      "Mac:portal",
     ]);
   });
 
@@ -1144,7 +1144,7 @@ describe("workspace search ranking, on the user's real workspaces", () => {
   test("letters in order find a name, as fzf does", () => {
     expect(labels("rgdic")).toEqual(["roamgate-dictation"]);
     expect(labels("upval")).toEqual(["upstream-validatefloatpixels"]);
-    expect(labels("cps185")).toEqual(["cps-iga185"]);
+    expect(labels("wp185")).toEqual(["wp-task185"]);
     expect(labels("glft")).toContain("gl-float-transfer");
   });
 
@@ -1155,9 +1155,9 @@ describe("workspace search ranking, on the user's real workspaces", () => {
   });
 
   test("marks the matched letters of the name", () => {
-    const [entry] = searchRealWorkspaces("rgdic");
+    const [entry] = searchSampleWorkspaces("rgdic");
     expect(paneSearchHighlights(entry!).title).toEqual([0, 4, 9, 10, 11]);
-    expect(paneSearchHighlights(searchRealWorkspaces("")[0]!).title).toBe(
+    expect(paneSearchHighlights(searchSampleWorkspaces("")[0]!).title).toBe(
       undefined,
     );
   });

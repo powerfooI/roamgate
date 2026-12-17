@@ -223,7 +223,7 @@ test("an agent's time elsewhere reads short", () => {
 
 test("project totals sum the worked time per project and task type, rounded up", () => {
   const jr = { id: "10", label: "Just remote" };
-  const ig = { id: "12", label: "Igalia internal" };
+  const ig = { id: "12", label: "Internal" };
   const at = (
     id: string,
     status: Day["blocks"][0]["status"],

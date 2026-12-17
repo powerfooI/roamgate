@@ -298,7 +298,7 @@ case "$2" in
   health) printf '{{"ok":true,"provider":"Fake"}}\n' ;;
   slow) sleep 5 ;;
   invalid) printf '{{"error":"end before start","code":"invalid"}}\n' >&2; exit 2 ;;
-  upstream) printf '{{"results":[{{"block_id":"b1","ok":true}}]}}\n'; printf '{{"error":"Olmo is down","code":"upstream"}}\n' >&2; exit 6 ;;
+  upstream) printf '{{"results":[{{"block_id":"b1","ok":true}}]}}\n'; printf '{{"error":"The reporter is down","code":"upstream"}}\n' >&2; exit 6 ;;
   bare) echo "boom" >&2; exit 3 ;;
   silent) ;;
   echo) printf '%s\n' "$input" ;;
@@ -452,12 +452,12 @@ esac
             None
         );
         assert_eq!(read(json!({"command": []})), None);
-        assert_eq!(read(json!({"command": "olmo"})), None);
+        assert_eq!(read(json!({"command": "time-reporter"})), None);
         assert_eq!(read(json!({"command": ["a", 3]})), None);
         assert_eq!(
-            read(json!({"command": ["olmo", "provider"]})),
+            read(json!({"command": ["time-reporter", "provider"]})),
             Some(ProviderSettings {
-                command: vec!["olmo".into(), "provider".into()],
+                command: vec!["time-reporter".into(), "provider".into()],
                 timeout_seconds: 60
             })
         );

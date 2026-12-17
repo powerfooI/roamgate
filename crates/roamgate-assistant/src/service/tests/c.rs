@@ -1104,7 +1104,7 @@ fn other() -> Value {
 fn created() -> Value {
     merge(
         &workspace(),
-        json!({"workspace_id": "w17", "label": "youtube-mcp"}),
+        json!({"workspace_id": "w17", "label": "media-mcp"}),
     )
 }
 
@@ -1212,7 +1212,7 @@ fn creating(f: &Fixture, listed: &Listed) -> Arc<Mutex<Vec<Value>>> {
                 "workspace_label": "Workspace",
                 "kind": "create_workspace",
                 "summary": "Create a workspace",
-                "params": {"label": "youtube-mcp", "cwd": "/repo"},
+                "params": {"label": "media-mcp", "cwd": "/repo"},
             }),
         );
         async move {
@@ -1251,7 +1251,7 @@ async fn a_workspace_ranger_creates_joins_its_turn_at_once_and_the_chat_s_later_
                     let text = input
                         .propose(
                             "create_workspace",
-                            merge(&reference(&workspace()), json!({"label": "youtube-mcp"})),
+                            merge(&reference(&workspace()), json!({"label": "media-mcp"})),
                         )
                         .await?
                         .text;
@@ -1359,7 +1359,7 @@ async fn a_workspace_created_on_confirmation_joins_the_chat_s_next_turn() {
                     input
                         .propose(
                             "create_workspace",
-                            merge(&reference(&workspace()), json!({"label": "youtube-mcp"})),
+                            merge(&reference(&workspace()), json!({"label": "media-mcp"})),
                         )
                         .await?;
                 } else {
@@ -1487,7 +1487,7 @@ async fn a_task_does_not_cover_a_workspace_only_the_chat_created() {
                 input
                     .propose(
                         "create_workspace",
-                        merge(&reference(&workspace()), json!({"label": "youtube-mcp"})),
+                        merge(&reference(&workspace()), json!({"label": "media-mcp"})),
                     )
                     .await?;
                 let at = roamgate_agents::js::iso((SystemClock.now() + 3_600_000) as f64);
@@ -1549,7 +1549,7 @@ async fn a_workspace_ranger_created_is_forgotten_once_closed_so_its_id_reused_la
                     input
                         .propose(
                             "create_workspace",
-                            merge(&reference(&workspace()), json!({"label": "youtube-mcp"})),
+                            merge(&reference(&workspace()), json!({"label": "media-mcp"})),
                         )
                         .await?;
                 } else {

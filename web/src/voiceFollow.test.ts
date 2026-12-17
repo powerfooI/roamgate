@@ -294,7 +294,7 @@ describe("voice across two connections", () => {
     workspaces: [
       {
         workspace_id: "w1J",
-        label: "IGA-184",
+        label: "TASK-184",
         focused: false,
         active_tab_id: "t",
       },
@@ -357,7 +357,7 @@ describe("voice across two connections", () => {
       to: "pane",
       connectionId: "desktop",
       workspaceId: "w1J",
-      workspace: "IGA-184",
+      workspace: "TASK-184",
       paneId: "w1J:p1",
       shown: false,
     });

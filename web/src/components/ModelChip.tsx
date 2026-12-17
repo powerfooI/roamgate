@@ -43,7 +43,7 @@ export function ModelChip({
 }
 
 /**
- * A short model label ("igalia . GLM 5p3", shortModelName) in two parts,
+ * A short model label ("team . GLM 5p3", shortModelName) in two parts,
  * so that a narrow chip cuts the provider first and keeps the model's name:
  * "ig... GLM 5p3", then "GLM 5p3", then "GLM 5...". A label without a
  * provider (or a profile's name) is one part.

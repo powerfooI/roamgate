@@ -478,6 +478,17 @@ async function registerDomTests() {
       await act(async () => {
         await import("./MobileShortcutSettings");
       });
+      // The section is lazy: on a busy machine it renders a few ticks after
+      // its module loaded.
+      for (
+        let tick = 0;
+        tick < 100 &&
+        !container.querySelector("main .mobile-shortcut-slot-board");
+        tick++
+      )
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        });
       expect(
         container.querySelector("main .mobile-shortcut-slot-board"),
       ).not.toBeNull();

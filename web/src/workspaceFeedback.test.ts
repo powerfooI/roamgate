@@ -737,7 +737,7 @@ describe("writeFeedback", () => {
     // Written under a base picked in Compare against, as the Branch
     // scope's notes are: the review shown still takes it.
     const note = diffNote("branch", {
-      base: "thiblahute/sequence",
+      base: "me/web-portal",
       review: "mr1",
     });
     expect(

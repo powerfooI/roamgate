@@ -61,7 +61,7 @@ function useCallDuration(): string {
  * level; a tap there sends what was said now, interrupts the reading, or
  * stops. On the right, round call buttons: mute, the reading speed, and the
  * red hang-up. Below, the words being heard (their last lines). Surprise
- * and the voices live in Configuration's Speech section, not here. Its size
+ * and the voices live in Preferences' Speech section, not here. Its size
  * is fixed, so it stays put while the user talks.
  *
  * On a touch screen, a swipe down tucks the card into a slim bar that leaves

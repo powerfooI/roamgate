@@ -366,10 +366,10 @@ fn voice_json_takes_call_music_device_as_a_string_only() {
         .unwrap();
     assert!(error.contains("call_music_device"), "{error}");
     let kept = read(
-        json!({"whisper_model": crate::testdata::a_file(), "call_music_device": "amd-desktop"}),
+        json!({"whisper_model": crate::testdata::a_file(), "call_music_device": "my-desktop"}),
     )
     .unwrap();
-    assert_eq!(kept.raw["call_music_device"], "amd-desktop");
+    assert_eq!(kept.raw["call_music_device"], "my-desktop");
 }
 
 #[test]

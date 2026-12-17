@@ -557,15 +557,23 @@ struct Queued {
     t: i64,
 }
 
-struct RecorderState {
+/// What the producers share: only queued, never written under it.
+struct QueueState {
     queue: Vec<Queued>,
+    dropped_since_flush: u64,
+    closed: bool,
+    events: u64,
+    dropped: u64,
+}
+
+/// The file side, held by one flush at a time while it formats and
+/// writes: a write that waits on a busy disk never holds a producer.
+struct RecorderState {
     file: Option<File>,
     path: PathBuf,
     file_bytes: u64,
     segment: u64,
     seq: u64,
-    dropped_since_flush: u64,
-    closed: bool,
     stats: RecorderStats,
 }
 
@@ -578,6 +586,7 @@ pub struct ContractRecorder {
     keep_bytes: u64,
     now: NowFn,
     started: i64,
+    queue: Mutex<QueueState>,
     state: Mutex<RecorderState>,
     queued: tokio::sync::Notify,
 }
@@ -613,15 +622,19 @@ impl ContractRecorder {
             keep_bytes: options.keep_bytes,
             now: options.now,
             started,
-            state: Mutex::new(RecorderState {
+            queue: Mutex::new(QueueState {
                 queue: Vec::new(),
+                dropped_since_flush: 0,
+                closed: false,
+                events: 0,
+                dropped: 0,
+            }),
+            state: Mutex::new(RecorderState {
                 file: None,
                 path: PathBuf::new(),
                 file_bytes: 0,
                 segment: 0,
                 seq: 0,
-                dropped_since_flush: 0,
-                closed: false,
                 stats: RecorderStats::default(),
             }),
             queued: tokio::sync::Notify::new(),
@@ -633,55 +646,64 @@ impl ContractRecorder {
     }
 
     /// Queues one event; cheap, never fails.
+    /// Never waits on the disk: a flush writing holds only the file side.
     pub fn record(&self, input: RecordInput) {
-        let mut state = self.state.lock().unwrap();
-        if state.closed {
+        let mut queue = self.queue.lock().unwrap();
+        if queue.closed {
             return;
         }
-        if state.queue.len() >= MAX_QUEUE {
-            state.dropped_since_flush += 1;
-            state.stats.dropped += 1;
+        if queue.queue.len() >= MAX_QUEUE {
+            queue.dropped_since_flush += 1;
+            queue.dropped += 1;
         } else {
             let t = (self.now)();
-            state.queue.push(Queued { input, t });
-            state.stats.events += 1;
+            queue.queue.push(Queued { input, t });
+            queue.events += 1;
         }
-        drop(state);
+        drop(queue);
         self.queued.notify_one();
     }
 
     /// Flushes 250 ms after events were queued, until the task is aborted
     /// (the server's exit closes the recorder, which flushes the rest).
+    /// The write runs on a blocking thread: on a busy disk it can take
+    /// seconds, which no runtime worker waits out.
     pub fn run_flusher(self: &Arc<Self>, clock: Arc<dyn Clock>) -> tokio::task::JoinHandle<()> {
         let recorder = self.clone();
         tokio::spawn(async move {
             loop {
                 recorder.queued.notified().await;
                 clock.sleep(Duration::from_millis(FLUSH_MS)).await;
-                recorder.flush();
+                let flushing = recorder.clone();
+                let _ = tokio::task::spawn_blocking(move || flushing.flush()).await;
             }
         })
     }
 
-    /// Writes every queued event now.
+    /// Writes every queued event now. The file side is taken first, so
+    /// batches are written in the order they were queued.
     pub fn flush(&self) {
         let mut state = self.state.lock().unwrap();
-        if state.queue.is_empty() && state.dropped_since_flush == 0 {
-            return;
-        }
-        let mut batch = std::mem::take(&mut state.queue);
-        if state.dropped_since_flush > 0 {
-            let mut fields = Map::new();
-            fields.insert("count".into(), state.dropped_since_flush.into());
-            batch.push(Queued {
-                input: RecordInput {
-                    fields: Some(fields),
-                    ..RecordInput::new("recorder", "dropped")
-                },
-                t: (self.now)(),
-            });
-            state.dropped_since_flush = 0;
-        }
+        let batch = {
+            let mut queue = self.queue.lock().unwrap();
+            if queue.queue.is_empty() && queue.dropped_since_flush == 0 {
+                return;
+            }
+            let mut batch = std::mem::take(&mut queue.queue);
+            if queue.dropped_since_flush > 0 {
+                let mut fields = Map::new();
+                fields.insert("count".into(), queue.dropped_since_flush.into());
+                batch.push(Queued {
+                    input: RecordInput {
+                        fields: Some(fields),
+                        ..RecordInput::new("recorder", "dropped")
+                    },
+                    t: (self.now)(),
+                });
+                queue.dropped_since_flush = 0;
+            }
+            batch
+        };
         // The file's first line comes before the events it holds.
         if state.file.is_none() {
             let _ = self.rotate(&mut state);
@@ -701,14 +723,17 @@ impl ContractRecorder {
     pub fn close(&self) {
         self.flush();
         let mut state = self.state.lock().unwrap();
-        state.closed = true;
+        self.queue.lock().unwrap().closed = true;
         state.file = None;
     }
 
     pub fn stats(&self) -> RecorderStats {
         let state = self.state.lock().unwrap();
+        let queue = self.queue.lock().unwrap();
         RecorderStats {
             file: state.path.clone(),
+            events: queue.events,
+            dropped: queue.dropped,
             ..state.stats.clone()
         }
     }
@@ -1169,6 +1194,51 @@ mod tests {
     }
 
     #[test]
+    fn queues_while_a_flush_waits_on_the_disk() {
+        // A write stuck on a busy disk holds the file side; every socket
+        // frame and process the server records must still go through.
+        let scratch = tempfile::tempdir().unwrap();
+        let recorder = Arc::new(
+            ContractRecorder::new(RecorderOptions::new(
+                scratch.path(),
+                "server",
+                Arc::new(|| 0),
+            ))
+            .unwrap(),
+        );
+        let writing = recorder.state.lock().unwrap();
+        let (done, recorded) = std::sync::mpsc::channel();
+        let producer = recorder.clone();
+        std::thread::spawn(move || {
+            for index in 0..100 {
+                producer.record(RecordInput {
+                    raw: Some(json!({ "index": index }).to_string()),
+                    ..RecordInput::new("ws", "in")
+                });
+            }
+            done.send(()).unwrap();
+        });
+        recorded
+            .recv_timeout(Duration::from_secs(5))
+            .expect("record waited for the write");
+        drop(writing);
+        recorder.flush();
+        assert_eq!(recorder.stats().events, 100);
+        let text = std::fs::read_to_string(recorder.stats().file).unwrap();
+        // The header, then the events in the order they were queued.
+        let seqs: Vec<u64> = text
+            .lines()
+            .skip(1)
+            .map(|line| {
+                serde_json::from_str::<Value>(line).unwrap()["msg"]["index"]
+                    .as_u64()
+                    .unwrap()
+            })
+            .collect();
+        assert_eq!(seqs, (0..100).collect::<Vec<u64>>());
+    }
+
+    #[test]
     fn rotates_segments_and_prunes_the_oldest_files_past_its_budget() {
         let scratch = tempfile::tempdir().unwrap();
         let directory = scratch.path();
@@ -1265,8 +1335,13 @@ mod tests {
         clock.advance(249).await;
         assert_eq!(std::fs::read_dir(scratch.path()).unwrap().count(), 0);
         clock.advance(1).await;
-        for _ in 0..3 {
+        // The write runs on a blocking thread.
+        for _ in 0..2000 {
+            if lines(scratch.path()).len() == 2 {
+                break;
+            }
             tokio::task::yield_now().await;
+            std::thread::sleep(Duration::from_millis(1));
         }
         assert_eq!(lines(scratch.path()).len(), 2);
         flusher.abort();

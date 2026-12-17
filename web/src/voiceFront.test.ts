@@ -381,7 +381,7 @@ describe("frontContext", () => {
       frontContext({
         tasks: [task, cancelled],
         requests: [request, { ...request, state: "security" } as ForgeStatus],
-        events: [{ text: "IGA-184: needs input", at: now - 3 * 60_000 }],
+        events: [{ text: "TASK-184: needs input", at: now - 3 * 60_000 }],
         now,
       }),
     ).toBe(
@@ -393,7 +393,7 @@ describe("frontContext", () => {
         '- gstreamer/gstreamer !9876 "webrtcsink: fix leak" open, CI failed (failed: check-rust), 2 open threads',
         "",
         "Lately:",
-        "- 3 min ago: IGA-184: needs input",
+        "- 3 min ago: TASK-184: needs input",
       ].join("\n"),
     );
     expect(frontContext({ tasks: [], requests: [], events: [] })).toBe("");
@@ -408,14 +408,17 @@ describe("voice events", () => {
   test("are kept, told to listeners, once", () => {
     const heard: string[] = [];
     const stop = onVoiceEvent((event) => heard.push(event.text));
-    noteVoiceEvent({ text: "IGA-184: finished", paneId: "p1", at: 1000 });
-    noteVoiceEvent({ text: "IGA-184: finished", paneId: "p1", at: 2000 });
+    noteVoiceEvent({ text: "TASK-184: finished", paneId: "p1", at: 1000 });
+    noteVoiceEvent({ text: "TASK-184: finished", paneId: "p1", at: 2000 });
     noteVoiceEvent({ text: "Ranger task failed: Nightly", at: 3000 });
     stop();
     noteVoiceEvent({ text: "later", at: 4000 });
-    expect(heard).toEqual(["IGA-184: finished", "Ranger task failed: Nightly"]);
+    expect(heard).toEqual([
+      "TASK-184: finished",
+      "Ranger task failed: Nightly",
+    ]);
     expect(recentVoiceEvents(5000).map((event) => event.text)).toEqual([
-      "IGA-184: finished",
+      "TASK-184: finished",
       "Ranger task failed: Nightly",
       "later",
     ]);

@@ -108,12 +108,12 @@ test("a call goes on when its card comes back soon, not after a hang-up", () => 
 });
 
 test("the call says which voice is speaking, with Surprise", () => {
-  const view = voiceControlView("speaking", false, 0, "Éloïse");
-  expect(view.label).toBe("Éloïse is speaking");
-  expect(view.ariaLabel).toBe("Éloïse is speaking");
-  expect(view.hint).toBe("Éloïse reads the answer");
+  const view = voiceControlView("speaking", false, 0, "Anaïs");
+  expect(view.label).toBe("Anaïs is speaking");
+  expect(view.ariaLabel).toBe("Anaïs is speaking");
+  expect(view.hint).toBe("Anaïs reads the answer");
   expect(voiceControlView("speaking", false, 0).label).toBe("Speaking");
-  expect(voiceControlView("listening", false, 0, "Éloïse").label).toBe(
+  expect(voiceControlView("listening", false, 0, "Anaïs").label).toBe(
     "Listening",
   );
 });

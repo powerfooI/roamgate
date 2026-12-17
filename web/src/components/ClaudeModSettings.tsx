@@ -52,7 +52,7 @@ function describe(state: State): string {
   return `Not installed (Claude Code ${state.claude_version ?? "?"})`;
 }
 
-/** Configuration > Integrations: Roamgate's Claude Code mod on this host. */
+/** Preferences > Integrations: Roamgate's Claude Code mod on this host. */
 export function ClaudeModSettings() {
   const client = useConnectionClient();
   const ready = useConnectionReady(client);

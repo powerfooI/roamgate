@@ -119,12 +119,12 @@ async fn an_event_about_a_session_gets_its_turns_context_others_stay_as_they_are
     let body = json!({"pane": "local/w1:p1", "turn_ms": 40_000, "looking": true});
     assert_eq!(
         with_turn_context(
-            "cps-iga185: Claude finished",
+            "wp-task185: Claude finished",
             body.as_object(),
             &causes,
             now
         ),
-        "cps-iga185: Claude finished (started by the user's review comment; ran 40 s; the user's last input there 40 s ago; the user is looking at it)"
+        "wp-task185: Claude finished (started by the user's review comment; ran 40 s; the user's last input there 40 s ago; the user is looking at it)"
     );
     let empty = json!({});
     assert_eq!(

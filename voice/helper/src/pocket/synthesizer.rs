@@ -611,10 +611,10 @@ mod tests {
         let en = Entry::from_structure(&structure(&[
             ("path", "/m/en"),
             ("languages", "en"),
-            ("voice", "/v/tib2.safetensors"),
+            ("voice", "/v/ref2.safetensors"),
         ]))
         .unwrap();
-        assert_eq!(en.voice_path(), Path::new("/v/tib2.safetensors"));
+        assert_eq!(en.voice_path(), Path::new("/v/ref2.safetensors"));
         let named = Entry::from_structure(&structure(&[
             ("path", "/m/fr"),
             ("languages", "fr"),

@@ -76,7 +76,7 @@ impl Default for Setup {
     fn default() -> Self {
         Self {
             answer: None,
-            ice_address: Some("100.71.231.65"),
+            ice_address: Some("100.100.1.20"),
             background: Some(background()),
             errors: None,
             ended: None,
@@ -570,7 +570,7 @@ async fn gives_the_helpers_loopback_candidates_at_the_calls_address() {
     }));
     upstream.say(json!({
         "type": "peer", "sessionId": "s",
-        "ice": {"candidate": "candidate:2 1 UDP 2015363327 192.168.1.82 40014 typ host", "sdpMLineIndex": 0},
+        "ice": {"candidate": "candidate:2 1 UDP 2015363327 192.168.1.10 40014 typ host", "sdpMLineIndex": 0},
     }));
     let candidates: Vec<Value> = page_fake
         .got()
@@ -580,8 +580,8 @@ async fn gives_the_helpers_loopback_candidates_at_the_calls_address() {
     assert_eq!(
         candidates,
         [
-            json!("candidate:1 1 UDP 2015363327 100.71.231.65 40012 typ host"),
-            json!("candidate:2 1 UDP 2015363327 192.168.1.82 40014 typ host"),
+            json!("candidate:1 1 UDP 2015363327 100.100.1.20 40012 typ host"),
+            json!("candidate:2 1 UDP 2015363327 192.168.1.10 40014 typ host"),
         ]
     );
 }
@@ -698,14 +698,14 @@ fn rewrites_only_host_udp_candidates_on_127_0_0_1_in_sdp_too() {
     let message = json!({"type": "peer", "sessionId": "s", "sdp": {"type": "offer", "sdp": sdp}});
     let out: Value = serde_json::from_str(&rewrite_candidates(
         &message.to_string(),
-        Some("100.71.231.65"),
+        Some("100.100.1.20"),
     ))
     .unwrap();
     let lines: Vec<&str> = out["sdp"]["sdp"].as_str().unwrap().split("\r\n").collect();
     assert_eq!(
         lines[1..4],
         [
-            "a=candidate:1 1 UDP 2015363327 100.71.231.65 40012 typ host",
+            "a=candidate:1 1 UDP 2015363327 100.100.1.20 40012 typ host",
             "a=candidate:2 1 TCP 1015022079 127.0.0.1 9 typ host tcptype active",
             "a=candidate:3 1 UDP 1677722111 127.0.0.1 40020 typ srflx raddr 0.0.0.0 rport 0",
         ]
@@ -714,7 +714,7 @@ fn rewrites_only_host_udp_candidates_on_127_0_0_1_in_sdp_too() {
     let plain = json!({"type": "peer", "sdp": {"type": "offer", "sdp": sdp}}).to_string();
     assert_eq!(rewrite_candidates(&plain, None), plain);
     assert_eq!(
-        rewrite_candidates("not json", Some("100.71.231.65")),
+        rewrite_candidates("not json", Some("100.100.1.20")),
         "not json"
     );
 }

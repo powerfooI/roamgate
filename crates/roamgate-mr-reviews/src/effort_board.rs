@@ -276,7 +276,7 @@ mod tests {
             }),
         );
         let entries = vec![
-            // A GitHub-like cross-fork request from thiblahute:upstream/named.
+            // A GitHub-like cross-fork request from someone:upstream/named.
             entry(
                 1,
                 json!({"sourceBranch": "upstream/named", "lane": "your_move"}),

@@ -139,7 +139,11 @@ if (
           case "health":
             return {
               ok: true,
-              value: { ok: true, provider: "Olmo", capabilities: ["mapping"] },
+              value: {
+                ok: true,
+                provider: "Timesheets",
+                capabilities: ["mapping"],
+              },
             };
           case "targets":
             return {

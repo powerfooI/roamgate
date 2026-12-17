@@ -131,6 +131,7 @@ export function ConfigMenu({
   useShortcutPreferences();
   const showCompanion = voiceFronting();
   const updateAvailable = !!s.updateInfo?.update_available;
+  const menuLabel = updateAvailable ? "Menu, update available" : "Menu";
   const canInstallUpdate = updateAvailable && s.updateInfo?.can_auto_update;
   const updateVersion = s.updateInfo?.latest_version;
   const clientCount =
@@ -235,6 +236,11 @@ export function ConfigMenu({
 
   useEffect(() => {
     if (!open) return;
+    if (document.activeElement === triggerRef.current) {
+      dropdownRef.current
+        ?.querySelector<HTMLButtonElement>(".config-menu-item")
+        ?.focus({ preventScroll: true });
+    }
     let cancelled = false;
     setHealth(null);
     setHerdrInfo(null);
@@ -286,7 +292,7 @@ export function ConfigMenu({
       window.removeEventListener("mousedown", onDown);
       window.removeEventListener("keydown", onKey, { capture: true });
     };
-  }, [connectionClient, open, refocus]);
+  }, [connectionClient, open, refocus, triggerRef]);
 
   return (
     <>
@@ -300,7 +306,8 @@ export function ConfigMenu({
             setAnchor(null);
             setOpen((value) => !value);
           }}
-          aria-label={updateAvailable ? "Menu, update available" : "Menu"}
+          aria-label={menuLabel}
+          title={menuLabel}
           aria-controls={open ? CONFIG_MENU_ID : undefined}
           aria-expanded={open}
           aria-haspopup="dialog"

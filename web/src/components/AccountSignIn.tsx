@@ -38,7 +38,7 @@ export type SignInTarget = { profile: string; usageKey?: string };
  * sign-in (agent_profile.account.login.start) as it shows. The link is a
  * plain link: a browser opens it in a tab, the Android app in the
  * system browser (its WebView hands every outside address to it).
- * Configuration, the profile menu and the Usage view all sign in with it.
+ * Preferences, the profile menu and the Usage view all sign in with it.
  */
 export function AccountLogin({
   client,

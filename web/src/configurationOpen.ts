@@ -1,6 +1,6 @@
 import type { ConfigurationSection } from "./components/ConfigurationPage";
 
-/** The event the configuration menu answers by opening its dialog. */
+/** The event the configuration menu answers by opening the Preferences page. */
 export const OPEN_CONFIGURATION = "roamgate:open-configuration";
 
 /**

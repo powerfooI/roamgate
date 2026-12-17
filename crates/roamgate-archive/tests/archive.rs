@@ -633,12 +633,12 @@ fn health_is_stale_without_a_sync_and_fresh_after_one() {
 #[test]
 fn project_mapping_across_homes() {
     assert_eq!(
-        map_claude_project("-Users-thiblahute-devel-x", "/var/home/thiblahute"),
-        "-var-home-thiblahute-devel-x"
+        map_claude_project("-Users-me-devel-x", "/var/home/me"),
+        "-var-home-me-devel-x"
     );
     assert_eq!(
-        map_claude_project("-var-home-thiblahute-devel-x", "/Users/thiblahute"),
-        "-Users-thiblahute-devel-x"
+        map_claude_project("-var-home-me-devel-x", "/Users/me"),
+        "-Users-me-devel-x"
     );
     assert_eq!(map_cwd("/Users/a/b", "/var/home/a"), "/var/home/a/b");
 }

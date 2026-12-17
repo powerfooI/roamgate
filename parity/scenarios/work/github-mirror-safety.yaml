@@ -15,9 +15,9 @@ server:
     gh:
       rules:
         # GitHub says the repository is public now.
-        - args_match: "^api --hostname github.com --method GET repos/thiblahute/gstreamer2$"
-          stdout_json: { full_name: thiblahute/gstreamer2, private: false }
-        - args_match: "^api --hostname github.com --method GET repos/thiblahute/down$"
+        - args_match: "^api --hostname github.com --method GET repos/owner/project$"
+          stdout_json: { full_name: owner/project, private: false }
+        - args_match: "^api --hostname github.com --method GET repos/owner/down$"
           stderr: "error connecting to api.github.com\n"
           exit: 1
       default: { stdout_json: { number: 1, id: 1 } }
@@ -32,7 +32,7 @@ steps:
 
   # Not a repository: refused.
   - call: bridge.work.mirror.set
-    params: { project: gst2, repo: "thiblahute/gstreamer2/../other" }
+    params: { project: gst2, repo: "owner/project/../other" }
     error: { message: "{{contains:not a GitHub repository}}" }
   - call: bridge.work.mirror.set
     params: { project: gst2, repo: "https://github.com/someone/public" }
@@ -46,9 +46,7 @@ steps:
         {
           version: 1,
           projects:
-            {
-              gst2: { enabled: true, repo: "thiblahute/gstreamer2/../../user" },
-            },
+            { gst2: { enabled: true, repo: "owner/project/../../user" } },
         }
   - call: bridge.work.mirror.sync
     params: { project: gst2 }
@@ -60,26 +58,18 @@ steps:
 
   # Public: stopped, nothing written, the user asked.
   - call: bridge.work.mirror.set
-    params: { project: gst2, repo: thiblahute/gstreamer2, enabled: true }
+    params: { project: gst2, repo: owner/project, enabled: true }
     reply: { mirror: { enabled: true, error: null, stoppedAt: null } }
   - call: bridge.work.mirror.sync
     params: { project: gst2 }
-    error:
-      { message: "{{contains:thiblahute/gstreamer2 is not private any more}}" }
+    error: { message: "{{contains:owner/project is not private any more}}" }
   - fake_calls:
       program: gh
       calls:
         [
           {
             argv:
-              [
-                api,
-                --hostname,
-                github.com,
-                --method,
-                GET,
-                repos/thiblahute/gstreamer2,
-              ],
+              [api, --hostname, github.com, --method, GET, repos/owner/project],
           },
         ]
   - call: bridge.work.mirror.get
@@ -112,13 +102,11 @@ steps:
 
   # A check that fails stops it too; the same For you item asks again.
   - call: bridge.work.mirror.set
-    params: { project: gst2, repo: thiblahute/down, enabled: true }
+    params: { project: gst2, repo: owner/down, enabled: true }
   - call: bridge.work.mirror.sync
     params: { project: gst2 }
     error:
-      {
-        message: "{{contains:could not check that thiblahute/down is private}}",
-      }
+      { message: "{{contains:could not check that owner/down is private}}" }
   - fake_calls:
       program: gh
       argv_match: "--method (POST|PATCH|PUT|DELETE)"

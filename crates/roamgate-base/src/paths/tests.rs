@@ -195,6 +195,35 @@ fn replacement_is_atomic_and_private() {
     }
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_synced_write_on_a_worker_runs_as_blocking() {
+    let home = tempfile::tempdir().unwrap();
+    let context = linux(home.path());
+    let target = home.path().join("roamgate/seen.json");
+    // On the runtime's one worker: the write hands the worker over, so a
+    // task woken meanwhile still runs.
+    let writer = context.clone();
+    let written = target.clone();
+    tokio::spawn(async move {
+        writer
+            .replace_data_file(&written, b"worker", 0o600)
+            .unwrap();
+    })
+    .await
+    .unwrap();
+    assert_eq!(read(&target), "worker");
+    // From block_on's own thread and from a blocking thread too.
+    context.replace_data_file(&target, b"main", 0o600).unwrap();
+    assert_eq!(read(&target), "main");
+    let blocking = context.clone();
+    let path = target.clone();
+    tokio::task::spawn_blocking(move || blocking.publish_data_file(&path, b"x", 0o600))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(read(&target), "main");
+}
+
 #[tokio::test]
 async fn asynchronous_replacement_is_atomic_and_private() {
     let home = tempfile::tempdir().unwrap();

@@ -65,7 +65,7 @@ pub async fn command_on_host(
             "{name} is an agy account: agy's sign-ins stay on the machine that holds them"
         ));
     }
-    if roamgate_accounts::auth_state(account.agent, &account.dir)
+    if roamgate_accounts::machines::given_auth_state(account.agent, &account.dir)
         != roamgate_accounts::AuthState::SignedIn
     {
         return Err(format!(

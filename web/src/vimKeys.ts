@@ -7,7 +7,7 @@ import { roamgateLocalStorage, subscribeLocalStorage } from "./browserStorage";
  * message boxes). On unless turned off. The choice lives in the Roamgate
  * server's interface settings, so every browser and phone agrees; this
  * browser keeps a copy so a reload has it before the socket answers.
- * Configuration's switch, `:set vim` and `:set novim` all write it.
+ * Preferences' switch, `:set vim` and `:set novim` all write it.
  */
 export const VIM_KEYS_SETTING_KEY = "vimKeys";
 /** This browser's copy: "true" or "false", absent while never chosen. */

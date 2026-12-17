@@ -36,9 +36,9 @@ describe("the sessions a call can name", () => {
   const mac = {
     connection_id: "local",
     connection_generation: 4,
-    workspaces: [workspace("w14", "matrix-mcp")],
+    workspaces: [workspace("w14", "calendar-mcp")],
     tabs: [],
-    panes: [pane("w14:p1", "w14", "/Users/me/devel/misc/matrix-mcp")],
+    panes: [pane("w14:p1", "w14", "/Users/me/devel/misc/calendar-mcp")],
     agents: null,
   };
 
@@ -51,8 +51,8 @@ describe("the sessions a call can name", () => {
     ]);
     expect(sessions[1]).toMatchObject({
       machine: "mac",
-      workspace: "matrix-mcp",
-      folder: "/Users/me/devel/misc/matrix-mcp",
+      workspace: "calendar-mcp",
+      folder: "/Users/me/devel/misc/calendar-mcp",
       agent: "claude",
     });
   });

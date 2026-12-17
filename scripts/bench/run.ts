@@ -21,7 +21,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { cpus, hostname, loadavg, platform, release, totalmem } from "node:os";
+import { cpus, homedir, loadavg, platform, release, totalmem } from "node:os";
 import { dirname } from "node:path";
 import { parseArgs } from "node:util";
 import {
@@ -118,10 +118,20 @@ async function waitForNoGame(log: (line: string) => void) {
   }
 }
 
+/** The baseline's name for this machine when --machine is not given. */
+function defaultMachine(): string {
+  const os = platform();
+  return os === "darwin" ? "mac" : os === "linux" ? "desktop" : os;
+}
+
+/** A command's part, with the checkout as `.` and the home as `~`. */
+function portable(part: string): string {
+  return part.replace(REPO, ".").replace(homedir(), "~");
+}
+
 function machine() {
   const cpu = cpus()[0]?.model ?? "";
   return {
-    hostname: hostname(),
     platform: platform(),
     kernel: release(),
     cpu,
@@ -129,19 +139,15 @@ function machine() {
     memory_gb: Math.round((totalmem() / 1024 ** 3) * 10) / 10,
     bun: Bun.version,
     herdr: sh(["herdr", "--version"]),
-    server_command: serverCommand()
-      .map((part) => part.replace(REPO, "."))
-      .join(" "),
+    server_command: serverCommand().map(portable).join(" "),
     ...(process.env.BENCH_TEST_CLOCK_SERVER_CMD
       ? {
           test_clock_server_command: testClockServerCommand()
-            .map((part) => part.replace(REPO, "."))
+            .map(portable)
             .join(" "),
         }
       : {}),
-    cli_command: cliCommand()
-      .map((part) => part.replace(REPO, "."))
-      .join(" "),
+    cli_command: cliCommand().map(portable).join(" "),
     source_commit: sh(["git", "-C", REPO, "rev-parse", "HEAD"]),
     source_dirty: sh(["git", "-C", REPO, "status", "--short"]) !== "",
     fixture: FIXTURE_TAG,
@@ -231,7 +237,7 @@ async function main() {
   const text = `${JSON.stringify(result, null, 2)}\n`;
   if (values.out) writeFileSync(values.out, text);
   if (values.baseline) {
-    const name = values.machine ?? hostname();
+    const name = values.machine ?? defaultMachine();
     storeBaseline(values.baseline, name, result);
     log(`baseline for ${name} written to ${values.baseline}`);
   }
@@ -280,7 +286,7 @@ function describe(label: string, machine: Record<string, any> | undefined) {
   const rust = machine.rust_families?.length
     ? `, Rust owns ${machine.rust_families.join(", ")}`
     : "";
-  return `${label}: ${machine.server_command} on ${machine.hostname} (${machine.source_commit?.slice(0, 10) ?? "?"})${core}${rust}`;
+  return `${label}: ${machine.server_command} on ${machine.platform} (${machine.source_commit?.slice(0, 10) ?? "?"})${core}${rust}`;
 }
 
 /** Checks a run against a stored baseline's gates; exit 1 on a failed gate. */
@@ -291,7 +297,7 @@ function compare(
 ) {
   const baseline = JSON.parse(readFileSync(baselinePath, "utf8"));
   const result = JSON.parse(readFileSync(resultPath, "utf8"));
-  const name = machineName ?? hostname();
+  const name = machineName ?? defaultMachine();
   const base = baseline.machines?.[name]?.metrics;
   if (!base) throw new Error(`no baseline for machine ${name}`);
   const now = result.metrics;

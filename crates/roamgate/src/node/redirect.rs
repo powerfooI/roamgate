@@ -159,8 +159,8 @@ mod tests {
     fn mac(page: Option<&str>) -> PageReply {
         PageReply {
             addresses: vec![
-                "100.106.195.58".into(),
-                "192.168.1.82".into(),
+                "100.100.1.10".into(),
+                "192.168.1.10".into(),
                 "fd7a::5".into(),
             ],
             page: page.map(|origin| NodePage {
@@ -177,7 +177,7 @@ mod tests {
     fn a_browser_on_a_node_machine_goes_to_its_page() {
         let replies = [mac(Some("https://mac.example.ts.net"))];
         assert_eq!(
-            decide(ip("100.106.195.58"), &replies),
+            decide(ip("100.100.1.10"), &replies),
             Decision::Node("https://mac.example.ts.net".into())
         );
         assert_eq!(
@@ -187,7 +187,7 @@ mod tests {
         // IPv4-mapped reads as IPv4.
         assert_eq!(
             decide(
-                ip("::ffff:192.168.1.82").map(|ip| ip.to_canonical()),
+                ip("::ffff:192.168.1.10").map(|ip| ip.to_canonical()),
                 &replies
             ),
             Decision::Node("https://mac.example.ts.net".into())
@@ -198,16 +198,16 @@ mod tests {
     fn anyone_else_stays_on_the_home() {
         let replies = [mac(Some("https://mac.example.ts.net"))];
         assert_eq!(
-            decide(ip("100.76.190.105"), &replies),
+            decide(ip("100.100.1.30"), &replies),
             Decision::Stay("not_a_node_machine")
         );
         assert_eq!(decide(None, &replies), Decision::Stay("no_client_address"));
         assert_eq!(
-            decide(ip("100.106.195.58"), &[mac(None)]),
+            decide(ip("100.100.1.10"), &[mac(None)]),
             Decision::Stay("node_page_down")
         );
         assert_eq!(
-            decide(ip("100.106.195.58"), &[]),
+            decide(ip("100.100.1.10"), &[]),
             Decision::Stay("not_a_node_machine")
         );
     }

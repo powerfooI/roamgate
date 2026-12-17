@@ -143,7 +143,7 @@ function capitalized(word: string): string {
   return word.charAt(0).toUpperCase() + word.slice(1);
 }
 
-/** Between a model's provider and its name, a middle dot: "igalia . GLM 5p3". */
+/** Between a model's provider and its name, a middle dot: "team . GLM 5p3". */
 export const MODEL_PROVIDER_SEPARATOR = " \u00b7 ";
 
 /**
@@ -154,7 +154,7 @@ export const MODEL_PROVIDER_SEPARATOR = " \u00b7 ";
  * opus-5-5[1m]). Another backend's model as its words: "GLM 5p3", "GPT 5.6
  * sol". A gateway's provider stays in front, the segment right before
  * the model (earlier ones dropped), then MODEL_PROVIDER_SEPARATOR:
- * "igalia . GLM 5p3" from igalia/glm-5p3, "anthropic . Sonnet 4.5" from
+ * "team . GLM 5p3" from team/glm-5p3, "anthropic . Sonnet 4.5" from
  * openrouter/anthropic/claude-sonnet-4-5 (shortModelParts keeps the two
  * apart, for a chip that cuts the provider first).
  */

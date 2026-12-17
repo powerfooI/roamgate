@@ -119,11 +119,11 @@ fn each_tool_called_with_its_input_and_each_call_that_failed() {
             "t4",
             &json!({"type": "assistant", "message": {"content": [
                 {"type": "text", "text": "Moving it."},
-                {"type": "tool_use", "name": "mcp__spotify__transfer", "input": {"device": "amd-desktop", "play": true}},
+                {"type": "tool_use", "name": "mcp__spotify__transfer", "input": {"device": "my-desktop", "play": true}},
             ]}})
         ),
         vec![
-            r#"[voice] tool job t4: mcp__spotify__transfer {"device":"amd-desktop","play":true}"#
+            r#"[voice] tool job t4: mcp__spotify__transfer {"device":"my-desktop","play":true}"#
                 .to_owned()
         ]
     );
@@ -842,17 +842,17 @@ async fn request(device: Option<&str>, on_call: bool, full_volume: Option<bool>)
 
 #[tokio::test]
 async fn music_asked_on_a_call_plays_on_call_music_device() {
-    let asked = request(Some("amd-desktop"), true, None).await;
+    let asked = request(Some("my-desktop"), true, None).await;
     assert!(asked.contains("Request: Mets du Miles Davis"));
-    assert!(asked.contains(r#"Spotify Connect device "amd-desktop""#));
+    assert!(asked.contains(r#"Spotify Connect device "my-desktop""#));
 }
 
 #[tokio::test]
 async fn music_on_call_music_device_is_set_to_full_volume_and_why() {
-    let asked = request(Some("amd-desktop"), true, None).await;
+    let asked = request(Some("my-desktop"), true, None).await;
     assert!(asked.contains("set that device's volume to 100: the call sets the music's level"));
     assert!(
-        request(Some("amd-desktop"), true, Some(true))
+        request(Some("my-desktop"), true, Some(true))
             .await
             .contains("volume to 100")
     );
@@ -860,11 +860,11 @@ async fn music_on_call_music_device_is_set_to_full_volume_and_why() {
 
 #[tokio::test]
 async fn call_music_full_volume_false_leaves_the_devices_volume() {
-    let asked = request(Some("amd-desktop"), true, Some(false)).await;
-    assert!(asked.contains(r#"Spotify Connect device "amd-desktop""#));
+    let asked = request(Some("my-desktop"), true, Some(false)).await;
+    assert!(asked.contains(r#"Spotify Connect device "my-desktop""#));
     assert!(!asked.contains("volume to 100"));
     assert!(
-        !request(Some("amd-desktop"), false, None)
+        !request(Some("my-desktop"), false, None)
             .await
             .contains("volume to 100")
     );
@@ -873,7 +873,7 @@ async fn call_music_full_volume_false_leaves_the_devices_volume() {
 #[tokio::test]
 async fn off_a_call_or_without_a_device_the_default_device_stays() {
     assert!(
-        !request(Some("amd-desktop"), false, None)
+        !request(Some("my-desktop"), false, None)
             .await
             .contains("Spotify Connect")
     );
@@ -1366,7 +1366,7 @@ async fn spotify_starting_on_the_calls_device_stops_youtube_anything_else_leaves
             clock: clock_at("2026-11-05T09:30:00Z"),
             music_device: Arc::new(|| {
                 Some(CallMusicDevice {
-                    name: "amd-desktop".into(),
+                    name: "my-desktop".into(),
                     full_volume: true,
                 })
             }),
@@ -1386,7 +1386,7 @@ async fn spotify_starting_on_the_calls_device_stops_youtube_anything_else_leaves
     process.push(asks(
         "r3",
         "mcp__spotify__play",
-        json!({"query": "x", "device": "Simon's phone"}),
+        json!({"query": "x", "device": "Theo's phone"}),
     ));
     process.push(asks("r3b", "mcp__spotify__resume", json!({})));
     settle().await;
@@ -1394,19 +1394,19 @@ async fn spotify_starting_on_the_calls_device_stops_youtube_anything_else_leaves
     process.push(asks(
         "r3c",
         "mcp__spotify__play",
-        json!({"query": "x", "device": "amd-desktop"}),
+        json!({"query": "x", "device": "my-desktop"}),
     ));
     settle().await;
     assert_eq!(stopped(), 1);
     process.push(asks(
         "r4",
         "mcp__claude_ai_Spotify__play",
-        json!({"device": "AMD-Desktop"}),
+        json!({"device": "My-Desktop"}),
     ));
     process.push(asks(
         "r5",
         "mcp__spotify__resume",
-        json!({"device": "amd-desktop"}),
+        json!({"device": "my-desktop"}),
     ));
     settle().await;
     assert_eq!(stopped(), 3);
@@ -1414,7 +1414,7 @@ async fn spotify_starting_on_the_calls_device_stops_youtube_anything_else_leaves
     process.push(asks(
         "r6",
         "mcp__claude_ai_Spotify__resume",
-        json!({"device": "amd-desktop"}),
+        json!({"device": "my-desktop"}),
     ));
     settle().await;
     assert_eq!(process.behavior("r6").as_deref(), Some("deny"));
@@ -1426,8 +1426,8 @@ async fn spotify_starting_on_the_calls_device_stops_youtube_anything_else_leaves
 
 #[test]
 fn which_calls_start_spotify_on_the_calls_music_device() {
-    let here = json!({"device": "amd-desktop"});
-    let device = Some("amd-desktop");
+    let here = json!({"device": "my-desktop"});
+    let device = Some("my-desktop");
     assert!(starts_spotify("mcp__spotify__play", &here, device));
     assert!(starts_spotify(
         "mcp__claude_ai_Spotify__resume",
@@ -1437,7 +1437,7 @@ fn which_calls_start_spotify_on_the_calls_music_device() {
     assert!(starts_spotify("mcp__spotify__transfer", &here, device));
     assert!(starts_spotify(
         "mcp__spotify__play",
-        &json!({"device_name": "AMD-desktop"}),
+        &json!({"device_name": "My-desktop"}),
         device
     ));
     assert!(!starts_spotify("mcp__spotify__pause", &here, device));
@@ -1451,14 +1451,14 @@ fn which_calls_start_spotify_on_the_calls_music_device() {
     // Another device, none named, no call device known, or not playing.
     assert!(!starts_spotify(
         "mcp__spotify__play",
-        &json!({"device": "Simon's phone"}),
+        &json!({"device": "Theo's phone"}),
         device
     ));
     assert!(!starts_spotify("mcp__spotify__resume", &json!({}), device));
     assert!(!starts_spotify("mcp__spotify__play", &here, None));
     assert!(!starts_spotify(
         "mcp__spotify__transfer",
-        &json!({"device": "amd-desktop", "play": false}),
+        &json!({"device": "my-desktop", "play": false}),
         device
     ));
 }
@@ -1697,10 +1697,10 @@ fn a_pick_is_a_plays_uri_or_words_spotifys_or_youtubes() {
     assert_eq!(
         pick_of(
             "mcp__claude_ai_spotify__play",
-            &json!({"query": "Nils Frahm"})
+            &json!({"query": "Quiet Harbor"})
         )
         .as_deref(),
-        Some("Nils Frahm")
+        Some("Quiet Harbor")
     );
     assert_eq!(
         pick_of("mcp__roamgate_youtube__play", &json!({"query": "lofi"})).as_deref(),

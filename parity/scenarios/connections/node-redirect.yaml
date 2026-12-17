@@ -116,11 +116,11 @@ steps:
         accept: "text/html",
         sec-fetch-dest: document,
         sec-fetch-mode: navigate,
-        x-forwarded-for: "100.76.190.105",
+        x-forwarded-for: "100.100.1.30",
       }
     expect: { status: 200 }
   - http: GET /api/node-redirect
-    headers: { x-forwarded-for: "100.76.190.105" }
+    headers: { x-forwarded-for: "100.100.1.30" }
     expect:
       status: 200
       json: { origin: null, reason: not_a_node_machine }
