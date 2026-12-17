@@ -1361,17 +1361,19 @@ impl Inner {
                 .replace_session
                 .as_ref()
                 .expect("reopen checked writer");
-            let written = tokio::time::timeout(
-                std::time::Duration::from_millis(CONVERSION_WRITE_MS),
-                replace(reopened.path.clone(), std::mem::take(&mut reopened.bytes)),
-            )
-            .await;
-            let error = match written {
-                Ok(Ok(_)) => None,
-                Ok(Err(error)) => Some(error),
-                Err(_) => Some("writing the session took too long".into()),
+            let result = match self.continuity.save_replacement(&ws, generation) {
+                Ok(()) => match tokio::time::timeout(
+                    std::time::Duration::from_millis(CONVERSION_WRITE_MS),
+                    replace(reopened.path.clone(), std::mem::take(&mut reopened.bytes)),
+                )
+                .await
+                {
+                    Ok(result) => result.map(|_| ()),
+                    Err(_) => Err("writing the session took too long".into()),
+                },
+                Err(error) => Err(error),
             };
-            if let Some(error) = error {
+            if let Err(error) = result {
                 let queued = self.continuity.abort_switch(&ws, generation);
                 self.set_lease_handoff_phase(pane_id, None);
                 self.requeue(pane_id, None, &queued);
