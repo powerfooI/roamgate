@@ -36,6 +36,7 @@ export function WorkMirrorDialog({
   const [busy, setBusy] = useState<"save" | "sync" | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLFormElement>(null);
   const firstRef = useRef<HTMLInputElement>(null);
   const onCloseEvent = useEffectEvent(onClose);
 
@@ -63,8 +64,11 @@ export function WorkMirrorDialog({
 
   const ready = !!draft;
   useEffect(() => {
-    if (!open || !ready) return;
-    const cancelFocus = focusDialogElement(firstRef.current, {});
+    if (!open || !project) return;
+    // Keep Escape and focus inside the dialog during loading and errors too.
+    const cancelFocus = focusDialogElement(
+      firstRef.current ?? dialogRef.current,
+    );
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onCloseEvent();
     };
@@ -73,7 +77,7 @@ export function WorkMirrorDialog({
       cancelFocus();
       window.removeEventListener("keydown", onKey);
     };
-  }, [open, ready]);
+  }, [open, project, ready]);
 
   if (!open || !project) return null;
 
@@ -139,6 +143,8 @@ export function WorkMirrorDialog({
   return (
     <div className="modal-backdrop" onMouseDown={onClose}>
       <form
+        ref={dialogRef}
+        tabIndex={-1}
         className="modal compact-modal work-mirror-dialog"
         role="dialog"
         aria-modal="true"

@@ -240,8 +240,31 @@ if (
     );
     expect(container.querySelector(".overflow-row-panel")).toBeNull();
     expect(document.activeElement).toBe(more());
-    // An entry picked runs and closes the list.
+    // A pointer leaves focus on More. Escape still dismisses the list.
+    await act(async () =>
+      more().dispatchEvent(
+        new MouseEvent("click", { bubbles: true, detail: 1 }),
+      ),
+    );
+    expect(document.activeElement).toBe(more());
+    await act(async () =>
+      more().dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      ),
+    );
+    expect(container.querySelector(".overflow-row-panel")).toBeNull();
+    // An overflowed action and the menu entries share arrow navigation.
     await act(async () => more().click());
+    const overall = container.querySelector<HTMLButtonElement>("#overall")!;
+    expect(document.activeElement).toBe(overall);
+    await act(async () =>
+      overall.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }),
+      ),
+    );
+    expect(document.activeElement?.textContent).toContain(
+      "Hide resolved threads",
+    );
     await act(async () =>
       [...container.querySelectorAll<HTMLButtonElement>("[role='menuitem']")]
         .find((row) => row.textContent?.includes("Dock at bottom"))!
@@ -249,6 +272,23 @@ if (
     );
     expect(picked).toEqual(["dock"]);
     expect(container.querySelector(".overflow-row-panel")).toBeNull();
+    expect(document.activeElement).toBe(more());
+
+    // Closing a layout toggle must not strand focus on a hidden button.
+    await act(async () => more().click());
+    expect(document.activeElement).toBe(overall);
+    await act(async () => overall.click());
+    expect(document.activeElement).toBe(more());
+    expect(container.querySelector(".overflow-row-panel")).toBeNull();
+
+    // An action that moves focus itself keeps it.
+    const input = document.createElement("input");
+    document.body.append(input);
+    overall.addEventListener("click", () => input.focus(), { once: true });
+    await act(async () => more().click());
+    await act(async () => overall.click());
+    expect(document.activeElement).toBe(input);
+    input.remove();
   });
 
   test("in the inspector's header the row takes the inspector's More in", async () => {
