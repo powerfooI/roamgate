@@ -104,8 +104,11 @@ import {
   useReviewState,
 } from "./review";
 import {
+  followedPin,
   livePins,
   pinHolds,
+  pinTime,
+  pinTimeValue,
   readReviewMemory,
   reviewPinKey as makeReviewPinKey,
   withLatest,
@@ -451,6 +454,8 @@ const ConfigurationPage = lazyWithReload("configuration", () =>
 
 /** The review pinned to each workspace's Changes. */
 const CHANGES_PINS_KEY = "reviewChangesPins";
+/** When each pin was set: a newer review active since then takes over. */
+const CHANGES_PIN_TIMES_KEY = "reviewChangesPinsAt";
 
 /** After the page shows: the review's code is fetched then. */
 const REVIEW_PRELOAD_DELAY_MS = 3000;
@@ -2006,6 +2011,8 @@ export default function App() {
   useEffect(() => {
     writeReviewMemory(CHANGES_PINS_KEY, changesPins);
   }, [changesPins]);
+  const changesPinTimesRef = useRef<Record<string, string> | null>(null);
+  changesPinTimesRef.current ??= readReviewMemory(CHANGES_PIN_TIMES_KEY);
   const focusedWorkspaceId =
     s.workspaces.find((w) => w.focused)?.workspace_id ?? "";
   const reviewPinKey = makeReviewPinKey(
@@ -2025,11 +2032,24 @@ export default function App() {
   const changesPinnedSnapshot = changesPinned
     ? reviewState.summaries.get(changesPinned)
     : undefined;
+  // The pin follows the workspace's latest active review: one with a
+  // thread, a comment or new code since the pinned one's and since the pin
+  // shows instead (a merge request reviewed days ago does not hide the
+  // branch an agent answered on today).
   const changesPinnedId =
     changesPinned &&
     changesPinnedSnapshot &&
     pinHolds(reviewPinKey, changesPinnedSnapshot)
-      ? changesPinned
+      ? followedPin(
+          reviewPinKey,
+          changesPinned,
+          pinTime(
+            changesPinTimesRef.current ?? {},
+            reviewPinKey,
+            changesPinned,
+          ),
+          reviewState.summaries,
+        )
       : null;
   /** A review pinned to its workspace's Changes. Returns the pin's key. */
   const pinReviewForChanges = useCallback((sessionId: string) => {
@@ -2044,6 +2064,13 @@ export default function App() {
     setChangesPins((pins) =>
       pins[key] === sessionId ? pins : withLatest(pins, key, sessionId),
     );
+    const times = withLatest(
+      changesPinTimesRef.current ?? {},
+      key,
+      pinTimeValue(sessionId, new Date().toISOString()),
+    );
+    changesPinTimesRef.current = times;
+    writeReviewMemory(CHANGES_PIN_TIMES_KEY, times);
     return key;
   }, []);
   /**
@@ -4109,6 +4136,10 @@ export default function App() {
         const stillShown = () =>
           !!shown && reviewToggleReturnRef.current === shown;
         const sessionId = picked ?? changesPinnedId;
+        // A newer review the pin followed becomes the pin: one found gone
+        // then lets go of it as a pinned one does.
+        if (!picked && changesPinnedId && changesPinnedId !== changesPinned)
+          pinReviewForChanges(changesPinnedId);
         const showChoice = async () => {
           const { openWorkspaceReview } = await import("./reviewOpen");
           const picked =
@@ -4266,6 +4297,8 @@ export default function App() {
       mobile,
       openDiffViewer,
       changesPinnedId,
+      changesPinned,
+      pinReviewForChanges,
       reviewState.summaries,
       setInspectorExpanded,
       showReviewHome,

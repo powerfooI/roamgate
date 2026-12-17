@@ -1718,7 +1718,11 @@ inspector's Reviews tab as its [Local reviews](#local-reviews), the ones with
 new commits or discussions waiting on you first. Closing a review (Option+R
 again, `:q`, Esc) only hides it, back to what the inspector showed: Option+R
 brings it back as you left it (view, place, drafts), and a workspace's other
-repositories keep theirs too. On a phone, Back closes it too. When the
+repositories keep theirs too. The review Option+R brings back follows the
+workspace's latest activity: when another of its reviews gets a thread, a
+comment or new code after the one shown (a branch an agent answered on
+today, beside a merge request reviewed days ago), Option+R shows that one
+instead; a review you open yourself stays until something newer happens. On a phone, Back closes it too. When the
 code changes under an open review it says so; `R`, `gr`, `:e` (or **Reload**) reads it
 again, and comments follow their code or show as outdated.
 
