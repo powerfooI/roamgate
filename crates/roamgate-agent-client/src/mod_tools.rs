@@ -598,6 +598,11 @@ pub fn rules_section(name: &dyn Fn(&str) -> String) -> String {
             name("review_working")
         ),
         format!(
+            "- **New tasks go on the Work board at once.** Every task you start or delegate (a request of the user's, a subagent you spawn, a bug you find and fix, a follow-up you take on) gets its item with {} before or as the work starts, never after: state doing, owner you (your session, and the subagent's task id when one does it), one item per task, linked as a part of a bigger item when it has one. Keep it true with {}: verify with an ask saying what to try once it is built and deployed, you with an ask when it needs the user, done when nothing is left to check. A question answered in the chat needs no item.",
+            name("work_add"),
+            name("work_update")
+        ),
+        format!(
             "- Work items you own: keep the board true with {} (state doing when you take it, verify with an ask when the user must try it, you with an ask when it needs them), {}, {}. A new free-text item comes marked needs_triage: give it a short title (your first title clears the mark), its tags and its state, split extra tasks into new items ({}, linked with an item link). A design to agree on goes in the item's description ({} text): {WORK_DOC_RULE}. {} load with tool search (select:{}).",
             name("work_update"),
             name("work_done"),

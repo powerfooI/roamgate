@@ -2911,7 +2911,7 @@ with no owner is a note for you alone. An agent sets a project's
 coordinator with `work_project` (`coordinator: CONNECTION/PANE`), and its
 parent project (`parent`), when you ask.
 
-Agents keep the board true with their `work_*` tools (`work_list`,
+Every task an agent starts or delegates goes on the board as it starts, an item in Doing it owns (Roamgate's rules and skill say so first). Agents keep the board true with their `work_*` tools (`work_list`,
 `work_add`, `work_update`, `work_done`, `work_reopen`, `work_adopt`,
 `work_comment_edit`, `work_comment_delete`, `work_project`; the review
 client's `roamgate-review work` does the same for a session without
