@@ -134,7 +134,10 @@ export function useEarlierAssistantMessages(
     try {
       const page = await getEarlierAssistantMessages(from.sessionId, first.id);
       const now = held.current;
-      if (now.sessionId !== from.sessionId) return;
+      const currentFirst = now.older[0] ?? now.window[0];
+      // A disjoint live window invalidates the old page's anchor.
+      if (now.sessionId !== from.sessionId || currentFirst?.id !== first.id)
+        return;
       const have = new Set([...now.older, ...now.window].map(({ id }) => id));
       held.current = {
         ...now,
