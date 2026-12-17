@@ -27,6 +27,7 @@ import { CopyAge } from "./NodeHomeStatus";
 import {
   type CSSProperties,
   type DragEvent,
+  Fragment,
   type ReactNode,
   useEffect,
   useLayoutEffect,
@@ -149,6 +150,8 @@ import "./AssistantTasks.css";
 import "./AgentTasksSheet.css";
 import {
   InspectorHeaderControls,
+  InspectorOverflowRow,
+  useInInspectorHeader,
   useInspectorMoreItems,
 } from "./inspectorHeaderSlot";
 import { ReviewMenu } from "./ReviewMenu";
@@ -442,11 +445,13 @@ const FILTER_KEY = "mrReviewsFilter";
 function BoardTools({
   work,
   wide,
+  context,
   action,
   children,
 }: {
   work?: boolean;
   wide: boolean;
+  context?: ReactNode;
   action: ReactNode;
   children: ReactNode;
 }) {
@@ -458,6 +463,7 @@ function BoardTools({
           title={work ? "Work" : "Reviews"}
         />
       )}
+      {context}
       <div className="board-search">
         <Search size={15} aria-hidden="true" />
         {children}
@@ -1679,6 +1685,8 @@ export function MrReviewsPanel({
   onOpenEntry?: (entry: MrInboxEntry) => void;
 }) {
   const { mobile } = useLayoutPreferences();
+  const inInspector = useInInspectorHeader();
+  const BoardActions = inInspector ? InspectorOverflowRow : Fragment;
   const { inbox, error, reload } = useMrInbox();
   const [view, setView] = useState<View>(
     initialView === "chat" ? "chat" : "list",
@@ -1938,6 +1946,8 @@ export function MrReviewsPanel({
    */
   const panelWidth = usePanelWidth(panelRef, !mobile);
   const board = !mobile && panelWidth >= MR_BOARD_MIN_WIDTH;
+  // The desktop list shares search with the inline add button.
+  const shortSearch = !mobile && panelWidth < 440;
   const boardRef = useRef<HTMLDivElement>(null);
   /** The Work mode's content and keys, live while shown. */
   const work = useWorkMode({
@@ -3701,6 +3711,15 @@ export function MrReviewsPanel({
       const panel = panelRef.current;
       const target = event.target as Node | null;
       if (!panel || !target || !inPanel(target)) return;
+      // Let the menu navigate and dismiss itself without moving a card or
+      // closing the inspector underneath it.
+      if (
+        target instanceof Element &&
+        (target.closest(".overflow-row.is-open") ||
+          ((event.key === "Enter" || event.key === " ") &&
+            target.closest(".overflow-row-more")))
+      )
+        return;
       // The inspector's own keys (gt, gT) come first: they leave the tab.
       if (!helpOpenRef.current && onKeyFirstRef.current?.(event)) {
         keyState.current = EMPTY_KEY_STATE;
@@ -3727,6 +3746,43 @@ export function MrReviewsPanel({
       ? `Updated ${relative(inbox.refreshedAt)}`
       : "Not read yet";
 
+  const reviewMeta = (
+    <>
+      <nav
+        className="assistant-primary-nav"
+        data-overflow-keep
+        aria-label="Reviews views"
+      >
+        <button
+          type="button"
+          className="ghost"
+          aria-pressed={view === "list"}
+          onClick={() => setView("list")}
+        >
+          Inbox
+        </button>
+        <button
+          type="button"
+          className="ghost"
+          aria-pressed={view === "chat"}
+          title="Ask the reviews agent (a)"
+          onClick={showChat}
+        >
+          Chat
+        </button>
+      </nav>
+      <span
+        data-overflow-priority="-1"
+        className={`assistant-panel-status${inbox?.refreshing ? " is-busy" : ""}`}
+      >
+        {status}
+      </span>
+    </>
+  );
+  const workContext =
+    inInspector && mode === "work" ? (
+      <div className="work-context">{work.meta}</div>
+    ) : null;
   /** Local reviews: the first column of the board, atop the list. */
   const localLane = localShown ? (
     <LocalReviewsLane
@@ -3821,7 +3877,7 @@ export function MrReviewsPanel({
     >
       {/* In the inspector, its controls are in the inspector's header row. */}
       <InspectorHeaderControls
-        className="assistant-panel-head mr-reviews-head"
+        className="mr-reviews-head"
         label={`${MODE_TITLE[mode]} controls`}
         headRef={headRef}
         fallback={(controls) => (
@@ -3839,110 +3895,87 @@ export function MrReviewsPanel({
           </header>
         )}
       >
-        <div>
-          <div className="assistant-panel-meta">
-            {mode === "work" ? (
-              work.meta
-            ) : (
-              <>
-                <nav
-                  className="assistant-primary-nav"
-                  aria-label="Reviews views"
+        <BoardActions key={mode}>
+          {inInspector ? (
+            mode === "mr" && reviewMeta
+          ) : (
+            <div>
+              <div className="assistant-panel-meta">
+                {mode === "work" ? work.meta : reviewMeta}
+              </div>
+            </div>
+          )}
+          {mode === "work" ? (
+            work.actions
+          ) : (
+            <>
+              {mobile && view === "list" ? (
+                // No keys on a phone: the prompt p opens, from the head.
+                <button
+                  type="button"
+                  className="assistant-icon-button"
+                  data-overflow-keep
+                  aria-label="Add a request"
+                  title="Add a request: paste its URL"
+                  onClick={() => setAddText("")}
                 >
-                  <button
-                    type="button"
-                    className="ghost"
-                    aria-pressed={view === "list"}
-                    onClick={() => setView("list")}
-                  >
-                    Inbox
-                  </button>
-                  <button
-                    type="button"
-                    className="ghost"
-                    aria-pressed={view === "chat"}
-                    title="Ask the reviews agent (a)"
-                    onClick={showChat}
-                  >
-                    Chat
-                  </button>
-                </nav>
-                <span
-                  className={`assistant-panel-status${inbox?.refreshing ? " is-busy" : ""}`}
-                >
-                  {status}
-                </span>
-              </>
-            )}
-          </div>
-        </div>
-        {mode === "work" ? (
-          work.actions
-        ) : (
-          <>
-            {mobile && view === "list" ? (
-              // No keys on a phone: the prompt p opens, from the head.
+                  <Plus size={16} />
+                </button>
+              ) : null}
               <button
                 type="button"
                 className="assistant-icon-button"
-                aria-label="Add a request"
-                title="Add a request: paste its URL"
-                onClick={() => setAddText("")}
+                data-overflow-priority="2"
+                aria-label="Refresh (r)"
+                title="Refresh (r)"
+                disabled={inbox?.refreshing}
+                onClick={() => void reload(true)}
               >
-                <Plus size={16} />
+                <RefreshCw size={16} />
               </button>
-            ) : null}
+            </>
+          )}
+          {workMore && !moreInInspector ? (
+            // A phone's head keeps its room for add and previous/next: the
+            // rest is behind one button, the inspector's More when in it
+            // (on a wide pane, the deployed build).
+            <ReviewMenu
+              className="work-head-more"
+              title={mobile ? "More: read again, keys" : "More"}
+              label={<EllipsisVertical size={16} aria-label="More" />}
+              items={workMore}
+            />
+          ) : null}
+          {mobile && mode === "work" ? null : (
             <button
               type="button"
               className="assistant-icon-button"
-              aria-label="Refresh (r)"
-              title="Refresh (r)"
-              disabled={inbox?.refreshing}
-              onClick={() => void reload(true)}
+              aria-label="Keys (?)"
+              title="Keys (?)"
+              aria-pressed={helpOpen}
+              onClick={() => setHelpOpen((open) => !open)}
             >
-              <RefreshCw size={16} />
+              <Keyboard size={16} />
             </button>
-          </>
-        )}
-        {workMore && !moreInInspector ? (
-          // A phone's head keeps its room for add and previous/next: the
-          // rest is behind one button, the inspector's More when in it
-          // (on a wide pane, the deployed build).
-          <ReviewMenu
-            className="work-head-more"
-            title={mobile ? "More: read again, keys" : "More"}
-            label={<EllipsisVertical size={16} aria-label="More" />}
-            items={workMore}
-          />
-        ) : null}
-        {mobile && mode === "work" ? null : (
-          <button
-            type="button"
-            className="assistant-icon-button"
-            aria-label="Keys (?)"
-            title="Keys (?)"
-            aria-pressed={helpOpen}
-            onClick={() => setHelpOpen((open) => !open)}
-          >
-            <Keyboard size={16} />
-          </button>
-        )}
-        {mode === "mr" ? (
-          <button
-            type="button"
-            className="assistant-icon-button"
-            aria-label="Reviews settings"
-            title={
-              view === "settings"
-                ? "Back to the list (Esc)"
-                : "Settings: hosts, followed projects, checkout"
-            }
-            aria-pressed={view === "settings"}
-            onClick={() => setView(view === "settings" ? "list" : "settings")}
-          >
-            <Settings size={16} />
-          </button>
-        ) : null}
+          )}
+          {mode === "mr" ? (
+            <button
+              type="button"
+              className="assistant-icon-button"
+              data-overflow-priority="1"
+              aria-label="Reviews settings"
+              title={
+                view === "settings"
+                  ? "Back to the list (Esc)"
+                  : "Settings: hosts, followed projects, checkout"
+              }
+              aria-pressed={view === "settings"}
+              onClick={() => setView(view === "settings" ? "list" : "settings")}
+            >
+              <Settings size={16} />
+            </button>
+          ) : null}
+        </BoardActions>
       </InspectorHeaderControls>
       {error ? (
         <div className="assistant-error" role="alert">
@@ -3963,15 +3996,25 @@ export function MrReviewsPanel({
       ) : null}
       {mode === "work" ? (
         <div className="assistant-tasks mr-reviews-body is-work">
-          {work.inner ? null : (
-            <BoardTools work wide={board} action={work.addButton}>
+          {work.inner ? (
+            workContext
+          ) : (
+            <BoardTools
+              work
+              wide={board}
+              context={workContext}
+              action={work.addButton}
+            >
               <input
                 ref={work.searchRef}
                 type="search"
                 className="mr-reviews-search"
                 data-dictation="off"
                 aria-label="Search the items"
-                placeholder="Search items, #tags or owners"
+                placeholder={
+                  shortSearch ? "Search items" : "Search items, #tags or owners"
+                }
+                title="Search items, #tags or owners"
                 value={work.query}
                 role="combobox"
                 aria-expanded={work.completions.length > 0}
@@ -4412,7 +4455,11 @@ export function MrReviewsPanel({
                     type="search"
                     className="mr-reviews-search"
                     aria-label="Search the reviews"
-                    placeholder="Search reviews or paste a URL"
+                    placeholder={
+                      shortSearch
+                        ? "Search reviews"
+                        : "Search reviews or paste a URL"
+                    }
                     title="Filter by project:, label:, lane:, waiting: or state:"
                     value={query}
                     role="combobox"

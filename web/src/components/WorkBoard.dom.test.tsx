@@ -214,6 +214,7 @@ if (
         return target ? { target } : { target: null, reason: "gone" };
       }
       if (method === "place") return placeAnswer;
+      if (method === "mirror.get") throw new Error("Mirror unavailable");
       if (method !== "add") return {};
       if (addFails) {
         const why = addFails;
@@ -1738,6 +1739,11 @@ if (
         { connectionId: "mac", workspaceId: "w7" },
       );
       expect(view.text(".work-scope-name")).toBe("Gim");
+      expect(
+        view.panel.querySelector(
+          'button[aria-label="Mirror to GitHub issues"]',
+        ),
+      ).toBeNull();
       expect(view.cards()).toEqual([]);
       await view.key("a");
       const form = view.panel.querySelector<HTMLFormElement>("form.work-add")!;
@@ -1798,8 +1804,13 @@ if (
       repoRoot: null,
       panes: [{ pane_id: "w36:p1", cwd: "/home/me/gstreamer/2.0/gst2-video" }],
     };
-    const view = await mount();
+    const view = await mount({ inHeader: true });
     try {
+      expect(view.text(".board-tools .work-scope-name")).toBe("gst2");
+      expect(view.text(".board-tools .work-workspace-filter")).toBe(
+        "gst2-video",
+      );
+      expect(view.header.querySelector(".work-workspace-filter")).toBeNull();
       // The tree: a subproject under its parent, counted in it.
       await openProjects(view.panel);
       expect(projectRows()).toEqual([
@@ -2871,6 +2882,32 @@ if (
     }
   });
 
+  test("a mirror read error keeps focus and Escape in the dialog", async () => {
+    localStorage.clear();
+    sessionStorage.clear();
+    const view = await mount({
+      inHeader: true,
+      initialWorkItem: "1200000000000000",
+    });
+    try {
+      await pastOpening();
+      await view.click(
+        view.header.querySelector(
+          'button[aria-label="Mirror to GitHub issues"]',
+        ),
+      );
+      const dialog = document.querySelector(".work-mirror-dialog");
+      expect(dialog?.textContent).toContain("Mirror unavailable");
+      expect(dialog?.contains(document.activeElement)).toBe(true);
+      await view.key("Escape");
+      expect(document.querySelector(".work-mirror-dialog")).toBeNull();
+      await settle(30);
+      expect(view.panel.contains(document.activeElement)).toBe(true);
+    } finally {
+      await view.unmount();
+    }
+  });
+
   test("in the inspector, its controls are in the inspector's header row: no row of its own; + and Read again work there, and the board's keys from them", async () => {
     localStorage.clear();
     sessionStorage.clear();
@@ -2883,10 +2920,15 @@ if (
       )!;
       expect(head.dataset.viewHead).toBe("work");
       expect(head.getAttribute("aria-label")).toBe("Work controls");
-      const scope = head.querySelector(".work-scope-name")?.textContent;
-      const status = head.querySelector(".work-status")?.textContent;
-      expect(scope).toBeTruthy();
-      expect(status).toMatch(/open/);
+      expect(head.querySelector(".work-scope-name, .work-status")).toBeNull();
+      const context = view.panel.querySelector(".board-tools .work-context")!;
+      expect(
+        context.querySelector(".work-scope-name")?.textContent,
+      ).toBeTruthy();
+      expect(context.querySelector(".work-status")?.textContent).toMatch(
+        /open/,
+      );
+      expect(head.querySelector(".overflow-row")).not.toBeNull();
       expect(
         head.querySelector('button[aria-label="Keys (?)"]'),
       ).not.toBeNull();
@@ -3033,7 +3075,7 @@ if (
     }
   });
 
-  test("on a phone the head fits: the counts alone, the workspaces and add, Back and an item's comments control; previous / next card, Read again and Keys go to the inspector's More", async () => {
+  test("on a phone the counts stay by search and the header keeps workspaces and add, Back and an item's comments control; previous / next card, Read again and Keys go to the inspector's More", async () => {
     const { updateLayoutPreferences } = await import("../layoutPreferences");
     await act(async () => updateLayoutPreferences({ mode: "mobile" }));
     // The workspace's own project.
@@ -3052,14 +3094,13 @@ if (
           `button[aria-label="${label}"]`,
         );
       expect(button("Add an item (a)")).not.toBeNull();
-      // The counts without their words: For you, then open; the words
-      // in the tooltip and read out.
-      const status = view.header.querySelector<HTMLElement>(".work-status")!;
-      const said = status.getAttribute("aria-label") ?? "";
-      const [, you, open] = /^(\d+) for you · (\d+) open/.exec(said) ?? [];
-      expect(you).toBeDefined();
-      expect(status.textContent).toBe(`${you} · ${open}`);
-      expect(status.title).toBe(said);
+      expect(view.header.querySelector(".work-status")).toBeNull();
+      expect(view.text(".board-tools .work-status")).toMatch(
+        /^\d+ for you · \d+ open/,
+      );
+      expect(
+        view.panel.querySelector(".board-tools .work-scope-name"),
+      ).not.toBeNull();
       // No previous / next card in the row: in More, before Read again
       // and Keys.
       expect(button("Previous card")).toBeNull();
