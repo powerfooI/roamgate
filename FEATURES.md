@@ -185,10 +185,13 @@ to return to the current tab, even after switching tabs with the inspector open.
   it) and Close; expanded in the app's Zen, Zen's way out joins them. No
   view needs a separate toolbar for navigation. The header beside the tabs
   contains the following controls.
-  - **Work** shows the project, counts, Read again (`r`) and Keys (`?`).
-    On a phone or in an item, use **+** to add an item.
-  - **Reviews**: Inbox / Chat, the inbox's status, Refresh (`r`), Keys
-    (`?`) and Settings (on a phone, **+** too);
+  - **Work** keeps the project picker, workspace filter and counts next
+    to search on the board. Use **New item**, or **+** on a phone or in
+    an item. The header offers Switch workspace, layout options, Read
+    again (`r`) and Keys (`?`). Actions that do not fit move to **More**.
+  - **Reviews** keeps Inbox and Chat together. Refresh (`r`), Keys
+    (`?`) and Settings also move to **More** as the panel narrows.
+    On a phone, use **+** to add a request.
   - **Changes**: the review's whole head, from the changed files and
     Review only buttons, the scope or review picker and the commit bar to
     the agent's chip, **Overall comment**, the reviewed count, the
@@ -2509,7 +2512,7 @@ its panes is focused: the project whose root holds the workspace's folder
 for a Roamgate worktree, `gst2` for the GStreamer 2.0 ones, `gstreamer`
 for the other GStreamer checkouts, Meson subprojects inside its checkout
 included), or the project whose coordinator runs in the workspace, the
-workspace's name in the head. A workspace no project holds shows its own
+workspace's name on the board. A workspace no project holds shows its own
 board, named after it and empty until its first item: that item makes the
 project, rooted at the workspace's folder, coordinated by the agent session
 running in the workspace if one does. A workspace inside another
@@ -2532,15 +2535,14 @@ name with a workspace mark): an item added from the workspace, with the
 board's **+** or by an agent working there, gets it besides the tags read
 from its words. Opened from the project's coordinator's workspace, the
 board shows the whole project; opened from any other of its workspaces, it
-shows that workspace's items, with the workspace's name as a chip beside
-the project's name in the head: one tap on the chip widens the board to the whole project, and
-**Only** with the name narrows it again; each workspace remembers its
-choice. On the Work tab, `Option+K` (`Alt+K`) switches boards: the
+shows that workspace's items. The filter beside the project picker shows
+the workspace name, or **This workspace** when the names match. Tap the
+filter to see the whole project and **Only** to narrow it again. Each
+workspace remembers its choice. On the Work tab, `Option+K` (`Alt+K`) switches boards: the
 switcher lists the workspaces, each with its board's project and its open
 and For you counts, and picking one opens that workspace on its Work tab
-(elsewhere `Option+K` is the pane switcher). The project's name in the
-head (beside the counts) is the project picker, for the mouse and the
-phone: a tap opens the projects, **All projects** first (each card then
+(elsewhere `Option+K` is the pane switcher). Select the project name beside
+the counts to open the project picker. It lists **All projects** first (each card then
 says its project), with their open and For you counts, for a parent
 project's whole board or a project with no workspace open; typing searches
 them fzf-style and Enter or a tap shows one. The choice is remembered for
@@ -2574,9 +2576,10 @@ column's top right corner, or `zf`, shows that column alone at the
 board's width: `h`/`l` move to the next column, the button again, `zf` or
 Esc show every column.
 
-**Mirror to GitHub issues**, the cloud button in a project's board head,
-mirrors its items to issues of one private GitHub repository you set
-there (`owner/name`), so a few collaborators can read and comment with
+Once a project exists, choose **Mirror to GitHub issues** in the board
+header or under **More**. It mirrors the project's items to issues of one
+private GitHub repository you set there (`owner/name`), so a few
+collaborators can read and comment with
 their GitHub accounts; it posts with your own `gh` account. It is off
 until you turn it on, and only you change it there: agents cannot. Each
 item is an issue (its title, description, ask and links, labels for its
