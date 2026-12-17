@@ -2957,7 +2957,6 @@ For step-by-step diagnosis, see [the tutorial](./TUTORIAL.md#troubleshooting).
 
 [private-access]: ./TUTORIAL.md#networking
 
-
 ## Language servers
 
 The Files viewer starts host language-server processes only for exact local
