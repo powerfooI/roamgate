@@ -32,6 +32,14 @@
           "type_definition",
           "implementation"
         ]
+      },
+      "root": {
+        "type": "string",
+        "description": "The repository the file is of, when not the workspace's checkout (a review's diff of another repository of the workspace): absolute, authorized as git.diff's root; the path is relative to it."
+      },
+      "text": {
+        "type": "string",
+        "description": "The line the caller shows at the position (a review's diff): when the server's file has another text at that line, nothing is asked and the call fails saying the place is not known to the language server."
       }
     }
   },

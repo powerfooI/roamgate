@@ -15,6 +15,13 @@
 //! for that host in [`LSP_TRUSTED_SSH_CHECKOUTS_ENV`] (both paths resolved
 //! on the host, [`trusted_ssh_target`]). File access alone does not grant
 //! permission to run a language server.
+//!
+//! A review's diff asks with `root` (the repository its diff is of, when
+//! not the workspace's own checkout) and `text`: the line it shows at the
+//! position. The server's file must have that text at that line, else the
+//! place is not known to the server and nothing is asked (the review shows
+//! another version than the checkout's there). `lsp.status` with `head`
+//! adds the checkout's HEAD, for the review to tell whether it shows it.
 
 pub mod pick;
 pub mod session;
@@ -598,6 +605,31 @@ pub fn parse_probe(output: &str) -> Facts {
     facts
 }
 
+/// Why a position of a review's diff is not asked: its line differs from
+/// the server's file there.
+pub const NOT_KNOWN: &str =
+    "this place is not known to the language server: its file differs from the review here";
+
+/// The line `params` shows at its position (`text`), when it gives one:
+/// the file's line there must be that text, ignoring a carriage return.
+pub fn check_shown_line(params: &Value, text: &str) -> Result<(), WorkspaceError> {
+    let Some(shown) = params.get("text").and_then(Value::as_str) else {
+        return Ok(());
+    };
+    let line = params
+        .get("line")
+        .and_then(Value::as_u64)
+        .and_then(|line| usize::try_from(line).ok());
+    let found = line
+        .and_then(|line| text.split('\n').nth(line))
+        .map(|line| line.strip_suffix('\r').unwrap_or(line));
+    if found == Some(shown.strip_suffix('\r').unwrap_or(shown)) {
+        Ok(())
+    } else {
+        Err(error(NOT_KNOWN))
+    }
+}
+
 /// A position the viewer asks at.
 fn position(params: &Value) -> Result<Value, WorkspaceError> {
     let number = |key: &str| {
@@ -858,13 +890,13 @@ impl Relay {
         Ok(session)
     }
 
-    /// The session for a target, its document synced.
+    /// The session for a target, its document synced (and its text).
     async fn synced(
         &self,
         conn: &WorkspaceConnection,
         target: &Target,
         env: &ProbeEnv,
-    ) -> Result<(Arc<Session>, Choice), WorkspaceError> {
+    ) -> Result<(Arc<Session>, String), WorkspaceError> {
         let choice = self.choice(conn, target, env).await.map_err(error)?;
         let session = self.session(conn.ssh_host(), &choice).map_err(error)?;
         session.ready(REQUEST_TIMEOUT).await.map_err(lsp_error)?;
@@ -874,7 +906,7 @@ impl Relay {
             .sync(&target.file, language, &text)
             .await
             .map_err(lsp_error)?;
-        Ok((session, choice))
+        Ok((session, text))
     }
 
     /// A request, tried again while the server says it is busy indexing.
@@ -904,7 +936,15 @@ impl Relay {
         env: &ProbeEnv,
     ) -> RpcResult {
         match method {
-            "lsp.status" => self.status(conn, params, &target, env).await,
+            "lsp.status" => {
+                let mut answer = self.status(conn, params, &target, env).await?;
+                if params.get("head").and_then(Value::as_bool) == Some(true)
+                    && let Some(head) = checkout_head(conn, &target.checkout).await
+                {
+                    answer["head"] = json!(head);
+                }
+                Ok(answer)
+            }
             "lsp.definition" => {
                 let request = match params.get("kind").and_then(Value::as_str) {
                     None | Some("definition") => "textDocument/definition",
@@ -914,7 +954,8 @@ impl Relay {
                     Some(other) => return Err(error(format!("unknown definition kind {other}"))),
                 };
                 let at = position(params)?;
-                let (session, _) = self.synced(conn, &target, env).await?;
+                let (session, text) = self.synced(conn, &target, env).await?;
+                check_shown_line(params, &text)?;
                 let result = Self::ask(
                     &session,
                     request,
@@ -932,7 +973,8 @@ impl Relay {
                     .and_then(Value::as_bool)
                     .unwrap_or(true);
                 let at = position(params)?;
-                let (session, _) = self.synced(conn, &target, env).await?;
+                let (session, text) = self.synced(conn, &target, env).await?;
+                check_shown_line(params, &text)?;
                 let result = Self::ask(
                     &session,
                     "textDocument/references",
@@ -947,7 +989,8 @@ impl Relay {
             }
             "lsp.hover" => {
                 let at = position(params)?;
-                let (session, _) = self.synced(conn, &target, env).await?;
+                let (session, text) = self.synced(conn, &target, env).await?;
+                check_shown_line(params, &text)?;
                 let result = Self::ask(
                     &session,
                     "textDocument/hover",
@@ -1186,6 +1229,22 @@ async fn reap(relay: Weak<Inner>) {
             session.shutdown().await;
         }
     }
+}
+
+/// The commit the checkout has checked out, when it reads.
+async fn checkout_head(conn: &WorkspaceConnection, checkout: &str) -> Option<String> {
+    let invocation = match conn.ssh_host() {
+        Some(host) => Invocation::ssh_read(
+            host,
+            &format!("git -C {} rev-parse HEAD", shell_quote(checkout)),
+            Some("lsp"),
+        ),
+        None => Invocation::local(["git", "-C", checkout, "rev-parse", "HEAD"]),
+    };
+    let ran = conn.git.run(invocation, PROBE_TIMEOUT).await.ok()?;
+    let head = ran.stdout.trim();
+    (ran.code == 0 && !head.is_empty() && head.bytes().all(|b| b.is_ascii_hexdigit()))
+        .then(|| head.to_owned())
 }
 
 /// The file's text as the server is given it.

@@ -799,7 +799,9 @@ impl Files {
         Ok((workspace_id, workspace, checkout, path))
     }
 
-    /// File access is not consent to start a host process.
+    /// File access is not consent to start a host process. A review's
+    /// diff may ask with `root`: another repository of the workspace
+    /// (authorized as git.diff's `root`), which must be trusted itself.
     async fn lsp(&self, conn: &WorkspaceConnection, method: &str, params: &Value) -> RpcResult {
         let unavailable = |reason| {
             if method == "lsp.status" {
@@ -809,7 +811,11 @@ impl Files {
             }
         };
         let not_enabled = "language servers are not enabled for this checkout";
-        let permitted = match conn.ssh_host() {
+        enum Trust {
+            Ssh(String, Vec<String>),
+            Local(String),
+        }
+        let trust = match conn.ssh_host() {
             Some(host) => {
                 let entries = self
                     .env
@@ -819,14 +825,33 @@ impl Files {
                 if entries.is_empty() {
                     return unavailable(not_enabled);
                 }
-                let (_, _, checkout, path) = self.file_target(conn, params, method).await?;
-                crate::lsp::trusted_ssh_target(conn, host, &checkout, &path, &entries).await?
+                Trust::Ssh(host.to_owned(), entries)
             }
             None => {
                 let Some(allowlist) = self.env.var(crate::lsp::LSP_TRUSTED_CHECKOUTS_ENV) else {
                     return unavailable(not_enabled);
                 };
-                let (_, _, checkout, path) = self.file_target(conn, params, method).await?;
+                Trust::Local(allowlist)
+            }
+        };
+        let (workspace_id, workspace, checkout, path) =
+            self.file_target(conn, params, method).await?;
+        let checkout = match params
+            .get("root")
+            .and_then(Value::as_str)
+            .filter(|root| !root.is_empty())
+        {
+            Some(root) if trim_slashes(root) != trim_slashes(&checkout) => {
+                self.workspace_repo_root(conn, &workspace_id, &workspace, root)
+                    .await?
+            }
+            _ => checkout,
+        };
+        let permitted = match trust {
+            Trust::Ssh(host, entries) => {
+                crate::lsp::trusted_ssh_target(conn, &host, &checkout, &path, &entries).await?
+            }
+            Trust::Local(allowlist) => {
                 blocking(move || {
                     let target = crate::lsp::local_target(&checkout, &path)?;
                     Ok(

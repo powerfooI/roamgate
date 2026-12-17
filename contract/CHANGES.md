@@ -6,6 +6,23 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.137
+
+inventory: 9ed855976f72d628ea61c17ca7249ecaa199a50c14dda43ce96f6818baa1e8e9
+
+The review's diff asks the language servers. Family: lsp.
+
+- `lsp.status`, `lsp.definition`, `lsp.references`, `lsp.hover` and
+  `lsp.symbols` take `root`: another repository of the workspace than its
+  checkout (authorized as git.diff's `root`), whose server answers for a
+  path relative to it.
+- `lsp.definition`, `lsp.references` and `lsp.hover` take `text`, the line
+  the caller shows at the position: when the server's file has another
+  text at that line, nothing is asked and the call fails with "this place
+  is not known to the language server: its file differs from the review
+  here".
+- `lsp.status` with `head: true` adds `head`, the checkout's HEAD commit.
+
 ## 1.136
 
 inventory: 9ed855976f72d628ea61c17ca7249ecaa199a50c14dda43ce96f6818baa1e8e9

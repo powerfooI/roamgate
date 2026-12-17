@@ -16,6 +16,14 @@
       },
       "start": {
         "type": "boolean"
+      },
+      "root": {
+        "type": "string",
+        "description": "The repository the file is of, when not the workspace's checkout (a review's diff of another repository of the workspace): absolute, authorized as git.diff's root; the path is relative to it."
+      },
+      "head": {
+        "type": "boolean",
+        "description": "Also answer the checkout's HEAD commit (head)."
       }
     }
   },
@@ -65,6 +73,10 @@
       "reason": {
         "type": "string",
         "description": "Why there is no server (unavailable) or why it failed."
+      },
+      "head": {
+        "type": "string",
+        "description": "The checkout's HEAD commit, when head was asked and it reads."
       }
     },
     "required": ["state"]
