@@ -247,7 +247,7 @@ export function WorkAddForm({
               value={start}
               vimMode={vim}
               autoFocus
-              placeholder={`What needs doing, in your own words: what, why, where; paste or drop images, or add them. ${owner ? `${owner} sorts it` : "It gets sorted"} into a title, tags and a state for you.`}
+              placeholder={`Describe the task. Paste or drop images here. ${owner ? `${owner} sorts it` : "It gets sorted"} by title, tags and state.`}
               label="What needs doing"
               handleRef={handle}
               onPasteImage={keepImage}

@@ -1,4 +1,10 @@
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import {
+  Activity,
+  CalendarDays,
+  CirclePause,
+  ChevronLeft,
+  ChevronRight,
+} from "lucide-react";
 import {
   type CSSProperties,
   type ReactNode,
@@ -7,6 +13,11 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
+import type {
+  ActivityInspectorRequest,
+  ActivityView,
+} from "../activityTimelineOpen";
 import { bridge } from "../api";
 import {
   type AgentLane,
@@ -38,9 +49,12 @@ import {
   workspaceRows,
 } from "../activityTimelineModel";
 import { store } from "../store";
-import { shortcutMatches } from "../shortcutPreferences";
+import { useSystemBack } from "../systemBack";
+import {
+  InspectorHeaderControls,
+  InspectorOverflowRow,
+} from "./inspectorHeaderSlot";
 import { CloseButton } from "./CloseButton";
-import { focusDialogElement } from "./dialogFocus";
 import {
   loadProjectMappings,
   ProjectMappingEditor,
@@ -48,6 +62,8 @@ import {
 } from "./ProjectMapping";
 import { allocationLabel, mappingFor, timeReport } from "../timeReportApi";
 import { HoursView } from "./HoursView";
+import { PanelHeading } from "./PanelHeading";
+import { PanelEmptyState } from "./PanelEmptyState";
 import { TimelineZoomBar } from "./TimelineZoomBar";
 import { ticksFor, useTimelineZoom, useWidth } from "./useTimelineZoom";
 import {
@@ -58,13 +74,12 @@ import {
   rangeTicks,
   tickStep,
 } from "../timelineZoom";
+import "./PanelDialog.css";
 import "./ActivityTimeline.css";
 
 type Tip = { x: number; y: number; title: string; lines: string[] };
 
 const MINUTE = 60_000;
-
-export type TimelineView = "timeline" | "hours";
 
 /** The workspace (or its subject) whose project is being corrected. */
 type Editing = {
@@ -91,13 +106,19 @@ function spanLines(
 /** The day's attention, idle time, agent states and totals, per workspace. */
 export function ActivityTimeline({
   onClose,
-  initialView = "timeline",
+  request,
+  standalone,
 }: {
   onClose: () => void;
-  /** "hours" opens the Hours view, when a provider is configured. */
-  initialView?: TimelineView;
+  request?: ActivityInspectorRequest;
+  standalone?: boolean;
 }) {
-  const [view, setView] = useState<TimelineView>(initialView);
+  const [view, setView] = useState<ActivityView>(request?.view ?? "timeline");
+  const lastRequest = useRef(request);
+  useEffect(() => {
+    if (request && request !== lastRequest.current) setView(request.view);
+    lastRequest.current = request;
+  }, [request]);
   // Each view's zoom, while the timeline is open: Workspaces and Subjects
   // share theirs (from the day's start), Hours has its own (minutes).
   const [timelineZoom, setTimelineZoom] = useState<Range | null>(null);
@@ -128,24 +149,26 @@ export function ActivityTimeline({
       value,
     );
   };
-  const dialogRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
   const [projects, setProjects] = useState<ProjectMappings | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
+  useSystemBack(!!standalone, onClose, "panel");
+  useSystemBack(!!editing, () => setEditing(null), "popup");
   const reloadProjects = useCallback(() => {
     loadProjectMappings().then(setProjects, () => setProjects(null));
   }, []);
   useEffect(reloadProjects, [reloadProjects]);
-  const request = useRef(0);
+  const loadSequence = useRef(0);
   const showsToday = date === null || date === today;
 
   const refresh = useCallback(async () => {
-    const id = ++request.current;
+    const id = ++loadSequence.current;
     try {
       const reply: TimelineReply = await bridge.call(
         "bridge.activity.timeline",
         date === null ? {} : { from: date, to: date },
       );
-      if (id !== request.current) return;
+      if (id !== loadSequence.current) return;
       setNow(Date.now());
       if (!reply.recording) {
         setLoad({ state: "off" });
@@ -154,7 +177,7 @@ export function ActivityTimeline({
       if (date === null) setToday(reply.days[0]?.date ?? null);
       setLoad({ state: "ready", timeline: reply });
     } catch (error) {
-      if (id !== request.current) return;
+      if (id !== loadSequence.current) return;
       setLoad({ state: "error", message: (error as Error).message });
     }
   }, [date]);
@@ -179,34 +202,9 @@ export function ActivityTimeline({
     };
   }, [refresh, showsToday]);
 
-  useEffect(() => focusDialogElement(dialogRef.current), []);
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      // Its shortcut closes it too (the app's handler stays out of dialogs),
-      // unless typing in one of its fields.
-      if (
-        shortcutMatches(event, "activity.open") &&
-        !(event.target as Element | null)?.closest?.(
-          'input:not([type="radio"], [type="checkbox"]), textarea',
-        )
-      ) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        if (!event.repeat) onClose();
-        return;
-      }
-      if (event.key !== "Escape" || event.isComposing) return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      // The submit dialog closes with its own buttons only.
-      if (document.querySelector(".hours-submit-backdrop")) return;
-      if (editing) setEditing(null);
-      else if (tip) setTip(null);
-      else onClose();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [onClose, tip, editing]);
+    if (standalone) panelRef.current?.focus({ preventScroll: true });
+  }, [standalone]);
 
   const shown = load.state === "ready" ? (load.timeline.days[0] ?? null) : null;
   const current = date ?? today;
@@ -235,165 +233,221 @@ export function ActivityTimeline({
   };
 
   return (
-    <div
-      className="modal-backdrop activity-timeline-backdrop"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
+    <section
+      ref={panelRef}
+      className="activity-timeline"
+      tabIndex={-1}
+      aria-label="Activity timeline"
+      onKeyDown={(event) => {
+        if (
+          event.key !== "Escape" ||
+          event.nativeEvent.isComposing ||
+          event.defaultPrevented
+        )
+          return;
+        event.stopPropagation();
+        if (editing) setEditing(null);
+        else if (tip) setTip(null);
+        else if (
+          !(event.target as Element).closest(
+            "input:not([type=radio]), select, textarea",
+          )
+        )
+          onClose();
+      }}
+      onPointerDown={(event) => {
+        if (!(event.target as HTMLElement).closest(".activity-band"))
+          setTip(null);
+      }}
+      onPointerLeave={(event) => {
+        if (event.pointerType === "mouse") setTip(null);
       }}
     >
-      <div
-        ref={dialogRef}
-        className="modal activity-timeline"
-        tabIndex={-1}
-        role="dialog"
-        aria-modal="true"
-        aria-label="Activity timeline"
-        onPointerDown={(event) => {
-          if (!(event.target as HTMLElement).closest(".activity-band"))
-            setTip(null);
-        }}
-      >
-        <div className="modal-head">
-          <div>
-            <h2>Activity timeline</h2>
-            <p>{current ? formatDate(current) : "Today"}</p>
-          </div>
-          <CloseButton onClick={onClose} />
-        </div>
-        <div className="activity-timeline-nav">
-          <button
-            type="button"
-            className="activity-timeline-nav-button"
-            aria-label="Previous day"
-            title="Previous day"
-            disabled={!current}
-            onClick={() => go(-1)}
-          >
-            <ChevronLeft size={16} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className="activity-timeline-nav-button"
-            aria-label="Next day"
-            title="Next day"
-            disabled={showsToday}
-            onClick={() => go(1)}
-          >
-            <ChevronRight size={16} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className="activity-timeline-today"
-            disabled={showsToday}
-            onClick={() => {
-              setTip(null);
-              setLoad({ state: "loading" });
-              setDate(null);
-            }}
-          >
-            Today
-          </button>
-          <fieldset className="activity-timeline-group" aria-label="View">
-            {(["workspace", "subject"] as const).map((value) => (
-              <label key={value}>
-                <input
-                  type="radio"
-                  name="activity-group-by"
-                  value={value}
-                  checked={view === "timeline" && groupBy === value}
-                  onChange={() => {
-                    setView("timeline");
-                    chooseGroupBy(value);
+      <header className="activity-timeline-head">
+        <PanelHeading
+          icon={Activity}
+          title="Activity timeline"
+          subtitle={
+            load.state !== "off" && (current ? formatDate(current) : "Today")
+          }
+        />
+        {load.state !== "off" && (
+          <>
+            <InspectorHeaderControls
+              className="activity-head-slot"
+              label="Activity date"
+              fallback={(controls) => controls}
+            >
+              <InspectorOverflowRow
+                className="activity-day-controls"
+                moreClassName="activity-day-more"
+              >
+                <button
+                  type="button"
+                  data-overflow-keep
+                  className="activity-timeline-nav-button"
+                  aria-label="Previous day"
+                  title="Previous day"
+                  disabled={!current}
+                  onClick={() => go(-1)}
+                >
+                  <ChevronLeft size={16} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  data-overflow-keep
+                  className="activity-timeline-nav-button"
+                  aria-label="Next day"
+                  title="Next day"
+                  disabled={showsToday}
+                  onClick={() => go(1)}
+                >
+                  <ChevronRight size={16} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  data-overflow-keep
+                  className="activity-timeline-today"
+                  disabled={showsToday}
+                  onClick={() => {
+                    setTip(null);
+                    setLoad({ state: "loading" });
+                    setDate(null);
                   }}
-                />
-                <span>{value === "workspace" ? "Workspaces" : "Subjects"}</span>
-              </label>
-            ))}
-            {hoursAvailable ? (
-              <label>
-                <input
-                  type="radio"
-                  name="activity-group-by"
-                  value="hours"
-                  checked={view === "hours"}
-                  onChange={() => setView("hours")}
-                />
-                <span>Hours</span>
-              </label>
-            ) : null}
-          </fieldset>
-          {shown && view === "timeline" ? <DaySummary day={shown} /> : null}
-        </div>
-        <div className="activity-timeline-body">
-          {load.state === "loading" ? (
-            <p className="activity-timeline-note">Loading...</p>
-          ) : load.state === "error" ? (
-            <p className="activity-timeline-note is-error" role="alert">
-              {load.message}
-            </p>
-          ) : load.state === "off" ? (
-            <p className="activity-timeline-note">
-              Activity recording is off. Set <code>activity.enabled</code> in
-              settings.json and restart Roamgate to record.
-            </p>
-          ) : view === "hours" && hoursAvailable && current ? (
-            <HoursView
-              date={current}
-              onDate={(next) => {
-                setTip(null);
-                setDate(today && next >= today ? null : next);
-              }}
-              workspaces={load.timeline.workspaces}
-              zoom={hoursZoom}
-              onZoom={setHoursZoom}
-              onEditMapping={
-                projects
-                  ? (workspace) => setEditing({ workspace, scope: "subject" })
-                  : undefined
-              }
-            />
-          ) : shown ? (
-            <DayView
-              timeline={load.timeline}
-              day={shown}
-              now={now}
-              showTip={showTip}
-              onJump={jump}
-              groupBy={groupBy}
-              projects={projects}
-              onEditProject={setEditing}
-              zoom={timelineZoom}
-              onZoom={setTimelineZoom}
-            />
-          ) : null}
-        </div>
-        {editing && projects ? (
-          <ProjectMappingEditor
-            workspace={editing.workspace}
-            initialScope={editing.scope}
-            projects={projects}
-            current={mappingFor(projects.mappings, editing.workspace)}
-            onClose={() => setEditing(null)}
-            onSaved={() => {
-              setEditing(null);
-              reloadProjects();
-            }}
+                >
+                  Today
+                </button>
+              </InspectorOverflowRow>
+            </InspectorHeaderControls>
+            <fieldset
+              className="panel-segments activity-timeline-group"
+              aria-label="View"
+            >
+              {(["workspace", "subject"] as const).map((value) => (
+                <label key={value}>
+                  <input
+                    type="radio"
+                    name="activity-group-by"
+                    value={value}
+                    checked={
+                      (view === "timeline" || !hoursAvailable) &&
+                      groupBy === value
+                    }
+                    onChange={() => {
+                      setView("timeline");
+                      chooseGroupBy(value);
+                    }}
+                  />
+                  <span>
+                    {value === "workspace" ? "Workspaces" : "Subjects"}
+                  </span>
+                </label>
+              ))}
+              {hoursAvailable ? (
+                <label>
+                  <input
+                    type="radio"
+                    name="activity-group-by"
+                    value="hours"
+                    checked={view === "hours"}
+                    onChange={() => setView("hours")}
+                  />
+                  <span>Hours</span>
+                </label>
+              ) : null}
+            </fieldset>
+          </>
+        )}
+        {standalone && <CloseButton onClick={onClose} />}
+      </header>
+      <div className="activity-timeline-body" onScroll={() => setTip(null)}>
+        {load.state === "loading" ? (
+          <p className="activity-timeline-note">Loading...</p>
+        ) : load.state === "error" ? (
+          <p className="activity-timeline-note is-error" role="alert">
+            {load.message}
+          </p>
+        ) : load.state === "off" ? (
+          <PanelEmptyState
+            icon={CirclePause}
+            title="Activity recording is off"
+            description="Set activity.enabled to true in settings.json and restart Roamgate to start recording."
           />
-        ) : null}
-        {tip ? (
-          <div
-            className="activity-timeline-tip"
-            role="tooltip"
-            style={tipPosition(tip)}
-          >
-            <strong>{tip.title}</strong>
-            {tip.lines.map((line) => (
-              <span key={line}>{line}</span>
-            ))}
-          </div>
-        ) : null}
+        ) : view === "hours" && hoursAvailable && current ? (
+          <HoursView
+            date={current}
+            onDate={(next) => {
+              setTip(null);
+              setDate(today && next >= today ? null : next);
+            }}
+            workspaces={load.timeline.workspaces}
+            zoom={hoursZoom}
+            onZoom={setHoursZoom}
+            onEditMapping={
+              projects
+                ? (workspace) => setEditing({ workspace, scope: "subject" })
+                : undefined
+            }
+          />
+        ) : !shown ||
+          (load.timeline.recorder_running &&
+            !shown.attention.length &&
+            !shown.idle.length &&
+            !shown.gaps.length &&
+            !shown.agents.length &&
+            !shown.totals.workspaces.length) ? (
+          <PanelEmptyState
+            icon={CalendarDays}
+            title="Nothing recorded that day."
+            description="Choose another date to see activity across your workspaces."
+          />
+        ) : (
+          <DayView
+            timeline={load.timeline}
+            day={shown}
+            now={now}
+            showTip={showTip}
+            onJump={jump}
+            groupBy={groupBy}
+            projects={projects}
+            onEditProject={setEditing}
+            zoom={timelineZoom}
+            onZoom={setTimelineZoom}
+          />
+        )}
       </div>
-    </div>
+      {editing && projects
+        ? createPortal(
+            <ProjectMappingEditor
+              workspace={editing.workspace}
+              initialScope={editing.scope}
+              projects={projects}
+              current={mappingFor(projects.mappings, editing.workspace)}
+              onClose={() => setEditing(null)}
+              onSaved={() => {
+                setEditing(null);
+                reloadProjects();
+              }}
+            />,
+            document.body,
+          )
+        : null}
+      {tip
+        ? createPortal(
+            <div
+              className="activity-timeline-tip"
+              role="tooltip"
+              style={tipPosition(tip)}
+            >
+              <strong>{tip.title}</strong>
+              {tip.lines.map((line) => (
+                <span key={line}>{line}</span>
+              ))}
+            </div>,
+            document.body,
+          )
+        : null}
+    </section>
   );
 }
 
@@ -416,10 +470,14 @@ function DaySummary({ day }: { day: TimelineDay }) {
         Attended <strong>{formatDuration(totals.attended_ms)}</strong>
       </span>
       {totals.idle_ms ? (
-        <span>Idle {formatDuration(totals.idle_ms)}</span>
+        <span>
+          Idle <strong>{formatDuration(totals.idle_ms)}</strong>
+        </span>
       ) : null}
       {totals.unrecorded_ms ? (
-        <span>Not recorded {formatDuration(totals.unrecorded_ms)}</span>
+        <span>
+          Not recorded <strong>{formatDuration(totals.unrecorded_ms)}</strong>
+        </span>
       ) : null}
     </p>
   );
@@ -650,117 +708,126 @@ function DayView({
           The recorder is not running: nothing is recorded since its last stamp.
         </p>
       ) : null}
-      <TimelineZoomBar
-        range={shownRange}
-        auto={auto}
-        bounds={bounds}
-        work={work}
-        minSpan={minSpan}
-        zoomed={zoom !== null}
-        label={formatClock}
-        onRange={setRange}
-        onReset={() => onZoom(null)}
-      />
-      <div
-        ref={chartRef}
-        className={`activity-chart timeline-zoom-surface${zoom ? " is-zoomed" : ""}`}
-      >
-        {brush ? (
-          <div
-            className="timeline-brush"
-            style={{ left: brush.left, width: brush.width }}
+      <div className="activity-plot">
+        <div className="activity-plot-controls">
+          <DaySummary day={day} />
+          <TimelineZoomBar
+            range={shownRange}
+            auto={auto}
+            bounds={bounds}
+            work={work}
+            minSpan={minSpan}
+            zoomed={zoom !== null}
+            label={formatClock}
+            onRange={setRange}
+            onReset={() => onZoom(null)}
           />
-        ) : null}
-        <div className="activity-lane activity-axis">
-          <div className="activity-lane-label" />
-          <div
-            ref={trackRef}
-            className="activity-lane-track"
-            data-zoom-brush
-            title="Drag across the hours to zoom"
-          >
-            {axis.ticks.map((tick) => {
-              const at = (tick - axis.start) / (axis.end - axis.start);
-              // Labels at the edges stay inside the track.
-              const shift = at > 0.94 ? "-100%" : at < 0.06 ? "0" : "-50%";
-              return (
-                <span
-                  key={tick}
-                  style={{
-                    left: left(tick),
-                    transform: `translateX(${shift})`,
-                  }}
-                >
-                  {formatClock(tick)}
-                </span>
-              );
-            })}
-          </div>
         </div>
-        <Lane label={<strong>You</strong>} className="activity-you">
-          {grid}
-          {day.idle.map((span) => (
-            <Band
-              key={`idle-${span.client_id}-${span.start}`}
-              span={span}
-              axis={axis}
-              now={now}
-              className="is-idle"
-              title="Idle"
-              lines={[
-                spanLines(span, now),
-                span.client_kind === "phone" ? "Phone" : "Browser",
-              ]}
-              showTip={showTip}
+        <div
+          ref={chartRef}
+          className={`activity-chart timeline-zoom-surface${zoom ? " is-zoomed" : ""}`}
+        >
+          {brush ? (
+            <div
+              className="timeline-brush"
+              style={{ left: brush.left, width: brush.width }}
             />
-          ))}
-          {day.attention.map((segment) => (
-            <Band
-              key={`you-${segment.start}`}
-              span={segment}
-              axis={axis}
-              now={now}
-              className={`is-attention${segment.source === "herdr" ? " is-herdr" : ""}`}
-              style={
-                {
-                  "--band": color(segment.workspace_id),
-                } as CSSProperties
-              }
-              title={name(segment.workspace_id)}
-              lines={[
-                spanLines(segment, now),
-                SOURCE_LABELS[segment.source],
-                ...subjectLine(names.get(segment.workspace_id)),
-              ]}
-              showTip={showTip}
-            />
-          ))}
-          {gaps}
-        </Lane>
-        {groups
-          ? groups.map((group) => (
-              <SubjectSection
-                key={group.id ?? "none"}
-                group={group}
+          ) : null}
+          <div className="activity-lane activity-axis">
+            <div className="activity-lane-label" />
+            <div
+              ref={trackRef}
+              className="activity-lane-track"
+              data-zoom-brush
+              title="Drag across the hours to zoom"
+            >
+              {axis.ticks.map((tick) => {
+                const at = (tick - axis.start) / (axis.end - axis.start);
+                // Labels at the edges stay inside the track.
+                const edge = width ? 19 / width : 0.06;
+                const shift =
+                  at > 1 - edge ? "-100%" : at < edge ? "0" : "-50%";
+                return (
+                  <span
+                    key={tick}
+                    style={{
+                      left: left(tick),
+                      transform: `translateX(${shift})`,
+                    }}
+                  >
+                    {formatClock(tick)}
+                  </span>
+                );
+              })}
+            </div>
+          </div>
+          <Lane label={<strong>You</strong>} className="activity-you">
+            {grid}
+            {day.idle.map((span) => (
+              <Band
+                key={`idle-${span.client_id}-${span.start}`}
+                span={span}
                 axis={axis}
                 now={now}
-                grid={grid}
+                className="is-idle"
+                title="Idle"
+                lines={[
+                  spanLines(span, now),
+                  span.client_kind === "phone" ? "Phone" : "Browser",
+                ]}
                 showTip={showTip}
-                renderRow={renderRow}
               />
-            ))
-          : rows.map(renderRow)}
+            ))}
+            {day.attention.map((segment) => (
+              <Band
+                key={`you-${segment.start}`}
+                span={segment}
+                axis={axis}
+                now={now}
+                className={`is-attention${segment.source === "herdr" ? " is-herdr" : ""}`}
+                style={
+                  {
+                    "--band": color(segment.workspace_id),
+                  } as CSSProperties
+                }
+                title={name(segment.workspace_id)}
+                lines={[
+                  spanLines(segment, now),
+                  SOURCE_LABELS[segment.source],
+                  ...subjectLine(names.get(segment.workspace_id)),
+                ]}
+                showTip={showTip}
+              />
+            ))}
+            {gaps}
+          </Lane>
+          {groups
+            ? groups.map((group) => (
+                <SubjectSection
+                  key={group.id ?? "none"}
+                  group={group}
+                  axis={axis}
+                  now={now}
+                  grid={grid}
+                  showTip={showTip}
+                  renderRow={renderRow}
+                />
+              ))
+            : rows.map(renderRow)}
+        </div>
+        <Legend />
       </div>
-      <Legend />
-      <TotalsTable
-        day={day}
-        rows={rows}
-        groups={groups}
-        color={color}
-        onJump={onJump}
-        projects={projects}
-        onEditProject={onEditProject}
-      />
+      <div className="activity-breakdown">
+        <TotalsTable
+          day={day}
+          rows={rows}
+          groups={groups}
+          color={color}
+          onJump={onJump}
+          projects={projects}
+          onEditProject={onEditProject}
+        />
+      </div>
     </>
   );
 }
@@ -830,6 +897,13 @@ function Legend() {
   );
 }
 
+const activityMetrics = [
+  ["attended_ms", "Attended"],
+  ["herdr_ms", "Herdr"],
+  ["working_ms", "Working"],
+  ["blocked_ms", "Blocked"],
+] as const;
+
 function TotalsTable({
   day,
   rows,
@@ -850,6 +924,12 @@ function TotalsTable({
   if (rows.length === 0)
     return <p className="activity-timeline-note">Nothing recorded that day.</p>;
   const cell = (ms: number | undefined) => (ms ? formatDuration(ms) : "-");
+  const metrics = (totals: WorkspaceRow["totals"] | SubjectGroup["totals"]) =>
+    activityMetrics.map(([key, label]) => (
+      <td key={key} data-label={label}>
+        {cell(totals?.[key])}
+      </td>
+    ));
   const totalsRow = (row: WorkspaceRow, nested: boolean) => (
     <tr key={row.id} className={nested ? "is-nested" : undefined}>
       <th scope="row">
@@ -876,10 +956,7 @@ function TotalsTable({
           </span>
         ) : null}
       </th>
-      <td>{cell(row.totals?.attended_ms)}</td>
-      <td>{cell(row.totals?.herdr_ms)}</td>
-      <td>{cell(row.totals?.working_ms)}</td>
-      <td>{cell(row.totals?.blocked_ms)}</td>
+      {metrics(row.totals)}
       {projects ? (
         <td className="activity-project-cell">
           {row.workspace ? (
@@ -899,12 +976,19 @@ function TotalsTable({
       <thead>
         <tr>
           <th scope="col">{groups ? "Subject" : "Workspace"}</th>
-          <th scope="col">Attended</th>
-          <th scope="col" title="Of the attended time, from Herdr's TUI">
-            Herdr
-          </th>
-          <th scope="col">Working</th>
-          <th scope="col">Blocked</th>
+          {activityMetrics.map(([key, label]) => (
+            <th
+              key={key}
+              scope="col"
+              title={
+                key === "herdr_ms"
+                  ? "Of the attended time, from Herdr's TUI"
+                  : undefined
+              }
+            >
+              {label}
+            </th>
+          ))}
           {projects ? (
             <th scope="col" className="activity-project-cell">
               Project
@@ -942,10 +1026,7 @@ function TotalsTable({
                     </span>
                   ) : null}
                 </th>
-                <td>{cell(group.totals.attended_ms)}</td>
-                <td>{cell(group.totals.herdr_ms)}</td>
-                <td>{cell(group.totals.working_ms)}</td>
-                <td>{cell(group.totals.blocked_ms)}</td>
+                {metrics(group.totals)}
                 {projects ? (
                   <td className="activity-project-cell">
                     {group.subject && group.rows[0]?.workspace ? (
@@ -966,8 +1047,10 @@ function TotalsTable({
       <tfoot>
         <tr>
           <th scope="row">Total</th>
-          <td>{formatDuration(day.totals.attended_ms)}</td>
-          <td>
+          <td data-label="Attended">
+            {formatDuration(day.totals.attended_ms)}
+          </td>
+          <td data-label="Herdr">
             {cell(
               day.totals.workspaces.reduce(
                 (sum, entry) => sum + entry.herdr_ms,

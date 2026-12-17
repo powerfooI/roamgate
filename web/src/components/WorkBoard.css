@@ -75,13 +75,16 @@
   width: calc(100vw / var(--ui-scale, 1) - 16px);
 }
 
-/* The columns' titles by state, as the inbox's lanes are coloured. */
-.mr-reviews-lane.is-you > .mr-reviews-lane-title {
-  color: var(--accent);
+.mr-reviews-lane.is-you {
+  --lane-color: var(--accent);
 }
 
-.mr-reviews-lane.is-verify > .mr-reviews-lane-title {
-  color: var(--warning-text, #d29922);
+.mr-reviews-lane.is-doing {
+  --lane-color: var(--blue);
+}
+
+.mr-reviews-lane.is-verify {
+  --lane-color: var(--yellow);
 }
 
 /* A column of the board: its focus button in its top right corner, its
@@ -105,8 +108,8 @@
 
 .work-column-focus.assistant-icon-button {
   position: absolute;
-  top: 4px;
-  right: 4px;
+  top: 7px;
+  right: 7px;
   width: 22px;
   height: 22px;
 }
@@ -190,8 +193,37 @@ button.work-owner.is-subagent {
 /* A card's title wraps, long words and paths too: the card keeps the
    column's width. */
 .work-card .mr-reviews-dense-head > strong {
+  flex-basis: 100%;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+/* Keep the timestamp beside the chips when the second line has room. */
+.work-card .mr-reviews-row:not(:has(.work-link-chips)) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.work-card
+  .mr-reviews-row:not(:has(.work-link-chips))
+  > .mr-reviews-dense-head {
+  display: contents;
+}
+
+.work-card .mr-reviews-row:not(:has(.work-link-chips)) > .mr-reviews-next {
+  margin-left: auto;
+  align-items: center;
+}
+
+.work-card .mr-reviews-dense-chips {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.work-card .work-tag {
+  max-width: 100%;
+  white-space: normal;
 }
 
 /* An item just added: who sorts it, then that it is sorted. */
@@ -256,6 +288,7 @@ button.work-owner.is-subagent {
    wrapping inside the card; the detail lists them. */
 .mr-reviews-dense-chips.work-link-chips {
   min-width: 0;
+  font-size: 10px;
 }
 
 .work-link-chip {
@@ -362,6 +395,7 @@ button.work-link-open:focus-visible {
 .mr-reviews-chip.work-tag,
 .is-mobile .mr-reviews-chip.work-tag {
   min-height: 0;
+  padding: 1px 6px;
   font: inherit;
   cursor: pointer;
 }
@@ -433,13 +467,24 @@ button.work-link-open:focus-visible {
   height: auto;
 }
 
+.is-board
+  .mr-reviews-body.is-work
+  > :is(.work-detail-keys, .work-add, .assistant-section-heading) {
+  width: min(100%, 840px);
+  margin-inline: auto;
+}
+
+.work-detail .assistant-task-metadata {
+  font-size: 13px;
+}
+
 .work-detail .assistant-task-metadata select,
 .work-detail .assistant-task-metadata input {
   min-width: 0;
   max-width: 100%;
   border: 1px solid var(--viewer-border);
   border-radius: 6px;
-  padding: 3px 8px;
+  padding: 6px 8px;
   background: var(--viewer-code-bg);
   color: var(--text);
   font: inherit;
@@ -767,6 +812,17 @@ button.work-link-open:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
+/* Keep Add reachable before the row starts scrolling on a small phone. */
+@container workspace-inspector (max-width: 380px) {
+  .workspace-inspector.is-compact .mr-reviews-head .work-scope-trigger {
+    max-width: 20cqi;
+  }
+
+  .mr-reviews-head .work-workspace-filter > span {
+    display: none;
+  }
+}
+
 .work-status.is-compact > .work-status-you {
   color: var(--accent);
   font-weight: 600;
@@ -790,9 +846,10 @@ button.work-link-open:focus-visible {
   cursor: pointer;
 }
 
-/* Over the phone panel's 44px buttons: a pill on the card's last line. */
+/* A compact tap target at the end of the metadata row. */
 .assistant-panel.is-mobile .work-card-done {
-  min-height: 30px;
+  min-height: 34px;
+  border-radius: 8px;
 }
 
 .assistant-panel .work-card-done:hover,
@@ -826,7 +883,7 @@ button.work-link-open:focus-visible {
 
 /* A phone's board fills the screen: thin margins, the item's frame
    flattened, the room the description's and the comments'. */
-.assistant-panel.is-mobile.is-work .mr-reviews-body.is-work {
+.assistant-panel.is-mobile .mr-reviews-body.is-work:has(> .work-detail-keys) {
   padding: 4px 4px 8px;
 }
 

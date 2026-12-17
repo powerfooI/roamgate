@@ -396,6 +396,8 @@ if (process.env.ROAMGATE_INSPECTOR_FRAME_DOM_TEST !== "1") {
           "Select an active agent pane to view history",
         );
         await inspector.key("Changes", "End");
+        expect(inspector.views.slice(-1)[0]).toBe("activity");
+        await inspector.key("Activity", "ArrowLeft");
         expect(inspector.views.slice(-1)[0]).toBe("reviews");
         // Left from the board's tabs skips History for Commits.
         await inspector.key("Reviews", "ArrowLeft");
@@ -410,6 +412,7 @@ if (process.env.ROAMGATE_INSPECTOR_FRAME_DOM_TEST !== "1") {
         expect(withAgent.tab("History").disabled).toBe(false);
         expect(withAgent.tab("History").title).toBe("Agent history");
         await withAgent.key("Changes", "End");
+        await withAgent.key("Activity", "ArrowLeft");
         await withAgent.key("Reviews", "ArrowLeft");
         await withAgent.key("Work", "ArrowLeft");
         expect(withAgent.views.slice(-1)[0]).toBe("history");
@@ -428,6 +431,7 @@ if (process.env.ROAMGATE_INSPECTOR_FRAME_DOM_TEST !== "1") {
           false,
           false,
           false,
+          false,
         ]);
         await inspector.key("Files", "ArrowRight");
         expect(inspector.views.slice(-1)[0]).toBe("changes");
@@ -438,20 +442,22 @@ if (process.env.ROAMGATE_INSPECTOR_FRAME_DOM_TEST !== "1") {
         });
         await inspector.key("Changes", "ArrowRight");
         expect(inspector.views.slice(-1)[0]).toBe("commits");
-        // Without History, Right from Commits goes to Work; from Reviews,
+        // Without History, Right from Commits goes to Work; from Activity,
         // the last tab, it wraps to Files.
         await inspector.key("Commits", "ArrowRight");
         expect(inspector.views.slice(-1)[0]).toBe("work");
         await inspector.key("Work", "ArrowRight");
         expect(inspector.views.slice(-1)[0]).toBe("reviews");
         await inspector.key("Reviews", "ArrowRight");
+        expect(inspector.views.slice(-1)[0]).toBe("activity");
+        await inspector.key("Activity", "ArrowRight");
         expect(inspector.views.slice(-1)[0]).toBe("files");
         await inspector.key("Files", "ArrowLeft");
-        expect(inspector.views.slice(-1)[0]).toBe("reviews");
+        expect(inspector.views.slice(-1)[0]).toBe("activity");
         await inspector.key("Commits", "Home");
         expect(inspector.views.slice(-1)[0]).toBe("files");
         await inspector.key("Files", "End");
-        expect(inspector.views.slice(-1)[0]).toBe("reviews");
+        expect(inspector.views.slice(-1)[0]).toBe("activity");
         // Other keys leave the tab alone.
         const count = inspector.views.length;
         await inspector.key("Commits", "a");
@@ -1106,7 +1112,7 @@ if (process.env.ROAMGATE_INSPECTOR_FRAME_DOM_TEST !== "1") {
       }
     });
 
-    test("expanded, the inspector keeps its one row of tabs above the review's own row: the six views, Restore, More, Close and Zen's way out", async () => {
+    test("expanded, the inspector keeps its one row of tabs above the review's own row: the seven views, Restore, More, Close and Zen's way out", async () => {
       const { PREFS_KEY } = await import("../reviewPrefs");
       localStorage.setItem(PREFS_KEY, JSON.stringify({}));
       const calls: string[] = [];
@@ -1131,6 +1137,7 @@ if (process.env.ROAMGATE_INSPECTOR_FRAME_DOM_TEST !== "1") {
           "History",
           "Work",
           "Reviews",
+          "Activity",
         ]);
         // Every tab says what it is, its key when it has one.
         for (const tab of head.querySelectorAll<HTMLElement>("[role=tab]"))

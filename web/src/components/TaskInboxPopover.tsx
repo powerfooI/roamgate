@@ -3,6 +3,7 @@ import {
   Check,
   CheckCircle2,
   CircleAlert,
+  Inbox,
   LoaderCircle,
 } from "lucide-react";
 import { useCallback, useRef, useState, type RefObject } from "react";
@@ -15,6 +16,7 @@ import { formatUiDateTime } from "../uiLocale";
 import { useTaskInbox } from "../useTaskInbox";
 import { CloseButton } from "./CloseButton";
 import { PopoverContent } from "./ui/popover";
+import { PanelHeading } from "./PanelHeading";
 import "./TaskInboxPopover.css";
 
 export function TaskInbox({
@@ -133,10 +135,14 @@ function TaskInboxPopover({
       }}
     >
       <header className="task-inbox-head">
-        <div>
-          <h2 id="task-inbox-title">Task inbox</h2>
-          <p>{entries ? `${unreadCount} unread \u00b7 ` : null}Last 24 hours</p>
-        </div>
+        <PanelHeading
+          icon={Inbox}
+          id="task-inbox-title"
+          title="Task inbox"
+          subtitle={
+            <>{entries ? `${unreadCount} unread \u00b7 ` : null}Last 24 hours</>
+          }
+        />
         <div className="task-inbox-controls">
           <button
             ref={unreadFilterRef}
@@ -159,7 +165,8 @@ function TaskInboxPopover({
           Loading tasks...
         </p>
       ) : !visibleEntries?.length ? (
-        <p className="task-inbox-message" role="status">
+        <p className="task-inbox-message is-empty" role="status">
+          <CheckCircle2 size={22} aria-hidden="true" />
           {unreadOnly
             ? "No unread task events."
             : "No task events in the last 24 hours."}

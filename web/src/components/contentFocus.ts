@@ -190,6 +190,8 @@ export function inspectorViewContent(
         ? first(resource, [".agent-history-chat", ".agent-history-content"])
         : null;
     }
+    case "activity":
+      return host.querySelector<HTMLElement>(".activity-timeline");
     case "work":
     case "reviews":
       return host.querySelector<HTMLElement>(
