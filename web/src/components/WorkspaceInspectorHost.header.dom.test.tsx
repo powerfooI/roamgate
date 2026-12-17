@@ -2,7 +2,7 @@ import { inIsolatedChild } from "../testIsolated";
 import { expect, mock, test } from "bun:test";
 
 /*
- * The inspector's one header row: the checkout, the six view tabs, the
+ * The inspector's one header row: the checkout, the view tabs, the
  * shown view's own controls in the header's slot (inspectorHeaderSlot.tsx)
  * and Expand, More, Close. Every view fills the slot through the same
  * InspectorHeaderControls (stand-ins here, the views' own suites test
@@ -24,7 +24,14 @@ if (
   const { InspectorHeaderControls, InspectorOverflowRow } = await import(
     "./inspectorHeaderSlot"
   );
-  type View = "files" | "changes" | "commits" | "history" | "work" | "reviews";
+  type View =
+    | "files"
+    | "changes"
+    | "commits"
+    | "history"
+    | "work"
+    | "reviews"
+    | "activity";
   const pressed: string[] = [];
   /** A view's stand-in: its controls through the slot, its content. */
   const standIn = (name: View | "request", className: string) => (
@@ -58,6 +65,10 @@ if (
       <div className="stand-in-content" data-content={name} />
     </>
   );
+  mock.module("./ActivityPanel", () => ({
+    ActivityPanel: ({ visible }: { visible: boolean }) =>
+      visible ? standIn("activity", "activity-head-slot") : null,
+  }));
   mock.module("./MrReviewsPanel", () => ({
     MrReviewsPanel: (props: { mode?: "mr" | "work" }) => (
       <aside className="mr-reviews-panel" tabIndex={-1}>
@@ -195,6 +206,7 @@ if (
     history: "History",
     work: "Work",
     reviews: "Reviews",
+    activity: "Activity",
   };
 
   test("each view's controls are in the header's one row, in its slot between the tabs and the inspector's actions; none has a row of its own; they leave with their view", async () => {

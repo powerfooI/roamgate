@@ -1,4 +1,4 @@
-/* The Hours view (HoursView.tsx), inside the activity timeline's dialog. */
+/* The Hours view (HoursView.tsx), inside the Activity panel. */
 
 .hours {
   --hours-yellow-soft: color-mix(in srgb, var(--yellow) 15%, transparent);
@@ -31,7 +31,7 @@
   align-items: center;
   padding: 1px 8px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: 6px;
   color: var(--muted);
   font-size: 11px;
   white-space: nowrap;
@@ -65,7 +65,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 30px;
+  min-height: 32px;
   padding: 0 11px;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -78,7 +78,7 @@
 }
 
 .hours-btn.is-small {
-  min-height: 26px;
+  min-height: 28px;
   padding: 0 8px;
 }
 
@@ -95,6 +95,8 @@
 
 .hours-btn[aria-pressed="true"] {
   border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .hours-btn:disabled {
@@ -761,7 +763,6 @@ span.hours-line-chevron {
 .hours-submit-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 25;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -841,62 +842,81 @@ span.hours-line-chevron {
 
 /* --- Phone ---------------------------------------------------------------- */
 
-:where(html[data-layout="mobile"]) .hours {
-  grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
+@container activity-panel (max-width: 760px) {
+  .hours {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .hours-days {
+    flex-direction: row;
+    overflow-x: auto;
+    gap: 6px;
+    padding-bottom: 4px;
+  }
+
+  .hours-daybtn {
+    min-width: 96px;
+    grid-template-columns: 1fr;
+    border-color: var(--border-soft);
+    background: var(--panel-2);
+  }
+
+  .hours-daybtn.is-on {
+    border-color: var(--accent);
+  }
+
+  .hours-daytime {
+    text-align: left;
+  }
+
+  .hours-strip {
+    padding-left: 0;
+  }
+
+  .hours-lane-label,
+  .hours-blk {
+    font-size: 0;
+  }
+
+  .hours-lane-label {
+    display: none;
+  }
+
+  .hours-block {
+    grid-template-columns: 5px minmax(0, 1fr);
+  }
+
+  .hours-block-actions {
+    grid-column: 2;
+    justify-content: flex-start;
+    max-width: none;
+    margin-top: 8px;
+  }
+
+  .hours-line-blocks {
+    padding-left: 10px;
+  }
+
+  .hours-form {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .hours-form .hours-field:first-child,
+  .hours-form .hours-field:nth-child(2) {
+    grid-column: 1 / -1;
+  }
+
+  .hours-refresh {
+    margin-left: 0;
+  }
+
+  .hours .hours-days {
+    position: static;
+  }
 }
 
-:where(html[data-layout="mobile"]) .hours-days {
-  flex-direction: row;
-  overflow-x: auto;
-  gap: 6px;
-  padding-bottom: 4px;
-}
-
-:where(html[data-layout="mobile"]) .hours-daybtn {
-  min-width: 96px;
-  grid-template-columns: 1fr;
-  border-color: var(--border-soft);
-  background: var(--panel-2);
-}
-
-:where(html[data-layout="mobile"]) .hours-daybtn.is-on {
-  border-color: var(--accent);
-}
-
-:where(html[data-layout="mobile"]) .hours-daytime {
-  text-align: left;
-}
-
-:where(html[data-layout="mobile"]) .hours-strip {
-  padding-left: 0;
-}
-
-:where(html[data-layout="mobile"]) .hours-lane-label,
-:where(html[data-layout="mobile"]) .hours-blk {
-  font-size: 0;
-}
-
-:where(html[data-layout="mobile"]) .hours-lane-label {
-  display: none;
-}
-
-:where(html[data-layout="mobile"]) .hours-block {
-  grid-template-columns: 5px minmax(0, 1fr);
-}
-
-:where(html[data-layout="mobile"]) .hours-block-actions {
-  grid-column: 2;
-  justify-content: flex-start;
-  max-width: none;
-  margin-top: 8px;
-}
-
-:where(html[data-layout="mobile"]) .hours-line-blocks {
-  padding-left: 10px;
-}
-
-@media (max-width: 500px) {
+@container activity-panel (max-width: 500px) {
   .hours-line-toggle {
     gap: 7px;
   }
@@ -921,19 +941,6 @@ span.hours-line-chevron {
 
 :where(html[data-layout="mobile"]) .hours-btn {
   min-height: 36px;
-}
-
-:where(html[data-layout="mobile"]) .hours-form {
-  grid-template-columns: 1fr 1fr;
-}
-
-:where(html[data-layout="mobile"]) .hours-form .hours-field:first-child,
-:where(html[data-layout="mobile"]) .hours-form .hours-field:nth-child(2) {
-  grid-column: 1 / -1;
-}
-
-:where(html[data-layout="mobile"]) .hours-refresh {
-  margin-left: 0;
 }
 
 :where(html[data-layout="mobile"]) .hours-submitbar {
@@ -965,10 +972,6 @@ span.hours-line-chevron {
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-:where(html[data-layout="mobile"]) .hours-days {
-  position: static;
 }
 
 :where(html[data-layout="mobile"]) .hours-submitbar {

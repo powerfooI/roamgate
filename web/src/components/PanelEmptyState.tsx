@@ -11,14 +11,14 @@ export function PanelEmptyState({
   icon: LucideIcon;
   title: string;
   description: string;
-  children: ReactNode;
+  children?: ReactNode;
 }) {
   return (
     <div className="panel-empty-state">
       <Icon size={24} aria-hidden="true" />
       <h3>{title}</h3>
       <p>{description}</p>
-      <div>{children}</div>
+      {children && <div>{children}</div>}
     </div>
   );
 }

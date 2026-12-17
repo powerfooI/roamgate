@@ -1,4 +1,5 @@
 import {
+  Activity,
   ClipboardList,
   FileDiff,
   FolderTree,
@@ -23,6 +24,7 @@ export const VIEW_TABS: Record<
   changes: { label: "Changes", icon: FileDiff, shortcut: "diff.toggle" },
   commits: { label: "Commits", icon: GitGraph },
   history: { label: "History", icon: History },
+  activity: { label: "Activity", icon: Activity, shortcut: "activity.open" },
   work: { label: "Work", icon: ClipboardList, shortcut: "work.board" },
   reviews: {
     label: "Reviews",

@@ -75,7 +75,14 @@ if (
         ".workspace-view-list button",
       )!;
       expect(session.getAttribute("aria-current")).toBe("page");
-      for (const label of ["Files", "Changes", "Commits", "Work", "Reviews"]) {
+      for (const label of [
+        "Files",
+        "Changes",
+        "Commits",
+        "Work",
+        "Reviews",
+        "Activity",
+      ]) {
         await app.click(view(label));
         expect(app.inspector()).toMatchObject({
           open: true,
@@ -94,6 +101,26 @@ if (
       expect(app.inspector()?.open).toBe(false);
     } finally {
       focusTab.mockRestore();
+      await app.unmount();
+    }
+  });
+
+  test("Activity opens in the inspector from a shortcut or an Hours search", async () => {
+    const app = await mountAppWithReviews({ reviews: [] });
+    const { openActivityTimeline } = await import("./activityTimelineOpen");
+    try {
+      const toggle = () => app.key({ key: "a", code: "KeyA", altKey: true });
+      await toggle();
+      expect(app.inspector()).toMatchObject({ open: true, view: "activity" });
+      await React.act(async () => openActivityTimeline("hours"));
+      expect(app.inspector()).toMatchObject({
+        open: true,
+        view: "activity",
+        activityRequest: { view: "hours" },
+      });
+      await toggle();
+      expect(app.inspector()?.open).toBe(false);
+    } finally {
       await app.unmount();
     }
   });

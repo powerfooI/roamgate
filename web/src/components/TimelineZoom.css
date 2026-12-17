@@ -11,18 +11,23 @@
 }
 
 .timeline-zoom-button {
-  min-width: 28px;
-  height: 26px;
+  min-width: 32px;
+  height: 32px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   padding: 0 8px;
   border: 1px solid var(--border);
   border-radius: 7px;
-  background: var(--panel-2);
+  background: var(--viewer-content-bg);
   color: var(--text);
   font: inherit;
   cursor: pointer;
+}
+
+:where(html[data-layout="mobile"]) .timeline-zoom-button {
+  min-width: 38px;
+  height: 38px;
 }
 
 .timeline-zoom-button:hover:not(:disabled) {
@@ -31,7 +36,8 @@
 
 .timeline-zoom-button[aria-pressed="true"] {
   border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 16%, var(--panel-2));
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .timeline-zoom-button:disabled {
