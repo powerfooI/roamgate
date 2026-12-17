@@ -652,3 +652,55 @@ fn the_default_launch_profile_is_the_settings_launch_else_an_older_default() {
     assert_eq!(name(&split_settings("Proxy", Some("Claude"))), "Claude");
     assert_eq!(name(&split_settings("work", None)), "Claude");
 }
+
+#[test]
+fn ranger_runs_on_its_account_through_the_launch_profile_or_direct() {
+    if std::env::var_os("ROAMGATE_DATA_ROOT").is_some() {
+        return;
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path();
+    let data = data_root_for(home);
+    ready_claude(&data.join("accounts/claude/perso"));
+    let mut settings = json!({
+        "version": 1,
+        "profiles": normalize_profiles_settings(Some(&json!({
+            "list": [
+                {"name": "Proxy", "agent": "claude", "env": {"ANTHROPIC_BASE_URL": "http://127.0.0.1:9"}},
+                {"name": "Perso", "agent": "claude", "account": {"id": "perso"}},
+                {"name": "GLM", "agent": "claude", "env": {"ANTHROPIC_MODEL": "glm"}},
+            ],
+            "default": "Claude",
+            "launch": "Proxy",
+        }))),
+    });
+    // No account named: the default profile's command, as before.
+    let command = ranger_command(Some(&settings), home, false).unwrap();
+    assert_eq!(command, default_command(Some(&settings), home).unwrap());
+    // Its account, through the default launch profile.
+    settings["ranger"] = json!({"account": "perso"});
+    let command = ranger_command(Some(&settings), home, false).unwrap();
+    let dir = data.join("accounts/claude/perso");
+    assert_eq!(command.env["CLAUDE_CONFIG_DIR"], dir.to_str().unwrap());
+    assert_eq!(command.env["ANTHROPIC_BASE_URL"], "http://127.0.0.1:9");
+    // Direct (Remote Control): Claude as installed, no other endpoint.
+    let command = ranger_command(Some(&settings), home, true).unwrap();
+    assert_eq!(command.env["CLAUDE_CONFIG_DIR"], dir.to_str().unwrap());
+    assert!(!command.env.contains_key("ANTHROPIC_BASE_URL"));
+    assert!(command.unset.contains(&"ANTHROPIC_BASE_URL".to_owned()));
+    // Never your own sign-in in its place: an error.
+    settings["ranger"] = json!({"account": "GLM"});
+    assert_eq!(
+        ranger_command(Some(&settings), home, false).unwrap_err(),
+        "Ranger's account GLM is not a Claude account profile"
+    );
+    settings["ranger"] = json!({"account": "Work"});
+    assert!(ranger_command(Some(&settings), home, false).is_err());
+    std::fs::remove_file(dir.join(".credentials.json")).unwrap();
+    settings["ranger"] = json!({"account": "Perso"});
+    let refused = ranger_command(Some(&settings), home, false).unwrap_err();
+    assert!(
+        refused.starts_with("Ranger's account Perso cannot start: account perso is not ready"),
+        "{refused}"
+    );
+}

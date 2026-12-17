@@ -6,6 +6,8 @@ description: >
   their results: the connection's workspace with the board its first item
   makes, the item added to the roamgate board, and the board's own word
   that an unknown item does not exist (a refusal reaches the model).
+  A separate large item listing reaches the model as a bounded first page
+  with a paging format, a continuation cursor and done=false.
 server:
   herdr: false
   start: false
@@ -38,6 +40,11 @@ server:
                 input: { project: roamgate, open: true, query: squat },
               }
             - { name: work_item, id: item-read, input: { item: zzzzzzzz } }
+            - {
+                name: work_items,
+                id: items-page-read,
+                input: { project: roamgate, open: true, query: Pagination },
+              }
       cycle:
         - text: Read the boards and the items.
   files:
@@ -97,23 +104,35 @@ steps:
   - call: bridge.work.add
     params: { project: roamgate, title: Squat day plan }
     reply: { item: { project: roamgate } }
+  - call: bridge.work.add
+    params:
+      project: roamgate
+      title: >-
+        Pagination fixture ${ROUND}: a deliberately long Work item title makes
+        this board read exceed the serialized result budget without relying on
+        metadata overhead or a small result being wrapped.
+    reply: { item: { project: roamgate } }
+    repeat: 80
   - call: bridge.assistant.send
     params:
       {
-        text: What is on my plate and which workspace has which board,
+        text: What is on my plate and which workspace has which board including the Pagination items,
         request_id: tools-question,
       }
   - http_fake_calls: { fake: anthropic, count: 2 }
     retry: 10000
   - http_fake_calls:
-      {
-        fake: anthropic,
-        index: 1,
-        text_contains:
-          [
-            Recovery workspace,
-            recovery-workspace,
-            Squat day plan,
-            no such item,
-          ],
-      }
+      fake: anthropic
+      index: 1
+      text_contains:
+        [Recovery workspace, recovery-workspace, Squat day plan, no such item]
+      call:
+        body:
+          messages:
+            $contains:
+              - role: user
+                content:
+                  $contains:
+                    - type: tool_result
+                      tool_use_id: items-page-read
+                      content: '{{re:(?s)^\{"format":"(path-records|text)".*"part":0,.*"next_cursor":"[^"]+","done":false\}$}}'

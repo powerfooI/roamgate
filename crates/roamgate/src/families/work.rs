@@ -754,6 +754,15 @@ async fn internal(board: &Board, op: &str, params: &Value) -> Result<Value, RpcE
         roamgate_channel::core::note_served(&ProcessEnv, FAMILY, &format!("internal.work.{op}"));
     }
     match op {
+        "ranger_list" => {
+            let text = roamgate_work::tools::ranger_list(
+                service,
+                params.get("params").unwrap_or(&Value::Null),
+            )
+            .await
+            .map_err(tool_error)?;
+            Ok(json!({"text": text}))
+        }
         "tool" => {
             let tool = params["tool"].as_str().unwrap_or_default();
             let caller = params["caller"].as_str().unwrap_or("Claude");

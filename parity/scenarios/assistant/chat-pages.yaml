@@ -1,0 +1,89 @@
+name: Ranger's chat reaches a page as its last messages, earlier ones and long tool calls read on demand
+family: assistant
+description: >
+  A saved chat of 22 messages: a read carries its last 20 and counts the 2
+  before them, a long finished tool call comes without its arguments and
+  output, and bridge.assistant.messages and bridge.assistant.tool read
+  them. The saved state keeps everything.
+server:
+  herdr: false
+  start: false
+  env:
+    ROAMGATE_ASSISTANT_DIR: "${ROOT}/ranger"
+steps:
+  - sh: >
+      mkdir -p ranger && chmod 700 ranger &&
+      long=$(printf 'x%.0s' $(seq 1 400)) &&
+      {
+      printf '{"config":{"provider":"","model":"","credential_source":"assistant","allowed_workspaces":[]},';
+      printf '"session_id":"11111111-1111-4111-8111-111111111111",';
+      printf '"sessions":[{"id":"11111111-1111-4111-8111-111111111111","title":"Saved chat","created_at":"2026-12-14T00:00:00Z","updated_at":"2026-12-14T00:00:00Z","message_count":22}],';
+      printf '"messages":[';
+      for i in $(seq 0 21); do
+        [ "$i" -gt 0 ] && printf ',';
+        if [ "$i" -eq 21 ]; then
+          printf '{"id":"m%s","role":"assistant","text":"Message %s","sent_at":"2026-12-14T00:00:00Z","tools":[{"id":"long","name":"workspace_history","status":"completed","arguments":"{}","output":"%s"},{"id":"short","name":"workspace_status","status":"completed","arguments":"{}","output":"ok"}],"sources":[]}' "$i" "$i" "$long";
+        else
+          printf '{"id":"m%s","role":"user","text":"Message %s","sent_at":"2026-12-14T00:00:00Z","tools":[],"sources":[]}' "$i" "$i";
+        fi;
+      done;
+      printf '],"entries":[],"entry_scope":"","requests":[]}';
+      } > ranger/state.json && chmod 600 ranger/state.json
+  - start: {}
+  - login: {}
+  - connect: {}
+  - call: bridge.assistant.get
+    reply:
+      session_id: 11111111-1111-4111-8111-111111111111
+      earlier_messages: 2
+      messages:
+        $contains:
+          - { id: m2, text: Message 2 }
+          - id: m21
+            tools:
+              - id: long
+                status: completed
+                details: true
+                arguments: "{{absent}}"
+                output: "{{absent}}"
+              - {
+                  id: short,
+                  arguments: "{}",
+                  output: ok,
+                  details: "{{absent}}",
+                }
+  - call: bridge.assistant.get
+    reply: { messages: { $len: 20 } }
+  - call: bridge.assistant.messages
+    params:
+      { session_id: 11111111-1111-4111-8111-111111111111, before: m2, limit: 1 }
+    reply:
+      session_id: 11111111-1111-4111-8111-111111111111
+      messages: [{ id: m1, text: Message 1 }]
+      earlier_messages: 1
+  - call: bridge.assistant.messages
+    params: { session_id: 11111111-1111-4111-8111-111111111111, before: m1 }
+    reply:
+      messages: [{ id: m0 }]
+      earlier_messages: "{{absent}}"
+  - call: bridge.assistant.messages
+    params: { session_id: 11111111-1111-4111-8111-111111111111, before: gone }
+    error: { message: That message is no longer in this chat. }
+  - call: bridge.assistant.tool
+    params: { message_id: m21, tool_id: long }
+    reply:
+      tool:
+        id: long
+        status: completed
+        arguments: "{}"
+        output: "{{len:400}}"
+  - call: bridge.assistant.tool
+    params: { message_id: m21, tool_id: missing }
+    error: { message: That tool call is no longer in this chat. }
+  - assert_file:
+      path: "${ROOT}/ranger/state.json"
+      json:
+        messages:
+          $contains:
+            - id: m21
+              tools: [{ id: long, output: "{{len:400}}" }, { id: short }]

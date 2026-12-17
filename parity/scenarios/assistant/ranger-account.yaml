@@ -1,0 +1,142 @@
+name: Ranger's Claude Code runs on its own account, never moved by the chain
+family: assistant
+description: >
+  settings.ranger names the account profile Perso: settings.ranger.get
+  lists the Claude accounts Ranger can run on, settings.ranger.update
+  refuses anything else, and a Ranger turn on Claude Code starts its
+  claude in Perso's account directory (CLAUDE_CONFIG_DIR), with the
+  account's usage limit said as Ranger's own rather than moved.
+platforms: [linux, macos]
+server:
+  herdr: false
+  start: false
+  herdrs:
+    healthy:
+      endpoint: true
+      workspaces:
+        - workspace_id: w1
+          label: Ranger workspace
+          worktree:
+            {
+              repo_key: workspace,
+              repo_name: workspace,
+              repo_root: "${ROOT}/workspace",
+              checkout_path: "${ROOT}/workspace",
+              is_linked_worktree: false,
+            }
+  env:
+    ROAMGATE_CONNECTIONS_PATH: "${ROOT}/connections.json"
+    ROAMGATE_ASSISTANT_DIR: "${ROOT}/ranger"
+    PARITY_FAKE_ENV_KEYS: CLAUDE_CONFIG_DIR,ANTHROPIC_BASE_URL
+  files:
+    "${ROOT}/connections.json":
+      mode: "0600"
+      json:
+        version: 1
+        default_connection_id: healthy
+        profiles:
+          - {
+              id: healthy,
+              label: Healthy,
+              type: local,
+              control_socket_path: "${HERDR_healthy_CONTROL}",
+              client_socket_path: "${HERDR_healthy_CLIENT}",
+              auto_connect: true,
+            }
+    .claude/settings.json: { json: {} }
+    .config/roamgate/settings.json:
+      mode: "0600"
+      json:
+        version: 1
+        profiles:
+          list:
+            - { name: Perso, agent: claude, account: { id: perso } }
+            - { name: Codex, agent: codex, account: { id: codex } }
+          default: Claude
+    .config/roamgate/accounts/claude/perso/.credentials.json:
+      mode: "0600"
+      json:
+        {
+          claudeAiOauth:
+            { accessToken: b, refreshToken: s, expiresAt: 4102444800000 },
+        }
+    .config/roamgate/accounts/claude/perso/.claude.json:
+      mode: "0600"
+      json: { oauthAccount: { accountUuid: u-perso } }
+  fakes:
+    claude:
+      turns:
+        - - { type: system, subtype: init, session_id: "{{session_id}}" }
+          - {
+              type: assistant,
+              message:
+                {
+                  id: msg_1,
+                  role: assistant,
+                  model: claude-haiku,
+                  content: [{ type: text, text: Ranger on Perso. }],
+                },
+              session_id: "{{session_id}}",
+            }
+          - {
+              type: result,
+              subtype: success,
+              is_error: false,
+              result: Ranger on Perso.,
+              session_id: "{{session_id}}",
+            }
+steps:
+  - sh: chmod 700 ranger 2>/dev/null; mkdir -p workspace
+  - start: {}
+  - login: {}
+  - connect: {}
+  - call: settings.ranger.get
+    reply: { account: null, remote_control: false, accounts: [Perso] }
+  - call: settings.ranger.update
+    params: { account: Codex }
+    error:
+      {
+        message: "settings.ranger.update takes account (a Claude account profile's name, or null for your own sign-in) and remote_control (a boolean)",
+      }
+  - call: settings.ranger.update
+    params: { account: perso }
+    reply: { account: Perso, remote_control: false, accounts: [Perso] }
+  - call: connections.connect
+    params: { id: healthy }
+    reply: { state: ready }
+  - call: bridge.assistant.configure
+    params:
+      {
+        config:
+          {
+            provider: claude-code,
+            model: haiku,
+            credential_source: assistant,
+            allowed_workspaces: [{ connection_id: healthy, workspace_id: w1 }],
+          },
+      }
+    reply:
+      {
+        config:
+          {
+            allowed_workspaces: [{ connection_id: healthy, workspace_id: w1 }],
+          },
+      }
+    retry: 10000
+  - call: bridge.assistant.send
+    params: { text: Which account are you on?, request_id: account-question }
+  - fake_calls:
+      program: claude
+      argv_match: "^-p --input-format stream-json"
+      count: 1
+      calls:
+        [
+          {
+            env:
+              {
+                CLAUDE_CONFIG_DIR: "${HOME}/.config/roamgate/accounts/claude/perso",
+                ANTHROPIC_BASE_URL: "{{absent}}",
+              },
+          },
+        ]
+    within_ms: 20000

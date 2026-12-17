@@ -14,6 +14,7 @@ import * as systemBack from "../systemBack";
 import type { RangerTaskNotificationTarget } from "../taskNotifications";
 import { terminalFocusBlockedByOverlay } from "../terminalFocus";
 import { writeTerminalComposerDraft } from "../terminalComposer";
+import type { AssistantSection } from "./AssistantSettings";
 
 // Radix chooses its layout effect at import time; DOM tests need the browser path.
 const bootstrapBrowser =
@@ -26,7 +27,12 @@ if (bootstrapBrowser)
     configurable: true,
     writable: true,
   });
-const { AssistantPanel, assistantAuthUrl } = await import("./AssistantPanel");
+const { AssistantPanel } = await import("./AssistantPanel");
+const { AssistantSettings } = await import("./AssistantSettings");
+const { AssistantModelSettings, assistantAuthUrl } = await import(
+  "./AssistantModelSettings"
+);
+const { AssistantWorkspaceAccess } = await import("./AssistantWorkspaceAccess");
 const { AssistantChatControls } = await import("./AssistantChatControls");
 const { RangerChat } = await import("./RangerChat");
 const taskControls = await import("./AssistantTasks");
@@ -71,7 +77,7 @@ if (process.env.ROAMGATE_ASSISTANT_ACTION_DOM_TEST !== "1") {
     expect(code).toBe(0);
   }, 15_000);
 } else {
-  test("task notification requests switch Ranger from settings or history and reopen repeated targets", async () => {
+  test("task notification requests switch Ranger from chat or history and reopen repeated targets", async () => {
     const { Window } = await import("happy-dom");
     const browser = new Window({ url: "http://localhost" });
     const originals = new Map<string, PropertyDescriptor | undefined>();
@@ -162,12 +168,14 @@ if (process.env.ROAMGATE_ASSISTANT_ACTION_DOM_TEST !== "1") {
     const container = document.createElement("div");
     document.body.append(container);
     const root = createRoot(container);
+    const openSettings = mock(() => {});
     const render = async (
       requestedTask: RangerTaskNotificationTarget | null = null,
     ) => {
       await React.act(async () =>
         root.render(
           React.createElement(AssistantPanel, {
+            onOpenSettings: openSettings,
             open: true,
             floating: true,
             mobile: false,
@@ -204,12 +212,18 @@ if (process.env.ROAMGATE_ASSISTANT_ACTION_DOM_TEST !== "1") {
     try {
       await render();
       await click("Ranger settings");
+      expect(openSettings).toHaveBeenLastCalledWith(
+        "Models & credentials",
+        button("Ranger settings"),
+      );
       expect(
-        container.querySelector(".assistant-panel-settings"),
-      ).not.toBeNull();
+        container.querySelector(".assistant-panel-title strong")?.textContent,
+      ).toBe("Ranger");
+      expect(
+        container.querySelector(".assistant-panel-experimental")?.textContent,
+      ).toBe("Experimental");
       await render(target);
       expect(button("Tasks").getAttribute("aria-pressed")).toBe("true");
-      expect(container.querySelector(".assistant-panel-settings")).toBeNull();
       expect(taskView().hidden).toBe(false);
       expect(taskView().dataset.task).toBe("task-one");
       expect(taskView().dataset.run).toBe("old-run");
@@ -232,7 +246,6 @@ if (process.env.ROAMGATE_ASSISTANT_ACTION_DOM_TEST !== "1") {
       expect(button("Ranger chat history").disabled).toBe(false);
       await click("Ranger settings");
       await render({ ...target, taskId: "task-two", runId: "new-run" });
-      expect(container.querySelector(".assistant-panel-settings")).toBeNull();
       expect(taskView().hidden).toBe(false);
       expect(taskView().dataset.task).toBe("task-two");
       expect(taskView().dataset.run).toBe("new-run");
@@ -407,25 +420,14 @@ if (process.env.ROAMGATE_ASSISTANT_ACTION_DOM_TEST !== "1") {
     try {
       await React.act(async () =>
         root.render(
-          React.createElement(AssistantPanel, {
-            open: true,
-            floating: true,
-            mobile: false,
-            onClose() {},
-            onToggleFloating() {},
-            onOpenSource() {},
+          React.createElement(AssistantSettings, {
+            section: "Workspace access",
           }),
         ),
       );
       expect(context).toHaveBeenCalledTimes(1);
       expect(container.textContent).toContain(unavailable);
       expect(checkbox("Remote project")).toBeUndefined();
-      expect(
-        container.querySelector(".assistant-panel-title strong")?.textContent,
-      ).toBe("Ranger");
-      expect(
-        container.querySelector(".assistant-panel-experimental")?.textContent,
-      ).toBe("Experimental");
       await React.act(async () => checkbox("Local project")!.click());
       expect(checkbox("Local project")?.checked).toBe(true);
 
@@ -633,13 +635,8 @@ if (process.env.ROAMGATE_ASSISTANT_ACTION_DOM_TEST !== "1") {
     const render = async () => {
       await React.act(async () =>
         root.render(
-          React.createElement(AssistantPanel, {
-            open: true,
-            floating: true,
-            mobile: false,
-            onClose() {},
-            onToggleFloating() {},
-            onOpenSource() {},
+          React.createElement(AssistantSettings, {
+            section: "Workspace access",
           }),
         ),
       );
@@ -906,6 +903,7 @@ if (process.env.ROAMGATE_ASSISTANT_ACTION_DOM_TEST !== "1") {
       await React.act(async () =>
         root.render(
           React.createElement(AssistantPanel, {
+            onOpenSettings() {},
             open: true,
             floating: true,
             mobile: panelMobile,
@@ -1227,6 +1225,7 @@ if (process.env.ROAMGATE_ASSISTANT_ACTION_DOM_TEST !== "1") {
       await React.act(async () =>
         root.render(
           React.createElement(AssistantPanel, {
+            onOpenSettings() {},
             open: true,
             floating: true,
             mobile: false,
@@ -1512,21 +1511,42 @@ if (process.env.ROAMGATE_ASSISTANT_ACTION_DOM_TEST !== "1") {
       panelFloating = !panelFloating;
     });
     const openSource = mock(() => {});
+    const openSettings = mock(() => {});
+    let preferences: AssistantSection | null = null;
     const render = async () => {
       await React.act(async () =>
         root.render(
-          React.createElement(AssistantPanel, {
-            key: panelKey,
-            open: panelOpen,
-            floating: panelFloating,
-            mobile: panelMobile,
-            mobileInputTarget: panelInputTarget,
-            onClose: close,
-            onToggleFloating: toggleFloating,
-            onOpenSource: openSource,
-          }),
+          React.createElement(
+            React.Fragment,
+            null,
+            React.createElement(AssistantPanel, {
+              onOpenSettings: openSettings,
+              preferencesOpen: !!preferences,
+              key: panelKey,
+              open: panelOpen,
+              floating: panelFloating,
+              mobile: panelMobile,
+              mobileInputTarget: panelInputTarget,
+              onClose: close,
+              onToggleFloating: toggleFloating,
+              onOpenSource: openSource,
+            }),
+            preferences
+              ? React.createElement(
+                  "div",
+                  { className: "configuration-page" },
+                  React.createElement(AssistantSettings, {
+                    section: preferences,
+                  }),
+                )
+              : null,
+          ),
         ),
       );
+    };
+    const showPreferences = async (section: AssistantSection | null) => {
+      preferences = section;
+      await render();
     };
     const button = (label: string, parent: ParentNode = container) => {
       const found = Array.from(
@@ -1867,11 +1887,11 @@ if (process.env.ROAMGATE_ASSISTANT_ACTION_DOM_TEST !== "1") {
       expect(headerControls().hidden).toBe(false);
       expect(container.querySelector(".assistant-chat-toolbar")).toBeNull();
       await React.act(async () => button("Ranger settings").click());
-      expect(
-        container.querySelector(".assistant-panel-settings"),
-      ).not.toBeNull();
-      await React.act(async () => button("Chat").click());
-      expect(container.querySelector(".assistant-panel-settings")).toBeNull();
+      expect(openSettings).toHaveBeenLastCalledWith(
+        "Models & credentials",
+        button("Ranger settings"),
+      );
+      expect(container.querySelector(".assistant-settings")).toBeNull();
       expect(headerControls().hidden).toBe(false);
 
       const composer = container.querySelector<HTMLTextAreaElement>(
@@ -2044,10 +2064,11 @@ if (process.env.ROAMGATE_ASSISTANT_ACTION_DOM_TEST !== "1") {
       expect(taskPrompt.value).toBe("Read status tomorrow");
       expect(document.activeElement).toBe(taskName);
       await React.act(async () => button("Ranger settings").click());
+      await showPreferences("Models & credentials");
+      await showPreferences(null);
       expect(taskForm.closest<HTMLElement>(".assistant-tasks")!.hidden).toBe(
-        true,
+        false,
       );
-      await React.act(async () => button("Tasks").click());
       expect(container.querySelector('[aria-label="Create task"]')).toBe(
         taskForm,
       );
@@ -2180,13 +2201,13 @@ if (process.env.ROAMGATE_ASSISTANT_ACTION_DOM_TEST !== "1") {
       ).toBe("true");
       await React.act(async () => button("Send").click());
       expect(send).not.toHaveBeenCalled();
-      await React.act(async () => button("Ranger settings").click());
+      await showPreferences("Workspace access");
       expect(button("Save settings").disabled).toBe(true);
       expect(container.querySelector("fieldset:disabled")).not.toBeNull();
       button("Refresh Ranger workspaces").focus();
       terminalFrame();
       expect(document.activeElement).toBe(button("Refresh Ranger workspaces"));
-      await React.act(async () => button("Chat").click());
+      await showPreferences(null);
       card("Send prompt").focus();
 
       const callsBeforeCompletion = context.mock.calls.length;
@@ -2202,7 +2223,7 @@ if (process.env.ROAMGATE_ASSISTANT_ACTION_DOM_TEST !== "1") {
       terminal.focus();
       terminalFrame();
       expect(document.activeElement).toBe(terminal);
-      await React.act(async () => button("Ranger settings").click());
+      await showPreferences("Workspace access");
       const newWorkspace = Array.from(container.querySelectorAll("label")).find(
         (item) => item.textContent?.includes("New project"),
       );
@@ -2212,7 +2233,7 @@ if (process.env.ROAMGATE_ASSISTANT_ACTION_DOM_TEST !== "1") {
       expect(clientState.snapshot.config.allowed_workspaces).toEqual([
         workspace,
       ]);
-      await React.act(async () => button("Chat").click());
+      await showPreferences(null);
       expect(card("Send prompt").textContent).toContain("Succeeded");
       await React.act(async () =>
         button("Cancel", card("Create workspace")).click(),
@@ -2296,15 +2317,8 @@ if (process.env.ROAMGATE_ASSISTANT_ACTION_DOM_TEST !== "1") {
       };
       panelKey = "unconfigured";
       await render();
-      expect(
-        container.querySelector(".assistant-panel-settings"),
-      ).not.toBeNull();
+      expect(container.querySelector(".assistant-settings")).toBeNull();
       expect(button("Chat").disabled).toBe(false);
-      await React.act(async () => button("Ranger settings").click());
-      expect(container.querySelector(".assistant-panel-settings")).toBeNull();
-      expect(button("Ranger settings").getAttribute("aria-pressed")).toBe(
-        "false",
-      );
       expect(
         container.querySelector('[aria-label="Ranger conversation"]'),
       ).not.toBeNull();
@@ -2319,21 +2333,12 @@ if (process.env.ROAMGATE_ASSISTANT_ACTION_DOM_TEST !== "1") {
         container.querySelector(".assistant-setup-notice")?.textContent,
       ).toContain("Connect a provider");
       await React.act(async () => button("Model settings").click());
-      expect(
-        container.querySelector(".assistant-panel-settings"),
-      ).not.toBeNull();
-      await React.act(async () => button("Chat").click());
-      expect(container.querySelector(".assistant-panel-settings")).toBeNull();
-      clientState.snapshot = { ...clientState.snapshot, revision: 2 };
-      await render();
-      expect(container.querySelector(".assistant-panel-settings")).toBeNull();
-      await React.act(async () => button("Ranger settings").click());
-      expect(
-        container.querySelector(".assistant-panel-settings"),
-      ).not.toBeNull();
-      await React.act(async () => button("Ranger settings").click());
-      expect(container.querySelector(".assistant-panel-settings")).toBeNull();
-      await React.act(async () => button("Ranger settings").click());
+      expect(openSettings).toHaveBeenLastCalledWith(
+        "Models & credentials",
+        button("Model settings"),
+      );
+      expect(container.querySelector(".assistant-settings")).toBeNull();
+      await showPreferences("Models & credentials");
       await React.act(async () => button("Add custom models").click());
       const customForm = () =>
         container.querySelector<HTMLFormElement>(
@@ -2480,15 +2485,7 @@ if (process.env.ROAMGATE_ASSISTANT_ACTION_DOM_TEST !== "1") {
           model: "my-model",
         },
       });
-      await React.act(async () => button("Ranger settings").click());
-      const modelDraft = button("Ranger model").textContent;
-      const workspaceDraft = () =>
-        container.querySelector<HTMLInputElement>(
-          ".assistant-workspaces input",
-        )!;
-      expect(workspaceDraft().checked).toBe(true);
-      await React.act(async () => workspaceDraft().click());
-      expect(workspaceDraft().checked).toBe(false);
+      await showPreferences(null);
       const approvalDialog = () =>
         container.querySelector<HTMLElement>(
           '[role="dialog"][aria-label="Enable high-permission mode?"]',
@@ -2496,7 +2493,6 @@ if (process.env.ROAMGATE_ASSISTANT_ACTION_DOM_TEST !== "1") {
       expect(
         container.querySelector('[aria-label="High-permission mode"]'),
       ).toBeNull();
-      await React.act(async () => button("Chat").click());
       const trigger = button("Ranger permissions");
       expect(trigger.closest(".assistant-panel-footer")).not.toBeNull();
       expect(trigger.textContent).toContain("Ask for approval");
@@ -2506,17 +2502,34 @@ if (process.env.ROAMGATE_ASSISTANT_ACTION_DOM_TEST !== "1") {
       );
       expect(button("Send").title).toContain("Shift+Enter");
       const permissionSwitch = () => button("High-permission mode", document);
-      const openPermissions = async () => {
-        await React.act(async () => button("Ranger permissions").click());
-      };
+      await React.act(async () => trigger.click());
+      expect(openSettings).toHaveBeenLastCalledWith(
+        "Workspace access",
+        trigger,
+      );
+      await showPreferences("Workspace access");
+      expect(
+        container.querySelector('[aria-label="Model settings"]'),
+      ).toBeNull();
+      const workspaceDraft = () =>
+        container.querySelector<HTMLInputElement>(
+          ".assistant-workspaces input",
+        )!;
+      expect(workspaceDraft().checked).toBe(true);
+      await React.act(async () => workspaceDraft().click());
+      expect(workspaceDraft().checked).toBe(false);
+      await showPreferences("Models & credentials");
+      expect(container.querySelector(".assistant-settings-save")).toBeNull();
+      await showPreferences("Workspace access");
+      expect(workspaceDraft().checked).toBe(false);
+      await React.act(async () => button("Save settings").click());
+      expect(call).toHaveBeenLastCalledWith("configure", {
+        config: { ...clientState.snapshot.config, allowed_workspaces: [] },
+      });
       const callsBeforeApproval = call.mock.calls.length;
-      await openPermissions();
       await React.act(async () => permissionSwitch().click());
       expect(approvalDialog()).not.toBeNull();
       expect(approvalDialog()!.contains(document.activeElement)).toBe(true);
-      expect(
-        document.querySelector(".assistant-permission-popover"),
-      ).toBeNull();
       expect(approvalDialog()!.textContent).toContain(
         "all current and future workspaces",
       );
@@ -2528,7 +2541,6 @@ if (process.env.ROAMGATE_ASSISTANT_ACTION_DOM_TEST !== "1") {
       await React.act(async () => button("Cancel", approvalDialog()!).click());
       expect(approvalDialog()).toBeNull();
       expect(call).toHaveBeenCalledTimes(callsBeforeApproval);
-      await openPermissions();
       await React.act(async () => permissionSwitch().click());
       await React.act(async () =>
         button("Enable high-permission mode", approvalDialog()!).click(),
@@ -2549,7 +2561,6 @@ if (process.env.ROAMGATE_ASSISTANT_ACTION_DOM_TEST !== "1") {
       };
       await render();
       expect(button("Ranger permissions").textContent).toContain("Full access");
-      await React.act(async () => button("Ranger settings").click());
       expect(workspaceDraft().checked).toBe(true);
       expect(workspaceDraft().disabled).toBe(true);
       expect(
@@ -2562,14 +2573,11 @@ if (process.env.ROAMGATE_ASSISTANT_ACTION_DOM_TEST !== "1") {
           '[aria-label="Clear allowed Ranger workspaces"]',
         ),
       ).toBeNull();
-      expect(button("Ranger model").textContent).toBe(modelDraft);
       expect(
         container.querySelector(
           ".assistant-panel-title .assistant-panel-experimental",
         )?.textContent,
       ).toBe("Experimental");
-      await React.act(async () => button("Chat").click());
-      await openPermissions();
       expect(permissionSwitch().getAttribute("aria-checked")).toBe("true");
       clientState.snapshot.running = true;
       await render();
@@ -2588,7 +2596,6 @@ if (process.env.ROAMGATE_ASSISTANT_ACTION_DOM_TEST !== "1") {
         })),
       };
       await render();
-      await openPermissions();
       expect(permissionSwitch().disabled).toBe(false);
       await React.act(async () => permissionSwitch().click());
       expect(call).toHaveBeenLastCalledWith("configure_approval", {
@@ -2600,12 +2607,7 @@ if (process.env.ROAMGATE_ASSISTANT_ACTION_DOM_TEST !== "1") {
         approval_mode: "manual",
       };
       await render();
-      await openPermissions();
       expect(permissionSwitch().disabled).toBe(true);
-      await React.act(async () => button("Ranger settings").click());
-      expect(
-        document.querySelector(".assistant-permission-popover"),
-      ).toBeNull();
       expect(workspaceDraft().checked).toBe(false);
       expect(container.querySelector(".assistant-panel-access")).toBeNull();
 
@@ -2623,14 +2625,9 @@ if (process.env.ROAMGATE_ASSISTANT_ACTION_DOM_TEST !== "1") {
       expect(workspaceDraft().checked).toBe(false);
       expect(workspaceDraft().disabled).toBe(false);
       expect(button("Select all available Ranger workspaces")).toBeDefined();
-      await React.act(async () => button("Chat").click());
       expect(button("Ranger permissions").textContent).toContain(
         "High permission",
       );
-      expect(
-        document.querySelector(".assistant-permission-popover"),
-      ).toBeNull();
-      await openPermissions();
       expect(permissionSwitch().disabled).toBe(false);
       await React.act(async () =>
         button("Enable high permission for all workspaces", document).click(),
@@ -2649,10 +2646,10 @@ if (process.env.ROAMGATE_ASSISTANT_ACTION_DOM_TEST !== "1") {
       expect(call).toHaveBeenCalledTimes(callsBeforeApproval + 4);
       panelMobile = true;
       await render();
-      await openPermissions();
-      expect(
-        document.querySelector(".assistant-permission-popover.is-mobile"),
-      ).not.toBeNull();
+      await React.act(async () =>
+        button("Enable high permission for all workspaces", document).click(),
+      );
+      expect(approvalDialog()).not.toBeNull();
       const closesBeforeEscape = close.mock.calls.length;
       await React.act(async () =>
         document.activeElement!.dispatchEvent(
@@ -2663,9 +2660,8 @@ if (process.env.ROAMGATE_ASSISTANT_ACTION_DOM_TEST !== "1") {
           }),
         ),
       );
-      expect(
-        document.querySelector(".assistant-permission-popover"),
-      ).toBeNull();
+      expect(approvalDialog()).toBeNull();
+      await showPreferences(null);
       expect(close).toHaveBeenCalledTimes(closesBeforeEscape);
       // Escape first clears selected panel text instead of closing Ranger.
       const rangerPanel = document.querySelector<HTMLElement>(
@@ -2759,8 +2755,12 @@ test("assistant uses saved workspace permissions, sends from the shared chat, an
     draft: "Explain the changes",
     draftMentions: [],
   };
-  const states: unknown[] = [];
-  const refs: React.RefObject<unknown>[] = [];
+  const panelStates: unknown[] = [];
+  const preferenceStates: unknown[] = [];
+  let states = panelStates;
+  let section: AssistantSection | null = null;
+  const panelRefs: React.RefObject<unknown>[] = [];
+  let refs = panelRefs;
   let stateIndex = 0;
   let refIndex = 0;
   let open = true;
@@ -2802,7 +2802,7 @@ test("assistant uses saved workspace permissions, sends from the shared chat, an
         const index = stateIndex++;
         if (!(index in states))
           states[index] =
-            index === 2
+            index === 0 && !section
               ? contextWorkspaces
               : typeof initial === "function"
                 ? (initial as () => S)()
@@ -2831,13 +2831,32 @@ test("assistant uses saved workspace permissions, sends from the shared chat, an
     React.Children.forEach(node, (child) => {
       if (!React.isValidElement<Record<string, unknown>>(child)) return;
       elements.push(child);
+      if (
+        child.type === AssistantModelSettings ||
+        child.type === AssistantWorkspaceAccess
+      ) {
+        const Fields =
+          child.type === AssistantModelSettings
+            ? AssistantModelSettings
+            : AssistantWorkspaceAccess;
+        visit(
+          Fields(child.props as Parameters<typeof AssistantModelSettings>[0]),
+        );
+        return;
+      }
       visit(child.props.children as React.ReactNode);
     });
   }
   function render() {
     stateIndex = refIndex = 0;
     elements = [];
+    if (section) {
+      const settings = AssistantSettings({ section });
+      visit(settings);
+      return settings;
+    }
     const panel = AssistantPanel({
+      onOpenSettings() {},
       open,
       floating: !mobile,
       mobile,
@@ -2893,14 +2912,14 @@ test("assistant uses saved workspace permissions, sends from the shared chat, an
   };
   try {
     snapshot.config.allowed_workspaces = [];
-    states[1] = {
+    preferenceStates[0] = {
       ...snapshot.config,
       allowed_workspaces: [unapprovedWorkspace],
     };
     render();
     expect(chat().props.disabled).toBeTruthy();
     expect(
-      find("children", "Allow workspaces in Ranger settings to send messages."),
+      find("children", "Allow at least one workspace to send messages."),
     ).toBeDefined();
     sendFromBox();
     expect(send).not.toHaveBeenCalled();
@@ -2948,12 +2967,12 @@ test("assistant uses saved workspace permissions, sends from the shared chat, an
     render();
     expect(send).toHaveBeenCalledTimes(2);
     expect(chat().props.disabled).toBeTruthy();
-    expect(states[6]).toContain("require the full list");
+    expect(states[4]).toContain("require the full list");
     snapshot.config.approval_mode = "manual";
     contextWorkspaces = contextWorkspaces.filter(
       (item) => item !== newWorkspace,
     );
-    states[2] = contextWorkspaces;
+    states[0] = contextWorkspaces;
     render();
     expect(chat().props.disabled).toBeTruthy();
     expect(taskChoices()).toEqual([]);
@@ -3002,16 +3021,16 @@ test("assistant uses saved workspace permissions, sends from the shared chat, an
     expect(
       find(
         "children",
-        "No authorized workspaces are currently available. Reconnect or refresh in Ranger settings.",
+        "No authorized workspaces are available. Reconnect or refresh Workspace access.",
       ),
     ).toBeDefined();
-    states[2] = [workspace];
+    states[0] = [workspace];
     render();
     context.mockRejectedValueOnce(new Error("Catalogue unavailable"));
     sendFromBox();
     await flush();
     expect(send).toHaveBeenCalledTimes(1);
-    expect(states[6]).toBe(
+    expect(states[4]).toBe(
       "Unable to refresh authorized workspaces. Try again.",
     );
     context.mockImplementationOnce(async () => {
@@ -3021,7 +3040,7 @@ test("assistant uses saved workspace permissions, sends from the shared chat, an
     sendFromBox();
     await flush();
     expect(send).toHaveBeenCalledTimes(1);
-    expect(states[6]).toBe(
+    expect(states[4]).toBe(
       "The active Ranger chat changed. Select it again before sending.",
     );
     clientState.snapshot = snapshot;
@@ -3037,7 +3056,7 @@ test("assistant uses saved workspace permissions, sends from the shared chat, an
     sendFromBox();
     await flush();
     expect(send).toHaveBeenCalledTimes(1);
-    expect(states[6]).toBe(
+    expect(states[4]).toBe(
       "The Ranger model settings changed. Check the selection before sending.",
     );
     clientState.snapshot = snapshot;
@@ -3077,20 +3096,24 @@ test("assistant uses saved workspace permissions, sends from the shared chat, an
       configured: true,
       credential_method: "api_key",
     });
-    states[0] = true;
-    states[17] = null;
-    states[1] = { ...snapshot.config, model: "unsaved-model" };
+    section = "Models & credentials";
+    states = preferenceStates;
+    refs = [];
+    states[0] = { ...snapshot.config, model: "unsaved-model" };
     render();
-    expect(find("aria-label", "Credential source").props.role).toBe("group");
-    expect(
-      find("aria-label", "Credential source").props.options,
-    ).toBeUndefined();
-    expect(find("aria-label", "Ranger connection").props["aria-pressed"]).toBe(
-      true,
-    );
-    expect(
-      find("aria-label", "Shared Pi credentials").props["aria-pressed"],
-    ).toBe(false);
+    const credentialSource = find("aria-label", "Credential source");
+    expect(credentialSource.props.value).toBe("assistant");
+    expect(credentialSource.props.options).toEqual([
+      expect.objectContaining({
+        value: "assistant",
+        label: "Ranger connection",
+      }),
+      expect.objectContaining({
+        value: "pi",
+        label: "Shared Pi credentials",
+        detail: "Switching clears the provider and model",
+      }),
+    ]);
     expect(find("aria-label", "Ranger model").props.disabled).toBe(false);
     expect(elements.some((item) => item.type === "details")).toBe(false);
     // One searchable picker lists saved credentials first with their status.
@@ -3122,12 +3145,12 @@ test("assistant uses saved workspace permissions, sends from the shared chat, an
       render();
     };
     chooseProvider("provider");
-    expect(states[1]).toMatchObject({
+    expect(states[0]).toMatchObject({
       provider: "provider",
       model: "unsaved-model",
     });
     chooseProvider("other");
-    expect(states[1]).toMatchObject({ provider: "other", model: "" });
+    expect(states[0]).toMatchObject({ provider: "other", model: "" });
     expect(snapshot.config.provider).toBe("provider");
     expect(stop).not.toHaveBeenCalled();
     invoke("aria-label", "Refresh Ranger credentials", "onClick");
@@ -3137,36 +3160,30 @@ test("assistant uses saved workspace permissions, sends from the shared chat, an
     expect(find("aria-label", "Ranger model").props.placeholder).toBe(
       "No models available",
     );
-    await (
-      find("aria-label", "Ranger connection").props
-        .onClick as () => Promise<void>
-    )();
+    const selectSource = find("aria-label", "Credential source").props
+      .onChange as (source: string) => Promise<void>;
+    await selectSource("assistant");
     expect(stop).not.toHaveBeenCalled();
-    const previousConfig = states[1] as AssistantSnapshot["config"];
-    await (
-      find("aria-label", "Shared Pi credentials").props
-        .onClick as () => Promise<void>
-    )();
+    await selectSource("pi");
     expect(stop).toHaveBeenLastCalledWith("configure", {
       config: {
-        ...previousConfig,
+        ...snapshot.config,
         credential_source: "pi",
         provider: "",
         model: "",
       },
     });
     stop.mockClear();
-    states[1] = { ...snapshot.config, provider: "", model: "" };
+    states[0] = { ...snapshot.config, provider: "", model: "" };
     render();
-    expect(find("aria-label", "Ranger model").props.disabled).toBe(true);
-    expect(find("aria-label", "Ranger model").props.placeholder).toBe(
-      "Choose a provider first",
-    );
+    expect(
+      elements.some((item) => item.props["aria-label"] === "Ranger model"),
+    ).toBe(false);
     for (const source of ["assistant", "pi"] as const) {
-      states[1] = { ...snapshot.config, credential_source: source };
+      states[0] = { ...snapshot.config, credential_source: source };
       render();
       chooseProvider("not-saved");
-      expect(states[1]).toMatchObject({ provider: "not-saved", model: "" });
+      expect(states[0]).toMatchObject({ provider: "not-saved", model: "" });
       invoke("aria-label", "Sign in to Not saved", "onClick");
       await Promise.resolve();
       await Promise.resolve();
@@ -3200,6 +3217,7 @@ test("assistant uses saved workspace permissions, sends from the shared chat, an
       )?.props.disabled,
     ).toBe(true);
     snapshot.running = false;
+    section = "Workspace access";
     const offlineWorkspace = {
       connection_id: "offline",
       workspace_id: "workspace",
@@ -3208,16 +3226,16 @@ test("assistant uses saved workspace permissions, sends from the shared chat, an
       ...offlineWorkspace,
       workspace_id: "other-workspace",
     };
-    states[1] = {
+    states[0] = {
       ...snapshot.config,
       allowed_workspaces: [offlineWorkspace, offlinePeer, workspace],
     };
-    states[2] = [workspace];
+    states[1] = [workspace];
     render();
     const removeLabel = "Remove unavailable workspace workspace on offline";
     expect(find("aria-label", removeLabel).props.disabled).toBe(false);
     invoke("aria-label", removeLabel, "onClick");
-    expect(states[1]).toMatchObject({
+    expect(states[0]).toMatchObject({
       allowed_workspaces: [offlinePeer, workspace],
     });
     expect(snapshot.config.allowed_workspaces).toEqual([workspace]);
@@ -3232,11 +3250,11 @@ test("assistant uses saved workspace permissions, sends from the shared chat, an
       ).props.disabled,
     ).toBe(false);
     const otherConnectionWorkspace = { ...workspace, connection_id: "remote" };
-    states[1] = { ...snapshot.config, allowed_workspaces: [offlineWorkspace] };
-    states[2] = [workspace, otherConnectionWorkspace, workspace];
+    states[0] = { ...snapshot.config, allowed_workspaces: [offlineWorkspace] };
+    states[1] = [workspace, otherConnectionWorkspace, workspace];
     render();
     invoke("aria-label", "Select all available Ranger workspaces", "onClick");
-    expect(states[1]).toMatchObject({
+    expect(states[0]).toMatchObject({
       allowed_workspaces: [
         offlineWorkspace,
         { connection_id: "local", workspace_id: "workspace" },
@@ -3249,13 +3267,13 @@ test("assistant uses saved workspace permissions, sends from the shared chat, an
       find("aria-label", "Select all available Ranger workspaces").props
         .disabled,
     ).toBe(true);
-    states[4] = false;
+    states[3] = false;
     const largeCatalog = Array.from(
       { length: ASSISTANT_MAX_WORKSPACES },
       (_, index) => ({ ...workspace, workspace_id: `w${index}` }),
     );
-    states[2] = largeCatalog;
-    states[1] = {
+    states[1] = largeCatalog;
+    states[0] = {
       ...snapshot.config,
       allowed_workspaces: [
         ...largeCatalog.slice(0, ASSISTANT_MAX_WORKSPACES - 1),
@@ -3293,19 +3311,21 @@ test("assistant uses saved workspace permissions, sends from the shared chat, an
     ).toBe(true);
     expect(stop).not.toHaveBeenCalled();
     invoke("aria-label", "Clear allowed Ranger workspaces", "onClick");
-    expect(states[1]).toMatchObject({ allowed_workspaces: [] });
+    expect(states[0]).toMatchObject({ allowed_workspaces: [] });
     expect(
       find("aria-label", "Clear allowed Ranger workspaces").props.disabled,
     ).toBe(true);
     expect(stop).not.toHaveBeenCalled();
-    states[2] = [workspace];
-    states[4] = true;
+    states[1] = [workspace];
+    states[3] = true;
     render();
     expect(
       find("aria-label", "Select all available Ranger workspaces").props
         .disabled,
     ).toBe(true);
-    states[0] = false;
+    section = null;
+    states = panelStates;
+    refs = panelRefs;
     snapshot.session_id = "00000000-0000-4000-8000-000000000001";
     snapshot.sessions = [
       {
@@ -3392,13 +3412,13 @@ test("assistant uses saved workspace permissions, sends from the shared chat, an
               message: "Sign in",
             }
           : null;
-      states[5] = blocked === "busy";
+      states[3] = blocked === "busy";
       render();
       expect(find("title", "Older investigation").props.disabled).toBe(true);
       invoke("title", "Older investigation", "onClick");
       expect(stop).not.toHaveBeenCalled();
     }
-    states[5] = false;
+    states[3] = false;
     snapshot.running = false;
     snapshot.auth = null;
     clientState.connectionStatus = "connected";

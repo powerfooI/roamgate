@@ -19,7 +19,7 @@
       "kind": "data",
       "used_in": ["server/src/assistant/service.ts"],
       "format": "dir",
-      "description": "Ranger: state.json, tasks.sqlite, durable/<id>/native.json, auth.json, models.json (ROAMGATE_ASSISTANT_DIR)",
+      "description": "Ranger: state.json, tasks.sqlite, durable/<id>/native.json, auth.json, models.json (ROAMGATE_ASSISTANT_DIR); claude/ (0700) is its Claude Code folder: the turns' MCP configurations, and remote-control.json ({bridge_session_id, session_url}, 0600), the Remote Control session its kept-open session reattaches",
       "status": "inventoried"
     },
     "data:auth-token": {

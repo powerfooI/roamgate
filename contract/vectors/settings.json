@@ -603,6 +603,126 @@
       ]
     },
     {
+      "name": "ranger's account and Remote Control kept, the account trimmed",
+      "group": ["normalizeGuiSettings", "basic"],
+      "calls": [
+        {
+          "fn": "guiSettings.normalizeGuiSettings",
+          "args": [
+            {
+              "ranger": {
+                "account": " perso ",
+                "remote_control": true,
+                "other": 1
+              }
+            }
+          ],
+          "result": {
+            "version": 1,
+            "title_suffix": "",
+            "auto_rename_agent_tabs": true,
+            "repositories": {},
+            "workspace_auto_sync": {},
+            "terminal_transport": {},
+            "ranger": {
+              "account": "perso",
+              "remote_control": true
+            },
+            "custom": {},
+            "ui": {}
+          }
+        }
+      ]
+    },
+    {
+      "name": "invalid ranger fields dropped, an empty ranger section with them",
+      "group": ["normalizeGuiSettings", "basic"],
+      "calls": [
+        {
+          "fn": "guiSettings.normalizeGuiSettings",
+          "args": [
+            {
+              "ranger": {
+                "account": "   ",
+                "remote_control": "yes"
+              }
+            }
+          ],
+          "result": {
+            "version": 1,
+            "title_suffix": "",
+            "auto_rename_agent_tabs": true,
+            "repositories": {},
+            "workspace_auto_sync": {},
+            "terminal_transport": {},
+            "custom": {},
+            "ui": {}
+          }
+        },
+        {
+          "fn": "guiSettings.normalizeGuiSettings",
+          "args": [
+            {
+              "ranger": {
+                "account": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+              }
+            }
+          ],
+          "result": {
+            "version": 1,
+            "title_suffix": "",
+            "auto_rename_agent_tabs": true,
+            "repositories": {},
+            "workspace_auto_sync": {},
+            "terminal_transport": {},
+            "custom": {},
+            "ui": {}
+          }
+        },
+        {
+          "fn": "guiSettings.normalizeGuiSettings",
+          "args": [
+            {
+              "ranger": "perso"
+            }
+          ],
+          "result": {
+            "version": 1,
+            "title_suffix": "",
+            "auto_rename_agent_tabs": true,
+            "repositories": {},
+            "workspace_auto_sync": {},
+            "terminal_transport": {},
+            "custom": {},
+            "ui": {}
+          }
+        },
+        {
+          "fn": "guiSettings.normalizeGuiSettings",
+          "args": [
+            {
+              "ranger": {
+                "remote_control": false
+              }
+            }
+          ],
+          "result": {
+            "version": 1,
+            "title_suffix": "",
+            "auto_rename_agent_tabs": true,
+            "repositories": {},
+            "workspace_auto_sync": {},
+            "terminal_transport": {},
+            "ranger": {
+              "remote_control": false
+            },
+            "custom": {},
+            "ui": {}
+          }
+        }
+      ]
+    },
+    {
       "name": "an empty archive section gets the defaults",
       "group": ["normalizeGuiSettings", "archive"],
       "calls": [

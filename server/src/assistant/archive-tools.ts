@@ -1,3 +1,4 @@
+import { pagedTool } from "./tools";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { ADAPTERS, type ParseState } from "../archive/adapters";
@@ -22,79 +23,81 @@ const UNTRUSTED =
 const LINE_CHARS = 1500;
 const READ_CHARS = 20_000;
 
-export const archiveTools = [
-  {
-    kind: "search",
-    name: "archive_search",
-    description: `Search the session archive: past Claude Code, Codex and Pi conversations from every machine, including sessions the agents already deleted and what was said in the last hour. Substring match, case-insensitive; several words must all appear in one message ("quoted phrases", OR and NOT work too), or one Perl regex with regex=true. Tool calls are searched, tool output only with tool_output=true (slow: reads every transcript, a minute or more; only when asked). Returns one line per session, the sessions with the most matching messages first (or newest first with recent), with session id, host, agent, project, time, match count and a snippet. Use archive_session and archive_read to look closer. ${UNTRUSTED}`,
-    parameters: Type.Object(
-      {
-        query: Type.String({ minLength: 2, maxLength: 300 }),
-        agent: Type.Optional(Type.String({ maxLength: 40 })),
-        host: Type.Optional(Type.String({ maxLength: 64 })),
-        project: Type.Optional(Type.String({ maxLength: 200 })),
-        since: Type.Optional(
-          Type.String({
-            maxLength: 32,
-            description: "ISO date, e.g. 2026-10-01",
-          }),
-        ),
-        until: Type.Optional(Type.String({ maxLength: 32 })),
-        recent: Type.Optional(
-          Type.Boolean({
-            description: "Newest first instead of most matches first.",
-          }),
-        ),
-        regex: Type.Optional(
-          Type.Boolean({
-            description: "The query is one Perl-compatible regex.",
-          }),
-        ),
-        tool_output: Type.Optional(
-          Type.Boolean({
-            description:
-              "Also search tool output (slow: reads all of raw/). Only when asked.",
-          }),
-        ),
-        limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 15 })),
-      },
-      { additionalProperties: false },
-    ),
-  },
-  {
-    kind: "session",
-    name: "archive_session",
-    description: `Describe one archived session by id or id prefix (at least 4 characters): agent, host, project, working directory, title, first and last time, its files and every machine that holds a copy, and whether it can be restored here. ${UNTRUSTED}`,
-    parameters: Type.Object(
-      {
-        id: Type.String({ minLength: 4, maxLength: 80 }),
-        agent: Type.Optional(Type.String({ maxLength: 40 })),
-      },
-      { additionalProperties: false },
-    ),
-  },
-  {
-    kind: "read",
-    name: "archive_read",
-    description: `Read part of an archived session as readable messages, by record range: records from_line (default 1) on, at most limit (default 20, at most 40) records and about 20000 characters, each message clipped. Returns next_line to continue. Use after archive_search to see what came before and after a hit. ${UNTRUSTED}`,
-    parameters: Type.Object(
-      {
-        id: Type.String({ minLength: 4, maxLength: 80 }),
-        agent: Type.Optional(Type.String({ maxLength: 40 })),
-        file: Type.Optional(
-          Type.String({
-            maxLength: 400,
-            description:
-              "A subagent file's relpath from archive_session; default the main file.",
-          }),
-        ),
-        from_line: Type.Optional(Type.Integer({ minimum: 1 })),
-        limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 40 })),
-      },
-      { additionalProperties: false },
-    ),
-  },
-] as const;
+export const archiveTools = (
+  [
+    {
+      kind: "search",
+      name: "archive_search",
+      description: `Search the session archive: past Claude Code, Codex and Pi conversations from every machine, including sessions the agents already deleted and what was said in the last hour. Substring match, case-insensitive; several words must all appear in one message ("quoted phrases", OR and NOT work too), or one Perl regex with regex=true. Tool calls are searched, tool output only with tool_output=true (slow: reads every transcript, a minute or more; only when asked). Returns one line per session, the sessions with the most matching messages first (or newest first with recent), with session id, host, agent, project, time, match count and a snippet. Use archive_session and archive_read to look closer. ${UNTRUSTED}`,
+      parameters: Type.Object(
+        {
+          query: Type.String({ minLength: 2, maxLength: 300 }),
+          agent: Type.Optional(Type.String({ maxLength: 40 })),
+          host: Type.Optional(Type.String({ maxLength: 64 })),
+          project: Type.Optional(Type.String({ maxLength: 200 })),
+          since: Type.Optional(
+            Type.String({
+              maxLength: 32,
+              description: "ISO date, e.g. 2026-10-01",
+            }),
+          ),
+          until: Type.Optional(Type.String({ maxLength: 32 })),
+          recent: Type.Optional(
+            Type.Boolean({
+              description: "Newest first instead of most matches first.",
+            }),
+          ),
+          regex: Type.Optional(
+            Type.Boolean({
+              description: "The query is one Perl-compatible regex.",
+            }),
+          ),
+          tool_output: Type.Optional(
+            Type.Boolean({
+              description:
+                "Also search tool output (slow: reads all of raw/). Only when asked.",
+            }),
+          ),
+          limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 15 })),
+        },
+        { additionalProperties: false },
+      ),
+    },
+    {
+      kind: "session",
+      name: "archive_session",
+      description: `Describe one archived session by id or id prefix (at least 4 characters): agent, host, project, working directory, title, first and last time, its files and every machine that holds a copy, and whether it can be restored here. ${UNTRUSTED}`,
+      parameters: Type.Object(
+        {
+          id: Type.String({ minLength: 4, maxLength: 80 }),
+          agent: Type.Optional(Type.String({ maxLength: 40 })),
+        },
+        { additionalProperties: false },
+      ),
+    },
+    {
+      kind: "read",
+      name: "archive_read",
+      description: `Read part of an archived session as readable messages, by record range: records from_line (default 1) on, at most limit (default 20, at most 40) records and about 20000 characters, each message clipped. Returns next_line to continue. Use after archive_search to see what came before and after a hit. ${UNTRUSTED}`,
+      parameters: Type.Object(
+        {
+          id: Type.String({ minLength: 4, maxLength: 80 }),
+          agent: Type.Optional(Type.String({ maxLength: 40 })),
+          file: Type.Optional(
+            Type.String({
+              maxLength: 400,
+              description:
+                "A subagent file's relpath from archive_session; default the main file.",
+            }),
+          ),
+          from_line: Type.Optional(Type.Integer({ minimum: 1 })),
+          limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 40 })),
+        },
+        { additionalProperties: false },
+      ),
+    },
+  ] as const
+).map(pagedTool);
 
 export type ArchiveToolKind = (typeof archiveTools)[number]["kind"];
 export type ArchiveToolHandler = (

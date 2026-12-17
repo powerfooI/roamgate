@@ -6,6 +6,71 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.126
+
+inventory: 40d27f0453574d91d5e409793e09db5d99e91d3fff6ec8249a9e0fa2f874237b
+
+Ranger's chat loads a page at a time.
+
+- push `event:assistant` and the snapshot replies of `bridge.assistant.*`
+  (`get`, `select_session`, `send`...): a page carries the chat's last 20
+  messages, and `AssistantSnapshot.earlier_messages` counts the older ones.
+  A finished tool call whose arguments and output pass 256 bytes comes without
+  them and with `details: true` (`AssistantToolActivity.details`). The
+  saved state is unchanged. Family: bridge.assistant.
+- rpc `bridge.assistant.messages`: up to `limit` (1 to 50) messages before
+  `before` in the open chat (`session_id`), with the count of those still
+  earlier. Family: bridge.assistant.
+- rpc `bridge.assistant.tool`: a tool call's arguments and output, whole.
+  Family: bridge.assistant.
+
+## 1.125
+
+inventory: aac052e474622ef57e85d45f4c1933ab73e091b7dec088e9365c66a88a758d54
+
+Ranger reachable from the Claude app.
+
+- storage `data:settings.json`: `ranger.remote_control` on keeps Ranger's
+  chat in one `claude -p` kept open (stream-json, input left open,
+  `--replay-user-messages`) on Ranger's account with Claude as installed
+  (no ANTHROPIC_BASE_URL: Remote Control only reaches api.anthropic.com).
+  Remote Control is turned on through the control protocol
+  (`remote_control`, named "Ranger", `keep_session_on_exit`, the kept
+  session reattached). The session restarts on another model, effort,
+  approval, account or chat. A message the session replays that Ranger
+  did not write (one sent from claude.ai/code or the Claude app) joins the
+  running turn as a steer, or between turns is sent as the user's
+  message of Ranger's chat (queued behind a running turn) whose turn
+  takes over the session's answer. Family: assistant.
+- storage `data:assistant`: `claude/remote-control.json`,
+  `{bridge_session_id, session_url}`. Family: assistant.
+- rpc `bridge.assistant.*` and push `assistant`: the snapshot's
+  `remote_control`, `{state (off, starting, connecting, connected or
+  failed), name, account?, session_url?, detail?}`, on Ranger's own chat.
+  Family: assistant.
+
+## 1.124
+
+inventory: aac052e474622ef57e85d45f4c1933ab73e091b7dec088e9365c66a88a758d54
+
+Ranger's Claude Code runs on an account of its own, never moved by the
+account chain.
+
+- rpc `settings.ranger.get`, `settings.ranger.update`: settings.json's
+  `ranger` section, `{account, remote_control, accounts}`: the Claude
+  account profile Ranger's Claude Code runs on (null: the default profile
+  on your own sign-in), whether its session is reachable from the Claude
+  app, and the Claude account profiles it can run on. An update takes
+  `account` (a Claude account profile's name, kept as the profile names
+  itself, or null) and `remote_control`. Family: settings.
+- storage `data:settings.json`: the `ranger` section, `{account?,
+  remote_control?}`. Ranger's turns and scheduled runs on Claude Code
+  start in that account's directory (CLAUDE_CONFIG_DIR) through the
+  default launch profile; at its usage limit the turn fails with
+  "Ranger's account <name> has reached its usage limit (resets in ...).
+  Ranger stays on <name>: it does not move to another account." Family:
+  assistant.
+
 ## 1.123
 
 inventory: ff2ab38ce8611d0b35ea7617e1955ba5dc8cf9d30c15a2008d00ba497d18ae6e

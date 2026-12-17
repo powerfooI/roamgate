@@ -310,6 +310,33 @@ pub fn reviewer_rule_entries(value: &Value) -> Option<Vec<String>> {
     Some(entries)
 }
 
+/// The longest account profile name Ranger's section keeps (a profile
+/// name's own limit).
+pub const MAX_RANGER_ACCOUNT_CHARS: usize = 64;
+
+/// A name Ranger's account may have: a profile name, trimmed, short.
+pub fn ranger_account_name(value: Option<&Value>) -> Option<String> {
+    let name = js_trim(value?.as_str()?);
+    (!name.is_empty()
+        && name.chars().count() <= MAX_RANGER_ACCOUNT_CHARS
+        && !name.chars().any(char::is_control))
+    .then(|| name.to_owned())
+}
+
+/// Ranger's section: the account its Claude Code runs on, and whether its
+/// session is reachable from the Claude app (Remote Control).
+fn normalize_ranger(raw: Option<&Value>) -> Option<Value> {
+    let object = raw?.as_object()?;
+    let mut kept = Map::new();
+    if let Some(account) = ranger_account_name(object.get("account")) {
+        kept.insert("account".into(), Value::String(account));
+    }
+    if let Some(remote) = object.get("remote_control").and_then(Value::as_bool) {
+        kept.insert("remote_control".into(), Value::Bool(remote));
+    }
+    (!kept.is_empty()).then_some(Value::Object(kept))
+}
+
 fn normalize_conversation(raw: Option<&Value>) -> Option<Value> {
     let object = raw?.as_object()?;
     let mut kept = Map::new();
@@ -644,6 +671,9 @@ fn normalize_ordered(
     if let Some(conversation) = normalize_conversation(object.get("conversation")) {
         out.insert("conversation".into(), conversation);
     }
+    if let Some(ranger) = normalize_ranger(object.get("ranger")) {
+        out.insert("ranger".into(), ranger);
+    }
     for key in ["limit_resume", "profiles"] {
         if let Some(value) = section(key) {
             out.insert(key.into(), value);
@@ -830,6 +860,25 @@ impl Settings {
             .get("claude_start_mode")
             .and_then(Value::as_str)
             .unwrap_or("terminal")
+    }
+
+    /// The account profile Ranger's Claude Code runs on (`ranger.account`);
+    /// None: the default profile, on your own sign-in.
+    pub fn ranger_account(&self) -> Option<&str> {
+        self.0
+            .get("ranger")
+            .and_then(|ranger| ranger.get("account"))
+            .and_then(Value::as_str)
+    }
+
+    /// Whether Ranger's session is reachable from the Claude app (off
+    /// unless set).
+    pub fn ranger_remote_control(&self) -> bool {
+        self.0
+            .get("ranger")
+            .and_then(|ranger| ranger.get("remote_control"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
     }
 
     /// Conversation mode's idle stop in minutes (0: off).
@@ -1027,6 +1076,15 @@ pub fn settings_path(env: &dyn Env, context: &DataContext) -> std::io::Result<Pa
         Some(path) => Ok(PathBuf::from(path)),
         None => context.default_data_file(DataFile::Settings),
     }
+}
+
+/// settings.json as it is now, normalised: what a helper that starts an
+/// agent reads at each start. None when it cannot be read.
+pub fn read_current(env: &dyn Env) -> Option<Settings> {
+    let path = settings_path(env, &DataContext::from_env(env)).ok()?;
+    let text = std::fs::read_to_string(path).ok()?;
+    let raw = serde_json::from_str::<Value>(&text).ok()?;
+    Some(Settings::normalize(&raw))
 }
 
 #[derive(Debug, thiserror::Error)]

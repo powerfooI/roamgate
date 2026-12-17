@@ -13,6 +13,7 @@ pub mod background;
 pub mod catalog;
 pub mod conversation;
 pub mod driver;
+pub mod live;
 pub mod mcp;
 pub mod mod_hub;
 pub mod plugin;
@@ -22,7 +23,7 @@ pub mod schema;
 pub use catalog::{Catalog, Table, Tool, catalog};
 pub use driver::{
     ClaudeCodeDriver, ClaudeCodeOptions, ClaudeCommand, ClaudeProcess, ClaudeTurn, CommandSource,
-    SpawnClaude, ToolStatus, TurnEvent,
+    LimitNotice, SpawnClaude, ToolStatus, TurnEvent,
 };
 pub use mcp::{ClaudeError, ClaudeMcp, McpLease, McpTool, McpToolResult, McpTurn};
 pub use registry::{ToolCallError, mod_catalog_module, skill_tool_names, table};

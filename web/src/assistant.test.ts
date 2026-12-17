@@ -514,6 +514,37 @@ test("pushed changes apply to the state held, and a missed one reads it whole on
   expect(readAssistantState().snapshot?.revision).toBe(6);
 });
 
+test("reads at the same time share one, and a change pushed meanwhile is checked once", async () => {
+  const server = installBridge();
+  let pushDelta: (push: AssistantDeltaPush) => void = () => {};
+  const deltaSpy = spyOn(bridge, "onAssistantDelta").mockImplementation(
+    (callback) => {
+      pushDelta = callback;
+      return () => {};
+    },
+  );
+  restores.push(() => deltaSpy.mockRestore());
+  const first = deferred();
+  server.call.mockReturnValueOnce(first.promise);
+  startAssistantClient();
+  const gets = () =>
+    server.call.mock.calls.filter(
+      ([method]) => method === "bridge.assistant.get",
+    );
+  // The panel's own read while the connect read is on its way.
+  const panel = refreshAssistant();
+  // A change against a state the read has not brought yet.
+  pushDelta({ state_delta: [], base: "s2", stamp: "s4" });
+  expect(gets()).toHaveLength(1);
+  server.call.mockResolvedValue({ unchanged: true, stamp: "s4" });
+  first.resolve({ snapshot: snapshot(3), stamp: "s3" } as never);
+  await panel;
+  expect(readAssistantState().snapshot?.revision).toBe(3);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(gets()).toHaveLength(2);
+  expect(gets()[1]?.[1]).toEqual({ since: "s3" });
+});
+
 test("old bridges make no assistant requests and malformed state is surfaced", async () => {
   const oldServer = installBridge(false);
   startAssistantClient();

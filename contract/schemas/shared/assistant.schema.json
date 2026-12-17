@@ -502,6 +502,10 @@
         "show": {
           "$ref": "#/$defs/AssistantShow",
           "description": "What the reply put on screen, for the browser that asked."
+        },
+        "error": {
+          "type": "string",
+          "description": "Why the turn ended without the reply: the reply's, shown on it."
         }
       },
       "required": ["id", "role", "text", "sent_at", "tools", "sources"],
@@ -637,6 +641,30 @@
       "required": ["id", "mode", "text", "sent_at"],
       "additionalProperties": false,
       "description": "A message sent while Ranger was answering. A steer joins the current turn after its next tool round; a follow-up waits for the answer and then starts the next turn. A steer that misses the turn becomes a follow-up."
+    },
+    "AssistantRemoteControl": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": ["off", "starting", "connecting", "connected", "failed"]
+        },
+        "name": {
+          "type": "string"
+        },
+        "account": {
+          "type": "string"
+        },
+        "session_url": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        }
+      },
+      "required": ["state", "name"],
+      "additionalProperties": false,
+      "description": "Ranger's Claude Code session kept open with Remote Control on (settings.json's ranger.remote_control): its name in the Claude app, the account it runs on, and where it stands."
     },
     "AssistantSessionSummary": {
       "type": "object",
@@ -798,6 +826,10 @@
             "$ref": "#/$defs/AssistantMessage"
           }
         },
+        "earlier_messages": {
+          "type": "number",
+          "description": "How many older messages the chat holds before messages, read with bridge.assistant.messages."
+        },
         "queue": {
           "type": "array",
           "items": {
@@ -831,6 +863,10 @@
           "items": {
             "$ref": "#/$defs/AssistantTask"
           }
+        },
+        "remote_control": {
+          "$ref": "#/$defs/AssistantRemoteControl",
+          "description": "Ranger's chat kept open and reachable from the Claude app."
         }
       },
       "required": [
@@ -1297,6 +1333,11 @@
         },
         "output": {
           "type": "string"
+        },
+        "details": {
+          "type": "boolean",
+          "const": true,
+          "description": "A finished call whose arguments and output stay on the server, read with bridge.assistant.tool."
         }
       },
       "required": ["id", "name", "status"],

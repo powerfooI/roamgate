@@ -642,6 +642,10 @@ pub(super) struct FakeDriver {
     pub details: Mutex<Option<DetailsFn>>,
     pub configure: Mutex<Option<ConfigureFn>>,
     pub steer: Mutex<Option<SteerFn>>,
+    /// What the service gave `set_hooks`, and each chat `sync`ed.
+    pub hooks: Mutex<Option<crate::driver::DriverHooks>>,
+    pub synced: Mutex<Vec<(Value, Vec<Value>)>>,
+    pub remote: Mutex<Option<Value>>,
 }
 
 impl FakeDriver {
@@ -661,6 +665,9 @@ impl FakeDriver {
             details: Mutex::new(None),
             configure: Mutex::new(None),
             steer: Mutex::new(None),
+            hooks: Mutex::new(None),
+            synced: Mutex::new(Vec::new()),
+            remote: Mutex::new(None),
         })
     }
 
@@ -675,6 +682,9 @@ impl FakeDriver {
             details: Mutex::new(self.details.lock().unwrap().clone()),
             configure: Mutex::new(self.configure.lock().unwrap().clone()),
             steer: Mutex::new(self.steer.lock().unwrap().clone()),
+            hooks: Mutex::new(None),
+            synced: Mutex::new(Vec::new()),
+            remote: Mutex::new(self.remote.lock().unwrap().clone()),
         })
     }
 
@@ -827,6 +837,22 @@ impl AssistantDriver for DriverRef {
     fn dispose(&self) -> BoxFuture<AssistantResult<()>> {
         let f = self.0.dispose.lock().unwrap().clone();
         f()
+    }
+
+    fn sync(&self, config: &Value, entries: &[Value]) {
+        self.0
+            .synced
+            .lock()
+            .unwrap()
+            .push((config.clone(), entries.to_vec()));
+    }
+
+    fn set_hooks(&self, hooks: crate::driver::DriverHooks) {
+        *self.0.hooks.lock().unwrap() = Some(hooks);
+    }
+
+    fn remote_status(&self) -> Option<Value> {
+        self.0.remote.lock().unwrap().clone()
     }
 }
 

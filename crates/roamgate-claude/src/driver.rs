@@ -465,6 +465,9 @@ pub enum TurnEvent {
     Sources(Vec<Value>),
     /// The run failed (a failed result, no result, or a nonzero exit).
     Error,
+    /// A message the user sent elsewhere (the Claude app, over Remote
+    /// Control) joined the running turn.
+    Joined(String),
 }
 
 /// Saves the entries to keep before the process can run a tool
@@ -487,6 +490,9 @@ pub struct ClaudeTurn {
     pub tools: Box<dyn FnOnce(bool) -> Vec<McpTool> + Send>,
     pub checkpoint: Option<Checkpoint>,
     pub events: Arc<dyn Fn(TurnEvent) + Send + Sync>,
+    /// A turn a message from the Claude app started in the kept-open
+    /// session (its uuid): taken over rather than asked.
+    pub adopt: Option<String>,
 }
 
 /// The system prompt, given whether the turn is automatic.
@@ -505,6 +511,44 @@ pub struct ClaudeCodeOptions {
     /// Whether the command can be found; checked for each catalog.
     pub available: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
     pub system_prompt: SystemPrompt,
+    /// What a turn stopped at the account's usage limit fails with, given
+    /// when the limit resets (Unix seconds); [`usage_limit_message`] when
+    /// None.
+    pub limit_notice: Option<LimitNotice>,
+    /// The kept-open session turns run in while it is wanted.
+    pub live: Option<crate::live::LiveSession>,
+}
+
+/// The message of a turn stopped at the usage limit, given its reset.
+pub type LimitNotice = Arc<dyn Fn(Option<i64>) -> String + Send + Sync>;
+
+/// " (resets in 2 h 05 min)", or nothing when the reset is unknown or past.
+pub fn resets_in(resets_at: Option<i64>, now: i64) -> String {
+    let Some(left) = resets_at.map(|at| at - now).filter(|left| *left > 0) else {
+        return String::new();
+    };
+    let minutes = (left + 59) / 60;
+    if minutes < 60 {
+        format!(" (resets in {minutes} min)")
+    } else {
+        format!(" (resets in {} h {:02} min)", minutes / 60, minutes % 60)
+    }
+}
+
+/// Unix seconds now.
+pub fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+/// The usage limit's message when the caller gives none.
+pub fn usage_limit_message(resets_at: Option<i64>) -> String {
+    format!(
+        "Claude Code has reached its usage limit{}.",
+        resets_in(resets_at, unix_now())
+    )
 }
 
 struct Active {
@@ -520,6 +564,8 @@ struct Inner {
     spawn: SpawnClaude,
     available: Arc<dyn Fn() -> bool + Send + Sync>,
     system_prompt: SystemPrompt,
+    limit_notice: LimitNotice,
+    live: Option<crate::live::LiveSession>,
     active: Mutex<Option<Active>>,
 }
 
@@ -580,6 +626,10 @@ impl ClaudeCodeDriver {
             spawn,
             available,
             system_prompt: options.system_prompt,
+            limit_notice: options
+                .limit_notice
+                .unwrap_or_else(|| Arc::new(usage_limit_message)),
+            live: options.live,
             active: Mutex::new(None),
         }))
     }
@@ -633,6 +683,14 @@ impl ClaudeCodeDriver {
     /// Recovery refuses to replay a turn without a durable tool journal.
     pub async fn dispose(&self) {
         self.stop().await;
+        if let Some(live) = &self.0.live {
+            live.stop().await;
+        }
+    }
+
+    /// The kept-open session, when the driver has one.
+    pub fn live(&self) -> Option<&crate::live::LiveSession> {
+        self.0.live.as_ref()
     }
 
     /// A turn: the entries to keep (the session pointer). `cancel` is the
@@ -708,6 +766,13 @@ impl ClaudeCodeDriver {
         state: &mut RunState,
     ) -> Result<(), ClaudeError> {
         let inner = &*self.0;
+        if let Some(live) = inner
+            .live
+            .as_ref()
+            .filter(|live| turn.adopt.is_some() || live.wanted())
+        {
+            return live.run(turn, kill, &mut state.retained).await;
+        }
         let events = turn.events.clone();
         if turn.recover {
             // A CLI session pointer has no durable MCP result journal.
@@ -760,45 +825,15 @@ impl ClaudeCodeDriver {
         }
         let server = inner.mcp.name();
         let tool_prefix = format!("mcp__{server}__");
-        let mut args: Vec<String> = [
-            "-p",
-            "--input-format",
-            "stream-json",
-            "--output-format",
-            "stream-json",
-            "--verbose",
-            "--include-partial-messages",
-            "--model",
+        let args = session_args(&SessionArgs {
             model,
-        ]
-        .map(str::to_owned)
-        .into();
-        if let Some(effort) = effort {
-            args.extend(["--effort".to_owned(), effort.to_owned()]);
-        }
-        match &resumed {
-            Some(_) => args.extend(["--resume".to_owned(), session.clone()]),
-            None => args.extend(["--session-id".to_owned(), session.clone()]),
-        }
-        // Only the turn's tools: no built-in tools, other MCP servers,
-        // skills or hooks.
-        args.extend([
-            "--tools".to_owned(),
-            String::new(),
-            "--strict-mcp-config".to_owned(),
-            "--mcp-config".to_owned(),
-            config_path.to_string_lossy().into_owned(),
-            "--allowedTools".to_owned(),
-            format!("mcp__{server}"),
-            "--disable-slash-commands".to_owned(),
-            "--settings".to_owned(),
-            js::stringify(&json!({ "disableAllHooks": true })),
-            "--system-prompt".to_owned(),
-            format!(
-                "{}\nYour tools are named {tool_prefix}<name>; these instructions name them without that prefix.",
-                (inner.system_prompt)(automatic)
-            ),
-        ]);
+            effort,
+            session: &session,
+            resumed: resumed.is_some(),
+            mcp_config: &config_path,
+            server,
+            system_prompt: &(inner.system_prompt)(automatic),
+        });
         // Save the session before it can run a tool, as Pi saves its root.
         if let Some(checkpoint) = &turn.checkpoint {
             checkpoint(state.retained.clone()).await?;
@@ -822,15 +857,7 @@ impl ClaudeCodeDriver {
             }
         }
         child.end();
-        let mut reader = StreamReader {
-            tool_prefix,
-            events,
-            tools: Vec::new(),
-            thinking: Vec::new(),
-            thinking_now: None,
-            answered: false,
-            failed: false,
-        };
+        let mut reader = StreamReader::new(tool_prefix, events);
         loop {
             let line = tokio::select! {
                 line = child.next_line() => line,
@@ -848,27 +875,121 @@ impl ClaudeCodeDriver {
         if stopped.load(Ordering::SeqCst) || kill.is_cancelled() {
             return Ok(());
         }
-        if reader.failed || !reader.answered || code != 0 {
-            (reader.events)(TurnEvent::Error);
-        }
-        Ok(())
+        reader.finish(&inner.limit_notice, code != 0)
     }
 }
 
+/// What a session's `claude -p` is started with.
+pub(crate) struct SessionArgs<'a> {
+    pub model: &'a str,
+    pub effort: Option<&'a str>,
+    pub session: &'a str,
+    /// `--resume` rather than `--session-id`.
+    pub resumed: bool,
+    pub mcp_config: &'a Path,
+    pub server: &'a str,
+    pub system_prompt: &'a str,
+}
+
+/// The arguments of a stream-json `claude -p` with only the MCP server's
+/// tools: no built-in tools, other MCP servers, skills or hooks.
+pub(crate) fn session_args(args: &SessionArgs) -> Vec<String> {
+    let server = args.server;
+    let mut out: Vec<String> = [
+        "-p",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-partial-messages",
+        "--model",
+        args.model,
+    ]
+    .map(str::to_owned)
+    .into();
+    if let Some(effort) = args.effort {
+        out.extend(["--effort".to_owned(), effort.to_owned()]);
+    }
+    out.extend([
+        if args.resumed {
+            "--resume"
+        } else {
+            "--session-id"
+        }
+        .to_owned(),
+        args.session.to_owned(),
+    ]);
+    out.extend([
+        "--tools".to_owned(),
+        String::new(),
+        "--strict-mcp-config".to_owned(),
+        "--mcp-config".to_owned(),
+        args.mcp_config.to_string_lossy().into_owned(),
+        "--allowedTools".to_owned(),
+        format!("mcp__{server}"),
+        "--disable-slash-commands".to_owned(),
+        "--settings".to_owned(),
+        js::stringify(&json!({ "disableAllHooks": true })),
+        "--system-prompt".to_owned(),
+        format!(
+            "{}\nYour tools are named mcp__{server}__<name>; these instructions name them without that prefix.",
+            args.system_prompt
+        ),
+    ]);
+    out
+}
+
 /// Reads Claude Code's stream-json events into [`TurnEvent`]s.
-struct StreamReader {
+pub(crate) struct StreamReader {
     tool_prefix: String,
     events: Arc<dyn Fn(TurnEvent) + Send + Sync>,
     /// `(id, name, arguments)` of the tools called.
     tools: Vec<(String, String, Option<String>)>,
     thinking: Vec<String>,
     thinking_now: Option<String>,
-    answered: bool,
-    failed: bool,
+    pub(crate) answered: bool,
+    pub(crate) failed: bool,
+    /// The account's usage limit stopped the turn: when it resets.
+    pub(crate) limited: Option<Option<i64>>,
+}
+
+/// Whether a failed result's text says the usage limit stopped it.
+fn says_usage_limit(text: &str) -> bool {
+    let text = text.to_lowercase();
+    text.contains("usage limit") || text.contains("hit your limit")
 }
 
 impl StreamReader {
-    fn line(&mut self, line: &str) {
+    pub(crate) fn new(tool_prefix: String, events: Arc<dyn Fn(TurnEvent) + Send + Sync>) -> Self {
+        Self {
+            tool_prefix,
+            events,
+            tools: Vec::new(),
+            thinking: Vec::new(),
+            thinking_now: None,
+            answered: false,
+            failed: false,
+            limited: None,
+        }
+    }
+
+    /// The turn's end: its error, or the error event when it failed.
+    pub(crate) fn finish(
+        &self,
+        limit_notice: &LimitNotice,
+        exited_badly: bool,
+    ) -> Result<(), ClaudeError> {
+        if let Some(resets_at) = self.limited.filter(|_| self.failed || !self.answered) {
+            return Err(ClaudeError::User(limit_notice(resets_at)));
+        }
+        if self.failed || !self.answered || exited_badly {
+            (self.events)(TurnEvent::Error);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn line(&mut self, line: &str) {
         let Some(Value::Object(event)) = js::parse(line) else {
             return;
         };
@@ -989,6 +1110,20 @@ impl StreamReader {
             self.answered = true;
             self.failed = event.get("subtype").and_then(Value::as_str) != Some("success")
                 || event.get("is_error") == Some(&Value::Bool(true));
+            if self.failed
+                && self.limited.is_none()
+                && event
+                    .get("result")
+                    .and_then(Value::as_str)
+                    .is_some_and(says_usage_limit)
+            {
+                self.limited = Some(None);
+            }
+        } else if kind == Some("rate_limit_event")
+            && let Some(info) = event.get("rate_limit_info")
+            && info.get("status").and_then(Value::as_str) == Some("rejected")
+        {
+            self.limited = Some(info.get("resetsAt").and_then(Value::as_i64));
         }
     }
 }

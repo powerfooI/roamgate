@@ -1,0 +1,196 @@
+name: Ranger reachable from the Claude app keeps one Claude Code session open with Remote Control on
+family: assistant
+description: >
+  With settings.ranger.remote_control on, Ranger's chat runs in one
+  claude -p kept open on its account, with Claude as installed (no
+  ANTHROPIC_BASE_URL) and its messages replayed. Remote Control is turned
+  on through the control protocol, named Ranger and kept on claude.ai, and
+  Ranger's state says it is connected with the session's link. A message
+  the session replays that Ranger did not write (one sent from the Claude
+  app) becomes a turn of Ranger's chat: the user's message and its answer
+  show in Roamgate too.
+platforms: [linux, macos]
+server:
+  herdr: false
+  start: false
+  herdrs:
+    healthy:
+      endpoint: true
+      workspaces:
+        - workspace_id: w1
+          label: Ranger workspace
+          worktree:
+            {
+              repo_key: workspace,
+              repo_name: workspace,
+              repo_root: "${ROOT}/workspace",
+              checkout_path: "${ROOT}/workspace",
+              is_linked_worktree: false,
+            }
+  env:
+    ROAMGATE_CONNECTIONS_PATH: "${ROOT}/connections.json"
+    ROAMGATE_ASSISTANT_DIR: "${ROOT}/ranger"
+    PARITY_FAKE_ENV_KEYS: CLAUDE_CONFIG_DIR,ANTHROPIC_BASE_URL
+  files:
+    "${ROOT}/connections.json":
+      mode: "0600"
+      json:
+        version: 1
+        default_connection_id: healthy
+        profiles:
+          - {
+              id: healthy,
+              label: Healthy,
+              type: local,
+              control_socket_path: "${HERDR_healthy_CONTROL}",
+              client_socket_path: "${HERDR_healthy_CLIENT}",
+              auto_connect: true,
+            }
+    .claude/settings.json: { json: {} }
+    .config/roamgate/settings.json:
+      mode: "0600"
+      json:
+        version: 1
+        profiles:
+          list:
+            - { name: Perso, agent: claude, account: { id: perso } }
+            - { name: Codex, agent: codex, account: { id: codex } }
+          default: Claude
+        ranger: { account: Perso, remote_control: true }
+    .config/roamgate/accounts/claude/perso/.credentials.json:
+      mode: "0600"
+      json:
+        {
+          claudeAiOauth:
+            { accessToken: b, refreshToken: s, expiresAt: 4102444800000 },
+        }
+    .config/roamgate/accounts/claude/perso/.claude.json:
+      mode: "0600"
+      json: { oauthAccount: { accountUuid: u-perso } }
+  fakes:
+    claude:
+      control:
+        remote_control:
+          {
+            session_url: "https://claude.ai/code/session_parity",
+            bridge_session_id: cse_parity,
+            bridge_epoch: 1,
+          }
+      turns:
+        - - { $echo_user: true }
+          - {
+              type: assistant,
+              message:
+                {
+                  id: msg_1,
+                  role: assistant,
+                  model: claude-haiku,
+                  content: [{ type: text, text: Ranger here. }],
+                },
+              session_id: "{{session_id}}",
+            }
+          - {
+              type: result,
+              subtype: success,
+              is_error: false,
+              result: Ranger here.,
+              session_id: "{{session_id}}",
+            }
+          # Then a message typed in the Claude app.
+          - { $delay_ms: 300 }
+          - {
+              type: user,
+              isReplay: true,
+              parent_tool_use_id: null,
+              uuid: 99999999-0000-4000-8000-000000000001,
+              message: { role: user, content: Hello from the app },
+              session_id: "{{session_id}}",
+            }
+          - {
+              type: assistant,
+              message:
+                {
+                  id: msg_2,
+                  role: assistant,
+                  model: claude-haiku,
+                  content: [{ type: text, text: Answered in both places. }],
+                },
+              session_id: "{{session_id}}",
+            }
+          - {
+              type: result,
+              subtype: success,
+              is_error: false,
+              result: Answered in both places.,
+              session_id: "{{session_id}}",
+            }
+steps:
+  - sh: chmod 700 ranger 2>/dev/null; mkdir -p workspace
+  - start: {}
+  - login: {}
+  - connect: {}
+  - call: settings.ranger.get
+    reply: { account: Perso, remote_control: true, accounts: [Perso] }
+  - call: connections.connect
+    params: { id: healthy }
+    reply: { state: ready }
+  - call: bridge.assistant.configure
+    params:
+      {
+        config:
+          {
+            provider: claude-code,
+            model: haiku,
+            credential_source: assistant,
+            allowed_workspaces: [{ connection_id: healthy, workspace_id: w1 }],
+          },
+      }
+    reply:
+      {
+        config:
+          {
+            allowed_workspaces: [{ connection_id: healthy, workspace_id: w1 }],
+          },
+      }
+    retry: 10000
+  - call: bridge.assistant.send
+    params: { text: Are you there?, request_id: live-question }
+  - call: bridge.assistant.get
+    reply:
+      remote_control:
+        {
+          state: connected,
+          name: Ranger,
+          account: Perso,
+          session_url: "https://claude.ai/code/session_parity",
+        }
+      messages:
+        [
+          { role: user, text: Are you there? },
+          { role: assistant, text: Ranger here. },
+          { role: user, text: Hello from the app },
+          { role: assistant, text: Answered in both places. },
+        ]
+      running: false
+    retry: 20000
+  - fake_calls:
+      program: claude
+      argv_match: "--replay-user-messages"
+      min: 1
+      calls:
+        [
+          {
+            env:
+              {
+                CLAUDE_CONFIG_DIR: "${HOME}/.config/roamgate/accounts/claude/perso",
+                ANTHROPIC_BASE_URL: "{{absent}}",
+              },
+          },
+        ]
+  - assert_file:
+      path: "${ROOT}/ranger/claude/remote-control.json"
+      json:
+        {
+          bridge_session_id: cse_parity,
+          session_url: "https://claude.ai/code/session_parity",
+        }

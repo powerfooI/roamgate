@@ -586,6 +586,52 @@ async fn an_unsaved_confirmation_cannot_execute_and_invalid_action_snapshots_are
 }
 
 #[tokio::test]
+async fn paged_reads_publish_only_the_original_source_citation() {
+    let checks = list::<Value>();
+    let seen = checks.clone();
+    let f = setup_driver(move |d| {
+        d.set_run(move |input| {
+            let seen = seen.clone();
+            async move {
+                let first = input.read("status", json!({})).await?;
+                let first: Value = serde_json::from_str(&first.text).unwrap();
+                let args = json!({"cursor": first["next_cursor"]});
+                let next = input.read("status", args.clone()).await?;
+                let replay = input.read("status", args).await?;
+                seen.lock().unwrap().push(json!(next == replay));
+                input.message("Read the next page");
+                Ok(vec![])
+            }
+        });
+    });
+    let calls = counter();
+    let counted = calls.clone();
+    f.context.set_read(move |_, _, _| {
+        let id = counted.fetch_add(1, Ordering::SeqCst);
+        async move {
+            Ok(ToolResult {
+                text: "large status ".repeat(8_000),
+                sources: Some(vec![
+                    json!({"id": format!("source-{id}"), "kind": "status"}),
+                ]),
+            })
+        }
+    });
+    f.handle("configure", configured()).await.unwrap();
+    f.handle("send", json!({"text": "Read pages", "request_id": "pages"}))
+        .await
+        .unwrap();
+    until(|| stopped(&f)).await;
+    assert_eq!(*checks.lock().unwrap(), vec![json!(true)]);
+    assert_eq!(count(&calls), 3);
+    assert_eq!(
+        last_message(&f.peek())["sources"],
+        json!([{"id": "source-0", "kind": "status"}])
+    );
+    f.finish().await;
+}
+
+#[tokio::test]
 async fn streams_a_bounded_snapshot_deduplicates_browser_sends_freezes_scope_and_rejects_mutations_while_running()
  {
     let calls = counter();
@@ -2271,4 +2317,35 @@ async fn waiting_recovery_can_resume_or_be_explicitly_cancelled_cancel() {
         assert!(f.saved().get("active_run").is_none(), "cancel: {cancel}");
         f.finish().await;
     }
+}
+
+#[tokio::test]
+async fn a_turn_that_failed_says_why_on_its_empty_reply() {
+    let f = setup_driver(|d| {
+        d.set_run(|_input| async move {
+            Err(user_err(
+                "This message from the Claude app is no longer there to answer.",
+            ))
+        });
+    });
+    f.handle("configure", configured()).await.unwrap();
+    f.handle("send", json!({"request_id": "lost", "text": "Hello"}))
+        .await
+        .unwrap();
+    until(|| f.peek()["running"] == false).await;
+    let state = f.peek();
+    let reply = state["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .rev()
+        .find(|message| message["role"] == "assistant")
+        .unwrap()
+        .clone();
+    assert_eq!(reply["text"], "");
+    assert_eq!(
+        reply["error"],
+        "This message from the Claude app is no longer there to answer."
+    );
+    f.finish().await;
 }

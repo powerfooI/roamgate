@@ -1,3 +1,4 @@
+import { pagedTool } from "./tools";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import {
@@ -151,90 +152,92 @@ const POSITION = {
 const MAX_BATCH = 32;
 const MAX_ITEMS = 64;
 
-export const workspaceTreeTools = [
-  {
-    name: "workspace_tree_get",
-    kind: "get",
-    label: "Read the Workspaces arrangement",
-    description:
-      "Read the user's arrangement of Roamgate's Workspaces sidebar, across every connection: each open workspace (connection_id, workspace_id, label, checkout path, branch, the repository main checkout it usually nests under, and where it is placed: its usual place, under a group or workspace, or at the top level, with its position), the label groups, workspaces placed but not open now, and an outline of the arrangement. Read it before workspace_tree_move or workspace_tree_group, and to show the user the result. Covers every workspace whatever this turn's scope; it reads no workspace content.",
-    parameters: Type.Object({}, { additionalProperties: false }),
-  },
-  {
-    name: "workspace_tree_move",
-    kind: "move",
-    label: "Arrange workspaces",
-    description:
-      "Move workspaces or groups in the Workspaces sidebar, as the sidebar's Move into... and drag and drop do: into a group, under another workspace (from any repository or connection), to the top level (root top, list or bottom), or back to their usual place (usual). Optionally at a position, or before or after a sibling there; several items keep their given order. Each entry of moves is one destination; all of them apply in one change, or none does when one is refused (an unknown workspace or group, or a move into itself or something under it). This only arranges the sidebar: nothing runs, nothing closes, and it can be undone, so no confirmation is needed. Returns what changed.",
-    parameters: Type.Object(
-      {
-        moves: Type.Array(
-          Type.Object(
-            {
-              items: Type.Array(ITEM, { minItems: 1, maxItems: MAX_ITEMS }),
-              to: DESTINATION,
-              ...POSITION,
-            },
-            { additionalProperties: false },
+export const workspaceTreeTools = (
+  [
+    {
+      name: "workspace_tree_get",
+      kind: "get",
+      label: "Read the Workspaces arrangement",
+      description:
+        "Read the user's arrangement of Roamgate's Workspaces sidebar, across every connection: each open workspace (connection_id, workspace_id, label, checkout path, branch, the repository main checkout it usually nests under, and where it is placed: its usual place, under a group or workspace, or at the top level, with its position), the label groups, workspaces placed but not open now, and an outline of the arrangement. Read it before workspace_tree_move or workspace_tree_group, and to show the user the result. Covers every workspace whatever this turn's scope; it reads no workspace content.",
+      parameters: Type.Object({}, { additionalProperties: false }),
+    },
+    {
+      name: "workspace_tree_move",
+      kind: "move",
+      label: "Arrange workspaces",
+      description:
+        "Move workspaces or groups in the Workspaces sidebar, as the sidebar's Move into... and drag and drop do: into a group, under another workspace (from any repository or connection), to the top level (root top, list or bottom), or back to their usual place (usual). Optionally at a position, or before or after a sibling there; several items keep their given order. Each entry of moves is one destination; all of them apply in one change, or none does when one is refused (an unknown workspace or group, or a move into itself or something under it). This only arranges the sidebar: nothing runs, nothing closes, and it can be undone, so no confirmation is needed. Returns what changed.",
+      parameters: Type.Object(
+        {
+          moves: Type.Array(
+            Type.Object(
+              {
+                items: Type.Array(ITEM, { minItems: 1, maxItems: MAX_ITEMS }),
+                to: DESTINATION,
+                ...POSITION,
+              },
+              { additionalProperties: false },
+            ),
+            { minItems: 1, maxItems: MAX_BATCH },
           ),
-          { minItems: 1, maxItems: MAX_BATCH },
-        ),
-      },
-      { additionalProperties: false },
-    ),
-  },
-  {
-    name: "workspace_tree_group",
-    kind: "group",
-    label: "Arrange workspace groups",
-    description:
-      "Manage label groups in the Workspaces sidebar. create makes a group (at the top level by default, or under parent: a group, a workspace, or root top or bottom), optionally moving children into it in the same change: to group workspaces, create the group with them as children. rename changes its name. delete removes the group; what it held moves up one level to where the group was. collapse and expand fold it in the sidebar. Name a group by its id from workspace_tree_get or by its exact name; a group created earlier in the same call can be named by its name. All actions apply in one change, or none does when one is refused. Reversible and confirmation-free like workspace_tree_move. Returns what changed and the ids of new groups.",
-    parameters: Type.Object(
-      {
-        actions: Type.Array(
-          Type.Object(
-            {
-              action: Type.Union([
-                Type.Literal("create"),
-                Type.Literal("rename"),
-                Type.Literal("delete"),
-                Type.Literal("collapse"),
-                Type.Literal("expand"),
-              ]),
-              group: Type.Optional(
-                Type.String({
-                  minLength: 1,
-                  maxLength: 200,
+        },
+        { additionalProperties: false },
+      ),
+    },
+    {
+      name: "workspace_tree_group",
+      kind: "group",
+      label: "Arrange workspace groups",
+      description:
+        "Manage label groups in the Workspaces sidebar. create makes a group (at the top level by default, or under parent: a group, a workspace, or root top or bottom), optionally moving children into it in the same change: to group workspaces, create the group with them as children. rename changes its name. delete removes the group; what it held moves up one level to where the group was. collapse and expand fold it in the sidebar. Name a group by its id from workspace_tree_get or by its exact name; a group created earlier in the same call can be named by its name. All actions apply in one change, or none does when one is refused. Reversible and confirmation-free like workspace_tree_move. Returns what changed and the ids of new groups.",
+      parameters: Type.Object(
+        {
+          actions: Type.Array(
+            Type.Object(
+              {
+                action: Type.Union([
+                  Type.Literal("create"),
+                  Type.Literal("rename"),
+                  Type.Literal("delete"),
+                  Type.Literal("collapse"),
+                  Type.Literal("expand"),
+                ]),
+                group: Type.Optional(
+                  Type.String({
+                    minLength: 1,
+                    maxLength: 200,
+                    description:
+                      "The group to rename, delete, collapse or expand: its id or exact name.",
+                  }),
+                ),
+                label: Type.Optional(
+                  Type.String({
+                    minLength: 1,
+                    maxLength: WORKSPACE_TREE_LABEL_MAX,
+                    description: "The name, for create and rename.",
+                  }),
+                ),
+                parent: Type.Optional({
+                  ...DESTINATION,
                   description:
-                    "The group to rename, delete, collapse or expand: its id or exact name.",
+                    "For create: where the group goes (a group, a workspace, or root top or bottom). Defaults to the top level.",
                 }),
-              ),
-              label: Type.Optional(
-                Type.String({
-                  minLength: 1,
-                  maxLength: WORKSPACE_TREE_LABEL_MAX,
-                  description: "The name, for create and rename.",
-                }),
-              ),
-              parent: Type.Optional({
-                ...DESTINATION,
-                description:
-                  "For create: where the group goes (a group, a workspace, or root top or bottom). Defaults to the top level.",
-              }),
-              children: Type.Optional(
-                Type.Array(ITEM, { minItems: 1, maxItems: MAX_ITEMS }),
-              ),
-              ...POSITION,
-            },
-            { additionalProperties: false },
+                children: Type.Optional(
+                  Type.Array(ITEM, { minItems: 1, maxItems: MAX_ITEMS }),
+                ),
+                ...POSITION,
+              },
+              { additionalProperties: false },
+            ),
+            { minItems: 1, maxItems: MAX_BATCH },
           ),
-          { minItems: 1, maxItems: MAX_BATCH },
-        ),
-      },
-      { additionalProperties: false },
-    ),
-  },
-] as const;
+        },
+        { additionalProperties: false },
+      ),
+    },
+  ] as const
+).map((tool) => (tool.kind === "get" ? pagedTool(tool) : tool));
 
 /** Validates and runs one tree tool, surfacing only safe errors. */
 export async function callWorkspaceTreeTool(

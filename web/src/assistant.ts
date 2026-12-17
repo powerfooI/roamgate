@@ -369,6 +369,11 @@ export function reconcileAssistantConfig(
   };
 }
 
+/** The state read on its way, which reads at the same time share. */
+let reading: { epoch: number; answer: Promise<unknown> } | null = null;
+/** The stamp of the last change pushed while a read was on its way. */
+let lastMissed: unknown = null;
+
 export async function callAssistant(
   action: string,
   params: Record<string, unknown> = {},
@@ -397,10 +402,20 @@ export async function callAssistant(
       "Wait for Ranger to finish before confirming or cancelling an action.",
     );
   }
+  // Reads at the same time share one: the state is the same.
+  if (
+    action === "get" &&
+    reading?.epoch === socketEpoch &&
+    !Object.keys(params).length
+  )
+    return reading.answer;
   const epoch = socketEpoch;
   const version = snapshotVersion;
+  let read: { epoch: number; answer: Promise<unknown> } | null = null;
+  let settleShared: (value: unknown) => void = () => {};
+  let failShared: (error: unknown) => void = () => {};
   try {
-    const answer: unknown = await bridge.call(
+    const call = bridge.call(
       `bridge.assistant.${action}`,
       action === "get" && state.snapshot && getStamp
         ? { ...params, since: getStamp }
@@ -408,6 +423,24 @@ export async function callAssistant(
           ? { ...params, since: null }
           : params,
     );
+    if (action === "get" && !Object.keys(params).length) {
+      lastMissed = null;
+      read = {
+        epoch,
+        answer: new Promise((resolve, reject) => {
+          settleShared = resolve;
+          failShared = reject;
+        }),
+      };
+      read.answer.catch(() => {});
+      reading = read;
+    }
+    let answer: unknown;
+    try {
+      answer = await call;
+    } finally {
+      if (read && reading === read) reading = null;
+    }
     // A state read answers with a stamp: the state itself only when it
     // changed since the stamp this page sent (it is a megabyte or so).
     const stamped =
@@ -423,6 +456,14 @@ export async function callAssistant(
       acceptSnapshot(value, version);
       if (stamped) getStamp = stamped.stamp;
     }
+    // A change pushed while it was on its way, one this state lacks: a
+    // stamped read answers "unchanged" when it has it after all.
+    if (read && epoch === socketEpoch) {
+      const missed = lastMissed;
+      lastMissed = null;
+      if (missed !== null && missed !== getStamp)
+        void refreshAssistant().catch(() => {});
+    }
     return value;
   } catch (error) {
     if (
@@ -432,7 +473,10 @@ export async function callAssistant(
       publish({
         error: error instanceof Error ? error.message : String(error),
       });
+    failShared(error);
     throw error;
+  } finally {
+    settleShared(state.snapshot);
   }
 }
 
@@ -489,6 +533,12 @@ function acceptDelta(push: AssistantDeltaPush) {
     } catch {
       // Not a valid state: read it whole below.
     }
+  }
+  // A read on its way answers with the state this change came from or a
+  // later one: wait for it, then check once with its stamp.
+  if (reading?.epoch === socketEpoch) {
+    lastMissed = push.stamp;
+    return;
   }
   if (deltaRefresh) return;
   getStamp = null;
@@ -647,6 +697,8 @@ export function __resetAssistantForTests() {
   snapshotVersion = 0;
   getStamp = null;
   deltaRefresh = null;
+  reading = null;
+  lastMissed = null;
   retiredInstances.clear();
   submission = null;
   sending = false;

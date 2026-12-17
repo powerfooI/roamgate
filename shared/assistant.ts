@@ -159,6 +159,9 @@ export type AssistantToolActivity = {
   status: "running" | "completed" | "failed";
   arguments?: string;
   output?: string;
+  /** A finished call whose arguments and output stay on the server, read
+   * with bridge.assistant.tool. */
+  details?: true;
 };
 
 export type AssistantActionKind =
@@ -211,6 +214,8 @@ export type AssistantMessage = {
   task_proposals?: AssistantTaskProposal[];
   /** What the reply put on screen, for the browser that asked. */
   show?: AssistantShow;
+  /** Why the turn ended without the reply: the reply's, shown on it. */
+  error?: string;
 };
 
 /**
@@ -401,6 +406,9 @@ export type AssistantSnapshot = {
     };
   }[];
   messages: AssistantMessage[];
+  /** How many older messages the chat holds before messages, read with
+   * bridge.assistant.messages. */
+  earlier_messages?: number;
   /** Messages waiting for the running turn, oldest first. */
   queue?: AssistantQueuedMessage[];
   /** After Stop, a failure or a chat switch, the queue waits for the user. */
@@ -409,6 +417,21 @@ export type AssistantSnapshot = {
   error: string | null;
   auth: AssistantAuthState | null;
   tasks?: AssistantTask[];
+  /** Ranger's chat kept open and reachable from the Claude app. */
+  remote_control?: AssistantRemoteControl;
+};
+
+/**
+ * Ranger's Claude Code session kept open with Remote Control on
+ * (settings.json's ranger.remote_control): its name in the Claude app, the
+ * account it runs on, and where it stands.
+ */
+export type AssistantRemoteControl = {
+  state: "off" | "starting" | "connecting" | "connected" | "failed";
+  name: string;
+  account?: string;
+  session_url?: string;
+  detail?: string;
 };
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -747,10 +770,16 @@ export function isAssistantShow(value: unknown): value is AssistantShow {
   );
 }
 
+/** The longest error a reply keeps (`AssistantMessage.error`). */
+export const ASSISTANT_MAX_MESSAGE_ERROR = 2_000;
+
 export function isAssistantMessage(value: unknown): value is AssistantMessage {
   return (
     record(value) &&
     (value.show === undefined || isAssistantShow(value.show)) &&
+    (value.error === undefined ||
+      (text(value.error) &&
+        value.error.length <= ASSISTANT_MAX_MESSAGE_ERROR)) &&
     text(value.id) &&
     (value.role === "user" || value.role === "assistant") &&
     text(value.text) &&
@@ -783,6 +812,7 @@ export function isAssistantMessage(value: unknown): value is AssistantMessage {
         (tool.output === undefined ||
           (text(tool.output) &&
             tool.output.length <= ASSISTANT_MAX_TOOL_OUTPUT)) &&
+        (tool.details === undefined || tool.details === true) &&
         ["running", "completed", "failed"].includes(String(tool.status)),
     ) &&
     Array.isArray(value.sources) &&
@@ -938,7 +968,10 @@ export function isAssistantSnapshot(
     !Array.isArray(value.messages) ||
     !value.messages.every(isAssistantMessage) ||
     (value.queue !== undefined && !isAssistantQueue(value.queue)) ||
-    (value.queue_held !== undefined && value.queue_held !== true)
+    (value.queue_held !== undefined && value.queue_held !== true) ||
+    (value.earlier_messages !== undefined &&
+      (!Number.isSafeInteger(value.earlier_messages) ||
+        (value.earlier_messages as number) < 1))
   )
     return false;
   if (value.auth === null) return true;

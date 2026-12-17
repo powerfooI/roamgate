@@ -176,3 +176,52 @@ async fn persists_finalized_turns_privately_and_restores_deduplication_after_rec
     assert_eq!(restored.snapshot().await.unwrap()["messages"], json!([]));
     f.finish().await;
 }
+
+#[tokio::test]
+async fn a_message_from_the_claude_app_is_the_users_and_its_turn_is_taken_over() {
+    let requests = list::<(String, String)>();
+    let recorded = requests.clone();
+    let f = setup_driver(move |d| {
+        *d.remote.lock().unwrap() = Some(json!({"state": "connected", "name": "Ranger"}));
+        d.set_run(move |input| {
+            let recorded = recorded.clone();
+            async move {
+                recorded
+                    .lock()
+                    .unwrap()
+                    .push((input.request_id(), input.text().to_owned()));
+                input.message("Answered in both places.");
+                Ok(vec![json!({"persisted": true})])
+            }
+        });
+    });
+    f.handle("configure", json!({"config": configured()}))
+        .await
+        .unwrap();
+    // The chat is synced to the driver as it is saved.
+    let synced = f.driver.synced.lock().unwrap().last().cloned().unwrap();
+    assert_eq!(synced.0["model"], "model");
+    // Its status is in the snapshot.
+    assert_eq!(
+        f.peek()["remote_control"],
+        json!({"state": "connected", "name": "Ranger"})
+    );
+    let hooks = f.driver.hooks.lock().unwrap().clone().unwrap();
+    (hooks.inbound)("claude-app:app-1".into(), "From my phone".into());
+    until(|| {
+        f.peek()["messages"]
+            .as_array()
+            .is_some_and(|messages| messages.len() == 2)
+            && f.peek()["running"] == false
+    })
+    .await;
+    let messages = f.peek()["messages"].as_array().unwrap().clone();
+    assert_eq!(messages[0]["role"], "user");
+    assert_eq!(messages[0]["text"], "From my phone");
+    assert_eq!(messages[1]["text"], "Answered in both places.");
+    let requests = requests.lock().unwrap().clone();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].0, "claude-app:app-1");
+    assert!(requests[0].1.contains("From my phone"));
+    f.finish().await;
+}

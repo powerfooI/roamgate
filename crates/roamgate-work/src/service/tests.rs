@@ -607,6 +607,34 @@ fn todo_review(resolved: bool) -> Value {
 }
 
 #[tokio::test(start_paused = true)]
+async fn ranger_lists_beyond_200_items_without_changing_agent_work_list_limits() {
+    let kit = setup();
+    for index in 0..205 {
+        kit.service
+            .add(
+                &p(json!({"project": "roamgate", "title": format!("Ranger pagination item {index}")})),
+                &user(),
+            )
+            .await
+            .unwrap();
+    }
+    let params = json!({"project": "roamgate"});
+    let full = crate::tools::ranger_list(&kit.service, &params)
+        .await
+        .unwrap();
+    let full = answer_json(&full);
+    assert_eq!(full["count"], 205);
+    assert_eq!(full["items"].as_array().unwrap().len(), 205);
+    assert!(full.get("note").is_none());
+    let agent = tool(&kit, "work_list", params, "Claude", None)
+        .await
+        .unwrap();
+    assert_eq!(agent["count"], 205);
+    assert_eq!(agent["items"].as_array().unwrap().len(), 200);
+    assert!(agent["note"].as_str().unwrap().contains("first 200"));
+}
+
+#[tokio::test(start_paused = true)]
 async fn seeds_the_roamgate_project_and_adds_moves_finishes_and_reopens_items() {
     let kit = setup();
     let service = &kit.service;

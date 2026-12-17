@@ -14,6 +14,13 @@ use serde_json::{Value, json};
 
 use super::{Layer, Lease, Target, call, text};
 
+/// What a Ranger history read takes of a transcript: its last records
+/// within this many bytes. Ranger keeps a read of 16 MiB at most to page
+/// through, as path records several times its JSON; a whole 140 MB
+/// transcript parsed was some 3 GB in the core, every ten minutes for a
+/// task that watched one, and refused by the page cache in the end.
+const HISTORY_RECORD_BYTES: u64 = 2 * 1024 * 1024;
+
 /// shared/rangerChat.ts.
 const RANGER_CHAT_PREFIX: &str = "ranger:";
 const RANGER_THREAD_AUTHOR: &str = "Ranger";
@@ -330,7 +337,19 @@ async fn host(layer: &Arc<Layer>, cx: &FamilyContext, args: &Value) -> Result<Va
                 .await
                 .map_err(|error| platform_error(&held, error))?;
             let read = if op == "read_history" {
-                readers.read_history(&query).await
+                async {
+                    let mut history = readers.read_history(&query).await?;
+                    let (records, cut) = readers
+                        .read_history_records(&query, HISTORY_RECORD_BYTES)
+                        .await?
+                        .unwrap_or_default();
+                    history["records"] = json!(records);
+                    if cut {
+                        history["records_truncated"] = json!(true);
+                    }
+                    Ok(history)
+                }
+                .await
             } else {
                 readers.read_summary(&query).await
             };

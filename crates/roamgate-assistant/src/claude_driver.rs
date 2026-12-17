@@ -5,18 +5,25 @@
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
+use roamgate_base::env::ProcessEnv;
 use roamgate_base::paths::DataContext;
+use roamgate_base::settings::{Settings, read_current};
+use roamgate_claude::driver::{resets_in, unix_now};
+use roamgate_claude::live::{LIVE_NAME, LiveHooks, LiveOptions, LiveSession, adopted, spawn_live};
 use roamgate_claude::mcp::RANGER_MCP_SERVER;
 use roamgate_claude::{
-    ClaudeCodeDriver, ClaudeCodeOptions, ClaudeError, ClaudeMcp, ClaudeTurn, CommandSource,
-    McpTool, McpToolResult, TurnEvent,
+    ClaudeCodeDriver, ClaudeCodeOptions, ClaudeCommand, ClaudeError, ClaudeMcp, ClaudeTurn,
+    CommandSource, LimitNotice, McpTool, McpToolResult, TurnEvent,
 };
+use roamgate_connections::agent_profiles::store::{AgentCommand, ranger_command};
 use serde_json::{Map, Value, json};
 use tokio_util::sync::CancellationToken;
 
-use crate::driver::{AssistantDriver, LoginInteraction, RunEvent, RunInput};
+use crate::driver::{AssistantDriver, DriverHooks, LoginInteraction, RunEvent, RunInput};
 use crate::errors::{AssistantError, AssistantResult};
-use crate::tools::{BoxFuture, RangerTool, ranger_system_prompt, ranger_tools};
+use crate::tools::{
+    BoxFuture, Handler, RangerHandlers, RangerTool, ranger_system_prompt, ranger_tools,
+};
 
 /// `sharedMcp`: one loopback server for every Ranger directory.
 fn shared_mcp() -> ClaudeMcp {
@@ -93,7 +100,110 @@ pub fn run_event(event: TurnEvent) -> RunEvent {
         TurnEvent::Thinking(steps) => RunEvent::Thinking(steps),
         TurnEvent::Sources(sources) => RunEvent::Sources(Value::Array(sources)),
         TurnEvent::Error => RunEvent::Error,
+        TurnEvent::Joined(text) => RunEvent::Steered {
+            request_id: None,
+            text,
+        },
     }
+}
+
+/// A profile's command as the Claude Code driver runs it.
+pub fn claude_command(command: AgentCommand) -> ClaudeCommand {
+    ClaudeCommand {
+        program: command.program,
+        env: command.env.into_iter().collect(),
+        unset: command.unset,
+        profile: !command.plain,
+    }
+}
+
+fn home() -> PathBuf {
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_default()
+}
+
+/// Ranger's command, read from settings.json at each run: its account
+/// (`ranger.account`), never moved by the account chain; `direct` without
+/// the launch profile (Remote Control's session).
+pub fn ranger_command_source(direct: bool) -> CommandSource {
+    CommandSource::Resolve(Arc::new(move || {
+        let settings = read_current(&ProcessEnv).map(Settings::into_value);
+        ranger_command(settings.as_ref(), &home(), direct)
+            .map(claude_command)
+            .map_err(ClaudeError::User)
+    }))
+}
+
+/// What a Ranger turn stopped at its account's usage limit says: Ranger
+/// stays on its account.
+pub fn ranger_limit_message(account: Option<&str>, resets_at: Option<i64>, now: i64) -> String {
+    let resets = resets_in(resets_at, now);
+    match account {
+        Some(account) => format!(
+            "Ranger's account {account} has reached its usage limit{resets}. Ranger stays on {account}: it does not move to another account."
+        ),
+        None => format!("Claude Code has reached its usage limit{resets}."),
+    }
+}
+
+/// [`ranger_limit_message`] with the account settings.json names now.
+pub fn ranger_limit_notice() -> LimitNotice {
+    Arc::new(|resets_at| {
+        let settings = read_current(&ProcessEnv);
+        ranger_limit_message(
+            settings.as_ref().and_then(Settings::ranger_account),
+            resets_at,
+            unix_now(),
+        )
+    })
+}
+
+/// The tools Ranger's chat lists before a turn gave its own: every family
+/// a chat turn has (a scheduled run's notification aside).
+pub fn chat_listing(automatic: bool) -> Vec<McpTool> {
+    let unbound: Handler = Arc::new(|_, _, _| {
+        Box::pin(async { Err(AssistantError::internal("No Ranger turn is running")) })
+    });
+    let handlers = RangerHandlers {
+        read: unbound.clone(),
+        propose: Some(unbound.clone()),
+        task: Some(unbound.clone()),
+        notify: None,
+        show: Some(unbound.clone()),
+        arrange: Some(unbound.clone()),
+        threads: Some(unbound.clone()),
+        archive: Some(unbound.clone()),
+        work: Some(unbound),
+    };
+    ranger_tools(&handlers, automatic)
+        .into_iter()
+        .map(mcp_tool)
+        .collect()
+}
+
+/// Ranger's chat kept open while settings.json's `ranger.remote_control`
+/// is on: on its account with Claude as installed, reachable from the
+/// Claude app as "Ranger".
+fn ranger_live(directory: PathBuf, data: DataContext) -> LiveSession {
+    LiveSession::new(LiveOptions {
+        directory,
+        data,
+        mcp: shared_mcp(),
+        spawn: spawn_live(ranger_command_source(true)),
+        system_prompt: Arc::new(ranger_system_prompt),
+        limit_notice: ranger_limit_notice(),
+        listing: Arc::new(chat_listing),
+        wanted: Arc::new(|| {
+            read_current(&ProcessEnv).is_some_and(|settings| settings.ranger_remote_control())
+        }),
+        identity: Arc::new(|| {
+            read_current(&ProcessEnv)
+                .and_then(|settings| settings.ranger_account().map(str::to_owned))
+                .unwrap_or_default()
+        }),
+        name: LIVE_NAME.to_owned(),
+    })
 }
 
 /// Ranger's driver for its own provider.
@@ -101,8 +211,10 @@ pub fn run_event(event: TurnEvent) -> RunEvent {
 pub struct RangerClaude(ClaudeCodeDriver);
 
 impl RangerClaude {
-    /// `createClaudeCodeDriver({directory, mcp: sharedMcp})`.
-    pub fn new(directory: PathBuf, data: DataContext, command: CommandSource) -> Self {
+    /// `createClaudeCodeDriver({directory, mcp: sharedMcp})`; `live`: the
+    /// chat's, which may be kept open ([`ranger_live`]).
+    pub fn new(directory: PathBuf, data: DataContext, command: CommandSource, live: bool) -> Self {
+        let live = live.then(|| ranger_live(directory.clone(), data.clone()));
         Self(ClaudeCodeDriver::new(ClaudeCodeOptions {
             directory,
             data,
@@ -111,6 +223,8 @@ impl RangerClaude {
             spawn: None,
             available: None,
             system_prompt: Arc::new(ranger_system_prompt),
+            limit_notice: Some(ranger_limit_notice()),
+            live,
         }))
     }
 
@@ -169,6 +283,7 @@ impl AssistantDriver for RangerClaude {
             }),
             checkpoint,
             events: Arc::new(move |event| events(run_event(event))),
+            adopt: adopted(input.request_id.as_deref()),
         };
         Box::pin(async move { driver.run(turn, cancel).await.map_err(from_claude) })
     }
@@ -187,6 +302,25 @@ impl AssistantDriver for RangerClaude {
             driver.dispose().await;
             Ok(())
         })
+    }
+
+    fn sync(&self, config: &Value, entries: &[Value]) {
+        if let Some(live) = self.0.live() {
+            live.sync(config.clone(), entries.to_vec());
+        }
+    }
+
+    fn set_hooks(&self, hooks: DriverHooks) {
+        if let Some(live) = self.0.live() {
+            live.set_hooks(LiveHooks {
+                inbound: hooks.inbound,
+                changed: hooks.changed,
+            });
+        }
+    }
+
+    fn remote_status(&self) -> Option<Value> {
+        Some(self.0.live()?.status().to_value())
     }
 }
 
@@ -230,6 +364,18 @@ mod tests {
         assert_eq!(
             run_event(TurnEvent::Sources(vec![json!({"kind": "terminal"})])),
             RunEvent::Sources(json!([{"kind": "terminal"}]))
+        );
+    }
+
+    #[test]
+    fn rangers_usage_limit_names_its_account_and_says_it_stays() {
+        assert_eq!(
+            ranger_limit_message(Some("perso"), Some(1_000 + 3_600), 1_000),
+            "Ranger's account perso has reached its usage limit (resets in 1 h 00 min). Ranger stays on perso: it does not move to another account."
+        );
+        assert_eq!(
+            ranger_limit_message(None, None, 1_000),
+            "Claude Code has reached its usage limit."
         );
     }
 

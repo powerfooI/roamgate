@@ -300,6 +300,40 @@ if (
         undefined,
       ] as never);
 
+      // A reply that failed says why on itself, and asks again in a tap.
+      const before = snapshot;
+      snapshot = {
+        ...snapshot,
+        messages: [
+          ...snapshot.messages,
+          message("ask-failed", "user", "Hand this to the MCP session"),
+          {
+            ...message("reply-failed", "assistant", ""),
+            error:
+              "This message from the Claude app is no longer there to answer.",
+          },
+        ],
+      };
+      onSend.mockClear();
+      await render();
+      const failed = container.querySelector(".assistant-reply-failed");
+      expect(failed?.textContent).toContain("no longer there to answer");
+      expect(container.textContent).not.toContain(
+        "No response text was received.",
+      );
+      await React.act(async () => {
+        failed!
+          .querySelector<HTMLButtonElement>(".assistant-reply-resend")!
+          .click();
+      });
+      expect(onSend.mock.calls[0]).toEqual([
+        "Hand this to the MCP session",
+        [],
+        undefined,
+      ] as never);
+      snapshot = before;
+      onSend.mockClear();
+
       // While it answers: Stop beside Send, and the word that it works.
       snapshot = {
         ...snapshot,
