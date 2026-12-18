@@ -351,6 +351,11 @@ to return to the current tab, even after switching tabs with the inspector open.
   rendered (Markdown, images, PDFs, audio and video players), else a
   download; a missing file says it was not found. A middle or Ctrl click
   opens it in a tab of its own; web addresses stay links to the web.
+  A bare line in backticks right after such a link (`` `:340` ``) is that
+  file at that line. In a Work item's text, a relative path opens from the
+  first that holds the file of the workspace's checkout and the item's
+  project roots (the server looks on the project's other machines); one
+  none of them holds says where it was looked for.
 - Files and Changes are one review of the checkout.
   A comment written in Files, on the source or the rendered Markdown, HTML
   or diagram, is a thread of the checkout's review, the one Changes writes

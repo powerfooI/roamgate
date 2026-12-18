@@ -39,6 +39,7 @@ import {
   type ReactNode,
   type RefObject,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -91,6 +92,9 @@ import { WorkProjectPicker, workProjectChoices } from "./WorkProjectPicker";
 import { nextColumn, nextRow } from "../boardNavigation";
 import { roamgateLocalStorage } from "../browserStorage";
 import { requestFileLinkOpen } from "../fileLinkOpen";
+import { FileLinksContext, type FileLinks } from "./ReviewNoteBody";
+import { isFileStat, openDescriptionLink } from "../workDescriptionLinks";
+import { bridge } from "../api";
 import {
   requestReviewShown,
   useReviewSnapshots,
@@ -1565,6 +1569,62 @@ export function useWorkMode({
     ? (boardItems.find((item) => item.id === detail) ??
       (watching?.id === detail && !watchSeen.current ? watching : null))
     : null;
+  // The links to files in the item's text: from the first of the
+  // workspace's checkout and the project's roots that holds the file.
+  const viewLinks = useContext(FileLinksContext);
+  const detailRoots = useMemo(
+    () => projects.find((each) => each.id === detailItem?.project)?.roots ?? [],
+    [projects, detailItem?.project],
+  );
+  const detailItemId = detailItem?.id;
+  const descriptionFileLinks = useMemo<FileLinks | null>(() => {
+    if (!viewLinks || !detailItemId) return viewLinks;
+    return {
+      ...viewLinks,
+      open: (link, how) => {
+        setFailure(null);
+        const state = store.get();
+        const workspaceId = state.workspaces.find(
+          (each) => each.focused,
+        )?.workspace_id;
+        const linkClient = bridge.connection(
+          state.activeConnectionId,
+          state.connections?.find(
+            (each) => each.id === state.activeConnectionId,
+          )?.generation ?? null,
+        );
+        void openDescriptionLink({
+          link,
+          viewRoot: viewLinks.root,
+          roots: detailRoots,
+          connectionId: state.activeConnectionId,
+          isFile: (absolute) =>
+            workspaceId
+              ? Promise.resolve(
+                  linkClient.call(
+                    "file.stat",
+                    { workspace_id: workspaceId, path: absolute },
+                    15_000,
+                  ),
+                ).then(isFileStat, () => false)
+              : Promise.resolve(false),
+          open: (found) => viewLinks.open(found, how),
+          openElsewhere: (path, line) =>
+            openWorkFileLink(detailItemId, {
+              kind: "file",
+              path,
+              ...(line !== undefined ? { line } : {}),
+            }),
+        })
+          .then((why) => {
+            if (why) setFailure(why);
+          })
+          .catch((cause) =>
+            setFailure(cause instanceof Error ? cause.message : String(cause)),
+          );
+      },
+    };
+  }, [viewLinks, detailItemId, detailRoots]);
   // The subagents owning the live items shown, and the open one's.
   const ownerSubagentItems = useMemo(() => {
     const owned = items.filter(
@@ -2594,62 +2654,64 @@ export function useWorkMode({
               </span>
             </div>
           ) : null}
-          <WorkDetail
-            key={detailItem.id}
-            swipeRef={swipeRef}
-            item={detailItem}
-            project={
-              detailItem.project === scope
-                ? null
-                : projectName(detailItem.project)
-            }
-            doneWhen={workDoneWhen(
-              detailItem,
-              projects.find((each) => each.id === detailItem.project),
-            )}
-            compose={compose}
-            onCompose={setCompose}
-            onComposeDone={() => setCompose(null)}
-            onBack={closeDetail}
-            onOpenOwner={() => void openOwner(detailItem)}
-            ownerSubagent={ownerSubagents.get(detailItem.id)}
-            onLink={(link) => openLink(link, detailItem.id)}
-            linkNames={linkNames}
-            canOpenEffort={!!onOpenEffort}
-            onState={(next) =>
-              void act("update", { item: detailItem.id, state: next })
-            }
-            onDone={() => markDone(detailItem)}
-            onReopen={() => void act("reopen", { item: detailItem.id })}
-            onTags={(next) =>
-              void act("update", { item: detailItem.id, tags: next })
-            }
-            onRemove={() => {
-              if (window.confirm(`Delete "${detailItem.title}"?`)) {
-                setDetail(null);
-                void act("remove", { item: detailItem.id });
+          <FileLinksContext.Provider value={descriptionFileLinks}>
+            <WorkDetail
+              key={detailItem.id}
+              swipeRef={swipeRef}
+              item={detailItem}
+              project={
+                detailItem.project === scope
+                  ? null
+                  : projectName(detailItem.project)
               }
-            }}
-            back={back}
-            sorting={
-              watching?.id === detailItem.id
-                ? {
-                    sorter:
-                      detailItem.owner?.session ??
-                      projects.find((each) => each.id === detailItem.project)
-                        ?.coordinator?.session ??
-                      null,
-                    onAddAnother: addAnother,
-                  }
-                : null
-            }
-            onAdd={() => openAdd()}
-            relations={relationSections(detailItem)}
-            stateRef={stateRef}
-            tagsRef={tagsRef}
-            listRef={detailListRef}
-            {...(mobile ? { navSlot, headBack: true } : {})}
-          />
+              doneWhen={workDoneWhen(
+                detailItem,
+                projects.find((each) => each.id === detailItem.project),
+              )}
+              compose={compose}
+              onCompose={setCompose}
+              onComposeDone={() => setCompose(null)}
+              onBack={closeDetail}
+              onOpenOwner={() => void openOwner(detailItem)}
+              ownerSubagent={ownerSubagents.get(detailItem.id)}
+              onLink={(link) => openLink(link, detailItem.id)}
+              linkNames={linkNames}
+              canOpenEffort={!!onOpenEffort}
+              onState={(next) =>
+                void act("update", { item: detailItem.id, state: next })
+              }
+              onDone={() => markDone(detailItem)}
+              onReopen={() => void act("reopen", { item: detailItem.id })}
+              onTags={(next) =>
+                void act("update", { item: detailItem.id, tags: next })
+              }
+              onRemove={() => {
+                if (window.confirm(`Delete "${detailItem.title}"?`)) {
+                  setDetail(null);
+                  void act("remove", { item: detailItem.id });
+                }
+              }}
+              back={back}
+              sorting={
+                watching?.id === detailItem.id
+                  ? {
+                      sorter:
+                        detailItem.owner?.session ??
+                        projects.find((each) => each.id === detailItem.project)
+                          ?.coordinator?.session ??
+                        null,
+                      onAddAnother: addAnother,
+                    }
+                  : null
+              }
+              onAdd={() => openAdd()}
+              relations={relationSections(detailItem)}
+              stateRef={stateRef}
+              tagsRef={tagsRef}
+              listRef={detailListRef}
+              {...(mobile ? { navSlot, headBack: true } : {})}
+            />
+          </FileLinksContext.Provider>
         </>
       ) : (
         <>

@@ -444,6 +444,44 @@ export function fileLinkOf(element: Element): FileLink | null {
   };
 }
 
+/** A bare line (`:340`, `:340-360`) in backticks. */
+const BARE_LINE = /^:(\d+)(?:-(\d+))?$/;
+/** What may stand between a link and its further lines: `, `, ` and `. */
+const LINE_GLUE = /^[\s,;/]*(?:and|et|or|ou)?[\s,;/]*$/i;
+
+/**
+ * The file a bare line in backticks names: the file of the link just before
+ * it (`[path:314](...)`, `:340`), at that line; null for any other text.
+ */
+function followingLine(node: Text): FileLink | null {
+  const code = node.parentElement;
+  if (code?.tagName !== "CODE" || code.parentElement?.closest("a")) return null;
+  const match = BARE_LINE.exec(node.data.trim());
+  if (!match) return null;
+  let previous: Node | null = code.previousSibling;
+  while (
+    previous &&
+    previous.nodeType === Node.TEXT_NODE &&
+    LINE_GLUE.test(previous.textContent ?? "")
+  )
+    previous = previous.previousSibling;
+  if (!(previous instanceof Element)) return null;
+  const anchor = previous.matches("a[data-file-path]")
+    ? previous
+    : previous.querySelector("a[data-file-path]:last-of-type");
+  const link = anchor ? fileLinkOf(anchor) : null;
+  if (!link) return null;
+  const line = Number(match[1]);
+  const endLine = match[2] ? Number(match[2]) : undefined;
+  if (!line) return null;
+  return {
+    root: link.root,
+    path: link.path,
+    line,
+    ...(endLine && endLine > line ? { endLine } : {}),
+  };
+}
+
 /**
  * Plain `path:line` references in the text (in backticks too) as file
  * links, the path review-relative; those in a link or a code block stay.
@@ -467,7 +505,18 @@ function linkFileReferences(body: HTMLElement, scope: FileLinkScope) {
       bareFileReference(text)
     )
       references.push({ start: 0, end: text.length, text });
-    if (!references.length) continue;
+    if (!references.length) {
+      // `:340` right after a link to a file: that file at that line.
+      const further = followingLine(node);
+      if (further) {
+        const code = node.parentElement!;
+        const anchor = doc.createElement("a");
+        code.replaceWith(anchor);
+        anchor.appendChild(code);
+        markFileLink(anchor, further);
+      }
+      continue;
+    }
     const parts: Node[] = [];
     let at = 0;
     for (const reference of references) {

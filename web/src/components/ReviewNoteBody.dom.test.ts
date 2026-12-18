@@ -325,6 +325,61 @@ async function registerTests() {
     expect(anchors[2]!.getAttribute("target")).toBe("_blank");
   });
 
+  test("an item's links open from the root that holds the file, and a bare :line follows its link", async () => {
+    const { FileLinksContext } = await import("./ReviewNoteBody");
+    const { openDescriptionLink } = await import("../workDescriptionLinks");
+    const opened: unknown[] = [];
+    const checkout = "/home/u/gst2/gst2-gst-launch";
+    const parent = "/home/u/gst2";
+    const files = new Set([`${parent}/gst2-gst-launch/tests/state.rs`]);
+    const open = (link: unknown) =>
+      void openDescriptionLink({
+        link: link as never,
+        viewRoot: checkout,
+        roots: [
+          { connectionId: "desktop", path: "/home/u/gst2/gstreamer" },
+          { connectionId: "desktop", path: parent },
+        ],
+        connectionId: "desktop",
+        isFile: async (path) => files.has(path),
+        open: (found) => opened.push(found),
+        openElsewhere: async () => "elsewhere",
+      });
+    const container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    await act(async () =>
+      root!.render(
+        h(
+          FileLinksContext.Provider,
+          { value: { root: checkout, checkouts: [checkout], open } },
+          h(NoteBody, {
+            text: "the tests ([`tests/state.rs:314`](gst2-gst-launch/tests/state.rs), `:340`, `:12` alone in prose is not one).",
+          }),
+        ),
+      ),
+    );
+    const anchors = [...container.querySelectorAll("a[data-file-path]")];
+    expect(anchors.map((a) => a.textContent)).toEqual([
+      "tests/state.rs:314",
+      ":340",
+      ":12",
+    ]);
+    expect(anchors.map((a) => a.getAttribute("data-file-line"))).toEqual([
+      null,
+      "340",
+      "12",
+    ]);
+    // Written relative to the project's parent folder, not the checkout:
+    // opened from the root that holds it.
+    await act(async () => (anchors[0] as HTMLElement).click());
+    await act(async () => (anchors[1] as HTMLElement).click());
+    expect(opened).toEqual([
+      { root: parent, path: "gst2-gst-launch/tests/state.rs" },
+      { root: parent, path: "gst2-gst-launch/tests/state.rs", line: 340 },
+    ]);
+  });
+
   test("a link to a file outside the checkouts opens it in Files by its path", async () => {
     const { FileLinksContext } = await import("./ReviewNoteBody");
     const open = mock<(link: unknown, how: unknown) => void>(() => {});
