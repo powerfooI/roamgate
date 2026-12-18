@@ -199,7 +199,8 @@ The request:
       "identity": { "accountUuid": "..." }
     }
   ],
-  "own": [{ "agent": "claude", "id": "work" }]
+  "own": [{ "agent": "claude", "id": "work" }],
+  "swaps": [{ "session": "<session id>", "from": "perso", "to": "work" }]
 }
 ```
 
@@ -212,6 +213,13 @@ The request:
 - `own`: the account each agent's own sign-in follows on the home: the
   user's own follows it there too (`id` null: left as it is).
 - `now_ms`: the home's time, which the machine's decisions go by.
+- `swaps` (omitted when empty): running Claude sessions there to move from
+  one account to another in place: the session's own directory there
+  (`<data>/accounts/claude-sessions/<session>`) is repointed at `to`'s
+  sign-in under Claude Code's own locks on it. Refused when the session
+  does not run on its directory on `from`, when the Claude Code it
+  started is older than 2.1.223, when `to` has no sign-in or an empty
+  refresh token, or when Claude Code holds its locks more than 10 s.
 
 The machine prepares each account's directory as the home does
 (`<data>/accounts/<agent>/<id>`, the user's configuration there linked in,
@@ -235,6 +243,7 @@ Keychain item `Claude Code-credentials-<sha256(dir)[0:8]>`, through
     }
   ],
   "own": [{ "agent": "claude", "id": "work", "state": "linked" }],
+  "swaps": [{ "session": "<session id>", "state": "swapped" }],
   "said": []
 }
 ```
@@ -255,4 +264,8 @@ Keychain item `Claude Code-credentials-<sha256(dir)[0:8]>`, through
   account's sign-in beside its own MCP logins), `skipped` (`said`: clauth's
   daemon runs there and switches it itself; the account is not signed in
   there), `error`, `none`.
+- `swaps` (omitted when none was asked): each swap asked, in order:
+  `swapped`, or `refused` with `error`; the home then restarts the
+  session. A node older than swaps answers none, and the home restarts
+  it too.
 - `said`: what was done, for the home's log.

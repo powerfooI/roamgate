@@ -188,6 +188,57 @@ fn start_env(command: &Map<String, Value>, mut env: Environ, drop: &[String]) ->
     env
 }
 
+/// A start on a Claude account (`account_session`, the session's id): the
+/// session runs on a directory of its own linked to the account
+/// (roamgate_accounts::session_dir), so Roamgate can switch its account
+/// while it runs (on macOS its own Keychain item holds the account's
+/// sign-in). Where that cannot be (no links, no Keychain item for the
+/// account, a directory that cannot be made, a Claude Code older than
+/// session_dir::MIN_CLAUDE_CODE or one whose version cannot be told) it
+/// runs on the account's directory, and a switch restarts it: the event
+/// says why.
+pub fn run_on_session_dir(command: &Map<String, Value>, env: &mut Environ) -> Option<Value> {
+    use roamgate_accounts::{keychain::Keychain, session_dir};
+    let session = command.get("account_session").and_then(Value::as_str)?;
+    let account = env.get("CLAUDE_CONFIG_DIR").map(PathBuf::from)?;
+    let keychain = Keychain::of_env(&|name| env.get(name).cloned());
+    if !session_dir::supported(keychain.as_ref()) {
+        return None;
+    }
+    let dir = session_dir::session_dir_of(&account, session)?;
+    let program = command
+        .get("argv")
+        .and_then(Value::as_array)
+        .and_then(|argv| argv.first())
+        .and_then(Value::as_str)?;
+    let version = session_dir::claude_code_version(program, env)
+        .filter(|version| *version >= session_dir::MIN_CLAUDE_CODE);
+    let Some(version) = version else {
+        session_dir::leave(&dir);
+        return Some(json!({
+            "type": "roamgate_child",
+            "event": "session_dir_skipped",
+            "error": "a Claude Code older than 2.1.223, or one whose version cannot be told",
+        }));
+    };
+    match session_dir::prepare(&dir, &account, keychain.as_ref()) {
+        Ok(()) => {
+            let _ = session_dir::mark_holder(&dir, std::process::id());
+            let _ = session_dir::mark_claude_code(&dir, version);
+            env.insert(
+                "CLAUDE_CONFIG_DIR".into(),
+                dir.to_string_lossy().into_owned(),
+            );
+            None
+        }
+        Err(error) => Some(json!({
+            "type": "roamgate_child",
+            "event": "session_dir_failed",
+            "error": error.to_string(),
+        })),
+    }
+}
+
 /// The directory a start command runs its agent in: its `cwd`, else
 /// this process's.
 fn start_cwd(command: &Map<String, Value>) -> String {
@@ -433,7 +484,10 @@ impl Child {
             }
             apply_api_key_answer(&mut drop, &answer_state);
         }
-        let env = start_env(command, env, &drop);
+        let mut env = start_env(command, env, &drop);
+        if let Some(event) = run_on_session_dir(command, &mut env) {
+            state = self.mark(state, event);
+        }
         let cwd = start_cwd(command);
         let argv = new_or_resumed(&argv, &env, &cwd);
         let err = std::fs::OpenOptions::new()
@@ -796,5 +850,56 @@ fn returncode(status: std::process::ExitStatus) -> i64 {
 fn release(guarded: Option<std::io::PipeWriter>) {
     if let Some(mut pipe) = guarded {
         let _ = pipe.write_all(b"x");
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_session_runs_on_its_own_directory_only_with_a_claude_code_that_saves_by_compare_and_swap()
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let temp = tempfile::tempdir().unwrap();
+        let account = temp.path().join("accounts/claude/perso");
+        std::fs::create_dir_all(&account).unwrap();
+        std::fs::write(
+            account.join(".credentials.json"),
+            json!({"claudeAiOauth": {"accessToken": "a", "refreshToken": "r", "expiresAt": 1}})
+                .to_string(),
+        )
+        .unwrap();
+        let bin = temp.path().join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let claude_answers = |answer: &str| {
+            let staged = bin.join("claude.new");
+            std::fs::write(&staged, format!("#!/bin/sh\necho '{answer}'\n")).unwrap();
+            std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755)).unwrap();
+            std::fs::rename(&staged, bin.join("claude")).unwrap();
+        };
+        let command = json!({"argv": ["claude"], "account_session": "s-1"})
+            .as_object()
+            .unwrap()
+            .clone();
+        let account_dir = account.display().to_string();
+        let mut env = Environ::from([
+            ("CLAUDE_CONFIG_DIR".to_owned(), account_dir.clone()),
+            ("PATH".to_owned(), bin.display().to_string()),
+        ]);
+        // Before 2.1.223 a refresh in flight could be saved over the new
+        // account: it runs on the account's directory, and restarts.
+        claude_answers("2.1.222 (Claude Code)");
+        let event = run_on_session_dir(&command, &mut env).unwrap();
+        assert_eq!(event["event"], "session_dir_skipped");
+        assert_eq!(env["CLAUDE_CONFIG_DIR"], account_dir);
+        claude_answers("2.1.348 (Claude Code)");
+        assert_eq!(run_on_session_dir(&command, &mut env), None);
+        let session = temp.path().join("accounts/claude-sessions/s-1");
+        assert_eq!(env["CLAUDE_CONFIG_DIR"], session.display().to_string());
+        assert_eq!(
+            roamgate_accounts::session_dir::claude_code_of(&session),
+            Some([2, 1, 348])
+        );
     }
 }

@@ -6,6 +6,27 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.134
+
+inventory: 9ed855976f72d628ea61c17ca7249ecaa199a50c14dda43ce96f6818baa1e8e9
+
+A running Claude conversation moves to another account in place again.
+
+- storage `data:accounts`: `accounts/claude-sessions/<session>/`, a
+  running Claude conversation's own configuration directory linked to its
+  account (on macOS with its own Keychain item), with
+  `.roamgate-account`, `.roamgate-holder` and `.roamgate-claude-code` (the
+  Claude Code version it started, 2.1.223 or later); repointed under
+  Claude Code's own locks on it (`.oauth_refresh.lock`,
+  `.storage-write.lock`, `<session>.lock`). Family: agent_profiles.
+- wire `roamgate node accounts`: the request's `swaps` (`session`,
+  `from`, `to`) and the reply's `swaps` (`swapped`, or `refused` with
+  `error`). Family: agent_profiles.
+- exec `program claude`: `claude --version` in the pane holder before a
+  conversation starts on an account (a native install's file name says it
+  otherwise); `program security`: `delete-generic-password` for a session
+  directory's own item. Family: conversation, agent_profiles.
+
 ## 1.133
 
 inventory: 9ed855976f72d628ea61c17ca7249ecaa199a50c14dda43ce96f6818baa1e8e9

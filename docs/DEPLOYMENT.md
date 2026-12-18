@@ -1305,8 +1305,21 @@ did not choose it.
   moves nothing. Without a chain for it,
   a conversation goes on with `conversation.fallback_agent`, as before.
 - A move to an account of the same agent resumes the same session there
-  (its transcripts are shared). A conversation's process restarts on the
-  new account once idle; a terminal's Claude exits and resumes when idle
+  (its transcripts are shared). A Claude conversation started on an
+  account runs on a configuration directory of its own on its machine
+  (`<data>/accounts/claude-sessions/<session>`, linked to the account's),
+  so a move to another Claude account with the same command, model and
+  environment swaps the sign-in under the running process, at any time,
+  busy or not, with no restart, as clauth does: on Linux at once; on a
+  Mac, where the sign-in is the directory's own Keychain item, Claude
+  Code takes the new one within about 30 s. A session on another
+  machine is swapped there by its node. This needs Claude Code 2.1.223
+  or later, which saves a refreshed sign-in only over the one it spent;
+  on Windows, with an older Claude Code, or when Claude Code is in the
+  middle of a refresh for more than 10 s, the process restarts instead.
+  Any other conversation's process
+  restarts on the new account once idle, a terminal's Claude exits and
+  resumes when idle
   (a busy one is left, and tried again at the next minute). A move to
   another agent goes through conversation mode's handoff to that agent,
   on the chain's first account of it with headroom; a terminal session
