@@ -298,18 +298,21 @@ pub(crate) fn trusted_ssh_entries(allowlist: &str, host: &str) -> Vec<String> {
 /// file, not a link), `T` a listed path. What cannot be resolved is
 /// left out.
 pub fn trust_script(lexical: &Target, entries: &[String]) -> String {
+    // A sentinel keeps command substitution from trimming bytes in the path.
     let quoted: Vec<String> = entries.iter().map(|entry| shell_quote(entry)).collect();
     let mut script = format!(
-        "real() {{ (cd -P -- \"$1\" 2>/dev/null && pwd -P); }}; \
-         c=$(real {}) && printf 'C%s\\0' \"$c\"; \
-         f={}; d=$(real \"$(dirname -- \"$f\")\") && [ -f \"$f\" ] && [ ! -L \"$f\" ] && \
-         {{ [ \"$d\" = / ] && d=; printf 'F%s/%s\\0' \"$d\" \"$(basename -- \"$f\")\"; }}; ",
+        "physical() {{ r=$(pwd -P && printf '.') || return; r=${{r%?}}; r=${{r%?}}; }}; \
+         real() {{ (cd -P -- \"$1\" 2>/dev/null && physical && printf '%s%s\\0' \"$2\" \"$r\"); }}; \
+         real {} C; \
+         f={}; b=${{f##*/}}; d=${{f%/*}}; \
+         (cd -P -- \"${{d:-/}}\" 2>/dev/null && physical && [ -f \"./$b\" ] && [ ! -L \"./$b\" ] && \
+         printf 'F%s/%s\\0' \"${{r%/}}\" \"$b\"); ",
         shell_quote(&lexical.checkout),
         shell_quote(&lexical.file),
     );
     if !quoted.is_empty() {
         script.push_str(&format!(
-            "for p in {}; do t=$(real \"$p\") && printf 'T%s\\0' \"$t\"; done; ",
+            "for p in {}; do real \"$p\" T; done; ",
             quoted.join(" ")
         ));
     }
@@ -324,17 +327,21 @@ pub fn trusted_from_resolution(
     output: &str,
     requested: &str,
 ) -> Result<Option<Target>, WorkspaceError> {
+    if !output.is_empty() && !output.ends_with('\0') {
+        return Err(error("incomplete SSH path resolution"));
+    }
     let (mut checkout, mut file, mut trusted) = (None, None, Vec::new());
     for answer in output.split('\0') {
         let (Some(tag), Some(path)) = (answer.get(..1), answer.get(1..)) else {
             continue;
         };
-        if !path.starts_with('/') || path.contains('\n') {
+        if !path.starts_with('/') || path.contains(['\n', '\u{FFFD}']) {
             continue;
         }
         match tag {
-            "C" => checkout = Some(path.to_owned()),
-            "F" => file = Some(path.to_owned()),
+            "C" if checkout.is_none() => checkout = Some(path.to_owned()),
+            "F" if file.is_none() => file = Some(path.to_owned()),
+            "C" | "F" => return Err(error("ambiguous SSH path resolution")),
             "T" => trusted.push(path),
             _ => {}
         }

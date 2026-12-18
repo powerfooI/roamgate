@@ -72,8 +72,6 @@ Reactions on a conversation's messages.
   (`injectedMessage`, vectors `vectors/agent-message.json`). Family:
   agent_sessions.
 
-||||||| parent of 171e24e7e8 (Run language servers on SSH checkouts listed for their host)
-
 ## 1.129
 
 inventory: 8b0d8d4fa516fe96f5a87cfce03239af4e1a168fe5eed46475c896c785ba2ded
