@@ -7389,6 +7389,66 @@
           ]
         }
       ]
+    },
+    {
+      "name": "a subagent whose spawn failed keeps its error and the prompt it was given",
+      "calls": [
+        {
+          "fn": "session-tasks.parseSessionTasks",
+          "args": [
+            [
+              {
+                "type": "assistant",
+                "timestamp": "2026-12-18T10:00:00.000Z",
+                "message": {
+                  "role": "assistant",
+                  "content": [
+                    {
+                      "type": "tool_use",
+                      "id": "t1",
+                      "name": "Agent",
+                      "input": {
+                        "description": "Babysit the CI",
+                        "subagent_type": "ci-babysitter",
+                        "prompt": "Watch the pipeline of the merge request and retry flaky jobs.",
+                        "run_in_background": true
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "type": "user",
+                "timestamp": "2026-12-18T10:00:01.000Z",
+                "message": {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "tool_result",
+                      "tool_use_id": "t1",
+                      "content": "Agent type 'ci-babysitter' not found. Available agents: general-purpose, Explore",
+                      "is_error": true
+                    }
+                  ]
+                }
+              }
+            ]
+          ],
+          "result": [
+            {
+              "id": "t1",
+              "kind": "agent",
+              "title": "Babysit the CI",
+              "detail": "ci-babysitter",
+              "status": "failed",
+              "startedAt": "2026-12-18T10:00:00.000Z",
+              "summary": "Agent type 'ci-babysitter' not found. Available agents: general-purpose, Explore",
+              "endedAt": "2026-12-18T10:00:01.000Z",
+              "prompt": "Watch the pipeline of the merge request and retry flaky jobs."
+            }
+          ]
+        }
+      ]
     }
   ]
 }

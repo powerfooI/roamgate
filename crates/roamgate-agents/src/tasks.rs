@@ -109,6 +109,9 @@ pub fn parse_session_tasks(records: &[Obj], rewound: Option<&HashSet<String>>) -
     // A fork's transcript opens with the call that started it, copied from
     // its parent: that fork itself, not a task of its own.
     let mut itself: HashSet<usize> = HashSet::new();
+    // What each Agent call asked, kept for a spawn that fails: its task has
+    // no conversation of its own, so the prompt is what is left to read.
+    let mut prompts: HashMap<String, String> = HashMap::new();
 
     fn lookup(list: &[(String, usize)], key: &str) -> Option<usize> {
         list.iter().find(|(k, _)| k == key).map(|(_, i)| *i)
@@ -322,6 +325,10 @@ pub fn parse_session_tasks(records: &[Obj], rewound: Option<&HashSet<String>>) -
                 };
                 let mut started: Option<Obj> = None;
                 if name == "Agent" || name == "Task" {
+                    let prompt = sv(input.get("prompt"));
+                    if !prompt.is_empty() {
+                        prompts.insert(id.clone(), js::head16(prompt, 4000));
+                    }
                     let teammate = sv(input.get("name"));
                     let title = js::truthy(description)
                         .or(js::truthy(teammate))
@@ -562,6 +569,15 @@ pub fn parse_session_tasks(records: &[Obj], rewound: Option<&HashSet<String>>) -
                     };
                     set(t, "summary", js::head16(&raw, 500));
                     set(t, "endedAt", at);
+                    // A subagent that never started (an unknown agent type,
+                    // a refused spawn): no transcript, so keep what it was
+                    // asked to do beside the error.
+                    if (kind == "agent" || kind == "teammate")
+                        && t.get("agentId").is_none()
+                        && let Some(prompt) = prompts.get(&use_id)
+                    {
+                        set(t, "prompt", prompt.as_str());
+                    }
                 } else if (kind == "agent" || kind == "teammate")
                     && !js::is_true(result.get("isAsync"))
                     && sv(result.get("status")) != "async_launched"

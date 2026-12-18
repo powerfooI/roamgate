@@ -6,6 +6,18 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.136
+
+inventory: 9ed855976f72d628ea61c17ca7249ecaa199a50c14dda43ce96f6818baa1e8e9
+
+A subagent whose spawn failed keeps what it was asked. Family: agents.
+
+- A session's task of kind `agent` or `teammate` whose Agent call failed
+  before it started (an unknown agent type, a refused call: no `agentId`)
+  carries `prompt`, the prompt the call gave (its first 4000 characters),
+  beside its `summary` (the call's error). The web shows both, with the
+  task's type, in place of an empty conversation.
+
 ## 1.135
 
 inventory: 9ed855976f72d628ea61c17ca7249ecaa199a50c14dda43ce96f6818baa1e8e9

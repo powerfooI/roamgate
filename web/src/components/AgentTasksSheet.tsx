@@ -77,6 +77,7 @@ import { AgentHistoryChat } from "./AgentHistoryChat";
 import { groupHistoryChatItems } from "./agentHistoryView";
 import { focusDialogElement } from "./dialogFocus";
 import { ShortcutHelp } from "./ShortcutHelp";
+import { FailedTaskNote, showsFailure } from "./FailedTaskNote";
 import "./AgentTasksSheet.css";
 
 const DETAIL_POLL_MS = 2000;
@@ -919,6 +920,8 @@ function TaskDetail({
               onOpen={() => {}}
             />
           </div>
+        ) : detail && !running && showsFailure(task) ? (
+          <FailedTaskNote task={task} />
         ) : (
           <p className="agent-tasks-empty">
             {detail ? "No conversation recorded for it." : "Loading..."}

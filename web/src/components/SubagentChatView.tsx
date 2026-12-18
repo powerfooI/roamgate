@@ -32,6 +32,7 @@ import { useLayoutPreferences } from "../layoutPreferences";
 import type { Pane } from "../types";
 import { useConnectionClient } from "../useConnectionClient";
 import { markTaskFailureSeen } from "../workspaceTreeTasks";
+import { FailedTaskNote, showsFailure } from "./FailedTaskNote";
 import {
   endOlder,
   type HistoryEntry,
@@ -635,6 +636,11 @@ export function SubagentChatView({
             />
             <span>Loading subagent conversation...</span>
           </div>
+        ) : items.length === 0 &&
+          outbox.length === 0 &&
+          !isRunning &&
+          showsFailure(displayTask) ? (
+          <FailedTaskNote task={displayTask} />
         ) : items.length === 0 && outbox.length === 0 ? (
           <div className="subagent-chat-empty">
             {isRunning
