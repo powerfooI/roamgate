@@ -1,6 +1,3 @@
-import { createPortal } from "react-dom";
-import { useSystemBack } from "../systemBack";
-import { focusDialogElement } from "./dialogFocus";
 import { ChevronRight, RefreshCw } from "lucide-react";
 import {
   type KeyboardEvent,
@@ -13,8 +10,6 @@ import {
 import {
   BLOCK_STATUS_LABELS,
   type Block,
-  canPreview,
-  changeLine,
   clockOf,
   clockMinutes,
   DAY_STATUS_LABELS,
@@ -24,7 +19,6 @@ import {
   evidenceText,
   failureText,
   groupEvidence,
-  previewWorkedMinutes,
   REOPENED_LABELS,
   reopenedTitle,
   splitPoints,
@@ -46,12 +40,9 @@ import {
   type ProjectTotal,
   projectKey,
   projectState,
-  type Preview,
   recentRange,
   SOURCE_LABELS,
-  type SubmitResult,
   shortDate,
-  submitHint,
   targetColor,
 } from "../hoursModel";
 import type { TimelineWorkspace } from "../activityTimelineModel";
@@ -62,6 +53,7 @@ import {
   TimeReportError,
   timeReport,
 } from "../timeReportApi";
+import { HoursPublish } from "./HoursPublish";
 import { TimelineZoomBar } from "./TimelineZoomBar";
 import { ticksFor, useTimelineZoom, useWidth } from "./useTimelineZoom";
 import {
@@ -83,18 +75,10 @@ const UPDATED_MS = 4_000;
 
 type Targets = { targets: Target[]; task_types: TaskType[] };
 
-type Submit =
-  | { step: "previewing" }
-  | { step: "preview"; preview: Preview }
-  | { step: "confirm"; preview: Preview; checked: boolean }
-  | { step: "submitting"; preview: Preview }
-  | { step: "result"; result: SubmitResult; error: string | null }
-  | { step: "error"; message: string };
-
 /**
  * The Hours view: a day of the provider's blocks over its cleaned
  * timeline, questions answered in place, gaps to claim, and the one way
- * anything reaches the tracker: Preview, an explicit confirmation, Submit.
+ * anything reaches the tracker: the publish bar's one press.
  */
 export function HoursView({
   date,
@@ -128,7 +112,6 @@ export function HoursView({
   useEffect(() => {
     if (error) errorRef.current?.scrollIntoView?.({ block: "nearest" });
   }, [error]);
-  const [submit, setSubmit] = useState<Submit | null>(null);
   /** The project lines shown open, by projectKey, for the date shown. */
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [timelineOpen, setTimelineOpen] = useState(false);
@@ -223,7 +206,6 @@ export function HoursView({
     setDay(null);
     shown.current = null;
     setUpdated(false);
-    setSubmit(null);
     setExpanded(new Set());
     void load();
   }, [load]);
@@ -314,47 +296,22 @@ export function HoursView({
       },
     );
 
-  const startPreview = async () => {
-    setSubmit({ step: "previewing" });
-    try {
-      const preview = await timeReport<Preview>("submit-preview", { date });
-      if (alive.current) setSubmit({ step: "preview", preview });
-    } catch (failure) {
-      if (alive.current)
-        setSubmit({
-          step: "error",
-          message: failureText(failure as TimeReportError),
-        });
-    }
-  };
-
-  // Only reachable from the confirmation step, with its box ticked.
-  const confirmSubmit = async (preview: Preview) => {
-    setSubmit({ step: "submitting", preview });
-    try {
-      const result = await timeReport<SubmitResult>("submit", {
-        date,
-        confirm_token: preview.confirm_token,
-        confirmed: true,
-      });
-      if (alive.current) setSubmit({ step: "result", result, error: null });
-    } catch (failure) {
-      if (!alive.current) return;
-      const partial =
-        failure instanceof TimeReportError
-          ? (failure.partial as SubmitResult | null)
+  /** The publish bar's press: accepts the proposed blocks first. */
+  const acceptForPublish = async (ids: readonly string[]) => {
+    await operate(
+      "publish",
+      async () => {
+        for (const id of ids)
+          await timeReport("block-accept", { date, block: id });
+      },
+      (next) => {
+        const lost = ids.filter((id) => acceptanceLost(id, next)).length;
+        return lost
+          ? `The provider did not keep ${lost === 1 ? "one acceptance" : `${lost} acceptances`}: those blocks are still to review.`
           : null;
-      setSubmit(
-        partial?.results
-          ? {
-              step: "result",
-              result: partial,
-              error: (failure as Error).message,
-            }
-          : { step: "error", message: (failure as Error).message },
-      );
-    }
-    if (alive.current) void load();
+      },
+    );
+    return shown.current;
   };
 
   const questions = day ? openQuestions(day) : [];
@@ -536,33 +493,16 @@ export function HoursView({
                 </>
               ) : null}
             </section>
-            <div className="hours-submitbar">
-              <span className="hours-muted">{submitHint(day)}</span>
-              <button
-                type="button"
-                className="hours-btn is-primary"
-                disabled={!canPreview(day) || busy !== null || submit !== null}
-                onClick={() => void startPreview()}
-              >
-                Preview submit
-              </button>
-            </div>
+            <HoursPublish
+              date={date}
+              day={day}
+              busy={busy !== null}
+              acceptAll={acceptForPublish}
+              onPublished={() => void load()}
+            />
           </>
         ) : null}
       </div>
-      {submit
-        ? createPortal(
-            <SubmitDialog
-              date={date}
-              day={day}
-              state={submit}
-              setState={setSubmit}
-              onSubmit={(preview) => void confirmSubmit(preview)}
-              onClose={() => setSubmit(null)}
-            />,
-            document.body,
-          )
-        : null}
     </div>
   );
 }
@@ -1681,223 +1621,6 @@ function GapRow({
           </div>
         </div>
       ) : null}
-    </div>
-  );
-}
-
-function SubmitDialog({
-  date,
-  day,
-  state,
-  setState,
-  onSubmit,
-  onClose,
-}: {
-  date: string;
-  day: Day | null;
-  state: Submit;
-  setState: (state: Submit) => void;
-  onSubmit: (preview: Preview) => void;
-  onClose: () => void;
-}) {
-  const dialogRef = useRef<HTMLDivElement>(null);
-  useEffect(() => focusDialogElement(dialogRef.current), []);
-  useSystemBack(
-    true,
-    () => {
-      if (state.step !== "submitting") onClose();
-    },
-    "popup",
-  );
-  const preview =
-    state.step === "preview" ||
-    state.step === "confirm" ||
-    state.step === "submitting"
-      ? state.preview
-      : null;
-  const count = preview?.changes.length ?? 0;
-  return (
-    <div
-      className="modal-backdrop hours-submit-backdrop"
-      onKeyDown={(event) => event.stopPropagation()}
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget && state.step !== "submitting")
-          onClose();
-      }}
-    >
-      <div
-        ref={dialogRef}
-        tabIndex={-1}
-        className="hours-submit"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Submit hours"
-      >
-        {state.step === "previewing" ? (
-          <p className="hours-muted">Preparing the preview...</p>
-        ) : null}
-        {state.step === "error" ? (
-          <>
-            <h3>Could not preview or submit</h3>
-            <p className="hours-error" role="alert">
-              {state.message}
-            </p>
-            <div className="hours-submit-actions">
-              <button type="button" className="hours-btn" onClick={onClose}>
-                Close
-              </button>
-            </div>
-          </>
-        ) : null}
-        {preview ? (
-          <>
-            <h3>
-              {state.step === "preview"
-                ? "Preview: what would be written"
-                : "Submit?"}
-            </h3>
-            <p className="hours-muted">
-              {shortDate(date)} | {count} change{count === 1 ? "" : "s"} |{" "}
-              {formatMinutes(preview.total_minutes)} reported. Nothing written
-              yet
-            </p>
-            {(() => {
-              const worked = previewWorkedMinutes(preview.changes, day);
-              return worked !== null && worked !== preview.total_minutes ? (
-                <p className="hours-muted hours-worked-total">
-                  Worked {formatMinutes(worked)}, reported{" "}
-                  {formatMinutes(preview.total_minutes)}: each block is rounded
-                  up to whole {UNIT_MINUTES}-minute units.
-                </p>
-              ) : null;
-            })()}
-            <ul className="hours-changes">
-              {preview.changes.map((change, index) => (
-                <li
-                  // biome-ignore lint/suspicious/noArrayIndexKey: changes have no id
-                  key={index}
-                >
-                  <span
-                    className={`hours-chip ${change.action === "delete" ? "is-red" : change.action === "update" ? "is-yellow" : "is-green"}`}
-                  >
-                    {change.action}
-                  </span>{" "}
-                  {changeLine(change)}
-                </li>
-              ))}
-            </ul>
-            {preview.warnings?.length ? (
-              <div className="hours-warn">
-                {preview.warnings.map((warning) => (
-                  <p key={warning}>{warning}</p>
-                ))}
-              </div>
-            ) : null}
-            <p className="hours-muted">
-              This preview expires at {clockOf(preview.expires_at)}.
-            </p>
-            {state.step === "confirm" || state.step === "submitting" ? (
-              <div className="hours-confirm">
-                <p>
-                  {count === 1
-                    ? "This change will be written"
-                    : `These ${count} changes will be written`}{" "}
-                  to the tracker under your account. This cannot be undone from
-                  here.
-                </p>
-                <label className="hours-remember">
-                  <input
-                    type="checkbox"
-                    checked={state.step === "confirm" && state.checked}
-                    disabled={state.step === "submitting"}
-                    onChange={(event) =>
-                      state.step === "confirm" &&
-                      setState({ ...state, checked: event.target.checked })
-                    }
-                  />
-                  I checked these entries
-                </label>
-              </div>
-            ) : null}
-            <div className="hours-submit-actions">
-              {state.step === "preview" ? (
-                <>
-                  <button type="button" className="hours-btn" onClick={onClose}>
-                    Close
-                  </button>
-                  <button
-                    type="button"
-                    className="hours-btn is-primary"
-                    disabled={count === 0}
-                    onClick={() =>
-                      setState({ step: "confirm", preview, checked: false })
-                    }
-                  >
-                    Continue to submit...
-                  </button>
-                </>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    className="hours-btn"
-                    disabled={state.step === "submitting"}
-                    onClick={() => setState({ step: "preview", preview })}
-                  >
-                    Back
-                  </button>
-                  <button
-                    type="button"
-                    className="hours-btn is-primary"
-                    disabled={!(state.step === "confirm" && state.checked)}
-                    onClick={() => onSubmit(preview)}
-                  >
-                    {state.step === "submitting"
-                      ? "Submitting..."
-                      : `Submit ${count} change${count === 1 ? "" : "s"}`}
-                  </button>
-                </>
-              )}
-            </div>
-          </>
-        ) : null}
-        {state.step === "result" ? (
-          <>
-            <h3>{state.error ? "Submitted, partly" : "Submitted"}</h3>
-            {state.error ? (
-              <p className="hours-error" role="alert">
-                {state.error}. What was written stays; preview again to send the
-                rest.
-              </p>
-            ) : null}
-            <ul className="hours-changes">
-              {state.result.results.map((entry, index) => (
-                <li
-                  // biome-ignore lint/suspicious/noArrayIndexKey: results have no id
-                  key={index}
-                >
-                  <span
-                    className={`hours-chip ${entry.ok ? "is-green" : "is-red"}`}
-                  >
-                    {entry.ok ? "written" : "failed"}
-                  </span>{" "}
-                  {entry.block_id ?? ""}
-                  {entry.error ? ` | ${entry.error}` : ""}
-                </li>
-              ))}
-            </ul>
-            <div className="hours-submit-actions">
-              <button
-                type="button"
-                className="hours-btn is-primary"
-                onClick={onClose}
-              >
-                Close
-              </button>
-            </div>
-          </>
-        ) : null}
-      </div>
     </div>
   );
 }

@@ -758,37 +758,36 @@ span.hours-line-chevron {
   border-top: 1px solid var(--border-soft);
 }
 
-/* --- Preview and confirmation -------------------------------------------- */
+/* --- Publishing -------------------------------------------------------- */
 
-.hours-submit-backdrop {
-  position: fixed;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  background: var(--modal-backdrop);
+.hours-publish {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-soft);
 }
 
-.hours-submit {
-  width: min(640px, 100%);
-  max-height: calc(100dvh - 32px);
-  overflow: auto;
-  padding: 18px 20px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: var(--panel);
-  box-shadow: var(--shadow-modal);
+.hours-publish .hours-submitbar {
+  margin-top: 10px;
+  padding-top: 0;
+  border-top: 0;
 }
 
-.hours-submit h3 {
-  margin: 0 0 4px;
-  color: var(--text-strong);
-  font-size: 16px;
-}
-
-.hours-submit p {
+.hours-publish p {
   margin: 4px 0;
+}
+
+.hours-overwrite {
+  color: var(--yellow);
+  font-size: 12px;
+}
+
+.hours-published {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--hours-accent-soft);
+  color: var(--text-strong);
+  font-size: 12px;
 }
 
 .hours-changes {
@@ -814,30 +813,6 @@ span.hours-line-chevron {
   background: var(--hours-yellow-soft);
   color: var(--yellow);
   font-size: 12px;
-}
-
-.hours-confirm {
-  margin-top: 12px;
-  padding: 12px;
-  border: 1px solid var(--accent);
-  border-radius: 10px;
-  background: var(--hours-accent-soft);
-  color: var(--text-strong);
-}
-
-.hours-confirm .hours-remember {
-  color: var(--text-strong);
-}
-
-.hours-submit-actions {
-  position: sticky;
-  bottom: -18px;
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 14px;
-  padding: 10px 0 0;
-  background: var(--panel);
 }
 
 /* --- Phone ---------------------------------------------------------------- */
@@ -949,17 +924,6 @@ span.hours-line-chevron {
   z-index: 2;
   padding: 10px 0;
   background: var(--panel);
-}
-
-:where(html[data-layout="mobile"]) .hours-submit-backdrop {
-  padding: 0;
-}
-
-:where(html[data-layout="mobile"]) .hours-submit {
-  width: 100%;
-  max-height: 100dvh;
-  height: 100dvh;
-  border-radius: 0;
 }
 
 .hours-days {

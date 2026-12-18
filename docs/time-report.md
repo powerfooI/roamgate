@@ -99,7 +99,8 @@ Nothing reaches the external system but `submit`, and only when the user asks:
 - `submit-preview` writes nothing and returns the exact changes and a one-time
   `confirm_token`.
 - Roamgate forwards `submit` only with `confirmed: true`, which only the
-  explicit confirmation of a shown preview sends, and only with a token that a
+  Hours view's publish button sends, on the entries of a preview it shows,
+  and only with a token that a
   `submit-preview` of the same day returned through this bridge within the
   last 15 minutes. A token is forwarded once, whatever the outcome; to retry,
   preview again.

@@ -3,6 +3,11 @@ import {
   acceptanceLost,
   evidenceText,
   canPreview,
+  canPublish,
+  overwriteLine,
+  previewExpired,
+  proposedIds,
+  sameChanges,
   dayProjects,
   formatHoursClock,
   projectState,
@@ -50,7 +55,7 @@ test("times keep the wall clock and offset they are written with", () => {
   expect(formatMinutes(420)).toBe("7h");
 });
 
-test("a day with an open question cannot be previewed", () => {
+test("a day publishes in one press once no question is open", () => {
   const day: Day = {
     date: "2026-11-03",
     status: "needs_input",
@@ -61,19 +66,43 @@ test("a day with an open question cannot be previewed", () => {
     gaps: [],
   };
   expect(canPreview(day)).toBe(false);
+  expect(canPublish(day)).toBe(false);
   expect(submitHint(day)).toContain("1 question open");
   day.blocks[1]!.status = "skipped";
   expect(canPreview(day)).toBe(true);
-  // Only accepted blocks are ever submitted.
+  expect(canPublish(day)).toBe(true);
+  expect(submitHint(day)).toBe("");
+  // Proposed blocks go too: the press accepts them first.
   day.blocks.push(block("10:00", "11:00", "proposed"));
-  expect(submitHint(day)).toBe(
-    "1 accepted block will be previewed; accept the others first to include them.",
-  );
+  expect(proposedIds(day)).toEqual(["10:00-proposed"]);
   day.blocks[0]!.status = "submitted";
   expect(canPreview(day)).toBe(false);
-  expect(submitHint(day)).toBe(
-    "Only accepted blocks are submitted: accept them first.",
+  expect(canPublish(day)).toBe(true);
+  day.blocks.pop();
+  expect(canPublish(day)).toBe(false);
+  day.status = "submitted";
+  expect(submitHint(day)).toBe("Published.");
+});
+
+test("a preview says which entries in the tracker it replaces, and when it expired", () => {
+  const preview = (actions: ("create" | "update" | "delete")[]) => ({
+    changes: actions.map((action) => ({ action, entry: {} })),
+    total_minutes: 60,
+    confirm_token: "t",
+    expires_at: "2026-11-03T10:00:00Z",
+  });
+  expect(overwriteLine(preview(["create"]), "Olmo")).toBeNull();
+  expect(overwriteLine(preview(["update", "create"]), "Olmo")).toBe(
+    "Replaces 1 entry already in Olmo",
   );
+  expect(overwriteLine(preview(["update", "update", "delete"]), "Olmo")).toBe(
+    "Replaces 2 entries and deletes 1 entry already in Olmo",
+  );
+  expect(sameChanges(preview(["create"]), preview(["create"]))).toBe(true);
+  expect(sameChanges(preview(["create"]), preview(["update"]))).toBe(false);
+  const at = Date.parse("2026-11-03T10:00:00Z");
+  expect(previewExpired(preview([]), at - 60_000)).toBe(false);
+  expect(previewExpired(preview([]), at - 1_000)).toBe(true);
 });
 
 test("the strip spans whole hours around the day", () => {

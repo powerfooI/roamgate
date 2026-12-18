@@ -3245,10 +3245,15 @@ search the same way. See
   answered in place (the model's guess first; every answer is recorded,
   **Remember** makes it stick), blocks to accept, edit, split, delete or
   explain. **Timeline** opens the provider's cleaned timeline with the blocks
-  over it, and the gaps to claim. Submitting is a
-  click only: **Preview submit** (off while questions are open) shows exactly
-  what would be written, then a confirmation with **I checked these entries**
-  sends it. The full view works on a phone.
+  over it, and the gaps to claim. Publishing is one press: under the day, the
+  entries that would be written show as soon as no question is open
+  (previewed in the background, nothing written), and **Publish N entries to
+  Olmo** sends them; with proposed blocks left it reads **Accept N blocks and
+  publish** and accepts them first. Entries that would replace or delete ones
+  already in the tracker are said on the bar, and the button then reads
+  **Publish and replace**. If the entries changed since they were shown,
+  nothing is sent and the bar says so. Success and failures show in place.
+  The full view works on a phone.
   `roamgate activity` prints the same totals in a terminal
   ([command line](docs/activity.md#command-line)).
 - [Command-line tools](docs/DEPLOYMENT.md#command-line-management) such as
