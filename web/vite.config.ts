@@ -71,6 +71,14 @@ export default defineConfig({
               test: /node_modules[\\/](?:@codemirror|@lezer|codemirror)[\\/]/,
             },
             {
+              // The sanitizer of drawn diagrams (mermaidRender.ts), loaded
+              // with any diagram or file preview: its own small asset, so
+              // mermaid.js, which uses it too, does not take it in and load
+              // with them.
+              name: "dompurify",
+              test: /node_modules[\\/]dompurify[\\/]/,
+            },
+            {
               // mermaid.js draws the diagram types beautiful-mermaid does not
               // (diagramRender.ts): one lazy asset, not a request per type.
               name: "mermaid-js",

@@ -71,8 +71,9 @@ function choiceDetail(choice: WorkProjectChoice): string {
 /**
  * The head's project name, a button: it opens the projects, searched as
  * typed (fzf-style), Enter or a tap showing one: a parent project's
- * whole board, or a project no workspace is open on (Option-K switches
- * between workspaces' boards).
+ * whole board, or a project no workspace is open on, its coordinator's
+ * pane brought forward behind it (Option-K switches between workspaces'
+ * boards).
  */
 export function WorkProjectPicker({
   label,

@@ -1,0 +1,124 @@
+/* A message's reactions: round chips on the bubble's lower corner, cut out
+   of it by a ring of the chat's background, as a phone's chat apps show
+   them. */
+.chat-reactions {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin: -11px 0 0;
+  padding: 0 10px;
+}
+
+.agent-history-chat-message.is-user .chat-reactions {
+  justify-content: flex-end;
+}
+
+.chat-reaction {
+  display: inline-grid;
+  place-items: center;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 4px;
+  border: 2px solid var(--bg);
+  border-radius: 999px;
+  background: var(--panel-2);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.chat-reaction:disabled {
+  cursor: default;
+}
+
+.chat-reaction:hover:not(:disabled),
+.chat-reaction:focus-visible {
+  background: var(--accent-soft);
+}
+
+/* The emojis to react with, under the message. */
+.chat-reaction-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 100%;
+  padding: 5px 6px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--panel-2);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 25%);
+}
+
+.chat-reaction-picker-row,
+.chat-reaction-picker-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+
+.chat-reaction-picker-grid {
+  max-width: 280px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.chat-reaction-pick {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.chat-reaction-pick:hover,
+.chat-reaction-pick:focus-visible {
+  background: var(--accent-soft);
+}
+
+.chat-reaction-pick[aria-pressed="true"] {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+/* A finger is bigger than a pointer; the quick row shares the phone's
+   width instead of wrapping its last button. */
+/* On a phone the picker takes the chat's width: its message widens while
+   it is open, so a short one does not squeeze it. */
+:where(html[data-layout="mobile"]) .agent-history-chat-message.is-reacting {
+  width: 100%;
+  max-width: 100%;
+}
+
+:where(html[data-layout="mobile"]) .chat-reaction-picker {
+  align-self: stretch;
+}
+
+:where(html[data-layout="mobile"]) .chat-reaction-picker-row,
+:where(html[data-layout="mobile"]) .chat-reaction-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(34px, 1fr));
+  max-width: none;
+}
+
+:where(html[data-layout="mobile"]) .chat-reaction-picker-row {
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+}
+
+:where(html[data-layout="mobile"]) .chat-reaction-pick {
+  width: 36px;
+  max-width: 100%;
+  height: 36px;
+  justify-self: center;
+  font-size: 21px;
+}

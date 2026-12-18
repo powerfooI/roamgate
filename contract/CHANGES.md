@@ -6,9 +6,9 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
-## 1.128
+## 1.134
 
-inventory: 40d27f0453574d91d5e409793e09db5d99e91d3fff6ec8249a9e0fa2f874237b
+inventory: 9ed855976f72d628ea61c17ca7249ecaa199a50c14dda43ce96f6818baa1e8e9
 
 A running Claude conversation moves to another account in place again.
 
@@ -26,6 +26,105 @@ A running Claude conversation moves to another account in place again.
   conversation starts on an account (a native install's file name says it
   otherwise); `program security`: `delete-generic-password` for a session
   directory's own item. Family: conversation, agent_profiles.
+
+## 1.133
+
+inventory: 9ed855976f72d628ea61c17ca7249ecaa199a50c14dda43ce96f6818baa1e8e9
+
+Language servers on SSH checkouts listed for their host.
+
+- env `ROAMGATE_LSP_TRUSTED_SSH_CHECKOUTS`: `HOST:/absolute/path` entries
+  separated by `;`, `HOST` the SSH profile's destination exactly. An SSH
+  workspace's checkout runs its language server on that host, over SSH,
+  when the checkout and a path listed for the host, both resolved on the
+  host, are the same directory; unset denies all, as before.
+- rpc `lsp.status`, `lsp.definition`, `lsp.references`, `lsp.hover` and
+  `lsp.symbols` on such a checkout answer as on a local one (locations
+  without their line text, as before); on any other SSH checkout they
+  answer `unavailable` (`lsp.status`) or an error, as before. Family: lsp.
+- exec `program ssh`: the trust check, the probe and the servers
+  (`cd ROOT && exec ARGV`) on the host.
+
+## 1.132
+
+inventory: b9b3ece56503cb5bdf97d2d7685791f32ce5e10f7accce6dd30105b5d4ff93ca
+
+The Hours view's day at once.
+
+- rpc `bridge.time_report` `day`: answers with the day as last shown (this
+  server's copy, else the provider's `stored DATE`) and `checking: true`,
+  and checks it in the background: the input is built again and the
+  provider asked only when it changed. A change of the day or a mapping
+  drops the copy. Process `time_report` provider: `stored DATE`, optional.
+  Family: bridge.time_report.
+
+## 1.131
+
+inventory: b9b3ece56503cb5bdf97d2d7685791f32ce5e10f7accce6dd30105b5d4ff93ca
+
+A sidebar group's coordinator.
+
+- rpc `bridge.work.coordinator.brief`: gives a group's new coordinator its
+  first message (the workspaces it coordinates, their sessions, its Work
+  project), delivered in the background once its agent takes messages.
+  Family: bridge.work.
+- storage `settings.json` `workspace_tree`: a group node names its
+  coordinator's workspace (`coordinator`, a workspace ref), set or cleared
+  with the `set_coordinator` operation of `bridge.workspace_tree.apply`.
+  Family: bridge.workspace_tree.
+
+## 1.130
+
+inventory: 4b2cfe9f27c87f8c518d5da31269cf5e49e052004fb3d6fe9f2309315482ac6c
+
+Reactions on a conversation's messages.
+
+- rpc `agent_chat.react`: puts an emoji on a message of the pane's
+  conversation (`on`, by default) or takes it off; replies with the
+  session's reactions. Family: agent_chat.
+- push `event:agent_chat.reactions`: the session's reactions changed, all
+  of them. `AgentChatState.reactions` has them on a subscription. Family:
+  agent_chat.
+- storage `data:conversation-reactions`: one file per agent session.
+  Family: conversation.
+- The reactions not told yet go to the agent before the user's next
+  message (a turn's or one that steers it), as a `<roamgate-reactions>`
+  block that the history shows as a "reactions" notice
+  (`injectedMessage`, vectors `vectors/agent-message.json`). Family:
+  agent_sessions.
+
+## 1.129
+
+inventory: 8b0d8d4fa516fe96f5a87cfce03239af4e1a168fe5eed46475c896c785ba2ded
+
+- rpc `review.diff`'s params name what the browser already sends:
+  `summary`, `first`, `commit`, and `base`, `head` and `files` for files
+  read whole. No behaviour change. A comparison (`compare`) is its two
+  trees' diff, two versions with no ancestry between them included, and
+  lists no commit: `first` answers all its changes (`view: null`).
+  Family: review.
+
+## 1.128
+
+inventory: 8b0d8d4fa516fe96f5a87cfce03239af4e1a168fe5eed46475c896c785ba2ded
+
+Language servers in the Files viewer.
+
+- rpc `lsp.status`, `lsp.definition`, `lsp.references`, `lsp.hover` and
+  `lsp.symbols`: a file of a workspace (authorized as `file.read`
+  authorizes it, inside the checkout) asks the language server of its
+  language and project (rust-analyzer, clangd, typescript-language-server,
+  pyright, pylsp, gopls) in an explicitly allowed local checkout, started through
+  `lspmux client` when lspmux is configured there, else directly, and
+  stopped after 10 idle minutes. `lsp.status` gives its state
+  (`stopped`, `starting`, `indexing` with the server's progress, `ready`,
+  `failed`, `unavailable`); `start: true` starts it. Locations are
+  relative to the checkout inside it, absolute outside, with their line.
+  Routed by the workspace family (`wire/families.json`). Family: lsp.
+- env `ROAMGATE_LSP_PATH`: directories searched first for the servers.
+- env `ROAMGATE_LSP_TRUSTED_CHECKOUTS`: exact local checkouts authorized
+  by the operator to start language-server processes; unset denies all.
+- exec `program lspmux` and the servers' programs.
 
 ## 1.127
 

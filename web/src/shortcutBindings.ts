@@ -62,6 +62,23 @@ const base = {
   "subagent.tree": ["Alt+S"],
   "workspaces.open": ["Ctrl+Alt+O"],
   "files.toggle": ["Alt+F", "Ctrl+Alt+E"],
+  "files.split": ["Ctrl+Alt+Backslash"],
+  "files.splitFocus": ["Alt+Backslash"],
+  "files.definition": ["F12"],
+  "files.definitionBeside": ["Alt+F12"],
+  "files.references": ["Shift+F12"],
+  "files.hover": ["Alt+H"],
+  "files.symbols": ["Alt+Shift+S"],
+  "files.back": ["Ctrl+O", "Alt+ArrowLeft"],
+  "files.forward": ["Ctrl+I", "Alt+ArrowRight"],
+  "files.find": ["Alt+P"],
+  "files.tree": ["Alt+Shift+E"],
+  "files.previousTab": ["Ctrl+Alt+BracketLeft"],
+  "files.nextTab": ["Ctrl+Alt+BracketRight"],
+  "files.closeTab": ["Alt+Shift+W"],
+  "files.source": ["Alt+Shift+P"],
+  "files.review": ["Alt+Shift+V"],
+  "files.reviewed": ["Alt+V"],
   "diff.toggle": ["Ctrl+Alt+G"],
   "terminal.focus": ["Ctrl+Backquote"],
   "terminal.history": ["Ctrl+Alt+H"],
@@ -152,6 +169,10 @@ export function defaultShortcutBindings(
       "pane.tasks": ["Ctrl+Meta+T"],
       "workspaces.open": ["Ctrl+Shift+W"],
       "files.toggle": ["Alt+F", "Meta+Shift+E"],
+      "files.split": ["Alt+Meta+Backslash"],
+      "files.splitFocus": ["Ctrl+Backslash"],
+      "files.back": ["Ctrl+O", "Meta+BracketLeft", "Alt+ArrowLeft"],
+      "files.forward": ["Ctrl+I", "Meta+BracketRight", "Alt+ArrowRight"],
       "diff.toggle": ["Ctrl+Shift+G"],
       "terminal.history": ["Meta+Shift+H"],
       "terminal.lineStart": ["Meta+ArrowLeft", "Meta+ArrowUp"],
@@ -330,7 +351,21 @@ export function formatShortcut(
     .join("+");
 }
 
+/**
+ * The Files viewer's own actions (its file, its tabs, its tree): they
+ * answer while the Files view has the focus, as the preview's do.
+ */
+export function isFilesViewerShortcut(id: ShortcutId): boolean {
+  return (
+    id.startsWith("files.") &&
+    id !== "files.toggle" &&
+    id !== "files.split" &&
+    id !== "files.splitFocus"
+  );
+}
+
 export function shortcutScope(id: ShortcutId): string {
+  if (isFilesViewerShortcut(id)) return "preview";
   if (id.startsWith("command.") && id !== "command.menu") return "command";
   if (
     id === "terminal.focus" ||

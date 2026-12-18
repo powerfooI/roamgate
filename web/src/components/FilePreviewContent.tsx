@@ -1,4 +1,15 @@
-import { shortcutMatches } from "../shortcutPreferences";
+import {
+  shortcutLabel,
+  shortcutMatches,
+  useShortcutPreferences,
+} from "../shortcutPreferences";
+import {
+  FILE_VIEWER_VIM_KEYS,
+  fileViewerShortcutRows,
+  pressedFileViewerCommand,
+  sourcePromptKey,
+} from "../fileViewerShortcuts";
+import type { ShortcutId } from "../shortcutBindings";
 import { vimKeys } from "../vimKeys";
 import {
   audioMimeForPath,
@@ -23,10 +34,12 @@ import {
   ChevronLeft,
   CodeXml,
   Copy,
+  Columns2,
   Crosshair,
   Download,
   FolderPlus,
   Globe,
+  Keyboard,
   RefreshCw,
   X,
 } from "lucide-react";
@@ -103,6 +116,9 @@ import {
   unresolvedPosition,
 } from "../unresolvedThreads";
 import { RenderedFrame, type RenderedPageMessage } from "./RenderedFrame";
+import { latestComment } from "../reviewNavigation";
+import { fileLinesOf, suggestionFor } from "../reviewSuggestion";
+import { withoutUnchangedSuggestions } from "../reviewSave";
 import { UnsavedFileComments } from "./UnsavedFileComments";
 import { useGraphicPointing } from "./useGraphicPointing";
 import { useRenderedScripts } from "../useRenderedScripts";
@@ -160,18 +176,17 @@ import {
 } from "../filesystemPaths";
 import { CreateWorkspaceDialog } from "./CreateWorkspaceDialog";
 import { CommandLine } from "./CommandLine";
-import { detectShortcutPlatform } from "../shortcutBindings";
 import {
   canStep,
   currentPlace,
   dropFramePage,
   dropRepeat,
   framePageFor,
-  historyKeyStep,
   keepScroll,
   type PreviewHistory,
   type PreviewPlace,
   pushPlace,
+  markPlace,
   settleFrame,
   startHistory,
   stepHistory,
@@ -183,14 +198,23 @@ import {
   INSPECTOR_COMMAND_WORDS,
   isTypingTarget,
   opensCommandLine,
+  findInspectorCommand,
+  notACommand,
   runInspectorCommand,
 } from "../inspectorCommands";
-import { useInspectorCommands } from "../useInspectorCommands";
+import {
+  useInspectorCommands,
+  useInspectorPrompt,
+} from "../useInspectorCommands";
+import { ShortcutHelp, type ShortcutGroup } from "./ShortcutHelp";
 import {
   InspectorHeaderControls,
   useInInspectorHeader,
 } from "./inspectorHeaderSlot";
 import "./FilePreviewContent.css";
+import { useFileLsp } from "./useFileLsp";
+import type { LspEditorHandlers } from "./lspCodeMirror";
+import { fragmentPosition, locationFragment } from "../lsp";
 
 export type ActiveFilePreviewSelection = {
   entry: FileExplorerEntry | null;
@@ -202,6 +226,8 @@ export type ActiveFilePreviewSelection = {
   /** The line shown as rendered (Show rendered), not in the source. */
   rendered?: boolean;
   snippet?: string;
+  /** Opened from a review of another version (FilePreviewContent's prop). */
+  lspVersionNote?: string;
 };
 
 export type FilePreviewSelectionMeta = {
@@ -226,6 +252,8 @@ type PendingFileAnnotation =
       line: number;
       endLine?: number;
       quote: string;
+      /** It starts with a suggestion of its lines (`s`, `:suggest`). */
+      suggest?: true;
     }
   | {
       kind: "quote";
@@ -240,6 +268,13 @@ type PendingFileAnnotation =
       /** A picture of a graphic's region, while the comment is written. */
       snapshot?: Blob;
       preview?: string;
+      /**
+       * The lines of the part (block, item, cell) the words are in: what a
+       * suggestion of it replaces.
+       */
+      block?: { line: number; endLine?: number };
+      /** It starts with a suggestion of the part's lines (`s`, `:suggest`). */
+      suggest?: true;
     };
 
 type CodeMirrorPreviewDeps = Awaited<
@@ -291,6 +326,24 @@ async function importCodeMirrorPreviewDeps() {
 }
 
 /**
+ * A checkout-relative path the language server answered, in the form the
+ * file shown was opened by: absolute when its entry is (the inspector's
+ * tabs), so going there is a place of the same tab's history.
+ */
+export function pathLikeEntry(
+  path: string,
+  entryPath: string | undefined,
+  previewPath: string,
+  root?: string,
+): string {
+  if (path.startsWith("/") || !entryPath?.startsWith("/")) return path;
+  const suffix = `/${previewPath}`;
+  if (previewPath && !previewPath.startsWith("/") && entryPath.endsWith(suffix))
+    return `${entryPath.slice(0, -suffix.length)}/${path}`;
+  return root ? `${root.replace(/\/+$/, "")}/${path}` : path;
+}
+
+/**
  * The Files preview's `:` commands, every name and alias: its source view's
  * Vim keys have them too, run by the preview's own command line.
  */
@@ -308,7 +361,10 @@ export const PREVIEW_COMMAND_WORDS: readonly string[] = [
   "next",
   "previous",
   "prev",
+  "latest",
   "comment",
+  "suggest",
+  "sugg",
   "fold",
   "e",
   "edit",
@@ -316,6 +372,7 @@ export const PREVIEW_COMMAND_WORDS: readonly string[] = [
   "source",
   "rendered",
   "preview",
+  "togglesource",
   "scripts",
   "point",
   "review",
@@ -327,14 +384,63 @@ export const PREVIEW_COMMAND_WORDS: readonly string[] = [
   "close",
   "back",
   "forward",
+  "def",
+  "definition",
+  "refs",
+  "references",
+  "symbol",
+  "sym",
+  "hover",
+  "vdef",
+  "help",
+  "map",
+  "keys",
 ];
+/**
+ * The source view's Vim `:` words that stay its Vim's own (no command of
+ * the viewer has them): its options, the search's highlight, marks and
+ * registers. The viewer's prompt hands them to the editor.
+ */
+const VIM_EX_WORDS = new Set([
+  "set",
+  "se",
+  "setlocal",
+  "setl",
+  "setglobal",
+  "setg",
+  "nohlsearch",
+  "noh",
+  "nohl",
+  "marks",
+  "delmarks",
+  "delm",
+  "registers",
+  "reg",
+  "yank",
+  "y",
+]);
+
+/**
+ * The viewer's shortcuts' commands the inspector's frame has (its tabs, its
+ * tree), not the preview: listed in the preview's `?` all the same.
+ */
+const FRAME_COMMANDS = new Set([
+  "tabnext",
+  "tabprevious",
+  "tree",
+  "search",
+  "q",
+]);
+
 /**
  * The preview's words for its Vim keys' `:`, defined through vimEx.ts's one
  * registry: Vim's ex commands are global, and a `:q` of its own would take
  * the comment editors' and the chat's.
  */
 function definePreviewExCommands(deps: CodeMirrorPreviewDeps) {
-  deps.defineExCommands([...PREVIEW_COMMAND_WORDS, ...INSPECTOR_COMMAND_WORDS]);
+  deps.defineExCommands([
+    ...new Set([...PREVIEW_COMMAND_WORDS, ...INSPECTOR_COMMAND_WORDS]),
+  ]);
 }
 
 function loadCodeMirrorPreviewDeps() {
@@ -441,6 +547,9 @@ export function FilePreviewContent({
   onReanchorAnnotations,
   rendered: renderedAtLine = false,
   placeScope,
+  split,
+  lspVersionNote,
+  onOpenFileBeside,
 }: {
   entry: FileExplorerEntry | null;
   preview: FilePreview | null;
@@ -489,6 +598,21 @@ export function FilePreviewContent({
    * (previewPlaces), after another view or workspace and a page reload.
    */
   placeScope?: string;
+  /**
+   * The Files view's split (FileSplitView): its button, and `:only` is the
+   * split's while there are two sides (Review only is then `:zen`).
+   */
+  split?: { open: boolean; onToggle?: () => void; keys?: string };
+  /**
+   * The file was opened from a review of another version than the working
+   * tree's: the language server's answers are the working tree's, said so.
+   */
+  lspVersionNote?: string;
+  /**
+   * Opens a file on the split's other side (a definition asked with Alt:
+   * Ctrl/Cmd+Alt-click, Alt+F12, `:vdef`); none without a split view.
+   */
+  onOpenFileBeside?: (path: string, fragment?: string) => void;
 }) {
   const connectionClient = useLiveConnectionClient();
   const workspaces = useStoreSelector((state) => state.workspaces);
@@ -631,11 +755,18 @@ export function FilePreviewContent({
   }, []);
   const theme = useDocumentTheme();
   const previewText = preview?.text ?? null;
+  /** The file's lines by number: what a suggestion on them replaces. */
+  const fileLines = useMemo(
+    () => (previewText === null ? undefined : fileLinesOf(previewText)),
+    [previewText],
+  );
   const lineBeyondPreview =
     line !== undefined &&
     previewText !== null &&
     line > previewText.split(/\r?\n/).length;
   const previewPath = preview?.path ?? "";
+  /** A code location's fragment (`L12C5`, a definition opened here). */
+  const fragmentAt = fragmentPosition(fragment);
   const markdownDocumentPath = preview
     ? workspaceMarkdownDocumentPath(previewPath, preview.root)
     : previewPath;
@@ -745,6 +876,39 @@ export function FilePreviewContent({
         ? `${pendingAnnotation.path} · ${pendingAnnotation.section.join(" › ")}`
         : `${pendingAnnotation.path} · selected passage`
     : "";
+  /**
+   * The suggestion block of the lines being commented on (Suggest,
+   * `:sugg`), and the comment's first words when it was asked for (`s`).
+   */
+  // A part of a rendered file suggests its whole block's lines, words
+  // selected in it too; a graphic's region suggests nothing.
+  const draftSuggestion =
+    pendingAnnotation?.line !== undefined &&
+    fileLines &&
+    // A site's page (its URL) has no source lines.
+    !/^https?:\/\//i.test(pendingAnnotation.path) &&
+    !(
+      pendingAnnotation.kind === "quote" &&
+      (pendingAnnotation.render?.graphic || pendingAnnotation.snapshot)
+    )
+      ? suggestionFor(
+          fileLines,
+          {
+            line: pendingAnnotation.line,
+            ...(pendingAnnotation.endLine !== undefined
+              ? { endLine: pendingAnnotation.endLine }
+              : {}),
+          },
+          pendingAnnotation.kind === "quote"
+            ? pendingAnnotation.block
+            : undefined,
+        )
+      : undefined;
+  /** The lines the suggestion replaces, as they read. */
+  const draftLines = draftSuggestion
+    ?.replace(/^```suggestion[^\n]*\n/, "")
+    .replace(/\n```\n$/, "");
+  const draftSeed = pendingAnnotation?.suggest ? draftSuggestion : undefined;
   const annotationComposerDraft: AnnotationComposerDraft | null =
     pendingAnnotation && !draftInline
       ? {
@@ -804,6 +968,12 @@ export function FilePreviewContent({
       const section = previewSectionRef.current;
       if (!section || section.offsetParent === null) return;
       if (isEditablePreviewTarget(e.target)) return;
+      // Split in two: the side the keys are typed on has them.
+      const side =
+        e.target instanceof Element
+          ? e.target.closest("[data-split-side]")
+          : null;
+      if (side && !side.contains(section)) return;
       if (find) {
         if (renderRichPreview) return;
         e.preventDefault();
@@ -867,6 +1037,15 @@ export function FilePreviewContent({
     (comment: string) => {
       const pending = pendingAnnotation;
       if (!pending || !onCreateAnnotation) return;
+      // A suggestion left as the lines read changes nothing: not sent.
+      if (!withoutUnchangedSuggestions(comment, draftLines)) {
+        store.notify({
+          kind: "info",
+          message: "Not sent: the suggestion leaves the lines as they read.",
+          autoDismissMs: 3000,
+        });
+        return;
+      }
       // The source of its last line, as a diff's comment keeps it.
       const last = pending.endLine ?? pending.line;
       const lineText =
@@ -920,6 +1099,7 @@ export function FilePreviewContent({
       returnKeys();
     },
     [
+      draftLines,
       letGraphicGo,
       onCreateAnnotation,
       pendingAnnotation,
@@ -946,12 +1126,18 @@ export function FilePreviewContent({
           onClose={closeAnnotationComposer}
           onLeave={returnKeys}
           {...(onAddReviewImage ? { onAddImage: onAddReviewImage } : {})}
+          {...(draftSuggestion !== undefined
+            ? { suggestion: draftSuggestion }
+            : {})}
+          {...(draftSeed !== undefined ? { seed: draftSeed } : {})}
         />
       ) : null,
     [
       closeAnnotationComposer,
       draftInline,
       draftQuote,
+      draftSeed,
+      draftSuggestion,
       draftTitle,
       onAddReviewImage,
       returnKeys,
@@ -1186,8 +1372,8 @@ export function FilePreviewContent({
     isPageFrame ? live() : keepScroll(live(), fileScroller()?.scrollTop ?? 0);
   /** A link here (or :url) opens `path`: a place after this one. */
   const openFromView = onOpenFile
-    ? (path: string, fragment?: string) => {
-        const here = historyNow();
+    ? (path: string, fragment?: string, from?: string) => {
+        const here = from ? markPlace(historyNow(), from) : historyNow();
         const next = pushPlace(here, {
           path,
           ...(fragment ? { fragment } : {}),
@@ -1404,13 +1590,12 @@ export function FilePreviewContent({
   const onFrameMissingRef = useRef(onFrameMissing);
   onFrameMissingRef.current = onFrameMissing;
   const reportFrameMissing = useCallback(() => onFrameMissingRef.current(), []);
-  const mac = detectShortcutPlatform() === "mac";
   const historyButtons = (
     <>
       <button
         type="button"
         className="file-preview-refresh"
-        title={`Back (${mac ? "Cmd+[" : "Alt+Left"}, :back)`}
+        title={shortcutHint("Back", "files.back", ":back")}
         aria-label="Back"
         data-overflow-priority="3"
         disabled={!canStep(history, -1)}
@@ -1421,7 +1606,7 @@ export function FilePreviewContent({
       <button
         type="button"
         className="file-preview-refresh"
-        title={`Forward (${mac ? "Cmd+]" : "Alt+Right"}, :forward)`}
+        title={shortcutHint("Forward", "files.forward", ":forward")}
         aria-label="Forward"
         data-overflow-priority="3"
         disabled={!canStep(history, 1)}
@@ -1749,7 +1934,16 @@ export function FilePreviewContent({
   /** The `:` prompt, open, and where the focus was when it opened. */
   const [commandLine, setCommandLine] = useState<{
     from: HTMLElement | null;
+    /** Typed already. */
+    text?: string;
   } | null>(null);
+  /** The shortcut list (`?`, `:help`, `:map`), outside the inspector. */
+  const [localHelp, setLocalHelp] = useState<{
+    filter: string;
+    changing?: boolean;
+  } | null>(null);
+  // The tooltips and the list name the keys as they are now.
+  const shortcutPreferences = useShortcutPreferences();
   useEffect(() => {
     if (!threadNotice) return;
     const timer = window.setTimeout(() => setThreadNotice(""), 1800);
@@ -1822,7 +2016,7 @@ export function FilePreviewContent({
    * c / Enter on a block, a list item or a table cell: a comment on its
    * own words and lines, or on those selected in it.
    */
-  const commentBlock = (block: HTMLElement): boolean => {
+  const commentBlock = (block: HTMLElement, suggest = false): boolean => {
     const own = fileStopAnchor(block, MAX_QUOTE_LENGTH);
     if (!own) return false;
     const box = block.getBoundingClientRect();
@@ -1849,9 +2043,27 @@ export function FilePreviewContent({
       y: selected?.y ?? box.bottom + 6,
       line,
       ...(end !== undefined && end !== line ? { endLine: end } : {}),
+      block: {
+        line: own.line,
+        ...(own.endLine !== undefined ? { endLine: own.endLine } : {}),
+      },
+      ...(suggest ? { suggest: true as const } : {}),
     });
     setMarkdownSelection(null);
     return true;
+  };
+  /** The lines of the rendered part (block, item, cell) line `at` is in. */
+  const partLinesAt = (
+    at: number,
+  ): { line: number; endLine?: number } | undefined => {
+    const stop = contentElement ? fileStopForLine(contentElement, at) : null;
+    const own = stop ? fileStopAnchor(stop, MAX_QUOTE_LENGTH) : null;
+    if (!own || own.line > at || (own.endLine ?? own.line) < at)
+      return undefined;
+    return {
+      line: own.line,
+      ...(own.endLine !== undefined ? { endLine: own.endLine } : {}),
+    };
   };
   /*
    * The source view's threads: drawn under their lines, with the keys of
@@ -1888,13 +2100,18 @@ export function FilePreviewContent({
    * A thread shown in the source: the cursor on its line, j / k on its
    * first message (unfolded to be read), the editor with the keys.
    */
-  const showSourceThread = (thread: ReviewThread) => {
+  /** A thread shown under its line, j / k on its first message (or `comment`). */
+  const showSourceThread = (thread: ReviewThread, comment?: string) => {
     const editor = editorViewRef.current;
     const at = sourceLineOf(thread);
     if (!editor || at === undefined) return;
     if (threadView.folded(thread)) threadView.unfold([thread.id]);
     const first = thread.comments[0];
-    const key = first ? `m:${first.id}` : `t:${thread.id}`;
+    const key = comment
+      ? `m:${comment}`
+      : first
+        ? `m:${first.id}`
+        : `t:${thread.id}`;
     editor.dispatch({
       selection: { anchor: editor.state.doc.line(at).from },
       scrollIntoView: true,
@@ -1975,6 +2192,7 @@ export function FilePreviewContent({
         view={threadView}
         undelivered={undelivered}
         nested={fileThreads.nested}
+        {...(fileLines ? { fileLines } : {})}
       />
       {at === draftLine ? draftCard : null}
     </>
@@ -1991,7 +2209,7 @@ export function FilePreviewContent({
     reply: replySourceThread,
     resolve: fileThreads.resolve,
     remove: fileThreads.remove,
-    comment: (range, at) =>
+    comment: (range, at, suggest) =>
       setPendingAnnotation({
         kind: "line",
         path: previewPath,
@@ -2000,6 +2218,7 @@ export function FilePreviewContent({
         quote: range.quote,
         x: at.x,
         y: at.y,
+        ...(suggest ? { suggest: true as const } : {}),
       }),
     openOverview: () => setThreadsOpen(true),
     jumpUnresolved,
@@ -2038,6 +2257,19 @@ export function FilePreviewContent({
         index = direction === 1 ? 0 : order.length - 1;
       showSourceThread(order[index]!);
     },
+    // g;: the comment written last, as in Changes and the rendered view.
+    goToLatest: () => {
+      const latest = latestComment(
+        [...threadsById.values()].filter(
+          (thread) => sourceLineOf(thread) !== undefined,
+        ),
+      );
+      if (!latest) {
+        setThreadNotice("No comment in this file.");
+        return;
+      }
+      showSourceThread(latest.thread, latest.comment.id);
+    },
     toggleOpenOnly: () => threadView.setOpenOnly(!threadView.openOnly),
     say: setThreadNotice,
     prefix: sourcePrefix,
@@ -2047,6 +2279,15 @@ export function FilePreviewContent({
     view: CodeMirrorEditorView,
     vim: VimAccess | null,
   ) => {
+    // `:` and `?` in the source: the viewer's prompt, listing its commands,
+    // and its shortcut list, as everywhere in the view (not Vim's own
+    // prompt, which lists nothing; `/` stays Vim's search).
+    const prompt = sourcePromptKey(event, vim);
+    if (prompt && fileShown) {
+      if (prompt === ":") openCommandLine(view.contentDOM);
+      else openShortcutHelp();
+      return true;
+    }
     if (!canComment || isTypingTarget(event.target)) return false;
     return sourceViewKey(event, view, vim, sourceKeys);
   };
@@ -2077,6 +2318,7 @@ export function FilePreviewContent({
       openOverview: () => setThreadsOpen(true),
       jumpUnresolved,
       comment: commentBlock,
+      suggest: (block) => commentBlock(block, true),
     }),
   );
   useMarkedBlocks(contentElement, threadCursor);
@@ -2109,6 +2351,7 @@ export function FilePreviewContent({
         view={threadView}
         undelivered={undelivered}
         nested={fileThreads.nested}
+        {...(fileLines ? { fileLines } : {})}
         {...(draftCard &&
         pendingAnnotation?.kind === "quote" &&
         pendingAnnotation.line !== undefined
@@ -2122,7 +2365,14 @@ export function FilePreviewContent({
           : {})}
       />
     ),
-    [draftCard, fileThreads, pendingAnnotation, threadView, undelivered],
+    [
+      draftCard,
+      fileLines,
+      fileThreads,
+      pendingAnnotation,
+      threadView,
+      undelivered,
+    ],
   );
   const fileShown = !showingChanges;
   /** A page, a rendered file: what has the threads' blocks and keys. */
@@ -2222,7 +2472,35 @@ export function FilePreviewContent({
    * The `:` commands, each what a key, a button or the source view's Vim
    * keys already do here, there only where that is.
    */
+  // The language server of a source file shown: its keys, hover, lists
+  // and state (useFileLsp); a definition opens here, after this place.
+  const lsp = useFileLsp({
+    client: connectionClient,
+    workspaceId: preview?.workspace_id,
+    path: previewPath,
+    enabled: sourceShown && !loading && !error && !siteUrl,
+    editorViewRef,
+    openAt: (location, from, beside) => {
+      const path = pathLikeEntry(
+        location.path,
+        entry?.path,
+        previewPath,
+        preview?.root,
+      );
+      if (beside && onOpenFileBeside)
+        onOpenFileBeside(path, locationFragment(location));
+      else
+        openFromView?.(
+          path,
+          locationFragment(location),
+          from ? locationFragment(from) : undefined,
+        );
+    },
+    canOpenBeside: !!onOpenFileBeside,
+    versionNote: lspVersionNote,
+  });
   const previewCommands: InspectorCommand[] = [
+    ...lsp.commands,
     ...(onToggleTree
       ? [
           {
@@ -2235,8 +2513,9 @@ export function FilePreviewContent({
     ...(fileShown && onCreateAnnotation
       ? [
           {
-            name: "only",
-            aliases: ["o", "diffonly", "zen"],
+            ...(split?.open
+              ? { name: "zen", aliases: ["o", "diffonly"] }
+              : { name: "only", aliases: ["o", "diffonly", "zen"] }),
             description: "Review only: no chrome, just the file (o)",
             run: () => toggleZen(),
           },
@@ -2267,6 +2546,12 @@ export function FilePreviewContent({
             description: "the previous unresolved thread (gN)",
             run: () => jumpUnresolved(-1),
           },
+          {
+            name: "latest",
+            description: "the comment written last (g;)",
+            run: () =>
+              sourceShown ? pressSourceKey("g;") : pressThreadKeys("g", ";"),
+          },
         ]
       : []),
     ...(canComment && (renderedShown || sourceShown)
@@ -2279,6 +2564,20 @@ export function FilePreviewContent({
             run: () =>
               sourceShown ? pressSourceKey("c") : pressThreadKeys("c"),
           },
+          // A site's page has no source lines to suggest a change of.
+          ...(sourceShown || !siteUrl
+            ? [
+                {
+                  name: "suggest",
+                  aliases: ["sugg"],
+                  description: sourceShown
+                    ? "comment with a suggestion of the cursor's line or selection (s)"
+                    : "comment with a suggestion of the cursor's block source lines (s)",
+                  run: () =>
+                    sourceShown ? pressSourceKey("s") : pressThreadKeys("s"),
+                },
+              ]
+            : []),
           {
             name: "fold",
             description: "fold / unfold the cursor's thread (za)",
@@ -2299,6 +2598,12 @@ export function FilePreviewContent({
             aliases: ["preview"],
             description: "the file rendered (the Source switch)",
             run: () => setPreviewMode("rendered"),
+          },
+          {
+            name: "togglesource",
+            description: `the source or the file rendered, in turn (${shortcutLabel("files.source")})`,
+            run: () =>
+              setPreviewMode((mode) => (mode === "raw" ? "rendered" : "raw")),
           },
         ]
       : []),
@@ -2329,7 +2634,7 @@ export function FilePreviewContent({
       ? [
           {
             name: "review",
-            description: "this file in its checkout's code review, at the line",
+            description: `this file in its checkout's code review, at the line (${shortcutLabel("files.review")})`,
             run: () => onShowInReview(absolutePath, cursorLine()),
           },
         ]
@@ -2338,8 +2643,7 @@ export function FilePreviewContent({
       ? [
           {
             name: "reviewed",
-            description:
-              "this file reviewed in the checkout's review, or not (its tick)",
+            description: `this file reviewed in the checkout's review, or not (its tick, ${shortcutLabel("files.reviewed")})`,
             run: toggleReviewed,
           },
         ]
@@ -2368,6 +2672,7 @@ export function FilePreviewContent({
       ? [
           {
             name: "url",
+            usage: "[address]",
             description: "open a site's page here (:url ADDRESS)",
             run: (argument: string) => {
               if (!argument) {
@@ -2390,12 +2695,12 @@ export function FilePreviewContent({
       ? [
           {
             name: "back",
-            description: `the place before (${mac ? "Cmd+[" : "Alt+Left"})`,
+            description: `the place before (${shortcutLabel("files.back")})`,
             run: () => stepPlace(-1),
           },
           {
             name: "forward",
-            description: `the place after (${mac ? "Cmd+]" : "Alt+Right"})`,
+            description: `the place after (${shortcutLabel("files.forward")})`,
             run: () => stepPlace(1),
           },
         ]
@@ -2421,6 +2726,48 @@ export function FilePreviewContent({
           stop.scrollIntoView?.({ block: "center" });
         }
       : undefined;
+  /**
+   * The source view's own Vim `:` line, for what no command takes (`:set`
+   * options of the editor, `:noh`): run by its Vim, as its prompt did.
+   */
+  const editorEx = (input: string): boolean => {
+    const view = editorViewRef.current;
+    if (!view || renderRichPreview || showingChanges) return false;
+    const text = input.trim().replace(/^:/, "").trim();
+    if (!VIM_EX_WORDS.has(text.split(/\s+/)[0] ?? "")) return false;
+    void loadCodeMirrorPreviewDeps().then((deps) => {
+      const cm = deps.getCM(view);
+      // Its Vim state is there: Vim drew the editor's cursor.
+      if (cm?.state.vim)
+        deps.Vim.handleEx(cm as Parameters<typeof deps.Vim.handleEx>[0], text);
+    });
+    return true;
+  };
+  const inspectorPrompt = useInspectorPrompt();
+  /** The shortcut list: the inspector's, else the preview's own. */
+  const openShortcutHelp = (filter = "", changing = false) => {
+    if (inspectorPrompt) inspectorPrompt.help(filter, changing);
+    else setLocalHelp({ filter, changing });
+  };
+  /**
+   * The viewer's own shortcuts, first in its list (`?`): the rebindable
+   * ones with their keys now, then its Vim keys.
+   */
+  const viewerKeys: ShortcutGroup[] = fileShown
+    ? [
+        {
+          heading: "Files viewer",
+          rows: fileViewerShortcutRows(
+            shortcutPreferences.preset.bindings,
+            shortcutPreferences.platform,
+            (command) =>
+              FRAME_COMMANDS.has(command) ||
+              !!findInspectorCommand(previewCommands, command),
+          ),
+        },
+        { heading: "Files viewer: Vim keys", rows: FILE_VIEWER_VIM_KEYS },
+      ]
+    : [];
   /*
    * In the inspector, its prompt has these commands with the rest of the
    * Files view's and its own, and `:` is the inspector's.
@@ -2431,25 +2778,52 @@ export function FilePreviewContent({
           commands: previewCommands,
           line: goToLine,
           root: () => previewSectionRef.current,
+          keys: viewerKeys,
+          editor: editorEx,
         }
       : null,
   );
+  /** Outside the inspector: the preview's commands, its list's too. */
+  const ownCommands: InspectorCommand[] = [
+    ...previewCommands,
+    {
+      name: "help",
+      usage: "[word]",
+      description: "the shortcuts and commands here (:help WORD, filtered)",
+      run: (argument) => openShortcutHelp(argument),
+    },
+    {
+      name: "map",
+      aliases: ["keys"],
+      usage: "[word]",
+      description: "change the keys of a shortcut, from the shortcut list",
+      run: (argument) => openShortcutHelp(argument, true),
+    },
+  ];
   const runPreviewCommand = (input: string) => {
     if (inspectorRun) {
       inspectorRun(input);
       return;
     }
-    const problem = runInspectorCommand(previewCommands, input, goToLine);
+    const problem = runInspectorCommand(
+      ownCommands,
+      input,
+      goToLine,
+      (text, all) => (editorEx(text) ? "" : notACommand(text, all)),
+    );
     if (problem)
       store.notify({ kind: "info", message: problem, autoDismissMs: 2500 });
   };
-  const openCommandLine = () =>
-    setCommandLine({
-      from:
-        document.activeElement instanceof HTMLElement
-          ? document.activeElement
-          : null,
-    });
+  /** `:` (with `text` typed), from `from`: the inspector's prompt or ours. */
+  const openCommandLine = (
+    from: HTMLElement | null = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null,
+    text?: string,
+  ) => {
+    if (inspectorPrompt) inspectorPrompt.prompt(from, text);
+    else setCommandLine({ from, text });
+  };
   /** Esc, Enter: the focus back where it was when `:` was pressed. */
   const leaveCommandLine = () => {
     const from = commandLine?.from;
@@ -2499,6 +2873,21 @@ export function FilePreviewContent({
           onClick={() => setWorkspaceDialogOpen(true)}
         >
           <FolderPlus size={13} aria-hidden="true" />
+        </button>
+      ) : null}
+      {split?.onToggle && !zen ? (
+        <button
+          type="button"
+          className="file-preview-refresh"
+          title={`${split.open ? "Close the split" : "Split: this file beside it"} (${
+            split.open ? ":only" : ":vsplit, :split"
+          }${split.keys ? `, ${split.keys}` : ""})`}
+          aria-label={split.open ? "Close the split" : "Split the file view"}
+          aria-pressed={split.open}
+          data-overflow-priority="2"
+          onClick={split.onToggle}
+        >
+          <Columns2 size={13} aria-hidden="true" />
         </button>
       ) : null}
       {onToggleTree ? (
@@ -2556,6 +2945,7 @@ export function FilePreviewContent({
       {scriptsControl}
       {pointControl}
       {canComment ? threadsStatus("file-preview-threads-status") : null}
+      {lsp.chip}
       {!showingChanges && hasPreviewText && !preview?.truncated ? (
         <button
           type="button"
@@ -2574,6 +2964,11 @@ export function FilePreviewContent({
           role="switch"
           aria-label="Source mode"
           aria-checked={previewMode === "raw"}
+          title={shortcutHint(
+            "Source or rendered",
+            "files.source",
+            ":togglesource",
+          )}
           data-overflow-priority="5"
           onClick={() =>
             setPreviewMode((mode) => (mode === "rendered" ? "raw" : "rendered"))
@@ -2597,7 +2992,11 @@ export function FilePreviewContent({
         <button
           type="button"
           className="file-preview-copy"
-          title="Show in code review: this file in the review of its checkout, at the cursor's line (:review)"
+          title={shortcutHint(
+            "Show in code review: this file in the review of its checkout, at the cursor's line",
+            "files.review",
+            ":review",
+          )}
           onClick={() => onShowInReview(absolutePath, cursorLine())}
         >
           Review
@@ -2609,11 +3008,13 @@ export function FilePreviewContent({
           className={`file-preview-copy file-preview-reviewed ${reviewTick?.reviewed ? "is-reviewed" : ""}`}
           aria-pressed={reviewTick?.reviewed ?? false}
           data-overflow-priority="3"
-          title={
+          title={shortcutHint(
             reviewTick?.reviewed
-              ? "Reviewed in the checkout's review: unmark it (:reviewed)"
-              : "Mark this file reviewed in the checkout's review (:reviewed)"
-          }
+              ? "Reviewed in the checkout's review: unmark it"
+              : "Mark this file reviewed in the checkout's review",
+            "files.reviewed",
+            ":reviewed",
+          )}
           onClick={toggleReviewed}
         >
           {reviewTick?.reviewed ? "\u2713 Reviewed" : "Reviewed"}
@@ -2629,6 +3030,18 @@ export function FilePreviewContent({
           onClick={() => setDetailTab(showingChanges ? "file" : "changes")}
         >
           Changes
+        </button>
+      ) : null}
+      {fileShown ? (
+        <button
+          type="button"
+          className="file-preview-refresh"
+          title="Keyboard shortcuts: see and change them (?, :help, :map)"
+          aria-label="Keyboard shortcuts"
+          data-overflow-priority="1"
+          onClick={() => openShortcutHelp()}
+        >
+          <Keyboard size={13} aria-hidden="true" />
         </button>
       ) : null}
       {downloadable ? (
@@ -2712,6 +3125,7 @@ export function FilePreviewContent({
       view={threadView}
       undelivered={undelivered}
       nested={fileThreads.nested}
+      wasOn={fileThreads.wasOn}
     />
   );
 
@@ -2736,17 +3150,21 @@ export function FilePreviewContent({
           openCommandLine();
           return;
         }
-        // Back and Forward, but where Alt+arrows move in typed text.
-        const historyStep = historyKeyStep(e);
+        // `?`: the shortcut list, outside the inspector (its frame's there).
         if (
-          historyStep &&
+          e.key === "?" &&
           !e.defaultPrevented &&
+          !inspectorRun &&
           fileShown &&
+          !localHelp &&
+          !e.ctrlKey &&
+          !e.metaKey &&
+          !e.altKey &&
           !isTypingTarget(e.target)
         ) {
           e.preventDefault();
           e.stopPropagation();
-          stepPlace(historyStep);
+          openShortcutHelp();
           return;
         }
         // R: the file read again (the refresh button), but where R is
@@ -2797,6 +3215,25 @@ export function FilePreviewContent({
           e.stopPropagation();
           toggleZen();
           return;
+        }
+        // The viewer's shortcuts (registry), outside the inspector: in it,
+        // the inspector's Files view runs them, its tabs' and tree's too.
+        if (
+          !inspectorRun &&
+          fileShown &&
+          !e.defaultPrevented &&
+          !isTypingTarget(e.target)
+        ) {
+          const command = pressedFileViewerCommand(
+            (id) => shortcutMatches(e.nativeEvent, id),
+            (word) => !!findInspectorCommand(ownCommands, word),
+          );
+          if (command) {
+            e.preventDefault();
+            e.stopPropagation();
+            runPreviewCommand(command);
+            return;
+          }
         }
         if (shortcutMatches(e.nativeEvent, "preview.search")) {
           if (showingChanges || renderRichPreview) return;
@@ -3086,7 +3523,9 @@ export function FilePreviewContent({
               <CodeMirrorPreview
                 text={previewText}
                 path={previewPath}
-                line={line}
+                line={line ?? fragmentAt?.line}
+                column={line === undefined ? fragmentAt?.column : undefined}
+                lsp={lsp.handlers}
                 theme={theme}
                 annotations={lineAnnotations}
                 threads={sourceDrawing}
@@ -3113,6 +3552,7 @@ export function FilePreviewContent({
               />
             ) : null}
           </div>
+          {lsp.panel}
           {threadsOpen && canComment ? (
             <ThreadsList
               className="file-preview-threads"
@@ -3124,10 +3564,38 @@ export function FilePreviewContent({
           ) : null}
         </div>
       )}
+      {localHelp && fileShown ? (
+        <ShortcutHelp
+          className="inspector-keys"
+          title="Files viewer shortcuts"
+          groups={[
+            ...viewerKeys,
+            {
+              heading: "Commands",
+              rows: ownCommands
+                .filter((command) => command.listed !== false)
+                .map((command) => [
+                  `:${command.name}`,
+                  command.description,
+                  `:${command.name}`,
+                ]),
+            },
+          ]}
+          filter={localHelp.filter}
+          changing={localHelp.changing}
+          placeholder="Search shortcuts and commands"
+          command={(text) => runPreviewCommand(text)}
+          onClose={() => {
+            setLocalHelp(null);
+            previewSectionRef.current?.focus({ preventScroll: true });
+          }}
+        />
+      ) : null}
       {commandLine && fileShown ? (
         <CommandLine
           kind=":"
-          completions={(typed) => inspectorCompletions(previewCommands, typed)}
+          initial={commandLine.text}
+          completions={(typed) => inspectorCompletions(ownCommands, typed)}
           onBlur={() => setCommandLine(null)}
           onSubmit={(text) => {
             leaveCommandLine();
@@ -3173,6 +3641,10 @@ export function FilePreviewContent({
               }}
               onPointerDown={(event) => event.preventDefault()}
               onClick={() => {
+                const selectionPart =
+                  markdownSelection.line !== undefined && !siteUrl
+                    ? partLinesAt(markdownSelection.line)
+                    : undefined;
                 setPendingAnnotation({
                   kind: "quote",
                   // A site's page has no file: its URL is what it is on.
@@ -3190,6 +3662,9 @@ export function FilePreviewContent({
                   ...(markdownSelection.render
                     ? { render: markdownSelection.render }
                     : {}),
+                  // A suggestion takes the whole source lines of the part
+                  // the selection is in.
+                  ...(selectionPart ? { block: selectionPart } : {}),
                 });
                 setMarkdownSelection(null);
               }}
@@ -3205,6 +3680,10 @@ export function FilePreviewContent({
         onCommentChange={setDraftComment}
         suspendOnFileTabNavigation
         {...(onAddReviewImage ? { onAddImage: onAddReviewImage } : {})}
+        {...(draftSuggestion !== undefined
+          ? { suggestion: draftSuggestion }
+          : {})}
+        {...(draftSeed !== undefined ? { seed: draftSeed } : {})}
         onSave={saveAnnotation}
         onClose={closeAnnotationComposer}
       />
@@ -3431,6 +3910,19 @@ function codeMirrorAnnotationExtensions(
   ];
 }
 
+/**
+ * A control's tooltip naming its keys as they are now, and its command:
+ * "Back (Ctrl+O / Alt+Left, :back)".
+ */
+function shortcutHint(label: string, id: ShortcutId, command?: string) {
+  const keys = shortcutLabel(id);
+  const parts = [
+    ...(keys === "Unassigned" ? [] : [keys]),
+    ...(command ? [command] : []),
+  ];
+  return parts.length ? `${label} (${parts.join(", ")})` : label;
+}
+
 /** Vim's state for the editor as a key is pressed; null without Vim keys. */
 function vimAccess(
   deps: CodeMirrorPreviewDeps,
@@ -3446,6 +3938,12 @@ function vimAccess(
     pending: (input?.keyBuffer ?? []).join(""),
     operator: input?.operator ?? null,
     count: !!(input?.prefixRepeat?.length || input?.motionRepeat?.length),
+    searching: !!vim.searchState_?.getOverlay?.(),
+    endSearch: () =>
+      deps.Vim.handleEx(
+        cm as Parameters<typeof deps.Vim.handleEx>[0],
+        "nohlsearch",
+      ),
     // Esc: what Vim kept is dropped, and visual mode left.
     clear: () => deps.Vim.handleKey(cm, "<Esc>", "user"),
     exitVisual: () => {
@@ -3458,6 +3956,8 @@ function CodeMirrorPreview({
   text,
   path,
   line,
+  column,
+  lsp,
   theme,
   annotations,
   threads,
@@ -3472,6 +3972,10 @@ function CodeMirrorPreview({
   text: string;
   path: string;
   line?: number;
+  /** The column at `line`, one-based. */
+  column?: number;
+  /** The file's language server, when it has one (useFileLsp). */
+  lsp?: LspEditorHandlers | null;
   theme: AppTheme;
   annotations: readonly FileLineReviewAnnotation[];
   /** The threads drawn under their lines. */
@@ -3508,10 +4012,34 @@ function CodeMirrorPreview({
   const threadsRef = useRef(threads);
   const requestAnnotationRef = useRef(onRequestAnnotation);
   const lineRef = useRef(line);
+  const columnRef = useRef(column);
+  columnRef.current = column;
+  const lspRef = useRef(lsp);
+  lspRef.current = lsp;
+  const hasLsp = !!lsp;
+  const lspRuntimeRef = useRef<{
+    compartment: InstanceType<CodeMirrorPreviewDeps["Compartment"]>;
+    view: CodeMirrorEditorView;
+  } | null>(null);
   annotationsRef.current = annotations;
   threadsRef.current = threads;
   requestAnnotationRef.current = onRequestAnnotation;
   lineRef.current = line;
+
+  /** The language server's extensions, loaded with their first use. */
+  const attachLsp = (
+    compartment: InstanceType<CodeMirrorPreviewDeps["Compartment"]>,
+    view: CodeMirrorEditorView,
+  ) => {
+    void import("./lspCodeMirror").then(({ lspExtensions }) => {
+      if (lspRuntimeRef.current?.view !== view || !lspRef.current) return;
+      view.dispatch({
+        effects: compartment.reconfigure(
+          lspExtensions(() => lspRef.current ?? null),
+        ),
+      });
+    });
+  };
 
   const scrollToLine = (
     deps: CodeMirrorPreviewDeps,
@@ -3519,9 +4047,13 @@ function CodeMirrorPreview({
     target: number,
   ) => {
     if (target > view.state.doc.lines) return;
-    const position = view.state.doc.line(
+    const at = view.state.doc.line(
       Math.min(view.state.doc.lines, Math.max(1, target)),
-    ).from;
+    );
+    const column = columnRef.current;
+    const position = column
+      ? Math.min(at.to, at.from + Math.max(0, column - 1))
+      : at.from;
     view.dispatch({
       selection: { anchor: position },
       effects: deps.EditorView.scrollIntoView(position, { y: "center" }),
@@ -3540,6 +4072,7 @@ function CodeMirrorPreview({
       parent.textContent = "";
       const syntaxCompartment = new deps.Compartment();
       const annotationCompartment = new deps.Compartment();
+      const lspCompartment = new deps.Compartment();
       view = new deps.EditorView({
         parent,
         state: deps.EditorState.create({
@@ -3577,6 +4110,7 @@ function CodeMirrorPreview({
                 measureCardWidth(update.view);
             }),
             syntaxCompartment.of([]),
+            lspCompartment.of([]),
             annotationCompartment.of(
               codeMirrorAnnotationExtensions(
                 deps,
@@ -3754,6 +4288,8 @@ function CodeMirrorPreview({
         compartment: annotationCompartment,
         view,
       };
+      lspRuntimeRef.current = { compartment: lspCompartment, view };
+      if (lspRef.current) attachLsp(lspCompartment, view);
       if (lineRef.current) {
         scrollToLine(deps, view, lineRef.current);
         // Opened at a line (gf, a search hit): its keys go to the file.
@@ -3787,6 +4323,7 @@ function CodeMirrorPreview({
       if (annotationRuntimeRef.current?.view === view) {
         annotationRuntimeRef.current = null;
       }
+      if (lspRuntimeRef.current?.view === view) lspRuntimeRef.current = null;
       view?.destroy();
     };
   }, [editorViewRef, path, text, theme]);
@@ -3794,7 +4331,16 @@ function CodeMirrorPreview({
   useEffect(() => {
     const runtime = annotationRuntimeRef.current;
     if (runtime && line) scrollToLine(runtime.deps, runtime.view, line);
-  }, [line]);
+  }, [line, column]);
+
+  // The language server's keys and hover, once the file has one.
+  useEffect(() => {
+    const runtime = lspRuntimeRef.current;
+    if (!runtime) return;
+    if (hasLsp) attachLsp(runtime.compartment, runtime.view);
+    else
+      runtime.view.dispatch({ effects: runtime.compartment.reconfigure([]) });
+  }, [hasLsp]);
 
   useEffect(() => {
     const runtime = annotationRuntimeRef.current;

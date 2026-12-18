@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { formatShortcut, type ShortcutId } from "../shortcutBindings";
+import { useShortcutPreferences } from "../shortcutPreferences";
 import { pressShortcut, shortcutPresses } from "../shortcutPress";
+import { ShortcutRecorder, ShortcutResetAll } from "./ShortcutRecorder";
 import {
   type ActionDefinition,
   ActionList,
@@ -23,12 +26,23 @@ import "./ShortcutHelp.css";
  */
 export type ShortcutRun = string | false | (() => void);
 
-/** A view's shortcut: [keys apart by spaces, what it does, how it runs]. */
+/**
+ * A view's shortcut: [keys apart by spaces, what it does, how it runs, the
+ * app's action it is (its keys then the action's current ones, changed
+ * from the list)].
+ */
 export type ShortcutRow = readonly [
   keys: string,
   label: string,
   run?: ShortcutRun,
+  action?: ShortcutId,
 ];
+
+/** Whether the device can type a shortcut to record (not a phone). */
+function canRecordKeys(): boolean {
+  if (typeof window === "undefined" || !window.matchMedia) return true;
+  return !window.matchMedia("(hover: none) and (pointer: coarse)").matches;
+}
 
 export type ShortcutGroup = {
   heading: string;
@@ -84,6 +98,7 @@ export function ShortcutHelp({
   target,
   placeholder = "Search shortcuts",
   className = "",
+  changing: startChanging = false,
 }: {
   title: string;
   /** The view's shortcuts, in one list. */
@@ -103,8 +118,18 @@ export function ShortcutHelp({
   target?: () => HTMLElement | null | undefined;
   placeholder?: string;
   className?: string;
+  /** Opened to change keys (`:map`): a row's Enter records its keys. */
+  changing?: boolean;
 }) {
   const [search, setSearch] = useState(initialFilter);
+  const { preset, platform } = useShortcutPreferences();
+  const recordable = useMemo(canRecordKeys, []);
+  const [changing, setChanging] = useState(startChanging && recordable);
+  /** The action whose keys are being recorded. */
+  const [recording, setRecording] = useState<{
+    id: ShortcutId;
+    label: string;
+  } | null>(null);
   /** Moved through the list: j / k move too, any other key searches. */
   const panelRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -116,9 +141,22 @@ export function ShortcutHelp({
   targetRef.current = target;
 
   const sections = useMemo<readonly ShortcutGroup[]>(
-    () => groups ?? [{ heading: "", rows: rows ?? [] }],
-    [groups, rows],
+    () =>
+      (groups ?? [{ heading: "", rows: rows ?? [] }]).map((section) => ({
+        ...section,
+        // An app action's row shows its keys as they are now.
+        rows: section.rows.map((row): ShortcutRow => {
+          const action = row[3];
+          if (!action) return row;
+          const keys = preset.bindings[action]
+            .map((key) => formatShortcut(key, platform))
+            .join(" ");
+          return [keys || "Unassigned", row[1], row[2], action];
+        }),
+      })),
+    [groups, rows, preset, platform],
   );
+  const changeable = recordable && someRowHasAction(sections);
   const allRows = useMemo(
     () => sections.flatMap((section) => section.rows),
     [sections],
@@ -126,9 +164,19 @@ export function ShortcutHelp({
   const actionGroups = sections.map((section, at) => ({
     heading: section.heading,
     actions: section.rows.map((row, index): ActionDefinition => {
+      const action = row[3];
+      if (changing)
+        return {
+          key: `${at}:${index}:${row[3] ?? row[0]}`,
+          title: row[1],
+          keys: row[0],
+          ...(action
+            ? { run: () => setRecording({ id: action, label: row[1] }) }
+            : {}),
+        };
       const run = shortcutRunOf(row, command);
       return {
-        key: `${at}:${index}:${row[0]}`,
+        key: `${at}:${index}:${row[3] ?? row[0]}`,
         title: row[1],
         keys: row[0],
         ...(run === null ? {} : { run: () => runRow(run) }),
@@ -208,6 +256,11 @@ export function ShortcutHelp({
         }
       }}
       onKeyDown={(event) => {
+        // The recorder takes every key, Esc included.
+        if (recording) {
+          event.stopPropagation();
+          return;
+        }
         if (event.key === "Escape" && !event.nativeEvent.isComposing) {
           event.preventDefault();
           event.stopPropagation();
@@ -228,8 +281,37 @@ export function ShortcutHelp({
       >
         <div className="shortcut-help-head">
           <h2>{title}</h2>
-          <CloseButton label="Close (Esc)" onClick={onClose} />
+          <div className="shortcut-help-head-actions">
+            {changeable ? (
+              <button
+                type="button"
+                className={`btn ghost shortcut-help-change${changing ? " is-on" : ""}`}
+                aria-pressed={changing}
+                title="Pick a shortcut to give it other keys (:map)"
+                onClick={() => {
+                  setChanging((on) => !on);
+                  setRecording(null);
+                  inputRef.current?.focus({ preventScroll: true });
+                }}
+              >
+                {changing ? "Done" : "Change keys"}
+              </button>
+            ) : null}
+            <CloseButton label="Close (Esc)" onClick={onClose} />
+          </div>
         </div>
+        {recording ? (
+          <ShortcutRecorder
+            id={recording.id}
+            label={recording.label}
+            onDone={() => {
+              setRecording(null);
+              requestAnimationFrame(() =>
+                inputRef.current?.focus({ preventScroll: true }),
+              );
+            }}
+          />
+        ) : null}
         <ActionList
           className="shortcut-help-list"
           label={title}
@@ -256,12 +338,21 @@ export function ShortcutHelp({
           inputRef={inputRef}
           onKeyDown={browse.onKeyDown}
         />
-        <p className="shortcut-help-foot">
-          <kbd>Enter</kbd> or a tap runs it · <kbd>↑</kbd> <kbd>↓</kbd> move
-          (then <kbd>j</kbd> <kbd>k</kbd> too, <kbd>/</kbd> searches again) ·{" "}
-          <kbd>Esc</kbd> closes
-        </p>
+        {changing ? (
+          <ShortcutResetAll />
+        ) : (
+          <p className="shortcut-help-foot">
+            <kbd>Enter</kbd> or a tap runs it · <kbd>↑</kbd> <kbd>↓</kbd> move
+            (then <kbd>j</kbd> <kbd>k</kbd> too, <kbd>/</kbd> searches again) ·{" "}
+            <kbd>Esc</kbd> closes
+          </p>
+        )}
       </div>
     </div>
   );
+}
+
+/** Whether some row is an app action, whose keys the list can change. */
+function someRowHasAction(sections: readonly ShortcutGroup[]): boolean {
+  return sections.some((section) => section.rows.some((row) => !!row[3]));
 }

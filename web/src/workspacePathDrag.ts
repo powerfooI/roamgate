@@ -21,3 +21,25 @@ export function isWorkspacePathDrag(data: Pick<DataTransfer, "types">) {
 export function workspacePathFromDrag(data: Pick<DataTransfer, "getData">) {
   return data.getData(WORKSPACE_PATH_DRAG_TYPE);
 }
+
+/*
+ * A file (not a directory) dragged from the Files tree also carries its
+ * path in the tree: the Files view's split opens it on the side it is
+ * dropped on.
+ */
+export const WORKSPACE_FILE_DRAG_TYPE = "application/x-roamgate-file";
+
+export function setWorkspaceFileDragData(
+  data: Pick<DataTransfer, "setData">,
+  path: string,
+) {
+  data.setData(WORKSPACE_FILE_DRAG_TYPE, path);
+}
+
+export function isWorkspaceFileDrag(data: Pick<DataTransfer, "types">) {
+  return Array.from(data.types).includes(WORKSPACE_FILE_DRAG_TYPE);
+}
+
+export function workspaceFileFromDrag(data: Pick<DataTransfer, "getData">) {
+  return data.getData(WORKSPACE_FILE_DRAG_TYPE);
+}

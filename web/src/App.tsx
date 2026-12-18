@@ -63,7 +63,7 @@ import {
 import { handleUsageShortcut } from "./usageViewOpen";
 import { UsageChip } from "./components/UsageChip";
 import {
-  BOARD_INSPECTOR_EVENT,
+  listenForBoardRequests,
   type BoardInspectorRequest,
   handleMrReviewsShortcut,
   onMrFileOpen,
@@ -77,6 +77,8 @@ import {
 import {
   handleWorkShortcut,
   openWork,
+  WORK_FOLLOW_EVENT,
+  type WorkFollow,
   WORKSPACES_OPEN_EVENT,
   watchWorkHash,
 } from "./workOpen";
@@ -282,7 +284,7 @@ import { CreateWorkspaceDialog } from "./components/CreateWorkspaceDialog";
 import { inspectorWasShown, rememberInspectorShown } from "./inspectorShown";
 import { AGENT_LIST_SCOPE_STORAGE_KEY } from "./workspaceAgentLayout";
 import { isIosDevice } from "./downloadFile";
-import { lazyWithReload } from "./lazyWithReload";
+import { lazyWithReload, preloadableLazy } from "./lazyWithReload";
 import {
   LEGACY_MOBILE_TERMINAL_SHORTCUTS_STORAGE_KEY,
   MOBILE_TERMINAL_SHORTCUTS_STORAGE_KEY,
@@ -472,11 +474,24 @@ const ShortcutCheatSheet = lazyWithReload("shortcut-cheatsheet", () =>
   })),
 );
 
-const WorkspaceInspectorHost = lazyWithReload("workspace-inspector", () =>
+const WorkspaceInspectorHost = preloadableLazy("workspace-inspector", () =>
   import("./components/WorkspaceInspectorHost").then((module) => ({
     default: module.WorkspaceInspectorHost,
   })),
 );
+
+/**
+ * The inspector and its board loaded ahead, while the page starts (a
+ * notification's item): the board shows once the workspaces are read,
+ * without waiting for its code then.
+ */
+let inspectorBoardLoading: Promise<void> | null = null;
+function preloadInspectorBoard() {
+  inspectorBoardLoading ??= WorkspaceInspectorHost.preload()
+    .then(() => import("./components/WorkspaceInspectorHost"))
+    .then((module) => module.preloadInspectorBoard())
+    .catch(() => {});
+}
 
 /** The review toggle's request: where Changes goes, or `close` to leave. */
 type ReviewToggleGoTo = Pick<
@@ -689,6 +704,8 @@ type OpenInspectorOptions = {
   line?: number;
   /** At that line as rendered, not in its source (Show rendered). */
   rendered?: boolean;
+  /** Opened from a review of another version than the working tree's. */
+  lspVersionNote?: string;
   initialDirectory?: string;
   originPaneId?: string;
   focusInspector?: boolean;
@@ -1937,10 +1954,14 @@ export default function App() {
    * workspaces with their boards, and a pick opens one's Work tab.
    */
   const [paneJumpWork, setPaneJumpWork] = useState(false);
-  /** The workspace a Work board pick goes to: its Work tab, once there. */
+  /**
+   * The workspace a Work board pick goes to: its Work tab, once there (on
+   * `project` when a project was picked, its coordinator's workspace).
+   */
   const workJumpRef = useRef<{
     connectionId: string;
     workspaceId: string;
+    project?: string;
   } | null>(null);
   // Pane search also lists agents on the other ready servers.
   const searchServerPanes = useAllServerAgentSessions(
@@ -2813,6 +2834,7 @@ export default function App() {
       fragment?: string,
       line?: number,
       rendered?: boolean,
+      lspVersionNote?: string,
     ) => {
       const requestId = fileQuickOpenRequestRef.current + 1;
       fileQuickOpenRequestRef.current = requestId;
@@ -2823,6 +2845,7 @@ export default function App() {
         fragment,
         line,
         ...(rendered ? { rendered } : {}),
+        ...(lspVersionNote ? { lspVersionNote } : {}),
         preview: null,
         loading: !site,
         error: null,
@@ -2844,6 +2867,7 @@ export default function App() {
             fragment,
             line,
             ...(rendered ? { rendered } : {}),
+            ...(lspVersionNote ? { lspVersionNote } : {}),
             preview,
             loading: false,
             error: null,
@@ -2861,6 +2885,7 @@ export default function App() {
             fragment,
             line,
             ...(rendered ? { rendered } : {}),
+            ...(lspVersionNote ? { lspVersionNote } : {}),
             preview: null,
             loading: false,
             error: error instanceof Error ? error.message : String(error),
@@ -2984,6 +3009,7 @@ export default function App() {
         options.fragment,
         options.line,
         options.rendered,
+        options.lspVersionNote,
       );
     },
     [
@@ -4122,6 +4148,19 @@ export default function App() {
           if (choice.kind === "home") {
             const from = inspectorStateRef.current;
             if (from) goBack(from, shown);
+            if (choice.gone) {
+              // Its folder gone: the toggle finds the workspace's own
+              // review next time, not this one again.
+              unpinChangesReview(choice.sessionId);
+              const { forgetLastReview } = await import("./reviewOpen");
+              forgetLastReview(choice.sessionId);
+              store.notify({
+                kind: "info",
+                message: choice.reason,
+                autoDismissMs: 6000,
+              });
+              return;
+            }
             store.notify({
               kind: "info",
               message: choice.reason,
@@ -4234,6 +4273,7 @@ export default function App() {
       reviewState.summaries,
       setInspectorExpanded,
       showReviewHome,
+      unpinChangesReview,
     ],
   );
   toggleReviewInChangesRef.current = toggleReviewInChanges;
@@ -4380,6 +4420,7 @@ export default function App() {
         rendered?: boolean;
         root?: string;
         newTab?: boolean;
+        lspVersionNote?: string;
       },
     ) => {
       const workspace = store
@@ -4411,12 +4452,13 @@ export default function App() {
         kept === undefined ? shown : pinResourceFileTab(shown, kept),
       );
       // At the review's line, rendered, as the review's Open.
-      if (at.line !== undefined || at.rendered)
+      if (at.line !== undefined || at.rendered || at.lspVersionNote)
         openInspector("files", workspaceId, {
           entry: inspectorFileEntry(path),
           path,
           ...(at.line !== undefined ? { line: at.line } : {}),
           ...(at.rendered ? { rendered: true } : {}),
+          ...(at.lspVersionNote ? { lspVersionNote: at.lspVersionNote } : {}),
           focusInspector: true,
         });
       else openFileExplorerFile(workspaceId, inspectorFileEntry(path));
@@ -4431,6 +4473,7 @@ export default function App() {
         rendered?: boolean;
         root?: string;
         newTab?: boolean;
+        lspVersionNote?: string;
       },
     ) => {
       const current = inspectorStateRef.current;
@@ -4721,15 +4764,27 @@ export default function App() {
       const detail = (event as CustomEvent<ActivityInspectorRequest>).detail;
       if (detail) showTab("activity", detail.toggle, detail);
     };
-    const handleBoardRequest = (event: Event) => {
-      const detail = (event as CustomEvent<BoardInspectorRequest>).detail;
-      if (detail && connectionClient.isCurrent())
-        showTab(detail.view, detail.toggle);
-    };
-    window.addEventListener(BOARD_INSPECTOR_EVENT, handleBoardRequest);
+    // Asked for while the page starts (a notification's link): kept until
+    // the workspaces are read, the board's code loaded meanwhile.
+    const stopListeningForBoardRequests = listenForBoardRequests({
+      // A page with a focused workspace answers at once, as before; one
+      // still starting waits until its workspaces are read.
+      ready: () => {
+        if (!connectionClient.isCurrent()) return false;
+        const snapshot = store.get();
+        return (
+          snapshot.workspaces.some((each) => each.focused) ||
+          (snapshot.status === "connected" && snapshot.lastRefresh > 0)
+        );
+      },
+      answer: (detail: BoardInspectorRequest) =>
+        showTab(detail.view, detail.toggle),
+      changes: (look) => store.subscribe(look),
+      waiting: preloadInspectorBoard,
+    });
     window.addEventListener(ACTIVITY_INSPECTOR_EVENT, handleActivityRequest);
     return () => {
-      window.removeEventListener(BOARD_INSPECTOR_EVENT, handleBoardRequest);
+      stopListeningForBoardRequests();
       window.removeEventListener(
         ACTIVITY_INSPECTOR_EVENT,
         handleActivityRequest,
@@ -4953,8 +5008,19 @@ export default function App() {
     )
       return;
     workJumpRef.current = null;
-    openWork();
+    openWork(wanted.project ? { project: wanted.project } : undefined);
   }, [s.activeConnectionId, activeWorkspaceId]);
+  // A project picked on the Work board: its coordinator's workspace, being
+  // shown, keeps the Work tab on that project.
+  useEffect(() => {
+    const follow = (event: Event) => {
+      const detail = (event as CustomEvent<WorkFollow>).detail;
+      if (detail?.connectionId && detail.workspaceId && detail.project)
+        workJumpRef.current = { ...detail };
+    };
+    window.addEventListener(WORK_FOLLOW_EVENT, follow);
+    return () => window.removeEventListener(WORK_FOLLOW_EVENT, follow);
+  }, []);
   // The phone's workspace list searches the way the switcher does.
   const [workspaceSearch, setWorkspaceSearch] = useState("");
   // It opens on the recent list, the switcher's, or on the whole tree when
@@ -5304,6 +5370,15 @@ export default function App() {
     const switched = inspectorFollowedRef.current !== followed;
     inspectorFollowedRef.current = followed;
     const current = inspectorStateRef.current;
+    // Shown for a project picked on the Work board: its Work tab is asked
+    // for once there, whatever this workspace had shown.
+    const jump = workJumpRef.current;
+    if (
+      jump?.project &&
+      jump.connectionId === connectionClient.connectionId &&
+      jump.workspaceId === focusedWorkspace.workspace_id
+    )
+      return;
     if (current?.open) {
       const routedWorkspace = resolveWorkspaceForScope(
         current.scope,

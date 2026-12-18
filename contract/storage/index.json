@@ -61,6 +61,13 @@
       "description": "conversation mode's work sessions, kept across agent switches: <id>.json (the session, its agents' native sessions and the switch in progress, version 1) and <id>.events.jsonl (its numbered events, appended); its checkpoint keeps the subagents a switch handed over (`subagents`) and its events the ones the incoming agent relaunched (`subagent_relaunched`); a work session no lease names is deleted at start",
       "status": "inventoried"
     },
+    "data:conversation-reactions": {
+      "kind": "data",
+      "used_in": ["crates/roamgate-conversation/src/reactions.rs"],
+      "format": "dir",
+      "description": "the user's reactions to conversation messages, one <session>.json per agent session (version 1): each reaction's entry_id, emoji, role (whose message), preview (its first words), at and delivered (told to the agent with a message already); a session's file is deleted with its last reaction",
+      "status": "inventoried"
+    },
     "data:history": {
       "kind": "data",
       "used_in": [

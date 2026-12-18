@@ -17,6 +17,7 @@ import {
 } from "react";
 import {
   Bot,
+  BotMessageSquare,
   ChevronDown,
   ChevronRight,
   CircleAlert,
@@ -67,6 +68,11 @@ import {
 import { TREE_DEPTH_INDENT } from "./treeIndent";
 import { connectionDotColor } from "../workspaceTreeBadges";
 import { openMrDeclare } from "../mrReviewsOpen";
+import {
+  COORDINATOR_STATE_LABEL,
+  type CoordinatorState,
+  type ResolvedCoordinator,
+} from "../folderCoordinator";
 import "./WorkspaceTreeArrange.css";
 
 export type { TreeDragItem } from "../workspaceTreeDrop";
@@ -119,6 +125,17 @@ export type ArrangeContextValue = {
   connectionLabel: (connectionId: string) => string;
   /** Whether rows of a connection carry its coloured dot. */
   showsHostDot: (connectionId: string) => boolean;
+  /** The group's coordinator, when it has one. */
+  coordinator: (nodeId: string) => GroupCoordinatorView | null;
+  /** Shows the group's coordinator's workspace and agent. */
+  openCoordinator: (nodeId: string) => void;
+};
+
+/** A group's coordinator as its row shows it. */
+export type GroupCoordinatorView = {
+  resolved: ResolvedCoordinator;
+  state: CoordinatorState;
+  label: string;
 };
 
 export const ArrangeContext = createContext<ArrangeContextValue | null>(null);
@@ -282,6 +299,39 @@ function rowKeyDown(
 }
 
 /** A label group: a parent with no workspace behind it. */
+/** The group's coordinator on its row: its state, and a way to it. */
+function CoordinatorButton({
+  view,
+  onOpen,
+}: {
+  view: GroupCoordinatorView;
+  onOpen: () => void;
+}) {
+  const live = view.resolved.state === "live";
+  const said = `Coordinator ${view.label}: ${COORDINATOR_STATE_LABEL[view.state]}`;
+  return (
+    <button
+      type="button"
+      className={`workspace-tree-coordinator is-${view.state}`}
+      title={live ? `${said}. Open it` : said}
+      aria-label={live ? `Open coordinator ${view.label}` : said}
+      data-coordinator-state={view.state}
+      disabled={!live}
+      tabIndex={-1}
+      onPointerDown={(event) => event.stopPropagation()}
+      onClick={(event) => {
+        event.stopPropagation();
+        onOpen();
+      }}
+    >
+      <BotMessageSquare size={13} aria-hidden="true" />
+      {view.state === "working" ? (
+        <span className="workspace-tree-coordinator-dot" aria-hidden="true" />
+      ) : null}
+    </button>
+  );
+}
+
 export function GroupRow({
   node,
   depth,
@@ -313,6 +363,12 @@ export function GroupRow({
     ancestors,
   };
   const drag = arrange.dragHandlers(slot, hasChildren && !collapsed);
+  const coordinator = arrange.coordinator(node.id);
+  const coordinatorLive = coordinator?.resolved.state === "live";
+  const activate = () => {
+    if (coordinatorLive) arrange.openCoordinator(node.id);
+    else if (hasChildren) setCollapsed(!collapsed);
+  };
   return (
     <>
       <div
@@ -338,7 +394,7 @@ export function GroupRow({
             event.preventDefault();
             return;
           }
-          if (hasChildren) setCollapsed(!collapsed);
+          activate();
         }}
         onContextMenu={(event) => {
           event.preventDefault();
@@ -349,7 +405,7 @@ export function GroupRow({
             expandable: hasChildren,
             collapsed,
             setCollapsed,
-            activate: () => hasChildren && setCollapsed(!collapsed),
+            activate,
             openMenu,
           })
         }
@@ -380,6 +436,12 @@ export function GroupRow({
           {node.label}
         </strong>
         <TreeSummaryBadge summary={arrange.nodeSummary(node.id)} />
+        {coordinator ? (
+          <CoordinatorButton
+            view={coordinator}
+            onOpen={() => arrange.openCoordinator(node.id)}
+          />
+        ) : null}
       </div>
       {!collapsed
         ? arrange.renderNodeChildren(
@@ -703,11 +765,23 @@ export function ArrangeNodeMenu({
   onClose,
   onMoveInto,
   onNewGroup,
+  onAddCoordinator,
+  onRemoveCoordinator,
 }: {
   state: NodeMenuState | null;
   onClose: () => void;
   onMoveInto: (target: WorkspaceTreeTarget, label: string) => void;
   onNewGroup: (parent: WorkspaceTreeTarget | null) => void;
+  /** Asks for the group's coordinator. */
+  onAddCoordinator?: (node: WorkspaceTreeGroupNode) => void;
+  /**
+   * Asks whether the coordinator's workspace goes with it: when it is
+   * removed, or its group deleted (`deleting`).
+   */
+  onRemoveCoordinator?: (
+    node: WorkspaceTreeGroupNode,
+    deleting: boolean,
+  ) => void;
 }) {
   const arrange = useArrange();
   const marks = useUpstreamMarks();
@@ -771,6 +845,26 @@ export function ArrangeNodeMenu({
         action: () => onNewGroup({ node: node.id }),
       },
     );
+    const coordinator = arrange?.coordinator(node.id);
+    if (!coordinator && onAddCoordinator)
+      items.push({
+        label: "Add a coordinator…",
+        title:
+          "An agent in a workspace of its own that coordinates this group's workspaces",
+        action: () => onAddCoordinator(node),
+      });
+    if (coordinator) {
+      if (coordinator.resolved.state === "live")
+        items.push({
+          label: "Open coordinator",
+          action: () => arrange?.openCoordinator(node.id),
+        });
+      if (onRemoveCoordinator)
+        items.push({
+          label: "Remove coordinator…",
+          action: () => onRemoveCoordinator(node, false),
+        });
+    }
     // Reviews lists the branches of its workspaces until their request
     // opens; a group inside a marked one is headed upstream with it.
     const headed = arrange ? headedGroupOf(arrange.tree, marks, node.id) : null;
@@ -827,10 +921,12 @@ export function ArrangeNodeMenu({
   }
   if (node.kind === "group")
     items.push({
-      label: "Delete group",
+      label: node.coordinator ? "Delete group…" : "Delete group",
       danger: true,
       action: () =>
-        void applyWorkspaceTreeOps([{ op: "delete_group", node: node.id }]),
+        node.coordinator && onRemoveCoordinator
+          ? onRemoveCoordinator(node, true)
+          : void applyWorkspaceTreeOps([{ op: "delete_group", node: node.id }]),
     });
   else
     items.push({

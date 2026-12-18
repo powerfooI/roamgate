@@ -146,8 +146,8 @@ import {
   type ComposerDelivery,
   ReviewDiffComposer,
   saveOpenComposer,
-  suggestionBlock,
 } from "./ReviewDiffComposer";
+import { suggestionBlock } from "../reviewSuggestion";
 import {
   markThreadLines,
   cursorThreadPlace,
@@ -253,7 +253,31 @@ export { highlightedPatch } from "./DiffSurface";
 type DiffViewMode = "split" | "unified";
 
 /** Where Files opens a file: at a line, rendered (Markdown, a page). */
-export type OpenFileAt = { line?: number; rendered?: boolean };
+export type OpenFileAt = {
+  line?: number;
+  rendered?: boolean;
+  /**
+   * The review shows another version than the working tree's: Files'
+   * language server says its answers are the working tree's.
+   */
+  lspVersionNote?: string;
+};
+
+/** What a diff of `kind` shows, when it is not the working tree's file. */
+export function reviewedVersionNote(
+  kind: GitDiffEntry["kind"],
+): string | undefined {
+  switch (kind) {
+    case "staged":
+      return "the review shows the staged version";
+    case "branch":
+      return "the review shows the branch's committed version";
+    case "last-step":
+      return "the review shows the last step's version";
+    default:
+      return undefined;
+  }
+}
 
 /** The files the Files preview renders: the review's Rendered. */
 const RENDERED_FILE = /\.(md|markdown|mdx|html?|svg)$/i;
@@ -646,19 +670,13 @@ const DiffDrawingContext = createContext<DiffDrawing | null>(null);
 
 /**
  * A thread of the scope's review written elsewhere than in Changes (an
- * agent, say): on a line of a file, not on a message, a chat, a
- * rendered page or a terminal.
+ * agent, say): on a file, on a line of it or not, or on a rendered
+ * file's words (drawn on the file's change, or with the Other files);
+ * not on a message, a chat or a terminal.
  */
-function scopeLineThread(thread: ReviewThread): boolean {
+function scopeFileThread(thread: ReviewThread): boolean {
   const { anchor } = thread;
-  return (
-    !!anchor.path &&
-    anchor.line !== undefined &&
-    !anchor.message &&
-    !anchor.chat &&
-    !anchor.render &&
-    !anchor.terminal
-  );
+  return !!anchor.path && !anchor.message && !anchor.chat && !anchor.terminal;
 }
 
 /**
@@ -1017,21 +1035,20 @@ const DiffFileSection = memo(function DiffFileSection({
         8) *
         20,
     );
+  // The height drawn, kept for the placeholder: as the observer gives it,
+  // never read from the layout (a view of many files mounted or unmounted
+  // at once would lay the page out again for each).
   useLayoutEffect(() => {
     const body = bodyRef.current;
     if (!body || !section.file || section.collapsed) return;
-    const measure = () => {
-      if (!body.isConnected) return;
-      const height = body.getBoundingClientRect().height;
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[entries.length - 1];
+      const height =
+        entry?.borderBoxSize?.[0]?.blockSize ?? entry?.contentRect.height ?? 0;
       if (height > 0) measuredHeightRef.current = height;
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
+    });
     observer.observe(body);
-    return () => {
-      measure();
-      observer.disconnect();
-    };
+    return () => observer.disconnect();
   }, [nearby, section.collapsed, section.file]);
   const pointerPositionRef = useRef({ x: 0, y: 0 });
   const selectLines = useMemo(
@@ -1668,7 +1685,7 @@ function DiffContentViewInner({
         ? thread.anchor.feedback !== undefined
         : // A comment written in another workspace's views too.
           thread.anchor.feedback !== undefined ||
-          scopeLineThread(thread) ||
+          scopeFileThread(thread) ||
           scopeGeneralThread(thread);
     return [
       ...(own?.threads ?? []).filter(
@@ -1677,7 +1694,7 @@ function DiffContentViewInner({
           (thread.held !== undefined
             ? thread.anchor.feedback !== undefined
             : thread.anchor.feedback === undefined &&
-              (scopeLineThread(thread) ||
+              (scopeFileThread(thread) ||
                 // On the whole review too: a merge request's, an agent's.
                 scopeGeneralThread(thread))),
       ),
@@ -2014,8 +2031,6 @@ function DiffContentViewInner({
     null,
   );
   const [overallOpen, setOverallOpen] = useState(false);
-  /** `:review` alone: the agent review's focus, asked first (Start). */
-  const [focusBar, setFocusBar] = useState<string | null>(null);
   const changesAgent = useChangesAgent(
     connectionClient.connectionId,
     reviewEditor
@@ -2084,11 +2099,6 @@ function DiffContentViewInner({
   );
   /** What the agent group said, on the review's line when it has no bar. */
   const agentSaid = changesAgent.agentName ? "" : changesAgent.status;
-  const startAgentReview = (focus: string) => {
-    setFocusBar(null);
-    changesAgent.review(focus);
-    sectionRef.current?.focus({ preventScroll: true });
-  };
   const workingAgentName = ownSnapshot
     ? reviewAgent(ownSnapshot, agentPanes).agentName
     : "Agent";
@@ -2778,9 +2788,11 @@ function DiffContentViewInner({
         : null;
       const line =
         where?.path === target.path ? (where.new ?? where.old) : null;
+      const lspVersionNote = reviewedVersionNote(target.kind);
       openFileRef.current?.(target, {
         ...at,
         ...(line !== null && line !== undefined ? { line } : {}),
+        ...(lspVersionNote ? { lspVersionNote } : {}),
       });
     },
     [],
@@ -6081,10 +6093,8 @@ function DiffContentViewInner({
             `Comments are not going to ${changesAgent.agentName ?? "Agent"}.`,
           );
       },
-      review: (focus) => {
-        if (focus) changesAgent.review(focus);
-        else setFocusBar("");
-      },
+      // `:review` asks at once; the words after it are the instructions.
+      review: (instructions) => void changesAgent.review(instructions),
       open: () => openMergeRequest(ownSnapshot),
       switchMode: () => forgeMode.switchMode(),
       reviews: () => onShowReviews?.(),
@@ -6381,42 +6391,6 @@ function DiffContentViewInner({
           ) : null}
           {agentSaid || statusLine}
         </span>
-      ) : null}
-      {reviewEditor && focusBar !== null ? (
-        <div className="diff-review-focusbar" data-overflow-keep="">
-          <span className="note">
-            {changesAgent.agentName ?? "Agent"} review, focus (optional):
-          </span>
-          <input
-            // The focus bar takes the keys as soon as it opens.
-            // biome-ignore lint/a11y/noAutofocus: see above
-            autoFocus
-            aria-label="Review focus"
-            value={focusBar}
-            placeholder="locking, API, error paths... (Enter starts, Esc cancels)"
-            onChange={(event) => setFocusBar(event.target.value)}
-            onFocus={(event) => event.target.select()}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-                event.stopPropagation();
-                startAgentReview(focusBar);
-              } else if (event.key === "Escape") {
-                event.preventDefault();
-                event.stopPropagation();
-                setFocusBar(null);
-                sectionRef.current?.focus({ preventScroll: true });
-              }
-            }}
-          />
-          <button
-            type="button"
-            className="btn primary rv-sm"
-            onClick={() => startAgentReview(focusBar)}
-          >
-            Start
-          </button>
-        </div>
       ) : null}
       <div className="diff-content-actions">
         {/* The review has { } and n N for these, `/` to find; a phone's
@@ -6792,6 +6766,19 @@ function DiffContentViewInner({
             reviewEditor ? conversationOrder(panelThreads) : listedThreads
           }
           {...(reviewEditor ? { whereNote: panelWhereNote } : {})}
+          onHover={(thread) => {
+            // The thread pointed at in the list, shown where it is in the
+            // diff when it is drawn there.
+            const root = sectionRef.current;
+            for (const each of root?.querySelectorAll(".is-panel-hover") ?? [])
+              each.classList.remove("is-panel-hover");
+            if (!thread) return;
+            root
+              ?.querySelector(
+                `.chat-thread[data-thread-id="${CSS.escape(thread.id)}"]`,
+              )
+              ?.classList.add("is-panel-hover");
+          }}
           api={diffThreads?.api ?? threadWrites(connectionClient.connectionId)}
           onGo={
             reviewEditor

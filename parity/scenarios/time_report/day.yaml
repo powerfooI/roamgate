@@ -34,6 +34,8 @@ steps:
   - fake_calls:
       program: time-report-provider
       calls:
+        # No stored day (the provider has no such operation here).
+        - { argv: [stored, "2026-01-01"] }
         - { argv: [day, "2026-01-01"], stdin: '{{re:"date":"2026-01-01"}}' }
         - { argv: [refresh, "2026-01-01"], stdin: '{{re:"idle_seconds":300}}' }
   - fake_calls:

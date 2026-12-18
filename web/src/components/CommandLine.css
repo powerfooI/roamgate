@@ -3,6 +3,8 @@
  * Files preview's: in the review's colours where they are set, else the app's.
  */
 .review-cmdline {
+  position: relative;
+  container: cmdline / inline-size;
   display: flex;
   align-items: center;
   gap: 2px;
@@ -32,31 +34,88 @@
   font: inherit;
 }
 
+/*
+ * The commands for what is typed, over the prompt: every one on a bare `:`,
+ * name and argument, then what it does; the one Tab / arrows are on marked.
+ */
 .review-wild {
-  display: flex;
-  gap: 10px;
-  margin-left: 12px;
-  overflow: hidden;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  z-index: 20;
+  display: grid;
+  grid-template-columns: max-content max-content minmax(0, 1fr);
+  align-content: start;
+  max-height: min(320px, 45vh);
+  margin: 0;
+  padding: 4px 0;
+  overflow: auto;
+  list-style: none;
+  border-top: 1px solid var(--rv-border, var(--shell-border));
+  background: var(--rv-surface, var(--viewer-panel-bg, var(--panel)));
+  box-shadow: 0 -8px 24px rgb(0 0 0 / 0.25);
   font-size: 12px;
-  white-space: nowrap;
 }
 
 .wild-item {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  gap: 16px;
+  padding: 2px 14px;
+  cursor: pointer;
+  color: var(--rv-text, var(--text));
+}
+
+.wild-item:hover {
+  background: color-mix(
+    in srgb,
+    var(--rv-accent, var(--accent)) 12%,
+    transparent
+  );
+}
+
+.wild-name,
+.wild-usage {
+  white-space: nowrap;
+}
+
+.wild-item .wild-usage {
+  margin-left: -10px;
   color: var(--rv-faint, color-mix(in srgb, var(--muted) 70%, var(--bg)));
 }
 
 .wild-item .note {
-  display: none;
+  color: var(--rv-muted, var(--muted));
 }
 
 .wild-item.on {
-  padding: 0 4px;
-  border-radius: 3px;
   background: var(--rv-accent, var(--accent));
   color: var(--rv-bg, var(--shell-bg));
 }
 
-.wild-item.on .note {
-  display: inline;
+.wild-item.on :is(.note, .wild-usage) {
   color: inherit;
+}
+
+/* A phone or a narrow inspector: the description under the name, full width. */
+@container cmdline (max-width: 520px) {
+  .review-wild {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .wild-item {
+    display: block;
+    padding: 4px 12px;
+  }
+
+  .wild-item .wild-usage {
+    margin-left: 6px;
+  }
+
+  .wild-item .note {
+    display: block;
+    padding-left: 12px;
+  }
 }

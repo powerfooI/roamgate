@@ -19,6 +19,7 @@ pub mod ignore;
 pub mod patch;
 pub mod preview;
 pub mod review;
+pub mod review_fetch;
 pub mod review_files;
 pub mod review_patch;
 pub mod shell;

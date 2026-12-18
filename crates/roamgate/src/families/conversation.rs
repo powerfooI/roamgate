@@ -1058,6 +1058,9 @@ async fn build_connection(
     options.continuity_dir = Some(roamgate_conversation::continuity::default_continuity_dir(
         &data,
     ));
+    options.reactions_dir = Some(roamgate_conversation::reactions::default_reactions_dir(
+        &data,
+    ));
     options.suspended_file = lease_file
         .parent()
         .map(|dir| dir.join("conversation-suspended.json"));

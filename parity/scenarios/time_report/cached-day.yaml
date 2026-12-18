@@ -1,0 +1,66 @@
+name: day answers at once with the day as last shown and checks it behind, computing it again only when its input changed
+family: time_report
+server:
+  herdr:
+    workspaces: [{ workspace_id: w1, label: work, focused: true }]
+    panes: [{ pane_id: p1, workspace_id: w1, cwd: /work, focused: true }]
+  files:
+    .config/roamgate/settings.json:
+      {
+        json:
+          {
+            activity: { enabled: true },
+            time_report: { command: [time-report-provider] },
+          },
+      }
+  fakes:
+    time-report-provider:
+      rules:
+        - {
+            args_match: "^stored ",
+            stdout_json: { date: "2026-01-01", blocks: [], from: stored },
+          }
+        - {
+            args_match: "^(day|refresh) ",
+            stdin_match: "(?s)",
+            stdout_json: { date: "2026-01-01", blocks: [], from: provider },
+          }
+        - { args_match: "^block-accept ", stdout_json: { id: b1 } }
+steps:
+  - login: {}
+  - connect: {}
+  - advance: 600000
+  # Nothing shown yet: the provider's stored day at once, checked behind.
+  - call: bridge.time_report
+    params: { op: day, date: "2026-01-01" }
+    reply:
+      {
+        ok: true,
+        value: { date: "2026-01-01", blocks: [], from: stored, checking: true },
+      }
+  # The check asks the provider once (the stored day's input is unknown).
+  - call: bridge.time_report
+    params: { op: day, date: "2026-01-01" }
+    until: { ok: true, value: { from: provider } }
+    within_ms: 5000
+  - call: bridge.time_report
+    params: { op: day, date: "2026-01-01" }
+    until: { ok: true, value: { from: provider, checking: "{{absent}}" } }
+    within_ms: 5000
+  # The same input: the copy, never the provider again.
+  - fake_calls:
+      program: time-report-provider
+      calls:
+        - { argv: [stored, "2026-01-01"] }
+        - { argv: [day, "2026-01-01"], stdin: '{{re:"date":"2026-01-01"}}' }
+  # A change forgets the copy: the stored day again, then its check.
+  - call: bridge.time_report
+    params: { op: block-accept, date: "2026-01-01", block: b1 }
+    reply: { ok: true, value: { id: b1 } }
+  - call: bridge.time_report
+    params: { op: day, date: "2026-01-01" }
+    reply:
+      {
+        ok: true,
+        value: { date: "2026-01-01", blocks: [], from: stored, checking: true },
+      }

@@ -1,0 +1,162 @@
+name: an SSH checkout listed for its host runs its language server there, any other starts nothing
+family: lsp
+description: >
+  On an SSH profile's workspaces, with a fake rust-analyzer on the host
+  (a small language server speaking JSON-RPC over stdio):
+  ROAMGATE_LSP_TRUSTED_SSH_CHECKOUTS lists the host's checkout through a
+  link, resolved on the host to the checkout itself, so lsp.status starts
+  the server over SSH and lsp.definition and lsp.hover relay its answers.
+  A checkout whose parent and inner directory are listed, and one listed
+  for another host and as a local checkout, do not count: those
+  workspaces answer unavailable and start nothing.
+# Its SSH host is this machine playing a POSIX host (the fake ssh runs its
+# commands here, its paths are the run's), which Windows is not; the fake
+# rust-analyzer is a Python script, which Windows does not start either.
+platforms: [linux, macos]
+server:
+  herdr: false
+  herdrs:
+    remote:
+      workspaces:
+        - { workspace_id: w1, label: repo }
+        - { workspace_id: w2, label: inner }
+        - { workspace_id: w3, label: other }
+      panes:
+        - { pane_id: p1, workspace_id: w1, cwd: "${ROOT}/repo", focused: true }
+        - { pane_id: p2, workspace_id: w2, cwd: "${ROOT}/parent/inner" }
+        - { pane_id: p3, workspace_id: w3, cwd: "${ROOT}/other" }
+  env:
+    # The host's programs: the fakes, then the fake rust-analyzer before
+    # any real one (the probe searches PATH first).
+    PATH: "${BIN}:${ROOT}/remote-home/.local/bin:/usr/local/bin:/usr/bin:/bin"
+    ROAMGATE_CONNECTIONS_PATH: ${ROOT}/connections.json
+    ROAMGATE_ALLOW_SSH: "1"
+    ROAMGATE_LSP_TRUSTED_CHECKOUTS: "${ROOT}/other"
+    ROAMGATE_LSP_TRUSTED_SSH_CHECKOUTS: "lsp-test.example:${ROOT}/link;lsp-test.example:${ROOT}/parent;lsp-test.example:${ROOT}/parent/inner/src;elsewhere.example:${ROOT}/other"
+  files:
+    ${ROOT}/connections.json:
+      mode: "0600"
+      json:
+        version: 2
+        default_connection_id: remote
+        profiles:
+          - id: remote
+            label: REMOTE
+            type: ssh
+            ssh_destination: lsp-test.example
+            remote_control_socket_path: ${HERDR_remote_CONTROL}
+            remote_client_socket_path: ${HERDR_remote_CLIENT}
+            auto_connect: true
+steps:
+  - sh: |
+      for d in repo parent/inner other; do
+        mkdir -p "$d/src" &&
+        printf '[package]\nname = "demo"\n' > "$d/Cargo.toml" &&
+        printf 'pub fn hello() {\n    println!("hi");\n}\n' > "$d/src/lib.rs" &&
+        printf 'fn main() {\n    demo::hello();\n}\n' > "$d/src/main.rs" || exit 1
+      done
+      ln -s repo link
+      # The server is on the host's PATH, under its home's ~/.local/bin.
+      mkdir -p remote-home/.local/bin &&
+      cat > remote-home/.local/bin/rust-analyzer <<'PY' && chmod +x remote-home/.local/bin/rust-analyzer
+      #!/usr/bin/env python3
+      import json, sys
+      root = ""
+      def read():
+          length = 0
+          while True:
+              line = sys.stdin.buffer.readline()
+              if not line:
+                  sys.exit(0)
+              line = line.strip()
+              if not line:
+                  break
+              name, _, value = line.partition(b":")
+              if name.lower() == b"content-length":
+                  length = int(value)
+          return json.loads(sys.stdin.buffer.read(length))
+      def send(message):
+          body = json.dumps(message).encode()
+          sys.stdout.buffer.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
+          sys.stdout.buffer.flush()
+      while True:
+          message = read()
+          method, params = message.get("method"), message.get("params") or {}
+          if "id" not in message:
+              if method == "exit":
+                  sys.exit(0)
+              continue
+          result = None
+          if method == "initialize":
+              root = params.get("rootUri") or params["workspaceFolders"][0]["uri"]
+              result = {"capabilities": {"definitionProvider": True, "hoverProvider": True, "textDocumentSync": 1}, "serverInfo": {"name": "fake"}}
+          elif method == "textDocument/definition":
+              result = [{"uri": root + "/src/lib.rs", "range": {"start": {"line": 0, "character": 7}, "end": {"line": 0, "character": 12}}}]
+          elif method == "textDocument/hover":
+              result = {"contents": {"kind": "markdown", "value": "over SSH"}}
+          send({"jsonrpc": "2.0", "id": message["id"], "result": result})
+      PY
+  - login: {}
+  - connect: {}
+  - call: connections.connect
+    id: up
+    no_wait: true
+    params:
+      id: remote
+  - await: up
+    advance_every: 50
+    reply:
+      state: ready
+      type: ssh
+  # Listed through the link: resolved on the host, it is this checkout.
+  - call: lsp.status
+    params: { workspace_id: w1, path: src/main.rs, start: true }
+    reply: { server: rust-analyzer, root: "", via: direct }
+    connection_id: remote
+  - call: lsp.definition
+    params: { workspace_id: w1, path: src/main.rs, line: 1, character: 12 }
+    reply:
+      locations:
+        - {
+            path: src/lib.rs,
+            line: 0,
+            character: 7,
+            end_line: 0,
+            end_character: 12,
+            inside: true,
+          }
+    connection_id: remote
+  - call: lsp.hover
+    params: { workspace_id: w1, path: src/main.rs, line: 1, character: 12 }
+    reply:
+      hover: { kind: markdown, value: "over SSH" }
+    connection_id: remote
+  - call: lsp.definition
+    params:
+      { workspace_id: w1, path: ../other/src/lib.rs, line: 0, character: 0 }
+    error: "{{any}}"
+    connection_id: remote
+  # The server runs on the host, through SSH, in the checkout.
+  - fake_calls:
+      program: ssh
+      argv_match: "-- lsp-test\\.example cd \\S*/repo\\S* && exec "
+      count: 1
+  # Its parent and a directory inside it are listed, not the checkout.
+  - call: lsp.status
+    params: { workspace_id: w2, path: src/lib.rs, start: true }
+    reply: { state: unavailable, reason: "{{contains:not enabled}}" }
+    connection_id: remote
+  # Listed for another host and as a local checkout only.
+  - call: lsp.status
+    params: { workspace_id: w3, path: src/lib.rs, start: true }
+    reply: { state: unavailable, reason: "{{contains:not enabled}}" }
+    connection_id: remote
+  - call: lsp.definition
+    params: { workspace_id: w3, path: src/lib.rs, line: 0, character: 8 }
+    error: { message: "{{contains:not enabled}}" }
+    connection_id: remote
+  # Still the one server: the refused checkouts started none.
+  - fake_calls:
+      program: ssh
+      argv_match: "-- lsp-test\\.example cd .* && exec "
+      count: 1

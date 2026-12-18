@@ -55,6 +55,9 @@ if (
             input,
             sets().find((set) => set.line)?.line,
           ),
+        has: () => false,
+        prompt: () => {},
+        help: () => {},
       },
     };
   };

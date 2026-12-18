@@ -43,6 +43,9 @@
             "type": "null"
           }
         ]
+      },
+      "reason": {
+        "enum": ["address", "offline", "gone"]
       }
     },
     "additionalProperties": false

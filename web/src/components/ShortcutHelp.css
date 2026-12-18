@@ -50,6 +50,11 @@
   flex: 1;
 }
 
+/* A long list must not squash the search field. */
+.shortcut-help .command-input {
+  flex: none;
+}
+
 .shortcut-help .command-list {
   max-height: none;
   flex: 1;
@@ -88,7 +93,8 @@
 }
 
 .command-keys kbd,
-.shortcut-help-foot kbd {
+.shortcut-help-foot kbd,
+.shortcut-recorder kbd {
   font: 11px var(--sh-mono, ui-monospace, monospace);
   padding: 1px 5px;
   border: 1px solid var(--sh-border, var(--viewer-border));
@@ -114,4 +120,94 @@
   .shortcut-help-foot {
     display: none;
   }
+}
+
+.shortcut-help-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.shortcut-help-change.is-on {
+  border-color: var(--rv-accent, var(--accent));
+  color: var(--rv-accent, var(--accent));
+}
+
+/* Changing a shortcut's keys (ShortcutRecorder), above the list. */
+.shortcut-recorder {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 10px 12px 0 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--sh-border);
+  border-radius: 8px;
+}
+
+.shortcut-recorder p {
+  margin: 0;
+}
+
+.shortcut-recorder-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.shortcut-recorder-now {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  color: var(--sh-muted);
+}
+
+.shortcut-recorder-box {
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 4px 10px;
+  border: 1px dashed var(--sh-border);
+  border-radius: 6px;
+  font-family: var(--sh-mono);
+}
+
+.shortcut-recorder-box:focus-visible,
+.shortcut-recorder-box:focus {
+  outline: 2px solid var(--rv-accent, var(--accent));
+  outline-offset: 1px;
+}
+
+.shortcut-recorder-hint {
+  color: var(--sh-muted);
+}
+
+.shortcut-recorder-error {
+  color: var(--danger-text, var(--danger));
+}
+
+.shortcut-recorder-warning {
+  color: var(--sh-muted);
+}
+
+.shortcut-recorder-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.shortcut-help-foot.is-changing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.shortcut-reset-all {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
 }

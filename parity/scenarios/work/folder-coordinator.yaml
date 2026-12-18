@@ -1,0 +1,153 @@
+name: a sidebar group names its coordinator's workspace, and the coordinator gets its brief in its pane
+family: work
+description: >
+  A group of the workspace tree takes a coordinator (a workspace ref) with
+  set_coordinator and gives it back with a null one; a bad ref is refused.
+  The coordinator's project is set as any project is, and its brief
+  (bridge.work.coordinator.brief) is answered at once, then typed into the
+  coordinator's pane through Herdr's agent.prompt once its agent is idle.
+platforms: [linux, macos]
+server:
+  herdr:
+    workspaces: [{ workspace_id: w1, label: mcps coordinator }]
+    panes: [{ pane_id: p1, workspace_id: w1, cwd: /work/mcps, agent: claude }]
+    agents:
+      - {
+          pane_id: p1,
+          agent: claude,
+          agent_status: idle,
+          agent_session:
+            {
+              source: claude,
+              agent: claude,
+              kind: id,
+              value: 11111111-2222-4333-8444-555555555555,
+            },
+        }
+steps:
+  - expect_log:
+      { contains: "the Claude mod hub runs in the Rust core", within_ms: 10000 }
+  - login: {}
+  - connect: {}
+  - call: bridge.workspace_tree.apply
+    params:
+      {
+        ops:
+          [
+            { op: create_group, id: g1, label: mcps, parent: { root: top } },
+            {
+              op: set_coordinator,
+              node: g1,
+              coordinator:
+                {
+                  connection_id: legacy-default,
+                  path: /work/mcps,
+                  label: mcps coordinator,
+                  workspace_id: w1,
+                },
+            },
+          ],
+      }
+    reply:
+      {
+        tree:
+          {
+            nodes:
+              [
+                {
+                  id: g1,
+                  kind: group,
+                  label: mcps,
+                  coordinator:
+                    {
+                      connection_id: legacy-default,
+                      path: /work/mcps,
+                      label: mcps coordinator,
+                      workspace_id: w1,
+                      $exact: true,
+                    },
+                },
+              ],
+          },
+      }
+  - call: bridge.workspace_tree.apply
+    params:
+      {
+        ops:
+          [
+            {
+              op: set_coordinator,
+              node: g1,
+              coordinator: { connection_id: x },
+            },
+          ],
+      }
+    error: { message: "{{contains:needs valid ops}}" }
+  - call: bridge.work.project.set
+    params:
+      {
+        name: mcps,
+        roots: [{ connectionId: legacy-default, path: /work/mcps }],
+        coordinator: { session: legacy-default/p1 },
+      }
+    reply:
+      {
+        project:
+          { id: mcps, name: mcps, coordinator: { session: legacy-default/p1 } },
+      }
+  - call: bridge.work.coordinator.brief
+    params: { connection_id: legacy-default, pane_id: p1 }
+    error:
+      { message: "{{contains:needs a connection_id, a pane_id and a text}}" }
+  - call: bridge.work.coordinator.brief
+    params:
+      {
+        connection_id: legacy-default,
+        pane_id: p1,
+        text: 'You are the coordinator of the "mcps" folder.',
+      }
+    reply: { ok: true, $exact: true }
+  - herdr_calls:
+      {
+        method: agent.prompt,
+        within_ms: 10000,
+        count: 1,
+        calls:
+          [
+            {
+              params:
+                {
+                  target: p1,
+                  text: '{{contains:coordinator of the "mcps" folder}}',
+                },
+              valid: true,
+            },
+          ],
+      }
+  - call: bridge.workspace_tree.apply
+    params: { ops: [{ op: set_coordinator, node: g1, coordinator: null }] }
+    reply: { tree: { nodes: [{ id: g1, label: mcps }] } }
+  - call: bridge.workspace_tree.get
+    reply:
+      {
+        tree:
+          {
+            nodes:
+              [
+                {
+                  id: g1,
+                  kind: group,
+                  label: mcps,
+                  parent: null,
+                  $exact: true,
+                },
+              ],
+          },
+      }
+contract_exceptions:
+  - {
+      surface: rpc.request,
+      name: bridge.work.coordinator.brief,
+      kind: mismatch,
+      reason: "a brief without its text, sent on purpose",
+    }

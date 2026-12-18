@@ -67,6 +67,21 @@ export function pushPlace(
   return { places, at: places.length - 1 };
 }
 
+/**
+ * The place shown now is at `fragment` (the cursor a definition was asked
+ * at): Back comes to it there.
+ */
+export function markPlace(
+  history: PreviewHistory,
+  fragment: string,
+): PreviewHistory {
+  const place = currentPlace(history);
+  if ((place.fragment ?? "") === fragment || place.framePage) return history;
+  const places = history.places.slice();
+  places[history.at] = { ...place, fragment };
+  return { ...history, places };
+}
+
 /** The place shown now was scrolled to `scroll`. */
 export function keepScroll(
   history: PreviewHistory,
@@ -151,24 +166,4 @@ export function stepHistory(
   if (!canStep(history, step)) return null;
   const at = history.at + step;
   return { history: { ...history, at }, place: history.places[at]! };
-}
-
-/** Back or Forward's keys: Alt+Left / Alt+Right, Cmd+[ / Cmd+] on a Mac. */
-export function historyKeyStep(event: {
-  key: string;
-  altKey: boolean;
-  ctrlKey: boolean;
-  metaKey: boolean;
-  shiftKey: boolean;
-}): -1 | 1 | 0 {
-  if (event.shiftKey || event.ctrlKey) return 0;
-  if (event.altKey && !event.metaKey) {
-    if (event.key === "ArrowLeft") return -1;
-    if (event.key === "ArrowRight") return 1;
-  }
-  if (event.metaKey && !event.altKey) {
-    if (event.key === "[") return -1;
-    if (event.key === "]") return 1;
-  }
-  return 0;
 }

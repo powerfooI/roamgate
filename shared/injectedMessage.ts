@@ -20,7 +20,8 @@ import {
  * conversation moved to; "permission": Roamgate telling the agent that a
  * permission it asked for went unanswered and was denied; "reviewer": the
  * permission reviewer's decision in an agent's automatic mode (a live
- * line of the chat, never in a transcript).
+ * line of the chat, never in a transcript); "reactions": the reactions the
+ * user put on messages, told to the agent with their next message.
  */
 export type InjectedKind =
   | "report"
@@ -32,7 +33,8 @@ export type InjectedKind =
   | "context"
   | "continuation"
   | "permission"
-  | "reviewer";
+  | "reviewer"
+  | "reactions";
 
 export type InjectedNotice = {
   kind: InjectedKind;
@@ -57,7 +59,13 @@ export const CONTINUATION_TAG = "roamgate-continuation";
  */
 export const PERMISSION_TIMEOUT_TAG = "roamgate-permission-timeout";
 
-const TAGS = `agent-message|teammate-message|cross-session-message|${AGENT_MESSAGE_TAG}|${CONTINUATION_TAG}|${PERMISSION_TIMEOUT_TAG}|task-notification|system-reminder`;
+/**
+ * The block that tells an agent the reactions the user put on messages since
+ * its last message (roamgate-conversation's reactions).
+ */
+export const REACTIONS_TAG = "roamgate-reactions";
+
+const TAGS = `agent-message|teammate-message|cross-session-message|${AGENT_MESSAGE_TAG}|${CONTINUATION_TAG}|${PERMISSION_TIMEOUT_TAG}|${REACTIONS_TAG}|task-notification|system-reminder`;
 // A block closes at a closing tag on a line of its own when it has one
 // (the harness indents a report's lines, so one inside it never is), else
 // at the first.
@@ -141,6 +149,22 @@ function notice(
         label: `Continued from ${attrs["from-name"] || attrs.from || "another agent"}`,
         body: body.trim(),
       };
+    case REACTIONS_TAG: {
+      // The reaction lines, after the one that says what they are.
+      const lines = body
+        .trim()
+        .split("\n")
+        .filter((line) => line.startsWith("- "))
+        .map((line) => line.slice(2));
+      const emojis = lines.map((line) => line.split(" on ")[0]);
+      return {
+        kind: "reactions",
+        label: emojis.length
+          ? `Reactions told to the agent: ${emojis.join(" ")}`
+          : "Reactions told to the agent",
+        body: lines.join("\n"),
+      };
+    }
     case PERMISSION_TIMEOUT_TAG:
       return {
         kind: "permission",

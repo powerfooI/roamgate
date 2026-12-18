@@ -1264,3 +1264,23 @@ async fn ranges_and_old_side_lines_are_placed_as_gitlab_numbers_them() {
     let general = ReviewAnchor::default();
     assert_eq!(body_of(general, true).await, json!({"note": "n"}));
 }
+
+#[tokio::test]
+async fn a_previous_merge_request_read_does_not_bypass_lost_forge_access() {
+    let reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let seen = reads.clone();
+    let fake = Fake::sync(move |process| {
+        if let Some(probe) = host_probe(process, &[]) {
+            return probe;
+        }
+        if seen.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0 {
+            answer_json(&mr_json())
+        } else {
+            fail(1, "HTTP 404: not found")
+        }
+    });
+    let local = context(fake);
+    assert!(read_merge_request(&local, URL).await.is_ok());
+    assert!(read_merge_request(&local, URL).await.is_err());
+    assert!(reads.load(std::sync::atomic::Ordering::Relaxed) >= 2);
+}

@@ -266,8 +266,8 @@ to return to the current tab, even after switching tabs with the inspector open.
   review toggle does, back to what the inspector showed; with Changes opened
   by hand, `:q` closes the inspector and Esc does nothing. `:w` saves the
   comment being written, `:reviews` lists the reviews in progress (the Reviews tab's Local reviews), `:review`
-  alone opens the agent review's focus bar (Start asks, with or without a
-  focus), `:conversations` lists the comments even when there are none yet.
+  asks the agent for a review at once (`:review what to focus on` gives it
+  instructions) and a notice says it started, `:conversations` lists the comments even when there are none yet.
   `?` and `:help` show the review's shortcut list, then Changes' own
   rows. Each file's head has **Open** (and **Rendered** on
   Markdown, a page or an SVG), which opens it in the Files preview at the
@@ -337,7 +337,7 @@ to return to the current tab, even after switching tabs with the inspector open.
   reads as it did, in whichever entry of the file has it. Once the checkout's
   review has an agent, the diff's head gets its agent group: **Live**
   (comments go to the agent as you write them), **Hold**, **Send**,
-  **Review** and **Overall**, also `:send`, `:hold`, `:review [focus]` and
+  **Review** and **Overall**, also `:send`, `:hold`, `:review [what to focus on]` and
   `:overall`. The agent's name opens its menu: how
   comments reach it, **Ask Claude about this line** (`C`), its review, and
   **Go to Claude's pane** (the review is kept). With no agent bound to the
@@ -623,6 +623,22 @@ Inspector state is scoped to each checkout; see
   a group is kept with the arrangement. A placed workspace whose server is
   down, or that is no longer open, stays where it was, greyed, with a button to
   remove it.
+- Give a group a coordinator: **Add a coordinator…** in the group's menu
+  starts an agent (any of your agent profiles) in a workspace of its own on
+  the server you pick, in the directory you pick: by default the common
+  parent of the group's workspaces, or `~/devel/<group>` (made for it) when
+  they span servers. The group maps to the Work project of the same name
+  (made when missing, with the group's workspaces as its places), whose
+  coordinator the agent becomes, and its first message lists the workspaces
+  it coordinates, their sessions and machines, with how to reach them
+  (`agent_sessions`, `agent_message`) and the board. Its workspace is not
+  listed with the others: the group's row shows it, an agent icon coloured by
+  its state (working, idle, waits on you, asks you something), and clicking
+  the row or the icon opens its agent; the chevron still folds the group, and
+  the group's sum leaves it out. It stays across server restarts, Herdr
+  restarts (found again by its directory) and group renames. **Remove
+  coordinator…**, or deleting the group, asks whether to close its workspace
+  or keep it as a workspace of its own.
 - Under a Claude agent in the **Nested** layout, a collapsed line such as
   "3 subagents · 1 running" opens onto its running subagents and workflows,
   its teammates (idle ones stay: a message wakes them), and failures you have
@@ -713,6 +729,19 @@ Inspector state is scoped to each checkout; see
   reminders, task notifications, notes on images a tool read) is not shown as
   the user's, and a compaction summary shows as one **Conversation
   compacted** line that opens the summary.
+  Your messages and the agent's read apart at a glance: yours on the right
+  in an accent-filled bubble, the agent's on the left in a neutral one, in
+  the light and dark themes alike.
+  In conversation mode you can react to any message, yours or the agent's:
+  the smiley beside it on a desktop, or a long press on a touch screen,
+  opens a row of quick emoji and **More** for the rest. A reaction shows as
+  a round chip under the bubble's corner (tap it to take it back) and is
+  kept with the conversation on the server, so it is there after a reload
+  and on every device. It never starts a turn: the agent is told with your
+  next message ("the user reacted 👍 to your message: ..."), which the chat
+  shows as a **Reactions told to the agent** line, and a reaction taken
+  back before then is never told. This goes the same way for every agent
+  with a conversation mode (Claude, Codex, AGY, maki).
   **Speak** beside an assistant message reads its full text aloud; **Stop**,
   another message, or closing/switching the chat cancels it. Two engines read
   aloud, here and in voice chat. When the server has Roamgate's voice engine
@@ -1582,6 +1611,74 @@ under **Preferences > Automatic branch updates**.
   loopback clients can open files in the host's Finder/File Explorer.
 - Drag a file into a terminal or the composer to insert its path.
 
+### Split view
+
+The Files view splits in two: two files, or the same file at two places,
+each side with its own file, scroll, cursor, selection and comments.
+
+- Split with the preview's split button, `Ctrl+Alt+\` (`Option+Cmd+\` on a
+  Mac), `:vsplit` (`:vs`, side by side) or `:split` (`:sp`, one above the
+  other); each takes a file (`:vs src/main.rs`, Tab completes its path) and
+  shows the file shown when none is named. The new side takes the focus.
+- Open a file on the other side with **Open beside** in the tree's entry
+  menu, a middle click on it in the tree, or by dragging it onto a side
+  (with one side, onto its far half). A link Ctrl/Cmd-clicked in a file
+  opens on the other side; a plain click opens on its own.
+- The focused side has a line in the accent along its top; `Alt+\`
+  (`Ctrl+\` on a Mac) or `:wincmd` focuses the other side. `:only` (`:on`)
+  keeps the focused side, `:close` (`:clo`) or `:q` closes it, `:swap`
+  exchanges the two files, and the second side's bar has swap, rows /
+  columns and close buttons. While split, Review only is `:zen` (`o`).
+- Drag the divider (or step it with the arrow keys, Home and End;
+  double-click resets it) to share the room; its size, the split's
+  direction and the second side's file are kept for the workspace across
+  reloads.
+- A file with working changes can show them on the first side (its
+  Changes switch) while the second side shows the whole file.
+- On a phone one side shows at a time, with a switch between them above
+  it and a close button for the side shown.
+
+### Language servers
+
+A source file in the Files view knows its definitions, references and
+symbols, from the language server of its language: rust-analyzer, clangd,
+typescript-language-server, pyright (or basedpyright, pylsp) and gopls.
+
+- Language servers are off by default. The server operator must explicitly
+  allow the checkout (see [deployment](docs/DEPLOYMENT.md#language-servers)).
+  They run on the machine that holds the checkout (this one, a node, or an
+  SSH host whose checkout is listed for it), on the project the file
+  belongs to (the Cargo workspace,
+  the `package.json` / `go.mod` / `pyproject.toml` directory, the checkout
+  for C with a `compile_commands.json` in `build/`, `builddir/`, `_build/`
+  or `out/`). When lspmux is set up there (`~/.config/lspmux/config.toml`)
+  it starts through `lspmux client`, so your editors and Roamgate share one
+  server per project, and never without it: when lspmux is not installed
+  or not running, the header says so (`rust-analyzer: failed`, the reason
+  in its tooltip) until it runs. It stops after 10 idle minutes.
+- Its state shows in the file's header (`rust-analyzer: indexing 40%`,
+  its progress in the tooltip) and never blocks the file: the keys answer
+  as soon as the server does.
+- Go to a definition with Ctrl/Cmd-click, `F12`, Vim's `gd` (`gD`
+  declaration, `gy` type, `gi` implementation) or `:def`; in another file it
+  opens in the viewer at the definition. Ctrl/Cmd+Alt-click, `Alt+F12` or
+  `:vdef` open it on the other side of the [split view](#split-view).
+- `Shift+F12`, `gr` or `:refs` list the references beside the file, each
+  with its line; a click opens it (Ctrl/Cmd or Alt-click: on the other
+  side).
+- Hover a name, or `K` / `:hover` at the cursor, for its signature and
+  documentation.
+- `:symbol NAME` (`:sym`) searches the project's symbols as you type; Enter
+  opens the first.
+- `Ctrl+O` and `Ctrl+I` (also `Alt+Left` / `Alt+Right`, `Cmd+[` / `Cmd+]`
+  on a Mac, or the Back and Forward buttons) step back and forward through
+  the places you jumped from and to.
+- These keys, and the viewer's other ones, are its
+  [shortcuts](#files-viewer-shortcuts): change them from its `?` list.
+- A file opened from a review of a commit, a branch or the staged changes
+  says "definitions from the working tree": the server knows the checkout's
+  files as they are on disk.
+
 ## Workspace threads
 
 **Threads** (in the tab bar, `Cmd+Option+A`, or **⋮** on a phone) lists the
@@ -1843,19 +1940,47 @@ draft by itself. A part of a comment takes a thread of its own (+, words
 selected, c on a part), as in Changes and a chat. **Review** in the
 preview's bar shows the file in its checkout's code review at the cursor's
 line, and **Rendered** beside a file's Open in Changes shows it
-rendered at the cursor's line. `o` or `:only` (or the expand button) hides all the
+rendered at the cursor's line.
+
+The source view takes the same thread keys, with Vim keys on or off: `n` /
+`N` go thread to thread (with Vim keys, while no search is highlighted: a
+search made with `/`, `?`, `*` or `#` keeps `n` / `N` for its matches until
+Esc or `:noh`), `gn` / `gN` to the unresolved ones, `g;` (or `:latest`) to
+the comment written last, `gl` to the last message of the thread on the
+line, `c` / Enter comment or answer, `r` resolves, `za` folds, `dd`
+deletes your lone comment, `gH` shows only the unresolved ones and `T`
+lists them.
+
+In the source view, `s` or `:suggest` comments with a suggestion of the
+cursor's line, or of the selected lines (`V`), as they read, in GitLab's
+suggestion format, as `s` does in Changes: edit them in the box. In the
+rendered view, `s` or `:suggest` does the same with the source lines of the
+cursor's part (a paragraph, a heading, a list item, a table cell, a code
+block); a comment on words selected in a part suggests the whole lines of
+that part. The box's **Suggest** (or `:sugg` in it) puts one in a comment
+started with `c` or **Annotate selection**.
+A suggestion left as the lines read changes nothing and is not sent. In a
+thread it is drawn as the change it makes to the file's lines, here and in
+Changes, and it goes where the comment goes (the agent, the review, a merge
+request's draft). `o` or `:only` (or the expand button) hides all the
 chrome, in the rendered view and in the source alike; `o`, Esc or Show all
 brings it back.
 
-`:` opens the inspector's command line (Tab / Shift+Tab
-complete, a command's argument too, Enter runs, Esc or Backspace on nothing
-leaves it and gives the focus back), wherever the inspector has the focus:
-its tab strip and buttons, the Files tree and preview (the rendered file, a
+`:` opens the inspector's command line, wherever the inspector has the
+focus. It lists every command there at once, above the prompt, each with
+its argument (`:vsplit [file]`, `:symbol [name]`) and what it does,
+filtered as you type (a command's arguments once its name and a space are
+typed); Tab / Shift+Tab or Down / Up go through them, a click picks one,
+Enter runs, Esc or Backspace on nothing leaves it and gives the focus back.
+It opens
+from its tab strip and buttons, the Files tree and preview (the source,
+with Vim keys or not, the rendered file, a
 page's or a site's frame, whose script hands `:` over even for a key the page
 handles, Review only, a phone's keyboard), Changes, Commits and History;
 never in a comment box, a search box or another field, where `:` is text. In
-the Files preview's source view its Vim keys' `:` runs the same commands
-(but `:set`, which stays the editor's own there). A preview shown outside
+the Files preview's source view, `:` with Vim keys is this prompt too (not
+while Vim waits for the rest of a command, as `f:`); the editor's own words
+(`:set` options it has, `:noh`, `:marks`) go to its Vim. A preview shown outside
 the inspector has the same prompt, with its own commands. In Changes it has
 the review's commands too. Each command does what a
 key or a button already does, where that one is; the shown view's come
@@ -1875,7 +2000,29 @@ keys, filtered as you type; `:help WORD` opens the list filtered:
 | `:set vim` / `novim`           | the same                                                                                                                    |
 | `:set wide` / `nowide`         | full width diffs (the review's view menu's **Full width diffs**), or diffs in a centred column of code width (the default)  |
 | `:help` (`WORD`)               | the shortcut list (`?`), filtered by the word                                                                               |
-| `:q` (`:quit`, `:close`)       | Files: closes the file's tab; elsewhere closes the inspector                                                                |
+| `:map` (`:keys`, `WORD`)       | the shortcut list, to change a shortcut's keys ([Changing keys](#changing-keys))                                            |
+| `:q` (`:quit`, `:close`)       | Files: closes the file's tab (split: the focused side); elsewhere closes the inspector                                      |
+
+The Files view's split ([Split view](#split-view)):
+
+| Command                   | Does                                                                        |
+| ------------------------- | --------------------------------------------------------------------------- |
+| `:vsplit` (`:vs`, `FILE`) | the file shown, or FILE, on a second side beside it; Tab completes the path |
+| `:split` (`:sp`, `FILE`)  | the same, one side above the other                                          |
+| `:only` (`:on`)           | split: keeps the focused side only                                          |
+| `:close` (`:clo`)         | split: closes the focused side                                              |
+| `:swap`                   | split: exchanges the two sides' files                                       |
+| `:wincmd` (`:winc`)       | split: focuses the other side                                               |
+
+A source file's [language server](#language-servers):
+
+| Command                    | Does                                                         |
+| -------------------------- | ------------------------------------------------------------ |
+| `:def` (`:definition`)     | goes to the definition of the name at the cursor (`F12`)     |
+| `:vdef`                    | the same on the other side of the split (`Alt+F12`)          |
+| `:refs` (`:references`)    | lists the references to the name at the cursor (`Shift+F12`) |
+| `:symbol` (`:sym`, `NAME`) | searches the project's symbols                               |
+| `:hover`                   | the hover of the name at the cursor (`K`, `Alt+H`)           |
 
 The Files tree, its toolbar's:
 
@@ -1889,25 +2036,29 @@ The Files tree, its toolbar's:
 
 The Files preview, for the file shown (from the tree too):
 
-| Command                                | Does                                                              |
-| -------------------------------------- | ----------------------------------------------------------------- |
-| `:only` (`:o`, `:zen`)                 | Review only (`o`)                                                 |
-| `:conversations` (`:threads`, `:conv`) | the Comments panel (`T`)                                          |
-| `:unresolved` (`:openonly`)            | only the unresolved threads, or all again (`gH`)                  |
-| `:next`, `:previous` (`:prev`)         | the next or previous unresolved thread (`gn` / `gN`)              |
-| `:comment`                             | a comment on the cursor's block, or an answer to its thread (`c`) |
-| `:fold`                                | folds or unfolds the cursor's thread (`za`)                       |
-| `:N`                                   | the cursor on the block of line N                                 |
-| `:source`, `:rendered` (`:preview`)    | the Source switch                                                 |
-| `:scripts` (`on` / `off`)              | **Scripts off** / **Scripts on**                                  |
-| `:point`                               | **Point**                                                         |
-| `:review`                              | **Review**: the file in its checkout's code review, at the line   |
-| `:reviewed`                            | **Reviewed**: ticks or unticks the file in its checkout's review  |
-| `:reload` (`:refresh`, `:e`, `:edit`)  | the refresh button (`R`); `:refresh` here with the focus in it    |
-| `:copy`                                | **Copy**                                                          |
-| `:url` (`ADDRESS`)                     | **URL**: its form, or that page opened                            |
-| `:back`, `:forward`                    | Back and Forward (Alt+Left / Alt+Right, Cmd+[ / Cmd+] on a Mac)   |
-| `:q` (`:quit`, `:close`)               | outside the inspector: closes the preview                         |
+| Command                                       | Does                                                                |
+| --------------------------------------------- | ------------------------------------------------------------------- |
+| `:only` (`:o`, `:zen`)                        | Review only (`o`); `:zen` while the view is split                   |
+| `:conversations` (`:threads`, `:conv`)        | the Comments panel (`T`)                                            |
+| `:togglesource`                               | the source or the file rendered, in turn (the Source switch)        |
+| `:tree`                                       | the file tree, focused                                              |
+| `:tabnext`, `:tabprevious` (`:tabn`, `:tabp`) | the next or previous file tab                                       |
+| `:unresolved` (`:openonly`)                   | only the unresolved threads, or all again (`gH`)                    |
+| `:next`, `:previous` (`:prev`)                | the next or previous unresolved thread (`gn` / `gN`)                |
+| `:comment`                                    | a comment on the cursor's block, or an answer to its thread (`c`)   |
+| `:suggest` (`:sugg`)                          | a comment suggesting a change of the line, selection or block (`s`) |
+| `:fold`                                       | folds or unfolds the cursor's thread (`za`)                         |
+| `:N`                                          | the cursor on the block of line N                                   |
+| `:source`, `:rendered` (`:preview`)           | the Source switch                                                   |
+| `:scripts` (`on` / `off`)                     | **Scripts off** / **Scripts on**                                    |
+| `:point`                                      | **Point**                                                           |
+| `:review`                                     | **Review**: the file in its checkout's code review, at the line     |
+| `:reviewed`                                   | **Reviewed**: ticks or unticks the file in its checkout's review    |
+| `:reload` (`:refresh`, `:e`, `:edit`)         | the refresh button (`R`); `:refresh` here with the focus in it      |
+| `:copy`                                       | **Copy**                                                            |
+| `:url` (`ADDRESS`)                            | **URL**: its form, or that page opened                              |
+| `:back`, `:forward`                           | Back and Forward (Alt+Left / Alt+Right, Cmd+[ / Cmd+] on a Mac)     |
+| `:q` (`:quit`, `:close`)                      | outside the inspector: closes the preview                           |
 
 Changes, its toolbar's and its diff's (a commit's diff in Commits has the
 diff's too):
@@ -1979,9 +2130,13 @@ draws each under what it is on and lists it in its Comments panel, the focus
 stays where you wrote it, and the workspace's agent gets it as that review's
 settings say (as you write, or held until Send), answering in the thread. A
 click on a block, a list item or a table cell, or words selected in it, puts
-the Files preview's cursor there. A comment on terminal text is a thread of
-the chat of the agent in that pane, held in [Workspace threads](#workspace-threads)
-until you send it with the others (**Send**, **Pre-fill**, **Copy**).
+the Files preview's cursor there. A comment whose lines are gone from the
+file (outdated), or written on the whole file, is listed above it under its
+count, saying the line it was on and its words: as tall as its comments up
+to part of the view, scrolling on its own, the count kept in view. A
+comment on terminal text is a thread of the chat of the agent in that pane,
+held in [Workspace threads](#workspace-threads) until you send it with the
+others (**Send**, **Pre-fill**, **Copy**).
 
 ### Agents messaging each other
 
@@ -2545,9 +2700,13 @@ and For you counts, and picking one opens that workspace on its Work tab
 the counts to open the project picker. It lists **All projects** first (each card then
 says its project), with their open and For you counts, for a parent
 project's whole board or a project with no workspace open; typing searches
-them fzf-style and Enter or a tap shows one. The choice is remembered for
-the workspace; a page with no workspace in a project shows the last
-choice. The search box (`/`) takes words, an owner (`owner:desktop/w36:p2` keeps
+them fzf-style and Enter or a tap shows one. A project with a
+coordinator also brings its coordinator's pane forward behind the board
+(its server, workspace and tab), the board staying open on that project
+(on a phone the board stays the screen); with no coordinator the board
+alone shows, and when its pane is gone or its machine is not connected,
+the board and a note saying which. The choice is remembered for the workspace it is shown in; a
+page with no workspace in a project shows the last choice. The search box (`/`) takes words, an owner (`owner:desktop/w36:p2` keeps
 that session's items, its subagents' too), and tags as
 `#voice` or `tag:voice` (each one named, all of them): typing `#` offers
 the scope's tags, most used first, narrowed as you type (Tab, the arrows
@@ -2583,7 +2742,8 @@ collaborators can read and comment with
 their GitHub accounts; it posts with your own `gh` account. It is off
 until you turn it on, and only you change it there: agents cannot. Each
 item is an issue (its title, description, ask and links, labels for its
-state and tags, closed when done), each question on a part of its
+state and tags, closed when done; a done item tagged `reference` is mirrored
+too, as a closed issue), each question on a part of its
 description a comment, marked resolved with its answer. A collaborator's
 comment comes back as a thread on the item signed `github:<login>` (or an
 answer in the thread it quotes), which reaches the item's owner as yours
@@ -3064,7 +3224,8 @@ sharing access.
 ## Keyboard Shortcuts
 
 On desktop, press `Cmd+Shift+K` (`Ctrl+Alt+Shift+K` on Windows/Linux) or choose
-**Menu > Shortcut cheat sheet** for a filterable overview. Edit bindings under
+**Menu > Shortcut cheat sheet** for a filterable overview. Change a shortcut's
+keys there ([Changing keys](#changing-keys)), or under
 **Menu > Preferences > Keyboard shortcuts** (up to three per
 action, with JSON import/export).
 
@@ -3078,6 +3239,49 @@ the search; `Enter`, a click or a tap runs the shortcut in the view, as if
 its keys were typed there (a `:command` row runs the command); `Esc` closes
 it. A row that cannot run on its own (a count, a key of a comment box, the
 list itself) is listed, greyed.
+
+### Changing keys
+
+**Change keys** in the cheat sheet's head, or in a view's `?` list where it
+has app shortcuts (the Files viewer; `:map` opens it so), turns the list's
+rows into what you change: Enter or a click on a shortcut shows its keys
+now and takes the next keys pressed. **Use these keys** gives them to it,
+**Add as another** keeps the ones it has (up to three), **Reset** gives back
+its default keys, **Unassign** leaves it none, and Esc or **Cancel** goes
+back to the list. Keys the app needs for typing (a letter without Ctrl, Alt
+or Cmd) are refused; keys another shortcut holds there say which, and
+**Take it** gives them to this one only; keys a browser or system may keep
+for itself say so. **Reset all** goes back to the automatic defaults (the
+preset changed stays in Preferences). The first change makes a custom
+preset from the one in use; like every preset it is kept on the server.
+Vim keys (`gd`, `K`, `gg`...) follow Vim: listed, not changed. On a phone
+the list shows the keys without changing them.
+
+### Files viewer shortcuts
+
+The Files viewer's own keys answer while it has the focus (its file, its
+tabs, its tree, not while typing in a comment or a field). Each runs one of
+its `:` commands, so the key, the prompt and the `?` list do the same
+thing; its header's buttons name their keys in their tooltips, and its
+keyboard button (or `?`, `:help`) shows them all, then its Vim keys.
+
+| Action                                         | macOS                                                                  | Windows / Linux                               | Command                    |
+| ---------------------------------------------- | ---------------------------------------------------------------------- | --------------------------------------------- | -------------------------- |
+| Go to the definition                           | `F12`                                                                  | `F12`                                         | `:def`                     |
+| The definition on the split's other side       | `Option+F12`                                                           | `Alt+F12`                                     | `:vdef`                    |
+| The references                                 | `Shift+F12`                                                            | `Shift+F12`                                   | `:refs`                    |
+| The type and docs at the cursor                | `Option+H`                                                             | `Alt+H`                                       | `:hover`                   |
+| The project's symbols                          | `Option+Shift+S`                                                       | `Alt+Shift+S`                                 | `:symbol`                  |
+| Back / Forward                                 | `Ctrl+O` / `Ctrl+I`, `Cmd+[` / `Cmd+]`, `Option+Left` / `Option+Right` | `Ctrl+O` / `Ctrl+I`, `Alt+Left` / `Alt+Right` | `:back`, `:forward`        |
+| Find a file (the tree's search)                | `Option+P`                                                             | `Alt+P`                                       | `:search`                  |
+| Focus the file tree                            | `Option+Shift+E`                                                       | `Alt+Shift+E`                                 | `:tree`                    |
+| Previous / next file tab                       | `Ctrl+Option+[` / `]`                                                  | `Ctrl+Alt+[` / `]`                            | `:tabprevious`, `:tabnext` |
+| Close the file's tab (split: the focused side) | `Option+Shift+W`                                                       | `Alt+Shift+W`                                 | `:q`                       |
+| Source or rendered                             | `Option+Shift+P`                                                       | `Alt+Shift+P`                                 | `:togglesource`            |
+| The file in its code review                    | `Option+Shift+V`                                                       | `Alt+Shift+V`                                 | `:review`                  |
+| The file reviewed, or not                      | `Option+V`                                                             | `Alt+V`                                       | `:reviewed`                |
+| Split the view / one side again                | `Option+Cmd+\`                                                         | `Ctrl+Alt+\`                                  | `:vsplit`                  |
+| Focus the other side                           | `Ctrl+\`                                                               | `Alt+\`                                       | `:wincmd`                  |
 
 App shortcuts also work from a message box (an agent chat's composer or its
 Vim box, a terminal's composer, a review comment) whenever the key edits no
@@ -3126,6 +3330,8 @@ and is skipped, with a note, on a browser that does not match.
 | Numbered command menu action                                          | `Option+1…9`              | `Alt+1…9`                               |
 | Workspaces                                                            | `Ctrl+Shift+W`            | `Ctrl+Alt+O`                            |
 | File Explorer (Files panel)                                           | `Option+F`, `Cmd+Shift+E` | `Alt+F`, `Ctrl+Alt+E`                   |
+| Split the Files view / one side again                                 | `Option+Cmd+\`            | `Ctrl+Alt+\`                            |
+| Focus the Files view's other side                                     | `Ctrl+\`                  | `Alt+\`                                 |
 | Diff Viewer                                                           | `Ctrl+Shift+G`            | `Ctrl+Alt+G`                            |
 | Review of this branch (open / close)                                  | `Option+R`                | `Ctrl+Alt+R`                            |
 | Local reviews (the Reviews tab)                                       | `Option+Shift+R`          | `Ctrl+Alt+Shift+R`                      |

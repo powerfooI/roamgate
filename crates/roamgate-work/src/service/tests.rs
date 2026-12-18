@@ -2506,7 +2506,7 @@ async fn free_text_the_user_adds_from_a_session_s_chat_is_that_session_s_to_sort
             .session_target(&p(json!({"session": "desktop/w99:p9"})))
             .await
             .unwrap(),
-        None
+        Err(TargetMiss::Gone)
     );
     assert!(
         service
@@ -4898,4 +4898,52 @@ fn an_older_board_gets_its_rank_column_in_place_and_an_older_write_keeps_the_ran
     // The readers that do not own the board read no rank.
     let (_, items) = crate::db::read_rows(dir.path()).unwrap().unwrap();
     assert!(items[0].get("rank").is_none());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_session_s_target_is_its_pane_while_listed_its_agent_stopped_or_not_and_says_why_otherwise()
+ {
+    // A stopped conversation's pane (on a machine over SSH): Herdr still
+    // lists the pane, a shell in it; it is the session's place.
+    let kit = setup_with(|fake| {
+        fake.panes = Some(Mutex::new(vec![Pane {
+            pane_id: "w1Y:p1".into(),
+            workspace_id: Some("w1Y".into()),
+            cwd: Some("/Users/me/devel/misc/mcps".into()),
+            foreground_cwd: Some("/Users/me/devel/misc/mcps".into()),
+        }]));
+        fake.generation = Some(1);
+    });
+    let service = &kit.service;
+    let target = |session: &str| {
+        let session = session.to_owned();
+        async move {
+            service
+                .session_target(&p(json!({"session": session})))
+                .await
+                .unwrap()
+        }
+    };
+    assert_eq!(
+        target("local/w1Y:p1").await.unwrap().to_json(),
+        json!({"connectionId": "local", "runtimeGeneration": 1, "workspaceId": "w1Y", "paneId": "w1Y:p1"})
+    );
+    assert_eq!(target("local/w1Y:p2").await, Err(TargetMiss::Gone));
+    assert_eq!(target("not an address").await, Err(TargetMiss::Address));
+    // Its machine offline: not gone.
+    kit.fake.offline.lock().unwrap().push("local".into());
+    assert_eq!(target("local/w1Y:p1").await, Err(TargetMiss::Offline));
+    // No runtime for the connection at all: offline too.
+    let unknown = setup_with(|fake| {
+        fake.panes = Some(Mutex::new(vec![pane("w1Y:p1", Some("w1Y"), None)]));
+        fake.generation = None;
+    });
+    assert_eq!(
+        unknown
+            .service
+            .session_target(&p(json!({"session": "local/w1Y:p1"})))
+            .await
+            .unwrap(),
+        Err(TargetMiss::Offline)
+    );
 }

@@ -1,0 +1,71 @@
+name: a comparison of two versions of an amended commit is their trees' diff, whatever is checked out
+family: review
+description: >
+  Two versions of the same commit, amended on the same base, are siblings:
+  neither is an ancestor of the other. An agent compares them while a third
+  commit is checked out. The review lists no commit and its diff is the
+  first version's tree against the second's: the one line changed, not the
+  commits of either side nor the checkout's.
+server:
+  herdr:
+    workspaces: [{ workspace_id: w1, label: repo }]
+    panes:
+      [
+        {
+          pane_id: "w1:p1",
+          workspace_id: w1,
+          cwd: "${ROOT}/repo",
+          agent: claude,
+        },
+      ]
+steps:
+  - sh: |
+      export GIT_AUTHOR_DATE=2025-12-31T12:00:00Z GIT_COMMITTER_DATE=2025-12-31T12:00:00Z
+      git init -q repo && cd repo
+      printf 'base\n' > base.txt && git add . && git commit -qm init
+      git checkout -qb v1
+      printf 'one\ntwo\nthree\n' > post.md && git add . && git commit -qm post
+      git checkout -q main && git checkout -qb v2
+      printf 'one\nTWO\nthree\n' > post.md && git add . && git commit -qm post
+      git checkout -q main && git checkout -qb other
+      printf 'other\n' > other.txt && git add . && git commit -qm other
+  - login: {}
+  - connect: {}
+  - agent: open
+    body: { cwd: "${ROOT}/repo", agent: Claude, compare: v1..v2 }
+    expect: { status: 200, json: { session: { target: v1 vs v2 } } }
+    save: { session: /json/session/id }
+  - call: review.commits
+    params: { session_id: "${session}" }
+    reply: { commits: [] }
+  - call: review.diff
+    params: { session_id: "${session}", summary: true, first: true }
+    reply:
+      {
+        files:
+          [{ path: post.md, status: modified, additions: 1, deletions: 1 }],
+        view: null,
+      }
+  - call: review.diff
+    params: { session_id: "${session}" }
+    reply:
+      {
+        files:
+          [
+            {
+              path: post.md,
+              hunks:
+                [
+                  {
+                    lines:
+                      [
+                        { kind: " ", text: one },
+                        { kind: "-", text: two },
+                        { kind: "+", text: "TWO" },
+                        { kind: " ", text: three },
+                      ],
+                  },
+                ],
+            },
+          ],
+      }

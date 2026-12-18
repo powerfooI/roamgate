@@ -209,6 +209,11 @@ export type Day = {
   /** Why the model step did not run, when deferred. */
   deferred_reason?: string | null;
   refreshing?: boolean;
+  /**
+   * The day as last shown, answered at once while Roamgate checks it
+   * against the activity log; ask again for the checked day.
+   */
+  checking?: boolean;
   timeline?: Segment[];
   input_hash?: string;
   /** One line per project; providers before it leave it out. */

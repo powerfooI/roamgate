@@ -458,16 +458,27 @@ step's snapshots: `crates/roamgate-git/src/review_files.rs`); then
 `review.diff` with those `base` and `head` and up to 32 `files` reads their
 patches, each cut at 512 KB. The files near the reader are read, a block
 ahead of them, two requests at a time; large and generated files wait to be
-asked for. Nothing caps the whole change. A merge request whose commits the
-checkout lacks answers GitLab's whole diff instead. Opening a review, the
+asked for. Nothing caps the whole change. A merge request (or pull request)
+is read with Git too: its base and head come from the forge's record of it.
+Read that record with the active forge credentials before opening a diff
+or reporting its state. Do not use an earlier record as proof of access.
+The base, start and head form the review state; when they move, the view
+reads the new head and says so. When the
+checkout lacks its commits, its head ref (`refs/merge-requests/<iid>/head`,
+`refs/pull/<n>/head`) is fetched from the checkout's remote for its project
+(`crates/roamgate-git/src/review_fetch.rs`: no branch, tag or FETCH_HEAD is
+written); a read waits 3 s for that fetch, which goes on by itself, then
+answers with the forge's whole diff. A failed fetch (no remote for the
+project, refused) is not tried again for 5 minutes. Opening a review, the
 view it opens on is read with its commits (`first`), not after them. A
 range base `SHA^` (or `SHA~1`) of a root commit is git's empty tree.
 The view shown is kept per review (`reviewPlace.ts`, keyed by session, or
 by checkout and base for a scope with no review yet), and followed through
 a rebase on reload (`reviewFollow.ts`). A comment written in a commit's
 view names the commit (`anchor.commit`, `commitSubject`, `commitParent`) and
-shows in that view only. `review.state` is polled while shown: a change
-offers a reload (R, gr, `:e`) beside the commit bar.
+shows in that view only. `review.state` is polled while shown (and 3 s
+after opening): a change offers a reload (R, gr, `:e`) beside the commit
+bar, a merge request's is read at once.
 
 Where a review shows (`changesReviewOpen.ts`
 `changesReviewChoice`, used by the review toggle, the board's Local
@@ -564,6 +575,22 @@ Browsers change it through `bridge.workspace_tree.get` and
 collapse or delete a group, remove a workspace, refresh), which apply in one
 settings write and refuse a move into its own subtree or a result over 512 KiB.
 Every change, whoever made it, is pushed to every socket as `workspace_tree`.
+
+A group may name its coordinator's workspace (`coordinator`, a workspace
+reference, set or cleared with the `set_coordinator` operation). That
+workspace is not a node of the tree: browsers match it after the tree's own
+workspaces, by path or label (an id alone is not enough), never list it, and
+show it on its group's row with its agent's state; they send its new id,
+label or path back with `set_coordinator`, as `refresh` does for nodes. The
+browser starts a coordinator itself (`web/src/components/FolderCoordinatorDialog.tsx`):
+`workspace.create` (and `file.mkdir` plus a `cd` for a missing last
+directory), `agent_profile.launch` typed into its pane, `set_coordinator`,
+`bridge.work.project.set` on the project named after the group (its roots
+joined by the group's workspaces and the coordinator's directory,
+`coordinator` its pane), then `bridge.work.coordinator.brief`, which answers
+at once and hands the brief to the pane as an agent message is (the
+conversation's queue, the Claude mod, else typed once its agent is idle),
+trying again for three minutes while the agent starts.
 The server places workspaces itself when it knows who asked: the `worktree.create`
 RPC and Ranger's worktree and workspace actions place the new workspace under
 the source workspace, and `roamgate-review worktree|workspace|place` under the
@@ -683,6 +710,54 @@ stylesheets load directly from the browser (exposing the viewer's IP); scripts,
 forms, frames, and external images/fonts are blocked. Limits: 512 KiB per HTML
 or stylesheet, 5 MiB per image/font, 64 resources and 10 MiB per preview
 (HTTP 413 beyond that).
+
+### Language servers
+
+`lsp.status`, `lsp.definition`, `lsp.references`, `lsp.hover` and
+`lsp.symbols` are routed by the workspace family
+(`crates/roamgate-workspace/src/lsp.rs`). Each names a file and authorizes
+it as `file.read` does; the file must also be inside a checkout explicitly
+allowed by the server operator. A local checkout is allowed when its
+realpath is one of `ROAMGATE_LSP_TRUSTED_CHECKOUTS`'s, resolved here. An SSH
+profile's checkout is allowed by a `HOST:/path` entry of
+`ROAMGATE_LSP_TRUSTED_SSH_CHECKOUTS` whose `HOST` is the profile's SSH
+destination exactly: one SSH command (`trust_script`) resolves on the host
+the checkout, the file's directory and each path listed for it (`cd -P`,
+`pwd -P`, each answer ended by NUL), and the checkout is allowed only when
+its resolved path equals a resolved listed path, never by their words and
+never through a parent or child. The file must resolve inside the resolved
+checkout and be a regular file, not a link; the server then sees the
+resolved paths. Without an entry for the host no command runs there. A
+node can allow its own local checkouts independently. An out-of-checkout
+location comes back as an absolute path with `inside: false`, without its line text.
+
+The relay picks the server from the file's extension and the project
+markers above it, up to the checkout (`lsp/pick.rs`): the outermost Cargo
+`[workspace]`, `package.json` / `tsconfig.json`, `pyproject.toml`,
+`go.mod`, and for C and C++ a `compile_commands.json` (the checkout's
+`build`, `builddir`, `_build` or `out` directory is passed to clangd). One
+probe per host and checkout (a local `PATH` search, or one `sh` script over
+SSH) finds the programs, `ROAMGATE_LSP_PATH` first (locally), then `PATH`,
+`~/.local/bin` and `~/.cargo/bin`, and whether lspmux is configured
+(`~/.config/lspmux/config.toml`); the answer is kept two minutes.
+
+A server is one session per host, program and root, spawned in its root
+(over SSH as `cd ROOT && exec ARGV`), wrapped in `lspmux client
+--server-path PROGRAM -- ARGS` when lspmux is configured, and then only
+through it: a session that fails is started again through lspmux after 20
+seconds, and an lspmux not installed or whose `connect` socket is missing
+fails the server with that reason (probed again on the next request, not
+kept two minutes) rather than starting it directly. A host without lspmux
+configured starts the server directly. The session
+speaks JSON-RPC with Content-Length framing over the process's stdio
+(`lsp/session.rs`): it answers the server's own requests (configuration,
+progress tokens, registrations) with nulls, keeps `$/progress` reports as
+the indexing state, and sends `didOpen` / `didChange` with the file as it
+is on disk before each request, so the server sees the working tree.
+Requests time out after 20 seconds and are retried while the server says it
+is still loading. A session unused for 10 minutes is shut down
+(`shutdown`, `exit`, then killed), and every session stops with the
+workspace runtime. Results are capped at 500 locations.
 
 ## Agent activity
 
@@ -2919,8 +2994,9 @@ comments come back. It posts with the user's own `gh` account.
   check the repository and turn the mirror back on. The user's turning it
   off during a run stops the run's writes too.
 - **Issues.** One per live item of the project and its subprojects (a
-  done item never mirrored stays out; items the mirror raised itself stay
-  out): its title; a body that starts "Mirrored from Roamgate: comment
+  done item never mirrored stays out unless it is tagged `reference`, then
+  made as a closed issue, closed as completed; items the mirror raised
+  itself stay out): its title; a body that starts "Mirrored from Roamgate: comment
   below, edits here are replaced.", then the ask and answers of a For you
   or Verify item, the description, and the links (a `part` link reads
   "Part of #N", an `item` link "Needs #N", naming the other item's issue). Labels: the state's (`for-you`, `doing`, `verify`, `open`;
@@ -3731,6 +3807,24 @@ history; the work session left keeps its events. Only the pane's own
 agent's sessions are listed: another agent's native session cannot be
 resumed into the pane, since a switch carries the current conversation to
 the incoming agent rather than adopting one of its sessions.
+
+### Reactions
+
+`agent_chat.react` puts an emoji on a message of the pane's conversation,
+or takes it off (`on: false`), while the pane is in conversation mode. The
+reactions are kept per native session id in
+`<data>/conversation-reactions/<session>.json`
+(`crates/roamgate-conversation/src/reactions.rs`): each with its message's
+entry id, emoji, role, its first words and whether the agent was told; the
+file goes when the last one does. `agent_chat` state carries the session's
+`reactions` and each change is pushed as an `agent_chat.reactions` event.
+A reaction never starts a turn: the session's `reactions` hook gives the
+next message sent or steered a prelude, one `<roamgate-reactions>` text
+block before the user's words in the same driver path as every other
+prelude (Claude, Codex, ACP agents), and marks those reactions told once
+the message was written. The block is an injected notice
+(`shared/injectedMessage.ts`, `roamgate_agents::shared::injected`), so the
+chat shows it as a line apart from the user's words, live and in history.
 
 ### Unanswered permissions
 

@@ -54,6 +54,12 @@ export type BoardOpenRequest = {
 } & WorkOpen;
 
 let pending: BoardOpenRequest | null = null;
+/**
+ * The inspector asked for and not answered yet: before the page listened
+ * (a notification's link read as the page starts), or while it cannot open
+ * it yet (its workspaces not read).
+ */
+let unheard: BoardInspectorRequest | null = null;
 let seq = 0;
 const listeners = new Set<() => void>();
 const emit = () => {
@@ -74,11 +80,47 @@ function requestBoard(
     emit();
   }
   if (typeof window === "undefined") return;
+  const detail: BoardInspectorRequest = { view: boardModeView(mode), toggle };
+  unheard = detail;
   window.dispatchEvent(
-    new CustomEvent<BoardInspectorRequest>(BOARD_INSPECTOR_EVENT, {
-      detail: { view: boardModeView(mode), toggle },
-    }),
+    new CustomEvent<BoardInspectorRequest>(BOARD_INSPECTOR_EVENT, { detail }),
   );
+}
+
+/**
+ * The page's listener for the inspector's board: each request is answered
+ * once the page can (`ready`, looked at again on each of `changes`), the
+ * latest when several came meanwhile, including one asked for before it
+ * listened; `waiting` hears that one is kept.
+ */
+export function listenForBoardRequests({
+  ready,
+  answer,
+  changes,
+  waiting,
+}: {
+  ready: () => boolean;
+  answer: (request: BoardInspectorRequest) => void;
+  changes: (look: () => void) => () => void;
+  waiting?: () => void;
+}): () => void {
+  const look = () => {
+    if (!unheard) return;
+    if (!ready()) {
+      waiting?.();
+      return;
+    }
+    const request = unheard;
+    unheard = null;
+    answer(request);
+  };
+  window.addEventListener(BOARD_INSPECTOR_EVENT, look);
+  const stop = changes(look);
+  look();
+  return () => {
+    window.removeEventListener(BOARD_INSPECTOR_EVENT, look);
+    stop();
+  };
 }
 
 /** What the board was asked to open on, not yet taken. */

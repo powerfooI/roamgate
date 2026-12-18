@@ -94,6 +94,7 @@
       "note": "the explorer, Changes, worktrees, the Workspaces arrangement and the settings that need git or worktree hooks; its writes of settings.json go through the settings family's writer (the core must own settings). The front tells the core its runtimes and their events (internal.workspace.*), the core reaches Herdr and SSH hosts through the front (herdr.call, workspace.ssh_run). /api/history stays with the history runtime, the front's",
       "rpc": [
         "file.",
+        "lsp.",
         "git.",
         "worktree.",
         "bridge.workspace_tree.",

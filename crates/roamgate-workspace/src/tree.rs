@@ -142,6 +142,14 @@ pub fn workspace_tree_root_place(node: &Value) -> Option<String> {
     root
 }
 
+/// `workspaceTreeCoordinator`: the group's coordinator workspace.
+pub fn workspace_tree_coordinator(node: &Value) -> Option<&Value> {
+    is_group(node)
+        .then(|| node.get("coordinator"))
+        .flatten()
+        .filter(|value| value.is_object())
+}
+
 /// `workspaceTreeNodePlaced`: under a parent, or at the top level.
 pub fn workspace_tree_node_placed(node: &Value) -> bool {
     parent_of(node).is_some() || workspace_tree_root_place(node).is_some()
@@ -506,6 +514,39 @@ pub fn apply_op(tree: &Value, op: &Value) -> TreeResult<Option<Value>> {
                     .collect(),
             )))
         }
+        "set_coordinator" => {
+            let id = str_field(op, "node").unwrap_or("");
+            let node = node_by_id(tree, id)?;
+            if !is_group(node) {
+                return Err(error("Not a group."));
+            }
+            let coordinator = match op.get("coordinator") {
+                None | Some(Value::Null) => None,
+                Some(raw) => Some(
+                    parse_workspace_ref(raw)
+                        .ok_or_else(|| error("That workspace cannot be named."))?,
+                ),
+            };
+            let mut rest = node.as_object().cloned().unwrap_or_default();
+            rest.shift_remove("coordinator");
+            if let Some(coordinator) = coordinator {
+                rest.insert("coordinator".into(), coordinator);
+            }
+            let rest = Value::Object(rest);
+            Ok(Some(with_nodes(
+                tree,
+                nodes(tree)
+                    .iter()
+                    .map(|each| {
+                        if id_of(each) == id {
+                            rest.clone()
+                        } else {
+                            each.clone()
+                        }
+                    })
+                    .collect(),
+            )))
+        }
         "delete_group" => {
             let id = str_field(op, "node").unwrap_or("");
             if !is_group(node_by_id(tree, id)?) {
@@ -668,6 +709,20 @@ pub fn parse_workspace_tree_op(value: &Value) -> Option<Value> {
             let node = node_id(raw.get("node"))?;
             let collapsed = raw.get("collapsed").and_then(Value::as_bool)?;
             Some(json!({ "op": "set_collapsed", "node": node, "collapsed": collapsed }))
+        }
+        "set_coordinator" => {
+            let node = node_id(raw.get("node"))?;
+            match raw.get("coordinator") {
+                Some(Value::Null) => {
+                    Some(json!({ "op": "set_coordinator", "node": node, "coordinator": null }))
+                }
+                coordinator => {
+                    let coordinator = coordinator.and_then(parse_workspace_ref)?;
+                    Some(
+                        json!({ "op": "set_coordinator", "node": node, "coordinator": coordinator }),
+                    )
+                }
+            }
         }
         op @ ("delete_group" | "remove") => {
             let node = node_id(raw.get("node"))?;

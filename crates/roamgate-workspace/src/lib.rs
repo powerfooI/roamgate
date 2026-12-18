@@ -19,6 +19,7 @@ pub mod html_preview;
 pub mod html_preview_files;
 pub mod last_step_turns;
 pub mod local_files;
+pub mod lsp;
 pub mod path;
 pub mod preview;
 pub mod process;
