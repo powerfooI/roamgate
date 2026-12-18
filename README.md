@@ -45,7 +45,7 @@ you the login link, asking before sudo, a service or listening beyond
 localhost.
 
 ```text
-Install Roamgate on this machine by following https://thiblahute.github.io/roamgate/install-agent.md
+Install Roamgate on this machine by following https://roamgate.dev/install-agent.md
 ```
 
 ## Step away. Stay in flow.

@@ -6,6 +6,6 @@
   "windows": "irm {base}/install-roamgate.ps1 | iex",
   "start": "roamgate",
   "url": "roamgate url",
-  "site": "https://thiblahute.github.io/roamgate/",
+  "site": "https://roamgate.dev/",
   "agent": "Install Roamgate on this machine by following {site}install-agent.md"
 }
