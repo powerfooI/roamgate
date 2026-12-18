@@ -1646,8 +1646,9 @@ typescript-language-server, pyright (or basedpyright, pylsp) and gopls.
 
 - Language servers are off by default. The server operator must explicitly
   allow the checkout (see [deployment](docs/DEPLOYMENT.md#language-servers)).
-  They run on the machine that holds the local checkout (this one or a node),
-  not over SSH, on the project the file belongs to (the Cargo workspace,
+  They run on the machine that holds the checkout (this one, a node, or an
+  SSH host whose checkout is listed for it), on the project the file
+  belongs to (the Cargo workspace,
   the `package.json` / `go.mod` / `pyproject.toml` directory, the checkout
   for C with a `compile_commands.json` in `build/`, `builddir/`, `_build/`
   or `out/`). When lspmux is set up there (`~/.config/lspmux/config.toml`)
