@@ -1,0 +1,61 @@
+name: an MCP login one account's Claude Code refreshed reaches the other accounts within seconds
+family: agent_profile
+description: >
+  Two Claude accounts hold the same MCP login (a server that rotates its
+  refresh token on each use, the spent one taken for a minute only). perso's
+  Claude Code refreshed it; work still holds the spent token. Within a few
+  seconds (the quick share, every 5 s, well inside that minute) work holds
+  the new login, its own sign-in untouched. A session directory whose
+  Claude Code saved a refreshed MCP login alone over its link gives that
+  login back to its account and on to the other, and is linked again.
+server:
+  env:
+    ROAMGATE_TEST_CLAUDE_STORE: files
+  files:
+    .config/roamgate/accounts/claude/perso/.credentials.json:
+      mode: "0600"
+      json:
+        {
+          claudeAiOauth: { refreshToken: rp, expiresAt: 4102444800000 },
+          mcpOAuth:
+            { "matrix|1": { refreshToken: m2, expiresAt: 4102444900000 } },
+        }
+    .config/roamgate/accounts/claude/work/.credentials.json:
+      mode: "0600"
+      json:
+        {
+          claudeAiOauth: { refreshToken: rw, expiresAt: 4102444800000 },
+          mcpOAuth:
+            { "matrix|1": { refreshToken: m1, expiresAt: 4102444800000 } },
+        }
+steps:
+  - advance: 5000
+  - sh: >
+      for i in $(seq 1 100); do
+      grep -q '"m2"' "$HOME/.config/roamgate/accounts/claude/work/.credentials.json" && exit 0;
+      sleep 0.1; done; exit 1
+  - assert_file:
+      path: .config/roamgate/accounts/claude/work/.credentials.json
+      link: false
+      json:
+        {
+          claudeAiOauth: { refreshToken: rw },
+          mcpOAuth: { "matrix|1": { refreshToken: m2 } },
+        }
+  # A session on perso: its Claude Code refreshed the MCP login alone and
+  # saved its file over the link.
+  - sh: >
+      mkdir -p "$HOME/.config/roamgate/accounts/claude-sessions/s1" &&
+      printf '%s' "$HOME/.config/roamgate/accounts/claude/perso" > "$HOME/.config/roamgate/accounts/claude-sessions/s1/.roamgate-account" &&
+      printf '{"claudeAiOauth":{"refreshToken":"rp","expiresAt":4102444800000},"mcpOAuth":{"matrix|1":{"refreshToken":"m3","expiresAt":4102445000000}}}' > "$HOME/.config/roamgate/accounts/claude-sessions/s1/.credentials.json"
+  - advance: 5000
+  - sh: >
+      for i in $(seq 1 100); do
+      grep -q '"m3"' "$HOME/.config/roamgate/accounts/claude/work/.credentials.json" && exit 0;
+      sleep 0.1; done; exit 1
+  - assert_file:
+      path: .config/roamgate/accounts/claude/perso/.credentials.json
+      json: { mcpOAuth: { "matrix|1": { refreshToken: m3 } } }
+  - assert_file:
+      path: .config/roamgate/accounts/claude-sessions/s1/.credentials.json
+      link: "${DATA}/accounts/claude/perso/.credentials.json"

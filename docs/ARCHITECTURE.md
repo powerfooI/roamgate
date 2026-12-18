@@ -3745,6 +3745,17 @@ account with no sign-in or with an empty refresh token, a switch that
 changes more than the account, a node too old for `swaps`, or Claude
 Code's locks held more than 10 s.
 
+MCP logins (`mcpOAuth`) have one live copy per machine
+(`roamgate_accounts::mcp_share`, every 5 s): a session directory whose
+Claude Code saved its credentials over the link gives them back to its
+account server by server (the newer `expiresAt` wins, whatever the
+account's own sign-in did), then each server's freshest login reaches
+every account's store (`mcp_sync::sync_mcp_logins`; on macOS the items,
+`sync_mcp_items`), each written under Claude Code's locks on that
+directory and read again under them. A server rotating its refresh token
+on each use takes the spent one for a minute only: a copy behind longer
+than that is refused (`invalid_grant`).
+
 The case a restart would avoid, a running Claude Code saving a sign-in it
 refreshed for the account it leaves into the new one's store, cannot
 happen: Claude Code 2.1.223 and later refreshes under its locks on the

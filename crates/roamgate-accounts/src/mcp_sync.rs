@@ -14,6 +14,16 @@
 //!
 //! The user's own `.credentials.json` is only read: while clauth manages
 //! it (its global account link), Roamgate never writes there.
+//!
+//! An MCP server's refresh token may be good for one use only: the
+//! user's own servers (mcp-auth-proxy) rotate it on each refresh, the one
+//! spent still taken for a minute, then refused (`invalid_grant`). So a
+//! machine keeps one live copy of each login: [`crate::mcp_share`] runs a
+//! pass every few seconds, well within that minute, and each store is
+//! written under Claude Code's own locks on its directory
+//! ([`crate::session_dir::StoreLocks`]), read again under them, never
+//! with an older login over a newer one. On macOS the logins are in the
+//! accounts' Keychain items ([`sync_mcp_items`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
@@ -22,8 +32,39 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value, json};
 
 use crate::files::{fingerprint, read_object, write_private};
+use crate::keychain::{Item, Keychain, namespaced_service};
+use crate::session_dir::StoreLocks;
 
 const KEY: &str = "mcpOAuth";
+
+/// One pass at a time in this process (the minute's upkeep and the quick
+/// share both run one): the record is read and written whole.
+static PASS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Puts in `into` each server's login of `from` it lacks or holds an
+/// older one of (an earlier `expiresAt`); true when it changed.
+pub(crate) fn take_newer(into: &mut Map<String, Value>, from: &Map<String, Value>) -> bool {
+    let mut changed = false;
+    for (server, login) in from {
+        if into
+            .get(server)
+            .is_none_or(|kept| expires(kept) < expires(login))
+        {
+            into.insert(server.clone(), login.clone());
+            changed = true;
+        }
+    }
+    changed
+}
+
+/// The MCP logins of a credentials object (none: empty).
+pub(crate) fn logins_in(credentials: &Map<String, Value>) -> Map<String, Value> {
+    credentials
+        .get(KEY)
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default()
+}
 
 fn login_fingerprint(login: &Value) -> String {
     let token = login
@@ -110,6 +151,7 @@ fn logins_of(path: &Path) -> Result<Option<Map<String, Value>>, ()> {
 /// files) are read and written; `record` is this sync's own file.
 /// Returns how many stores it wrote.
 pub fn sync_mcp_logins(user: &Path, stores: &[PathBuf], record_path: &Path) -> io::Result<usize> {
+    let _pass = PASS.lock().unwrap_or_else(|e| e.into_inner());
     let mut record = Record::read(record_path);
     let sources: Vec<(PathBuf, bool)> = std::iter::once((user.to_path_buf(), false))
         .chain(stores.iter().map(|store| (store.clone(), true)))
@@ -158,18 +200,26 @@ pub fn sync_mcp_logins(user: &Path, stores: &[PathBuf], record_path: &Path) -> i
         }
         let mut next = logins.clone().unwrap_or_default();
         next.retain(|_, login| !record.tombstones.contains(&login_fingerprint(login)));
-        for (server, login) in &best {
-            if next
-                .get(server)
-                .is_none_or(|kept| expires(kept) < expires(login))
-            {
-                next.insert(server.clone(), login.clone());
-            }
-        }
+        take_newer(&mut next, &Map::from_iter(best.clone()));
         if Some(&next) == logins.as_ref() || (logins.is_none() && next.is_empty()) {
             continue;
         }
+        // Under Claude Code's locks on the store's directory, read again:
+        // a login it refreshed meanwhile is kept, never written over.
+        let Some(dir) = path.parent() else { continue };
+        let Ok(_locks) = StoreLocks::acquire(dir) else {
+            // Claude Code refreshing or saving there: the next pass.
+            continue;
+        };
         let mut credentials = read_object(path).unwrap_or_default();
+        let now = logins_in(&credentials);
+        let mut next = now.clone();
+        next.retain(|_, login| !record.tombstones.contains(&login_fingerprint(login)));
+        take_newer(&mut next, &Map::from_iter(best.clone()));
+        if next == now {
+            *logins = Some(now);
+            continue;
+        }
         credentials.insert(KEY.into(), Value::Object(next.clone()));
         write_private(path, &credentials)?;
         *logins = Some(next);
@@ -191,6 +241,64 @@ pub fn sync_mcp_logins(user: &Path, stores: &[PathBuf], record_path: &Path) -> i
     }
     record.tombstones.retain(|fp| held_now.contains(fp));
     record.write(record_path)?;
+    Ok(written)
+}
+
+/// The Keychain's side (macOS): each server's freshest login among the
+/// items of `dirs` (the accounts' directories) reaches every item that
+/// lacks it or holds an older one, each written under Claude Code's locks
+/// on its directory. Sign-outs are not followed there: a login only goes
+/// when no item holds it. Returns how many items it wrote.
+pub fn sync_mcp_items(
+    keychain: &Keychain,
+    dirs: &[PathBuf],
+    quarantine: &Path,
+    now_ms: i64,
+) -> io::Result<usize> {
+    let _pass = PASS.lock().unwrap_or_else(|e| e.into_inner());
+    let read = |dir: &Path| -> io::Result<Option<Map<String, Value>>> {
+        Ok(
+            match keychain
+                .read(&namespaced_service(dir))
+                .map_err(io::Error::other)?
+            {
+                Item::Object(object) => Some(logins_in(&object)),
+                // No item, or garbled bytes: not one to write logins into.
+                _ => None,
+            },
+        )
+    };
+    let mut best = Map::new();
+    let mut held = Vec::new();
+    for dir in dirs {
+        let logins = read(dir)?;
+        if let Some(logins) = &logins {
+            take_newer(&mut best, logins);
+        }
+        held.push(logins);
+    }
+    let mut written = 0;
+    for (dir, logins) in dirs.iter().zip(held) {
+        let Some(logins) = logins else { continue };
+        let mut next = logins.clone();
+        if !take_newer(&mut next, &best) {
+            continue;
+        }
+        let Ok(_locks) = StoreLocks::acquire(dir) else {
+            continue;
+        };
+        let Some(now) = read(dir)? else { continue };
+        let mut next = now.clone();
+        if !take_newer(&mut next, &best) {
+            continue;
+        }
+        let mut keys = Map::new();
+        keys.insert(KEY.into(), Value::Object(next));
+        keychain
+            .put(&namespaced_service(dir), &keys, quarantine, now_ms)
+            .map_err(io::Error::other)?;
+        written += 1;
+    }
     Ok(written)
 }
 

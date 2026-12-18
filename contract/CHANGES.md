@@ -6,6 +6,23 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.135
+
+inventory: 9ed855976f72d628ea61c17ca7249ecaa199a50c14dda43ce96f6818baa1e8e9
+
+MCP logins kept as one live copy per machine, so a server that rotates its
+refresh token on each use never sees a spent one again.
+
+- storage `data:accounts`: each Claude account's `.credentials.json`
+  `mcpOAuth` (on macOS its Keychain item's) takes every 5 s each server's
+  freshest login among the accounts, the user's own file and the
+  conversations' own directories (a directory whose credentials Claude
+  Code saved over the link gives its MCP logins back server by server,
+  even when the account's sign-in stays), written under Claude Code's own
+  locks on the account's directory (`.oauth_refresh.lock`,
+  `.storage-write.lock`, `<dir>.lock`), never older over newer. Family:
+  agent_profiles.
+
 ## 1.134
 
 inventory: 9ed855976f72d628ea61c17ca7249ecaa199a50c14dda43ce96f6818baa1e8e9

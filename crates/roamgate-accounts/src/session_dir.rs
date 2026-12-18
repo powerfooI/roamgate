@@ -518,6 +518,47 @@ fn item_login(
     )
 }
 
+/// The MCP logins of a session's Keychain item and its account's, each
+/// server's newer one given to the other (the session's lock already held,
+/// the account's taken here): a login Claude Code refreshed in either
+/// spent the refresh token both held.
+fn share_item_logins(keychain: &Keychain, session_dir: &Path, account: &Path) -> io::Result<()> {
+    let logins_of = |dir: &Path| -> io::Result<Option<serde_json::Map<String, Value>>> {
+        Ok(
+            match keychain
+                .read(&namespaced_service(dir))
+                .map_err(io::Error::other)?
+            {
+                Item::Object(object) => Some(crate::mcp_sync::logins_in(&object)),
+                _ => None,
+            },
+        )
+    };
+    let (Some(session), Some(stored)) = (logins_of(session_dir)?, logins_of(account)?) else {
+        return Ok(());
+    };
+    let _account_locks = StoreLocks::acquire(account)?;
+    for (dir, mine, theirs) in [
+        (session_dir, &session, &stored),
+        (account, &stored, &session),
+    ] {
+        let mut next = mine.clone();
+        if crate::mcp_sync::take_newer(&mut next, theirs) {
+            let mut keys = serde_json::Map::new();
+            keys.insert("mcpOAuth".into(), Value::Object(next));
+            keychain
+                .put(
+                    &namespaced_service(dir),
+                    &keys,
+                    &kept_dir(session_dir),
+                    now_ms(),
+                )
+                .map_err(io::Error::other)?;
+        }
+    }
+    Ok(())
+}
+
 /// Where garbled Keychain bytes found at a session's item are kept:
 /// `<accounts>/keychain-kept`, as the machine's own.
 fn kept_dir(session_dir: &Path) -> PathBuf {
@@ -718,9 +759,36 @@ fn reconcile_locked(session_dir: &Path, keychain: Option<&Keychain>) -> io::Resu
         ));
     };
     let store = account.join(CREDENTIALS);
-    let kept = read_object(&store).is_none_or(|stored| expires(&saved) > expires(&stored));
-    if kept {
-        write_private(&store, &saved)?;
+    // The account's store is written under Claude Code's locks on its own
+    // directory too (a Claude running there).
+    let _account_locks = StoreLocks::acquire(&account)?;
+    let stored = read_object(&store);
+    let kept = stored
+        .as_ref()
+        .is_none_or(|stored| expires(&saved) > expires(stored));
+    // The sign-in: the newer of the two. The MCP logins: each server's
+    // newer one, whichever file holds it. Claude Code saving the file
+    // after refreshing an MCP login alone leaves the account's sign-in as
+    // it was, and that rotated login must not be lost: its server takes
+    // the refresh token spent for a minute only.
+    let mut next = if kept {
+        saved.clone()
+    } else {
+        stored.clone().unwrap_or_default()
+    };
+    let mut logins = crate::mcp_sync::logins_in(&next);
+    let other = if kept {
+        stored.as_ref().map(crate::mcp_sync::logins_in)
+    } else {
+        Some(crate::mcp_sync::logins_in(&saved))
+    };
+    if let Some(other) = other
+        && crate::mcp_sync::take_newer(&mut logins, &other)
+    {
+        next.insert("mcpOAuth".into(), Value::Object(logins));
+    }
+    if stored.as_ref() != Some(&next) {
+        write_private(&store, &next)?;
     }
     relink(&store, &link)?;
     Ok(Reconciled::Relinked { kept })
@@ -738,6 +806,7 @@ fn reconcile_items(session_dir: &Path, keychain: &Keychain) -> io::Result<Reconc
     let Some(account) = marked_account(session_dir) else {
         return Ok(Reconciled::Linked);
     };
+    share_item_logins(keychain, session_dir, &account)?;
     let Some(session) = item_login(keychain, session_dir)? else {
         return Ok(Reconciled::Linked);
     };
