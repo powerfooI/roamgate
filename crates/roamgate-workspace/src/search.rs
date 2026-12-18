@@ -1,6 +1,8 @@
 //! Files' search (workspace/search.ts): names by `git ls-files`, content
 //! by `git grep` (tracked, then untracked but not ignored), read as they
-//! come and cut at the hundredth result.
+//! come and cut at the hundredth result. `paths` lists every name
+//! (tracked, then untracked but not ignored) for the editor's fuzzy finder,
+//! cut at PATHS_LIMIT.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -12,6 +14,8 @@ use crate::connection::WorkspaceError;
 use crate::process::{StreamProcess, StreamedProcess};
 
 const RESULT_LIMIT: usize = 100;
+/// The `paths` mode's cut: every file of a large checkout, not a page.
+const PATHS_LIMIT: usize = 50_000;
 const SEARCH_TIMEOUT: Duration = Duration::from_millis(15_000);
 const SNIPPET_LIMIT: usize = 240;
 
@@ -32,17 +36,27 @@ pub struct FileSearch {
     pub truncated: bool,
 }
 
-/// `files` or `content`.
+/// `files`, `content` or `paths` (every name, no query).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SearchMode {
     Files,
     Content,
+    Paths,
+}
+
+impl SearchMode {
+    fn limit(self) -> usize {
+        match self {
+            SearchMode::Paths => PATHS_LIMIT,
+            _ => RESULT_LIMIT,
+        }
+    }
 }
 
 fn commands(mode: SearchMode, query: &str) -> Vec<Vec<String>> {
     let words = |list: &[&str]| list.iter().map(|w| (*w).to_owned()).collect::<Vec<_>>();
     match mode {
-        SearchMode::Files => vec![words(&[
+        SearchMode::Files | SearchMode::Paths => vec![words(&[
             "ls-files",
             "--cached",
             "--others",
@@ -147,7 +161,8 @@ impl Parser<'_> {
                         self.field = 1;
                         continue;
                     }
-                    if self.path.to_lowercase().contains(&self.needle)
+                    if (self.mode == SearchMode::Paths
+                        || self.path.to_lowercase().contains(&self.needle))
                         && self.path_visible
                         && self.seen.insert(self.path.clone())
                     {
@@ -179,7 +194,7 @@ impl Parser<'_> {
                 }
             }
             self.field = 0;
-            if self.results.len() > RESULT_LIMIT {
+            if self.results.len() > self.mode.limit() {
                 return Ok(true);
             }
         }
@@ -269,7 +284,7 @@ pub async fn search_workspace_files(
             break;
         }
     }
-    results.truncate(RESULT_LIMIT);
+    results.truncate(mode.limit());
     Ok(FileSearch { results, truncated })
 }
 

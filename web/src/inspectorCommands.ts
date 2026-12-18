@@ -213,6 +213,10 @@ export const INSPECTOR_COMMAND_WORDS: readonly string[] = [
   "tabp",
   "tabNext",
   "tabN",
+  "findfile",
+  "ff",
+  "buffers",
+  "ls",
   ...FILE_SPLIT_COMMAND_WORDS,
 ];
 

@@ -429,6 +429,8 @@ const FRAME_COMMANDS = new Set([
   "tabprevious",
   "tree",
   "search",
+  "findfile",
+  "buffers",
   "q",
 ]);
 

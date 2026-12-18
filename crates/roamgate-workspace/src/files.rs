@@ -907,13 +907,20 @@ impl Files {
         let mode = match params.get("mode").and_then(Value::as_str) {
             Some("files") => SearchMode::Files,
             Some("content") => SearchMode::Content,
+            Some("paths") => SearchMode::Paths,
             _ => return Err(WorkspaceError::new("invalid file.search mode")),
         };
-        let query = params.get("query").and_then(Value::as_str).filter(|q| {
-            !q.trim().is_empty()
-                && q.encode_utf16().count() <= 512
-                && !q.chars().any(|c| c <= '\x1f' || c == '\x7f')
-        });
+        // `paths` lists every name: its query may be empty.
+        let paths = mode == SearchMode::Paths;
+        let query = params
+            .get("query")
+            .and_then(Value::as_str)
+            .or(paths.then_some(""))
+            .filter(|q| {
+                (paths || !q.trim().is_empty())
+                    && q.encode_utf16().count() <= 512
+                    && !q.chars().any(|c| c <= '\x1f' || c == '\x7f')
+            });
         let Some(query) = query else {
             return Err(WorkspaceError::new("invalid file.search query"));
         };

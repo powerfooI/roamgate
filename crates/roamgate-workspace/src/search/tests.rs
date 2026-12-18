@@ -129,3 +129,34 @@ async fn searches_unloaded_checkout_files_and_content_while_respecting_ignores_a
     assert_eq!(bounded.results.len(), 100);
     assert!(bounded.truncated);
 }
+
+#[tokio::test]
+async fn paths_lists_every_name_without_a_query_past_the_page_limit() {
+    let dir = init();
+    let root = dir.path();
+    fs::create_dir(root.join("ignored")).unwrap();
+    fs::write(root.join(".gitignore"), "ignored/\n").unwrap();
+    fs::write(root.join(".secret"), "hidden\n").unwrap();
+    fs::write(root.join("ignored").join("skip.txt"), "skip\n").unwrap();
+    fs::write(root.join("tracked.rs"), "fn main() {}\n").unwrap();
+    git(root, &["add", "tracked.rs"]);
+    for index in 0..150 {
+        fs::write(root.join(format!("file-{index}.txt")), "x\n").unwrap();
+    }
+
+    let all = search(root, "", SearchMode::Paths, false).await;
+    assert!(!all.truncated);
+    // .gitignore is hidden, the ignored folder left out, every other name in.
+    assert_eq!(all.results.len(), 151);
+    assert!(
+        all.results
+            .iter()
+            .all(|r| r.line.is_none() && r.snippet.is_none())
+    );
+    assert!(all.results.iter().any(|r| r.path == "tracked.rs"));
+    assert!(!all.results.iter().any(|r| r.path.starts_with("ignored/")));
+    assert!(!all.results.iter().any(|r| r.path == ".secret"));
+
+    let hidden = search(root, "", SearchMode::Paths, true).await;
+    assert!(hidden.results.iter().any(|r| r.path == ".secret"));
+}

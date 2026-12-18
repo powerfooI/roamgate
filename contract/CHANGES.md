@@ -6,6 +6,17 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.138
+
+inventory: 9ed855976f72d628ea61c17ca7249ecaa199a50c14dda43ce96f6818baa1e8e9
+
+Every file of a checkout, for the Files viewer's fuzzy finder.
+
+- rpc `file.search` `mode: "paths"`: lists every file name (`git ls-files`,
+  tracked then untracked but not ignored, hidden ones with `show_hidden`)
+  with no query to match (`query` may be empty), cut at 50,000 instead of
+  100. Family: file.
+
 ## 1.137
 
 inventory: 9ed855976f72d628ea61c17ca7249ecaa199a50c14dda43ce96f6818baa1e8e9

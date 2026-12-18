@@ -109,7 +109,17 @@ import { workspaceInspectorLayout } from "./workspaceInspectorLayout";
 import { PullRequestCard } from "./PullRequestCard";
 import { InspectorSplitResizer } from "./InspectorSplitResizer";
 import { useInspectorCommandFrame } from "./useInspectorCommandFrame";
-import { pressedFileViewerCommand } from "../fileViewerShortcuts";
+import {
+  fileViewerCommandOf,
+  pressedFileViewerCommand,
+} from "../fileViewerShortcuts";
+import {
+  FILES_LEADER_BINDINGS,
+  leaderSequence,
+  useLeaderKey,
+} from "../leaderKey";
+import type { FinderOpen } from "../fileFinder";
+import { FileFinder, useCheckoutPaths } from "./FileFinder";
 import {
   ChangesFrameButtons,
   changesFrameCommands,
@@ -415,6 +425,25 @@ export function WorkspaceInspectorHost({
   const [fileTabs, setFileTabs] = useState(() =>
     readResourceFileTabs(roamgateLocalStorage, state.scope),
   );
+  /*
+   * The fuzzy finder (`<leader>e`, `:findfile`) or the open files'
+   * switcher (`<leader>b`, `:buffers`), with where the focus was.
+   */
+  const [fileFinder, setFileFinder] = useState<{
+    kind: "files" | "buffers";
+    from: HTMLElement | null;
+  } | null>(null);
+  /** The files shown lately here, most recent first: the finder's first. */
+  const [recentFiles, setRecentFiles] = useState<string[]>([]);
+  useEffect(() => {
+    const path = fileSelection.entry?.path;
+    if (!path) return;
+    setRecentFiles((current) =>
+      current[0] === path
+        ? current
+        : [path, ...current.filter((each) => each !== path)].slice(0, 50),
+    );
+  }, [fileSelection.entry?.path]);
   useLayoutEffect(() => {
     setFileTabs(readResourceFileTabs(roamgateLocalStorage, state.scope));
   }, [fileSelection.entry?.path, state.scope]);
@@ -1292,6 +1321,35 @@ export function WorkspaceInspectorHost({
     other: () => fileSplit.focusSide(),
   };
   const fileSplitShown = state.view === "files" && fileSplit.state.open;
+  const openFileFinder = (kind: "files" | "buffers") =>
+    setFileFinder({
+      kind,
+      from:
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null,
+    });
+  const closeFileFinder = () => {
+    const from = fileFinder?.from;
+    setFileFinder(null);
+    if (from?.isConnected) from.focus({ preventScroll: true });
+  };
+  /** A file picked in the finder: here, beside or under, as Vim's `:e`. */
+  const openFoundFile = (path: string, where: FinderOpen) => {
+    setFileFinder(null);
+    if (where !== "here") {
+      fileSplitActions.split(where, path);
+      return;
+    }
+    setDrillInByView((current) => ({ ...current, files: true }));
+    onSelectFileTab(path);
+    onPinFileTab(path);
+  };
+  const checkoutPaths = useCheckoutPaths(
+    connectionClient,
+    workspace?.workspace_id,
+    fileFinder?.kind === "files",
+  );
   /** Changes' tree hidden or shown (`:files`, the head's button): the keys
    * go to the diff when they were in the tree that goes. */
   const changesTreeToggle = changesTreeHideable
@@ -1545,6 +1603,18 @@ export function WorkspaceInspectorHost({
       ...(state.view === "files"
         ? [
             {
+              name: "findfile",
+              aliases: ["ff"],
+              description: `find a file by fuzzy name, in the checkout (${shortcutLabel("files.finder")}, Leader e)`,
+              run: () => openFileFinder("files"),
+            },
+            {
+              name: "buffers",
+              aliases: ["ls"],
+              description: `switch among the open files (${shortcutLabel("files.buffers")}, Leader b)`,
+              run: () => openFileFinder("buffers"),
+            },
+            {
               name: "tree",
               description: `the file tree, focused (${shortcutLabel("files.tree")})`,
               run: () => {
@@ -1645,6 +1715,11 @@ export function WorkspaceInspectorHost({
     "navigation",
   );
 
+  // The leader key (Preferences), and its sequence as keys come.
+  const leaderKey = useLeaderKey();
+  const leaderKeyRef = useRef(leaderKey);
+  leaderKeyRef.current = leaderKey;
+  const leaderRef = useRef(leaderSequence(FILES_LEADER_BINDINGS));
   // The split's shortcuts, with the keys in the inspector showing Files.
   const filesKeysLive = visible && state.open && state.view === "files";
   useEffect(() => {
@@ -1654,6 +1729,23 @@ export function WorkspaceInspectorHost({
       const host = hostRef.current;
       if (!host || !(event.target instanceof Node)) return;
       if (!host.contains(event.target)) return;
+      // The leader's sequences (`<leader>e`): in the file shown, not while
+      // typing, nor in the tree (Space selects there).
+      if (
+        !isTypingTarget(event.target) &&
+        !document.getElementById(navigationIds.files)?.contains(event.target)
+      ) {
+        const pressed = leaderRef.current.press(event, leaderKeyRef.current);
+        if (pressed) {
+          event.preventDefault();
+          event.stopPropagation();
+          if (pressed === "leader") return;
+          const command = fileViewerCommandOf(pressed.id);
+          if (command && commandFrame.registry.has(command))
+            commandFrame.registry.run(command);
+          return;
+        }
+      }
       // The viewer's shortcuts: each runs its command, where the view has
       // it now; not while typing (a comment, a search box, the prompt).
       if (!isTypingTarget(event.target)) {
@@ -1687,7 +1779,7 @@ export function WorkspaceInspectorHost({
     window.addEventListener("keydown", onKey, { capture: true });
     return () =>
       window.removeEventListener("keydown", onKey, { capture: true });
-  }, [filesKeysLive, commandFrame.registry]);
+  }, [filesKeysLive, commandFrame.registry, navigationIds.files]);
 
   useEffect(() => {
     const refresh = () =>
@@ -2662,6 +2754,24 @@ export function WorkspaceInspectorHost({
           </div>
         )}
         {commandFrame.overlays}
+        {fileFinder && state.view === "files" ? (
+          <FileFinder
+            key={fileFinder.kind}
+            title={fileFinder.kind === "files" ? "Find a file" : "Open files"}
+            paths={
+              fileFinder.kind === "files" ? checkoutPaths.paths : fileTabs.paths
+            }
+            first={[
+              ...(fileTabs.activePath ? [fileTabs.activePath] : []),
+              ...recentFiles,
+              ...fileTabs.paths,
+            ]}
+            loading={fileFinder.kind === "files" && checkoutPaths.loading}
+            error={fileFinder.kind === "files" ? checkoutPaths.error : null}
+            onOpen={openFoundFile}
+            onClose={closeFileFinder}
+          />
+        ) : null}
       </InspectorCommandsContext.Provider>
     </aside>
   );

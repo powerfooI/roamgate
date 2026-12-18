@@ -27,6 +27,8 @@ export const FILE_VIEWER_SHORTCUTS: readonly FileViewerShortcut[] = [
   { id: "files.back", command: "back" },
   { id: "files.forward", command: "forward" },
   { id: "files.find", command: "search" },
+  { id: "files.finder", command: "findfile" },
+  { id: "files.buffers", command: "buffers" },
   { id: "files.tree", command: "tree" },
   { id: "files.previousTab", command: "tabprevious" },
   { id: "files.nextTab", command: "tabnext" },
@@ -123,6 +125,12 @@ export const LSP_REVIEW_VIM_KEYS: readonly ShortcutRow[] = [
 
 export const FILE_VIEWER_VIM_KEYS: readonly ShortcutRow[] = [
   [":", "command line: every command, filtered as you type", false],
+  [
+    "Leader e",
+    "find a file by fuzzy name (Leader: Space, changed in Preferences)",
+    false,
+  ],
+  ["Leader b", "switch among the open files", false],
   ["?", "this list (:help WORD opens it filtered, :map to change keys)", false],
   LSP_DEFINITION_KEYS,
   ["gr", "list the references"],

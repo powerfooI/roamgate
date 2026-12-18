@@ -3306,6 +3306,8 @@ keyboard button (or `?`, `:help`) shows them all, then its Vim keys.
 | The project's symbols                          | `Option+Shift+S`                                                       | `Alt+Shift+S`                                 | `:symbol`                  |
 | Back / Forward                                 | `Ctrl+O` / `Ctrl+I`, `Cmd+[` / `Cmd+]`, `Option+Left` / `Option+Right` | `Ctrl+O` / `Ctrl+I`, `Alt+Left` / `Alt+Right` | `:back`, `:forward`        |
 | Find a file (the tree's search)                | `Option+P`                                                             | `Alt+P`                                       | `:search`                  |
+| Find a file by fuzzy name                      | `Cmd+P`, Leader `e`                                                    | `Ctrl+P`, Leader `e`                          | `:findfile` (`:ff`)        |
+| Switch among the open files                    | `Option+B`, Leader `b`                                                 | `Alt+B`, Leader `b`                           | `:buffers` (`:ls`)         |
 | Focus the file tree                            | `Option+Shift+E`                                                       | `Alt+Shift+E`                                 | `:tree`                    |
 | Previous / next file tab                       | `Ctrl+Option+[` / `]`                                                  | `Ctrl+Alt+[` / `]`                            | `:tabprevious`, `:tabnext` |
 | Close the file's tab (split: the focused side) | `Option+Shift+W`                                                       | `Alt+Shift+W`                                 | `:q`                       |
@@ -3314,6 +3316,16 @@ keyboard button (or `?`, `:help`) shows them all, then its Vim keys.
 | The file reviewed, or not                      | `Option+V`                                                             | `Alt+V`                                       | `:reviewed`                |
 | Split the view / one side again                | `Option+Cmd+\`                                                         | `Ctrl+Alt+\`                                  | `:vsplit`                  |
 | Focus the other side                           | `Ctrl+\`                                                               | `Alt+\`                                       | `:wincmd`                  |
+
+The leader key, Space unless changed in Preferences > Keyboard shortcuts
+(Space, `,`, `\` or `;`), starts Vim-style sequences in the file shown, not
+in the tree (Space selects there): Leader `e` opens the fuzzy finder over
+every file of the checkout (tracked, then untracked but not ignored), the
+open and recent files first; Leader `b` lists the open files only. Typing
+narrows the list as fzf does, the name weighing above its folders; Up /
+Down, `Ctrl+N` / `Ctrl+P` or `Ctrl+J` / `Ctrl+K` move; Enter opens the file
+here, `Ctrl+V` beside it and `Ctrl+S` under it (the view split); Esc
+closes, the focus back where it was.
 
 App shortcuts also work from a message box (an agent chat's composer or its
 Vim box, a terminal's composer, a review comment) whenever the key edits no

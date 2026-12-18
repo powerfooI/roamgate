@@ -186,3 +186,13 @@
     font-size: 16px;
   }
 }
+
+/* The leader key: its choice, and what it starts underneath. */
+.keybinding-leader {
+  grid-template-columns: auto minmax(0, 12em);
+}
+
+.keybinding-leader > .muted {
+  grid-column: 1 / -1;
+  font-size: 12px;
+}
