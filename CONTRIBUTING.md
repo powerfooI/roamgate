@@ -2,7 +2,7 @@
 
 ## Development Setup
 
-Use Bun 1.4.5+, Node ^20.19.0 or >=22.12.0 (for Vite 8), a stable Rust
+Use Bun 1.5.0+, Node ^20.19.0 or >=22.12.0 (for Vite 8), a stable Rust
 toolchain with `rustfmt` and `clippy`, and a running local Herdr server:
 
 ```bash

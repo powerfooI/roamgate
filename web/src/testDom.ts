@@ -120,6 +120,27 @@ export function installTestDom(
   };
 }
 
+/** Route Happy DOM's captured browser timers through the test's fake clock. */
+export function useTestWindowTimers() {
+  const timers = [
+    spyOn(window, "setTimeout").mockImplementation(
+      globalThis.setTimeout as unknown as typeof window.setTimeout,
+    ),
+    spyOn(window, "clearTimeout").mockImplementation(
+      globalThis.clearTimeout as typeof window.clearTimeout,
+    ),
+    spyOn(window, "requestAnimationFrame").mockImplementation((callback) =>
+      window.setTimeout(() => callback(window.performance.now()), 16),
+    ),
+    spyOn(window, "cancelAnimationFrame").mockImplementation(
+      window.clearTimeout,
+    ),
+  ];
+  return () => {
+    for (const timer of timers.reverse()) timer.mockRestore();
+  };
+}
+
 /** An in-memory ready connection whose calls can be overridden per suite. */
 export function fakeConnection(
   connectionId: string,

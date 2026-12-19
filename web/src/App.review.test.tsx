@@ -747,6 +747,9 @@ if (process.env.ROAMGATE_APP_REVIEW_TEST !== "1") {
     const reviews = Array.from({ length: 8 }, (_, index) =>
       reviewOf(`r${index + 1}`, "w1"),
     );
+    const { useTestWindowTimers } = await import("./testDom");
+    jest.useFakeTimers();
+    const restoreWindowTimers = useTestWindowTimers();
     try {
       const app = await mountAppWithReviews({ reviews, fakeTimers: true });
       try {
@@ -771,6 +774,7 @@ if (process.env.ROAMGATE_APP_REVIEW_TEST !== "1") {
         await app.unmount();
       }
     } finally {
+      restoreWindowTimers();
       jest.useRealTimers();
     }
   });
