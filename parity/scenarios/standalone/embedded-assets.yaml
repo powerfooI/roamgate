@@ -78,7 +78,7 @@ steps:
   - cli: [--version]
     expect:
       exit: 0
-      stdout: "{{re:^roamgate [0-9]+\\.[0-9]+\\.[0-9]+(-alpha\\.[1-9][0-9]*)?\\n$}}"
+      stdout: "{{re:^roamgate [0-9]+\\.[0-9]+\\.[0-9]+(-(alpha|rc)\\.[1-9][0-9]*)?\\n$}}"
 contract_exceptions:
   - {
       surface: http,
