@@ -10,7 +10,7 @@ name: Release
 # for a release tag.
 on:
   push:
-    tags: ["v*"]
+    tags: ["v*", "!v*-*"]
     # Dry runs on a fork, where workflow_dispatch reaches only the
     # workflows of the default branch.
     branches: ["ci/*release*"]

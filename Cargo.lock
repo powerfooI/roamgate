@@ -2891,7 +2891,7 @@ dependencies = [
 
 [[package]]
 name = "roamgate"
-version = "0.8.19"
+version = "0.9.0-rc.1"
 dependencies = [
  "axum",
  "base64 0.22.1",

@@ -59,7 +59,8 @@ jobs:
             esac
           fi
           targets=$(cargo xtask targets --json)
-          version=$(cargo xtask version --next)
+          version=$(cargo xtask version)
+          test "$version" = 0.9.0-rc.1
           {
             echo "targets=$targets"
             echo "version=$version"
