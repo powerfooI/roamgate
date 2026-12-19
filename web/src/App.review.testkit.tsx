@@ -463,8 +463,7 @@ export async function mountAppWithReviews(options: {
    */
   before?: () => Promise<void> | void;
   /**
-   * Mount under Bun's fake timers: `settle(ms)` then advances them. The
-   * caller restores real timers (`jest.useRealTimers()`) in finally.
+   * The caller installs and restores fake timers; `settle(ms)` advances them.
    */
   fakeTimers?: boolean;
 }): Promise<AppWithReviews> {
@@ -511,7 +510,6 @@ export async function mountAppWithReviews(options: {
   document.body.append(container);
   const root = createRoot(container);
   const fake = options.fakeTimers === true;
-  if (fake) jest.useFakeTimers();
   const settle = (ms = 20) =>
     React.act(async () => {
       if (fake) {

@@ -2671,7 +2671,9 @@ async function registerDomTests() {
           },
         }),
       );
+    const { useTestWindowTimers } = await import("../testDom");
     jest.useFakeTimers();
+    const restoreWindowTimers = useTestWindowTimers();
     try {
       await act(async () => render("~/missing"));
       const submit = () =>
@@ -2719,6 +2721,7 @@ async function registerDomTests() {
       expect(closed).toBe(1);
       expect(calls).toEqual(["~/missing", "~/", "/home/test/project/"]);
     } finally {
+      restoreWindowTimers();
       jest.useRealTimers();
       pathCall.mockRestore();
       create.mockRestore();

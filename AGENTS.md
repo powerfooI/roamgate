@@ -21,7 +21,7 @@ are ignored and should not be committed.
 ## Build, Test, and Development Commands
 
 Install all Bun workspace dependencies from the repository root with
-`bun install --frozen-lockfile` (Bun 1.4.5 or newer), and a stable Rust
+`bun install --frozen-lockfile` (Bun 1.5.0 or newer), and a stable Rust
 toolchain with `rustfmt` and `clippy`. The root `bun.lock` is the only
 lockfile of the TypeScript workspaces and `Cargo.lock` the Cargo
 workspace's; shared TypeScript, Bun types, and lint/format tooling belong in

@@ -14,9 +14,9 @@
     "url": "https://github.com/powerfooI/roamgate/issues"
   },
   "engines": {
-    "bun": ">=1.4.5"
+    "bun": ">=1.5.0"
   },
-  "packageManager": "bun@1.4.5",
+  "packageManager": "bun@1.5.0",
   "workspaces": [
     "web",
     "server"
@@ -50,7 +50,7 @@
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
     "@types/jsdom": "^30.0.0",
-    "bun-types": "1.4.5",
+    "bun-types": "1.5.0",
     "happy-dom": "^21.0.4",
     "jsdom": "^31.0.1",
     "oxlint": "1.97.0",
