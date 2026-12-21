@@ -285,8 +285,7 @@ export const MOBILE_TERMINAL_SHORTCUT_OPTIONS = [
 type MobileTerminalPresetAction =
   (typeof MOBILE_TERMINAL_SHORTCUT_OPTIONS)[number]["id"];
 export type MobileTerminalShortcutAction =
-  | MobileTerminalPresetAction
-  | MobileTerminalKeyCombination;
+  MobileTerminalPresetAction | MobileTerminalKeyCombination;
 
 export type MobileTerminalShortcut = {
   id: string;

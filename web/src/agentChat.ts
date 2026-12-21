@@ -867,8 +867,7 @@ export function interruptAgentChat(
 
 /** What moving a tool call to the background, or stopping a task, did. */
 export type AgentChatTaskAction =
-  | { ok: true; backgrounded?: boolean }
-  | { ok: false; reason: string };
+  { ok: true; backgrounded?: boolean } | { ok: false; reason: string };
 
 async function taskAction(
   client: ConnectionClient,

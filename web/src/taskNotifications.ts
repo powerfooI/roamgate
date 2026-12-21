@@ -42,8 +42,7 @@ export interface RangerTaskNotificationTarget {
 }
 
 export type NotificationTarget =
-  | TaskNotificationTarget
-  | RangerTaskNotificationTarget;
+  TaskNotificationTarget | RangerTaskNotificationTarget;
 
 export function isRangerTaskNotificationTarget(
   value: unknown,

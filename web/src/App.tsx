@@ -690,11 +690,7 @@ function ToastMark({
 
 export type Theme = ThemePreference;
 type MobileView =
-  | "workspaces"
-  | "session"
-  | "annotations"
-  | "assistant"
-  | InspectorView;
+  "workspaces" | "session" | "annotations" | "assistant" | InspectorView;
 type OpenInspectorOptions = {
   activityRequest?: ActivityInspectorRequest;
   entry?: FileExplorerEntry;

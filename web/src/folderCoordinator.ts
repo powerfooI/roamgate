@@ -100,13 +100,7 @@ export function resolveGroupCoordinators(
 }
 
 export type CoordinatorState =
-  | "working"
-  | "background"
-  | "asking"
-  | "waiting"
-  | "idle"
-  | "gone"
-  | "offline";
+  "working" | "background" | "asking" | "waiting" | "idle" | "gone" | "offline";
 
 /** What the group's row says of its coordinator. */
 export function coordinatorState(

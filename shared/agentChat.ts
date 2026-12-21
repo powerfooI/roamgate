@@ -30,10 +30,7 @@ export const CLAUDE_START_ENV = "ROAMGATE_CLAUDE_START";
  * being handed back (the headless process is exiting).
  */
 export type AgentChatPhase =
-  | "terminal"
-  | "to_conversation"
-  | "conversation"
-  | "to_terminal";
+  "terminal" | "to_conversation" | "conversation" | "to_terminal";
 
 /**
  * The agents conversation mode drives (Herdr's agent names): each has a
@@ -89,9 +86,7 @@ export function agentDisplayName(agent: string | null | undefined): string {
  * being given the history. One agent writes at a time.
  */
 export type AgentChatHandoffPhase =
-  | "quiescing"
-  | "checkpointed"
-  | "starting_replacement";
+  "quiescing" | "checkpointed" | "starting_replacement";
 
 /**
  * What `agent_chat.switch_agent` did: the conversation now runs on
@@ -392,11 +387,7 @@ export type AgentChatApiKeyChoice = "api_key" | "login";
 
 /** What the headless process is doing. */
 export type AgentChatStatus =
-  | "stopped"
-  | "starting"
-  | "idle"
-  | "working"
-  | "blocked";
+  "stopped" | "starting" | "idle" | "working" | "blocked";
 
 export type AgentChatQueued = {
   id: string;
@@ -503,8 +494,7 @@ export type AgentChatModels = {
 
 /** What a /model switch did (agent_chat.model). */
 export type AgentChatModelResult =
-  | { ok: true; model: string | null }
-  | { ok: false; reason: string };
+  { ok: true; model: string | null } | { ok: false; reason: string };
 
 /** What the chat says of the last /model, after its last entry. */
 export type AgentChatModelNotice = {
@@ -519,18 +509,11 @@ export type AgentChatModelNotice = {
 
 /** What an MCP server of the session is doing (/mcp). */
 export type AgentChatMcpStatus =
-  | "connected"
-  | "failed"
-  | "needs-auth"
-  | "pending"
-  | "disabled";
+  "connected" | "failed" | "needs-auth" | "pending" | "disabled";
 
 /** What can be asked of an MCP server as it is now. */
 export type AgentChatMcpAction =
-  | "reconnect"
-  | "enable"
-  | "disable"
-  | "authenticate";
+  "reconnect" | "enable" | "disable" | "authenticate";
 
 export type AgentChatMcpTool = {
   name: string;
@@ -581,8 +564,7 @@ export type AgentChatMcpSignIn = {
 
 /** What a /mcp action did. */
 export type AgentChatMcpResult =
-  | { ok: true; signIn?: AgentChatMcpSignIn }
-  | { ok: false; reason: string };
+  { ok: true; signIn?: AgentChatMcpSignIn } | { ok: false; reason: string };
 
 /** Claude Code's predicted next user message. Never sent by itself. */
 export type AgentChatNextPrompt = { uuid: string; text: string };
@@ -893,8 +875,4 @@ export type AgentChatEventEnvelope = {
 
 /** What a spoken message did while Claude was working (the barge-in mix). */
 export type AgentChatVoiceAction =
-  | "sent"
-  | "queued"
-  | "interrupted"
-  | "interrupted_then_sent"
-  | "steered";
+  "sent" | "queued" | "interrupted" | "interrupted_then_sent" | "steered";

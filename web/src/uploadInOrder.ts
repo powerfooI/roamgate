@@ -15,8 +15,7 @@ export const UPLOAD_CONCURRENCY = 3;
 export const MAX_MESSAGE_IMAGES = 20;
 
 export type UploadResult =
-  | { file: File; path: string }
-  | { file: File; error: unknown };
+  { file: File; path: string } | { file: File; error: unknown };
 
 export type UploadProgress = { done: number; total: number };
 

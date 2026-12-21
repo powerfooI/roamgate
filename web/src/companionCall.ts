@@ -30,12 +30,7 @@ export const DEFAULT_COMPANION_NAME = "Companion";
 
 /** What the companion does now, as its chip shows it. */
 export type CompanionPresence =
-  | "off"
-  | "listening"
-  | "hearing"
-  | "thinking"
-  | "speaking"
-  | "waiting";
+  "off" | "listening" | "hearing" | "thinking" | "speaking" | "waiting";
 
 /**
  * What happened on the companion's calls, for its own conversation view:

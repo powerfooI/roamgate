@@ -413,8 +413,7 @@ export type WorkDrag = {
  * `bridge.work.update`'s position.
  */
 export type WorkSlot =
-  | { before: string; feature?: string }
-  | { after: string; feature?: string };
+  { before: string; feature?: string } | { after: string; feature?: string };
 
 /** A drop where the card already is: nothing to move. */
 const SAME_SLOT = "same";

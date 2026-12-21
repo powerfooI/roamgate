@@ -50,12 +50,7 @@ export const CAUSE_INPUT_MS = 5_000;
 
 /** Why a report is sent: the recorder turns it into the events' cause. */
 export type ReportCause =
-  | "user_input"
-  | "user_focus"
-  | "page_load"
-  | "follow_herdr"
-  | "app"
-  | "repeat";
+  "user_input" | "user_focus" | "page_load" | "follow_herdr" | "app" | "repeat";
 
 /**
  * Tells the bridge's activity recorder where this browser's attention is:

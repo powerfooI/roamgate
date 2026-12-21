@@ -79,11 +79,7 @@ type Factory = (options: BridgeSocketOptions) => Bridge;
  * browser never sends it the home's sign-in.
  */
 export type HomeReach =
-  | "connecting"
-  | "ok"
-  | "signin"
-  | "unreachable"
-  | "elsewhere";
+  "connecting" | "ok" | "signin" | "unreachable" | "elsewhere";
 
 export interface NodeHomeState {
   home: string;

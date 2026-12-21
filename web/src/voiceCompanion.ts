@@ -53,8 +53,7 @@ export type AgentAnswer = {
  * the call stays; a session to look at is shown. Null: as any voice chat.
  */
 export type CompanionAction =
-  | { kind: "forward"; pane: string }
-  | { kind: "show"; pane: string };
+  { kind: "forward"; pane: string } | { kind: "show"; pane: string };
 
 export function companionRouteAction(
   route: { to: string; pane?: string },
@@ -87,8 +86,7 @@ export function sessionLabel(
 
 /** The agents with a chat of their own, not a pane, asked by the companion. */
 export type CompanionAgentChat =
-  | typeof RANGER_VOICE_SESSION
-  | typeof REVIEWS_VOICE_SESSION;
+  typeof RANGER_VOICE_SESSION | typeof REVIEWS_VOICE_SESSION;
 
 /** How those agents are named in the companion's conversation. */
 export const COMPANION_AGENT_LABELS: Record<CompanionAgentChat, string> = {
@@ -492,9 +490,7 @@ export type VoiceQuestion = {
  * it away unanswered (the agent is told it was dismissed, and goes on).
  */
 export type QuestionAnswer =
-  | { option: number }
-  | { words: string }
-  | { dismiss: true };
+  { option: number } | { words: string } | { dismiss: true };
 
 // "Dismiss it", "skip the question", "never mind", "laisse tomber (la
 // question)", "ignore la question", "oublie": put away, unanswered.

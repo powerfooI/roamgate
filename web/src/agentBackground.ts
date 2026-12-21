@@ -53,12 +53,7 @@ export function turnIdle(status?: string): boolean {
  * the user has a finished turn to look at.
  */
 export type AgentPresence =
-  | "working"
-  | "blocked"
-  | "done"
-  | "background"
-  | "idle"
-  | "unknown";
+  "working" | "blocked" | "done" | "background" | "idle" | "unknown";
 
 export function agentPresence(
   status: string | undefined,

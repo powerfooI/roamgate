@@ -621,10 +621,7 @@ export type ProfileView = {
 
 /** Whether an account's sign-in is there, as far as the server can tell. */
 export type AccountAuthState =
-  | "unknown"
-  | "signed_in"
-  | "signed_out"
-  | "needs_relogin";
+  "unknown" | "signed_in" | "signed_out" | "needs_relogin";
 
 export type ProfileAccountView = {
   id: string;

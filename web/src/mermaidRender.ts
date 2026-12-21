@@ -7,8 +7,7 @@ import createDOMPurify from "dompurify";
  */
 
 export type MermaidRenderResult =
-  | { ok: true; svg: string }
-  | { ok: false; error: string };
+  { ok: true; svg: string } | { ok: false; error: string };
 
 type MermaidModule = typeof import("beautiful-mermaid");
 
