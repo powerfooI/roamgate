@@ -36,7 +36,7 @@
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.3",
     "@lezer/highlight": "^1.2.5",
-    "@lobehub/icons-static-svg": "^1.102.0",
+    "@lobehub/icons-static-svg": "^1.107.0",
     "@pierre/diffs": "^1.7.3",
     "@pierre/highlights": "0.7.0",
     "@pierre/theme": "2.0.0",
