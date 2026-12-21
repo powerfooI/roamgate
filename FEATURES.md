@@ -1141,7 +1141,12 @@ Inspector state is scoped to each checkout; see
   that only one Claude can write a session, and whether that one is idle;
   **Go to it** shows that pane and, while that Claude is idle, **Quit it
   and switch** exits it (its pane and shell stay) and switches. One that
-  works or waits on a question is never quit. In conversation mode the
+  works or waits on a question is never quit. When conversation mode
+  already holds the session elsewhere but no pane shows it (a conversation
+  left running in the background, its pane now on something else), the
+  switch takes the session over: it waits until that conversation is idle,
+  stops it and goes on; one shown in another pane keeps it, and the refusal
+  names that pane. In conversation mode the
   pane shows the chat only,
   with no mode label in its header, and **Open in terminal** in that header
   (on a phone, **Terminal** in More options) hands the session back; when it

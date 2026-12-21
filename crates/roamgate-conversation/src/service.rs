@@ -2106,6 +2106,18 @@ impl ConversationService {
             }
             {
                 let me = me.clone();
+                deps.on_release_background = Some(Arc::new(move |pane: &str| {
+                    if let Some(me) = me.upgrade() {
+                        me.log(
+                            "a background conversation lets its session go to another pane",
+                            json!({"pane": pane}),
+                        );
+                        me.pane_closed(pane);
+                    }
+                }));
+            }
+            {
+                let me = me.clone();
                 deps.on_exit_dialog = Some(Arc::new(move |pane: &str, work: Option<&str>| {
                     if let Some(me) = me.upgrade() {
                         let mut fields = json!({"pane": pane});

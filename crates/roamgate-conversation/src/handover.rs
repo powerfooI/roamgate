@@ -114,6 +114,9 @@ pub struct HandoverDeps {
     pub launch_command: Option<LaunchCommand>,
     /// A lease's pane is gone: its lease and process go too.
     pub on_pane_gone: Option<PaneFn>,
+    /// A conversation that holds a session in the background (its pane
+    /// shows something else) is let go: its process stops, its lease goes.
+    pub on_release_background: Option<PaneFn>,
     /// The background commands the pane's session still runs, from its
     /// transcript, asked when the footer cannot say: (pane, Herdr agent).
     pub terminal_tasks: Option<TerminalTasks>,
@@ -155,6 +158,7 @@ impl HandoverDeps {
             resume_profile: None,
             launch_command: None,
             on_pane_gone: None,
+            on_release_background: None,
             terminal_tasks: None,
             on_exit_dialog: None,
             exact_status: None,
@@ -811,6 +815,54 @@ impl Handover {
         Ok(Some(other))
     }
 
+    /// Another conversation holding this session, and whether it can be
+    /// taken: one that runs in the background (no holder shows it in its
+    /// pane, or that pane now runs another agent or session) is let go
+    /// once it is idle, and this pane takes the session; a pane that
+    /// shows it keeps it, and the refusal names that pane.
+    async fn owner_elsewhere(&self, pane_id: &str, session_id: &str) -> Step<Option<Obj>> {
+        let Some(other) = self.live_owner_elsewhere(pane_id, session_id).await? else {
+            return Ok(None);
+        };
+        let other_pane = lease_str(&other, "pane_id").unwrap_or("").to_owned();
+        let shown = self.deps().holders.connected(&other_pane, None, None)
+            && match self.deps().herdr.agent_get(&other_pane).await {
+                Ok(Some(agent)) => session_of(Some(&agent)).is_none_or(|id| id == session_id),
+                Ok(None) => false,
+                Err(_) => true,
+            };
+        if shown {
+            return Ok(Some(refuse(format!(
+                "Conversation mode already owns this session in pane {other_pane}; switch it back to the terminal there first"
+            ))));
+        }
+        let status = self
+            .deps()
+            .exact_status
+            .as_ref()
+            .and_then(|exact| exact(&other_pane));
+        if matches!(status.as_deref(), Some("working" | "blocked")) {
+            return Ok(Some(refuse(
+                "The session's background conversation is working; it is taken over once it is idle",
+            )));
+        }
+        self.guard()?;
+        if let Some(release) = &self.deps().on_release_background {
+            release(&other_pane);
+        }
+        if self
+            .deps()
+            .leases
+            .by_session(session_id)
+            .is_some_and(|still| lease_str(&still, "pane_id") != Some(pane_id))
+        {
+            return Ok(Some(refuse(
+                "The session's background conversation could not be stopped",
+            )));
+        }
+        Ok(None)
+    }
+
     /// Why the pane's agent cannot be asked to exit now, if so.
     fn not_idle(&self, pane_id: &str, agent: &Obj, name: &str) -> Option<Obj> {
         let exact = self
@@ -940,14 +992,8 @@ impl Handover {
             {
                 return Ok(Exit::Refused(refuse("The pane now runs another session")));
             }
-            if self
-                .live_owner_elsewhere(pane_id, &session_id)
-                .await?
-                .is_some()
-            {
-                return Ok(Exit::Refused(refuse(
-                    "Conversation mode already owns this session in another pane",
-                )));
+            if let Some(refusal) = self.owner_elsewhere(pane_id, &session_id).await? {
+                return Ok(Exit::Refused(refusal));
             }
             let screen = match herdr.read_detection(pane_id).await {
                 Ok(screen) => screen,
@@ -1637,14 +1683,8 @@ impl Handover {
                 },
             );
         }
-        if self
-            .live_owner_elsewhere(pane_id, &spec.session_id)
-            .await?
-            .is_some()
-        {
-            return Ok(refuse(
-                "Conversation mode already owns this session in another pane",
-            ));
+        if let Some(refusal) = self.owner_elsewhere(pane_id, &spec.session_id).await? {
+            return Ok(refusal);
         }
         let ids = vec![spec.session_id.clone()];
         match herdr.writer_elsewhere(pane_id, &ids, &[]).await {

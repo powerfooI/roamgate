@@ -582,8 +582,45 @@ async fn refuses_another_session_than_the_one_expected() {
 }
 
 #[tokio::test]
-async fn refuses_a_session_conversation_mode_owns_in_another_pane() {
+async fn refuses_a_session_conversation_mode_shows_in_another_pane_naming_it() {
     let context = plain();
+    context.leases.set(lease(
+        "w2:p9",
+        &context.fake.session_id,
+        &context.fake.cwd,
+        "conversation",
+    ));
+    // Its holder polls there: that pane shows the conversation.
+    let _shown = context
+        .holders
+        .wait("w2:p9", hold_reply(""), 1_000_000_000, None);
+    let result = context
+        .handover
+        .to_conversation(PANE, None, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        why(&result),
+        "Conversation mode already owns this session in pane w2:p9; switch it back to the terminal there first"
+    );
+    assert_eq!(phase(&context, "w2:p9").as_deref(), Some("conversation"));
+}
+
+#[tokio::test]
+async fn takes_over_a_session_a_background_conversation_holds() {
+    let released = Arc::new(Mutex::new(Vec::<String>::new()));
+    let noted = released.clone();
+    let context = setup(Options {
+        deps: Some(Box::new(move |deps| {
+            let leases = deps.leases.clone();
+            deps.on_release_background = Some(Arc::new(move |pane| {
+                noted.lock().unwrap().push(pane.to_owned());
+                leases.delete(pane);
+            }));
+        })),
+        ..Options::default()
+    });
+    // No holder shows w2:p9's conversation: it runs in the background.
     context.leases.set(lease(
         "w2:p9",
         &context.fake.session_id,
@@ -595,7 +632,44 @@ async fn refuses_a_session_conversation_mode_owns_in_another_pane() {
         .to_conversation(PANE, None, None)
         .await
         .unwrap();
-    assert!(why(&result).contains("another pane"));
+    assert!(is_ok(&result), "{result:?}");
+    assert_eq!(*released.lock().unwrap(), vec!["w2:p9".to_owned()]);
+    assert_eq!(phase(&context, PANE).as_deref(), Some("conversation"));
+    assert!(context.leases.get("w2:p9").is_none());
+}
+
+#[tokio::test]
+async fn waits_for_a_working_background_conversation_before_taking_over() {
+    let released = Arc::new(Mutex::new(0usize));
+    let noted = released.clone();
+    let context = setup(Options {
+        deps: Some(Box::new(move |deps| {
+            deps.exact_status = Some(Arc::new(|pane: &str| {
+                (pane == "w2:p9").then(|| "working".to_owned())
+            }));
+            deps.on_release_background = Some(Arc::new(move |_| {
+                *noted.lock().unwrap() += 1;
+            }));
+        })),
+        ..Options::default()
+    });
+    context.leases.set(lease(
+        "w2:p9",
+        &context.fake.session_id,
+        &context.fake.cwd,
+        "conversation",
+    ));
+    let result = context
+        .handover
+        .to_conversation(PANE, None, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        why(&result),
+        "The session's background conversation is working; it is taken over once it is idle"
+    );
+    assert_eq!(*released.lock().unwrap(), 0);
+    assert_eq!(phase(&context, "w2:p9").as_deref(), Some("conversation"));
 }
 
 #[tokio::test]
@@ -914,7 +988,7 @@ async fn a_lease_whose_pane_was_closed_does_not_block_the_session() {
     assert_eq!(*gone.lock().unwrap(), "w9:p9");
     // It went on (the holder never showed up here).
     assert!(why(&result).contains("holder did not start"));
-    // With the pane still there, it refuses.
+    // With the pane still there and showing it, it refuses, naming it.
     let other = plain();
     other.leases.set(lease(
         "w9:p9",
@@ -922,12 +996,15 @@ async fn a_lease_whose_pane_was_closed_does_not_block_the_session() {
         "/work/repo",
         "conversation",
     ));
+    let _shown = other
+        .holders
+        .wait("w9:p9", hold_reply(""), 1_000_000_000, None);
     let refused = other
         .handover
         .to_conversation(PANE, None, None)
         .await
         .unwrap();
-    assert!(why(&refused).contains("another pane"));
+    assert!(why(&refused).contains("in pane w9:p9"));
 }
 
 #[tokio::test]
