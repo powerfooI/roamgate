@@ -16,12 +16,7 @@ export type FollowedCommit = {
 
 /** How the commit shown after a reload was found. */
 export type FollowHow =
-  | "same"
-  | "patch"
-  | "subject"
-  | "similar-subject"
-  | "position"
-  | "nearest";
+  "same" | "patch" | "subject" | "similar-subject" | "position" | "nearest";
 
 export type FollowResult = { sha: string; index: number; how: FollowHow };
 

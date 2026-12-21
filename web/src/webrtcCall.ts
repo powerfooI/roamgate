@@ -351,12 +351,7 @@ const CALL_OUTPUT_NAMES: Record<string, CallOutputKind> = {
   "USB audio": "usb",
 };
 export type CallOutputKind =
-  | "speaker"
-  | "earpiece"
-  | "bluetooth"
-  | "bluetooth-music"
-  | "wired"
-  | "usb";
+  "speaker" | "earpiece" | "bluetooth" | "bluetooth-music" | "wired" | "usb";
 /**
  * How a call plays: "call", with the browser's echo cancellation (on
  * Android, communication mode: the earpiece or a headset); "speaker", with

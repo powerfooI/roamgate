@@ -6,12 +6,7 @@
  */
 
 export type JsonType =
-  | "null"
-  | "boolean"
-  | "number"
-  | "string"
-  | "array"
-  | "object";
+  "null" | "boolean" | "number" | "string" | "array" | "object";
 
 export type Shape = {
   /** Values seen at this path, by type. */

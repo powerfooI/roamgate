@@ -170,9 +170,7 @@ export function fileEditEntry(
  * its quote, its lines being no longer in the change as shown.
  */
 export type FileEditThreadPlace =
-  | { at: "head" }
-  | { at: "row"; row: number }
-  | { at: "end" };
+  { at: "head" } | { at: "row"; row: number } | { at: "end" };
 
 const loose = (text: string) => text.trim();
 

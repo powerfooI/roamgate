@@ -205,9 +205,7 @@ async function askSessionProfile(
  * or the account (null: the user's own sign-in) or the launch profile
  * alone. */
 export type SessionChange =
-  | string
-  | { account: string | null }
-  | { launch: string };
+  string | { account: string | null } | { launch: string };
 
 function changeName(change: SessionChange): string {
   if (typeof change === "string") return change;

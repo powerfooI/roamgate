@@ -324,12 +324,7 @@ export type AssistantTaskDetail = {
 };
 
 export type AssistantTaskOperation =
-  | "create"
-  | "update"
-  | "pause"
-  | "resume"
-  | "cancel"
-  | "delete";
+  "create" | "update" | "pause" | "resume" | "cancel" | "delete";
 
 export type AssistantTaskProposal = AssistantTaskInput & {
   operation?: AssistantTaskOperation;

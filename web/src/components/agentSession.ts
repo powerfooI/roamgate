@@ -24,11 +24,7 @@ export function groupAgentPanesByWorkspace<
 }
 
 export type AgentStateKind =
-  | "working"
-  | "blocked"
-  | "idle"
-  | "done"
-  | "unknown";
+  "working" | "blocked" | "idle" | "done" | "unknown";
 
 export function agentStateKind(status?: string): AgentStateKind {
   switch ((status ?? "unknown").toLowerCase()) {

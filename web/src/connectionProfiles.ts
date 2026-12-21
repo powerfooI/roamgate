@@ -29,8 +29,7 @@ export type SshConnectionProfileInput = {
 };
 
 export type ConnectionProfileInput =
-  | LocalConnectionProfileInput
-  | SshConnectionProfileInput;
+  LocalConnectionProfileInput | SshConnectionProfileInput;
 
 export type ConnectionProfileCapabilities = {
   canEdit: boolean;

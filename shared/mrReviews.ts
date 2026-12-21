@@ -25,10 +25,7 @@ import type {
  * mentioned), or in "Mine" (authored by the user).
  */
 export type MrReason =
-  | "review_requested"
-  | "assigned"
-  | "mentioned"
-  | "authored";
+  "review_requested" | "assigned" | "mentioned" | "authored";
 
 /**
  * Where one of the user's own requests stands, from the same list query

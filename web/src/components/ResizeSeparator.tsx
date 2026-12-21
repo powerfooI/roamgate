@@ -6,12 +6,7 @@ import {
 
 /** The keys a separator steps with. */
 export type ResizeSeparatorKey =
-  | "ArrowLeft"
-  | "ArrowRight"
-  | "ArrowUp"
-  | "ArrowDown"
-  | "Home"
-  | "End";
+  "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown" | "Home" | "End";
 
 const STEP_KEYS: Record<"vertical" | "horizontal", ReadonlySet<string>> = {
   vertical: new Set(["ArrowLeft", "ArrowRight", "Home", "End"]),

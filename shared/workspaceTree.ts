@@ -69,8 +69,7 @@ export type WorkspaceTreeWorkspaceNode = {
 };
 
 export type WorkspaceTreeNode =
-  | WorkspaceTreeGroupNode
-  | WorkspaceTreeWorkspaceNode;
+  WorkspaceTreeGroupNode | WorkspaceTreeWorkspaceNode;
 
 export type WorkspaceTree = {
   version: typeof WORKSPACE_TREE_VERSION;
@@ -79,14 +78,11 @@ export type WorkspaceTree = {
 
 /** A node by id, or a workspace that may not have a node yet. */
 export type WorkspaceTreeTarget =
-  | { node: string }
-  | { workspace: WorkspaceRef };
+  { node: string } | { workspace: WorkspaceRef };
 
 /** Where a move or a new group goes: a parent, the top level, or null. */
 export type WorkspaceTreeParent =
-  | WorkspaceTreeTarget
-  | WorkspaceTreeRoot
-  | null;
+  WorkspaceTreeTarget | WorkspaceTreeRoot | null;
 
 export type WorkspaceTreeOp =
   | {
