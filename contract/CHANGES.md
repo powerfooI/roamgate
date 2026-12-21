@@ -6,6 +6,21 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.145
+
+inventory: 3b4fe1ce52bc5eb8fd706f0140c34726f956c1e1aa900cbaa4f45bab04910075
+
+A session on an account runs on its own directory even when its pane holder
+is older than that, so a switch of its account needs no restart.
+
+- agent socket `hold`: a pane holder says `session_dirs: 1` with its status
+  (it runs a session on an account on a directory of its own). For a holder
+  that does not (started before holders did, kept alive across updates with
+  its pane), Roamgate prepares the session's directory itself, when the
+  holder (`holder_pid`) is a `roamgate-hold` process on its machine (Linux),
+  and starts the session there; elsewhere a switch still restarts it.
+  Family: conversation.
+
 ## 1.144
 
 inventory: 3b4fe1ce52bc5eb8fd706f0140c34726f956c1e1aa900cbaa4f45bab04910075

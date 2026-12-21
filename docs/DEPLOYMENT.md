@@ -1323,6 +1323,11 @@ did not choose it.
   or later, which saves a refreshed sign-in only over the one it spent;
   on Windows, with an older Claude Code, or when Claude Code is in the
   middle of a refresh for more than 10 s, the process restarts instead.
+  A pane holder lives as long as its pane, across Roamgate's updates: for
+  one older than this (it does not say `session_dirs` in its status),
+  Roamgate prepares the session's directory itself when the holder runs
+  on its machine (Linux) and starts the session there, so such a pane's
+  session moves to its own directory at its next start or restart.
   Any other conversation's process
   restarts on the new account once idle, a terminal's Claude exits and
   resumes when idle

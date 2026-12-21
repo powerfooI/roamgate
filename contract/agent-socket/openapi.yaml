@@ -612,6 +612,12 @@ paths:
                     - string
                     - number
                     - boolean
+                session_dirs:
+                  description: 1 from a holder that runs a session on an account on a directory of its own; an older holder leaves it out and Roamgate prepares that directory itself when the holder runs on its machine.
+                  type:
+                    - string
+                    - number
+                    - boolean
                 api_key:
                   type:
                     - string
@@ -926,6 +932,12 @@ paths:
                     - string
                     - number
                     - boolean
+                session_dirs:
+                  description: 1 from a holder that runs a session on an account on a directory of its own; an older holder leaves it out and Roamgate prepares that directory itself when the holder runs on its machine.
+                  type:
+                    - string
+                    - number
+                    - boolean
                 api_key:
                   type:
                     - string
@@ -1063,6 +1075,12 @@ paths:
                     - number
                     - boolean
                 epoch_offset:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                session_dirs:
+                  description: 1 from a holder that runs a session on an account on a directory of its own; an older holder leaves it out and Roamgate prepares that directory itself when the holder runs on its machine.
                   type:
                     - string
                     - number
