@@ -17,7 +17,7 @@ hex = "0.4"
 icu_collator = "2"
 indexmap = "2"
 jiff = "0.2"
-notify = { version = "8", default-features = false, features = ["macos_fsevent"] }
+notify = { version = "9", default-features = false, features = ["macos_fsevent"] }
 rand = "0.9"
 regex = "1"
 roamgate-accounts = { path = "../roamgate-accounts" }
