@@ -458,6 +458,56 @@ export type FileLinks = {
 export const FileLinksContext = createContext<FileLinks | null>(null);
 
 /**
+ * Where a message's links to files lead, in the view's FileLinksContext:
+ * relative paths in `root` (a review's repository; the view's otherwise),
+ * `./a` beside `path`. Undefined without a context: links stay as written.
+ */
+export function useFileLinkScope(
+  root?: string,
+  path?: string,
+): FileLinkScope | undefined {
+  const links = useContext(FileLinksContext);
+  return useMemo<FileLinkScope | undefined>(() => {
+    if (!links) return undefined;
+    const reviewRoot = root ?? links.root;
+    const checkouts = [reviewRoot, links.root, ...(links.checkouts ?? [])];
+    return {
+      ...(reviewRoot ? { root: reviewRoot } : {}),
+      checkouts: [
+        ...new Set(checkouts.filter((each): each is string => !!each)),
+      ],
+      ...(path && !/^(?:\/|[a-z]:[\\/])/i.test(path)
+        ? { documentPath: path }
+        : {}),
+    };
+  }, [links, root, path]);
+}
+
+/**
+ * A click on a link to a file (marked by the renderer) opens it in Files,
+ * never the browser's own navigation; other clicks are left alone.
+ */
+export function openFileLinkClick(
+  event: React.MouseEvent<HTMLElement>,
+  links: FileLinks | null,
+): boolean {
+  if (!links) return false;
+  const anchor =
+    event.target instanceof Element
+      ? event.target.closest("a[data-file-path]")
+      : null;
+  if (!anchor || !event.currentTarget.contains(anchor)) return false;
+  const link = fileLinkOf(anchor);
+  if (!link) return false;
+  event.preventDefault();
+  event.stopPropagation();
+  links.open(link, {
+    newTab: event.button === 1 || event.ctrlKey || event.metaKey,
+  });
+  return true;
+}
+
+/**
  * A message's layout, its links to files read in `fileLinks` (a comment's
  * review and the file it is on), when the view opens them.
  */
@@ -646,20 +696,7 @@ export function NoteBody({
   breaks?: boolean;
 }) {
   const links = useContext(FileLinksContext);
-  const linkScope = useMemo<FileLinkScope | undefined>(() => {
-    if (!links) return undefined;
-    const reviewRoot = root ?? links.root;
-    const checkouts = [reviewRoot, links.root, ...(links.checkouts ?? [])];
-    return {
-      ...(reviewRoot ? { root: reviewRoot } : {}),
-      checkouts: [
-        ...new Set(checkouts.filter((each): each is string => !!each)),
-      ],
-      ...(path && !/^(?:\/|[a-z]:[\\/])/i.test(path)
-        ? { documentPath: path }
-        : {}),
-    };
-  }, [links, root, path]);
+  const linkScope = useFileLinkScope(root, path);
   const layout = messageLayout(text, linkScope, breaks);
   const { blocks, html, quotes } = layout;
   const [lightbox, setLightbox] = useState<{
@@ -691,21 +728,9 @@ export function NoteBody({
     return true;
   };
   /** A click on a link to a file: the file in Files, the part not selected. */
-  const openFileLink = (event: React.MouseEvent<HTMLElement>) => {
-    if (!links) return;
-    const anchor =
-      event.target instanceof Element
-        ? event.target.closest("a[data-file-path]")
-        : null;
-    if (!anchor || !event.currentTarget.contains(anchor)) return;
-    const link = fileLinkOf(anchor);
-    if (!link) return;
-    event.preventDefault();
-    event.stopPropagation();
-    links.open(link, {
-      newTab: event.button === 1 || event.ctrlKey || event.metaKey,
-    });
-  };
+  const openFileLink = (event: React.MouseEvent<HTMLElement>) =>
+    openFileLinkClick(event, links);
+
   // Diagrams in a part (a list item's ```mermaid): a block not closed yet
   // stays code.
   const rootRef = useRef<HTMLDivElement>(null);

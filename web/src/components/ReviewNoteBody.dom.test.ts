@@ -325,6 +325,62 @@ async function registerTests() {
     expect(anchors[2]!.getAttribute("target")).toBe("_blank");
   });
 
+  test("a chat message's links to files open in Files, never as a browser tab", async () => {
+    const { FileLinksContext } = await import("./ReviewNoteBody");
+    const { ChatMarkdown } = await import("./ChatMarkdown");
+    const open = mock<(link: unknown, how: unknown) => void>(() => {});
+    const repo = "/home/u/devel/2.0/gst2-gst-launch";
+    const container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    await act(async () =>
+      root!.render(
+        h(
+          FileLinksContext.Provider,
+          { value: { root: repo, checkouts: [repo], open } },
+          h(ChatMarkdown, {
+            text: "A pad ([`core/gst/src/element.rs:1034-1047`](gst2-pad-lists/core/gst/src/element.rs)), then (`element.rs:1050-1057`), not [the web](https://example.com/a).",
+            breaks: true,
+          }),
+        ),
+      ),
+    );
+    const anchors = [...container.querySelectorAll("a")];
+    expect(anchors.map((a) => a.getAttribute("data-file-path"))).toEqual([
+      "gst2-pad-lists/core/gst/src/element.rs",
+      "gst2-pad-lists/core/gst/src/element.rs",
+      null,
+    ]);
+    // The label's lines, since the link's target names none.
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true });
+    await act(async () => {
+      anchors[0]!.dispatchEvent(click);
+    });
+    expect(click.defaultPrevented).toBe(true);
+    expect(open.mock.calls[0]).toEqual([
+      {
+        root: repo,
+        path: "gst2-pad-lists/core/gst/src/element.rs",
+        line: 1034,
+        endLine: 1047,
+      },
+      { newTab: false },
+    ]);
+    // The bare name: the file linked before it, at its lines.
+    await act(async () => anchors[1]!.click());
+    expect(open.mock.calls[1]?.[0]).toEqual({
+      root: repo,
+      path: "gst2-pad-lists/core/gst/src/element.rs",
+      line: 1050,
+      endLine: 1057,
+    });
+    expect(anchors[1]!.textContent).toBe("element.rs:1050-1057");
+    // A link to the web is the browser's.
+    await act(async () => anchors[2]!.click());
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(anchors[2]!.getAttribute("target")).toBe("_blank");
+  });
+
   test("an item's links open from the root that holds the file, and a bare :line follows its link", async () => {
     const { FileLinksContext } = await import("./ReviewNoteBody");
     const { openDescriptionLink } = await import("../workDescriptionLinks");
@@ -365,8 +421,9 @@ async function registerTests() {
       ":340",
       ":12",
     ]);
+    // The link's target names no line: its label's.
     expect(anchors.map((a) => a.getAttribute("data-file-line"))).toEqual([
-      null,
+      "314",
       "340",
       "12",
     ]);
@@ -375,7 +432,7 @@ async function registerTests() {
     await act(async () => (anchors[0] as HTMLElement).click());
     await act(async () => (anchors[1] as HTMLElement).click());
     expect(opened).toEqual([
-      { root: parent, path: "gst2-gst-launch/tests/state.rs" },
+      { root: parent, path: "gst2-gst-launch/tests/state.rs", line: 314 },
       { root: parent, path: "gst2-gst-launch/tests/state.rs", line: 340 },
     ]);
   });

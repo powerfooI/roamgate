@@ -4,7 +4,7 @@ import { formatUiDateTime } from "../uiLocale";
 import { copyTextWithFeedback } from "../copyText";
 import { isToolContentPending } from "./agentHistory";
 import { CloseButton } from "./CloseButton";
-import { MarkdownPreview } from "./markdown";
+import { ChatMarkdown } from "./ChatMarkdown";
 import "./AgentMessageContent.css";
 
 export type AgentMessage = {
@@ -116,7 +116,7 @@ export function AgentMessageContent({
         <pre className="agent-message-modal-content">Loading tool content…</pre>
       ) : !isTool && viewMode === "rendered" ? (
         <div className="agent-message-modal-content is-rendered">
-          <MarkdownPreview
+          <ChatMarkdown
             text={message.text}
             className="agent-message-markdown"
             breaks

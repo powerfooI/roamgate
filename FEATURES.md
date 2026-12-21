@@ -355,7 +355,13 @@ to return to the current tab, even after switching tabs with the inspector open.
   file at that line. In a Work item's text, a relative path opens from the
   first that holds the file of the workspace's checkout and the item's
   project roots (the server looks on the project's other machines); one
-  none of them holds says where it was looked for.
+  none of them holds says where it was looked for. An agent's chat
+  messages and their threads link to files the same way, opened in Files,
+  never as a browser tab: a relative path opens from the first of the
+  workspace's checkout, the agent's folder and the two folders above
+  them that holds it; a link whose target names no line takes its label's
+  (``[`a.rs:34-47`](wt/a.rs)``), and a bare `` `a.rs:50` `` after a link
+  to that file is that file.
 - Files and Changes are one review of the checkout.
   A comment written in Files, on the source or the rendered Markdown, HTML
   or diagram, is a thread of the checkout's review, the one Changes writes

@@ -104,3 +104,51 @@ test("file.stat's answer is a file by its type", () => {
   expect(isFileStat({ kind: "file" })).toBe(false);
   expect(isFileStat(null)).toBe(false);
 });
+
+test("a chat's relative link: the workspace, the agent's folder, then the folders around them", async () => {
+  const { chatLinkRoots, openLinkFromRoots } = await import(
+    "./workDescriptionLinks"
+  );
+  const view = "/var/home/u/devel/gstreamer/2.0/gst2-gst-launch";
+  const candidates = chatLinkRoots(`${view}/`, [view, "/var/home/u/scratch"]);
+  expect(candidates).toEqual([
+    view,
+    "/var/home/u/scratch",
+    "/var/home/u/devel/gstreamer/2.0",
+    "/var/home/u/devel/gstreamer",
+  ]);
+  // Never wider than a top folder.
+  expect(chatLinkRoots("/home/u/x", [])).toEqual(["/home/u/x"]);
+  const opened: unknown[] = [];
+  const why = await openLinkFromRoots({
+    link: {
+      root: view,
+      path: "gst2-pad-lists/core/gst/src/element.rs",
+      line: 1034,
+    },
+    viewRoot: view,
+    candidates,
+    isFile: async (absolute) =>
+      absolute ===
+      "/var/home/u/devel/gstreamer/2.0/gst2-pad-lists/core/gst/src/element.rs",
+    open: (link) => opened.push(link),
+  });
+  expect(why).toBeNull();
+  expect(opened).toEqual([
+    {
+      root: "/var/home/u/devel/gstreamer/2.0",
+      path: "gst2-pad-lists/core/gst/src/element.rs",
+      line: 1034,
+    },
+  ]);
+  // None holds it: said, nothing opened.
+  const missing = await openLinkFromRoots({
+    link: { root: view, path: "nope.rs" },
+    viewRoot: view,
+    candidates: [view],
+    isFile: async () => false,
+    open: (link) => opened.push(link),
+  });
+  expect(missing).toBe(`nope.rs is in none of ${view}`);
+  expect(opened).toHaveLength(1);
+});

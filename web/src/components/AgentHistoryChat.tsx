@@ -91,7 +91,7 @@ import {
   toolDisplayName,
 } from "../../../shared/toolSummary";
 import { formatBytes } from "./agentSession";
-import { MarkdownPreview } from "./markdown";
+import { ChatMarkdown } from "./ChatMarkdown";
 import { ForgeStreamingContext, useForgeSlotsContext } from "../forgeSlots";
 import {
   type OlderMessages,
@@ -317,7 +317,7 @@ const ChatBubble = memo(function ChatBubble({
         </div>
         {more && expanded ? (
           <div className="agent-history-chat-injected-body">
-            <MarkdownPreview
+            <ChatMarkdown
               text={shown}
               className="agent-history-chat-markdown"
               breaks
@@ -475,7 +475,7 @@ const ChatBubble = memo(function ChatBubble({
           // A live turn's text is still being written: its last reference
           // may be cut short.
           <ForgeStreamingContext.Provider value={entry.id.startsWith("live:")}>
-            <MarkdownPreview
+            <ChatMarkdown
               text={preview}
               className="agent-history-chat-markdown"
               breaks
@@ -669,7 +669,7 @@ export function UserMessageText({ text }: { text: string }) {
   const forge = useForgeSlotsContext();
   if (!looksLikeMarkdown(text)) return <p>{forge?.renderText(text) ?? text}</p>;
   return (
-    <MarkdownPreview
+    <ChatMarkdown
       text={text}
       className="agent-history-chat-markdown is-user-markdown"
       breaks
@@ -1382,7 +1382,7 @@ function WrittenDetail({
     <div className="agent-history-chat-step-detail">
       <section>
         <h4>{write.where ? `Written on ${write.where}` : "Written"}</h4>
-        <MarkdownPreview
+        <ChatMarkdown
           text={write.text}
           className="agent-history-chat-markdown agent-history-chat-step-written"
           breaks
