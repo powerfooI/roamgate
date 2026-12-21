@@ -931,4 +931,47 @@ if (
       expect(labels).toContain("work");
     });
   });
+
+  test("a conversation moved to AGY never says the Claude launch profile it was started through", async () => {
+    const { data, board } = buildFixture();
+    const moved: SessionProfile = {
+      ...data,
+      profile: "work",
+      account: "work",
+      launch: "Proxy",
+      default_launch: "Proxy",
+    };
+    const account: SessionAccount = {
+      connection_id: "local",
+      pane_id: "p1",
+      session_id: data.session_id!,
+      agent: "agy",
+      account: "",
+    };
+    const menu = profileMenu({
+      data: moved,
+      current: "work",
+      usage: "",
+      account,
+      limitResets: null,
+      switching: false,
+      board,
+      close: () => {},
+      actions: {
+        retry: () => {},
+        run: () => {},
+        launch: () => {},
+        ownSignIn: () => {},
+        pin: () => {},
+        move: () => {},
+        openUsage: () => {},
+        signIn: () => {},
+      },
+      now: NOW,
+    });
+    await renderMenu(menu, async ({ container }) => {
+      const head = container.querySelector(".context-menu-header")!;
+      expect(head.querySelector("small")!.textContent).not.toContain("through");
+    });
+  });
 }

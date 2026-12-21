@@ -813,8 +813,17 @@ function headerSubtitle(
   } else {
     base = current;
   }
-  // The launch profile it runs through, said beside the account.
-  if (data.launch !== undefined)
+  // The launch profile it runs through, said beside the account; never a
+  // launch profile of another agent (a conversation moved to AGY keeps its
+  // Claude session's launch profile).
+  const launchAgent = data.profiles.find(
+    (each) => each.name === data.launch,
+  )?.agent;
+  const runningAgent = account?.agent ?? currentProfile?.agent;
+  if (
+    data.launch !== undefined &&
+    (!launchAgent || !runningAgent || launchAgent === runningAgent)
+  )
     base += ` (${data.launch === BUILTIN_LAUNCH ? "as installed" : `through ${data.launch}`})`;
   const isDefault =
     data.launch !== undefined

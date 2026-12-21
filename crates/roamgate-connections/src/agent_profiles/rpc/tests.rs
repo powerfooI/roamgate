@@ -1149,3 +1149,40 @@ async fn on_another_machine_its_node_moves_the_running_claude_in_place() {
     assert_eq!(switch("Work").await["ok"], true);
     assert_eq!(host.calls(), vec!["process p", "process p", "process p"]);
 }
+
+/// gym, 2026-12-21: a conversation moved from Claude (launched through the
+/// "Proxy" launch profile) to AGY kept its pane and Claude session id; the
+/// menu then said "Agy · through Proxy". It says the agent that runs, its
+/// own profile and model, with no Claude launch profile or account.
+#[tokio::test]
+async fn a_conversation_moved_to_agy_says_agy_not_the_claude_launch_profile() {
+    let host = Host::new();
+    *host.settings.lock().unwrap() = json!({
+        "version": 1,
+        "profiles": normalize_profiles_settings(Some(&json!({
+            "list": [
+                {"name": "Proxy", "agent": "claude", "env": {"ANTHROPIC_BASE_URL": "http://127.0.0.1:18765"}},
+                {"name": "Agy", "agent": "agy"},
+            ],
+            "default": "Claude",
+            "launch": "Proxy",
+        }))),
+    });
+    *host.owned.lock().unwrap() = Some("s-1".to_owned());
+    *host.live.lock().unwrap() = Some("gemini-4-neon".to_owned());
+    *host.agent.lock().unwrap() = Some(json!({
+        "agent": "agy",
+        "agent_status": "working",
+        "agent_session": {"kind": "id", "value": "s-1"},
+    }));
+    let store = store_with(None);
+    let result = call("agent_profile.get", json!({"pane_id": "p"}), &host, &store)
+        .await
+        .unwrap();
+    assert_eq!(result["owner"], json!("conversation"));
+    assert_eq!(result["agent"], json!("agy"));
+    assert_eq!(result["profile"], json!("Agy"));
+    assert_eq!(result["account"], Value::Null);
+    assert!(result.get("launch").is_none(), "{result}");
+    assert_eq!(result["model"], json!("gemini-4-neon"));
+}

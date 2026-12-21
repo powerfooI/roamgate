@@ -6,6 +6,22 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.140
+
+inventory: 872e05500375acf8628b1ae58591c23f4b75400537a1f54bec19189d43a9c7e5
+
+- `agent_chat.models` on an AGY pane lists AGY's own models, from the
+  `model` configuration option AGY's `session/new` and `session/load` give
+  (`source: "agent"`), never the launch profile's Claude catalog. The list
+  is asked by setting that option to its current value; switching still
+  goes through `session/set_model`. Family: agent_chat.
+- `agent_profile.get` on a conversation pane whose running agent is not
+  Claude (a conversation moved to AGY keeps its Claude session id): it says
+  `agent` (the one that runs), `profile` (that agent's own profile), `account:
+  null` and the conversation's `model`, and leaves out `launch`, `label`,
+  `usage`, `returns_at` and `returns_to`, which were the Claude session's.
+  Family: agent_profiles.
+
 ## 1.139
 
 inventory: 872e05500375acf8628b1ae58591c23f4b75400537a1f54bec19189d43a9c7e5

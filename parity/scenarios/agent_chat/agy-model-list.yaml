@@ -1,0 +1,69 @@
+name: an AGY pane's /model lists AGY's own models, from its model option, never the profile's
+family: agent_chat
+description: >
+  AGY 1.x offers its models as ACP's `model` configuration option. /model
+  lists those (Gemini and the Claude models AGY itself runs), the one it
+  runs marked, not the launch profile's Claude catalog; picking one goes
+  through AGY's session/set_model.
+platforms: [linux, macos]
+server:
+  herdr:
+    workspaces: [{ workspace_id: w1, label: work }]
+    panes: [{ pane_id: p1, workspace_id: w1, cwd: "${ROOT}/work" }]
+    agents:
+      - pane_id: p1
+        agent: agy
+        agent_status: idle
+        cwd: "${ROOT}/work"
+        agent_session:
+          {
+            source: agy,
+            agent: agy,
+            kind: id,
+            value: aaaaaaaa-1111-4222-8333-444444444444,
+          }
+    terminals:
+      p1: { program: agy, args: [--model, gemini-4-neon] }
+  files:
+    "${ROOT}/work/.keep": ""
+  fakes:
+    agy:
+      model: gemini-4-neon
+      models: [gemini-4-neon, gemini-4-carbon, claude-opus-5-5]
+      config_options: true
+steps:
+  - login: {}
+  - connect: {}
+  - expect_log:
+      { contains: "agent socket listening key=@local", within_ms: 10000 }
+  - call: agent_chat.handover
+    id: handover
+    no_wait: true
+    params: { pane_id: p1, to: conversation }
+  - await: handover
+    advance_every: 200
+    within_ms: 30000
+    reply: { ok: true, owner: conversation }
+  - call: agent_chat.subscribe
+    params: { pane_id: p1 }
+  - call: agent_chat.models
+    params: { pane_id: p1 }
+    within_ms: 20000
+    reply:
+      {
+        models:
+          [
+            { value: gemini-4-neon, label: gemini-4-neon },
+            { value: gemini-4-carbon, label: gemini-4-carbon },
+            { value: claude-opus-5-5, label: claude-opus-5-5 },
+          ],
+        current: gemini-4-neon,
+        source: agent,
+      }
+  - call: agent_chat.model
+    params: { pane_id: p1, model: gemini-4-carbon }
+    within_ms: 20000
+    reply: { ok: true, model: gemini-4-carbon }
+  - call: agent_chat.unsubscribe
+    params: { pane_id: p1 }
+    reply: { ok: true, $exact: true }

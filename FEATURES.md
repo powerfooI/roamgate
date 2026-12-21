@@ -1183,6 +1183,9 @@ Inspector state is scoped to each checkout; see
   running or not (that turn keeps its model). The chat says which model it
   is now, or why Claude refused it, and the choice holds when the process
   restarts (idle stop, hand-back) until the session has answered with it.
+  On an agent that lists its own models (AGY, maki, Codex), the picker shows
+  only those, the one it runs marked: AGY's are its `model` option (Gemini,
+  and the Claude models AGY itself runs), never the profile's catalog.
   `/mcp` opens the session's MCP servers: each one's state, where it comes
   from and its tools, with Reconnect, Enable or Disable (kept for the
   project, in the terminal too) and Sign in for one that needs it. A

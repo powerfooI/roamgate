@@ -598,6 +598,40 @@ pub async fn handle_profile_rpc(
                 choice.get("return_to").cloned().unwrap_or(Value::Null),
             );
         }
+        // A conversation that moved to another agent (AGY, maki, Codex)
+        // keeps the pane and its Claude session id, but the Claude choice
+        // the store keeps for that id is not what runs: say the agent that
+        // does, never a Claude launch profile or its account.
+        if pane.owner == Owner::Conversation
+            && let Some(running) = host
+                .agent_get(&pane_id)
+                .await
+                .as_ref()
+                .and_then(|agent| agent.get("agent"))
+                .and_then(Value::as_str)
+                .filter(|agent| !agent.is_empty() && *agent != "claude")
+                .map(str::to_owned)
+        {
+            // Its profile: the agent's own (no account of its own), else
+            // the first of that agent.
+            let of_agent = |each: &&Value| profile_agent(each) == running;
+            let own = list
+                .iter()
+                .filter(of_agent)
+                .find(|each| each.get("account").is_none())
+                .or_else(|| list.iter().find(of_agent))
+                .map(|each| profile_name(each).to_owned());
+            result.insert("agent".into(), json!(running));
+            result.insert("profile".into(), json!(own.unwrap_or(running)));
+            result.insert("account".into(), Value::Null);
+            for key in ["launch", "label", "usage", "returns_at", "returns_to"] {
+                result.remove(key);
+            }
+            match host.conversation_model(&pane_id).await {
+                Some(model) => result.insert("model".into(), json!(model)),
+                None => result.remove("model"),
+            };
+        }
         return Ok(Value::Object(result));
     }
 
