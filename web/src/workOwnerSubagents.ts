@@ -22,8 +22,7 @@ type OwnerTarget = {
  * running, or not read yet).
  */
 export type OwnerSubagent =
-  | { state: "found"; task: AgentTask }
-  | { state: "gone" | "unknown" };
+  { state: "found"; task: AgentTask } | { state: "gone" | "unknown" };
 
 const UNKNOWN: OwnerSubagent = { state: "unknown" };
 

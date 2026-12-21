@@ -12,13 +12,7 @@ import { connectionStorageKey } from "./connectionStorage";
 export { relativePathWithinCheckout };
 
 export type InspectorView =
-  | "files"
-  | "changes"
-  | "commits"
-  | "history"
-  | "work"
-  | "reviews"
-  | "activity";
+  "files" | "changes" | "commits" | "history" | "work" | "reviews" | "activity";
 /** The inspector's tabs that show the board: the Work board, the reviews inbox. */
 export type BoardInspectorView = Extract<InspectorView, "work" | "reviews">;
 export function isBoardInspectorView(

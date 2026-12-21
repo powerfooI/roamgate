@@ -700,8 +700,7 @@ export function isDismissedResult(text: string | undefined | null): boolean {
 /** Each question's text to the chosen labels (", "-joined) or the user's own. */
 export type AgentQuestionAnswers = Record<string, string>;
 export type AgentPromptAnswer =
-  | AgentPermissionAnswer
-  | { answers: AgentQuestionAnswers };
+  AgentPermissionAnswer | { answers: AgentQuestionAnswers };
 
 export type ReviewPush =
   | {

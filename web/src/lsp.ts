@@ -115,10 +115,7 @@ export function lspStatus(
 }
 
 export type DefinitionKind =
-  | "definition"
-  | "declaration"
-  | "type_definition"
-  | "implementation";
+  "definition" | "declaration" | "type_definition" | "implementation";
 
 export async function lspDefinition(
   client: Caller,

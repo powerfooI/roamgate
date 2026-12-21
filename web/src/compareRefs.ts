@@ -41,11 +41,7 @@ export function isBackupRef(ref: string): boolean {
 
 /** Why a ref is offered first: said beside it. */
 export type CompareRefReason =
-  | "checked out"
-  | "automatic base"
-  | "upstream"
-  | "stack"
-  | "worktree";
+  "checked out" | "automatic base" | "upstream" | "stack" | "worktree";
 
 export type RankedRef = {
   name: string;

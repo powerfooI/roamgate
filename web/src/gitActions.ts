@@ -1,16 +1,10 @@
 import type { GitDiffEntry } from "./types";
 
 export type GitFileAction =
-  | "stage"
-  | "unstage"
-  | "discard_unstaged"
-  | "delete_untracked";
+  "stage" | "unstage" | "discard_unstaged" | "delete_untracked";
 
 export type GitRepoAction =
-  | "stage_all"
-  | "unstage_all"
-  | "discard_all_unstaged"
-  | "delete_all_untracked";
+  "stage_all" | "unstage_all" | "discard_all_unstaged" | "delete_all_untracked";
 
 export type GitFileMenuItem = {
   action: GitFileAction;

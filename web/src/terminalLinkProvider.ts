@@ -122,8 +122,7 @@ function overlaps(a: TextRange, b: TextRange) {
 }
 
 export type TerminalTouchLink =
-  | { kind: "url"; value: string }
-  | { kind: "file"; value: string };
+  { kind: "url"; value: string } | { kind: "file"; value: string };
 
 export type TerminalResolvedLink = {
   /** Untrusted OSC8 target from the displayed cell, never its visible label. */

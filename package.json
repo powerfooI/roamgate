@@ -48,7 +48,7 @@
     "clean": "rm -rf web/dist server/public"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.10",
+    "@biomejs/biome": "2.6.11",
     "@types/jsdom": "^30.0.0",
     "bun-types": "1.5.0",
     "happy-dom": "^21.0.4",

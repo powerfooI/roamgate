@@ -5,11 +5,7 @@
 import type { Target } from "./timeReportApi";
 
 export type DayStatus =
-  | "empty"
-  | "needs_input"
-  | "proposed"
-  | "accepted"
-  | "submitted";
+  "empty" | "needs_input" | "proposed" | "accepted" | "submitted";
 
 export type DaySummary = {
   date: string;
@@ -21,11 +17,7 @@ export type DaySummary = {
 };
 
 export type BlockStatus =
-  | "needs_input"
-  | "proposed"
-  | "accepted"
-  | "submitted"
-  | "skipped";
+  "needs_input" | "proposed" | "accepted" | "submitted" | "skipped";
 
 export type BlockSource = "ai" | "pin" | "history" | "manual" | "answer";
 

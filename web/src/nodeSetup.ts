@@ -27,12 +27,7 @@ export type NodeStatus = {
 };
 
 export type NodeSetupStepState =
-  | "run"
-  | "ok"
-  | "changed"
-  | "skip"
-  | "warn"
-  | "fail";
+  "run" | "ok" | "changed" | "skip" | "warn" | "fail";
 
 export type NodeSetupStep = {
   step: string;
