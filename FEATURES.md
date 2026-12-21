@@ -1276,7 +1276,11 @@ mode](docs/DEPLOYMENT.md#starting-claude-in-conversation-mode).
   to** an account. That menu also shows each account's 5-hour and weekly
   use as the Usage view's bars, with its next reset, beside **Move to**
   and **Run with**, the session's own account usage under its
-  header, and a link to the Usage view. Your own `claude` and `codex` (a plain one in a terminal,
+  header, and a link to the Usage view. A switch that needs a restart
+  while the conversation runs background tasks (a restart would stop
+  them) waits for them instead of being refused: the pane shows "Switch to
+  <account> waits for background tasks" with **Cancel**, and the switch is
+  made, with a note in the chat, as soon as they end. Your own `claude` and `codex` (a plain one in a terminal,
   a session that chose no account) run on the account the Usage view
   names for them, which moves with the chain. Coming from clauth, the
   settings offer to import its accounts, chain and lines; **Take over from

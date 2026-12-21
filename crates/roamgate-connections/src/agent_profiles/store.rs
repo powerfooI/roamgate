@@ -444,14 +444,15 @@ impl SessionProfiles {
             let Value::Object(choice) = choice else {
                 continue;
             };
-            let kept = match choice.get("profile") {
-                Some(Value::String(_)) => true,
-                Some(Value::Null) => {
-                    choice.get("model").is_some_and(Value::is_string)
-                        || choice.get("launch").is_some_and(Value::is_string)
-                }
-                _ => false,
-            };
+            let kept = choice.get("queued").is_some_and(Value::is_object)
+                || match choice.get("profile") {
+                    Some(Value::String(_)) => true,
+                    Some(Value::Null) => {
+                        choice.get("model").is_some_and(Value::is_string)
+                            || choice.get("launch").is_some_and(Value::is_string)
+                    }
+                    _ => false,
+                };
             if kept {
                 sessions.insert(id.clone(), choice.clone());
             }
@@ -685,6 +686,59 @@ impl SessionProfiles {
                     sessions.insert(session_id.to_owned(), choice);
                 }
                 None => return,
+            }
+            self.save(sessions);
+        });
+    }
+
+    /// The switch waiting for the session's background tasks to end
+    /// (`queued`: the pane, the switch's own parameters, the profile it
+    /// goes to and when it was asked), if any.
+    pub fn queued(&self, session_id: &str) -> Option<Map<String, Value>> {
+        self.get(Some(session_id))
+            .and_then(|choice| choice.get("queued")?.as_object().cloned())
+    }
+
+    /// Every queued switch, with its session.
+    pub fn all_queued(&self) -> Vec<(String, Map<String, Value>)> {
+        self.with(|sessions| {
+            sessions
+                .iter()
+                .filter_map(|(id, choice)| {
+                    Some((id.clone(), choice.get("queued")?.as_object()?.clone()))
+                })
+                .collect()
+        })
+    }
+
+    /// Queues a switch for the session (replacing one queued before), or
+    /// drops it (`None`).
+    pub fn set_queued(&self, session_id: &str, queued: Option<Map<String, Value>>) {
+        let at = self.iso_now();
+        self.with(|sessions| {
+            match (sessions.get_mut(session_id), queued) {
+                (Some(choice), Some(queued)) => {
+                    choice.insert("queued".into(), Value::Object(queued));
+                }
+                (Some(choice), None) => {
+                    if choice.shift_remove("queued").is_none() {
+                        return;
+                    }
+                    let kept = choice.get("profile").is_some_and(Value::is_string)
+                        || choice.get("model").is_some_and(Value::is_string)
+                        || choice.get("launch").is_some_and(Value::is_string);
+                    if !kept {
+                        sessions.shift_remove(session_id);
+                    }
+                }
+                (None, Some(queued)) => {
+                    let mut choice = Map::new();
+                    choice.insert("profile".into(), Value::Null);
+                    choice.insert("at".into(), json!(at));
+                    choice.insert("queued".into(), Value::Object(queued));
+                    sessions.insert(session_id.to_owned(), choice);
+                }
+                (None, None) => return,
             }
             self.save(sessions);
         });

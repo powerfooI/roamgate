@@ -194,7 +194,7 @@
       "kind": "data",
       "used_in": ["server/src/profiles/profiles.ts"],
       "format": "json",
-      "description": "agent profile chosen per session, version 1: its account (profile) and launch profile (launch)",
+      "description": "agent profile chosen per session, version 1: its account (profile), launch profile (launch), and a switch waiting for its background tasks (queued: pane_id, connection_id, params, profile, account, at)",
       "status": "inventoried"
     },
     "data:session-secret-*.json": {

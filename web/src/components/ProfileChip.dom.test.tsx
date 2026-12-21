@@ -784,6 +784,75 @@ if (
     }
   });
 
+  test("a switch waiting for background tasks shows on the pane, and Cancel drops it", async () => {
+    const { ProfileChip } = await import("./ProfileChip");
+    const { resetAccountUsageForTests } = await import("../accountUsage");
+    const { data, board } = buildFixture();
+    resetAccountUsageForTests(board);
+    let queued: SessionProfile["queued"] = {
+      profile: "perso",
+      account: "perso",
+      at: NOW.getTime(),
+      waits: "background",
+    };
+    const calls: { method: string; params?: Record<string, unknown> }[] = [];
+    const client = {
+      connectionId: "local",
+      generation: 1,
+      serverRuntimeGeneration: null,
+      isCurrent: () => true,
+      acceptsServerGeneration: () => true,
+      call: async (method: string, params?: Record<string, unknown>) => {
+        calls.push({ method, params });
+        if (method === "agent_profile.get") return { ...data, queued };
+        if (method === "agent_profile.switch" && params?.cancel) {
+          queued = null;
+          return { ok: true, cancelled: true };
+        }
+        return {};
+      },
+    };
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      await React.act(async () =>
+        root.render(
+          <ProfileChip
+            client={client}
+            paneId="p9"
+            enabled
+            agentStatus="idle"
+            chatMode
+          />,
+        ),
+      );
+      await React.act(async () => {});
+      const notice = container.querySelector(".profile-queued")!;
+      expect(notice).not.toBeNull();
+      expect(notice.getAttribute("role")).toBe("status");
+      expect(notice.textContent).toContain(
+        "Switch to perso waits for background tasks",
+      );
+      const cancel = notice.querySelector<HTMLButtonElement>(
+        ".profile-queued-cancel",
+      )!;
+      expect(cancel.getAttribute("aria-label")).toBe(
+        "Cancel the switch to perso",
+      );
+      await React.act(async () => cancel.click());
+      await React.act(async () => {});
+      expect(
+        calls.find((each) => each.method === "agent_profile.switch")?.params,
+      ).toMatchObject({ pane_id: "p9", cancel: true });
+      expect(container.querySelector(".profile-queued")).toBeNull();
+    } finally {
+      await React.act(async () => root.unmount());
+      container.remove();
+      resetAccountUsageForTests();
+    }
+  });
+
   test("a server that splits launch profiles from accounts: the header names both, and each changes alone", async () => {
     const calls: string[] = [];
     const { data, board } = buildFixture();

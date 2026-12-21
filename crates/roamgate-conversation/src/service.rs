@@ -458,6 +458,9 @@ fn herdr_state(status: &str) -> Option<&'static str> {
     }
 }
 
+/// The refusal while background tasks run, the one a switch can wait out.
+pub const BACKGROUND_WORK: &str = "background work runs";
+
 /// Why a profile switch cannot restart the conversation now, for the user.
 pub fn restart_refusal(refusal: &str) -> String {
     match refusal {
@@ -472,7 +475,7 @@ pub fn restart_refusal(refusal: &str) -> String {
             "Messages wait in the agent's queue; switch once they are sent, or take them back"
                 .into()
         }
-        "background work runs" => "The agent runs background tasks that a restart would stop; switch once they end, or stop them".into(),
+        BACKGROUND_WORK => "The agent runs background tasks that a restart would stop; switch once they end, or stop them".into(),
         "a shell line runs" => "A shell line still runs; switch once it ends".into(),
         other => format!("The agent cannot switch now: {other}"),
     }
@@ -2389,7 +2392,13 @@ impl ConversationService {
         }
         if let Some(session) = inner.session(pane_id) {
             if let Some(refusal) = inner.restart_refusal_of(pane_id, &session) {
-                return fail(restart_refusal(&refusal));
+                let mut refused = fail(restart_refusal(&refusal));
+                // Only background work stands in the way: a switch the
+                // user asked for waits for it to end (queued).
+                if refusal == BACKGROUND_WORK {
+                    refused["waits"] = json!("background");
+                }
+                return refused;
             }
             if session.alive() && !session.asleep() && !session.sleep_process().await {
                 return fail("The agent is not idle; try again in a moment");

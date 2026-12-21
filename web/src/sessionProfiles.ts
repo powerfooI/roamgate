@@ -42,6 +42,11 @@ export type SessionProfile = {
   label?: string;
   /** The account chain leaves the session on its profile. */
   pinned?: boolean;
+  /**
+   * A switch the user asked for that waits for the session's background
+   * tasks to end (a restart would stop them); applied once they do.
+   */
+  queued?: QueuedSwitch | null;
   default: string;
   profiles: OfferedProfile[];
   limit?: UsageLimit | null;
@@ -55,6 +60,21 @@ export type SessionProfile = {
   /** Exact usage, from the session's Claude mod (when it runs one). */
   usage?: SessionUsage;
 };
+
+/** A switch waiting for the session's background tasks to end. */
+export type QueuedSwitch = {
+  /** The profile it goes to. */
+  profile: string;
+  account?: string | null;
+  /** When it was asked (ms). */
+  at?: number;
+  waits: "background";
+};
+
+/** "Switch to perso waits for background tasks". */
+export function queuedSwitchWords(queued: QueuedSwitch): string {
+  return `Switch to ${queued.account ?? queued.profile} waits for background tasks`;
+}
 
 /** What a session's Claude mod last said of its usage. */
 export type SessionUsage = {
@@ -253,6 +273,27 @@ export async function switchSessionProfile(
   }
 }
 
+/** Drops the switch queued for the pane's session (it stays as it is). */
+export async function cancelQueuedSwitch(
+  client: ConnectionClient,
+  paneId: string,
+): Promise<{ ok: boolean; reason?: string }> {
+  const current = sessionProfileOf(client.connectionId, paneId);
+  try {
+    await client.call("agent_profile.switch", {
+      pane_id: paneId,
+      cancel: true,
+      ...(current.data?.session_id
+        ? { session_id: current.data.session_id }
+        : {}),
+    });
+    await refreshSessionProfile(client, paneId);
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, reason: (error as Error).message };
+  }
+}
+
 /** Pins the pane's session to its profile (the account chain leaves it
  * there but past an account's hard cap), or unpins it. */
 export async function pinSession(
@@ -300,7 +341,11 @@ export function useSessionProfile(
     (pinned: boolean) => pinSession(client, paneId, pinned),
     [client, paneId],
   );
-  return { ...entry, switchTo, pin };
+  const cancelQueued = useCallback(
+    () => cancelQueuedSwitch(client, paneId),
+    [client, paneId],
+  );
+  return { ...entry, switchTo, pin, cancelQueued };
 }
 
 /** This browser's time zone. */

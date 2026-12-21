@@ -27,6 +27,18 @@
       "launch": {
         "type": "string",
         "description": "the launch profile to start through, the account kept"
+      },
+      "queue": {
+        "type": "boolean",
+        "description": "false: never queue (the account chain's own moves); a switch only background tasks stand in the way of is then refused with waits"
+      },
+      "cancel": {
+        "type": "boolean",
+        "description": "drop the switch queued for the session; nothing else changes"
+      },
+      "resets_at": {
+        "type": "number",
+        "description": "when a usage limit resets (ms): back on the default then"
       }
     },
     "required": ["pane_id", "session_id"]
@@ -45,9 +57,31 @@
       },
       "launch": {
         "type": "string"
+      },
+      "queued": {
+        "type": "boolean",
+        "description": "the restart waits for the session's background tasks: applied once they end"
+      },
+      "waits": {
+        "type": "string",
+        "enum": ["background"],
+        "description": "what the switch waits for (queued, or refused with queue: false)"
+      },
+      "cancelled": {
+        "type": "boolean",
+        "description": "cancel: whether a queued switch was dropped"
+      },
+      "session_id": {
+        "type": "string"
+      },
+      "profile": {
+        "type": "string"
+      },
+      "label": {
+        "type": "string"
       }
     },
-    "required": ["ok", "reason"]
+    "required": ["ok"]
   },
   "status": "typed",
   "x-typed-from": "parity recordings"

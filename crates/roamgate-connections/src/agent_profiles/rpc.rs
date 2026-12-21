@@ -34,6 +34,9 @@ pub type HostFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 pub struct Restart {
     pub ok: bool,
     pub reason: Option<String>,
+    /// Refused only while the session's background tasks run
+    /// (`"background"`): a user's switch then waits for them (queued).
+    pub waits: Option<String>,
 }
 
 impl Restart {
@@ -41,6 +44,7 @@ impl Restart {
         Self {
             ok: true,
             reason: None,
+            waits: None,
         }
     }
 
@@ -48,6 +52,7 @@ impl Restart {
         Self {
             ok: false,
             reason: Some(reason.into()),
+            waits: None,
         }
     }
 
@@ -57,6 +62,10 @@ impl Restart {
             ok: value.get("ok").and_then(Value::as_bool).unwrap_or(false),
             reason: value
                 .get("reason")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            waits: value
+                .get("waits")
                 .and_then(Value::as_str)
                 .map(str::to_owned),
         }
@@ -553,6 +562,18 @@ pub async fn handle_profile_rpc(
             }),
         );
         result.insert("pinned".into(), json!(store.pinned(&pane.session_id)));
+        // A switch waiting for the session's background tasks to end.
+        if let Some(queued) = store.queued(&pane.session_id) {
+            result.insert(
+                "queued".into(),
+                json!({
+                    "profile": queued.get("profile").cloned().unwrap_or(Value::Null),
+                    "account": queued.get("account").cloned().unwrap_or(Value::Null),
+                    "at": queued.get("at").cloned().unwrap_or(Value::Null),
+                    "waits": "background",
+                }),
+            );
+        }
         result.insert("label".into(), json!(profile_model_label(&profile)));
         if let Some(model) = model {
             result.insert("model".into(), json!(model));
@@ -631,6 +652,18 @@ pub async fn handle_profile_rpc(
             && *asked != pane.session_id
         {
             return Err(err("The pane now runs another session"));
+        }
+        // Cancel drops the switch queued for this session, nothing else.
+        if params.get("cancel") == Some(&Value::Bool(true)) {
+            let had = store.queued(&pane.session_id).is_some();
+            store.set_queued(&pane.session_id, None);
+            if had {
+                host.log(
+                    "queued account switch cancelled",
+                    json!({"pane": pane_id, "session": pane.session_id}),
+                );
+            }
+            return Ok(json!({"ok": true, "cancelled": had}));
         }
         // What the session runs on next: `profile` (an account keeps the
         // session's launch profile; a launch profile alone runs on the
@@ -740,10 +773,7 @@ pub async fn handle_profile_rpc(
             _ => false,
         };
         let result = match pane.owner {
-            _ if swapped => Restart {
-                ok: true,
-                reason: None,
-            },
+            _ if swapped => Restart::ok(),
             Owner::Conversation => host.restart_process(&pane_id).await,
             Owner::Terminal => {
                 host.restart_terminal(&pane_id, Some(&pane.session_id))
@@ -774,10 +804,52 @@ pub async fn handle_profile_rpc(
                     .as_ref()
                     .and_then(|choice| text_of(choice, "launch")),
             );
-            return Ok(json!({
-                "ok": false,
-                "reason": agent_neutral(result.reason.as_deref().unwrap_or("The switch was refused")),
-            }));
+            let reason =
+                agent_neutral(result.reason.as_deref().unwrap_or("The switch was refused"));
+            // Only the session's background tasks stand in the way of the
+            // restart: the user's switch waits for them (applied by
+            // `apply_queued` once they end); the chain's own moves
+            // (`queue: false`) keep retrying on their own.
+            let waits_background = result.waits.as_deref() == Some("background");
+            if waits_background
+                && params.get("queue") != Some(&Value::Bool(false))
+                && matches!(pane.owner, Owner::Conversation)
+            {
+                let mut asked = Map::new();
+                for key in ["profile", "account", "launch", "pin", "resets_at"] {
+                    if let Some(value) = params.get(key) {
+                        asked.insert(key.into(), value.clone());
+                    }
+                }
+                let mut queued = Map::new();
+                queued.insert("pane_id".into(), json!(pane_id));
+                if let Some(connection) = &context.connection_id {
+                    queued.insert("connection_id".into(), json!(connection));
+                }
+                queued.insert("params".into(), Value::Object(asked));
+                queued.insert("profile".into(), json!(name));
+                queued.insert("account".into(), json!(account_name));
+                queued.insert("at".into(), json!(now()));
+                store.set_queued(&pane.session_id, Some(queued));
+                host.log(
+                    "account switch queued until background tasks end",
+                    json!({"pane": pane_id, "session": pane.session_id, "profile": name}),
+                );
+                return Ok(json!({
+                    "ok": true,
+                    "queued": true,
+                    "waits": "background",
+                    "session_id": pane.session_id,
+                    "profile": name,
+                    "account": account_name,
+                    "reason": format!("Switch to {name} waits for background tasks"),
+                }));
+            }
+            let mut refused = json!({"ok": false, "reason": reason});
+            if waits_background {
+                refused["waits"] = json!("background");
+            }
+            return Ok(refused);
         }
         let mut fields = json!({
             "pane": pane_id,

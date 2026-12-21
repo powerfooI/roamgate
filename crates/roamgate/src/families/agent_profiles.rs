@@ -42,6 +42,11 @@ pub const FAMILY: &str = "agent_profiles";
 
 /// How often sessions due back on their default profile are looked at.
 const RETURN_CHECK: Duration = Duration::from_secs(60);
+/// How often a queued switch checks whether its session's background
+/// tasks have ended.
+const QUEUED_CHECK: Duration = Duration::from_secs(10);
+/// A queued switch older than this is dropped (its session told).
+const QUEUED_FOR_AT_MOST_MS: i64 = 24 * 60 * 60 * 1000;
 
 pub fn family() -> Option<Arc<dyn CoreFamily>> {
     Some(Arc::new(AgentProfilesFamily::default()))
@@ -155,12 +160,134 @@ fn running_store(cx: &FamilyContext) -> Running {
             }
         })
     };
+    // A switch the user asked for that waits for the session's background
+    // tasks: tried again every few seconds, applied once they end.
+    let queued = {
+        let cx = cx.clone();
+        let store = store.clone();
+        let notifier = notifier.clone();
+        let logger = logger.clone();
+        tokio::spawn(async move {
+            let mut ticks = cx.clock.interval(QUEUED_CHECK);
+            loop {
+                ticks.tick().await;
+                if apply_queued(&cx, &store, &logger).await {
+                    notifier.flush().await;
+                }
+            }
+        })
+    };
     Running {
         store,
         notifier,
-        tasks: Arc::new(vec![teller, returns, usage, mcp_share]),
+        tasks: Arc::new(vec![teller, returns, usage, mcp_share, queued]),
         logger,
     }
+}
+
+/// Applies the switches queued behind background tasks whose tasks have
+/// ended. True when the store changed.
+async fn apply_queued(cx: &FamilyContext, store: &Arc<SessionProfiles>, logger: &Logger) -> bool {
+    let queued = store.all_queued();
+    if queued.is_empty() {
+        return false;
+    }
+    let now = cx.clock.now();
+    let mut changed = false;
+    for (session_id, entry) in queued {
+        let pane_id = entry
+            .get("pane_id")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        let connection_id = entry
+            .get("connection_id")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let target = entry
+            .get("profile")
+            .and_then(Value::as_str)
+            .unwrap_or("another account")
+            .to_owned();
+        let at = entry.get("at").and_then(Value::as_i64).unwrap_or(now);
+        let mut fields = LogFields::new();
+        fields.insert("pane".into(), json!(pane_id));
+        fields.insert("session".into(), json!(session_id));
+        fields.insert("profile".into(), json!(target));
+        let tell = |text: String| {
+            super::standalone::tell(
+                cx,
+                "internal.conversation.notice",
+                json!({
+                    "connection_id": connection_id,
+                    "pane_id": pane_id,
+                    "kind": "account",
+                    "text": text,
+                }),
+            );
+        };
+        if pane_id.is_empty() || now - at > QUEUED_FOR_AT_MOST_MS {
+            store.set_queued(&session_id, None);
+            changed = true;
+            logger.info("accounts: queued switch dropped after a day", Some(&fields));
+            if !pane_id.is_empty() {
+                tell(format!(
+                    "The switch to {target} was dropped: its background tasks ran for a day"
+                ));
+            }
+            continue;
+        }
+        let mut params = entry
+            .get("params")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        params.insert("pane_id".into(), json!(pane_id));
+        params.insert("session_id".into(), json!(session_id));
+        params.insert("queue".into(), json!(false));
+        let host = ReverseHost::new(cx, connection_id.clone(), logger.clone());
+        let mut context = rpc_context(cx, store.clone());
+        context.connection_id = connection_id.clone();
+        let result = handle_profile_rpc("agent_profile.switch", &params, &host, &context).await;
+        match result {
+            Ok(answer) if answer.get("ok") == Some(&Value::Bool(true)) => {
+                // The switch rebuilt the session's choice: nothing is queued.
+                store.set_queued(&session_id, None);
+                changed = true;
+                logger.info(
+                    "accounts: queued switch applied after the background tasks ended",
+                    Some(&fields),
+                );
+                tell(format!(
+                    "Switched to {target}: the background tasks it waited for have ended"
+                ));
+            }
+            Ok(answer) if answer.get("waits").and_then(Value::as_str) == Some("background") => {
+                // Still waiting: the refused switch put the old choice back.
+                store.set_queued(&session_id, Some(entry));
+            }
+            Ok(answer) => {
+                // Something else in the way now (a turn runs, a question
+                // waits): tried again at the next check.
+                let reason = answer
+                    .get("reason")
+                    .and_then(Value::as_str)
+                    .unwrap_or("refused")
+                    .to_owned();
+                store.set_queued(&session_id, Some(entry));
+                fields.insert("why".into(), json!(reason));
+                logger.debug("accounts: queued switch not applied yet", Some(&fields));
+            }
+            Err(error) => {
+                // The pane runs another session, or none: nothing to switch.
+                store.set_queued(&session_id, None);
+                changed = true;
+                fields.insert("error".into(), json!(error.0));
+                logger.info("accounts: queued switch dropped", Some(&fields));
+            }
+        }
+    }
+    changed
 }
 
 /// The return after a reset, over every connection the front runs.
@@ -370,7 +497,7 @@ async fn move_session(
         done
     } else if !movement.cross_agent {
         let host = ReverseHost::new(cx, Some(session.connection_id.clone()), logger.clone());
-        let params = json!({"pane_id": session.pane_id, "profile": movement.to, "session_id": session.session_id});
+        let params = json!({"pane_id": session.pane_id, "profile": movement.to, "session_id": session.session_id, "queue": false});
         let context = rpc_context(cx, store.clone());
         match handle_profile_rpc(
             "agent_profile.switch",
@@ -1587,7 +1714,7 @@ impl ResetConnection for ConnectionReset {
 
     fn switch_pane<'a>(&'a self, pane_id: &'a str, profile: &'a str) -> HostFuture<'a, Restart> {
         Box::pin(async move {
-            let params = json!({"pane_id": pane_id, "profile": profile});
+            let params = json!({"pane_id": pane_id, "profile": profile, "queue": false});
             let context = rpc_context(&self.host.cx, self.store.clone());
             match handle_profile_rpc(
                 "agent_profile.switch",

@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowLeftRight, Cpu, Gauge, Pin, TriangleAlert } from "lucide-react";
+import {
+  ArrowLeftRight,
+  Cpu,
+  Gauge,
+  Hourglass,
+  Pin,
+  TriangleAlert,
+} from "lucide-react";
 import { shortModelName } from "../../../shared/agentModels";
 import { ModelLabel } from "./ModelChip";
 import type { ConnectionClient } from "../api";
@@ -13,6 +20,7 @@ import {
   resetTime,
   refreshSessionProfile,
   retrySession,
+  queuedSwitchWords,
   type SessionProfile,
   usageSummary,
   useSessionProfile,
@@ -222,8 +230,28 @@ export function ProfileChip({
         }),
     },
   };
+  const queued = data.queued ?? null;
   return (
     <>
+      {queued ? (
+        <span
+          className="terminal-pane-action is-labelled profile-queued"
+          role="status"
+          title={`${queuedSwitchWords(queued)}: a restart now would stop them. It switches once they end.`}
+        >
+          <Hourglass size={13} aria-hidden="true" />
+          {compact ? null : <span>{queuedSwitchWords(queued)}</span>}
+          <button
+            type="button"
+            className="profile-queued-cancel"
+            aria-label={`Cancel the switch to ${queued.account ?? queued.profile}`}
+            title="Cancel the queued switch"
+            onClick={() => void profile.cancelQueued().then(report)}
+          >
+            Cancel
+          </button>
+        </span>
+      ) : null}
       {limit && !paused ? (
         <>
           <button

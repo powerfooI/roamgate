@@ -109,6 +109,25 @@
       "default_launch": {
         "type": "string",
         "description": "the default launch profile"
+      },
+      "queued": {
+        "type": ["object", "null"],
+        "description": "a switch waiting for the session's background tasks to end",
+        "properties": {
+          "profile": {
+            "type": "string"
+          },
+          "account": {
+            "type": ["string", "null"]
+          },
+          "at": {
+            "type": "number"
+          },
+          "waits": {
+            "type": "string",
+            "enum": ["background"]
+          }
+        }
       }
     },
     "required": [

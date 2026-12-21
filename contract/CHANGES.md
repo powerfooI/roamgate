@@ -6,6 +6,29 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.136
+
+inventory: 9ed855976f72d628ea61c17ca7249ecaa199a50c14dda43ce96f6818baa1e8e9
+
+A switch only the session's background tasks stand in the way of waits for
+them instead of being refused.
+
+- rpc `agent_profile.switch`: when a conversation's restart is refused only
+  because background tasks run, the user's switch answers `ok: true,
+  queued: true, waits: "background"` (with `session_id`, `profile`,
+  `account` and a `reason` saying so) and is kept with the session; it is
+  applied, through the same restart, once the tasks end (checked every
+  10 s, dropped after a day), and the session's chat gets a notice.
+  `queue: false` (the account chain's own moves) refuses as before, now
+  with `waits: "background"`; `cancel: true` drops the queued switch
+  (`cancelled`). A later switch replaces it. Family: agent_profiles.
+- rpc `agent_profile.get`: `queued` (`profile`, `account`, `at`, `waits`)
+  while a switch waits. Family: agent_profiles.
+- storage `data:session-profiles.json`: a session's choice may hold
+  `queued` (the pane, its connection, the switch's own parameters, the
+  profile it goes to, when it was asked), kept across restarts. Family:
+  agent_profiles.
+
 ## 1.135
 
 inventory: 9ed855976f72d628ea61c17ca7249ecaa199a50c14dda43ce96f6818baa1e8e9

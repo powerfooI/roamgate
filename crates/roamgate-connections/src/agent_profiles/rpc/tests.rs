@@ -62,6 +62,8 @@ struct Host {
     usage: Mutex<Option<Value>>,
     tail: Mutex<Option<String>>,
     terminal: Mutex<Restart>,
+    /// What conversation mode's restart answers.
+    process: Mutex<Restart>,
     calls: Mutex<Vec<String>>,
     launches: Mutex<Vec<(String, LaunchSpec)>>,
     settings: Mutex<Value>,
@@ -83,6 +85,7 @@ impl Host {
             usage: Mutex::new(None),
             tail: Mutex::new(Some(limit_tail())),
             terminal: Mutex::new(Restart::ok()),
+            process: Mutex::new(Restart::ok()),
             calls: Mutex::default(),
             launches: Mutex::default(),
             settings: Mutex::new(settings(true)),
@@ -146,11 +149,14 @@ impl ProfileRpcHost for Host {
     }
     fn restart_process<'a>(&'a self, pane_id: &'a str) -> HostFuture<'a, Restart> {
         Box::pin(async move {
-            self.calls
-                .lock()
-                .unwrap()
-                .push(format!("process {pane_id}"));
-            Restart::ok()
+            let result = self.process.lock().unwrap().clone();
+            if result.ok {
+                self.calls
+                    .lock()
+                    .unwrap()
+                    .push(format!("process {pane_id}"));
+            }
+            result
         })
     }
     fn restart_terminal<'a>(
@@ -335,6 +341,132 @@ async fn a_refused_switch_leaves_the_session_as_it_was() {
         store.get(Some("s-1")).unwrap()["profile"],
         json!("Claude-old")
     );
+}
+
+/// Conversation mode refusing its restart only for background tasks.
+fn waits_for_background() -> Restart {
+    Restart {
+        ok: false,
+        reason: Some("The agent runs background tasks that a restart would stop; switch once they end, or stop them".into()),
+        waits: Some("background".into()),
+    }
+}
+
+#[tokio::test]
+async fn a_switch_blocked_by_background_tasks_is_queued_then_cancelled() {
+    let host = Host::new();
+    *host.owned.lock().unwrap() = Some("s-9".into());
+    *host.process.lock().unwrap() = waits_for_background();
+    let store = store_with(None);
+    let result = call(
+        "agent_profile.switch",
+        json!({"pane_id": "p", "profile": "Team GLM", "pin": true}),
+        &host,
+        &store,
+    )
+    .await
+    .unwrap();
+    assert_eq!(result["ok"], json!(true));
+    assert_eq!(result["queued"], json!(true));
+    assert_eq!(result["waits"], json!("background"));
+    assert!(host.calls().is_empty());
+    // Kept with the switch's own parameters, the session unchanged.
+    let queued = store.queued("s-9").unwrap();
+    assert_eq!(queued["pane_id"], json!("p"));
+    assert_eq!(queued["profile"], json!("Team GLM"));
+    assert_eq!(
+        queued["params"],
+        json!({"profile": "Team GLM", "pin": true})
+    );
+    assert_eq!(store.get(Some("s-9")).unwrap()["profile"], Value::Null);
+    // The pane says so.
+    let got = call("agent_profile.get", json!({"pane_id": "p"}), &host, &store)
+        .await
+        .unwrap();
+    assert_eq!(got["queued"]["profile"], json!("Team GLM"));
+    assert_eq!(got["queued"]["waits"], json!("background"));
+    // Cancel drops it.
+    let cancelled = call(
+        "agent_profile.switch",
+        json!({"pane_id": "p", "cancel": true}),
+        &host,
+        &store,
+    )
+    .await
+    .unwrap();
+    assert_eq!(cancelled, json!({"ok": true, "cancelled": true}));
+    assert_eq!(store.queued("s-9"), None);
+    assert_eq!(store.get(Some("s-9")), None);
+}
+
+#[tokio::test]
+async fn a_later_switch_replaces_the_queued_one_and_the_chain_never_queues() {
+    let host = Host::new();
+    *host.owned.lock().unwrap() = Some("s-9".into());
+    *host.process.lock().unwrap() = waits_for_background();
+    let store = store_with(None);
+    call(
+        "agent_profile.switch",
+        json!({"pane_id": "p", "profile": "Team GLM"}),
+        &host,
+        &store,
+    )
+    .await
+    .unwrap();
+    call(
+        "agent_profile.switch",
+        json!({"pane_id": "p", "profile": "Claude"}),
+        &host,
+        &store,
+    )
+    .await
+    .unwrap();
+    assert_eq!(store.queued("s-9").unwrap()["profile"], json!("Claude"));
+    // The chain's own move (queue: false) is refused as before, saying why.
+    store.set_queued("s-9", None);
+    let result = call(
+        "agent_profile.switch",
+        json!({"pane_id": "p", "profile": "Team GLM", "queue": false}),
+        &host,
+        &store,
+    )
+    .await
+    .unwrap();
+    assert_eq!(result["ok"], json!(false));
+    assert_eq!(result["waits"], json!("background"));
+    assert_eq!(store.queued("s-9"), None);
+    // Once the tasks end, the same switch goes through and clears it.
+    *host.process.lock().unwrap() = Restart::ok();
+    call(
+        "agent_profile.switch",
+        json!({"pane_id": "p", "profile": "Team GLM", "queue": false}),
+        &host,
+        &store,
+    )
+    .await
+    .unwrap();
+    assert_eq!(host.calls(), vec!["process p"]);
+    assert_eq!(store.queued("s-9"), None);
+}
+
+#[tokio::test]
+async fn other_refusals_are_never_queued() {
+    let host = Host::new();
+    *host.owned.lock().unwrap() = Some("s-9".into());
+    *host.process.lock().unwrap() =
+        Restart::refused("The agent is working; switch once its turn ends, or stop it first");
+    let store = store_with(None);
+    let result = call(
+        "agent_profile.switch",
+        json!({"pane_id": "p", "profile": "Team GLM"}),
+        &host,
+        &store,
+    )
+    .await
+    .unwrap();
+    assert_eq!(result["ok"], json!(false));
+    assert_eq!(result.get("queued"), None);
+    assert_eq!(store.queued("s-9"), None);
 }
 
 #[test]
