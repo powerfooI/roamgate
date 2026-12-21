@@ -123,22 +123,18 @@ pub fn name_entry_document(html: &[u8], name: &str) -> Result<Vec<u8>, String> {
     let text = String::from_utf8_lossy(html);
     rewrite_str(
         &text,
-        RewriteStrSettings {
-            element_content_handlers: vec![
-                element!("title", |el| {
-                    el.set_inner_content(name, ContentType::Text);
+        RewriteStrSettings::new()
+            .append_element_content_handler(element!("title", |el| {
+                el.set_inner_content(name, ContentType::Text);
+                Ok(())
+            }))
+            .append_element_content_handler(element!(
+                r#"meta[name="apple-mobile-web-app-title"], meta[name="application-name"]"#,
+                |el| {
+                    el.set_attribute("content", name)?;
                     Ok(())
-                }),
-                element!(
-                    r#"meta[name="apple-mobile-web-app-title"], meta[name="application-name"]"#,
-                    |el| {
-                        el.set_attribute("content", name)?;
-                        Ok(())
-                    }
-                ),
-            ],
-            ..RewriteStrSettings::new()
-        },
+                }
+            )),
     )
     .map(String::into_bytes)
     .map_err(|error| error.to_string())
@@ -210,13 +206,10 @@ pub fn mark_node_page(
     let text = String::from_utf8_lossy(html);
     rewrite_str(
         &text,
-        RewriteStrSettings {
-            element_content_handlers: vec![element!("head", |el| {
-                el.prepend(&meta, ContentType::Html);
-                Ok(())
-            })],
-            ..RewriteStrSettings::new()
-        },
+        RewriteStrSettings::new().append_element_content_handler(element!("head", |el| {
+            el.prepend(&meta, ContentType::Html);
+            Ok(())
+        })),
     )
     .map(String::into_bytes)
     .map_err(|error| error.to_string())
