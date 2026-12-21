@@ -51,7 +51,7 @@
     "beautiful-mermaid": "^1.1.3",
     "cmdk": "^1.1.1",
     "codemirror": "^6.0.2",
-    "diff2html": "^3.8.14",
+    "diff2html": "^3.8.16",
     "dompurify": "^3.5.0",
     "gstwebrtc-api": "3.0.0",
     "highlight.js": "11.12.0",
