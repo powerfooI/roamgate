@@ -22,6 +22,14 @@ pub const DEFAULT_WEEKLY_LINE: f64 = 98.0;
 pub const HARD_CAP: f64 = 100.0;
 /// How far ahead the burn-aware projection looks (ms): about two readings.
 pub const PROJECTION_MS: i64 = 3 * 60_000;
+/// How far under its line (percent points, on every live window) an
+/// account must be to take sessions the chain moves: one a little under
+/// its line would be crossed again by the first sessions it takes.
+pub const TARGET_MARGIN: f64 = 5.0;
+/// What a session the chain moves onto an account is taken to use of it
+/// before the next reading (percent points): the sessions one walk moves
+/// spread over the accounts with room instead of all going to the first.
+pub const SESSION_SHARE: f64 = 2.0;
 
 /// The lines an account is judged at.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -273,6 +281,42 @@ pub fn walk<'m>(
     walked
 }
 
+/// How far a member is under its lines (percent points): the least of its
+/// live windows'. A window it has no reading of (perso without a 5-hour
+/// window) is no data, not full: 100 with none at all.
+pub fn room(member: &Member, chain: &Chain, now_ms: i64) -> f64 {
+    let lines = member.lines.unwrap_or(chain.lines);
+    member
+        .windows
+        .iter()
+        .filter(|window| window_live(window, now_ms))
+        .map(|window| line_for(window, lines) - window.utilization)
+        .fold(100.0, f64::min)
+}
+
+/// Where a session the chain moves goes: the first of the walk with room
+/// for it, `TARGET_MARGIN` under its lines once the sessions already sent
+/// there by the same walk (`sent`, by name) took `SESSION_SHARE` each;
+/// when none has that room, the first of the walk, as before.
+pub fn spread_move<'m>(
+    chain: &Chain,
+    members: &'m [Member],
+    except: Option<&str>,
+    sent: &std::collections::HashMap<String, usize>,
+    now_ms: i64,
+    today: u8,
+) -> Option<&'m Member> {
+    let walked = walk(chain, members, except, None, now_ms, today);
+    walked
+        .iter()
+        .copied()
+        .find(|member| {
+            let taken = sent.get(&member.name).copied().unwrap_or(0) as f64 * SESSION_SHARE;
+            room(member, chain, now_ms) - taken >= TARGET_MARGIN
+        })
+        .or_else(|| walked.first().copied())
+}
+
 /// A move the chain makes, and the reading behind it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Move {
@@ -319,9 +363,9 @@ pub fn default_move(
     })
 }
 
-/// Where a session limited on `current` goes: the first of the walk, the
-/// limited account left out (its limit is known now, whatever its last
-/// reading said).
+/// Where a session limited on `current` goes: the first of the walk with
+/// room for it ([`spread_move`]), the limited account left out (its limit
+/// is known now, whatever its last reading said).
 pub fn limit_move<'m>(
     chain: &Chain,
     members: &'m [Member],
@@ -329,9 +373,14 @@ pub fn limit_move<'m>(
     now_ms: i64,
     today: u8,
 ) -> Option<&'m Member> {
-    walk(chain, members, Some(current), None, now_ms, today)
-        .into_iter()
-        .next()
+    spread_move(
+        chain,
+        members,
+        Some(current),
+        &std::collections::HashMap::new(),
+        now_ms,
+        today,
+    )
 }
 
 /// How far under its line a window must be for the chain to return to its

@@ -557,6 +557,33 @@ async fn don_t_resume_holds_the_session_undone_it_is_resumed_at_the_reset() {
 }
 
 #[tokio::test]
+async fn a_skip_from_an_earlier_limit_leaves_a_new_limit_scheduled() {
+    // The session was skipped on a limit a day ago (the chain moved it on,
+    // or "Don't resume"): its new limit is a new pause, scheduled again, and
+    // the old skip goes.
+    let (local, _state) = fake("local", vec![paused("w1:p1", Opts::default())]);
+    let run = setup(vec![local], defaults(), None, T0);
+    run.store
+        .seen("session-w1:p1", RESET - 24 * 3_600_000)
+        .unwrap();
+    run.store.set_skip("session-w1:p1", true).unwrap();
+    run.resumer.scan_all().await;
+    let pause = run.resumer.list("local")[0].clone();
+    assert_eq!(pause.state, LimitPauseState::Scheduled);
+    assert!(
+        run.store
+            .get("session-w1:p1")
+            .unwrap()
+            .get("skip")
+            .is_none()
+    );
+    // A skip said on this limit holds it.
+    run.resumer.set_skip("local", "w1:p1", true).await.unwrap();
+    assert_eq!(run.resumer.list("local")[0].state, LimitPauseState::Skipped);
+    run.resumer.stop();
+}
+
+#[tokio::test]
 async fn with_the_setting_off_paused_sessions_are_shown_but_not_resumed() {
     let (local, state) = fake("local", vec![paused("w1:p1", Opts::default())]);
     let run = setup(

@@ -359,8 +359,15 @@ impl LimitResumer {
         if !settings.enabled {
             return Ok(due(LimitPauseState::Off, None, None));
         }
+        // "Don't resume" (or the chain having moved the session on) is
+        // for the limit it was said on, the one seen then: a later limit
+        // of the same session is a new pause, scheduled and handed to the
+        // chain again, so the old skip goes.
         if field("skip").is_some_and(|value| super::store::truthy(&value)) {
-            return Ok(due(LimitPauseState::Skipped, None, None));
+            if field("seen").and_then(|value| value.as_f64()) == Some(resets) {
+                return Ok(due(LimitPauseState::Skipped, None, None));
+            }
+            store.set_skip(&pane.session_id, false)?;
         }
         let now = self.now();
         let (failure, sent) = {
@@ -1097,10 +1104,12 @@ impl LimitResumer {
                 "The session is not paused by a usage limit",
             ));
         };
-        self.inner
-            .options
-            .store
-            .set_skip(&entry.pane.session_id, skip)?;
+        let store = &self.inner.options.store;
+        // The skip is for this limit: it is the one seen.
+        if skip {
+            store.seen(&entry.pane.session_id, entry.stop.resets_at)?;
+        }
+        store.set_skip(&entry.pane.session_id, skip)?;
         self.log(
             LogLevel::Info,
             if skip {

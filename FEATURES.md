@@ -1267,7 +1267,11 @@ mode](docs/DEPLOYMENT.md#starting-claude-in-conversation-mode).
   its chat), and with **Go back once a limit resets** what it moved
   returns to an earlier account as soon as its 5-hour window resets
   (the Usage view numbers the order and says when your own sign-in goes
-  back); a session pinned to its account stays there until 100 %;
+  back); the sessions it moves at once spread over the accounts with room
+  (an account takes them only 5 points under its lines, less for each one
+  it already took), not all onto the first; a session skipped on one limit
+  is moved on again at its next; when no account has room, its chat says
+  so and it resumes at the reset; a session pinned to its account stays there until 100 %;
   a chain step can be a model (`model:astra`): a Claude conversation
   run through a proxy that also serves Codex (claude-code-proxy) goes
   on with the newest Codex astra in the same session, its model switched
