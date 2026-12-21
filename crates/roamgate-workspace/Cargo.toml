@@ -17,7 +17,7 @@ testing = []
 base64 = "0.22"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 lightningcss = { version = "1.0.0-alpha.72", default-features = false, features = ["visitor"] }
-lol_html = "2.9"
+lol_html = "3.0"
 percent-encoding = "2"
 regex = "1"
 roamgate-base = { path = "../roamgate-base" }
