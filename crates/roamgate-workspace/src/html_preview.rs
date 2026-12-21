@@ -522,60 +522,61 @@ pub fn render_html_preview(
     let doc_path = document.path.as_str();
     let style_text = RefCell::new(String::new());
     let style_text = &style_text;
-    let settings = RewriteStrSettings {
-        element_content_handlers: vec![
-            element!("base, script", |element| {
+    let settings = RewriteStrSettings::new()
+        .append_element_content_handler(element!("base, script", |element| {
+            element.remove();
+            Ok(())
+        }))
+        .append_element_content_handler(element!("meta[name]", |element| {
+            if element
+                .get_attribute("name")
+                .is_some_and(|name| name.to_lowercase() == "referrer")
+            {
                 element.remove();
-                Ok(())
-            }),
-            element!("meta[name]", |element| {
-                if element
-                    .get_attribute("name")
-                    .is_some_and(|name| name.to_lowercase() == "referrer")
-                {
-                    element.remove();
-                }
-                Ok(())
-            }),
-            element!("link", |element| {
-                let rel = element
-                    .get_attribute("rel")
-                    .unwrap_or_default()
-                    .to_lowercase();
-                if !rel.split(js_space).any(|word| word == "stylesheet") {
-                    element.remove();
-                    return Ok(());
-                }
-                let href = element.get_attribute("href").unwrap_or_default();
-                element.set_attribute("referrerpolicy", "no-referrer")?;
-                if let Some(external) = https_stylesheet_url(&href) {
-                    element.set_attribute("href", &external)?;
-                    return Ok(());
-                }
-                let path = resource_path(&href, doc_path)
-                    .filter(|p| static_preview_mime(p).as_deref() == Some("text/css"));
-                let Some(path) = path else {
-                    element.remove();
-                    return Ok(());
-                };
-                let Some(resource) = renderer.read(&path).map_err(handler_error)? else {
-                    element.remove();
-                    return Ok(());
-                };
-                let text = preview_text(&resource.bytes).map_err(handler_error)?;
-                let bundled = renderer.css(text, &resource.path).map_err(handler_error)?;
-                let href = renderer
-                    .embedded(format!(
-                        "data:text/css;base64,{}",
-                        base64::engine::general_purpose::STANDARD.encode(bundled)
-                    ))
-                    .map_err(handler_error)?;
-                element.set_attribute("href", &href)?;
-                element.remove_attribute("integrity");
-                element.remove_attribute("crossorigin");
-                Ok(())
-            }),
-            element!("img, source, image, input[type=image]", |element| {
+            }
+            Ok(())
+        }))
+        .append_element_content_handler(element!("link", |element| {
+            let rel = element
+                .get_attribute("rel")
+                .unwrap_or_default()
+                .to_lowercase();
+            if !rel.split(js_space).any(|word| word == "stylesheet") {
+                element.remove();
+                return Ok(());
+            }
+            let href = element.get_attribute("href").unwrap_or_default();
+            element.set_attribute("referrerpolicy", "no-referrer")?;
+            if let Some(external) = https_stylesheet_url(&href) {
+                element.set_attribute("href", &external)?;
+                return Ok(());
+            }
+            let path = resource_path(&href, doc_path)
+                .filter(|p| static_preview_mime(p).as_deref() == Some("text/css"));
+            let Some(path) = path else {
+                element.remove();
+                return Ok(());
+            };
+            let Some(resource) = renderer.read(&path).map_err(handler_error)? else {
+                element.remove();
+                return Ok(());
+            };
+            let text = preview_text(&resource.bytes).map_err(handler_error)?;
+            let bundled = renderer.css(text, &resource.path).map_err(handler_error)?;
+            let href = renderer
+                .embedded(format!(
+                    "data:text/css;base64,{}",
+                    base64::engine::general_purpose::STANDARD.encode(bundled)
+                ))
+                .map_err(handler_error)?;
+            element.set_attribute("href", &href)?;
+            element.remove_attribute("integrity");
+            element.remove_attribute("crossorigin");
+            Ok(())
+        }))
+        .append_element_content_handler(element!(
+            "img, source, image, input[type=image]",
+            |element| {
                 for attribute in ["src", "href", "xlink:href"] {
                     if let Some(value) = element.get_attribute(attribute) {
                         let inlined = renderer
@@ -589,36 +590,34 @@ pub fn render_html_preview(
                     element.set_attribute("srcset", &inlined)?;
                 }
                 Ok(())
-            }),
-            element!("[style]", |element| {
-                let style = element.get_attribute("style").unwrap_or_default();
+            }
+        ))
+        .append_element_content_handler(element!("[style]", |element| {
+            let style = element.get_attribute("style").unwrap_or_default();
+            let bundled = renderer
+                .css(&format!("x{{{style}}}"), &format!("{doc_path}.css"))
+                .map_err(handler_error)?;
+            element.set_attribute("style", &js_inner_braces(&bundled))?;
+            Ok(())
+        }))
+        .append_element_content_handler(element!("style", |_element| {
+            style_text.borrow_mut().clear();
+            Ok(())
+        }))
+        .append_element_content_handler(text!("style", |chunk| {
+            style_text.borrow_mut().push_str(chunk.as_str());
+            if chunk.last_in_text_node() {
+                let text = std::mem::take(&mut *style_text.borrow_mut());
                 let bundled = renderer
-                    .css(&format!("x{{{style}}}"), &format!("{doc_path}.css"))
+                    .css(&text, &format!("{doc_path}.css"))
                     .map_err(handler_error)?;
-                element.set_attribute("style", &js_inner_braces(&bundled))?;
-                Ok(())
-            }),
-            element!("style", |_element| {
-                style_text.borrow_mut().clear();
-                Ok(())
-            }),
-            text!("style", |chunk| {
-                style_text.borrow_mut().push_str(chunk.as_str());
-                if chunk.last_in_text_node() {
-                    let text = std::mem::take(&mut *style_text.borrow_mut());
-                    let bundled = renderer
-                        .css(&text, &format!("{doc_path}.css"))
-                        .map_err(handler_error)?;
-                    let escaped = STYLE_END.replace_all(&bundled, "\\3c /style");
-                    chunk.replace(&escaped, ContentType::Html);
-                } else {
-                    chunk.remove();
-                }
-                Ok(())
-            }),
-        ],
-        ..RewriteStrSettings::new()
-    };
+                let escaped = STYLE_END.replace_all(&bundled, "\\3c /style");
+                chunk.replace(&escaped, ContentType::Html);
+            } else {
+                chunk.remove();
+            }
+            Ok(())
+        }));
     let html = rewrite_str(source, settings).map_err(|error| match error {
         lol_html::errors::RewritingError::ContentHandlerError(inner) => {
             match inner.downcast::<HtmlPreviewError>() {

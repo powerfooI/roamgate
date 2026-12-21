@@ -19,7 +19,7 @@ hex = "0.4"
 hmac = "0.12"
 http = "1"
 http-body = "1"
-lol_html = "2"
+lol_html = "3"
 rand = "0.9"
 regex = "1"
 roamgate-accounts = { path = "../roamgate-accounts" }
