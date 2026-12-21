@@ -189,15 +189,30 @@ export function OverlayScrollbarLayer() {
   useEffect(() => {
     let frame = 0;
     let pendingTarget: HTMLElement | null = null;
+    // A wheel or scroll event's target, resolved to its scrollable element in
+    // the next frame. Finding it reads computed styles and scroll sizes up
+    // the tree, which forces a style and layout flush: once per event, while
+    // a terminal repaints its rows, that thrashes the whole page's layout.
+    let pendingEvent: { target: EventTarget | null; wheel: boolean } | null =
+      null;
 
     // Measure scroll and drag updates at most once per frame.
-    const refresh = (target: HTMLElement) => {
-      pendingTarget = target;
+    const schedule = () => {
       if (frame) return;
       frame = window.requestAnimationFrame(() => {
         frame = 0;
-        const nextTarget = pendingTarget;
+        const event = pendingEvent;
+        pendingEvent = null;
+        let nextTarget = pendingTarget;
         pendingTarget = null;
+        if (!nextTarget && event) {
+          const target = event.target;
+          nextTarget = event.wheel
+            ? findScrollableElement(target)
+            : target instanceof HTMLElement && hasScrollableOverflow(target)
+              ? target
+              : null;
+        }
         if (!nextTarget || !layerRef.current) return;
         const nextLayout = measureScrollbars(nextTarget, layerRef.current);
         targetRef.current = nextTarget;
@@ -207,6 +222,10 @@ export function OverlayScrollbarLayer() {
         setVisible(Boolean(nextLayout));
         if (nextLayout) scheduleHide();
       });
+    };
+    const refresh = (target: HTMLElement) => {
+      pendingTarget = target;
+      schedule();
     };
     refreshRef.current = refresh;
 
@@ -224,11 +243,12 @@ export function OverlayScrollbarLayer() {
         }
         return;
       }
-      if (hasScrollableOverflow(target)) refresh(target);
+      if (!pendingTarget) pendingEvent = { target, wheel: false };
+      schedule();
     };
     const onWheel = (event: WheelEvent) => {
-      const target = findScrollableElement(event.target);
-      if (target) refresh(target);
+      if (!pendingTarget) pendingEvent = { target: event.target, wheel: true };
+      schedule();
     };
     const onResize = () => {
       if (targetRef.current) refresh(targetRef.current);

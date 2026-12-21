@@ -190,11 +190,16 @@ import {
   terminalRelayViewportSize,
 } from "../terminalResize";
 import {
+  createWheelScrollBatcher,
   terminalCellAt,
   terminalCellAtPoint,
   terminalPageScroll,
   terminalWheelScroll,
 } from "../terminalScroll";
+import {
+  startWebglRenderer,
+  type TerminalRendererHandle,
+} from "../terminalRenderer";
 import { TerminalSelectionDragGuard } from "../terminalSelectionGuard";
 import {
   createEchoProbe,
@@ -1666,10 +1671,18 @@ export function TerminalView({
         }
       });
     });
+    // A wheel tick and the frame it brings back both invalidate links, and a
+    // repaint of the whole grid costs most of a frame's budget: repaint once
+    // per animation frame, after the frame's own write has redrawn its rows.
+    let linkRefreshFrame: number | null = null;
     const invalidateLinks = () => {
       retireTouchLink();
       linkRevisionRef.current++;
-      term.refresh(0, term.rows - 1);
+      if (linkRefreshFrame !== null) return;
+      linkRefreshFrame = requestAnimationFrame(() => {
+        linkRefreshFrame = null;
+        if (!terminalEffectDisposed) term.refresh(0, term.rows - 1);
+      });
     };
     const fit = new FitAddon();
     const clipboardProvider = createTerminalClipboardProvider({
@@ -1697,6 +1710,11 @@ export function TerminalView({
     term.loadAddon(new UnicodeGraphemesAddon());
     term.loadAddon(fit);
     term.open(container);
+    let renderer: TerminalRendererHandle | null = null;
+    void startWebglRenderer(term).then((handle) => {
+      if (terminalEffectDisposed) handle.dispose();
+      else renderer = handle;
+    });
     const compositionRepair = installTerminalCompositionRepair(term);
     if (isApplePlatform()) {
       term.element?.classList.add("xterm-apple-row-spacing-fix");
@@ -3128,6 +3146,19 @@ export function TerminalView({
     });
     document.addEventListener("mousemove", onDocumentMouseMove);
 
+    const wheelScroll = createWheelScrollBatcher<{
+      terminalId: string;
+      cell: ReturnType<typeof terminalCellAt>;
+    }>((scroll, { terminalId, cell }) => {
+      if (terminalEffectDisposed || !connectionClient.isCurrent()) return;
+      connectionClient
+        .call("terminal.scroll", {
+          terminal_id: terminalId,
+          ...scroll,
+          ...cell,
+        })
+        .catch(() => {});
+    });
     const onWheel = (e: WheelEvent) => {
       if (replayingWheel) return;
       invalidateLinks();
@@ -3195,13 +3226,10 @@ export function TerminalView({
         )
       )
         return;
-      connectionClient
-        .call("terminal.scroll", {
-          terminal_id: terminalId,
-          ...scroll,
-          ...terminalCellAt(term, e),
-        })
-        .catch(() => {});
+      wheelScroll.add(scroll, {
+        terminalId,
+        cell: terminalCellAt(term, e),
+      });
       e.preventDefault();
       e.stopPropagation();
     };
@@ -3530,6 +3558,9 @@ export function TerminalView({
           .catch(() => null);
       }
       compositionRepair.dispose();
+      wheelScroll.cancel();
+      if (linkRefreshFrame !== null) cancelAnimationFrame(linkRefreshFrame);
+      renderer?.dispose();
       term.dispose();
       termRef.current = null;
       setTermInstance(null);

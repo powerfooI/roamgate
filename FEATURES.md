@@ -155,6 +155,11 @@ wherever it lives.
   multiline paste.
 - Scroll with wheel, trackpad, touch, or page shortcuts. Mouse-aware apps
   receive clicks and drags; hold Option (macOS) or Shift to select text instead.
+  A trackpad's burst of wheel events scrolls once per frame, and a selection
+  dragged past the pane's edge keeps scrolling, up to a page per step.
+- Terminals paint with WebGL when the browser has a hardware GPU context, and
+  with xterm's DOM renderer otherwise (no WebGL, a software rasterizer, or a
+  lost context).
 - On macOS, Option types characters (`@`, `[`, `~` on many layouts) by default.
   **Menu > Preferences > Behavior > Option key as Alt in terminals** makes it
   send Alt-modified keys instead, for shell and Herdr Alt bindings.
