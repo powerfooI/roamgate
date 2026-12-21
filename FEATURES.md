@@ -157,6 +157,10 @@ wherever it lives.
   receive clicks and drags; hold Option (macOS) or Shift to select text instead.
   A trackpad's burst of wheel events scrolls once per frame, and a selection
   dragged past the pane's edge keeps scrolling, up to a page per step.
+- A shell's last 1,000 history rows scroll locally: the first wheel up reads
+  them once, without moving anybody's view, and the next wheel moves repaint
+  at once while the pane's own view follows. Above them, or in a viewer
+  narrower than the pane, scrolling goes through Herdr as before.
 - Terminals paint with WebGL when the browser has a hardware GPU context, and
   with xterm's DOM renderer otherwise (no WebGL, a software rasterizer, or a
   lost context).

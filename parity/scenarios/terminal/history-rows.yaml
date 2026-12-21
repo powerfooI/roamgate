@@ -1,0 +1,63 @@
+name: a terminal's history tail is read without moving the view, for local scrolling
+family: terminal
+description: >
+  terminal.history_rows reads the last rows of an attached endpoint
+  terminal's history, coloured, through Herdr's pane.read (source recent,
+  ANSI, at most 1000 lines). No pane.scroll is sent: nobody's view moves.
+  The browser keeps those rows and scrolls through them locally.
+server:
+  herdr:
+    endpoint: true
+    workspaces: [{ workspace_id: w1, label: repo }]
+    panes: [{ pane_id: p1, workspace_id: w1, cwd: "${ROOT}", focused: true }]
+    screens: { p1: "parity shell $ " }
+    responses:
+      pane.read:
+        {
+          type: pane_read,
+          read:
+            {
+              pane_id: p1,
+              workspace_id: w1,
+              tab_id: "w1:t1",
+              source: recent,
+              format: ansi,
+              text: "one\ntwo\nparity shell $ \n",
+              revision: 1,
+              truncated: false,
+            },
+        }
+steps:
+  - login: {}
+  - connect: {}
+  - call: terminal.attach
+    params: { terminal_id: term-p1, pane_id: p1, cols: 80, rows: 24 }
+    any_outcome: true
+  - expect_push: terminal
+    message: { terminal: "{{any}}" }
+  - call: terminal.history_rows
+    params: { terminal_id: term-p1, lines: 5000 }
+    reply:
+      { text: "one\ntwo\nparity shell $ \n", truncated: false, lines: 1000 }
+  - herdr_calls:
+      {
+        method: pane.read,
+        min: 1,
+        calls:
+          {
+            $contains:
+              [
+                {
+                  params:
+                    {
+                      pane_id: p1,
+                      source: recent,
+                      format: ansi,
+                      strip_ansi: false,
+                      lines: 1000,
+                    },
+                },
+              ],
+          },
+      }
+  - herdr_calls: { method: pane.scroll, max: 0 }

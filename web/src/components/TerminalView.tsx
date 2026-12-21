@@ -189,6 +189,7 @@ import {
   terminalEndpointViewportSize,
   terminalRelayViewportSize,
 } from "../terminalResize";
+import { TerminalLocalScroll } from "../terminalLocalScroll";
 import {
   createWheelScrollBatcher,
   terminalCellAt,
@@ -1872,6 +1873,45 @@ export function TerminalView({
           store.notify({ kind: "info", message, autoDismissMs: 8000 }),
       });
     endpointPresentationRef.current = endpointPresentation;
+    // The history's tail, read once, scrolls without a server round trip.
+    const localScroll = new TerminalLocalScroll({
+      fetch: () => {
+        const terminalId = desiredTerminalRef.current;
+        if (!terminalId || !connectionClient.isCurrent())
+          return Promise.resolve("");
+        return connectionClient
+          .call("terminal.history_rows", { terminal_id: terminalId })
+          .then((result) =>
+            typeof (result as { text?: unknown })?.text === "string"
+              ? (result as { text: string }).text
+              : "",
+          )
+          .catch((error: unknown) => {
+            const message = String((error as Error)?.message ?? error);
+            // An older server, or a legacy terminal: stop asking.
+            if (
+              /unknown terminal method|not available|endpoint terminal/.test(
+                message,
+              )
+            )
+              return null;
+            throw error;
+          });
+      },
+      paint: (ansi) => {
+        if (!terminalEffectDisposed) term.write(ansi);
+      },
+      visibleText: () => {
+        const buffer = term.buffer.active;
+        const rows: string[] = [];
+        for (let i = 0; i < term.rows; i++)
+          rows.push(
+            buffer.getLine(buffer.viewportY + i)?.translateToString(true) ?? "",
+          );
+        return rows;
+      },
+      now: () => performance.now(),
+    });
     const selectionChange = term.onSelectionChange(() => {
       if (
         !endpointPresentation.selectionDrag &&
@@ -1882,6 +1922,7 @@ export function TerminalView({
       endpointPresentation.flush();
     });
     const selectionResize = term.onResize(() => {
+      localScroll.reset();
       invalidateLinks();
       linkReadyRef.current = false;
       latestLinkFrame = undefined;
@@ -1919,6 +1960,20 @@ export function TerminalView({
       setTerminalLoading(false);
       setTerminalAttachError("");
       if (typeof t.mouse_reporting === "boolean") {
+        const history = t.history;
+        if (
+          !localScroll.frame(
+            history && !t.mouse_reporting ? history : undefined,
+            { cols: t.width, rows: t.height },
+          )
+        )
+          return;
+        if (
+          history &&
+          !t.mouse_reporting &&
+          history.top + history.rows < history.total
+        )
+          localScroll.prefetch();
         term.options.macOptionClickForcesSelection = true;
         endpointPresentation.update(
           text,
@@ -3226,6 +3281,16 @@ export function TerminalView({
         )
       )
         return;
+      if (
+        endpointPresentation.mouseReporting === false &&
+        !term.hasSelection() &&
+        !historySelection.active
+      )
+        localScroll.scroll(scroll.direction, scroll.lines, {
+          cols: term.cols,
+          rows: term.rows,
+        });
+      // The server's view follows, so live frames resume where this shows.
       wheelScroll.add(scroll, {
         terminalId,
         cell: terminalCellAt(term, e),
