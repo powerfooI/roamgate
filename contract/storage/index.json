@@ -96,7 +96,7 @@
       "kind": "data",
       "used_in": ["server/src/limit-resume/store.ts"],
       "format": "json",
-      "description": "sessions paused on a usage limit, version 1",
+      "description": "sessions paused on a usage limit, version 1; a record may also keep tasks_noted, the background agents (task id and limit) a note already asked the session to resume",
       "status": "inventoried"
     },
     "data:mr-cache/state.json": {

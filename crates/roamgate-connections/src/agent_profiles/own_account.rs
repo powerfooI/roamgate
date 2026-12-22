@@ -204,13 +204,28 @@ mod tests {
         assert_eq!(moved.to, "work");
         // Back on work once its reading says it is ready again; never on
         // another agent's account.
+        // (Once the move is past the chain's dwell.)
+        let later = roamgate_accounts::chain::RETURN_DWELL_MS;
         let mut read = fresh.clone();
         for member in &mut read {
-            member.read_at = Some(0);
+            member.read_at = Some(later);
         }
-        let back = own_return(&settings, &read, AccountAgent::Claude, "spa", 0, 0, 1).unwrap();
+        let back = own_return(&settings, &read, AccountAgent::Claude, "spa", 0, later, 1).unwrap();
         assert_eq!((back.from.as_str(), back.to.as_str()), ("spa", "work"));
-        assert!(own_return(&settings, &read, AccountAgent::Claude, "work", 0, 0, 1).is_none());
-        assert!(own_return(&settings, &fresh, AccountAgent::Claude, "spa", 0, 0, 1).is_none());
+        assert!(own_return(&settings, &read, AccountAgent::Claude, "work", 0, later, 1).is_none());
+        assert!(own_return(&settings, &fresh, AccountAgent::Claude, "spa", 0, later, 1).is_none());
+        // Not before the dwell: a return never follows a move within minutes.
+        assert!(
+            own_return(
+                &settings,
+                &read,
+                AccountAgent::Claude,
+                "spa",
+                0,
+                later - 1,
+                1
+            )
+            .is_none()
+        );
     }
 }

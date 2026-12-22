@@ -272,6 +272,148 @@ pub fn usage_limit_stop(transcript_tail: &str) -> Option<UsageLimitStop> {
     None
 }
 
+/// `ms` as this machine's local time of day ("00:40"), for a notice.
+pub fn local_clock(ms: i64) -> String {
+    jiff::Timestamp::from_millisecond(ms)
+        .map(|at| {
+            at.to_zoned(jiff::tz::TimeZone::system())
+                .strftime("%H:%M")
+                .to_string()
+        })
+        .unwrap_or_default()
+}
+
+/// The notice of a session a usage limit stopped that no account of the
+/// chain can take: it waits for the limit's reset, said once.
+pub fn chain_full_notice(resets_at: i64) -> String {
+    format!(
+        "Every account of the chain is full: not moved. It resumes at {} (the limit's reset).",
+        local_clock(resets_at)
+    )
+}
+
+/// A background agent (Claude Code's subagent or background task) that
+/// ended on a usage limit, from its task notification in the parent's
+/// transcript.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LimitStoppedTask {
+    /// The task's id (`a…`, what SendMessage takes).
+    pub task_id: String,
+    /// What it was doing, as its notification names it.
+    pub description: String,
+    /// The model the limited request was sent to, when said.
+    pub model: Option<String>,
+    /// The limit as Claude Code said it ("You've hit your 5-hour limit ·
+    /// resets 12:40am (America/Santiago)").
+    pub message: String,
+    /// When the notification came (epoch ms), if said.
+    pub at: Option<i64>,
+}
+
+impl LimitStoppedTask {
+    /// What a note about it is kept as: once per task and per limit.
+    pub fn key(&self) -> String {
+        format!("{}|{}", self.task_id, self.message)
+    }
+}
+
+/// The text between `open` and `close` in `text`.
+fn between<'a>(text: &'a str, open: &str, close: &str) -> Option<&'a str> {
+    let start = text.find(open)? + open.len();
+    let end = text[start..].find(close)? + start;
+    Some(&text[start..end])
+}
+
+/// The background agents whose latest notification in `transcript_tail`
+/// says they ended on a usage limit: Claude Code's structured
+/// `origin.failure` of a session task (its details say `rate_limit`), not
+/// the summary's words. A later notification of the same task without a
+/// failure (it went on) takes it off.
+pub fn limit_stopped_tasks(transcript_tail: &str) -> Vec<LimitStoppedTask> {
+    let mut latest: Vec<(String, Option<LimitStoppedTask>)> = Vec::new();
+    for line in transcript_tail.split('\n') {
+        let line = line.trim();
+        if !line.starts_with('{') || !line.contains("task-notification") {
+            continue;
+        }
+        let Ok(Value::Object(record)) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        let attachment = record.get("attachment").and_then(Value::as_object);
+        let origin = record
+            .get("origin")
+            .or_else(|| attachment.and_then(|a| a.get("origin")))
+            .and_then(Value::as_object);
+        if origin.and_then(|o| o.get("kind")).and_then(Value::as_str) != Some("task-notification") {
+            continue;
+        }
+        let text = attachment
+            .and_then(|a| a.get("prompt"))
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+            .unwrap_or_else(|| message_text(record.get("message")));
+        let Some(task_id) = between(&text, "<task-id>", "</task-id>").map(str::trim) else {
+            continue;
+        };
+        let failure = origin
+            .and_then(|o| o.get("failure"))
+            .and_then(Value::as_object);
+        let details = failure
+            .and_then(|f| f.get("details"))
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let stopped = failure.is_some() && details.contains("rate_limit");
+        let task = stopped.then(|| {
+            let summary = between(&text, "<summary>", "</summary>").unwrap_or("");
+            LimitStoppedTask {
+                task_id: task_id.to_owned(),
+                description: between(summary, "Agent \"", "\"")
+                    .unwrap_or(task_id)
+                    .to_owned(),
+                model: details
+                    .split("model sent to the API: ")
+                    .nth(1)
+                    .map(|model| model.trim().trim_end_matches(')').to_owned())
+                    .filter(|model| !model.is_empty()),
+                message: failure
+                    .and_then(|f| f.get("message"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned(),
+                at: record
+                    .get("timestamp")
+                    .and_then(Value::as_str)
+                    .and_then(parse_iso_millis),
+            }
+        });
+        latest.retain(|(id, _)| id != task_id);
+        latest.push((task_id.to_owned(), task));
+    }
+    latest.into_iter().filter_map(|(_, task)| task).collect()
+}
+
+/// The note that asks a session to resume its background agents a usage
+/// limit stopped, now that the session itself goes on.
+pub fn stopped_tasks_note(tasks: &[LimitStoppedTask]) -> String {
+    let list = tasks
+        .iter()
+        .map(|task| match &task.model {
+            Some(model) => format!(
+                "- {} ({}, on {model}): {}",
+                task.description, task.task_id, task.message
+            ),
+            None => format!(
+                "- {} ({}): {}",
+                task.description, task.task_id, task.message
+            ),
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    format!(
+        "Roamgate: these background agents stopped on a usage limit, while this session can go on now:\n{list}\nResume each where it stopped (SendMessage to its id). One still on the model whose limit it hit fails again until that limit resets: start it again on this session's own model instead."
+    )
+}
+
 /// A record of Codex's rollout that is a turn of the conversation: a turn
 /// started or ended, or a message of the user or of the agent.
 fn is_codex_turn(record: &Map<String, Value>) -> bool {

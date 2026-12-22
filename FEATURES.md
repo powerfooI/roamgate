@@ -1265,8 +1265,9 @@ mode](docs/DEPLOYMENT.md#starting-claude-in-conversation-mode).
   session a usage limit stops goes on with the next account (another
   agent's through the conversation handoff, "Continued on <account>" in
   its chat), and with **Go back once a limit resets** what it moved
-  returns to an earlier account as soon as its 5-hour window resets
-  (the Usage view numbers the order and says when your own sign-in goes
+  returns to an earlier account once a window of it reset since the move,
+  and never within 15 minutes of the move (an account merely under its
+  line is not gone back to) (the Usage view numbers the order and says when your own sign-in goes
   back); the sessions it moves at once spread over the accounts with room
   (an account takes them only 5 points under its lines, less for each one
   it already took), not all onto the first; a session skipped on one limit
@@ -1307,7 +1308,12 @@ profiles](docs/DEPLOYMENT.md#account-profiles).
   it already. **Resume now** sends it at once; **Don't resume** leaves that
   session to you (**Resume at the reset** undoes it). Ranger sees the pause
   too. The switch, the margin and the message are in Preferences >
-  Sessions. See [Resuming after a usage
+  Sessions. A session that goes on while background agents of its own
+  stopped on a usage limit (their model's or account's) is asked once,
+  idle, two minutes after they stopped, to resume them by their ids, or to
+  start them again on its own model when theirs is still limited. When no
+  account of the chain can take a limited session, its chat says so with
+  the time it resumes. See [Resuming after a usage
 limit](docs/DEPLOYMENT.md#resuming-after-a-usage-limit).
   A message queued in a Claude chat can be taken back before the agent
   reads it (the cross beside **Queued**) or into the box to edit (the

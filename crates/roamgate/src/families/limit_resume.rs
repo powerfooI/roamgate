@@ -472,7 +472,7 @@ async fn fall_back(
                     "connection_id": connection_id,
                     "pane_id": pane_id,
                     "kind": "account",
-                    "text": "Not moved to another account: no account of the chain has room. It resumes at the limit's reset.",
+                    "text": roamgate_connections::usage_limit::chain_full_notice(resets_at),
                 }),
             );
         } else if let Some(resumer) = resumer.get().and_then(WeakLimitResumer::upgrade) {

@@ -389,6 +389,9 @@ pub const RETURN_MARGIN: f64 = 5.0;
 /// A reading older than this (ms) never makes the chain return: it waits
 /// for a newer one (a rate-limited poll keeps the last one, as cached).
 pub const RETURN_FRESH_MS: i64 = 15 * 60_000;
+/// How long a session stays on the account the chain moved it to before
+/// any return (ms): a return never follows a move within minutes.
+pub const RETURN_DWELL_MS: i64 = 15 * 60_000;
 
 /// How long a window lasts (ms), from its label: `5h...` or `7d...`.
 fn period_ms(window: &UsageWindow) -> Option<i64> {
@@ -410,16 +413,24 @@ fn reset_since(window: &UsageWindow, since: i64) -> bool {
 }
 
 /// Why the chain may return to a member the chain moved away from at
-/// `since` (None: unknown): signed in, a fresh reading, no line crossed
-/// (nor projected), and each window it uses either reset since the move
-/// or under its line by [`RETURN_MARGIN`]. Some: the reading that says
-/// so (`5h reset, 7d at 53.0%`); None: not yet.
+/// `since`: a move of known time at least [`RETURN_DWELL_MS`] ago, signed
+/// in, a fresh reading, no line crossed (nor projected), at least one of
+/// its windows reset since the move (or no longer live), and each other
+/// window under its line by [`RETURN_MARGIN`]. An account merely under its
+/// line, with no reset since the move, is not one to go back to: the move
+/// away may have been its limit (a reading lags). Some: the reading that
+/// says so (`5h reset, 7d at 53.0%`); None: not yet (and never for a move
+/// of unknown time).
 pub fn ready_to_return(
     member: &Member,
     chain: &Chain,
     now_ms: i64,
     since: Option<i64>,
 ) -> Option<String> {
+    let since = since?;
+    if now_ms - since < RETURN_DWELL_MS {
+        return None;
+    }
     if !member.signed_in
         || member
             .read_at
@@ -430,12 +441,15 @@ pub fn ready_to_return(
     }
     let lines = member.lines.unwrap_or(chain.lines);
     let mut words = Vec::new();
+    let mut any_reset = false;
     for window in &member.windows {
         if !window_live(window, now_ms) {
+            any_reset = true;
             words.push(format!("{} reset", window.label));
             continue;
         }
-        let reset = since.is_some_and(|since| reset_since(window, since));
+        let reset = reset_since(window, since);
+        any_reset |= reset;
         if !reset && window.utilization > line_for(window, lines) - RETURN_MARGIN {
             return None;
         }
@@ -444,6 +458,9 @@ pub fn ready_to_return(
         } else {
             format!("{} at {:.1}%", window.label, window.utilization)
         });
+    }
+    if !any_reset && !member.windows.is_empty() {
+        return None;
     }
     Some(if words.is_empty() {
         "no reading past its lines".to_owned()

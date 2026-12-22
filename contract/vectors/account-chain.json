@@ -50,14 +50,14 @@
         {
           "name": "Acme",
           "read_ago": 1,
-          "windows": [{ "label": "5h", "utilization": 20, "resets_in": 180 }]
+          "windows": [{ "label": "5h", "utilization": 20, "resets_in": 290 }]
         },
         { "name": "perso", "read_ago": 1, "windows": [] }
       ],
       "current": "perso",
       "since_ago": 30,
       "today": 4,
-      "result": { "to": "Acme", "reading": "5h at 20.0%" }
+      "result": { "to": "Acme", "reading": "5h reset, at 20.0%" }
     },
     {
       "name": "just under its line without a reset is not enough: no flapping",
@@ -94,7 +94,7 @@
       "result": { "to": "work", "reading": "5h reset, at 88.0%" }
     },
     {
-      "name": "a move of unknown time returns only under the line by the margin",
+      "name": "a move of unknown time never returns",
       "chain": { "five_hour_line": 95, "weekly_line": 98 },
       "members": [
         {
@@ -107,7 +107,7 @@
       "current": "perso",
       "since_ago": null,
       "today": 4,
-      "result": { "to": "work", "reading": "5h at 89.0%" }
+      "result": null
     },
     {
       "name": "a stale reading neither returns nor blocks the next account",
@@ -173,6 +173,38 @@
       ],
       "current": "work",
       "since_ago": 600,
+      "today": 4,
+      "result": null
+    },
+    {
+      "name": "an account under its line but not reset since the move is not gone back to",
+      "chain": { "five_hour_line": 94, "weekly_line": 98 },
+      "members": [
+        {
+          "name": "work",
+          "read_ago": 1,
+          "windows": [{ "label": "5h", "utilization": 82, "resets_in": 200 }]
+        },
+        { "name": "perso", "read_ago": 1, "windows": [] }
+      ],
+      "current": "perso",
+      "since_ago": 20,
+      "today": 4,
+      "result": null
+    },
+    {
+      "name": "a reset within the dwell after the move: not yet",
+      "chain": { "five_hour_line": 94, "weekly_line": 98 },
+      "members": [
+        {
+          "name": "work",
+          "read_ago": 1,
+          "windows": [{ "label": "5h", "utilization": 3, "resets_in": 298 }]
+        },
+        { "name": "perso", "read_ago": 1, "windows": [] }
+      ],
+      "current": "perso",
+      "since_ago": 5,
       "today": 4,
       "result": null
     }

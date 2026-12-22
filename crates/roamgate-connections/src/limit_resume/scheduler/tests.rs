@@ -852,3 +852,125 @@ async fn an_owner_adopts_what_the_observer_read() {
 }
 
 mod restart;
+
+/// A background agent's notification that it ended on a usage limit, as
+/// Claude Code writes it in the parent's transcript (2026-12-21, gym).
+fn task_stopped(task_id: &str, at: &str) -> Value {
+    json!({
+        "type": "attachment", "isSidechain": false, "timestamp": at,
+        "attachment": {
+            "type": "queued_command",
+            "prompt": format!("<task-notification>\n<task-id>{task_id}</task-id>\n<status>failed</status>\n<summary>Agent \"Diagnose and fix odd movement\" failed: Agent terminated early due to an API error: You've hit your 5-hour limit</summary>\n</task-notification>"),
+            "commandMode": "task-notification",
+            "origin": {"kind": "task-notification", "producer": "session-task", "failure": {
+                "message": "You've hit your 5-hour limit · resets 12:40am (America/Santiago)",
+                "details": "error type rate_limit, HTTP 429, request id x, model sent to the API: gpt-6.3-astra",
+            }},
+        },
+    })
+}
+
+fn task_done(task_id: &str) -> Value {
+    json!({
+        "type": "attachment", "isSidechain": false, "timestamp": "2026-11-07T04:40:00.000Z",
+        "attachment": {"type": "queued_command", "commandMode": "task-notification",
+            "prompt": format!("<task-notification>\n<task-id>{task_id}</task-id>\n<status>completed</status>\n</task-notification>"),
+            "origin": {"kind": "task-notification", "producer": "session-task"}},
+    })
+}
+
+/// A session that goes on (its last turn answered), whose background
+/// agent a usage limit stopped at 04:33:24Z.
+fn going_on(pane_id: &str, status: &str) -> FakePane {
+    FakePane {
+        pane: LimitPane {
+            pane_id: pane_id.into(),
+            session_id: format!("session-{pane_id}"),
+            owner: PaneOwner::Conversation,
+            status: status.into(),
+            holder_gone: false,
+            stop: None,
+        },
+        tail: jsonl(&[
+            user_record("Fix the tests"),
+            answer_record(),
+            task_stopped("adba4893bc238c3cc", "2026-11-07T04:33:24.450Z"),
+        ]),
+    }
+}
+
+#[test]
+fn a_background_agent_s_usage_limit_is_read_from_its_structured_failure() {
+    let tail = jsonl(&[
+        task_stopped("a1", "2026-11-07T04:33:24.450Z"),
+        task_stopped("a2", "2026-11-07T04:33:25.450Z"),
+        task_done("a2"),
+        // A failure that is no usage limit is not one to resume.
+        json!({"type": "attachment", "attachment": {"type": "queued_command",
+            "prompt": "<task-notification>\n<task-id>a3</task-id>\n<status>failed</status>\n</task-notification>",
+            "origin": {"kind": "task-notification", "failure": {"message": "boom", "details": "error type server_error"}}}}),
+    ]);
+    let tasks = crate::usage_limit::limit_stopped_tasks(&tail);
+    assert_eq!(tasks.len(), 1, "{tasks:?}");
+    assert_eq!(tasks[0].task_id, "a1");
+    assert_eq!(tasks[0].description, "Diagnose and fix odd movement");
+    assert_eq!(tasks[0].model.as_deref(), Some("gpt-6.3-astra"));
+    let note = crate::usage_limit::stopped_tasks_note(&tasks);
+    assert!(
+        note.contains("a1") && note.contains("SendMessage"),
+        "{note}"
+    );
+}
+
+#[tokio::test]
+async fn a_session_that_goes_on_is_asked_once_to_resume_its_stopped_agents_when_idle() {
+    let (local, state) = fake("local", vec![going_on("w4E:p1", "working")]);
+    // Just after the stop: the session's own answer comes first.
+    let run = setup(vec![local], defaults(), None, T0 + 30_000);
+    run.resumer.scan_all().await;
+    settle().await;
+    assert!(sent(&state).is_empty());
+    // Past the delay but working: never typed into.
+    run.jump(5 * 60_000).await;
+    run.resumer.scan_all().await;
+    settle().await;
+    assert!(sent(&state).is_empty());
+    // Idle: asked once.
+    state.lock().unwrap().panes[0].pane.status = "idle".into();
+    run.resumer.scan_all().await;
+    settle().await;
+    let sent_now = sent(&state);
+    assert_eq!(sent_now.len(), 1, "{sent_now:?}");
+    assert!(sent_now[0].2.contains("adba4893bc238c3cc"));
+    // Never twice for the same agent and limit.
+    run.jump(60_000).await;
+    run.resumer.scan_all().await;
+    settle().await;
+    assert_eq!(sent(&state).len(), 1);
+    // The same agent stopped again on a later limit: asked again.
+    let later = json!({
+        "type": "attachment", "isSidechain": false, "timestamp": "2026-11-07T04:34:00.000Z",
+        "attachment": {"type": "queued_command", "commandMode": "task-notification",
+            "prompt": "<task-notification>\n<task-id>adba4893bc238c3cc</task-id>\n<status>failed</status>\n</task-notification>",
+            "origin": {"kind": "task-notification", "failure": {
+                "message": "You've hit your weekly limit · resets Wed", "details": "error type rate_limit"}}},
+    });
+    tail_push(&state, &[later]);
+    run.jump(6 * 60_000).await;
+    run.resumer.scan_all().await;
+    settle().await;
+    assert_eq!(sent(&state).len(), 2);
+    run.resumer.stop();
+}
+
+#[tokio::test]
+async fn a_session_paused_by_a_limit_itself_gets_no_note_its_reset_resume_asks_it() {
+    let mut pane = paused("w1:p1", Opts::default());
+    pane.tail += &jsonl(&[task_stopped("a1", "2026-11-07T04:20:00.000Z")]);
+    let (local, state) = fake("local", vec![pane]);
+    let run = setup(vec![local], defaults(), None, T0);
+    run.resumer.scan_all().await;
+    settle().await;
+    assert!(sent(&state).is_empty());
+    run.resumer.stop();
+}

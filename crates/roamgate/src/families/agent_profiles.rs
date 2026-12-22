@@ -547,7 +547,9 @@ async fn move_session(
     let mut fields = LogFields::new();
     fields.insert("pane".into(), json!(session.pane_id));
     fields.insert("session".into(), json!(session.session_id));
-    fields.insert("from".into(), json!(session.profile));
+    // Where it was in the chain: its model step when on one (a move off
+    // `model:astra` onto its account read "perso -> perso").
+    fields.insert("from".into(), json!(session.at()));
     fields.insert("to".into(), json!(movement.to));
     fields.insert("why".into(), json!(why));
     fields.insert("reading".into(), json!(crossing));

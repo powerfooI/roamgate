@@ -705,8 +705,11 @@ mod tests {
     #[test]
     fn what_the_chain_moved_goes_back_once_an_earlier_account_reset() {
         let chain = chain_settings(Some(&settings())).unwrap();
+        // Past the dwell, each window reset since the moves (at 0).
+        let now = roamgate_accounts::chain::RETURN_DWELL_MS;
         let ready = |name: &str, agent: &str| Member {
-            read_at: Some(0),
+            read_at: Some(now),
+            windows: vec![reset_window("5h", 10.0, now)],
             ..member(name, agent, 10.0)
         };
         let members = vec![
@@ -728,19 +731,72 @@ mod tests {
                 Some(0),
             ),
         ];
-        let (default, moves) = returns(&chain, &members, &[], "Agy", Some(0), &sessions, 0, 0);
+        let (default, moves) = returns(&chain, &members, &[], "Agy", Some(0), &sessions, now, 0);
         assert_eq!(default.unwrap().to, "Work");
         let panes: Vec<_> = moves.iter().map(|m| m.session.pane_id.as_str()).collect();
         // Pinned stays; a terminal goes back within its agent only.
         assert_eq!(panes, ["p1", "p4"]);
         assert_eq!(moves[0].to, "Work");
         assert!(moves[0].cross_agent);
-        assert_eq!(moves[0].returning.as_deref(), Some("5h at 10.0%"));
+        assert_eq!(moves[0].returning.as_deref(), Some("5h reset, at 10.0%"));
         assert_eq!(moves[1].to, "Agy 2");
         assert!(!moves[1].cross_agent);
         // The default the user chose stays.
-        let (default, _) = returns(&chain, &members, &[], "Agy", None, &[], 0, 0);
+        let (default, _) = returns(&chain, &members, &[], "Agy", None, &[], now, 0);
         assert!(default.is_none());
+        // Within the dwell after the move: nothing goes back yet.
+        let (default, moves) =
+            returns(&chain, &members, &[], "Agy", Some(0), &sessions, now - 1, 0);
+        assert!(default.is_none() && moves.is_empty());
+    }
+
+    /// 2026-12-21 20:13: gym left work for perso on a usage limit, and
+    /// 8 s later went "back" to model:astra, which read 82% under its 94%
+    /// line but had not reset. Under the line is not a reset: it stays.
+    #[test]
+    fn an_account_under_its_line_but_not_reset_is_not_gone_back_to() {
+        let chain = with_astra();
+        let now = roamgate_accounts::chain::RETURN_DWELL_MS * 3;
+        let read = |name: &str, five: f64| Member {
+            read_at: Some(now),
+            ..member(name, "claude", five)
+        };
+        // The windows reset at 3_600_000, long before the move: not since.
+        let members = vec![read("Work", 99.0), read("Perso", 10.0), read("Agy", 10.0)];
+        let steps = vec![read("model:astra", 82.0)];
+        let moved_at = now - 8_000;
+        let (_, moves) = returns(
+            &chain,
+            &members,
+            &steps,
+            "Work",
+            None,
+            &[(on_proxy("p", "Perso"), Some(moved_at))],
+            now,
+            0,
+        );
+        assert!(moves.is_empty(), "{moves:?}");
+        // Even past the dwell, with no reset since the move: still stays.
+        let (_, moves) = returns(
+            &chain,
+            &members,
+            &steps,
+            "Work",
+            None,
+            &[(on_proxy("p", "Perso"), Some(0))],
+            now,
+            0,
+        );
+        assert!(moves.is_empty(), "{moves:?}");
+    }
+
+    /// A window that started again after `since` (it reset since then).
+    fn reset_window(label: &str, utilization: f64, now: i64) -> roamgate_accounts::UsageWindow {
+        roamgate_accounts::UsageWindow {
+            label: label.into(),
+            utilization,
+            resets_at: Some(roamgate_base::log::iso_millis(now + 5 * 3_600_000 - 1_000)),
+        }
     }
 
     #[test]
@@ -916,8 +972,10 @@ mod tests {
         );
         assert!(moves.is_empty());
         // Perso reset since the chain put it on the step: back on Perso.
+        let now = roamgate_accounts::chain::RETURN_DWELL_MS;
         let ready = |name: &str| Member {
-            read_at: Some(0),
+            read_at: Some(now),
+            windows: vec![reset_window("5h", 10.0, now)],
             ..member(name, "claude", 10.0)
         };
         let members = vec![member("Work", "claude", 99.0), ready("Perso"), ready("Agy")];
@@ -928,7 +986,7 @@ mod tests {
             "Work",
             None,
             &[(on_step, Some(0))],
-            0,
+            now,
             0,
         );
         assert_eq!(moves.len(), 1);

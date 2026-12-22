@@ -28,7 +28,8 @@ use super::connection::{LimitConnection, LimitPane};
 use super::store::LimitResumeStore;
 use crate::BoxFuture;
 use crate::usage_limit::{
-    LimitPause, LimitPauseState, LimitResumeSettings, UsageLimitStop, usage_limit_stop,
+    LimitPause, LimitPauseState, LimitResumeSettings, LimitStoppedTask, UsageLimitStop,
+    limit_stopped_tasks, stopped_tasks_note, usage_limit_stop,
 };
 
 mod restart;
@@ -37,6 +38,10 @@ pub use restart::{Hold, RestartOptions};
 
 /// A pause seen in time but overdue by more than this is not resumed.
 pub const LIMIT_RESUME_STALE_MS: i64 = 24 * 60 * 60_000;
+/// A background agent a usage limit stopped is noted to its session only
+/// this long after its notification (the session's own answer to it comes
+/// first), and never past [`LIMIT_RESUME_STALE_MS`].
+pub const STOPPED_TASK_NOTE_DELAY_MS: i64 = 2 * 60_000;
 
 /// The resumer's delays (createLimitResumer's options).
 #[derive(Debug, Clone, Copy)]
@@ -135,6 +140,8 @@ struct Cached {
     status: String,
     read_at: i64,
     stop: Option<UsageLimitStop>,
+    /// Its background agents a usage limit stopped (limit_stopped_tasks).
+    tasks: Vec<LimitStoppedTask>,
 }
 
 struct Failure {
@@ -310,10 +317,9 @@ impl LimitResumer {
             // Unread (the host did not answer): what was known stays.
             Err(_) => return known,
         };
-        let stop = tail
-            .as_deref()
-            .filter(|tail| !tail.is_empty())
-            .and_then(usage_limit_stop);
+        let tail = tail.as_deref().filter(|tail| !tail.is_empty());
+        let stop = tail.and_then(usage_limit_stop);
+        let tasks = tail.map(limit_stopped_tasks).unwrap_or_default();
         self.state().cache.insert(
             cache_key,
             Cached {
@@ -321,6 +327,7 @@ impl LimitResumer {
                 status: pane.status.clone(),
                 read_at: self.now(),
                 stop: stop.clone(),
+                tasks,
             },
         );
         stop
@@ -640,9 +647,77 @@ impl LimitResumer {
             .get(&id)
             .map(|entries| entries.keys().cloned().collect())
             .unwrap_or_default();
+        self.note_stopped_tasks(connection, &listed, &limited);
         self.restart_look(connection, &listed, &limited, &settings);
         self.emit(&id);
         Ok(())
+    }
+
+    /// The background agents a usage limit stopped, of sessions that go on
+    /// (not paused by a limit themselves, idle): each session is asked once
+    /// per agent and limit to resume them, a short while after they
+    /// stopped. Claude Code has no request that reaches a subagent from
+    /// outside (send_task_message is refused), so the session's own
+    /// SendMessage does it. A paused session's resume message at its
+    /// reset asks the same.
+    fn note_stopped_tasks(
+        &self,
+        connection: &Arc<dyn LimitConnection>,
+        panes: &[LimitPane],
+        limited: &HashSet<String>,
+    ) {
+        let now = self.now();
+        let store = &self.inner.options.store;
+        for pane in panes {
+            if limited.contains(&pane.pane_id) || busy(&pane.status) || pane.holder_gone {
+                continue;
+            }
+            let tasks = {
+                let state = self.state();
+                let Some(cached) = state.cache.get(&key(connection.id(), &pane.pane_id)) else {
+                    continue;
+                };
+                if cached.session_id != pane.session_id {
+                    continue;
+                }
+                cached.tasks.clone()
+            };
+            let noted = store.tasks_noted(&pane.session_id);
+            let due: Vec<LimitStoppedTask> = tasks
+                .into_iter()
+                .filter(|task| {
+                    task.at.is_some_and(|at| {
+                        now - at >= STOPPED_TASK_NOTE_DELAY_MS && now - at < LIMIT_RESUME_STALE_MS
+                    }) && !noted.contains(&task.key())
+                })
+                .collect();
+            if due.is_empty() || !self.claim_send(&pane.session_id) {
+                continue;
+            }
+            let keys: Vec<String> = due.iter().map(LimitStoppedTask::key).collect();
+            // Noted first: a note that fails is not sent again and again.
+            let _ = store.note_tasks(&pane.session_id, &keys);
+            let (this, connection, pane) = (self.clone(), connection.clone(), pane.clone());
+            let text = stopped_tasks_note(&due);
+            let count = due.len();
+            let handle =
+                tokio::spawn(async move {
+                    let result = connection.deliver(&pane, &text).await;
+                    this.state().sending.remove(&pane.session_id);
+                    this.log(
+                    if result.is_ok() { LogLevel::Info } else { LogLevel::Warn },
+                    "background agents a usage limit stopped: the session is asked to resume them",
+                    fields(&[
+                        ("connection", json!(connection.id())),
+                        ("pane", json!(pane.pane_id)),
+                        ("session", json!(pane.session_id)),
+                        ("agents", json!(count)),
+                        ("error", json!(result.err())),
+                    ]),
+                );
+                });
+            self.state().background.push(handle.abort_handle());
+        }
     }
 
     /// Looks at a connection's sessions; one look at a time per connection.
@@ -709,6 +784,7 @@ impl LimitResumer {
                         status: cached.status.clone(),
                         read_at: cached.read_at,
                         stop: cached.stop.clone(),
+                        tasks: cached.tasks.clone(),
                     },
                 )
             })
