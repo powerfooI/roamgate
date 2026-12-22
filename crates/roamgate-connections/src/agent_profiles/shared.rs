@@ -141,9 +141,37 @@ pub fn profiles_settings_error(raw: &Value) -> Option<String> {
         None | Some(Value::Bool(_)) => {}
         Some(_) => return Some("profiles.return_after_reset must be true or false".into()),
     }
+    if let Some(error) = raw.get("proxy").and_then(proxy_error) {
+        return Some(error);
+    }
     let normalized: Vec<Value> = list.iter().filter_map(normalize_profile).collect();
     raw.get("chain")
         .and_then(|chain| chain_error(chain, &normalized))
+}
+
+/// Why a `profiles.proxy` value is not valid, or None.
+fn proxy_error(raw: &Value) -> Option<String> {
+    let Some(raw) = raw.as_object() else {
+        return Some("profiles.proxy must be an object".into());
+    };
+    match raw.get("enabled") {
+        None | Some(Value::Bool(_)) => {}
+        Some(_) => return Some("profiles.proxy.enabled must be true or false".into()),
+    }
+    match raw.get("hold_when_full_minutes") {
+        None => None,
+        Some(value)
+            if value.as_u64().is_some_and(|minutes| {
+                minutes <= roamgate_base::settings::sections::MAX_PROXY_HOLD_MINUTES
+            }) =>
+        {
+            None
+        }
+        Some(_) => Some(format!(
+            "profiles.proxy.hold_when_full_minutes must be a whole number of minutes from 0 to {}",
+            roamgate_base::settings::sections::MAX_PROXY_HOLD_MINUTES
+        )),
+    }
 }
 
 /// Every profile offered: the built-in Claude first unless redefined.

@@ -14,7 +14,8 @@
       "!contract/perf/baseline.json",
       "!contract/vectors/tool-params.json",
       "!contract/vectors/mod-tool-requests.json",
-      "!server/claude-mod/hooks/catalog.gen.ts"
+      "!server/claude-mod/hooks/catalog.gen.ts",
+      "!crates/roamgate-proxy/**"
     ]
   },
   "formatter": {

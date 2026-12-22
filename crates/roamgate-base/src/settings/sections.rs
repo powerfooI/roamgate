@@ -787,7 +787,31 @@ pub fn normalize_profiles_settings(raw: Option<&Value>) -> Value {
     if let Some(chain) = raw.get("chain").and_then(Value::as_object) {
         out["chain"] = normalize_chain(chain, &list);
     }
+    if let Some(proxy) = raw.get("proxy").and_then(Value::as_object) {
+        out["proxy"] = normalize_proxy(proxy);
+    }
     out
+}
+
+/// The longest hold of the Claude proxy's pool (`profiles.proxy
+/// .hold_when_full_minutes`): a day.
+pub const MAX_PROXY_HOLD_MINUTES: u64 = 1440;
+/// Its default.
+pub const DEFAULT_PROXY_HOLD_MINUTES: u64 = 15;
+
+/// `profiles.proxy`: whether Claude panes go through Roamgate's proxy
+/// (default on), and how long it holds a request while every account of
+/// its pool is full (minutes, 0: refused at once).
+fn normalize_proxy(raw: &serde_json::Map<String, Value>) -> Value {
+    let hold = raw
+        .get("hold_when_full_minutes")
+        .and_then(Value::as_u64)
+        .filter(|minutes| *minutes <= MAX_PROXY_HOLD_MINUTES)
+        .unwrap_or(DEFAULT_PROXY_HOLD_MINUTES);
+    json!({
+        "enabled": raw.get("enabled") != Some(&Value::Bool(false)),
+        "hold_when_full_minutes": hold,
+    })
 }
 
 /// The walk orders of a chain (`profiles.chain.walk`).

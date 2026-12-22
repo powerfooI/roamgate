@@ -3409,6 +3409,46 @@ profile chip refreshes); a `--model` in the lease's `terminal_args` is
 dropped. The outcome is `model_notice` in the state, said after the chat's
 last entry until the next message, a dismiss, or a profile restart.
 
+### The Claude proxy
+
+crates/roamgate-proxy is claude-code-proxy (MIT, its LICENSE and history
+of origin kept in the crate), an Anthropic-compatible server: `/v1/messages`
+and `/v1/messages/count_tokens` route a Claude model to Anthropic and any
+other model to the provider that serves it (Codex, Kimi, Cursor, Grok,
+OpenCode Go, Antigravity) or to a named upstream. The `roamgate` binary
+runs its command line (`claude_code_proxy::cli::run`) as `roamgate proxy`,
+on a thread of its own since it builds its own runtime.
+
+With `CCP_ROAMGATE_POOL=1`, Claude models go to `pool::Pool` instead of
+the one Claude passthrough. Its `PoolSource` is Roamgate's files
+(`RoamgateSource`, re-read every 10 s): the chain of `settings.json`
+(roamgate_connections `chain_settings`, `members`, `step_members`, so the
+same members, lines and readings as the chain), its Claude accounts with
+their directories and its model steps. `Pool::pick` gives the members to
+try in order; the server (`server/pool_dispatch.rs`) forwards to each in
+turn (`backend::forward_as_account`: the account's token in place of the
+client's, Claude Code's identity marker in the system prompt), replays a
+429 or a 401/403 on the next member and cools that one until its reset
+(`anthropic-ratelimit-unified-reset`, else `retry-after`, else a minute),
+sends a model step's request back through its own dispatch with the
+family's newest model and the session's backend rules lifted
+(`pool_step`), and holds while `Pick::Full`. Stickiness and cooldowns are
+in memory: a new proxy starts with none, and a conversation then takes the
+first member with room. The load test (`tests/pool_load.rs`) runs 40
+sessions with subagents against fake upstreams that refuse at their
+limits.
+
+The agent profiles family supervises it (`families/agent_profiles/proxy.rs`):
+`step` decides from `/healthz` (`build`: the binary's size and mtime;
+`pid`; `pool`) whether to keep it, hand over to this binary's (start the
+new one, wait until it answers with this build, SIGTERM the old: both
+bind with `SO_REUSEPORT`; on Windows drain first), leave a foreign proxy
+alone, or start one after two failed checks. `agent_profiles::proxy`
+(roamgate-connections) holds the direct-path flag the supervisor sets:
+`store::command_with` drops the proxy's `ANTHROPIC_BASE_URL` (and unsets
+it) while it is set, and `serves_claude` keeps the chain's walk, returns
+and limit moves off the Claude sessions the pool serves.
+
 The account chain's model steps (`model:<family>` in `profiles.chain`)
 use the same switch. The agent profiles family lists a step for a live
 Claude conversation whose launch profile sets `ANTHROPIC_BASE_URL` and

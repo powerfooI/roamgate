@@ -1908,6 +1908,188 @@
           }
         }
       ]
+    },
+    {
+      "name": "the proxy setting: Claude panes through Roamgate's proxy unless off, a hold from 0 to a day",
+      "group": ["profiles"],
+      "calls": [
+        {
+          "fn": "agentProfiles.normalizeProfilesSettings",
+          "args": [
+            {
+              "list": [],
+              "default": "Claude",
+              "proxy": {}
+            }
+          ],
+          "result": {
+            "list": [],
+            "default": "Claude",
+            "return_after_reset": false,
+            "proxy": {
+              "enabled": true,
+              "hold_when_full_minutes": 15
+            }
+          }
+        },
+        {
+          "fn": "agentProfiles.normalizeProfilesSettings",
+          "args": [
+            {
+              "list": [],
+              "default": "Claude",
+              "proxy": {
+                "enabled": false,
+                "hold_when_full_minutes": 0
+              }
+            }
+          ],
+          "result": {
+            "list": [],
+            "default": "Claude",
+            "return_after_reset": false,
+            "proxy": {
+              "enabled": false,
+              "hold_when_full_minutes": 0
+            }
+          }
+        },
+        {
+          "fn": "agentProfiles.normalizeProfilesSettings",
+          "args": [
+            {
+              "list": [],
+              "default": "Claude",
+              "proxy": {
+                "enabled": true,
+                "hold_when_full_minutes": 90
+              }
+            }
+          ],
+          "result": {
+            "list": [],
+            "default": "Claude",
+            "return_after_reset": false,
+            "proxy": {
+              "enabled": true,
+              "hold_when_full_minutes": 90
+            }
+          }
+        },
+        {
+          "fn": "agentProfiles.normalizeProfilesSettings",
+          "args": [
+            {
+              "list": [],
+              "default": "Claude",
+              "proxy": {
+                "hold_when_full_minutes": 5000
+              }
+            }
+          ],
+          "result": {
+            "list": [],
+            "default": "Claude",
+            "return_after_reset": false,
+            "proxy": {
+              "enabled": true,
+              "hold_when_full_minutes": 15
+            }
+          }
+        },
+        {
+          "fn": "agentProfiles.normalizeProfilesSettings",
+          "args": [
+            {
+              "list": [],
+              "default": "Claude",
+              "proxy": "on"
+            }
+          ],
+          "result": {
+            "list": [],
+            "default": "Claude",
+            "return_after_reset": false
+          }
+        },
+        {
+          "fn": "agentProfiles.profilesSettingsError",
+          "args": [
+            {
+              "list": [],
+              "default": "Claude",
+              "proxy": {
+                "enabled": true,
+                "hold_when_full_minutes": 1440
+              }
+            }
+          ],
+          "result": null
+        },
+        {
+          "fn": "agentProfiles.profilesSettingsError",
+          "args": [
+            {
+              "list": [],
+              "default": "Claude",
+              "proxy": "on"
+            }
+          ],
+          "result": "profiles.proxy must be an object"
+        },
+        {
+          "fn": "agentProfiles.profilesSettingsError",
+          "args": [
+            {
+              "list": [],
+              "default": "Claude",
+              "proxy": {
+                "enabled": "yes"
+              }
+            }
+          ],
+          "result": "profiles.proxy.enabled must be true or false"
+        },
+        {
+          "fn": "agentProfiles.profilesSettingsError",
+          "args": [
+            {
+              "list": [],
+              "default": "Claude",
+              "proxy": {
+                "hold_when_full_minutes": -1
+              }
+            }
+          ],
+          "result": "profiles.proxy.hold_when_full_minutes must be a whole number of minutes from 0 to 1440"
+        },
+        {
+          "fn": "agentProfiles.profilesSettingsError",
+          "args": [
+            {
+              "list": [],
+              "default": "Claude",
+              "proxy": {
+                "hold_when_full_minutes": 1441
+              }
+            }
+          ],
+          "result": "profiles.proxy.hold_when_full_minutes must be a whole number of minutes from 0 to 1440"
+        },
+        {
+          "fn": "agentProfiles.profilesSettingsError",
+          "args": [
+            {
+              "list": [],
+              "default": "Claude",
+              "proxy": {
+                "hold_when_full_minutes": 2.5
+              }
+            }
+          ],
+          "result": "profiles.proxy.hold_when_full_minutes must be a whole number of minutes from 0 to 1440"
+        }
+      ]
     }
   ]
 }

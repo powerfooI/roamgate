@@ -23,7 +23,9 @@
               "type": "INTEGER"
             }
           },
-          "required": ["field_0003"],
+          "required": [
+            "field_0003"
+          ],
           "type": "OBJECT"
         }
       }
@@ -57,7 +59,11 @@
               "type": "STRING"
             }
           },
-          "required": ["field_0002", "field_0005", "field_0004"],
+          "required": [
+            "field_0002",
+            "field_0005",
+            "field_0004"
+          ],
           "type": "OBJECT"
         }
       }
@@ -89,7 +95,9 @@
               "type": "STRING"
             }
           },
-          "required": ["field_0001"],
+          "required": [
+            "field_0001"
+          ],
           "type": "OBJECT"
         }
       }
@@ -113,7 +121,10 @@
               "type": "STRING"
             }
           },
-          "required": ["field_0002", "field_0001"],
+          "required": [
+            "field_0002",
+            "field_0001"
+          ],
           "type": "OBJECT"
         }
       }
@@ -155,7 +166,9 @@
               "type": "STRING"
             }
           },
-          "required": ["field_0006"],
+          "required": [
+            "field_0006"
+          ],
           "type": "OBJECT"
         }
       }
@@ -195,7 +208,11 @@
               "type": "STRING"
             }
           },
-          "required": ["field_0004", "field_0003", "field_0002"],
+          "required": [
+            "field_0004",
+            "field_0003",
+            "field_0002"
+          ],
           "type": "OBJECT"
         }
       }
@@ -236,7 +253,11 @@
               "type": "STRING"
             }
           },
-          "required": ["field_0005", "field_0001", "field_0006"],
+          "required": [
+            "field_0005",
+            "field_0001",
+            "field_0006"
+          ],
           "type": "OBJECT"
         }
       }
@@ -266,7 +287,9 @@
               "type": "ARRAY"
             }
           },
-          "required": ["field_0001"],
+          "required": [
+            "field_0001"
+          ],
           "type": "OBJECT"
         }
       }
@@ -299,7 +322,11 @@
                   "type": "BOOLEAN"
                 }
               },
-              "required": ["field_0002", "field_0003", "field_0001"],
+              "required": [
+                "field_0002",
+                "field_0003",
+                "field_0001"
+              ],
               "type": "OBJECT"
             },
             "field_0003": {
@@ -316,7 +343,10 @@
               "type": "STRING"
             }
           },
-          "required": ["field_0005", "field_0003"],
+          "required": [
+            "field_0005",
+            "field_0003"
+          ],
           "type": "OBJECT"
         }
       }
@@ -345,7 +375,11 @@
                   "type": "BOOLEAN"
                 }
               },
-              "required": ["field_0002", "field_0003", "field_0001"],
+              "required": [
+                "field_0002",
+                "field_0003",
+                "field_0001"
+              ],
               "type": "OBJECT"
             },
             "field_0002": {
@@ -363,7 +397,11 @@
               "type": "STRING"
             }
           },
-          "required": ["field_0002", "field_0004", "field_0003"],
+          "required": [
+            "field_0002",
+            "field_0004",
+            "field_0003"
+          ],
           "type": "OBJECT"
         }
       }
@@ -384,7 +422,9 @@
               "type": "STRING"
             }
           },
-          "required": ["field_0002"],
+          "required": [
+            "field_0002"
+          ],
           "type": "OBJECT"
         }
       }
@@ -418,14 +458,19 @@
                     "type": "STRING"
                   }
                 },
-                "required": ["field_0003", "field_0002"],
+                "required": [
+                  "field_0003",
+                  "field_0002"
+                ],
                 "type": "OBJECT"
               },
               "minItems": "1",
               "type": "ARRAY"
             }
           },
-          "required": ["field_0001"],
+          "required": [
+            "field_0001"
+          ],
           "type": "OBJECT"
         }
       }

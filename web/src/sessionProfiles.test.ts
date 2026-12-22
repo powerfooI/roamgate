@@ -81,6 +81,22 @@ describe("session profiles", () => {
     );
   });
 
+  test("settings send back the proxy switch and hold the server keeps", () => {
+    const state = {
+      profiles: [],
+      default: "Claude",
+      launch: "Claude",
+      return_after_reset: false,
+    };
+    expect(profilesUpdate(state).proxy).toBeUndefined();
+    expect(
+      profilesUpdate({
+        ...state,
+        proxy: { enabled: false, hold_when_full_minutes: 0 },
+      }).proxy,
+    ).toEqual({ enabled: false, hold_when_full_minutes: 0 });
+  });
+
   test("settings send back an account profile's id, not what the server adds", () => {
     expect(
       profilesUpdate({

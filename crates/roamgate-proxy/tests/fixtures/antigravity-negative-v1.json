@@ -306,7 +306,9 @@
         "tool_projections": [
           {
             "caller_name": "Read",
-            "codec_paths": ["/file_path"],
+            "codec_paths": [
+              "/file_path"
+            ],
             "root_wrapper": null
           }
         ]
@@ -436,7 +438,10 @@
         "tool_projections": [
           {
             "caller_name": "Read",
-            "codec_paths": ["/file_path", "/file_path"],
+            "codec_paths": [
+              "/file_path",
+              "/file_path"
+            ],
             "root_wrapper": null
           }
         ]
@@ -481,7 +486,10 @@
         "tool_projections": [
           {
             "caller_name": "Read",
-            "codec_paths": ["/payload", "/payload/x"],
+            "codec_paths": [
+              "/payload",
+              "/payload/x"
+            ],
             "root_wrapper": null
           }
         ]
@@ -507,7 +515,9 @@
                   "name": "native_read_alias",
                   "id": "reused-native-id",
                   "args": {
-                    "array": ["1"]
+                    "array": [
+                      "1"
+                    ]
                   }
                 },
                 "thoughtSignature": "raw-call"
@@ -524,7 +534,9 @@
         "tool_projections": [
           {
             "caller_name": "Read",
-            "codec_paths": ["/array/2"],
+            "codec_paths": [
+              "/array/2"
+            ],
             "root_wrapper": null
           }
         ]

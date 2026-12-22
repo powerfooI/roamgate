@@ -957,7 +957,8 @@ async fn smoke_healthz_returns_ok() {
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .unwrap();
-    assert_eq!(body, json!({"ok": true}));
+    assert_eq!(body["ok"], json!(true));
+    assert!(body["build"].is_string() && body["pid"].is_u64());
 }
 
 #[tokio::test]

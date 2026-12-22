@@ -325,6 +325,7 @@ impl Fixture {
                 "enabled":true,"baseUrl":origin,"projectId":PROJECT
             }}))?,
         )?;
+        #[allow(deprecated)]
         let tls = rustls::ServerConfig::builder_with_provider(Arc::new(
             rustls::crypto::ring::default_provider(),
         ))

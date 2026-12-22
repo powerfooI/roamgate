@@ -1274,9 +1274,17 @@ mode](docs/DEPLOYMENT.md#starting-claude-in-conversation-mode).
   is moved on again at its next; when no account has room, its chat says
   so and it resumes at the reset; a session pinned to its account stays there until 100 %;
   a chain step can be a model (`model:astra`): a Claude conversation
-  run through a proxy that also serves Codex (claude-code-proxy) goes
+  run through a proxy that also serves Codex (Roamgate's own) goes
   on with the newest Codex astra in the same session, its model switched
   live, and gets its own model back once its account resets;
+  Claude panes on the **Proxy** launch profile go through Roamgate's own
+  Claude proxy (`roamgate proxy`), which picks the account per request
+  from the chain: a conversation stays on its account while it has room,
+  a usage limit is replayed on the next account before you see it, Codex
+  astra serves once the first accounts are at their lines (and the
+  conversation comes back to Claude once one resets), and a request waits
+  while every account is full (**Claude through Roamgate's proxy** and its
+  wait in Settings, Profiles; off, new panes start on the direct path);
   each session's profile menu offers **Pin to**, **Unpin** and **Move
   to** an account. That menu also shows each account's 5-hour and weekly
   use as the Usage view's bars, with its next reset, beside **Move to**

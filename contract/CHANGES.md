@@ -6,6 +6,41 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.139
+
+inventory: 872e05500375acf8628b1ae58591c23f4b75400537a1f54bec19189d43a9c7e5
+
+- New command `roamgate proxy` (`serve`, `models`, `codex|kimi|cursor|grok
+  auth`, `monitor`, `version`): the Claude API proxy, brought in as
+  crates/roamgate-proxy. Family: cli.
+- Roamgate supervises `roamgate proxy serve` while the default launch
+  profile's `ANTHROPIC_BASE_URL` is `http://127.0.0.1:18765` and
+  `profiles.proxy.enabled` is on: started detached (`CCP_ROAMGATE_POOL=1`,
+  its output in `<data>/proxy/proxy.log`, its state in
+  `<data>/proxy/state.json`), checked every 10 s, started again after two
+  failed checks, and replaced by a new binary's with a drain (the new one
+  shares the port, then the old one gets SIGTERM; `POST /control/drain`
+  first on Windows). While it is off or down, new Claude panes start
+  without the proxy's `ANTHROPIC_BASE_URL` (the direct path), and the
+  account chain stops moving Claude sessions the pool serves. New
+  `exec.md` rows: `program kill`, `program taskkill`,
+  `spawn families/agent_profiles/proxy.rs#start`. Family: agent_profiles.
+- `profiles.proxy` (`enabled`, default true; `hold_when_full_minutes`,
+  0 to 1440, default 15) is normalised, validated, taken by
+  `settings.profiles.update` and returned by `settings.profiles.get`
+  (vectors in `contract/vectors/agent-profiles.json`). Family: settings.
+- The proxy's pool: each Claude request goes to a member of the chain
+  (its Claude accounts and model steps, in order) with room, a
+  conversation stays on its member, a usage limit before the first byte
+  is replayed on the next member, a request waits while every member is
+  full. Answers name their member in `x-claude-code-proxy-account`;
+  `/healthz` says the proxy's `build`, `pid` and `pool`. Family:
+  agent_profiles.
+
+- `env.md` lists `ROAMGATE_PROXY_HANDOVER`, which the proxy supervisor
+  sets on the `roamgate proxy serve` it starts to take over from a running
+  one. Family: agent_profiles.
+
 ## 1.138
 
 inventory: 9ed855976f72d628ea61c17ca7249ecaa199a50c14dda43ce96f6818baa1e8e9

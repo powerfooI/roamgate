@@ -1349,7 +1349,7 @@ did not choose it.
 - A chain step can also be a model, `model:<family>` (`model:astra`):
   a Claude conversation launched through an endpoint that serves other
   models too (a profile whose `env` sets `ANTHROPIC_BASE_URL`, such as
-  claude-code-proxy) stays in the same process and switches its model
+  Roamgate's proxy) stays in the same process and switches its model
   live to the newest `gpt-<version>-<family>` that endpoint lists (its
   `-fast` variant left out), as /model does. Its usage is your own
   Codex sign-in's: with that spent, the step is skipped. Sessions not on
@@ -1362,6 +1362,97 @@ did not choose it.
   have its own `lines`, and is never `preferred` nor `last_resort`.
 - The account your own sign-in follows moves with the chain too (see
   below).
+
+#### The Claude proxy
+
+Roamgate runs its own Claude API proxy, `roamgate proxy serve` (the
+`roamgate` binary's `proxy` command, crates/roamgate-proxy, brought in
+from claude-code-proxy), as a process of its own on `127.0.0.1:18765`.
+Claude panes reach it through a launch profile whose `env` sets
+`ANTHROPIC_BASE_URL` to that address (the usual **Proxy** profile, made the
+default launch profile). For Claude models it picks the account per
+request from the account chain's pool: the chain's Claude accounts and its
+model steps, in the chain's order (for example office, work,
+model:astra, perso).
+
+- Each member is judged as the chain judges it, from Roamgate's usage
+  readings: open while no live window is past its line (or projected to
+  cross it). An account with no 5-hour window (a plan without one) is
+  judged on its weekly window alone.
+- A conversation (Claude Code's session id, its subagents included)
+  stays on the member that served it while that member is open, so its
+  prompt cache stays warm. A new one takes the first member 5 points
+  under its lines once the conversations just sent there took 2 points
+  each.
+- A usage limit (429) or a refused sign-in before the first byte is
+  streamed is replayed on the next member; the member stays out until the
+  reset its answer names.
+- A model step (`model:astra`) is reached only after the accounts before
+  it are at their lines: the request goes to the Codex backend with the
+  family's newest model (`gpt-6.3-astra`), translated, and the answer says
+  so (`x-claude-code-proxy-backend: codex`). A conversation returns to an
+  earlier account once the chain would return to it (a window of it reset,
+  15 minutes on the step at least).
+- When every member is full the request waits, up to
+  `profiles.proxy.hold_when_full_minutes` (default 15; 0 refuses at once),
+  then fails as a usage limit naming the first reset.
+- Every answer names its member in `x-claude-code-proxy-account`, and the
+  proxy logs each choice (`pool account chosen`, with the request, session,
+  account and model) and each refusal it replays.
+
+The proxy reads the accounts' tokens from Roamgate's account directories
+(`.credentials.json`, the Keychain on macOS) on each request and never
+refreshes them: only Roamgate holds and refreshes tokens. While the pool
+serves Claude sessions, the chain does not move them between accounts
+itself. Its other backends are those of claude-code-proxy (Codex, Kimi,
+Cursor, Grok, OpenCode Go, Antigravity, and named Anthropic-compatible
+upstreams such as a LiteLLM gateway), configured as before in
+`~/.config/claude-code-proxy/config.json`; a named upstream stays outside
+the pool.
+
+```json
+{
+  "profiles": {
+    "launch": "Proxy",
+    "proxy": { "enabled": true, "hold_when_full_minutes": 15 }
+  }
+}
+```
+
+Roamgate supervises it while the default launch profile goes through it
+and `profiles.proxy.enabled` is on (Settings, Profiles: **Claude through
+Roamgate's proxy**):
+
+- It starts it detached (its own process group), so the proxy outlives
+  Roamgate's restarts and deploys; its output goes to
+  `<data>/proxy/proxy.log` and what Roamgate last saw of it to
+  `<data>/proxy/state.json`.
+- It checks `/healthz` every 10 seconds and starts it again after two
+  failed checks. Until it answers, new Claude panes start on the direct
+  path (without the proxy's `ANTHROPIC_BASE_URL`, on the pane's own
+  account).
+- When Roamgate runs a new binary, the new proxy binds the shared port
+  (`SO_REUSEPORT`) and the old one gets SIGTERM: it stops accepting and
+  exits once its requests are done. On Windows the old one is asked to
+  drain (`POST /control/drain`) before the new one binds.
+- With the switch off, new Claude panes take the direct path; a running
+  proxy keeps serving the panes that use it.
+
+A proxy that is not Roamgate's on the port (an older standalone
+claude-code-proxy) is left alone and used as it is: stop it before
+Roamgate takes over. On Linux the standalone one ran as the
+`claude-code-proxy.service` systemd user unit:
+
+```sh
+cp ~/.config/systemd/user/claude-code-proxy.service \
+  ~/.config/systemd/user/claude-code-proxy.service.bak
+systemctl --user disable --now claude-code-proxy.service
+```
+
+and on macOS as a Homebrew service (`brew services stop
+claude-code-proxy`, after copying its plist under
+`~/Library/LaunchAgents` to a `.bak`). Roamgate starts its own at its next
+check.
 
 #### Your own sign-in
 

@@ -300,6 +300,17 @@ fn command_with(
         unset.retain(|name| !env.contains_key(name));
         unset.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
     }
+    // The proxy off or down: the direct path (the pane's own account).
+    if super::proxy::direct()
+        && env
+            .get("ANTHROPIC_BASE_URL")
+            .is_some_and(|url| super::proxy::proxy_port(url).is_some())
+    {
+        env.shift_remove("ANTHROPIC_BASE_URL");
+        if !unset.iter().any(|name| name == "ANTHROPIC_BASE_URL") {
+            unset.push("ANTHROPIC_BASE_URL".into());
+        }
+    }
     Ok(AgentCommand {
         profile: profile_name(profile).into(),
         agent: profile_agent(profile).into(),

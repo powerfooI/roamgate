@@ -4,6 +4,7 @@ pub mod backend;
 pub mod cli;
 pub mod config;
 mod environment;
+pub mod handover;
 pub mod logging;
 pub mod monitor;
 pub mod openai_compat;

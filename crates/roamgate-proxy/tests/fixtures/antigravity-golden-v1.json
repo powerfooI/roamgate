@@ -36,7 +36,9 @@
       "tool_projections": [
         {
           "caller_name": "Read",
-          "codec_paths": ["/file_path"],
+          "codec_paths": [
+            "/file_path"
+          ],
           "root_wrapper": null,
           "local_id": "toolu_golden_leaf_omitted_i64_max"
         }
@@ -104,7 +106,9 @@
             "content_index": 0,
             "part_index": 1,
             "native_id_present": true,
-            "codec_paths": ["/file_path"],
+            "codec_paths": [
+              "/file_path"
+            ],
             "root_wrapper": null,
             "native_id": "reused-native-id"
           }
@@ -149,7 +153,9 @@
       "tool_projections": [
         {
           "caller_name": "Read",
-          "codec_paths": ["/file_path"],
+          "codec_paths": [
+            "/file_path"
+          ],
           "root_wrapper": null,
           "local_id": "toolu_golden_leaf_full_negative_session"
         }
@@ -217,7 +223,9 @@
             "content_index": 0,
             "part_index": 1,
             "native_id_present": true,
-            "codec_paths": ["/file_path"],
+            "codec_paths": [
+              "/file_path"
+            ],
             "root_wrapper": null,
             "native_id": "reused-native-id"
           }
@@ -385,7 +393,11 @@
             }
           ],
           "unknown": {
-            "preserve": [true, null, "é"]
+            "preserve": [
+              true,
+              null,
+              "é"
+            ]
           }
         },
         {
@@ -500,7 +512,11 @@
               }
             ],
             "unknown": {
-              "preserve": [true, null, "é"]
+              "preserve": [
+                true,
+                null,
+                "é"
+              ]
             }
           },
           {

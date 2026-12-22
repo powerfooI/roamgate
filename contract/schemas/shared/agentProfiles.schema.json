@@ -201,6 +201,10 @@
         "chain": {
           "$ref": "#/$defs/AccountChain",
           "description": "The account chain, when set: where sessions go past a limit."
+        },
+        "proxy": {
+          "$ref": "#/$defs/ProxySettings",
+          "description": "Roamgate's Claude proxy, when set (absent: on, a 15-minute hold)."
         }
       },
       "required": ["list", "default", "return_after_reset"],
@@ -258,6 +262,20 @@
       "required": ["name", "agent", "builtin", "env", "unset"],
       "additionalProperties": false,
       "description": "What a browser is shown of a profile: secret files by path only."
+    },
+    "ProxySettings": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "hold_when_full_minutes": {
+          "type": "number"
+        }
+      },
+      "required": ["enabled", "hold_when_full_minutes"],
+      "additionalProperties": false,
+      "description": "Roamgate's Claude proxy: Claude panes go through it (it picks the account per request from the chain's pool) unless `enabled` is false; a request waits up to `hold_when_full_minutes` while every account is full (0: refused at once)."
     },
     "UsageLimit": {
       "type": "object",

@@ -95,6 +95,19 @@
   font-size: 13px;
 }
 
+.agent-profiles-hold {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 0 16px 10px 38px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.agent-profiles-hold input {
+  width: 6em;
+}
+
 .agent-profiles-editor {
   display: grid;
   gap: 8px;

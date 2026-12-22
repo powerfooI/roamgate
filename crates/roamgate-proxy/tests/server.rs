@@ -22,6 +22,17 @@ use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 use tower::util::ServiceExt;
 
+/// The proxy reads its file config (`~/.config/claude-code-proxy`) on
+/// requests; tests run against an empty one, never the developer's.
+fn isolate_config() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let dir = Box::leak(Box::new(tempfile::tempdir().unwrap()));
+        // SAFETY: set once, before this test binary's requests read it.
+        unsafe { std::env::set_var("CCP_CONFIG_DIR", dir.path()) };
+    });
+}
+
 fn body_string(json: &str) -> Body {
     Body::from(json.to_string())
 }
@@ -321,6 +332,7 @@ async fn call_identity_ingress(
 
 #[tokio::test]
 async fn messages_ingress_forwards_only_strict_conversation_identity() {
+    isolate_config();
     let captured = Arc::new(Mutex::new(Vec::new()));
     let provider = Arc::new(IdentityCaptureProvider {
         captured: captured.clone(),
@@ -437,6 +449,7 @@ async fn messages_ingress_forwards_only_strict_conversation_identity() {
 
 #[tokio::test]
 async fn bind_error_names_address_and_port() {
+    isolate_config();
     let occupied = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = occupied.local_addr().unwrap().port();
 
@@ -451,12 +464,14 @@ async fn bind_error_names_address_and_port() {
 
 #[tokio::test]
 async fn configurable_bind_address_accepts_all_interfaces() {
+    isolate_config();
     let listener = bind_proxy_listener("0.0.0.0", 0).await.unwrap();
     assert_eq!(listener.local_addr().unwrap().ip().to_string(), "0.0.0.0");
 }
 
 #[tokio::test]
 async fn invalid_bind_address_is_actionable() {
+    isolate_config();
     let err = bind_proxy_listener("not-an-ip", 18765)
         .await
         .unwrap_err()
@@ -467,6 +482,7 @@ async fn invalid_bind_address_is_actionable() {
 
 #[tokio::test]
 async fn healthz_returns_ok() {
+    isolate_config();
     let app = app(Arc::new(Registry::with_default_alias()));
     let response = app
         .oneshot(
@@ -485,11 +501,17 @@ async fn healthz_returns_ok() {
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .unwrap();
-    assert_eq!(body, json!({"ok": true}));
+    // Roamgate's supervisor also reads which build and process answer, and
+    // whether the account pool is on (null here: no pool).
+    assert_eq!(body["ok"], json!(true));
+    assert!(body["build"].is_string());
+    assert!(body["pid"].is_u64());
+    assert!(body["pool"].is_null());
 }
 
 #[tokio::test]
 async fn invalid_json_request_is_json_error() {
+    isolate_config();
     let app = app(Arc::new(Registry::with_default_alias()));
     let response = app
         .oneshot(
@@ -592,6 +614,7 @@ async fn assert_message_thread_dispatched(mut body: Value) {
 
 #[tokio::test]
 async fn message_thread_continue_tool_result_is_rejected_before_dispatch() {
+    isolate_config();
     assert_message_thread_rejected(json!({
         "model": "gpt-5.5",
         "messages": [{"role": "user", "content": [{
@@ -604,6 +627,7 @@ async fn message_thread_continue_tool_result_is_rejected_before_dispatch() {
 
 #[tokio::test]
 async fn message_thread_continue_text_is_rejected_before_dispatch() {
+    isolate_config();
     assert_message_thread_rejected(json!({
         "model": "gpt-5.5",
         "messages": [{"role": "user", "content": "next question"}],
@@ -614,6 +638,7 @@ async fn message_thread_continue_text_is_rejected_before_dispatch() {
 
 #[tokio::test]
 async fn message_thread_unknown_type_is_rejected_before_dispatch() {
+    isolate_config();
     assert_message_thread_rejected(json!({
         "model": "gpt-5.5",
         "messages": [{"role": "user", "content": "hello"}],
@@ -624,6 +649,7 @@ async fn message_thread_unknown_type_is_rejected_before_dispatch() {
 
 #[tokio::test]
 async fn message_thread_missing_type_is_rejected_before_dispatch() {
+    isolate_config();
     assert_message_thread_rejected(json!({
         "model": "gpt-5.5",
         "messages": [{"role": "user", "content": "hello"}],
@@ -634,6 +660,7 @@ async fn message_thread_missing_type_is_rejected_before_dispatch() {
 
 #[tokio::test]
 async fn message_thread_create_tool_result_dispatches_without_thread() {
+    isolate_config();
     assert_message_thread_dispatched(json!({
         "model": "gpt-5.5",
         "max_tokens": 32,
@@ -654,6 +681,7 @@ async fn message_thread_create_tool_result_dispatches_without_thread() {
 
 #[tokio::test]
 async fn message_thread_create_text_dispatches_without_thread() {
+    isolate_config();
     assert_message_thread_dispatched(json!({
         "model": "gpt-5.5",
         "max_tokens": 32,
@@ -670,6 +698,7 @@ async fn message_thread_create_text_dispatches_without_thread() {
 
 #[tokio::test]
 async fn message_thread_absent_text_dispatches_unchanged() {
+    isolate_config();
     assert_message_thread_dispatched(json!({
         "model": "gpt-5.5",
         "max_tokens": 32,
@@ -681,6 +710,7 @@ async fn message_thread_absent_text_dispatches_unchanged() {
 
 #[tokio::test]
 async fn message_thread_absent_tool_result_dispatches_unchanged() {
+    isolate_config();
     assert_message_thread_dispatched(json!({
         "model": "gpt-5.5",
         "max_tokens": 32,
@@ -693,6 +723,7 @@ async fn message_thread_absent_tool_result_dispatches_unchanged() {
 
 #[tokio::test]
 async fn empty_body_is_invalid_json() {
+    isolate_config();
     let app = app(Arc::new(Registry::with_default_alias()));
     let response = app
         .oneshot(
@@ -710,6 +741,7 @@ async fn empty_body_is_invalid_json() {
 
 #[tokio::test]
 async fn unknown_model_returns_400_with_summary() {
+    isolate_config();
     let app = app(Arc::new(Registry::with_default_alias()));
     let response = app
         .oneshot(
@@ -766,6 +798,7 @@ async fn messages_response(app: axum::Router, model: &str) -> axum::response::Re
 // legitimately repeats a record and the id is what resolves the repeat.
 #[tokio::test]
 async fn successful_response_carries_a_request_id() {
+    isolate_config();
     let registry = || {
         Arc::new(Registry::from_providers(
             AliasProvider::Codex,
@@ -786,6 +819,7 @@ async fn successful_response_carries_a_request_id() {
 // the record most worth correlating with a proxy log.
 #[tokio::test]
 async fn rejected_request_carries_a_request_id() {
+    isolate_config();
     let response =
         messages_response(app(Arc::new(Registry::with_default_alias())), "not-a-model").await;
 
@@ -797,6 +831,7 @@ async fn rejected_request_carries_a_request_id() {
 // return path than a success.
 #[tokio::test]
 async fn provider_failure_response_carries_a_request_id() {
+    isolate_config();
     let response = messages_response(app(routed_registry()), "kimi-k2.6").await;
 
     assert_eq!(response.status(), StatusCode::NOT_IMPLEMENTED);
@@ -805,6 +840,7 @@ async fn provider_failure_response_carries_a_request_id() {
 
 #[tokio::test]
 async fn missing_model_returns_400() {
+    isolate_config();
     let app = app(Arc::new(Registry::with_default_alias()));
     let response = app
         .oneshot(
@@ -856,6 +892,7 @@ fn padded_messages_body_without_model(total_len: usize) -> String {
 
 #[tokio::test]
 async fn messages_body_over_16mib_clears_size_gate() {
+    isolate_config();
     const OLD_LIMIT: usize = 16 * 1024 * 1024;
     const { assert!(MAX_ANTHROPIC_REQUEST_BYTES > OLD_LIMIT) };
     let app = app(Arc::new(Registry::with_default_alias()));
@@ -884,6 +921,7 @@ async fn messages_body_over_16mib_clears_size_gate() {
 
 #[tokio::test]
 async fn messages_body_at_limit_clears_size_gate() {
+    isolate_config();
     let app = app(Arc::new(Registry::with_default_alias()));
     let response = app
         .oneshot(
@@ -910,6 +948,7 @@ async fn messages_body_at_limit_clears_size_gate() {
 
 #[tokio::test]
 async fn anthropic_bodies_over_limit_return_request_too_large() {
+    isolate_config();
     for path in ["/v1/messages", "/v1/messages/count_tokens"] {
         let response = app(Arc::new(Registry::with_default_alias()))
             .oneshot(
@@ -933,6 +972,7 @@ async fn anthropic_bodies_over_limit_return_request_too_large() {
 
 #[tokio::test]
 async fn known_model_reaches_codex_provider() {
+    isolate_config();
     if isolated_codex::rerun_without_credentials("known_model_reaches_codex_provider") {
         return;
     }
@@ -964,6 +1004,7 @@ async fn known_model_reaches_codex_provider() {
 
 #[tokio::test]
 async fn count_tokens_routes_to_provider() {
+    isolate_config();
     let app = app(Arc::new(Registry::with_default_alias()));
     let response = app
         .oneshot(
@@ -989,6 +1030,7 @@ async fn count_tokens_routes_to_provider() {
 
 #[tokio::test]
 async fn context_window_hint_is_removed_before_provider_dispatch() {
+    isolate_config();
     let app = app(Arc::new(Registry::with_default_alias()));
     let response = app
         .oneshot(
@@ -1009,6 +1051,7 @@ async fn context_window_hint_is_removed_before_provider_dispatch() {
 
 #[tokio::test]
 async fn opus_5_alias_routes_to_provider() {
+    isolate_config();
     let app = app(Arc::new(Registry::with_default_alias()));
     let response = app
         .oneshot(
@@ -1029,6 +1072,7 @@ async fn opus_5_alias_routes_to_provider() {
 
 #[tokio::test]
 async fn image_routes_reject_variations_wrong_media_and_oversized_generation() {
+    isolate_config();
     let features = AppFeatures {
         responses_api: false,
         images_api: true,
@@ -1076,6 +1120,7 @@ async fn image_routes_reject_variations_wrong_media_and_oversized_generation() {
 
 #[tokio::test]
 async fn monitor_tracks_image_endpoint_without_session_affinity() {
+    isolate_config();
     let monitor = MonitorHandle::new(10);
     let app = app_with_features(
         Arc::new(Registry::with_default_alias()),
@@ -1112,6 +1157,7 @@ async fn monitor_tracks_image_endpoint_without_session_affinity() {
 
 #[tokio::test]
 async fn image_edit_accepts_multipart_and_validates_fields() {
+    isolate_config();
     let app = app_with_features(
         Arc::new(Registry::with_default_alias()),
         None,
@@ -1158,6 +1204,7 @@ async fn image_edit_accepts_multipart_and_validates_fields() {
 
 #[tokio::test]
 async fn image_routes_are_independently_opt_in() {
+    isolate_config();
     let disabled = app_with_features(
         Arc::new(Registry::with_default_alias()),
         None,
@@ -1205,6 +1252,7 @@ async fn image_routes_are_independently_opt_in() {
 
 #[tokio::test]
 async fn transcription_route_is_independently_opt_in_and_validates_multipart() {
+    isolate_config();
     let disabled = app_with_features(
         Arc::new(Registry::with_default_alias()),
         None,
@@ -1266,6 +1314,7 @@ async fn transcription_route_is_independently_opt_in_and_validates_multipart() {
 
 #[tokio::test]
 async fn transcription_route_rejects_non_audio_uploads() {
+    isolate_config();
     let app = app_with_features(
         Arc::new(Registry::with_default_alias()),
         None,
@@ -1298,6 +1347,7 @@ async fn transcription_route_rejects_non_audio_uploads() {
 
 #[tokio::test]
 async fn native_responses_route_is_disabled_by_default_option() {
+    isolate_config();
     let app = app_with_options(Arc::new(Registry::with_default_alias()), None, false);
     let response = app
         .oneshot(
@@ -1316,6 +1366,7 @@ async fn native_responses_route_is_disabled_by_default_option() {
 
 #[tokio::test]
 async fn enabled_native_responses_route_uses_openai_errors() {
+    isolate_config();
     let app = app_with_options(Arc::new(Registry::with_default_alias()), None, true);
     let response = app
         .oneshot(
@@ -1342,6 +1393,7 @@ async fn enabled_native_responses_route_uses_openai_errors() {
 
 #[tokio::test]
 async fn chat_completions_route_uses_responses_api_gate() {
+    isolate_config();
     let disabled = app_with_options(Arc::new(Registry::with_default_alias()), None, false);
     let response = disabled
         .oneshot(
@@ -1383,6 +1435,7 @@ async fn chat_completions_route_uses_responses_api_gate() {
 
 #[tokio::test]
 async fn openai_routes_select_non_codex_providers_and_aliases() {
+    isolate_config();
     for (uri, request, expected) in [
         (
             "/v1/chat/completions",
@@ -1434,6 +1487,7 @@ async fn openai_routes_select_non_codex_providers_and_aliases() {
 
 #[tokio::test]
 async fn openai_routes_preserve_serial_tool_calls_upstream() {
+    isolate_config();
     for (provider, model, uri, body, expected_choice) in [
         (
             "kimi",
@@ -1487,6 +1541,7 @@ async fn openai_routes_preserve_serial_tool_calls_upstream() {
 
 #[tokio::test]
 async fn routed_openai_streams_use_surface_specific_events() {
+    isolate_config();
     let chat = app_with_options(routed_registry(), None, true)
         .oneshot(
             Request::builder()
@@ -1538,6 +1593,7 @@ async fn routed_openai_streams_use_surface_specific_events() {
 
 #[tokio::test]
 async fn non_codex_validation_uses_openai_errors_before_generation() {
+    isolate_config();
     let monitor = MonitorHandle::new(10);
     let response = app_with_options(routed_registry(), Some(monitor.clone()), true)
         .oneshot(
@@ -1572,6 +1628,7 @@ async fn non_codex_validation_uses_openai_errors_before_generation() {
 
 #[tokio::test]
 async fn chat_completions_validation_returns_openai_parameter_errors() {
+    isolate_config();
     let app = app_with_options(Arc::new(Registry::with_default_alias()), None, true);
     let response = app
         .oneshot(
@@ -1599,6 +1656,7 @@ async fn chat_completions_validation_returns_openai_parameter_errors() {
 
 #[tokio::test]
 async fn unknown_routes_use_anthropic_not_found_error() {
+    isolate_config();
     let app = app(Arc::new(Registry::with_default_alias()));
     let response = app
         .oneshot(
@@ -1621,6 +1679,7 @@ async fn unknown_routes_use_anthropic_not_found_error() {
 
 #[tokio::test]
 async fn monitor_records_successful_request_events() {
+    isolate_config();
     let monitor = MonitorHandle::new(10);
     let app = app_with_monitor(
         Arc::new(Registry::with_default_alias()),
@@ -1669,6 +1728,7 @@ async fn monitor_records_successful_request_events() {
 
 #[tokio::test]
 async fn monitor_records_invalid_json_failure() {
+    isolate_config();
     let monitor = MonitorHandle::new(10);
     let app = app_with_monitor(
         Arc::new(Registry::with_default_alias()),
@@ -1697,6 +1757,7 @@ async fn monitor_records_invalid_json_failure() {
 
 #[tokio::test]
 async fn monitor_records_unknown_model_failure() {
+    isolate_config();
     let monitor = MonitorHandle::new(10);
     let app = app_with_monitor(
         Arc::new(Registry::with_default_alias()),
@@ -1747,6 +1808,7 @@ async fn get_models(app: axum::Router, uri: &str) -> (StatusCode, Value) {
 
 #[tokio::test]
 async fn models_endpoint_lists_supported_models() {
+    isolate_config();
     let app = app(Arc::new(Registry::with_default_alias()));
     let (status, value) = get_models(app, "/v1/models").await;
 
@@ -1784,6 +1846,7 @@ async fn models_endpoint_lists_supported_models() {
 
 #[tokio::test]
 async fn models_endpoint_includes_claude_prefixed_aliases_for_discovery() {
+    isolate_config();
     // Claude Code's gateway model discovery ignores ids that don't start with
     // "claude" or "anthropic", so the alias entries are what make
     // CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY=1 useful at all.
@@ -1803,6 +1866,7 @@ async fn models_endpoint_includes_claude_prefixed_aliases_for_discovery() {
 
 #[tokio::test]
 async fn models_endpoint_respects_limit() {
+    isolate_config();
     let app = app(Arc::new(Registry::with_default_alias()));
     let (status, value) = get_models(app, "/v1/models?limit=2").await;
 
@@ -1815,6 +1879,7 @@ async fn models_endpoint_respects_limit() {
 
 #[tokio::test]
 async fn models_endpoint_tolerates_unknown_query_params() {
+    isolate_config();
     let app = app(Arc::new(Registry::with_default_alias()));
     let (status, _) = get_models(app, "/v1/models?limit=1000&after_id=x").await;
     assert_eq!(status, StatusCode::OK);
@@ -1935,6 +2000,7 @@ mod antigravity_entry_tests {
 
     #[tokio::test]
     async fn antigravity_raw_1m_is_rejected_before_normalization_on_both_endpoints() {
+        isolate_config();
         let (app, dispatches) = capture_app("antigravity", MODELS);
         for endpoint in ENDPOINTS {
             for model in MODELS {
@@ -1954,6 +2020,7 @@ mod antigravity_entry_tests {
 
     #[tokio::test]
     async fn antigravity_1m_beta_is_rejected_in_every_header_on_both_endpoints() {
+        isolate_config();
         let (app, dispatches) = capture_app("antigravity", MODELS);
         let header_cases = [
             vec![("anthropic-beta", "context-1m-2025-08-07")],
@@ -1988,6 +2055,7 @@ mod antigravity_entry_tests {
 
     #[tokio::test]
     async fn antigravity_exact_models_and_unrelated_betas_reach_the_provider() {
+        isolate_config();
         let (app, dispatches) = capture_app("antigravity", MODELS);
         for endpoint in ENDPOINTS {
             for model in MODELS {
@@ -2016,6 +2084,7 @@ mod antigravity_entry_tests {
 
     #[tokio::test]
     async fn antigravity_unknown_selector_never_dispatches_to_a_known_tier() {
+        isolate_config();
         let (app, dispatches) = capture_app("antigravity", MODELS);
         for endpoint in ENDPOINTS {
             for model in [
@@ -2035,6 +2104,7 @@ mod antigravity_entry_tests {
 
     #[tokio::test]
     async fn antigravity_entry_gate_preserves_existing_provider_context_behavior() {
+        isolate_config();
         for (provider, model) in [
             ("codex", "gpt-6-astra-ultrafast"),
             ("kimi", "kimi-k2.6"),
@@ -2068,6 +2138,7 @@ mod antigravity_entry_tests {
 
     #[test]
     fn antigravity_inbound_review_override_validates_original_bytes_in_isolated_process() {
+        isolate_config();
         for target in ["antigravity/gemini-4-argon-low", "grok-4.7"] {
             let output = std::process::Command::new(std::env::current_exe().unwrap())
                 .args([
@@ -2090,6 +2161,7 @@ mod antigravity_entry_tests {
 
     #[tokio::test]
     async fn antigravity_inbound_review_override_child() {
+        isolate_config();
         if std::env::var("CCP_ANTIGRAVITY_TEST_REVIEW_CHILD").is_err() {
             return;
         }
@@ -2198,6 +2270,7 @@ mod antigravity_entry_tests {
 
     #[test]
     fn antigravity_logout_removes_only_its_store_despite_invalid_network_configuration() {
+        isolate_config();
         let directory = tempfile::tempdir().unwrap();
         let own = directory.path().join("antigravity/auth.json");
         let other = directory.path().join("codex/auth.json");
@@ -2234,6 +2307,7 @@ mod antigravity_entry_tests {
 
     #[test]
     fn antigravity_opt_in_catalog_is_exact_and_other_provider_cli_is_unchanged() {
+        isolate_config();
         let directory = tempfile::tempdir().unwrap();
         let run = |enabled: &str, args: &[&str]| {
             std::process::Command::new(assert_cmd::cargo::cargo_bin!("claude-code-proxy"))
@@ -2272,6 +2346,7 @@ mod antigravity_entry_tests {
 
     #[test]
     fn antigravity_auth_status_json_is_available_disabled_and_read_only() {
+        isolate_config();
         let directory = tempfile::tempdir().unwrap();
         let output = std::process::Command::new(assert_cmd::cargo::cargo_bin!("claude-code-proxy"))
             .args(["antigravity", "auth", "status", "--json"])
@@ -2295,6 +2370,7 @@ mod antigravity_entry_tests {
 
     #[tokio::test]
     async fn antigravity_capability_query_reports_only_local_safe_readiness() {
+        isolate_config();
         let registry = Arc::new(Registry::new(AliasProvider::Codex));
         let app = app_with_features(registry, None, AppFeatures::default());
         let (_, plain) = get_models(app.clone(), "/v1/models").await;
@@ -2320,6 +2396,7 @@ mod antigravity_entry_tests {
 
     #[tokio::test]
     async fn antigravity_disabled_requests_explain_the_opt_in_on_both_endpoints() {
+        isolate_config();
         let app = app_with_features(
             Arc::new(Registry::new(AliasProvider::Codex)),
             None,
@@ -2342,6 +2419,7 @@ mod antigravity_entry_tests {
 
     #[tokio::test]
     async fn antigravity_default_models_json_remains_unchanged() {
+        isolate_config();
         for alias in [AliasProvider::Codex, AliasProvider::Kimi] {
             let registry = Arc::new(Registry::new(alias));
             let data: Vec<Value> = registry

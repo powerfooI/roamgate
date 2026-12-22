@@ -37,6 +37,7 @@ use tokio::sync::{mpsc, watch};
 use super::limit_resume::scoped_logger;
 
 mod model_step;
+pub mod proxy;
 
 pub const FAMILY: &str = "agent_profiles";
 
@@ -177,10 +178,12 @@ fn running_store(cx: &FamilyContext) -> Running {
             }
         })
     };
+    // Roamgate's Claude proxy, while the launch profile goes through it.
+    let proxy = proxy::spawn(cx.clone(), scoped_logger(cx, "proxy"));
     Running {
         store,
         notifier,
-        tasks: Arc::new(vec![teller, returns, usage, mcp_share, queued]),
+        tasks: Arc::new(vec![teller, returns, usage, mcp_share, queued, proxy]),
         logger,
     }
 }
@@ -634,7 +637,8 @@ async fn chain_tick(cx: &FamilyContext, store: &Arc<SessionProfiles>, logger: &L
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_owned();
-    let sessions = live_sessions(cx, &settings, store, logger).await;
+    let mut sessions = live_sessions(cx, &settings, store, logger).await;
+    pooled_out(&settings, &mut sessions);
     let steps = step_members(&chain, Some(&settings), &home, &USAGE);
     let (moved, mut moves) = proactive(
         &chain,
@@ -703,6 +707,27 @@ async fn chain_tick(cx: &FamilyContext, store: &Arc<SessionProfiles>, logger: &L
         .await;
     }
     own_tick(cx, &chain, &members, &settings, &home, returning, logger).await;
+}
+
+/// Claude sessions the proxy's pool serves are not the chain's to move:
+/// the pool picks their account per request.
+fn pooled_out(
+    settings: &Value,
+    sessions: &mut Vec<roamgate_connections::agent_profiles::chain::LiveSession>,
+) {
+    if !roamgate_connections::agent_profiles::proxy::serves_claude(Some(settings)) {
+        return;
+    }
+    sessions.retain(|session| !pooled(settings, &session.profile));
+}
+
+/// Whether a session on `profile` is a Claude one the pool serves.
+fn pooled(settings: &Value, profile: &str) -> bool {
+    use roamgate_connections::agent_profiles::shared::{profile_agent, profile_named};
+    use roamgate_connections::agent_profiles::store::{profiles_list, profiles_of};
+    roamgate_connections::agent_profiles::proxy::serves_claude(Some(settings))
+        && profile_named(&profiles_list(&profiles_of(Some(settings))), Some(profile))
+            .is_none_or(|profile| profile_agent(&profile) == "claude")
 }
 
 /// With `return_after_reset` on: what the chain moved off an account (the
@@ -1055,6 +1080,16 @@ async fn chain_switch(
                 json!({"pane": pane_id, "session": session_id, "account": run.account}).as_object(),
             );
             return json!({"applies": true, "ok": true});
+        }
+        if pooled(
+            &settings,
+            roamgate_connections::agent_profiles::shared::profile_name(&profile),
+        ) {
+            logger.info(
+                "accounts: a usage limit of a session the proxy's pool serves left to the pool",
+                json!({"pane": pane_id, "session": session_id}).as_object(),
+            );
+            return json!({"applies": false});
         }
         let members = members(&chain, &home, &USAGE);
         let steps = step_members(&chain, Some(&settings), &home, &USAGE);

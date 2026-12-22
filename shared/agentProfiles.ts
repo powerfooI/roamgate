@@ -68,7 +68,25 @@ export type ProfilesSettings = {
   return_after_reset: boolean;
   /** The account chain, when set: where sessions go past a limit. */
   chain?: AccountChain;
+  /** Roamgate's Claude proxy, when set (absent: on, a 15-minute hold). */
+  proxy?: ProxySettings;
 };
+
+/**
+ * Roamgate's Claude proxy: Claude panes go through it (it picks the
+ * account per request from the chain's pool) unless `enabled` is false;
+ * a request waits up to `hold_when_full_minutes` while every account is
+ * full (0: refused at once).
+ */
+export type ProxySettings = {
+  enabled: boolean;
+  hold_when_full_minutes: number;
+};
+
+/** The longest hold of the proxy's pool (minutes): a day. */
+export const MAX_PROXY_HOLD_MINUTES = 1440;
+/** Its default. */
+export const DEFAULT_PROXY_HOLD_MINUTES = 15;
 
 /** The walk orders of a chain. */
 export const CHAIN_WALKS = ["chain", "soonest_reset", "most_headroom"] as const;
@@ -292,6 +310,10 @@ export function profilesSettingsError(raw: unknown): string | null {
     typeof raw.return_after_reset !== "boolean"
   )
     return "profiles.return_after_reset must be true or false";
+  if (raw.proxy !== undefined) {
+    const error = proxyError(raw.proxy);
+    if (error) return error;
+  }
   if (raw.chain !== undefined)
     return chainError(
       raw.chain,
@@ -300,6 +322,36 @@ export function profilesSettingsError(raw: unknown): string | null {
         .filter((each): each is AgentProfile => each !== null),
     );
   return null;
+}
+
+function proxyError(raw: unknown): string | null {
+  if (!isRecord(raw)) return "profiles.proxy must be an object";
+  if (raw.enabled !== undefined && typeof raw.enabled !== "boolean")
+    return "profiles.proxy.enabled must be true or false";
+  if (
+    raw.hold_when_full_minutes !== undefined &&
+    !holdValid(raw.hold_when_full_minutes)
+  )
+    return `profiles.proxy.hold_when_full_minutes must be a whole number of minutes from 0 to ${MAX_PROXY_HOLD_MINUTES}`;
+  return null;
+}
+
+function holdValid(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= 0 &&
+    value <= MAX_PROXY_HOLD_MINUTES
+  );
+}
+
+function normalizeProxy(raw: Record<string, unknown>): ProxySettings {
+  return {
+    enabled: raw.enabled !== false,
+    hold_when_full_minutes: holdValid(raw.hold_when_full_minutes)
+      ? raw.hold_when_full_minutes
+      : DEFAULT_PROXY_HOLD_MINUTES,
+  };
 }
 
 function lineValid(value: unknown): value is number {
@@ -503,6 +555,7 @@ export function normalizeProfilesSettings(raw: unknown): ProfilesSettings {
     ...(launch !== null && !isBuiltinName(launch) ? { launch } : {}),
     return_after_reset: raw.return_after_reset === true,
     ...(isRecord(raw.chain) ? { chain: normalizeChain(raw.chain, list) } : {}),
+    ...(isRecord(raw.proxy) ? { proxy: normalizeProxy(raw.proxy) } : {}),
   };
 }
 

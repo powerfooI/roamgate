@@ -14,8 +14,11 @@ import {
   type AccountChain,
   BUILTIN_PROFILE_NAME,
   chainModelStep,
+  DEFAULT_PROXY_HOLD_MINUTES,
+  MAX_PROXY_HOLD_MINUTES,
   MODEL_SLOTS,
   type ProfileAccountView,
+  type ProxySettings,
   tracksUsage,
 } from "../../../shared/agentProfiles";
 import {
@@ -62,6 +65,8 @@ type ProfilesState = {
   launch: string;
   return_after_reset: boolean;
   chain?: AccountChain;
+  /** Roamgate's Claude proxy (absent: on, a 15-minute hold). */
+  proxy?: ProxySettings;
 };
 type Models = {
   models: string[];
@@ -94,7 +99,18 @@ export function profilesUpdate(state: ProfilesState) {
     launch: state.launch,
     return_after_reset: state.return_after_reset,
     ...(state.chain ? { chain: state.chain } : {}),
+    ...(state.proxy ? { proxy: state.proxy } : {}),
   };
+}
+
+/** The proxy settings, with their defaults when none are saved. */
+export function proxyOf(state: ProfilesState): ProxySettings {
+  return (
+    state.proxy ?? {
+      enabled: true,
+      hold_when_full_minutes: DEFAULT_PROXY_HOLD_MINUTES,
+    }
+  );
 }
 
 function parseState(value: unknown): ProfilesState {
@@ -107,6 +123,7 @@ function parseState(value: unknown): ProfilesState {
     launch: typeof raw.launch === "string" ? raw.launch : BUILTIN_PROFILE_NAME,
     return_after_reset: raw.return_after_reset === true,
     ...(raw.chain ? { chain: raw.chain } : {}),
+    ...(raw.proxy ? { proxy: raw.proxy } : {}),
   };
 }
 
@@ -530,6 +547,11 @@ export function AgentProfilesSettings() {
           onSave={(chain) => void save({ ...state, chain })}
         />
       ) : null}
+      <ProxyEditor
+        proxy={proxyOf(state)}
+        saving={saving}
+        onSave={(proxy) => void save({ ...state, proxy })}
+      />
       <label className="agent-profiles-return">
         <input
           type="checkbox"
@@ -1492,5 +1514,68 @@ function ProfileEditor({
         </button>
       </div>
     </form>
+  );
+}
+
+/**
+ * Roamgate's Claude proxy: whether Claude panes go through it (it picks
+ * the account per request from the chain), and how long a request waits
+ * while every account is full.
+ */
+function ProxyEditor({
+  proxy,
+  saving,
+  onSave,
+}: {
+  proxy: ProxySettings;
+  saving: boolean;
+  onSave: (proxy: ProxySettings) => void;
+}) {
+  const [hold, setHold] = useState(String(proxy.hold_when_full_minutes));
+  useEffect(() => setHold(String(proxy.hold_when_full_minutes)), [proxy]);
+  const minutes = Number(hold);
+  const valid =
+    hold.trim() !== "" &&
+    Number.isInteger(minutes) &&
+    minutes >= 0 &&
+    minutes <= MAX_PROXY_HOLD_MINUTES;
+  return (
+    <div className="agent-profiles-proxy">
+      <label className="agent-profiles-return">
+        <input
+          type="checkbox"
+          checked={proxy.enabled}
+          disabled={saving}
+          onChange={(event) =>
+            onSave({ ...proxy, enabled: event.target.checked })
+          }
+        />
+        <span>
+          <strong>Claude through Roamgate's proxy</strong>
+          <small>
+            Each request goes to the chain's account with room, and a
+            conversation stays on its account while it has room. Off: Claude
+            panes start on the direct path again.
+          </small>
+        </span>
+      </label>
+      <label className="agent-profiles-hold">
+        <span>Wait when every account is full (minutes, 0: fail at once)</span>
+        <input
+          type="number"
+          min={0}
+          max={MAX_PROXY_HOLD_MINUTES}
+          step={1}
+          value={hold}
+          disabled={saving || !proxy.enabled}
+          aria-invalid={!valid}
+          onChange={(event) => setHold(event.target.value)}
+          onBlur={() => {
+            if (valid && minutes !== proxy.hold_when_full_minutes)
+              onSave({ ...proxy, hold_when_full_minutes: minutes });
+          }}
+        />
+      </label>
+    </div>
   );
 }

@@ -167,8 +167,7 @@ pub async fn bind_proxy_listener(bind_address: &str, port: u16) -> anyhow::Resul
         .parse::<std::net::IpAddr>()
         .map_err(|err| anyhow::anyhow!("invalid proxy bind address {bind_address:?}: {err}"))?;
     let addr = std::net::SocketAddr::new(ip, port);
-    TcpListener::bind(addr)
-        .await
+    crate::handover::bind(addr)
         .map_err(|err| anyhow::anyhow!("failed to bind proxy listener on {addr}: {err}"))
 }
 
@@ -207,7 +206,14 @@ pub async fn serve_listener(
         listener,
         app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
     )
-    .with_graceful_shutdown(shutdown)
+    .with_graceful_shutdown(async move {
+        tokio::select! {
+            () = shutdown => {}
+            () = crate::handover::drain().notified() => {
+                create_logger("server").info("draining: a new proxy takes over", None);
+            }
+        }
+    })
     .await;
     if let Some(task) = model_refresh {
         task.abort();
@@ -347,6 +353,7 @@ pub fn app_with_pool(
     });
     let router = Router::new()
         .route("/healthz", get(healthz))
+        .route("/control/drain", post(handler_drain))
         .route("/monitor", get(handler_monitor))
         .route("/v1/messages", post(handler_messages))
         .route("/v1/messages/count_tokens", post(handler_count_tokens))
@@ -510,8 +517,36 @@ async fn handler_monitor(
     }
 }
 
-async fn healthz() -> Json<serde_json::Value> {
-    Json(json!({ "ok": true }))
+/// The proxy is up; which build it runs, its process and whether it serves
+/// Roamgate's pool, for Roamgate's supervisor.
+async fn healthz(State(state): State<Arc<AppState>>) -> Json<serde_json::Value> {
+    Json(json!({
+        "ok": true,
+        "version": env!("CARGO_PKG_VERSION"),
+        "build": crate::handover::build(),
+        "pid": std::process::id(),
+        "pool": state.pool.as_ref().map(|pool| pool.names()),
+    }))
+}
+
+/// `POST /control/drain` (loopback only): stop accepting, finish the
+/// requests in flight, exit. Roamgate's supervisor asks it of the proxy a
+/// new binary's replaces where the port cannot be shared.
+async fn handler_drain(
+    peer: Option<axum::Extension<axum::extract::ConnectInfo<std::net::SocketAddr>>>,
+) -> Response {
+    let local = peer.is_some_and(|axum::Extension(axum::extract::ConnectInfo(peer))| {
+        peer.ip().to_canonical().is_loopback()
+    });
+    if !local {
+        return json_error(
+            StatusCode::FORBIDDEN,
+            "permission_error",
+            "Drain requires a local connection",
+        );
+    }
+    crate::handover::drain().notify_one();
+    Json(json!({ "draining": true })).into_response()
 }
 
 #[derive(serde::Deserialize)]

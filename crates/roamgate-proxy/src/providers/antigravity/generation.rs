@@ -205,6 +205,8 @@ fn tls_configuration() -> Result<rustls::ClientConfig> {
     if valid == 0 && invalid > 0 {
         return Err("native TLS roots initialization failed");
     }
+    // ring keeps the TLS stack the proxy was built with.
+    #[allow(deprecated)]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     Ok(rustls::ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
