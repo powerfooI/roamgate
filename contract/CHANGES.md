@@ -6,6 +6,19 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.144
+
+inventory: 3b4fe1ce52bc5eb8fd706f0140c34726f956c1e1aa900cbaa4f45bab04910075
+
+- The proxy's pool honours a session's pin (`pinned` in
+  `session-profiles.json`, which it reads again as soon as the file
+  changes): a pinned session is served by its account, past its lines,
+  until the hard cap; a usage limit or the hard cap sends it on to the
+  pool's other members, as the account chain moves a pinned session, and
+  the proxy logs `pinned session served off its account`. `pool account
+  chosen` says `pinnedTo`. Unpinned sessions keep the pool's pick.
+  Scenario `connections/proxy-pool-pin`. Family: agent_profiles.
+
 ## 1.143
 
 inventory: 3b4fe1ce52bc5eb8fd706f0140c34726f956c1e1aa900cbaa4f45bab04910075

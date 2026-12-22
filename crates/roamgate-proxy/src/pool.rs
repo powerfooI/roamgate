@@ -19,6 +19,12 @@
 //!   and the last accounts are left as soon as the first ones have room.
 //! - When every member is full, the request is held until one frees or the
 //!   hold ends (`profiles.proxy.hold_when_full_minutes`).
+//! - A session pinned to a member (the account menu's pin, Roamgate's
+//!   `session-profiles.json`) is served by that member, past its lines,
+//!   until the hard cap (the chain's rule for pinned sessions). A member
+//!   that refuses it (a usage limit is the hard cap) or one past the hard
+//!   cap sends it on to the others, as the chain moves a limited pinned
+//!   session; the dispatch logs each such request.
 
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
@@ -75,6 +81,12 @@ pub struct PoolView {
 /// usage readings, or a test's.
 pub trait PoolSource: Send + Sync {
     fn view(&self, now_ms: i64) -> PoolView;
+
+    /// The member `session` is pinned to, if any (a name of the chain's).
+    fn pin(&self, session: &str) -> Option<String> {
+        let _ = session;
+        None
+    }
 }
 
 /// The members to try for a request, best first; or, every one full, when
@@ -153,10 +165,22 @@ impl Pool {
             .map(|sticky| sticky.member.clone())
     }
 
+    /// The member `session` is pinned to, when it is one of the pool's.
+    pub fn pinned_to(&self, session: Option<&str>) -> Option<String> {
+        let pin = self.source.pin(session?)?;
+        self.source
+            .view(self.now())
+            .members
+            .iter()
+            .any(|member| member.name() == pin)
+            .then_some(pin)
+    }
+
     /// The members to try for a request of `session`, best first.
     pub fn pick(&self, session: Option<&str>) -> Pick {
         let now = self.now();
         let view = self.source.view(now);
+        let pin = session.and_then(|session| self.source.pin(session));
         let mut state = lock(&self.state);
         state.cooldown.retain(|_, until| *until > now);
         while state
@@ -175,6 +199,25 @@ impl Pool {
                     && crossing(&member.member, &view.chain, now, false).is_none()
             })
             .collect();
+        // A pinned session stays on its member, past its lines, until the
+        // hard cap; the open members follow it for a refusal.
+        if let Some(pinned) = pin
+            .as_deref()
+            .and_then(|pin| view.members.iter().find(|member| member.name() == pin))
+            .filter(|member| {
+                member.member.signed_in
+                    && !state.cooldown.contains_key(member.name())
+                    && crossing(&member.member, &view.chain, now, true).is_none()
+            })
+        {
+            let mut members = vec![pinned.clone()];
+            members.extend(
+                open.iter()
+                    .filter(|member| member.name() != pinned.name())
+                    .map(|member| (*member).clone()),
+            );
+            return Pick::Members(members);
+        }
         if open.is_empty() {
             return Pick::Full {
                 frees: frees(&view, &state.cooldown, now),
@@ -319,6 +362,57 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 pub struct RoamgateSource {
     home: PathBuf,
     cache: Mutex<Option<(i64, PoolView)>>,
+    /// The sessions' choices (`session-profiles.json`), read again as soon
+    /// as the file changes: a pin holds from the request after the switch.
+    pins: Pins,
+}
+
+struct Pins {
+    store: roamgate_connections::agent_profiles::store::SessionProfiles,
+    /// The file's modification time and length when the store read it.
+    stamp: Mutex<Option<(Option<std::time::SystemTime>, u64)>>,
+}
+
+impl Pins {
+    fn new(home: &std::path::Path) -> Self {
+        use roamgate_connections::agent_profiles::store::{
+            SessionProfiles, SessionProfilesOptions, data_root_for,
+        };
+        Self {
+            store: SessionProfiles::new(SessionProfilesOptions {
+                file: Some(data_root_for(home).join("session-profiles.json")),
+                data: roamgate_base::paths::DataContext::from_env(&roamgate_base::env::ProcessEnv),
+                now: None,
+                observer: None,
+                // Roamgate owns the file: the proxy only reads it.
+                can_write: Some(Arc::new(|| Err("the proxy reads the pins only".into()))),
+            }),
+            stamp: Mutex::new(None),
+        }
+    }
+
+    fn pin(&self, session: &str) -> Option<String> {
+        let stamp = self.store.file().map(|file| {
+            std::fs::metadata(file)
+                .map(|meta| (meta.modified().ok(), meta.len()))
+                .unwrap_or((None, 0))
+        });
+        {
+            let mut seen = lock(&self.stamp);
+            if *seen != stamp {
+                self.store.reload();
+                *seen = stamp;
+            }
+        }
+        let choice = self.store.get(Some(session))?;
+        if choice.get("pinned") != Some(&serde_json::Value::Bool(true)) {
+            return None;
+        }
+        choice
+            .get("profile")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned)
+    }
 }
 
 /// How long a view of Roamgate's files is kept (ms).
@@ -328,6 +422,7 @@ impl RoamgateSource {
     /// The pool of the Roamgate whose data directory is `home`'s.
     pub fn new(home: PathBuf) -> Self {
         Self {
+            pins: Pins::new(&home),
             home,
             cache: Mutex::new(None),
         }
@@ -397,6 +492,10 @@ impl PoolSource for RoamgateSource {
         let view = self.read();
         *cache = Some((now_ms, view.clone()));
         view
+    }
+
+    fn pin(&self, session: &str) -> Option<String> {
+        self.pins.pin(session)
     }
 }
 

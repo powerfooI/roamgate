@@ -207,6 +207,8 @@ struct Readings {
     chain: Chain,
     hold_ms: i64,
     cache: Mutex<Option<(i64, PoolView)>>,
+    /// Sessions pinned to a member, as the account menu pins them.
+    pins: Mutex<HashMap<String, String>>,
 }
 
 impl PoolSource for Readings {
@@ -245,6 +247,10 @@ impl PoolSource for Readings {
         *cache = Some((now, view.clone()));
         view
     }
+
+    fn pin(&self, session: &str) -> Option<String> {
+        self.pins.lock().unwrap().get(session).cloned()
+    }
 }
 
 fn iso(ms: i64) -> String {
@@ -274,7 +280,18 @@ struct Fixture {
     app: Router,
     budgets: Vec<Arc<Budget>>,
     codex: Arc<FakeCodex>,
+    readings: Arc<Readings>,
     _accounts: tempfile::TempDir,
+}
+
+impl Fixture {
+    fn pin(&self, session: &str, member: &str) {
+        self.readings
+            .pins
+            .lock()
+            .unwrap()
+            .insert(session.into(), member.into());
+    }
 }
 
 /// The user's pool: office and work (5-hour line 90), astra (90, the
@@ -297,7 +314,7 @@ async fn fixture(limits: [u64; 4], hold_ms: i64) -> Fixture {
             weekly: 98.0,
         })
     };
-    let readings = Readings {
+    let readings = Arc::new(Readings {
         members: vec![
             (
                 office.clone(),
@@ -333,7 +350,8 @@ async fn fixture(limits: [u64; 4], hold_ms: i64) -> Fixture {
         },
         hold_ms,
         cache: Mutex::new(None),
-    };
+        pins: Mutex::default(),
+    });
     let codex = Arc::new(FakeCodex {
         budget: astra.clone(),
         models_seen: Mutex::new(Vec::new()),
@@ -348,11 +366,12 @@ async fn fixture(limits: [u64; 4], hold_ms: i64) -> Fixture {
         upstream: ClaudeUpstream::from_base_url(Some(&base)).unwrap(),
         upstreams: Default::default(),
     };
-    let pool = Arc::new(Pool::new(Arc::new(readings)));
+    let pool = Arc::new(Pool::new(readings.clone()));
     Fixture {
         app: app_with_pool(registry, None, AppFeatures::default(), settings, Some(pool)),
         budgets: vec![office, work, astra, perso],
         codex,
+        readings,
         _accounts: accounts,
     }
 }
@@ -569,4 +588,73 @@ async fn a_limit_before_the_reading_is_replayed_on_the_next_member() {
     fixture.budgets[0].used.store(0, Ordering::SeqCst);
     let (_, account, _) = send(&fixture.app, request("replayed", None)).await;
     assert_eq!(account.as_deref(), Some("work"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn pinned_sessions_stay_on_their_account_under_load() {
+    const SESSIONS: usize = 40;
+    const PINNED: usize = 10;
+    const AGENTS: usize = 3;
+    const TURNS: usize = 8;
+    let fixture = fixture([400, 400, 100, 600], 60_000).await;
+    // A quarter of the sessions pinned to perso, the last of the chain: the
+    // pool would send them to office, which has the most room.
+    for session in 0..PINNED {
+        fixture.pin(&format!("session-{session}"), "perso");
+    }
+    let mut tasks = Vec::new();
+    for session in 0..SESSIONS {
+        for agent in 0..AGENTS {
+            let app = fixture.app.clone();
+            tasks.push(tokio::spawn(async move {
+                let session_id = format!("session-{session}");
+                let agent_id = (agent > 0).then(|| format!("agent-{session}-{agent}"));
+                let mut answers = Vec::new();
+                for _ in 0..TURNS {
+                    answers.push(send(&app, request(&session_id, agent_id.as_deref())).await);
+                    tokio::time::sleep(Duration::from_millis(2 + (session % 5) as u64)).await;
+                }
+                (session, answers)
+            }));
+        }
+    }
+    let mut pinned_served = 0;
+    let mut unpinned: HashMap<String, u64> = HashMap::new();
+    for task in tasks {
+        let (session, answers) = task.await.unwrap();
+        for (status, account, body) in answers {
+            assert_eq!(status, StatusCode::OK, "session-{session}: {body}");
+            let account = account.expect("a served answer names its account");
+            if session < PINNED {
+                assert_eq!(account, "perso", "session-{session} left its pin");
+                pinned_served += 1;
+            } else {
+                *unpinned.entry(account).or_default() += 1;
+            }
+        }
+    }
+    assert_eq!(pinned_served, PINNED * AGENTS * TURNS);
+    // The others keep the pool's order: the first account first.
+    assert!(
+        unpinned.get("office").copied().unwrap_or(0) > 0,
+        "{unpinned:?}"
+    );
+    assert!(fixture.budgets[3].used.load(Ordering::SeqCst) >= pinned_served as u64);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_pinned_account_at_its_hard_cap_sends_the_session_on() {
+    let fixture = fixture([100, 100, 100, 100], 5_000).await;
+    fixture.pin("pinned", "perso");
+    // perso past its weekly line (98) but under the hard cap: it serves.
+    fixture.budgets[3].set(99, now_ms() + HOUR);
+    let (status, account, body) = send(&fixture.app, request("pinned", None)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(account.as_deref(), Some("perso"));
+    // At its limit (the hard cap): the chain moves a pinned session on.
+    fixture.budgets[3].set(100, now_ms() + HOUR);
+    tokio::time::sleep(Duration::from_millis(READING_LAG_MS as u64 + 50)).await;
+    let (status, account, body) = send(&fixture.app, request("pinned", None)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(account.as_deref(), Some("office"));
 }

@@ -38,26 +38,39 @@ fn account(name: &str, windows: Vec<UsageWindow>) -> PoolMember {
     }
 }
 
-struct Fixed(Mutex<PoolView>);
+struct Fixed(Mutex<PoolView>, Mutex<HashMap<String, String>>);
 
 impl PoolSource for Fixed {
     fn view(&self, _now_ms: i64) -> PoolView {
         self.0.lock().unwrap().clone()
     }
+
+    fn pin(&self, session: &str) -> Option<String> {
+        self.1.lock().unwrap().get(session).cloned()
+    }
+}
+
+impl Fixed {
+    fn pin_to(&self, session: &str, member: &str) {
+        self.1.lock().unwrap().insert(session.into(), member.into());
+    }
 }
 
 fn pool(members: Vec<PoolMember>) -> (Pool, Arc<Fixed>, Arc<AtomicI64>) {
-    let source = Arc::new(Fixed(Mutex::new(PoolView {
-        chain: Chain {
-            lines: Lines {
-                five_hour: 90.0,
-                weekly: 98.0,
+    let source = Arc::new(Fixed(
+        Mutex::new(PoolView {
+            chain: Chain {
+                lines: Lines {
+                    five_hour: 90.0,
+                    weekly: 98.0,
+                },
+                ..Chain::default()
             },
-            ..Chain::default()
-        },
-        members,
-        hold_ms: 15 * 60_000,
-    })));
+            members,
+            hold_ms: 15 * 60_000,
+        }),
+        Mutex::default(),
+    ));
     let clock = Arc::new(AtomicI64::new(NOW));
     let time = clock.clone();
     let pool = Pool::with_clock(
@@ -208,4 +221,100 @@ fn the_hold_comes_from_the_settings() {
     assert_eq!(hold_minutes(None), DEFAULT_HOLD_MINUTES);
     let settings = serde_json::json!({"profiles": {"proxy": {"hold_when_full_minutes": 0}}});
     assert_eq!(hold_minutes(Some(&settings)), 0);
+}
+
+#[test]
+fn a_pinned_session_is_served_by_its_member() {
+    let (pool, source, _) = pool(four());
+    source.pin_to("pinned", "perso");
+    // office has the most room, but the pin holds; the others follow
+    // for a refusal.
+    assert_eq!(
+        names(&pool.pick(Some("pinned"))),
+        ["perso", "office", "work", "model:astra"]
+    );
+    assert_eq!(pool.pinned_to(Some("pinned")).as_deref(), Some("perso"));
+    // Even when the conversation was on another member before the pin.
+    pool.served(Some("moved"), "office");
+    source.pin_to("moved", "perso");
+    assert_eq!(names(&pool.pick(Some("moved")))[0], "perso");
+    // Unpinned sessions keep the pool's pick.
+    assert_eq!(names(&pool.pick(Some("free")))[0], "office");
+    assert_eq!(pool.pinned_to(Some("free")), None);
+}
+
+#[test]
+fn a_pinned_session_stays_past_the_lines_until_the_hard_cap() {
+    let mut members = four();
+    members[3].member.windows = vec![window("7d", 99.0, NOW + 48 * HOUR)];
+    let (pool, source, _) = pool(members);
+    source.pin_to("pinned", "perso");
+    // Past perso's weekly line (98), under the hard cap: it stays.
+    assert_eq!(names(&pool.pick(Some("pinned")))[0], "perso");
+    // An unpinned one leaves perso out.
+    assert!(!names(&pool.pick(Some("free"))).contains(&"perso".to_string()));
+    // At the hard cap it moves on, as the chain moves a pinned session.
+    source.0.lock().unwrap().members[3].member.windows = vec![window("7d", 100.0, NOW + HOUR)];
+    assert_eq!(
+        names(&pool.pick(Some("pinned"))),
+        ["office", "work", "model:astra"]
+    );
+}
+
+#[test]
+fn a_refused_pinned_member_sends_the_session_on() {
+    let (pool, source, clock) = pool(four());
+    source.pin_to("pinned", "perso");
+    pool.refused("perso", NOW + 60_000);
+    assert_eq!(
+        names(&pool.pick(Some("pinned"))),
+        ["office", "work", "model:astra"]
+    );
+    // Back once the cooldown ends.
+    clock.store(NOW + 61_000, Ordering::SeqCst);
+    assert_eq!(names(&pool.pick(Some("pinned")))[0], "perso");
+}
+
+#[test]
+fn a_pin_to_a_profile_outside_the_pool_is_ignored() {
+    let (pool, source, _) = pool(four());
+    source.pin_to("pinned", "Proxy");
+    assert_eq!(names(&pool.pick(Some("pinned")))[0], "office");
+    assert_eq!(pool.pinned_to(Some("pinned")), None);
+}
+
+#[test]
+fn roamgate_reads_a_pin_as_soon_as_it_changes() {
+    let home = tempfile::tempdir().unwrap();
+    let root = roamgate_connections::agent_profiles::store::data_root_for(home.path());
+    std::fs::create_dir_all(&root).unwrap();
+    let file = root.join("session-profiles.json");
+    let write = |sessions: serde_json::Value| {
+        std::fs::write(
+            &file,
+            serde_json::json!({"version": 1, "sessions": sessions}).to_string(),
+        )
+        .unwrap();
+    };
+    write(serde_json::json!({
+        "a": {"profile": "perso", "at": "2026-12-22T10:00:00.000Z", "pinned": true},
+        "b": {"profile": "office", "at": "2026-12-22T10:00:00.000Z"},
+    }));
+    let source = RoamgateSource::new(home.path().to_path_buf());
+    assert_eq!(source.pin("a").as_deref(), Some("perso"));
+    // A choice without the pin is no pin.
+    assert_eq!(source.pin("b"), None);
+    assert_eq!(source.pin("c"), None);
+    // A live switch: the very next request sees it.
+    write(serde_json::json!({
+        "a": {"profile": "work", "at": "2026-12-22T10:00:01.000Z", "pinned": true},
+        "b": {"profile": "office", "at": "2026-12-22T10:00:00.000Z", "pinned": true},
+    }));
+    assert_eq!(source.pin("a").as_deref(), Some("work"));
+    assert_eq!(source.pin("b").as_deref(), Some("office"));
+    // Unpinned again.
+    write(serde_json::json!({
+        "a": {"profile": "work", "at": "2026-12-22T10:00:02.000Z"},
+    }));
+    assert_eq!(source.pin("a"), None);
 }

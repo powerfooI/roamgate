@@ -194,7 +194,7 @@
       "kind": "data",
       "used_in": ["server/src/profiles/profiles.ts"],
       "format": "json",
-      "description": "agent profile chosen per session, version 1: its account (profile), launch profile (launch), and a switch waiting for its background tasks (queued: pane_id, connection_id, params, profile, account, at)",
+      "description": "agent profile chosen per session, version 1: its account (profile), pinned (true: the session stays on that account; the account chain and the Claude proxy's pool, which reads this file again as soon as it changes, keep it there until the hard cap), launch profile (launch), and a switch waiting for its background tasks (queued: pane_id, connection_id, params, profile, account, at)",
       "status": "inventoried"
     },
     "data:session-secret-*.json": {

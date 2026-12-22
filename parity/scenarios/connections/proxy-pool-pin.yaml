@@ -1,0 +1,126 @@
+name: the proxy's pool serves a pinned session on its account, from the request after a pin or switch
+family: agent_profile
+description: >
+  `roamgate proxy serve` with Roamgate's pool (`CCP_ROAMGATE_POOL=1`) on a
+  chain of three Claude accounts, office first. An unpinned session
+  goes to office, the first with room. A session pinned to perso in
+  `session-profiles.json` (the account menu's pin) is served by perso
+  although office has more room; switched live to work (pinned), its
+  next request goes to work; unpinned, it is the pool's again. Each answer
+  names its account in `x-claude-code-proxy-account`, and the upstream
+  sees that account's token.
+# The proxy's port is found free with Python; the sign-ins are files.
+platforms: [linux]
+server:
+  start: false
+  herdr: false
+  env:
+    ROAMGATE_TEST_CLAUDE_STORE: files
+  files:
+    ".config/roamgate/settings.json":
+      json:
+        profiles:
+          list:
+            - { name: office, agent: claude, account: { id: office } }
+            - { name: work, agent: claude, account: { id: work } }
+            - { name: perso, agent: claude, account: { id: perso } }
+          chain:
+            accounts: [office, work, perso]
+            auto_switch: true
+            five_hour_line: 94
+            weekly_line: 98
+    ".config/roamgate/accounts/claude/office/.credentials.json":
+      mode: "0600"
+      json:
+        claudeAiOauth:
+          {
+            accessToken: token-office,
+            refreshToken: refresh-office,
+            expiresAt: 4102444900000,
+          }
+    ".config/roamgate/accounts/claude/work/.credentials.json":
+      mode: "0600"
+      json:
+        claudeAiOauth:
+          {
+            accessToken: token-work,
+            refreshToken: refresh-work,
+            expiresAt: 4102444900000,
+          }
+    ".config/roamgate/accounts/claude/perso/.credentials.json":
+      mode: "0600"
+      json:
+        claudeAiOauth:
+          {
+            accessToken: token-perso,
+            refreshToken: refresh-perso,
+            expiresAt: 4102444900000,
+          }
+    ".config/roamgate/session-profiles.json":
+      json:
+        version: 1
+        sessions:
+          pinned-session:
+            { profile: perso, at: "2026-12-22T10:00:00.000Z", pinned: true }
+          chosen-session: { profile: work, at: "2026-12-22T10:00:00.000Z" }
+    # One Claude Code request of session $1 through the proxy: prints the
+    # account that served it.
+    "${ROOT}/ask.sh":
+      mode: "0755"
+      text: |
+        #!/bin/sh
+        for i in $(seq 1 200); do
+          [ -s proxy.port ] && curl -sf "http://127.0.0.1:$(cat proxy.port)/healthz" >/dev/null && break
+          sleep 0.05
+        done
+        curl -s -o /dev/null -D - "http://127.0.0.1:$(cat proxy.port)/v1/messages" \
+          -H 'content-type: application/json' \
+          -H 'authorization: Bearer pane-own-token' \
+          -H "x-claude-code-session-id: $1" \
+          -d '{"model":"claude-opus-5-5","max_tokens":16,"stream":true,"messages":[{"role":"user","content":"hi"}]}' \
+          | tr -d '\r' | sed -n 's/^x-claude-code-proxy-account: //p'
+steps:
+  - spawn: proxy
+    command: |
+      port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+      echo "$port" > proxy.port.part && mv proxy.port.part proxy.port
+      exec "${SERVER_BIN}" proxy serve --no-monitor --port "$port"
+    env:
+      CCP_ROAMGATE_POOL: "1"
+      CCP_CLAUDE_BASE_URL: "${FAKE_HTTP}"
+  # Unpinned: the first account with room. A choice without the pin is
+  # not one.
+  - sh: ./ask.sh free-session
+    expect: { exit: 0, stdout: "office\n" }
+  - sh: ./ask.sh chosen-session
+    expect: { exit: 0, stdout: "office\n" }
+  # Pinned to perso, the last of the chain: perso serves it.
+  - sh: ./ask.sh pinned-session
+    expect: { exit: 0, stdout: "perso\n" }
+  - http_fake_calls:
+      fake: anthropic
+      count: 3
+      index: 2
+      call: { headers: { authorization: "Bearer token-perso" } }
+  # A live switch to work, pinned: the very next request goes to work.
+  - write:
+      path: "${DATA}/session-profiles.json"
+      json:
+        version: 1
+        sessions:
+          pinned-session:
+            { profile: work, at: "2026-12-22T10:00:01.000Z", pinned: true }
+  - sh: ./ask.sh pinned-session
+    expect: { exit: 0, stdout: "work\n" }
+  # Unpinned: the pool's again; its conversation stays on the account it
+  # was on, a new one takes the first with room.
+  - write:
+      path: "${DATA}/session-profiles.json"
+      json:
+        version: 1
+        sessions:
+          pinned-session: { profile: work, at: "2026-12-22T10:00:02.000Z" }
+  - sh: ./ask.sh other-session
+    expect: { exit: 0, stdout: "office\n" }
+  - sh: ./ask.sh pinned-session
+    expect: { exit: 0, stdout: "work\n" }

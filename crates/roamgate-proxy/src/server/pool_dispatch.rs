@@ -142,17 +142,40 @@ pub(super) async fn dispatch(
             }
             pool.served(request.session, member.name());
             let held_ms = held_since.map(|since| pool.now() - since);
-            log.info(
-                "pool account chosen",
-                Some(fields(
-                    &request,
-                    Some(&member),
-                    [
-                        ("status", json!(status.as_u16())),
-                        ("heldMs", json!(held_ms)),
-                    ],
-                )),
+            let pinned = pool.pinned_to(request.session);
+            let mut chosen = fields(
+                &request,
+                Some(&member),
+                [
+                    ("status", json!(status.as_u16())),
+                    ("heldMs", json!(held_ms)),
+                ],
             );
+            if let Some(pinned) = &pinned {
+                chosen.insert("pinnedTo".into(), json!(pinned));
+            }
+            log.info("pool account chosen", Some(chosen));
+            if let Some(pinned) = pinned.filter(|pinned| pinned != member.name()) {
+                // The chain's rule for a pinned session: past the hard cap
+                // or refused (a limit), it moves on; never without a trace.
+                log.warn(
+                    "pinned session served off its account",
+                    Some(fields(
+                        &request,
+                        Some(&member),
+                        [
+                            ("pinnedTo", json!(pinned)),
+                            (
+                                "why",
+                                json!(
+                                    "its account refused, is cooling down after a refusal, \
+                                     or is past the hard cap"
+                                ),
+                            ),
+                        ],
+                    )),
+                );
+            }
             let mut response = response;
             if let Ok(value) = http::HeaderValue::from_str(member.name()) {
                 response.headers_mut().insert(ACCOUNT_HEADER, value);
