@@ -3138,6 +3138,11 @@ search the same way. See
   for finished agents when you turn that on, delivered by
   [Web Push](docs/DEPLOYMENT.md#web-push-notifications) even with the page
   closed. Delivery is best-effort.
+- Scripts on the machine notify you too: `roamgate notify --title T [--body
+  B] [--url URL] [--tag TAG]` sends an informational notification to the
+  feed and your devices; a tap opens the link, a newer one with the same tag
+  replaces it, 20 an hour at most. See
+  [script notifications](docs/ARCHITECTURE.md#script-notifications).
 - Select the inbox icon next to the Ranger compass on desktop or choose
   **More options > Task inbox** on mobile. The inbox shows up to 500 task
   events received in the last 24 hours across the bridge's Herdr connections,

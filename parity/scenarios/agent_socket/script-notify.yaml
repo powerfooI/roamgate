@@ -1,0 +1,133 @@
+name: a script notifies the user from the shell, on no pane, twenty an hour
+family: notifications
+description: >
+  `roamgate notify` reaches the agent socket's script_notify: an
+  informational notification (kind info) on the feed, whose url a tap opens
+  and whose tag a newer one replaces, with no pane or session. A title is
+  required and the link is https or a page of the app. Past 20 in an hour
+  the others are dropped (dropped: rate), the command still exiting 0.
+server:
+  herdr:
+    workspaces: [{ workspace_id: w1, label: repo }]
+  env: { ROAMGATE_NOTIFICATIONS_PATH: "${ROOT}/notifications.json" }
+steps:
+  - login: {}
+  - connect: { name: feed, path: /api/notifications/ws }
+  - send: { op: hello, since: null, client: android }
+    socket: feed
+  - expect_push: "event:ready"
+    socket: feed
+  - cli:
+      [
+        notify,
+        --title,
+        Shared review,
+        --body,
+        2 new comments,
+        --url,
+        "https://share.example/r/1",
+        --tag,
+        share,
+      ]
+    expect: { exit: 0, stdout: "" }
+  - expect_push: "event:notification"
+    socket: feed
+    message:
+      {
+        event: notification,
+        kind: info,
+        title: Shared review,
+        body: 2 new comments,
+        tag: '["roamgate-task","roamgate-notify",0,"notify:share"]',
+        url: "https://share.example/r/1",
+      }
+  - agent: script_notify
+    body: { title: Shared review, body: 3 new comments, tag: share }
+    expect: { status: 200, json: { notified: true, $exact: true } }
+  - expect_push: "event:notification"
+    socket: feed
+    message:
+      {
+        event: notification,
+        kind: info,
+        body: 3 new comments,
+        tag: '["roamgate-task","roamgate-notify",0,"notify:share"]',
+      }
+  - agent: script_notify
+    body: { title: "  " }
+    expect: { status: 400, json: { error: a notification needs a title } }
+  - agent: script_notify
+    body: { title: t, url: "http://plain.example/" }
+    expect:
+      {
+        status: 400,
+        json:
+          { error: "url is an https:// link or a page of Roamgate (/#...)" },
+      }
+  - cli: [notify, --body, no title]
+    expect: { exit: 2, stderr_contains: [--title is required] }
+  - agent: script_notify
+    body: { title: "n3" }
+    expect: { status: 200, json: { notified: true } }
+  - agent: script_notify
+    body: { title: "n4" }
+    expect: { status: 200, json: { notified: true } }
+  - agent: script_notify
+    body: { title: "n5" }
+    expect: { status: 200, json: { notified: true } }
+  - agent: script_notify
+    body: { title: "n6" }
+    expect: { status: 200, json: { notified: true } }
+  - agent: script_notify
+    body: { title: "n7" }
+    expect: { status: 200, json: { notified: true } }
+  - agent: script_notify
+    body: { title: "n8" }
+    expect: { status: 200, json: { notified: true } }
+  - agent: script_notify
+    body: { title: "n9" }
+    expect: { status: 200, json: { notified: true } }
+  - agent: script_notify
+    body: { title: "n10" }
+    expect: { status: 200, json: { notified: true } }
+  - agent: script_notify
+    body: { title: "n11" }
+    expect: { status: 200, json: { notified: true } }
+  - agent: script_notify
+    body: { title: "n12" }
+    expect: { status: 200, json: { notified: true } }
+  - agent: script_notify
+    body: { title: "n13" }
+    expect: { status: 200, json: { notified: true } }
+  - agent: script_notify
+    body: { title: "n14" }
+    expect: { status: 200, json: { notified: true } }
+  - agent: script_notify
+    body: { title: "n15" }
+    expect: { status: 200, json: { notified: true } }
+  - agent: script_notify
+    body: { title: "n16" }
+    expect: { status: 200, json: { notified: true } }
+  - agent: script_notify
+    body: { title: "n17" }
+    expect: { status: 200, json: { notified: true } }
+  - agent: script_notify
+    body: { title: "n18" }
+    expect: { status: 200, json: { notified: true } }
+  - agent: script_notify
+    body: { title: "n19" }
+    expect: { status: 200, json: { notified: true } }
+  - agent: script_notify
+    body: { title: "n20" }
+    expect: { status: 200, json: { notified: true } }
+  - agent: script_notify
+    body: { title: one too many }
+    expect:
+      { status: 200, json: { notified: false, dropped: rate, $exact: true } }
+  - expect_log: { contains: "over 20 notifications in an hour, dropped" }
+  - cli: [notify, --title, still one too many]
+    expect:
+      {
+        exit: 0,
+        stderr_contains: ["dropped, over 20 notifications in the last hour"],
+      }

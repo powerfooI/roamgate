@@ -22,6 +22,7 @@ use sha2::{Digest, Sha256};
 use super::form::{Form, automatic_target, form_of, parse_questions, parse_target_flags};
 use super::host::{AgentConnection, AgentSocketHost, HostError};
 use super::output::{not_held, session_output, thread_output};
+use super::script_notify::{SCRIPT_NOTIFY_CAP, ScriptNotes, script_note};
 use super::texts::REVIEW_SKILL;
 use super::{
     HOLD_OUTPUT_MAX_BODY_BYTES, LOCAL_SOCKET_KEY, REVIEW_AGENT_MAX_BODY_BYTES,
@@ -77,6 +78,8 @@ struct Inner {
     watches: Mutex<HashMap<String, usize>>,
     /// The well-known link, when it still points at this bridge.
     linked: Mutex<Option<PathBuf>>,
+    /// The last hour's `script_notify` sends, for their cap.
+    script_notes: Mutex<ScriptNotes>,
 }
 
 /// The agent socket: cheap to clone. Its listeners run on the tokio runtime
@@ -207,6 +210,7 @@ impl AgentSocket {
             servers: Mutex::default(),
             watches: Mutex::default(),
             linked: Mutex::default(),
+            script_notes: Mutex::default(),
         }))
     }
 }
@@ -616,6 +620,9 @@ impl AgentSocket {
         }
         if matches!(command, "phone_devices" | "phone_run" | "phone_job") {
             return self.phone(socket_key, command, &form).await;
+        }
+        if command == "script_notify" {
+            return self.script_notify(&form).await;
         }
         let connection = self.connection_for(socket_key, &form).await?;
         let host = &self.0.host;
@@ -1232,6 +1239,34 @@ impl AgentSocket {
             let status = error.status.unwrap_or(400);
             ReviewError::status(error.message, status)
         })
+    }
+
+    /// `roamgate notify`: a script's notification, for information only (no
+    /// pane, no session), under its own cap of 20 an hour.
+    async fn script_notify(&self, form: &Form) -> ReviewResult<Value> {
+        if !self.0.host.features().notify {
+            return Err(ReviewError::status("notifications are unavailable", 503));
+        }
+        let input = script_note(form)?;
+        let allowed = self
+            .0
+            .script_notes
+            .lock()
+            .unwrap()
+            .allow(std::time::Instant::now());
+        if !allowed {
+            tracing::warn!(
+                title = input["title"].as_str().unwrap_or(""),
+                "roamgate notify: over {SCRIPT_NOTIFY_CAP} notifications in an hour, dropped"
+            );
+            return Ok(json!({"notified": false, "dropped": "rate"}));
+        }
+        self.0
+            .host
+            .script_notify(input)
+            .await
+            .map_err(|e| review_error(e, 500))?;
+        Ok(json!({"notified": true}))
     }
 
     async fn notify(&self, connection: &AgentConnection, form: &Form) -> ReviewResult<Value> {

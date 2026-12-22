@@ -3260,6 +3260,69 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /v1/script_notify:
+    post:
+      summary: "script_notify: roamgate notify's informational notification for the user (title, 200 characters; body, 2000; url, an https:// link or a /#... page a tap opens; tag, a newer one with the same tag replaces it), on no pane or session; 20 an hour, the others dropped (dropped: rate) with a warning logged"
+      x-status: typed
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Flat JSON; the server reads every value as a string (agent-server.ts formOf).
+              properties:
+                title:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                body:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                url:
+                  type:
+                    - string
+                    - number
+                    - boolean
+                tag:
+                  type:
+                    - string
+                    - number
+                    - boolean
+              required:
+                - title
+              additionalProperties: false
+      responses:
+        "200":
+          description: The command's JSON reply.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  notified:
+                    type: boolean
+                  dropped:
+                    type: string
+                    enum:
+                      - rate
+                required:
+                  - notified
+                additionalProperties: false
+        "400":
+          description: Refused.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Refused.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /v1/sessions:
     post:
       summary: sessions

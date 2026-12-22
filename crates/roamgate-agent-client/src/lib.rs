@@ -16,6 +16,7 @@ pub mod http;
 pub mod maki_integration;
 pub mod mcp;
 pub mod mod_tools;
+pub mod notify;
 pub mod phone;
 mod process;
 pub mod py;

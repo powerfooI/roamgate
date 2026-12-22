@@ -4548,8 +4548,9 @@ Every notification goes through one source
 (`crates/roamgate-notify/src/feed.rs`): it builds the message once
 (`taskPushPayload`) and hands it to two sinks, Web Push and the notification
 socket. The sources are the task notifications above, Ranger task runs, an
-agent's own `roamgate-review notify`, and agents' permission prompts and
-questions (a prompt is notified once, when it opens).
+agent's own `roamgate-review notify`, a script's `roamgate notify` (below),
+and agents' permission prompts and questions (a prompt is notified once,
+when it opens).
 
 The socket, `GET /api/notifications/ws`, is for the Android app's foreground
 service (no FCM). It takes the login cookie like every other route (401
@@ -4590,9 +4591,10 @@ history), then `{"event":"ready","last":<last id>}`, then streams new events:
   only the path, so a replay gets the same origin.
   `group` is the workspace label (or id, or connection), `Ranger` for Ranger
   runs. `kind` is `blocked`, `completed`, `review` (an agent's `notify`),
-  `work` (a work item for the user) or
-  `ranger_task`; the client switch it obeys is `completed` for completed
-  agents and succeeded Ranger runs, `blocked` for the others. `actions` is
+  `work` (a work item for the user), `info` (a script's `roamgate notify`)
+  or `ranger_task`; the client switch it obeys is `completed` for completed
+  agents and succeeded Ranger runs, `blocked` for the others. A link
+  elsewhere (`https://`) is the `url` as it is. `actions` is
   present only on an agent's permission prompt.
 - A notification replaces an earlier one with its tag, as on the device.
 - `notification_clear` withdraws a tag when its reason is gone: the agent left
@@ -4628,6 +4630,28 @@ instead: the device preference `quietWithAndroidApp` (**Don't send Web Push
 while the Android app is connected** in the settings) skips that browser while
 any `android` client of the feed is connected and heard from within 70 s.
 There is one login, so any such client counts.
+
+### Script notifications
+
+`roamgate notify --title T [--body B] [--url URL] [--tag TAG]` lets a
+script on the machine (a timer, a cron job) tell the user something. It
+posts the agent socket's `script_notify` (the local socket, as `roamgate
+phone` does; access is the socket file's), which needs no pane or session
+and touches no Work item. The notification is kind `info` on the feed and
+goes to Web Push like the others, under the `blocked` switch (the user
+asked for it). `url` is what a tap opens: an `https://` link, which the
+service worker opens as it is, or a page of the app (`/#...`). `tag` stands
+as the notification's pane (`["roamgate-task","roamgate-notify",0,
+"notify:<tag>"]`), so a newer one with the same tag replaces it on the
+devices and in the feed; without a tag each stands alone. Title 200
+characters, body 2000, url 2048, tag 64 (letters, digits, `-_.:`).
+
+At most 20 go through an hour (a sliding window, in memory), apart from the
+agents' notifications and the Companion's cap: past that the socket answers
+`{"notified": false, "dropped": "rate"}` and logs a warning, and the
+command still exits 0 so the script carries on. It exits 1 when Roamgate is
+not running (no socket, or none answering) or refuses the notification, and
+2 on a usage error.
 
 ### Phone jobs
 

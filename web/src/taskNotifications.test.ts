@@ -746,12 +746,16 @@ describe("notification service worker clicks", () => {
       tag: "roamgate-task",
       data: { type: TASK_NOTIFICATION_ACTIVATE_EVENT, target: null },
     });
-    // A page path of its own (a work item's) is kept for the click; one
-    // that would leave the origin is not.
+    // A page path of its own (a work item's) is kept for the click, and an
+    // https link (roamgate notify --url); one with no scheme, another
+    // scheme or no host is not.
     for (const [path, kept] of [
       ["/#roamgate-work=0123456789abcdef", true],
+      ["https://share.example/r/1#c2", true],
       ["//evil.example/", false],
-      ["https://evil.example/", false],
+      ["http://plain.example/", false],
+      ["javascript:alert(1)", false],
+      ["https:///x", false],
       [42, false],
     ] as const) {
       listeners.push({
@@ -849,6 +853,17 @@ describe("notification service worker clicks", () => {
     await pending;
     expect(postMessage).toHaveBeenLastCalledWith(withPath.notification.data);
     expect(openWindow).toHaveBeenCalledTimes(2);
+    // A link elsewhere opens as is, app window or not.
+    const link = "https://share.example/r/1#c2";
+    listeners.notificationclick({
+      ...withPath,
+      notification: {
+        close,
+        data: { ...withPath.notification.data, path: link },
+      },
+    });
+    await pending;
+    expect(openWindow).toHaveBeenLastCalledWith(link);
   });
   test("pane-less clicks focus the app without navigating", async () => {
     const listeners: Record<string, (event: any) => void> = {};

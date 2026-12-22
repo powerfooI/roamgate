@@ -104,6 +104,12 @@
       "actions": ["test"],
       "flags": ["--json"]
     },
+    "notify": {
+      "summary": "send the user an informational notification from a script",
+      "help": "help/notify.txt",
+      "actions": [],
+      "flags": ["--title", "--body", "--url", "--tag", "--json"]
+    },
     "phone": {
       "summary": "install and test apps on your phone through the Roamgate app",
       "help": "help/phone.txt",

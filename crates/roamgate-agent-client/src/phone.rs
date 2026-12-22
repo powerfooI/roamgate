@@ -44,13 +44,15 @@ fn failed(message: &str) -> Outcome {
 
 /// The parsed arguments: words, and options with their values.
 #[derive(Default)]
-struct Args {
-    words: Vec<String>,
-    options: Map<String, Value>,
-    json: bool,
+pub(crate) struct Args {
+    pub(crate) words: Vec<String>,
+    pub(crate) options: Map<String, Value>,
+    pub(crate) json: bool,
 }
 
-fn parse(args: &[String], allowed: &[&str]) -> Result<Args, String> {
+/// The words and `--name value` (or `--name=value`) options of a command
+/// line, `--json` apart; `roamgate notify` reads its own the same way.
+pub(crate) fn parse(args: &[String], allowed: &[&str]) -> Result<Args, String> {
     let mut out = Args::default();
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
