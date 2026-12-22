@@ -124,6 +124,18 @@ pub fn parse_health(body: &str) -> Option<Health> {
     })
 }
 
+/// The client of the checks: a new connection each time. During a handover
+/// two proxies share the port and the kernel picks one per connection; a
+/// kept-alive connection would only ever reach the old one, and the new
+/// one would never be seen answering.
+pub fn health_client() -> Option<reqwest::Client> {
+    reqwest::Client::builder()
+        .timeout(HEALTH_TIMEOUT)
+        .pool_max_idle_per_host(0)
+        .build()
+        .ok()
+}
+
 async fn health(client: &reqwest::Client, port: u16) -> Option<Health> {
     let answer = client
         .get(format!("http://127.0.0.1:{port}/healthz"))
@@ -270,7 +282,7 @@ pub fn spawn(cx: FamilyContext, logger: Logger) -> tokio::task::JoinHandle<()> {
             return;
         };
         let ours = claude_code_proxy::handover::build_of(&exe).unwrap_or_default();
-        let Ok(client) = reqwest::Client::builder().timeout(HEALTH_TIMEOUT).build() else {
+        let Some(client) = health_client() else {
             return;
         };
         let home = std::env::var_os("HOME")
@@ -475,6 +487,64 @@ mod tests {
         backoff.failed();
         backoff.succeeded();
         assert!(backoff.may_start());
+    }
+
+    /// A proxy that answers every request of a kept-alive connection with
+    /// its build.
+    async fn fake_proxy(listener: tokio::net::TcpListener, build: &'static str) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        loop {
+            let Ok((mut socket, _)) = listener.accept().await else {
+                return;
+            };
+            tokio::spawn(async move {
+                let mut buffer = [0u8; 4096];
+                loop {
+                    match socket.read(&mut buffer).await {
+                        Ok(0) | Err(_) => return,
+                        Ok(_) => {}
+                    }
+                    let body = format!(r#"{{"ok":true,"build":"{build}","pid":1,"pool":[]}}"#);
+                    let answer = format!(
+                        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n{body}",
+                        body.len()
+                    );
+                    if socket.write_all(answer.as_bytes()).await.is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_handover_sees_the_new_proxy_answer() {
+        use claude_code_proxy::handover::bind_with;
+        let old = bind_with("127.0.0.1:0".parse().unwrap(), false).unwrap();
+        let addr = old.local_addr().unwrap();
+        tokio::spawn(fake_proxy(old, "old"));
+        let client = health_client().unwrap();
+        // The supervisor saw the old proxy before the handover.
+        assert_eq!(
+            health(&client, addr.port()).await.unwrap().build.as_deref(),
+            Some("old")
+        );
+        let new = bind_with(addr, true).unwrap();
+        tokio::spawn(fake_proxy(new, "new"));
+        let mut seen_new = false;
+        for _ in 0..64 {
+            if health(&client, addr.port())
+                .await
+                .and_then(|h| h.build)
+                .as_deref()
+                == Some("new")
+            {
+                seen_new = true;
+                break;
+            }
+        }
+        assert!(seen_new, "the checks never reached the new proxy");
     }
 
     #[test]
