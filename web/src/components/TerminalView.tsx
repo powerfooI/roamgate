@@ -804,8 +804,11 @@ export function TerminalView({
     : undefined;
   const chatShownRef = useRef(chatShown);
   chatShownRef.current = chatShown;
+  // Fits the terminal a chat kept from fitting, once it shows again.
+  const fitUncoveredRef = useRef<(() => void) | null>(null);
   useEffect(() => {
     if (chatShown) termRef.current?.textarea?.blur();
+    else fitUncoveredRef.current?.();
   }, [chatShown]);
   const agentWorking =
     chatShown &&
@@ -2117,7 +2120,16 @@ export function TerminalView({
     window.addEventListener(LAYOUT_CHANGE_EVENT, applyDensity);
 
     let selectionBounds = container.getBoundingClientRect();
-    const ro = new ResizeObserver(() => {
+    // Fits only a box of a new size: the observer already batches a frame's
+    // changes into one call, and fitting there, before paint, keeps the
+    // resize and its repaint in that frame. Under a chat the box still
+    // follows the phone's bottom bar, which grows a line at a time as its
+    // composer wraps: fitting there reflowed and repainted a terminal nobody
+    // sees, and resized the pane, on each of those keystrokes. The terminal
+    // fits once the chat leaves it.
+    let fitCovered = false;
+    let fittedBox: { width: number; height: number } | null = null;
+    const fitBox = () => {
       const bounds = container.getBoundingClientRect();
       if (
         bounds.width !== selectionBounds.width ||
@@ -2127,10 +2139,22 @@ export function TerminalView({
         setReviewSelection((current) => (current?.composing ? current : null));
       }
       selectionBounds = bounds;
+      fitCovered = chatShownRef.current;
+      if (fitCovered) return;
+      if (
+        fittedBox?.width === bounds.width &&
+        fittedBox.height === bounds.height
+      )
+        return;
       const size = fitVisibleTerminal();
       if (!size) return;
+      fittedBox = { width: bounds.width, height: bounds.height };
       resizeSync.schedule(size);
-    });
+    };
+    fitUncoveredRef.current = () => {
+      if (fitCovered) fitBox();
+    };
+    const ro = new ResizeObserver(fitBox);
     ro.observe(container);
 
     const sendText = (text: string) => {
@@ -3539,6 +3563,7 @@ export function TerminalView({
       unregisterConnectionDisposer();
       window.removeEventListener(LAYOUT_CHANGE_EVENT, applyDensity);
       ro.disconnect();
+      fitUncoveredRef.current = null;
       resizeSync.dispose();
       resizeSyncRef.current = null;
       attachWatchdogRef.current?.cancel();
