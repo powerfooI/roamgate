@@ -53,6 +53,8 @@ use std::time::Instant;
 use tokio::net::TcpListener;
 use uuid::Uuid;
 
+mod pool_dispatch;
+
 const CLAUDE_AUTO_REVIEW_SYSTEM_PREFIX: &str =
     "You are a security monitor for autonomous AI coding agents.";
 const CODEX_AUTO_REVIEW_MODEL: &str = "gpt-6-luna";
@@ -285,6 +287,23 @@ pub fn app_with_backend_settings(
     features: AppFeatures,
     settings: BackendSettings,
 ) -> Router {
+    app_with_pool(
+        registry,
+        monitor,
+        features,
+        settings,
+        crate::pool::from_env(),
+    )
+}
+
+/// The app, with Claude models served by `pool` when there is one.
+pub fn app_with_pool(
+    registry: Arc<Registry>,
+    monitor: Option<MonitorHandle>,
+    features: AppFeatures,
+    settings: BackendSettings,
+    pool: Option<Arc<crate::pool::Pool>>,
+) -> Router {
     let native_responses = features
         .responses_api
         .then(|| Arc::new(CodexNativeBackend::new()));
@@ -324,6 +343,7 @@ pub fn app_with_backend_settings(
         backends: backends.clone(),
         claude: Arc::new(settings.upstream),
         upstreams: settings.upstreams,
+        pool,
     });
     let router = Router::new()
         .route("/healthz", get(healthz))
@@ -451,6 +471,9 @@ struct AppState {
     backends: Arc<BackendSelector>,
     claude: Arc<ClaudeUpstream>,
     upstreams: Upstreams,
+    /// Roamgate's account pool, when the proxy serves it: Claude models go
+    /// to its members instead of the one Claude passthrough.
+    pool: Option<Arc<crate::pool::Pool>>,
 }
 
 async fn handler_monitor(
@@ -614,11 +637,11 @@ async fn handler_models(
 }
 
 async fn handler_messages(State(state): State<Arc<AppState>>, req: Request<Body>) -> Response {
-    dispatch_request(state, req, false).await
+    dispatch_request(state, req, false, false).await
 }
 
 async fn handler_count_tokens(State(state): State<Arc<AppState>>, req: Request<Body>) -> Response {
-    dispatch_request(state, req, true).await
+    dispatch_request(state, req, true, false).await
 }
 
 async fn handler_transcription(State(state): State<Arc<AppState>>, req: Request<Body>) -> Response {
@@ -1709,10 +1732,22 @@ fn derived_session_id(body: &crate::anthropic::schema::MessagesRequest) -> Optio
     Some(format!("derived-{hex}"))
 }
 
-async fn dispatch_request(
+/// `pool_step`: a request the pool sends to one of its model steps, already
+/// judged by the pool: none of the session's backend rules or failovers.
+fn dispatch_request(
     state: Arc<AppState>,
     req: Request<Body>,
     count_tokens: bool,
+    pool_step: bool,
+) -> std::pin::Pin<Box<dyn Future<Output = Response> + Send>> {
+    Box::pin(dispatch_request_inner(state, req, count_tokens, pool_step))
+}
+
+async fn dispatch_request_inner(
+    state: Arc<AppState>,
+    req: Request<Body>,
+    count_tokens: bool,
+    pool_step: bool,
 ) -> Response {
     let started_at = Instant::now();
     let log = create_logger("server");
@@ -1880,6 +1915,31 @@ async fn dispatch_request(
         } else {
             current_backend == Backend::Claude
         };
+    if claude_model
+        && !pool_step
+        && let Some(pool) = state.pool.clone()
+    {
+        let session = session_id.clone().or_else(|| {
+            (!has_identity_header(&headers))
+                .then(|| derived_session_id(&body))
+                .flatten()
+        });
+        return pool_dispatch::dispatch(
+            &state,
+            &pool,
+            pool_dispatch::PoolRequest {
+                req_id: &req_id,
+                session: session.as_deref(),
+                model: body.model.as_deref(),
+                headers: &headers,
+                query: uri.query(),
+                body: body_bytes,
+                count_tokens,
+            },
+            request_guard,
+        )
+        .await;
+    }
     if claude_route {
         if !session_allowed.contains(&Backend::Claude) {
             let model = body.model.as_deref().unwrap_or("(none)");
@@ -2163,7 +2223,7 @@ async fn dispatch_request(
     // Codex-path guard: a session that may not use Codex is refused rather than
     // served by Codex, whatever the model (a Claude model is the case that
     // matters: it must not be downgraded to Codex).
-    if !session_allowed.contains(&Backend::Codex) {
+    if !pool_step && !session_allowed.contains(&Backend::Codex) {
         log.warn(
             "backend not allowed for session",
             Some(Map::from_iter([
@@ -2329,6 +2389,7 @@ async fn dispatch_request(
     // Only a Claude model can fail over to Claude: Anthropic does not serve
     // gpt-* or any other provider's model.
     if !count_tokens
+        && !pool_step
         && claude_model
         && response.status() == StatusCode::TOO_MANY_REQUESTS
         && state.claude.has_credentials(&headers)

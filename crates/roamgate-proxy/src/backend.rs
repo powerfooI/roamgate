@@ -791,32 +791,7 @@ impl AnthropicUpstream {
             return Ok(headers);
         }
         let token = roamgate_access_token(root).await?;
-        let mut bearer = HeaderValue::from_str(&format!("Bearer {token}"))
-            .map_err(|_| "Roamgate Claude access token is not a valid header".to_string())?;
-        bearer.set_sensitive(true);
-        headers.remove(header::AUTHORIZATION);
-        headers.remove("x-api-key");
-        headers.insert(header::AUTHORIZATION, bearer);
-        let mut betas = headers
-            .get_all("anthropic-beta")
-            .iter()
-            .filter_map(|value| value.to_str().ok())
-            .flat_map(|value| value.split(','))
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(str::to_owned)
-            .collect::<Vec<_>>();
-        if !betas.iter().any(|value| value == "oauth-2025-04-20") {
-            betas.push("oauth-2025-04-20".into());
-        }
-        headers.insert(
-            "anthropic-beta",
-            HeaderValue::from_str(&betas.join(","))
-                .map_err(|_| "Invalid Anthropic beta header".to_string())?,
-        );
-        headers
-            .entry("anthropic-version")
-            .or_insert(HeaderValue::from_static("2023-06-01"));
+        with_account_token(&mut headers, &token)?;
         Ok(headers)
     }
 
@@ -876,9 +851,48 @@ impl AnthropicUpstream {
     }
 }
 
+/// Puts a Roamgate account's token in place of the client's credentials,
+/// with the OAuth beta and an Anthropic version.
+fn with_account_token(headers: &mut HeaderMap, token: &str) -> Result<(), String> {
+    let mut bearer = HeaderValue::from_str(&format!("Bearer {token}"))
+        .map_err(|_| "Roamgate Claude access token is not a valid header".to_string())?;
+    bearer.set_sensitive(true);
+    headers.remove(header::AUTHORIZATION);
+    headers.remove("x-api-key");
+    headers.insert(header::AUTHORIZATION, bearer);
+    let mut betas = headers
+        .get_all("anthropic-beta")
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    if !betas.iter().any(|value| value == "oauth-2025-04-20") {
+        betas.push("oauth-2025-04-20".into());
+    }
+    headers.insert(
+        "anthropic-beta",
+        HeaderValue::from_str(&betas.join(","))
+            .map_err(|_| "Invalid Anthropic beta header".to_string())?,
+    );
+    headers
+        .entry("anthropic-version")
+        .or_insert(HeaderValue::from_static("2023-06-01"));
+    Ok(())
+}
+
 async fn roamgate_access_token(root: &std::path::Path) -> Result<String, String> {
     let account_dir =
         crate::roamgate::own_account_dir(root, crate::roamgate::Agent::Claude).await?;
+    account_access_token(&account_dir).await
+}
+
+/// A Roamgate Claude account's access token (`<account>/.credentials.json`,
+/// or the macOS Keychain), while Roamgate keeps it fresh.
+pub async fn account_access_token(account_dir: &std::path::Path) -> Result<String, String> {
+    let account_dir = account_dir.to_path_buf();
     let credentials_path = account_dir.join(".credentials.json");
     let credentials = match tokio::fs::read(&credentials_path).await {
         Ok(bytes) => serde_json::from_slice::<Value>(&bytes)
@@ -1202,25 +1216,56 @@ pub async fn forward(
     count_tokens: bool,
     request: ForwardRequest<'_>,
 ) -> Response {
+    forward_with(upstream, count_tokens, request, None).await
+}
+
+/// Forwards to the Claude passthrough as one of Roamgate's accounts (its
+/// directory): its token replaces whatever the client sent, and the body
+/// gets Claude Code's identity marker. The pool's path.
+pub async fn forward_as_account(
+    upstream: &AnthropicUpstream,
+    account_dir: &std::path::Path,
+    count_tokens: bool,
+    request: ForwardRequest<'_>,
+) -> Response {
+    forward_with(upstream, count_tokens, request, Some(account_dir)).await
+}
+
+async fn forward_with(
+    upstream: &AnthropicUpstream,
+    count_tokens: bool,
+    request: ForwardRequest<'_>,
+    account_dir: Option<&std::path::Path>,
+) -> Response {
     let path = if count_tokens {
         COUNT_TOKENS_PATH
     } else {
         MESSAGES_PATH
     };
-    if upstream.is_claude() && !upstream.has_credentials(request.headers) {
+    if account_dir.is_none() && upstream.is_claude() && !upstream.has_credentials(request.headers) {
         return json_error(
             StatusCode::UNAUTHORIZED,
             "authentication_error",
             "Claude passthrough needs the authorization or x-api-key header Claude Code sends; none was received",
         );
     }
-    let headers = match upstream.request_headers(request.headers).await {
+    let headers = match account_dir {
+        Some(dir) => {
+            let mut headers = upstream.outbound_headers(request.headers);
+            match account_access_token(dir).await {
+                Ok(token) => with_account_token(&mut headers, &token).map(|()| headers),
+                Err(message) => Err(message),
+            }
+        }
+        None => upstream.request_headers(request.headers).await,
+    };
+    let headers = match headers {
         Ok(headers) => headers,
         Err(message) => {
             return json_error(StatusCode::UNAUTHORIZED, "authentication_error", message);
         }
     };
-    let body = if upstream.uses_roamgate_auth(request.headers) {
+    let body = if account_dir.is_some() || upstream.uses_roamgate_auth(request.headers) {
         inject_claude_identity(request.body)
     } else {
         request.body
