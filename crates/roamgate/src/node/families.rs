@@ -14,7 +14,8 @@ use roamgate_channel::peer::{
 use roamgate_channel::protocol::{RpcError, family_of};
 use serde_json::{Value, json};
 
-use crate::families::{agent_sessions, front, host, workspace};
+use crate::families::limit_resume::scoped_logger;
+use crate::families::{agent_profiles, agent_sessions, front, host, workspace};
 
 /// The families the home serves for every machine: their stores and jobs
 /// have one writer (Work, reviews, MR reviews, settings, archive,
@@ -133,6 +134,56 @@ impl CoreFamily for HomeOnly {
     // `owned` does nothing: no writer, no background work.
 }
 
+/// The node's agent_profiles: the home's, as [`HomeOnly`], but the
+/// machine's Claude proxy is supervised here, on the machine its panes
+/// reach it on, with the machine's own settings and accounts
+/// (agent_profiles::proxy::spawn_for_machine).
+#[derive(Default)]
+struct NodeProfiles {
+    proxy: std::sync::Mutex<Option<tokio::task::JoinHandle<()>>>,
+}
+
+impl CoreFamily for NodeProfiles {
+    fn name(&self) -> &'static str {
+        "agent_profiles"
+    }
+
+    fn call(&self, cx: &FamilyContext, call: IncomingCall) -> BoxFuture<Result<Value, RpcError>> {
+        HomeOnly("agent_profiles").call(cx, call)
+    }
+
+    fn http(
+        &self,
+        cx: &FamilyContext,
+        request: HttpRequest,
+        body: Option<BodyReceiver>,
+    ) -> BoxFuture<Result<HttpResponse, RpcError>> {
+        HomeOnly("agent_profiles").http(cx, request, body)
+    }
+
+    fn ws_open(
+        &self,
+        cx: &FamilyContext,
+        link: &Peer,
+        open: WsOpen,
+    ) -> BoxFuture<Result<Value, RpcError>> {
+        HomeOnly("agent_profiles").ws_open(cx, link, open)
+    }
+
+    fn owned(&self, cx: &FamilyContext, owned: bool) {
+        let mut proxy = self.proxy.lock().unwrap();
+        if let Some(previous) = proxy.take() {
+            previous.abort();
+        }
+        if owned {
+            *proxy = Some(agent_profiles::proxy::spawn_for_machine(
+                cx.clone(),
+                scoped_logger(cx, "proxy"),
+            ));
+        }
+    }
+}
+
 /// The families of a node's standalone core: the front family, the host
 /// (its one connection), the workspace (files, git, worktrees) and agent
 /// sessions (transcripts); every shared family as [`HomeOnly`].
@@ -142,11 +193,10 @@ pub fn node_families() -> Families {
     all.extend(workspace::family());
     all.extend(agent_sessions::family());
     all.extend(super::offline::family());
-    all.extend(
-        HOME_FAMILIES
-            .iter()
-            .map(|name| Arc::new(HomeOnly(name)) as Arc<dyn CoreFamily>),
-    );
+    all.extend(HOME_FAMILIES.iter().map(|name| match *name {
+        "agent_profiles" => Arc::new(NodeProfiles::default()) as Arc<dyn CoreFamily>,
+        name => Arc::new(HomeOnly(name)) as Arc<dyn CoreFamily>,
+    }));
     all
 }
 

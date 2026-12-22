@@ -174,6 +174,37 @@ fn write_state(data_root: &Path, state: &Value) {
     }
 }
 
+/// `roamgate proxy serve` on `port`, with the pool when `pool`, its data
+/// root `data_root` (its pool's settings and accounts: the supervisor's,
+/// not a node's own).
+fn serve_command(
+    exe: &Path,
+    port: u16,
+    data_root: &Path,
+    pool: bool,
+    handover: bool,
+) -> tokio::process::Command {
+    let mut command = tokio::process::Command::new(exe);
+    command
+        .args([
+            "proxy",
+            "serve",
+            "--no-monitor",
+            "--port",
+            &port.to_string(),
+        ])
+        .env_remove(claude_code_proxy::pool::POOL_ENV)
+        .env_remove(claude_code_proxy::handover::HANDOVER_ENV)
+        .env(roamgate_base::node::DATA_ROOT_ENV, data_root);
+    if pool {
+        command.env(claude_code_proxy::pool::POOL_ENV, "1");
+    }
+    if handover {
+        command.env(claude_code_proxy::handover::HANDOVER_ENV, "1");
+    }
+    command
+}
+
 /// Starts `roamgate proxy serve` detached: its own process group (session
 /// leader on unix, a new group out of Roamgate's job on Windows), its
 /// output in `<data>/proxy/proxy.log`.
@@ -193,27 +224,12 @@ fn start(
         .append(true)
         .open(&log)?;
     let err = out.try_clone()?;
-    let mut command = tokio::process::Command::new(exe);
+    let mut command = serve_command(exe, port, data_root, pool, handover);
     command
-        .args([
-            "proxy",
-            "serve",
-            "--no-monitor",
-            "--port",
-            &port.to_string(),
-        ])
-        .env_remove(claude_code_proxy::pool::POOL_ENV)
-        .env_remove(claude_code_proxy::handover::HANDOVER_ENV)
         .stdin(std::process::Stdio::null())
         .stdout(out)
         .stderr(err)
         .kill_on_drop(false);
-    if pool {
-        command.env(claude_code_proxy::pool::POOL_ENV, "1");
-    }
-    if handover {
-        command.env(claude_code_proxy::handover::HANDOVER_ENV, "1");
-    }
     #[cfg(unix)]
     command.process_group(0);
     #[cfg(windows)]
@@ -290,7 +306,55 @@ async fn answers(client: &reqwest::Client, port: u16, build: &str) -> Option<Hea
     None
 }
 
+fn own_home() -> PathBuf {
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .unwrap_or_default()
+}
+
+/// The server's supervisor: its settings are the agent_profiles family's
+/// (`profiles.host`), its data root this process's.
 pub fn spawn(cx: FamilyContext, logger: Logger) -> tokio::task::JoinHandle<()> {
+    let data_root = roamgate_connections::agent_profiles::store::data_root_for(&own_home());
+    let reader = cx.clone();
+    supervise(cx, logger, data_root, move || {
+        let cx = reader.clone();
+        async move {
+            cx.reverse("profiles.host", json!({"op": "settings"}))
+                .await
+                .ok()
+        }
+    })
+}
+
+/// A node's supervisor: the node serves no agent_profiles family (it is
+/// the home's), but the machine's Claude panes reach the proxy on this
+/// machine. Its settings and accounts are the machine's own, in the
+/// user's data root (the one `roamgate node accounts` and the pool use),
+/// not the node's.
+pub fn spawn_for_machine(cx: FamilyContext, logger: Logger) -> tokio::task::JoinHandle<()> {
+    let data_root = roamgate_connections::agent_profiles::store::machine_data_root(&own_home());
+    let settings = data_root.join("settings.json");
+    supervise(cx, logger, data_root, move || {
+        let settings = settings.clone();
+        async move {
+            let bytes = tokio::fs::read(&settings).await.ok()?;
+            serde_json::from_slice::<Value>(&bytes).ok()
+        }
+    })
+}
+
+fn supervise<F, R>(
+    cx: FamilyContext,
+    logger: Logger,
+    data_root: PathBuf,
+    read_settings: F,
+) -> tokio::task::JoinHandle<()>
+where
+    F: Fn() -> R + Send + 'static,
+    R: std::future::Future<Output = Option<Value>> + Send,
+{
     tokio::spawn(async move {
         let Ok(exe) = std::env::current_exe() else {
             return;
@@ -299,11 +363,6 @@ pub fn spawn(cx: FamilyContext, logger: Logger) -> tokio::task::JoinHandle<()> {
         let Some(client) = health_client() else {
             return;
         };
-        let home = std::env::var_os("HOME")
-            .or_else(|| std::env::var_os("USERPROFILE"))
-            .map(PathBuf::from)
-            .unwrap_or_default();
-        let data_root = roamgate_connections::agent_profiles::store::data_root_for(&home);
         let mut failures = 0;
         // The proxy of ours last seen answering.
         let mut known: Option<u32> = None;
@@ -311,7 +370,7 @@ pub fn spawn(cx: FamilyContext, logger: Logger) -> tokio::task::JoinHandle<()> {
         let mut ticks = cx.clock.interval(CHECK_EVERY);
         loop {
             ticks.tick().await;
-            let Ok(settings) = cx.reverse("profiles.host", json!({"op": "settings"})).await else {
+            let Some(settings) = read_settings().await else {
                 continue;
             };
             let Some(port) = served_port(Some(&settings)) else {
@@ -451,6 +510,21 @@ pub fn spawn(cx: FamilyContext, logger: Logger) -> tokio::task::JoinHandle<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_proxy_runs_on_the_supervisor_s_data_root() {
+        let root = Path::new("/home/u/.config/roamgate");
+        let command = serve_command(Path::new("/bin/roamgate"), 18765, root, false, false);
+        let envs: Vec<_> = command.as_std().get_envs().collect();
+        assert!(envs.contains(&(
+            std::ffi::OsStr::new(roamgate_base::node::DATA_ROOT_ENV),
+            Some(root.as_os_str())
+        )));
+        assert!(envs.contains(&(
+            std::ffi::OsStr::new(claude_code_proxy::pool::POOL_ENV),
+            None
+        )));
+    }
 
     fn ours(pid: u32) -> Health {
         Health {

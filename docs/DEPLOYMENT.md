@@ -1427,6 +1427,12 @@ running Claude Code on a GPT model through the proxy's Codex backend,
 Claude itself starting as installed), Claude requests pass through on
 their own credentials, as the standalone proxy did.
 
+A node (`roamgate node --listen`) supervises its machine's proxy the same
+way, from that machine's own settings and accounts: the ones in the user's
+data root (`~/.config/roamgate` on macOS and Linux, where `roamgate node
+accounts` keeps them), not the node's own data root. Its `state.json` and
+`proxy.log` are there too.
+
 - It starts it detached (its own process group), so the proxy outlives
   Roamgate's restarts and deploys; its output goes to
   `<data>/proxy/proxy.log` and what Roamgate last saw of it to

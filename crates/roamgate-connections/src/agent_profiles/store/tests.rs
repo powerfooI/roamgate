@@ -732,3 +732,21 @@ fn a_queued_switch_survives_a_restart_and_goes_with_its_cancel() {
     assert_eq!(third.queued("s-1"), None);
     assert!(third.snapshot().is_empty());
 }
+
+#[test]
+fn the_machine_data_root_is_the_user_s_not_the_node_s() {
+    let home = std::path::Path::new("/home/u");
+    let node = |name: &str| {
+        (name == roamgate_base::node::DATA_ROOT_ENV)
+            .then(|| "/home/u/.config/roamgate-node".to_owned())
+    };
+    let user = |_: &str| None;
+    assert_eq!(
+        machine_data_root_with(home, &node),
+        machine_data_root_with(home, &user)
+    );
+    assert_ne!(
+        machine_data_root_with(home, &node),
+        std::path::PathBuf::from("/home/u/.config/roamgate-node")
+    );
+}

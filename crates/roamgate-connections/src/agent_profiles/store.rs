@@ -169,6 +169,26 @@ pub fn data_root_for(home: &Path) -> PathBuf {
     })
 }
 
+/// The data root of the user of `home` as the machine's own: a node's
+/// process names its own data root (`ROAMGATE_DATA_ROOT`), but the
+/// machine's accounts and settings, the ones `roamgate node accounts` and
+/// the proxy's pool use, are in the user's.
+pub fn machine_data_root(home: &Path) -> PathBuf {
+    machine_data_root_with(home, &|name| std::env::var(name).ok())
+}
+
+pub fn machine_data_root_with(
+    home: &Path,
+    var: &(dyn Fn(&str) -> Option<String> + Send + Sync),
+) -> PathBuf {
+    roamgate_accounts::data_root_of(home, &|name| {
+        if name == roamgate_base::node::DATA_ROOT_ENV {
+            return None;
+        }
+        var(name)
+    })
+}
+
 /// An account profile's directory: `<data>/accounts/<agent>/<id>`; None
 /// for any other profile.
 pub fn account_dir_of(profile: &Value, home: &Path) -> Option<(AccountAgent, PathBuf)> {

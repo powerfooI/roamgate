@@ -6,6 +6,21 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.143
+
+inventory: 3b4fe1ce52bc5eb8fd706f0140c34726f956c1e1aa900cbaa4f45bab04910075
+
+- A node (`roamgate node --listen`) supervises the machine's own
+  `roamgate proxy serve`, as the server does: its agent_profiles family
+  stays the home's for every call, but the machine's Claude panes reach
+  the proxy on that machine. The node's supervisor reads the machine's
+  settings and accounts in the user's data root (the one `roamgate node
+  accounts` writes), not the node's `ROAMGATE_DATA_ROOT`, and writes its
+  `proxy/state.json` there; a proxy that is not Roamgate's on the port is
+  reported `foreign` and left alone. Every supervised proxy now runs with
+  `ROAMGATE_DATA_ROOT` set to its supervisor's data root. Family:
+  agent_profiles.
+
 ## 1.142
 
 inventory: 3b4fe1ce52bc5eb8fd706f0140c34726f956c1e1aa900cbaa4f45bab04910075
