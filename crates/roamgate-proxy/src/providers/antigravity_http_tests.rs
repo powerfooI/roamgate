@@ -2436,6 +2436,7 @@ async fn antigravity_safe_errors_verbose_log_redaction() {
         .env("CCP_LOG_STDERR", "1")
         .env("CCP_CONFIG_DIR", directory.path().join("config"))
         .env("XDG_STATE_HOME", directory.path().join("state"))
+        .env_remove("CCP_STATE_DIR")
         .output()
         .unwrap();
     assert!(

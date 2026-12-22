@@ -13,6 +13,7 @@ pub fn rerun_without_credentials(test_name: &str) -> bool {
             .env("USERPROFILE", isolated.path())
             .env("XDG_CONFIG_HOME", isolated.path())
             .env("XDG_STATE_HOME", isolated.path())
+            .env_remove("CCP_STATE_DIR")
             .env("CCP_CODEX_BASE_URL", "http://127.0.0.1:1/responses")
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())

@@ -25,6 +25,7 @@ fn command(dir: &TempDir) -> Command {
         .env("CODEX_HOME", dir.path())
         .env("CCP_CONFIG_DIR", dir.path())
         .env("XDG_STATE_HOME", dir.path())
+        .env_remove("CCP_STATE_DIR")
         .env("CCP_CODEX_TRANSPORT", "http")
         .env("CCP_CODEX_RESPONSES_API", "1")
         .env("NO_PROXY", "*")

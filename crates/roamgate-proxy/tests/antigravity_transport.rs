@@ -225,6 +225,7 @@ async fn child_configured(
         .env("XDG_CACHE_HOME", directory.path().join("cache"))
         .env("XDG_DATA_HOME", directory.path().join("data"))
         .env("XDG_STATE_HOME", directory.path().join("state"))
+        .env_remove("CCP_STATE_DIR")
         .env("XDG_RUNTIME_DIR", directory.path().join("run"))
         .env("CCP_CONFIG_DIR", directory.path().join("config"))
         .env("CCP_ANTIGRAVITY_ENABLED", "1")

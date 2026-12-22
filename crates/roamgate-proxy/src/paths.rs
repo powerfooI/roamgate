@@ -46,7 +46,14 @@ pub fn resolve_config_dir(deps: &DirResolverEnv) -> PathBuf {
     join_with_sep(&base, &["claude-code-proxy"], false)
 }
 
+/// The state directory: `proxy.log`, the traffic and error dumps.
+/// `CCP_STATE_DIR` overrides it, as `CCP_CONFIG_DIR` does the config; the
+/// workspace's `.cargo/config.toml` sets it for every `cargo test` and
+/// `cargo run`, so tests never write the user's real log.
 pub fn resolve_state_dir(deps: &DirResolverEnv) -> PathBuf {
+    if let Some(override_dir) = deps.env.get("CCP_STATE_DIR") {
+        return Path::new(override_dir).to_path_buf();
+    }
     if deps.platform == "win32" {
         let local = deps
             .env
@@ -141,4 +148,37 @@ pub fn resolve_state_dir_for_env(
         env: env.clone(),
         home: home.to_string(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn linux(env: &[(&str, &str)]) -> PathBuf {
+        let env = env
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect();
+        resolve_state_dir_for_env("linux", "/home/u", &env)
+    }
+
+    #[test]
+    fn ccp_state_dir_overrides_the_state_directory() {
+        assert_eq!(
+            linux(&[("CCP_STATE_DIR", "/tmp/s"), ("XDG_STATE_HOME", "/x")]),
+            PathBuf::from("/tmp/s")
+        );
+    }
+
+    #[test]
+    fn without_the_override_the_state_directory_is_unchanged() {
+        assert_eq!(
+            linux(&[]),
+            PathBuf::from("/home/u/.local/state/claude-code-proxy")
+        );
+        assert_eq!(
+            linux(&[("XDG_STATE_HOME", "/x")]),
+            PathBuf::from("/x/claude-code-proxy")
+        );
+    }
 }
