@@ -9,6 +9,7 @@ dist
 !.env.example
 *.key
 *.pem
+!crates/roamgate-proxy/tests/fixtures/**/*.pem
 
 # Generated build artifacts
 .pages-dist
