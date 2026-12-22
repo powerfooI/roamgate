@@ -60,10 +60,32 @@ pub fn serves_claude(settings: Option<&Value>) -> bool {
     enabled(settings) && !direct() && launch_port(settings).is_some()
 }
 
+/// Whether a session's profile sends its requests through a proxy that is
+/// up: an `ANTHROPIC_BASE_URL` of its own, Roamgate's proxy only while it
+/// is on and up (its chain's model steps need one).
+pub fn through_proxy(settings: Option<&Value>, profile: &Value) -> bool {
+    match super::model_step::endpoint_of(profile) {
+        Some(url) if proxy_port(url).is_some() => enabled(settings) && !direct(),
+        Some(_) => true,
+        None => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_session_goes_through_a_proxy_of_its_profile_while_it_is_up() {
+        let local = json!({"env": {"ANTHROPIC_BASE_URL": "http://127.0.0.1:18765"}});
+        let other = json!({"env": {"ANTHROPIC_BASE_URL": "http://proxy.example:9000"}});
+        let off = json!({"profiles": {"proxy": {"enabled": false}}});
+        assert!(through_proxy(None, &local));
+        assert!(!through_proxy(Some(&off), &local));
+        assert!(through_proxy(Some(&off), &other));
+        assert!(!through_proxy(None, &json!({"env": {}})));
+    }
 
     #[test]
     fn only_the_local_proxy_port_is_the_proxy() {

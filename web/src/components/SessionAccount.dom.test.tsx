@@ -105,7 +105,7 @@ if (
       chip.container.remove();
     }
 
-    // The menu header: "Claude on work (chosen by clauth)", with work's bars.
+    // The menu header: "Claude Code on work (chosen by clauth)", with work's bars.
     const board = profileMenuFixture(Date.parse("2026-11-27T12:00:00Z")).board;
     const { header } = profileMenu({
       data: plain,
@@ -127,7 +127,7 @@ if (
       now: new Date("2026-11-27T12:00:00Z"),
     });
     expect(header.title).toBe("Running now");
-    expect(header.subtitle).toBe("Claude on work (chosen by clauth)");
+    expect(header.subtitle).toBe("Claude Code on work (chosen by clauth)");
     expect(header.extra).toBeTruthy();
 
     // An agent list row: a small tag with the account.
@@ -239,7 +239,7 @@ if (
       { ...data, profile: "work" },
     );
     expect(work.chip).toBe("work");
-    expect(work.header.subtitle).toBe("Claude on work");
+    expect(work.header.subtitle).toBe("Claude Code on work");
     expect(work.header.extra).toBeTruthy();
 
     // A Claude session moved to agy (switch_agent): its profile is still

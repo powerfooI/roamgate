@@ -59,6 +59,35 @@ export type SessionProfile = {
   model?: string;
   /** Exact usage, from the session's Claude mod (when it runs one). */
   usage?: SessionUsage;
+  /** The other models the chain can run Claude Code on (its model steps). */
+  model_steps?: ModelSteps;
+};
+
+/** One of the chain's model steps a session can take: Claude Code stays,
+ * another provider's model answers through the proxy. */
+export type ModelStepOffer = {
+  /** "model:astra". */
+  step: string;
+  family: string;
+  /** The newest model of the family the proxy lists ("gpt-6.3-astra"). */
+  model: string;
+  /** Who answers it ("codex"). */
+  provider: string;
+};
+
+/** What the account menu offers beyond accounts (agent_profile.get). */
+export type ModelSteps = {
+  /** The sign-in the answers bill (the user's own Codex account). */
+  bills: { profile: string; usage_key?: string | null } | null;
+  /** The session goes through a proxy that is up. */
+  proxy: boolean;
+  /** The session is a chat (the model switches live). */
+  conversation: boolean;
+  /** The chain's model steps. */
+  chained: string[];
+  /** The step the session is on. */
+  on: string | null;
+  steps: ModelStepOffer[];
 };
 
 /** A switch waiting for the session's background tasks to end. */
@@ -310,6 +339,35 @@ export async function pinSession(
   }
 }
 
+/** Runs the pane's chat on one of the chain's model steps (Claude Code
+ * stays, pinned there), or, with null, back on its account's Claude. */
+export async function pickModelStep(
+  client: ConnectionClient,
+  paneId: string,
+  step: string | null,
+): Promise<{ ok: boolean; reason?: string }> {
+  const key = keyOf(client.connectionId, paneId);
+  const current = sessionProfileOf(client.connectionId, paneId);
+  if (current.switching) return { ok: false, reason: "A switch is running" };
+  update(key, { switching: step ?? "Claude", error: null });
+  try {
+    const result = (await client.call("agent_profile.model_step", {
+      pane_id: paneId,
+      step,
+    })) as { ok?: boolean; reason?: string };
+    const ok = result?.ok === true;
+    await refreshSessionProfile(client, paneId);
+    const reason = ok
+      ? undefined
+      : (result?.reason ?? "The switch was refused");
+    update(key, { switching: null, error: reason ?? null });
+    return ok ? { ok } : { ok, reason };
+  } catch (error) {
+    update(key, { switching: null, error: (error as Error).message });
+    return { ok: false, reason: (error as Error).message };
+  }
+}
+
 /**
  * Keeps a pane's session profile known while the pane shows a Claude:
  * asked when it appears, when its status changes (a turn ended on a usage
@@ -345,7 +403,11 @@ export function useSessionProfile(
     () => cancelQueuedSwitch(client, paneId),
     [client, paneId],
   );
-  return { ...entry, switchTo, pin, cancelQueued };
+  const modelStep = useCallback(
+    (step: string | null) => pickModelStep(client, paneId, step),
+    [client, paneId],
+  );
+  return { ...entry, switchTo, pin, cancelQueued, modelStep };
 }
 
 /** This browser's time zone. */

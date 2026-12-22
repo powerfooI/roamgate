@@ -1,3 +1,4 @@
+import { ModelStepChip, stepFamilyLabel } from "./ModelStepChip";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowDown,
@@ -792,15 +793,12 @@ function blankChain(): AccountChain {
 }
 
 /** The model steps the chain editor offers (shared/agentProfiles.ts
- * chainModelStep). */
-const MODEL_STEPS = [
-  {
-    name: "model:astra",
-    label: "Codex astra: the newest gpt-*-astra, same session",
-    title:
-      "A Claude conversation whose endpoint (a proxy) lists Codex's astra models goes on with the newest one: its model switched, no restart, the same session. Skipped for other sessions and when Codex's own limit is spent.",
-  },
-];
+ * chainModelStep): Codex's GPT families, newest first. */
+const MODEL_STEPS = ["astra", "sol", "terra", "luna"].map((family) => ({
+  name: `model:${family}`,
+  label: `${stepFamilyLabel(family)} via Codex: the newest gpt-*-${family}, same session`,
+  title: `A Claude conversation whose endpoint (a proxy) lists Codex's ${family} models goes on with the newest one: Claude Code stays, its model switched, no restart, the same session. Skipped for other sessions and when Codex's own limit is spent.`,
+}));
 
 /** What a model step of the chain does, for its row; null: an account. */
 function stepTitle(name: string): string | null {
@@ -808,6 +806,20 @@ function stepTitle(name: string): string | null {
   return (
     MODEL_STEPS.find((step) => step.name === name)?.title ??
     `A Claude conversation whose endpoint lists the newest ${name.slice("model:".length)} model goes on with it, without a restart`
+  );
+}
+
+/** A chain step's row label: an account's name, or a model step's chip
+ * (a model, not an account). */
+function ChainStepName({ name }: { name: string }) {
+  if (chainModelStep(name) === null) return <span title={name}>{name}</span>;
+  return (
+    <span title={stepTitle(name) ?? name}>
+      <ModelStepChip
+        label={stepFamilyLabel(name.slice("model:".length))}
+        provider="codex"
+      />
+    </span>
   );
 }
 
@@ -892,7 +904,7 @@ function ChainEditor({
       <ol>
         {chain.accounts.map((name, index) => (
           <li key={name}>
-            <span title={stepTitle(name) ?? name}>{name}</span>
+            <ChainStepName name={name} />
             <input
               type="number"
               min={1}

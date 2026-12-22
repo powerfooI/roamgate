@@ -6,6 +6,26 @@ version with the inventory digest the check computes (`inventory: <sha256>`,
 also in `contract.json`), what changed, and the family it concerns, so the
 Rust owner of that family can take it over.
 
+## 1.141
+
+inventory: 3b4fe1ce52bc5eb8fd706f0140c34726f956c1e1aa900cbaa4f45bab04910075
+
+- New method `agent_profile.model_step {pane_id, step}`: the account
+  menu's pick of one of the chain's model steps (`model:astra`) for a
+  Claude conversation through a proxy: Claude Code stays, its model is
+  switched live to the step's newest model (as the chain does), the
+  session is pinned; `step: null` gives back its account's Claude
+  model. Refused (`ok: false`, `reason`) for a terminal session or
+  without a proxy. `agent_profile.switch` of a session on a step gives
+  its model back first. Family: agent_profile.
+- `agent_profile.get` answers `model_steps`: `bills` (the user's own
+  Codex account the steps' answers bill: `profile`, `usage_key`, or
+  null), `proxy` (the session's
+  profile goes through a proxy that is up), `conversation`, `chained`
+  (the chain's model steps), `on` (the step it is on) and `steps`
+  (those it can take: `step`, `family`, `model`, `provider`,
+  `codex` for a GPT family). Family: agent_profile.
+
 ## 1.140
 
 inventory: 872e05500375acf8628b1ae58591c23f4b75400537a1f54bec19189d43a9c7e5

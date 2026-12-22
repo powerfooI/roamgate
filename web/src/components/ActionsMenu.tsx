@@ -11,6 +11,9 @@ import { observeClampedContextMenu } from "./contextMenuPosition";
 export type ActionsMenuItem = {
   key: string;
   label: string;
+  /** What the row shows instead of its label's text (a chip); the label
+   * stays its name for assistive technology. */
+  labelNode?: ReactNode;
   danger?: boolean;
   disabled?: boolean;
   /** Optional leading icon or indicator before the label. */
@@ -164,7 +167,12 @@ export function ActionsMenu({
         {item.leading ? (
           <span className="context-menu-item-leading">{item.leading}</span>
         ) : null}
-        <span className="context-menu-item-label">{item.label}</span>
+        <span
+          className="context-menu-item-label"
+          aria-label={item.labelNode ? item.label : undefined}
+        >
+          {item.labelNode ?? item.label}
+        </span>
       </span>
       {item.meta ? (
         <span className="context-menu-item-detail">{item.meta}</span>

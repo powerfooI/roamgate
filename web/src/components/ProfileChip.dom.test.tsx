@@ -263,7 +263,7 @@ if (
       const head = container.querySelector(".context-menu-header")!;
       expect(head.querySelector("strong")!.textContent).toBe("Running now");
       expect(head.querySelector("small")!.textContent).toBe(
-        "Claude on Acme (chosen by clauth)",
+        "Claude Code on Acme (chosen by clauth)",
       );
       expect(meters(head)).toEqual([
         { label: "Acme 5h", now: "34", level: "ok" },
@@ -273,8 +273,8 @@ if (
         /^resets /,
       );
 
-      // 2. "Continue this conversation on…": ONLY Claude accounts (never Codex/Agy/Proxy).
-      const continueGroup = group("Continue this conversation on…");
+      // 2. "Anthropic accounts": ONLY Claude accounts (never Codex/Agy/Proxy).
+      const continueGroup = group("Anthropic accounts");
       expect(
         continueGroup.querySelector(".context-menu-group-desc")!.textContent,
       ).toBe("Same conversation, another Claude account.");
@@ -519,7 +519,7 @@ if (
     await renderMenu(menu, async ({ container, group, row, meters }) => {
       const head = container.querySelector(".context-menu-header")!;
       expect(head.querySelector("small")!.textContent).toBe(
-        "Claude on work (pinned)",
+        "Claude Code on work (pinned)",
       );
 
       // Usage limit group has Retry and NO duplicate usage bars.
@@ -539,7 +539,7 @@ if (
 
       // Both needs_relogin (perso) and signed_out (codex) show "signed
       // out: sign in again", and a click signs them in.
-      const persoRow = row("perso", group("Continue this conversation on…"));
+      const persoRow = row("perso", group("Anthropic accounts"));
       expect(persoRow.disabled).toBe(false);
       expect(persoRow.querySelector(".profile-menu-state")!.textContent).toBe(
         "signed out: sign in again",
@@ -589,7 +589,7 @@ if (
     await renderMenu(menu, async ({ container, group }) => {
       const head = container.querySelector(".context-menu-header")!;
       expect(head.querySelector("small")!.textContent).toBe(
-        "Claude on work (the default)",
+        "Claude Code on work (the default)",
       );
       const handoffGroup = group("Hand it to another agent…");
       expect(
@@ -640,7 +640,7 @@ if (
       await React.act(async () => button.click());
       expect(calls).toEqual(["close", "sign in perso"]);
       // The current row, signed out, signs it in too.
-      const current = row("perso", group("Continue this conversation on…"));
+      const current = row("perso", group("Anthropic accounts"));
       expect(current.disabled).toBe(false);
       await React.act(async () => current.click());
       expect(calls.slice(2)).toEqual(["close", "sign in perso"]);
@@ -903,7 +903,7 @@ if (
     await renderMenu(menu, async ({ container, group, row }) => {
       const head = container.querySelector(".context-menu-header")!;
       expect(head.querySelector("small")!.textContent).toBe(
-        "Claude on work (through Proxy)",
+        "Claude Code on work (through Proxy)",
       );
       // The launch profiles: the current one marked, the other a click away.
       const launchGroup = group("Launch it with…");
@@ -918,7 +918,7 @@ if (
       );
       expect(calls).toContain("launch Claude");
       // On an account of its own: back to the user's own sign-in.
-      const continueGroup = group("Continue this conversation on…");
+      const continueGroup = group("Anthropic accounts");
       await React.act(async () =>
         row("Your own sign-in", continueGroup).click(),
       );
@@ -973,5 +973,108 @@ if (
       const head = container.querySelector(".context-menu-header")!;
       expect(head.querySelector("small")!.textContent).not.toContain("through");
     });
+  });
+  test("the chain's model steps are models Claude Code runs on, not accounts", async () => {
+    const calls: string[] = [];
+    const { data, board, account } = buildFixture();
+    const steps: NonNullable<SessionProfile["model_steps"]> = {
+      bills: { profile: "codex", usage_key: "codex/codex" },
+      proxy: true,
+      conversation: true,
+      chained: ["model:astra"],
+      on: null,
+      steps: [
+        {
+          step: "model:astra",
+          family: "astra",
+          model: "gpt-6.3-astra",
+          provider: "codex",
+        },
+      ],
+    };
+    const input = (model_steps: typeof steps, model = "claude-opus-5-5") => ({
+      data: { ...data, model, model_steps },
+      current: "Claude",
+      usage: "",
+      account,
+      limitResets: null,
+      switching: false,
+      board,
+      close: () => {},
+      actions: {
+        retry: () => {},
+        run: () => {},
+        pin: () => {},
+        move: (name: string) => calls.push(`move ${name}`),
+        modelStep: (step: string | null) => calls.push(`step ${step}`),
+        openUsage: () => {},
+        signIn: () => {},
+      },
+      now: NOW,
+    });
+    // On an account: the model first, then the account.
+    await renderMenu(
+      profileMenu(input(steps)),
+      async ({ container, group }) => {
+        const head = container.querySelector(".context-menu-header")!;
+        expect(head.querySelector("small")!.textContent).toBe(
+          "Claude Code | Opus 5.5 on Acme (chosen by clauth)",
+        );
+        const models = group("Other models (Claude Code stays)");
+        const item =
+          models.querySelector<HTMLButtonElement>('[role="menuitem"]')!;
+        expect(item.querySelector(".model-step-chip-name")!.textContent).toBe(
+          "GPT 6.3 astra",
+        );
+        expect(
+          item.querySelector(".model-step-chip-provider")!.textContent,
+        ).toBe("Codex");
+        expect(item.querySelector(".profile-menu-item-sub")!.textContent).toBe(
+          "Claude Code, answered by GPT 6.3 astra",
+        );
+        // The usage of the sign-in it bills.
+        expect(
+          item.querySelector(".profile-menu-compact-usage")!.textContent,
+        ).toBe("0% | 0%");
+        item.click();
+      },
+    );
+    expect(calls).toEqual(["step model:astra"]);
+    calls.length = 0;
+    // On the step: the header names the model and who answers it; the
+    // account's row takes it back to Claude.
+    await renderMenu(
+      profileMenu(input({ ...steps, on: "model:astra" }, "gpt-6.3-astra")),
+      async ({ container, group, row }) => {
+        const head = container.querySelector(".context-menu-header")!;
+        expect(head.querySelector("small")!.textContent).toBe(
+          "Claude Code | GPT 6.3 astra via Codex (chosen by clauth)",
+        );
+        const models = group("Other models (Claude Code stays)");
+        const item =
+          models.querySelector<HTMLButtonElement>('[role="menuitem"]')!;
+        expect(item.disabled).toBe(true);
+        const acme = row("Acme", group("Anthropic accounts"));
+        expect(acme.disabled).toBe(false);
+        acme.click();
+      },
+    );
+    expect(calls).toEqual(["step null"]);
+    // Without the proxy: a one-line note, no rows.
+    await renderMenu(
+      profileMenu(input({ ...steps, proxy: false })),
+      async ({ container }) => {
+        const note = [
+          ...container.querySelectorAll(".context-menu-group"),
+        ].find(
+          (each) =>
+            each.querySelector(".context-menu-group-desc")?.textContent ===
+            "Other models need the proxy.",
+        )!;
+        expect(note).toBeDefined();
+        expect(note.querySelector(".context-menu-group-title")).toBeNull();
+        expect(note.querySelectorAll('[role="menuitem"]').length).toBe(0);
+      },
+    );
   });
 }

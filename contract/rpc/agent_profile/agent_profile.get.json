@@ -128,6 +128,60 @@
             "enum": ["background"]
           }
         }
+      },
+      "model_steps": {
+        "type": "object",
+        "properties": {
+          "bills": {
+            "type": ["object", "null"],
+            "properties": {
+              "profile": {
+                "type": "string"
+              },
+              "usage_key": {
+                "type": ["string", "null"]
+              }
+            },
+            "required": ["profile"]
+          },
+          "proxy": {
+            "type": "boolean"
+          },
+          "conversation": {
+            "type": "boolean"
+          },
+          "chained": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "on": {
+            "type": ["string", "null"]
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "step": {
+                  "type": "string"
+                },
+                "family": {
+                  "type": "string"
+                },
+                "model": {
+                  "type": "string"
+                },
+                "provider": {
+                  "type": "string"
+                }
+              },
+              "required": ["step", "family", "model", "provider"]
+            }
+          }
+        },
+        "required": ["bills", "proxy", "conversation", "chained", "on", "steps"]
       }
     },
     "required": [
