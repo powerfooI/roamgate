@@ -120,6 +120,9 @@ pub struct HandoverDeps {
     /// The background commands the pane's session still runs, from its
     /// transcript, asked when the footer cannot say: (pane, Herdr agent).
     pub terminal_tasks: Option<TerminalTasks>,
+    /// The subagents the transcript says still run (not the finished ones
+    /// Claude's footer keeps listing).
+    pub terminal_agents: Option<TerminalTasks>,
     /// Someone should know (the log): the exit asked first and was
     /// answered Stay.
     pub on_exit_dialog: Option<ExitDialogFn>,
@@ -160,6 +163,7 @@ impl HandoverDeps {
             on_pane_gone: None,
             on_release_background: None,
             terminal_tasks: None,
+            terminal_agents: None,
             on_exit_dialog: None,
             exact_status: None,
             exit_swallowed: None,
@@ -1028,6 +1032,26 @@ impl Handover {
                         "1 background command".to_owned()
                     } else {
                         format!("{count} background commands")
+                    };
+                    return Ok(Exit::Refused(wait_for_background(&*terminal, Some(&work))));
+                }
+            }
+            // Exiting ends its running subagents: wait for them. Only those
+            // the footer lists and the transcript says run: finished ones
+            // stay listed, and ones a past Claude ran stay "running" in the
+            // transcript.
+            if ready.agents_listed > 0
+                && let Some(agents) = &self.deps().terminal_agents
+            {
+                let running = agents(pane_id.to_owned(), terminal.herdr_agent().to_owned())
+                    .await
+                    .unwrap_or(0)
+                    .min(ready.agents_listed);
+                if running > 0 {
+                    let work = if running == 1 {
+                        "1 subagent".to_owned()
+                    } else {
+                        format!("{running} subagents")
                     };
                     return Ok(Exit::Refused(wait_for_background(&*terminal, Some(&work))));
                 }

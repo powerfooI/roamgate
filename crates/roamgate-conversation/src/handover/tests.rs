@@ -2583,3 +2583,74 @@ async fn a_suspended_conversation_comes_back_unless_another_writer_has_it() {
     assert_eq!(result["lease"]["terminal_args"], json!(["--model", "opus"]));
     assert_eq!(phase(&context, PANE).as_deref(), Some("conversation"));
 }
+
+/// Claude idle, a wide footer listing `listed` subagents.
+fn agents_listed_screen(listed: usize) -> String {
+    idle_screen()
+        .replace(&"─".repeat(24), &"─".repeat(80))
+        .replace(
+            "-- INSERT -- ⏵⏵ auto mode on",
+            &format!("-- INSERT -- ⏵⏵ auto mode on (shift+tab to cycle) · ← {listed} agents"),
+        )
+}
+
+#[tokio::test]
+async fn running_subagents_keep_the_switch_waiting() {
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let agents = tasks(3, asked.clone());
+    let context = setup(Options {
+        deps: Some(Box::new(move |deps| deps.terminal_agents = Some(agents))),
+        ..Options::default()
+    });
+    context
+        .fake
+        .with(|state| state.pane.screen = agents_listed_screen(5));
+    let result = context
+        .handover
+        .to_conversation(PANE, None, None)
+        .await
+        .unwrap();
+    assert!(waiting(&result));
+    assert!(why(&result).contains("3 subagents"), "{result:?}");
+    assert_eq!(*asked.lock().unwrap(), [PANE]);
+    assert_eq!(exits(&context.fake), 0);
+}
+
+#[tokio::test]
+async fn listed_subagents_that_all_finished_let_it_switch() {
+    let agents = tasks(0, Arc::default());
+    let context = setup(Options {
+        deps: Some(Box::new(move |deps| deps.terminal_agents = Some(agents))),
+        ..Options::default()
+    });
+    context
+        .fake
+        .with(|state| state.pane.screen = agents_listed_screen(5));
+    let result = context
+        .handover
+        .to_conversation(PANE, None, None)
+        .await
+        .unwrap();
+    assert!(is_ok(&result));
+    assert_eq!(exits(&context.fake), 1);
+}
+
+#[tokio::test]
+async fn subagents_of_an_earlier_claude_the_footer_does_not_list_do_not_block() {
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let agents = tasks(2, asked.clone());
+    let context = setup(Options {
+        deps: Some(Box::new(move |deps| deps.terminal_agents = Some(agents))),
+        ..Options::default()
+    });
+    context.fake.with(|state| {
+        state.pane.screen = idle_screen().replace(&"─".repeat(24), &"─".repeat(80));
+    });
+    let result = context
+        .handover
+        .to_conversation(PANE, None, None)
+        .await
+        .unwrap();
+    assert!(is_ok(&result));
+    assert!(asked.lock().unwrap().is_empty());
+}

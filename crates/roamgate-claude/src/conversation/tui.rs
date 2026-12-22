@@ -338,6 +338,20 @@ pub fn claude_prompt_state(text: &str) -> PromptBoxState {
     }
 }
 
+/// The subagents Claude's footer lists ("← 5 agents"), finished ones
+/// included; 0 when it lists none.
+pub fn claude_footer_agents(text: &str) -> usize {
+    static LISTED: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex(r"\u{2190}\s*(\d+)\s+(?:local\s+)?agents?\b", "i"));
+    let plain: Vec<String> = text.split('\n').map(plain_text).collect();
+    lines_after_prompt(&plain)
+        .iter()
+        .filter_map(|line| LISTED.captures(line))
+        .filter_map(|found| found[1].parse::<usize>().ok())
+        .max()
+        .unwrap_or(0)
+}
+
 /// The lines from the last one with the prompt mark on: the box and footer.
 fn lines_after_prompt(plain: &[String]) -> &[String] {
     match plain.iter().rposition(|line| PROMPT_MARK.is_match(line)) {
@@ -515,6 +529,7 @@ impl TerminalDriver for ClaudeTerminalDriver {
             background: footer.work,
             background_known: footer.readable,
             refusal: refusal.map(str::to_owned),
+            agents_listed: claude_footer_agents(screen),
         }
     }
 

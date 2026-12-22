@@ -288,3 +288,30 @@ fn an_exit_question_still_being_drawn_is_not_answered_yet() {
         Some("3")
     );
 }
+
+#[test]
+fn the_footer_s_listed_subagents_are_counted() {
+    let rule = "─".repeat(80);
+    let screen = |footer: &str| format!("  answer\n{rule}\n❯ \n{rule}\n  {footer}");
+    assert_eq!(
+        claude_footer_agents(&screen(
+            "-- INSERT -- ⏵⏵ auto mode on (shift+tab to cycle) · ← 5 agents"
+        )),
+        5
+    );
+    assert_eq!(
+        claude_footer_agents(&screen("⏵⏵ auto mode on · ← 1 agent")),
+        1
+    );
+    assert_eq!(
+        claude_footer_agents(&screen("-- INSERT -- ⏵⏵ auto mode on")),
+        0
+    );
+    // The words in the conversation above the prompt box do not count.
+    assert_eq!(
+        claude_footer_agents(&format!(
+            "  ← 9 agents\n{rule}\n❯ \n{rule}\n  ⏵⏵ auto mode on"
+        )),
+        0
+    );
+}
