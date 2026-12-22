@@ -52,6 +52,23 @@ function hasScrollableOverflow(element: HTMLElement) {
   );
 }
 
+/**
+ * A touch-only device (a phone, a tablet without a mouse) draws its own
+ * scroll indicators, and has no wheel to aim. There the layer is not drawn:
+ * resolving and measuring the scrolled element on every scroll frame cost a
+ * third of the main thread while a terminal or a long chat scrolled.
+ */
+export function overlayScrollbarWanted(view: Window = window): boolean {
+  if (typeof view.matchMedia !== "function") return true;
+  const touchOnly =
+    view.matchMedia("(hover: none) and (pointer: coarse)").matches &&
+    !view.matchMedia("(any-pointer: fine)").matches;
+  return !touchOnly;
+}
+
+/** How long a wheel gesture's scrolled element is reused for its target. */
+const WHEEL_TARGET_REUSE_MS = 400;
+
 function findScrollableElement(target: EventTarget | null) {
   let element = target instanceof HTMLElement ? target : null;
   if (element && overlayScrollbarExcludedElement(element)) return null;
@@ -156,6 +173,24 @@ function sameLayout(a: ScrollbarLayout | null, b: ScrollbarLayout | null) {
 }
 
 export function OverlayScrollbarLayer() {
+  const [wanted, setWanted] = useState(() => overlayScrollbarWanted());
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const queries = [
+      window.matchMedia("(hover: none) and (pointer: coarse)"),
+      window.matchMedia("(any-pointer: fine)"),
+    ];
+    const update = () => setWanted(overlayScrollbarWanted());
+    for (const query of queries) query.addEventListener?.("change", update);
+    return () => {
+      for (const query of queries)
+        query.removeEventListener?.("change", update);
+    };
+  }, []);
+  return wanted ? <OverlayScrollbars /> : null;
+}
+
+function OverlayScrollbars() {
   const [layout, setLayout] = useState<ScrollbarLayout | null>(null);
   const [visible, setVisible] = useState(false);
   const layerRef = useRef<HTMLDivElement>(null);
@@ -195,6 +230,13 @@ export function OverlayScrollbarLayer() {
     // a terminal repaints its rows, that thrashes the whole page's layout.
     let pendingEvent: { target: EventTarget | null; wheel: boolean } | null =
       null;
+    // A wheel gesture sends many events at the same target: its scrolled
+    // element is found once, then reused while the gesture goes on.
+    let lastWheel: {
+      target: EventTarget | null;
+      scroller: HTMLElement | null;
+      at: number;
+    } | null = null;
 
     // Measure scroll and drag updates at most once per frame.
     const schedule = () => {
@@ -207,11 +249,23 @@ export function OverlayScrollbarLayer() {
         pendingTarget = null;
         if (!nextTarget && event) {
           const target = event.target;
-          nextTarget = event.wheel
-            ? findScrollableElement(target)
-            : target instanceof HTMLElement && hasScrollableOverflow(target)
-              ? target
-              : null;
+          if (event.wheel) {
+            const now = performance.now();
+            const reuse =
+              lastWheel &&
+              lastWheel.target === target &&
+              now - lastWheel.at < WHEEL_TARGET_REUSE_MS &&
+              (!lastWheel.scroller || lastWheel.scroller.isConnected);
+            const scroller = reuse
+              ? (lastWheel?.scroller ?? null)
+              : findScrollableElement(target);
+            lastWheel = { target, scroller, at: now };
+            nextTarget = scroller;
+          } else
+            nextTarget =
+              target instanceof HTMLElement && hasScrollableOverflow(target)
+                ? target
+                : null;
         }
         if (!nextTarget || !layerRef.current) return;
         const nextLayout = measureScrollbars(nextTarget, layerRef.current);
