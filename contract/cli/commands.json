@@ -54,6 +54,21 @@
       "actions": ["profile", "gaming"],
       "flags": ["--by", "--now", "--reset", "--json"]
     },
+    "proxy": {
+      "summary": "the Claude API proxy that picks the account per request",
+      "help": "help/proxy.txt",
+      "actions": [
+        "serve",
+        "models",
+        "codex",
+        "kimi",
+        "cursor",
+        "grok",
+        "monitor",
+        "version"
+      ],
+      "flags": ["--port", "--no-monitor", "--full", "--url"]
+    },
     "doctor": {
       "summary": "diagnose the installation and suggest fixes",
       "help": "help/doctor.txt",

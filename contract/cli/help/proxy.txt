@@ -1,0 +1,27 @@
+Usage: roamgate proxy serve [--port <n>] [--no-monitor]
+       roamgate proxy models [--full]
+       roamgate proxy codex|kimi|cursor|grok auth <login|status|logout>
+       roamgate proxy monitor [--url <url>]
+
+The Anthropic-compatible proxy Claude panes on the Proxy launch profile
+talk to (127.0.0.1:18765 by default). Roamgate runs `serve` as its own
+process, which survives Roamgate's restarts. For Claude models it picks,
+per request, the account of the chain's pool with room (a conversation
+stays on its account while it has room), replays a usage-limit refusal
+on the next one before any byte is streamed, and holds a request while
+every account is full (`profiles.proxy.hold_when_full_minutes`). Other
+models go to the provider that serves them (Codex, Kimi, ...).
+
+Actions:
+  serve           run the proxy (Roamgate starts it; by hand for debugging)
+  models          list the models the providers serve
+  codex|kimi|cursor|grok auth
+                  sign a provider in or out
+  monitor         attach a read-only dashboard to a running proxy
+  version         print the proxy's version
+
+Options:
+  --port <n>      the port to listen on (default 18765)
+  --no-monitor    no dashboard, even on a terminal
+  --full          every model, not a summary
+  --url <url>     the proxy monitor attaches to

@@ -3367,6 +3367,7 @@ dependencies = [
  "roamgate-notify",
  "roamgate-phone",
  "roamgate-protocol",
+ "roamgate-proxy",
  "roamgate-review",
  "roamgate-trust",
  "roamgate-voice-server",

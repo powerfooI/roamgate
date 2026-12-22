@@ -8,6 +8,7 @@ Commands:
   herdr        install, start and check the local Herdr server
   setup        set up voice chat or a node page on an SSH host
   voice        voice profiles: the low-GPU set while a game runs
+  proxy        the Claude API proxy that picks the account per request
   doctor       diagnose the installation and suggest fixes
   url          print login URLs, optionally as a QR code
   config       show or change the service configuration

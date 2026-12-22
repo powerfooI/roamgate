@@ -66,6 +66,7 @@ fn printed_help(name: &str) -> &'static str {
         "herdr" => include_str!("../../../contract/cli/help/herdr.txt"),
         "setup" => include_str!("../../../contract/cli/help/setup.txt"),
         "voice" => include_str!("../../../contract/cli/help/voice.txt"),
+        "proxy" => include_str!("../../../contract/cli/help/proxy.txt"),
         "doctor" => include_str!("../../../contract/cli/help/doctor.txt"),
         "url" => include_str!("../../../contract/cli/help/url.txt"),
         "config" => include_str!("../../../contract/cli/help/config.txt"),

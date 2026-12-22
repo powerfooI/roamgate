@@ -1,6 +1,7 @@
 pub mod anthropic;
 pub mod auth;
 pub mod backend;
+pub mod cli;
 pub mod config;
 mod environment;
 pub mod logging;

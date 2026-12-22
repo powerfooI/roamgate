@@ -2,7 +2,7 @@
 # roamgate zsh completion
 _roamgate() {
   if (( CURRENT == 2 )); then
-    compadd -- service herdr setup voice doctor url config auth connections push phone activity reviews history archive update rollback plugin completion --host --port --password --tls-cert --tls-key --socket-path --client-socket-path --ssh-host --session --public-dir --log-level --notification-source --profile --profile-duration --profile-dir --open --help --version
+    compadd -- service herdr setup voice proxy doctor url config auth connections push phone activity reviews history archive update rollback plugin completion --host --port --password --tls-cert --tls-key --socket-path --client-socket-path --ssh-host --session --public-dir --log-level --notification-source --profile --profile-duration --profile-dir --open --help --version
     return
   fi
   case "$words[2]" in
@@ -10,6 +10,7 @@ _roamgate() {
     herdr) compadd -- setup status --no-service --help ;;
     setup) compadd -- voice node --tier --speech --reread --tts --stock-voices --speaker --turn --text-turn --helper --verify --yes --json --public-origin --tailscale --home-origin --port --binary --web --keep-binary --check --remove --no-probe --help ;;
     voice) compadd -- profile gaming --by --now --reset --json --help ;;
+    proxy) compadd -- serve models codex kimi cursor grok monitor version --port --no-monitor --full --url --help ;;
     doctor) compadd -- --offline --json --help ;;
     url) compadd -- --qr --address --json --help ;;
     config) compadd -- show get set unset edit path --reveal --json --restart --help ;;
