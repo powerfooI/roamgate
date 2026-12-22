@@ -254,3 +254,37 @@ fn the_exit_question_and_the_key_that_answers_stay() {
         .into_owned();
     assert_eq!(claude_exit_dialog(&unnumbered).as_deref(), Some("\x1b"));
 }
+
+#[test]
+fn the_exit_question_words_above_the_prompt_box_are_not_the_question() {
+    // A session reading Roamgate's own code: the words are in its
+    // conversation, and its prompt box is below them.
+    let screen = [
+        "\u{23fa} The dialog says:".to_owned(),
+        "   Background work is running".to_owned(),
+        "   \u{276f} 1. Exit and stop tasks".to_owned(),
+        "     3. Stay".to_owned(),
+        "   Enter to confirm \u{b7} Esc to cancel".to_owned(),
+        rule40(),
+        "\u{276f} ".to_owned(),
+        rule40(),
+        "  auto mode on".to_owned(),
+    ]
+    .join("\n");
+    assert_eq!(claude_exit_dialog(&screen), None);
+}
+
+#[test]
+fn an_exit_question_still_being_drawn_is_not_answered_yet() {
+    let dialog = exit_dialog_screen();
+    let drawing = dialog
+        .rsplit_once("\n")
+        .map(|(head, _)| head.to_owned())
+        .unwrap();
+    assert_eq!(claude_exit_dialog(&drawing), None);
+    // Blank lines under the whole question change nothing.
+    assert_eq!(
+        claude_exit_dialog(&format!("{dialog}\n\n  ")).as_deref(),
+        Some("3")
+    );
+}

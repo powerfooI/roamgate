@@ -434,26 +434,37 @@ pub fn claude_background_work(text: &str) -> Option<String> {
 }
 
 static BACKGROUND_RUNNING: LazyLock<regex::Regex> =
-    LazyLock::new(|| regex(r"Background work is running", "i"));
-static EXIT_AND_STOP: LazyLock<regex::Regex> = LazyLock::new(|| regex(r"Exit and stop tasks", "i"));
+    LazyLock::new(|| regex(r"^\s*Background work is running\s*$", "i"));
+static EXIT_AND_STOP: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex(
+        r"^\s*(?:\u{276f}\s*)?(?:\d\.\s*)?Exit and stop tasks\s*$",
+        "i",
+    )
+});
 static STAY: LazyLock<regex::Regex> =
     LazyLock::new(|| regex(r"(?:^|[\s\u{276f}>])(\d)\.\s*Stay\s*$", "im"));
+static CONFIRM: LazyLock<regex::Regex> =
+    LazyLock::new(|| regex(r"\bto confirm\b|\besc to cancel\b", "i"));
 
 /// Claude Code's question when /exit finds background work running ("Exit
 /// and stop tasks", "Move to background and exit", "Stay"): the key that
 /// answers Stay (its number, or Escape, which cancels the same way), or
-/// None when the question is not on screen.
+/// None when the question is not on screen. Only a whole question at the
+/// bottom of the screen counts, its "Enter to confirm" line last: the same
+/// words in the conversation above the prompt box, or a question still
+/// being drawn, are not one.
 pub fn claude_exit_dialog(text: &str) -> Option<String> {
-    let screen = text
-        .split('\n')
-        .map(plain_text)
-        .collect::<Vec<_>>()
-        .join("\n");
-    if !BACKGROUND_RUNNING.is_match(&screen) && !EXIT_AND_STOP.is_match(&screen) {
+    let plain: Vec<String> = text.split('\n').map(plain_text).collect();
+    let last = plain.iter().rposition(|line| !js::trim(line).is_empty())?;
+    if !CONFIRM.is_match(&plain[last]) {
         return None;
     }
+    let start = plain[..last]
+        .iter()
+        .rposition(|line| BACKGROUND_RUNNING.is_match(line) || EXIT_AND_STOP.is_match(line))?;
+    let dialog = plain[start..=last].join("\n");
     Some(
-        STAY.captures(&screen)
+        STAY.captures(&dialog)
             .map_or_else(|| "\x1b".to_owned(), |stay| stay[1].to_owned()),
     )
 }

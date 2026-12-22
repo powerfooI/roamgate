@@ -1310,6 +1310,59 @@ async fn an_exit_question_is_answered_stay_once_and_the_switch_waits() {
     assert_eq!(exits(&context.fake), 1);
 }
 
+/// The Mac pane of 2026-12-22: Claude showed its exit question, was
+/// answered Stay, and exited all the same (the exit was already under
+/// way). Its shell is back: the switch goes on to conversation mode,
+/// instead of a refusal that leaves the session to be resumed in the
+/// terminal.
+#[tokio::test]
+async fn claude_exiting_after_stay_is_taken_into_conversation() {
+    let slot: Slot = Arc::default();
+    let on_keys = slot.clone();
+    let context = setup(Options {
+        fake: FakeHerdrOptions {
+            exit_asks: true,
+            ..FakeHerdrOptions::default()
+        },
+        hooks: Hooks {
+            send_keys: Some(Arc::new(move |pane, keys| {
+                let fake = slot_fake(&on_keys);
+                let (claude, shell) = (fake.claude_pid, fake.shell_pid);
+                fake.with(|state| {
+                    state
+                        .calls
+                        .push(vec!["sendKeys".into(), pane.into(), keys.into()]);
+                    // The question goes with the TUI.
+                    state.pane.screen = String::new();
+                    state.live.remove(&claude);
+                    state.pane.agent = None;
+                    state.pane.process = PaneProcessInfo {
+                        shell_pid: Some(f64::from(shell)),
+                        foreground_process_group_id: Some(f64::from(shell)),
+                        foreground_processes: Vec::new(),
+                    };
+                });
+                Ok(())
+            })),
+            ..Hooks::default()
+        },
+        ..Options::default()
+    });
+    *slot.lock().unwrap() = Some(context.fake.clone());
+    let result = context
+        .handover
+        .to_conversation(PANE, None, None)
+        .await
+        .unwrap();
+    assert!(is_ok(&result), "{}", why(&result));
+    assert_eq!(
+        calls(&context.fake, "sendKeys"),
+        [call(["sendKeys", PANE, "3"])]
+    );
+    assert_eq!(phase(&context, PANE).as_deref(), Some("conversation"));
+    assert_eq!(exits(&context.fake), 1);
+}
+
 #[tokio::test]
 async fn an_exit_question_without_numbers_is_answered_with_escape() {
     let dialog = regex::Regex::new(r"\d\. ")

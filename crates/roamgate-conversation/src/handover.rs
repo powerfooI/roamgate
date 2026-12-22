@@ -585,7 +585,9 @@ impl Handover {
         self.until(
             || {
                 Box::pin(async {
-                    let after = herdr.read_detection(pane_id).await?;
+                    // A pane Herdr no longer reads (its agent exited) has
+                    // no question on it either.
+                    let after = herdr.read_detection(pane_id).await.unwrap_or_default();
                     if terminal.exit_dialog(&after).is_some() {
                         return Ok(false);
                     }
@@ -745,9 +747,15 @@ impl Handover {
                                     .answer_exit_dialog(&pane_id, &*terminal)
                                     .await
                                     .unwrap_or(false);
-                                stayed.store(asked, Ordering::SeqCst);
-                                if asked {
+                                // Stay keeps the TUI; one that exited
+                                // anyway leaves its shell, as any exit.
+                                if asked && this.deps().herdr.pid_alive(pid).await {
+                                    stayed.store(true, Ordering::SeqCst);
                                     return Ok(true);
+                                }
+                                if asked {
+                                    let info = this.deps().herdr.process_info(&pane_id).await?;
+                                    return Ok(shell_in_foreground(&info, &*terminal));
                                 }
                                 if this
                                     .exit_was_swallowed(&pane_id, &watch.command, watch.sent_at)
@@ -1145,9 +1153,17 @@ impl Handover {
                                     .answer_exit_dialog(pane_id, &*terminal)
                                     .await
                                     .unwrap_or(false);
-                                stayed.store(asked, Ordering::SeqCst);
-                                if asked {
+                                // Stay keeps the TUI. One that exited
+                                // anyway (the exit was already under way)
+                                // leaves its shell, and the switch goes on
+                                // as for any exit.
+                                if asked && herdr.pid_alive(tui.pid).await {
+                                    stayed.store(true, Ordering::SeqCst);
                                     return Ok(true);
+                                }
+                                if asked {
+                                    let info = herdr.process_info(pane_id).await?;
+                                    return Ok(shell_in_foreground(&info, &*terminal));
                                 }
                                 let taken = self
                                     .exit_was_swallowed(pane_id, terminal.exit_command(), sent_at)
