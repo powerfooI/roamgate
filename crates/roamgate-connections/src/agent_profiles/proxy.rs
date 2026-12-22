@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde_json::Value;
 
-use super::store::{default_launch_profile, profiles_of};
+use super::store::{default_launch_profile, profiles_list, profiles_of};
 
 /// The proxy's port, the one the Proxy launch profile names.
 pub const PROXY_PORT: u16 = 18765;
@@ -51,6 +51,25 @@ pub fn launch_port(settings: Option<&Value>) -> Option<u16> {
         .pointer("/env/ANTHROPIC_BASE_URL")
         .and_then(Value::as_str)
         .and_then(proxy_port)
+}
+
+/// The proxy's port when any profile goes through it: the default launch
+/// profile, or another profile of the list (a model profile such as one
+/// answered by GPT through the proxy's Codex backend, while Claude itself
+/// starts as installed). The supervisor keeps the proxy running for either;
+/// its pool only serves when the launch profile goes through it
+/// (`launch_port`).
+pub fn served_port(settings: Option<&Value>) -> Option<u16> {
+    launch_port(settings).or_else(|| {
+        profiles_list(&profiles_of(settings))
+            .iter()
+            .find_map(|profile| {
+                profile
+                    .pointer("/env/ANTHROPIC_BASE_URL")
+                    .and_then(Value::as_str)
+                    .and_then(proxy_port)
+            })
+    })
 }
 
 /// Whether the proxy's pool serves new and running Claude sessions: on,
@@ -110,5 +129,28 @@ mod tests {
         assert!(!enabled(Some(&off)));
         assert!(!serves_claude(Some(&off)));
         assert_eq!(launch_port(Some(&json!({}))), None);
+        assert_eq!(served_port(Some(&settings)), Some(18765));
+    }
+
+    #[test]
+    fn a_model_profile_through_the_proxy_keeps_it_served_without_the_pool() {
+        // The Mac's settings: Claude starts as installed, one profile runs
+        // Claude Code on a GPT model through the proxy.
+        let settings = json!({"profiles": {
+            "list": [
+                {"name": "Kimi", "agent": "claude",
+                 "env": {"ANTHROPIC_BASE_URL": "https://ai.example.com"}},
+                {"name": "OpenAI Luna", "agent": "claude",
+                 "env": {"ANTHROPIC_BASE_URL": "http://127.0.0.1:18765",
+                         "ANTHROPIC_MODEL": "gpt-6-luna"}}],
+            "default": "Claude"}});
+        assert_eq!(launch_port(Some(&settings)), None);
+        assert_eq!(served_port(Some(&settings)), Some(18765));
+        assert!(!serves_claude(Some(&settings)));
+        let none = json!({"profiles": {"list": [
+            {"name": "Kimi", "agent": "claude",
+             "env": {"ANTHROPIC_BASE_URL": "https://ai.example.com"}}],
+            "default": "Claude"}});
+        assert_eq!(served_port(Some(&none)), None);
     }
 }

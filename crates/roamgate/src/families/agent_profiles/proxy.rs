@@ -4,18 +4,22 @@
 //! answering, and replaced without dropping a request when Roamgate runs a
 //! new binary (the new one binds the shared port, then the old one drains).
 //!
-//! It acts only while the default launch profile goes through the proxy
-//! (its `ANTHROPIC_BASE_URL` is `http://127.0.0.1:18765`) and
-//! `profiles.proxy.enabled` is on. While the proxy is off or down, new
-//! Claude panes start on the direct path
-//! (roamgate_connections::agent_profiles::proxy::set_direct).
+//! It acts while a launch profile goes through the proxy (its
+//! `ANTHROPIC_BASE_URL` is `http://127.0.0.1:18765`) and
+//! `profiles.proxy.enabled` is on: the default launch profile, or another
+//! one (a model profile, Claude itself starting as installed). The account
+//! pool is on only while the default launch profile goes through it: with
+//! no Claude pane sent there, Claude requests pass through on the caller's
+//! own credentials, as the external proxy did. While the proxy is off or
+//! down, new Claude panes of the default launch profile start on the
+//! direct path (roamgate_connections::agent_profiles::proxy::set_direct).
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use roamgate_base::log::Logger;
 use roamgate_channel::family::FamilyContext;
-use roamgate_connections::agent_profiles::proxy::{enabled, launch_port, set_direct};
+use roamgate_connections::agent_profiles::proxy::{enabled, launch_port, served_port, set_direct};
 use serde_json::{Value, json};
 
 /// How often the proxy is checked.
@@ -73,19 +77,20 @@ pub struct Health {
 /// What the supervisor does on a check.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Step {
-    /// Nothing to do: the proxy is ours, this build, serving the pool.
+    /// Nothing to do: the proxy is ours, this build, with the pool wanted.
     Keep,
     /// A proxy that is not Roamgate's holds the port (the old external
     /// one): left alone, used as it is.
     Foreign,
-    /// Ours, another build: replaced.
+    /// Ours, another build or the pool not as wanted: replaced.
     Handover { old_pid: u32 },
     /// Not answering, `failures` checks in a row.
     Down { failures: u32 },
 }
 
-/// The step for a check's answer.
-pub fn step(health: Option<&Health>, ours: &str, failures: u32) -> Step {
+/// The step for a check's answer: `pool`, whether the account pool is
+/// wanted (the default launch profile goes through the proxy).
+pub fn step(health: Option<&Health>, ours: &str, pool: bool, failures: u32) -> Step {
     match health {
         None => Step::Down {
             failures: failures + 1,
@@ -93,9 +98,9 @@ pub fn step(health: Option<&Health>, ours: &str, failures: u32) -> Step {
         Some(Health {
             build: Some(build),
             pid: Some(pid),
-            pool,
+            pool: serving,
         }) => {
-            if build == ours && *pool {
+            if build == ours && *serving == pool {
                 Step::Keep
             } else {
                 Step::Handover { old_pid: *pid }
@@ -172,7 +177,13 @@ fn write_state(data_root: &Path, state: &Value) {
 /// Starts `roamgate proxy serve` detached: its own process group (session
 /// leader on unix, a new group out of Roamgate's job on Windows), its
 /// output in `<data>/proxy/proxy.log`.
-fn start(exe: &Path, port: u16, data_root: &Path, handover: bool) -> std::io::Result<u32> {
+fn start(
+    exe: &Path,
+    port: u16,
+    data_root: &Path,
+    pool: bool,
+    handover: bool,
+) -> std::io::Result<u32> {
     let log = log_file(data_root);
     if let Some(parent) = log.parent() {
         std::fs::create_dir_all(parent)?;
@@ -191,12 +202,15 @@ fn start(exe: &Path, port: u16, data_root: &Path, handover: bool) -> std::io::Re
             "--port",
             &port.to_string(),
         ])
-        .env(claude_code_proxy::pool::POOL_ENV, "1")
+        .env_remove(claude_code_proxy::pool::POOL_ENV)
         .env_remove(claude_code_proxy::handover::HANDOVER_ENV)
         .stdin(std::process::Stdio::null())
         .stdout(out)
         .stderr(err)
         .kill_on_drop(false);
+    if pool {
+        command.env(claude_code_proxy::pool::POOL_ENV, "1");
+    }
     if handover {
         command.env(claude_code_proxy::handover::HANDOVER_ENV, "1");
     }
@@ -300,17 +314,20 @@ pub fn spawn(cx: FamilyContext, logger: Logger) -> tokio::task::JoinHandle<()> {
             let Ok(settings) = cx.reverse("profiles.host", json!({"op": "settings"})).await else {
                 continue;
             };
-            let Some(port) = launch_port(Some(&settings)) else {
+            let Some(port) = served_port(Some(&settings)) else {
                 set_direct(false);
                 continue;
             };
+            // The pool, and the direct path while it is down, only for the
+            // default launch profile's panes.
+            let pool = launch_port(Some(&settings)).is_some();
             if !enabled(Some(&settings)) {
-                set_direct(true);
+                set_direct(pool);
                 write_state(&data_root, &json!({"enabled": false, "port": port}));
                 continue;
             }
             let seen = health(&client, port).await;
-            match step(seen.as_ref(), &ours, failures) {
+            match step(seen.as_ref(), &ours, pool, failures) {
                 Step::Keep => {
                     failures = 0;
                     known = seen.as_ref().and_then(|seen| seen.pid);
@@ -318,7 +335,8 @@ pub fn spawn(cx: FamilyContext, logger: Logger) -> tokio::task::JoinHandle<()> {
                     write_state(
                         &data_root,
                         &json!({"enabled": true, "healthy": true, "port": port,
-                                "pid": seen.as_ref().and_then(|seen| seen.pid), "build": ours}),
+                                "pid": seen.as_ref().and_then(|seen| seen.pid), "build": ours,
+                                "pool": pool}),
                     );
                 }
                 Step::Foreign => {
@@ -349,7 +367,7 @@ pub fn spawn(cx: FamilyContext, logger: Logger) -> tokio::task::JoinHandle<()> {
                             tokio::time::sleep(Duration::from_millis(100)).await;
                         }
                     }
-                    match start(&exe, port, &data_root, cfg!(unix)) {
+                    match start(&exe, port, &data_root, pool, cfg!(unix)) {
                         Ok(pid) => {
                             if answers(&client, port, &ours).await.is_some() {
                                 backoff.succeeded();
@@ -385,7 +403,7 @@ pub fn spawn(cx: FamilyContext, logger: Logger) -> tokio::task::JoinHandle<()> {
                         continue;
                     }
                     // New panes go direct until it answers again.
-                    set_direct(true);
+                    set_direct(pool);
                     if let Some(pid) = known.take() {
                         end(pid).await;
                     }
@@ -393,7 +411,7 @@ pub fn spawn(cx: FamilyContext, logger: Logger) -> tokio::task::JoinHandle<()> {
                         &data_root,
                         &json!({"enabled": true, "healthy": false, "port": port}),
                     );
-                    match start(&exe, port, &data_root, false) {
+                    match start(&exe, port, &data_root, pool, false) {
                         Ok(pid) => {
                             let up = answers(&client, port, &ours).await.is_some();
                             logger.info(
@@ -444,28 +462,50 @@ mod tests {
 
     #[test]
     fn this_build_serving_the_pool_is_kept() {
-        assert_eq!(step(Some(&ours(7)), "b1", 0), Step::Keep);
+        assert_eq!(step(Some(&ours(7)), "b1", true, 0), Step::Keep);
     }
 
     #[test]
     fn another_build_or_no_pool_is_handed_over() {
-        assert_eq!(step(Some(&ours(7)), "b2", 0), Step::Handover { old_pid: 7 });
+        assert_eq!(
+            step(Some(&ours(7)), "b2", true, 0),
+            Step::Handover { old_pid: 7 }
+        );
         let no_pool = Health {
             pool: false,
             ..ours(8)
         };
-        assert_eq!(step(Some(&no_pool), "b1", 0), Step::Handover { old_pid: 8 });
+        assert_eq!(
+            step(Some(&no_pool), "b1", true, 0),
+            Step::Handover { old_pid: 8 }
+        );
+    }
+
+    #[test]
+    fn without_the_launch_profile_a_proxy_without_the_pool_is_kept() {
+        // A model profile alone goes through the proxy (the Mac): Claude
+        // requests pass through on their own credentials, so no pool.
+        let no_pool = Health {
+            pool: false,
+            ..ours(9)
+        };
+        assert_eq!(step(Some(&no_pool), "b1", false, 0), Step::Keep);
+        assert_eq!(
+            step(Some(&ours(9)), "b1", false, 0),
+            Step::Handover { old_pid: 9 }
+        );
     }
 
     #[test]
     fn an_external_proxy_is_left_alone() {
         let external = parse_health(r#"{"ok":true}"#).unwrap();
-        assert_eq!(step(Some(&external), "b1", 0), Step::Foreign);
+        assert_eq!(step(Some(&external), "b1", true, 0), Step::Foreign);
+        assert_eq!(step(Some(&external), "b1", false, 0), Step::Foreign);
     }
 
     #[test]
     fn no_answer_counts_failures() {
-        assert_eq!(step(None, "b1", 1), Step::Down { failures: 2 });
+        assert_eq!(step(None, "b1", true, 1), Step::Down { failures: 2 });
         assert_eq!(parse_health("nope"), None);
         assert_eq!(parse_health(r#"{"ok":false}"#), None);
     }

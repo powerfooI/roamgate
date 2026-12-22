@@ -1419,9 +1419,13 @@ the pool.
 }
 ```
 
-Roamgate supervises it while the default launch profile goes through it
-and `profiles.proxy.enabled` is on (Settings, Profiles: **Claude through
-Roamgate's proxy**):
+Roamgate supervises it while a launch profile goes through it and
+`profiles.proxy.enabled` is on (Settings, Profiles: **Claude through
+Roamgate's proxy**). The account pool serves only while the default launch
+profile goes through it; when only another profile does (for example one
+running Claude Code on a GPT model through the proxy's Codex backend,
+Claude itself starting as installed), Claude requests pass through on
+their own credentials, as the standalone proxy did.
 
 - It starts it detached (its own process group), so the proxy outlives
   Roamgate's restarts and deploys; its output goes to
@@ -1449,10 +1453,10 @@ cp ~/.config/systemd/user/claude-code-proxy.service \
 systemctl --user disable --now claude-code-proxy.service
 ```
 
-and on macOS as a Homebrew service (`brew services stop
-claude-code-proxy`, after copying its plist under
-`~/Library/LaunchAgents` to a `.bak`). Roamgate starts its own at its next
-check.
+and on macOS as a launchd agent (a Homebrew service, or a plist of your
+own under `~/Library/LaunchAgents`): copy its plist to a `.bak`, then
+`launchctl bootout gui/$(id -u) <plist>` (or `brew services stop
+claude-code-proxy`). Roamgate starts its own at its next check.
 
 #### Your own sign-in
 
