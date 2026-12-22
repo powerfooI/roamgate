@@ -26,6 +26,41 @@ const HEALTH_TIMEOUT: Duration = Duration::from_secs(3);
 const DOWN_AFTER: u32 = 2;
 /// How long a new proxy has to answer.
 const START_WAIT: Duration = Duration::from_secs(15);
+/// The longest wait between failed starts.
+const BACKOFF_MAX: Duration = Duration::from_secs(600);
+
+/// When the next start may be tried: after a failed one, CHECK_EVERY times
+/// 2, 4, 8... (at most BACKOFF_MAX), so a proxy that cannot start (no
+/// threads left, a broken binary) is not started again every check.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Backoff {
+    failed: u32,
+    /// Checks still to skip before the next start.
+    skip: u64,
+}
+
+impl Backoff {
+    /// Whether a start may run on this check (counts the check down).
+    pub fn may_start(&mut self) -> bool {
+        if self.skip == 0 {
+            return true;
+        }
+        self.skip -= 1;
+        false
+    }
+
+    pub fn failed(&mut self) {
+        self.failed = self.failed.saturating_add(1);
+        let wait = CHECK_EVERY
+            .saturating_mul(1 << self.failed.min(16))
+            .min(BACKOFF_MAX);
+        self.skip = wait.as_secs() / CHECK_EVERY.as_secs();
+    }
+
+    pub fn succeeded(&mut self) {
+        *self = Self::default();
+    }
+}
 
 /// What a proxy's `/healthz` says.
 #[derive(Clone, Debug, PartialEq)]
@@ -125,7 +160,7 @@ fn write_state(data_root: &Path, state: &Value) {
 /// Starts `roamgate proxy serve` detached: its own process group (session
 /// leader on unix, a new group out of Roamgate's job on Windows), its
 /// output in `<data>/proxy/proxy.log`.
-fn start(exe: &Path, port: u16, data_root: &Path) -> std::io::Result<u32> {
+fn start(exe: &Path, port: u16, data_root: &Path, handover: bool) -> std::io::Result<u32> {
     let log = log_file(data_root);
     if let Some(parent) = log.parent() {
         std::fs::create_dir_all(parent)?;
@@ -145,10 +180,14 @@ fn start(exe: &Path, port: u16, data_root: &Path) -> std::io::Result<u32> {
             &port.to_string(),
         ])
         .env(claude_code_proxy::pool::POOL_ENV, "1")
+        .env_remove(claude_code_proxy::handover::HANDOVER_ENV)
         .stdin(std::process::Stdio::null())
         .stdout(out)
         .stderr(err)
         .kill_on_drop(false);
+    if handover {
+        command.env(claude_code_proxy::handover::HANDOVER_ENV, "1");
+    }
     #[cfg(unix)]
     command.process_group(0);
     #[cfg(windows)]
@@ -196,8 +235,8 @@ async fn drain(client: &reqwest::Client, port: u16, pid: u32) -> bool {
     }
 }
 
-/// Ends a proxy of ours that stopped answering, so a new one does not
-/// share the port with it.
+/// Ends a proxy of ours that stopped answering, or a new one that never
+/// answered, so no proxy is left running beside the one that serves.
 async fn end(pid: u32) {
     #[cfg(unix)]
     let _ = tokio::process::Command::new("kill")
@@ -242,6 +281,7 @@ pub fn spawn(cx: FamilyContext, logger: Logger) -> tokio::task::JoinHandle<()> {
         let mut failures = 0;
         // The proxy of ours last seen answering.
         let mut known: Option<u32> = None;
+        let mut backoff = Backoff::default();
         let mut ticks = cx.clock.interval(CHECK_EVERY);
         loop {
             ticks.tick().await;
@@ -279,6 +319,9 @@ pub fn spawn(cx: FamilyContext, logger: Logger) -> tokio::task::JoinHandle<()> {
                 }
                 Step::Handover { old_pid } => {
                     failures = 0;
+                    if !backoff.may_start() {
+                        continue;
+                    }
                     logger.info(
                         "proxy: handing over to this build",
                         json!({"old_pid": old_pid, "port": port}).as_object(),
@@ -294,9 +337,10 @@ pub fn spawn(cx: FamilyContext, logger: Logger) -> tokio::task::JoinHandle<()> {
                             tokio::time::sleep(Duration::from_millis(100)).await;
                         }
                     }
-                    match start(&exe, port, &data_root) {
+                    match start(&exe, port, &data_root, cfg!(unix)) {
                         Ok(pid) => {
                             if answers(&client, port, &ours).await.is_some() {
+                                backoff.succeeded();
                                 known = Some(pid);
                                 #[cfg(unix)]
                                 drain(&client, port, old_pid).await;
@@ -305,21 +349,27 @@ pub fn spawn(cx: FamilyContext, logger: Logger) -> tokio::task::JoinHandle<()> {
                                     json!({"pid": pid, "old_pid": old_pid}).as_object(),
                                 );
                             } else {
+                                // Never leave it running beside the old one.
+                                end(pid).await;
+                                backoff.failed();
                                 logger.warn(
-                                    "proxy: the new build did not answer; the old one stays",
-                                    json!({"pid": pid}).as_object(),
+                                    "proxy: the new build did not answer; stopped it, the old one stays",
+                                    json!({"pid": pid, "retry_in_checks": backoff.skip}).as_object(),
                                 );
                             }
                         }
-                        Err(error) => logger.warn(
-                            "proxy: not started",
-                            json!({"error": error.to_string()}).as_object(),
-                        ),
+                        Err(error) => {
+                            backoff.failed();
+                            logger.warn(
+                                "proxy: not started",
+                                json!({"error": error.to_string()}).as_object(),
+                            );
+                        }
                     }
                 }
                 Step::Down { failures: now } => {
                     failures = now;
-                    if failures < DOWN_AFTER {
+                    if failures < DOWN_AFTER || !backoff.may_start() {
                         continue;
                     }
                     // New panes go direct until it answers again.
@@ -331,7 +381,7 @@ pub fn spawn(cx: FamilyContext, logger: Logger) -> tokio::task::JoinHandle<()> {
                         &data_root,
                         &json!({"enabled": true, "healthy": false, "port": port}),
                     );
-                    match start(&exe, port, &data_root) {
+                    match start(&exe, port, &data_root, false) {
                         Ok(pid) => {
                             let up = answers(&client, port, &ours).await.is_some();
                             logger.info(
@@ -343,15 +393,24 @@ pub fn spawn(cx: FamilyContext, logger: Logger) -> tokio::task::JoinHandle<()> {
                                 json!({"pid": pid, "port": port}).as_object(),
                             );
                             if up {
+                                backoff.succeeded();
                                 failures = 0;
                                 known = Some(pid);
                                 set_direct(false);
+                            } else {
+                                // One proxy at most: a start that never
+                                // answers is stopped, then tried later.
+                                end(pid).await;
+                                backoff.failed();
                             }
                         }
-                        Err(error) => logger.warn(
-                            "proxy: not started",
-                            json!({"error": error.to_string()}).as_object(),
-                        ),
+                        Err(error) => {
+                            backoff.failed();
+                            logger.warn(
+                                "proxy: not started",
+                                json!({"error": error.to_string()}).as_object(),
+                            );
+                        }
                     }
                 }
             }
@@ -397,6 +456,25 @@ mod tests {
         assert_eq!(step(None, "b1", 1), Step::Down { failures: 2 });
         assert_eq!(parse_health("nope"), None);
         assert_eq!(parse_health(r#"{"ok":false}"#), None);
+    }
+
+    #[test]
+    fn failed_starts_back_off_and_a_success_resets() {
+        let mut backoff = Backoff::default();
+        assert!(backoff.may_start());
+        backoff.failed();
+        // 20 s after the first failure: two checks skipped.
+        assert!(!backoff.may_start());
+        assert!(!backoff.may_start());
+        assert!(backoff.may_start());
+        for _ in 0..20 {
+            backoff.failed();
+        }
+        let skipped = (0..100).take_while(|_| !backoff.may_start()).count() as u64;
+        assert_eq!(skipped, BACKOFF_MAX.as_secs() / CHECK_EVERY.as_secs());
+        backoff.failed();
+        backoff.succeeded();
+        assert!(backoff.may_start());
     }
 
     #[test]
